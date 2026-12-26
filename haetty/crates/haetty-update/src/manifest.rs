@@ -1,4 +1,4 @@
-use haetty_cc::json::Json;
+use haetty_json::Json;
 
 use crate::version::Version;
 

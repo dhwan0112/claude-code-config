@@ -2,6 +2,8 @@
 
 Claude Code integration (`docs/DESIGN.md` §3.13): the `--settings` injected into Claude Code tabs, the `hook` and `statusline` reporters, the per-session state the daemon keeps from them, edit snapshots and diffs, resume. No GUI code; used by the daemon and the GUI.
 
+`json` is the crate `haetty-json` re-exported (`pub use haetty_json as json;`, stage AR1): [haetty-json.md](haetty-json.md).
+
 ### `crates/haetty-cc/src/agents.rs`
 
 The agent table of a Claude Code session (stage PH, H2): every subagent, its parent, model, current tool and state, from hooks haetty already gets (measured in H0: `docs/history/2026-11-17-ph-harness.md`).
@@ -57,6 +59,10 @@ Edits made by Claude Code's file tools (after ccx's `apply_edit`). The file is c
 - `base`: the text before as far as the snapshot tells; a new file is empty.
 - `apply_edit` returns `None` when the text after cannot be known: no base, the old text is not there, notebooks.
 
+### `crates/haetty-cc/src/gitargs.rs`
+
+The argument lists of the Git screen's five reads (stage G5), shared so that the window's own reads (`gitrepos.rs`) and the daemon's answer to `GetGit` (`haetty-daemon`'s `gitq.rs`) run the same words and cannot drift: `LOG_COUNT` (200), `LOG_FORMAT` (unit- and record-separated fields), `STATUS` (`status --porcelain=v2 --branch -z --no-renames --untracked-files=normal --ignore-submodules=all`), `CHANGES` (`--untracked-files=all`, no `--branch`), `BRANCHES` (`for-each-ref` over `refs/heads` with a format), `WORKTREES` (`worktree list --porcelain`) and `log(count)` (`log -n COUNT --no-show-signature --no-color` and the format). The lists hold no `fetch`, `pull`, `push`, `clone`, `remote`, `--upload-pack`, `--exec` or `-c`; the daemon adds its own `-c core.fsmonitor=false` in front. Two tests: the lists are what the screen always ran, and none reaches a network or writes (`no_list_reaches_a_network_or_writes`).
+
 ### `crates/haetty-cc/src/gitview.rs`
 
 Git for tab names, a shell tab's changes and the diff view's git views (`docs/DESIGN.md` §3.13; the daemon answers them for its sessions since stage R3).
@@ -67,10 +73,13 @@ Git for tab names, a shell tab's changes and the diff view's git views (`docs/DE
 - Files are capped by count, size and total bytes (`Limits`: `files` read and diffed, more are counted not shown; `file_bytes` per side, as for Claude Code edits; `total_bytes` for both sides; `time` for every `git` call together). Credential-like paths are listed, never read.
 - `find_top`: the nearest `dir` or parent with `.git`: a folder, or a file `gitdir: …` for linked worktrees and submodules.
 - `head_blobs`: `HEAD` blobs through one `git cat-file --batch` process; `None` for paths not in `HEAD`, `Err` for blobs over the limit or not text.
-- `run_git`: a git command for the orchestrator's worktrees; output up to 1 MiB.
+- `run_git`: a git command for the orchestrator's worktrees and the Git screen; output up to 1 MiB.
+- `commit`: a commit's changed files (`diff-tree` against its first parent, or `--root`), both sides read from the commits through `cat-file --batch`, with `tree`'s limits; credential-like paths listed, never read; a commit id that is not 4 to 64 hex digits is refused before git runs.
 - `has_head` returns `Err` when git could not tell (not found, refused, over its time).
 - `summary`: a folder's git changes against HEAD (numstat; untracked files counted) and its branch, within a few seconds.
 - Tests build a repository in a fresh test folder with no user or system git config, and skip when git is not installed.
+- `base(dir, base, limits)` (stage DF3): `git merge-base BASE HEAD`, then `git diff --name-only` against that commit (the working tree, so committed and uncommitted work) and `git ls-files --others --exclude-standard` (new files); the blobs of that commit are the "before". `base` must be a name: non-empty, no leading `-`, no white space or control character, at most 200 bytes; no common commit is an error. The same limits and file reading as `tree` (`read_files`, also used by `tree`).
+- Stage G5: `tree` runs its `status` with `-c core.fsmonitor=false`, so the repository's own fsmonitor program is not started by the diff of the working tree (a test sets a program in a repository and checks it does not run). The error text of a git failure names the subcommand through `subcommand()`, which skips leading `-c NAME=VALUE` pairs, so the daemon's guard does not show in `git status: …`.
 
 ### `crates/haetty-cc/src/ide.rs`
 
@@ -87,13 +96,6 @@ haetty as Claude Code's editor (`docs/DESIGN.md` §13.5, §13.9): the WebSocket 
 - `Call` is what a JSON-RPC message asks: `Reply` (send now), `Quiet` (a notification, no answer), `OpenDiff` (an edit proposal, answered later with `accepted` or `rejected`, or never), `CloseTab` (Claude Code closed a proposal, answered in the terminal), `CloseAll` (start of a user turn: close every proposal).
 - `call` answers what Claude Code 2.1.329 calls (`docs/DESIGN.md` §13.9). The `close_tab` answer follows claudecode.nvim and VS Code; Claude Code ignores its text.
 - `accepted`: Claude Code writes `text`; an unchanged text counts as a rejection there.
-
-### `crates/haetty-cc/src/json.rs`
-
-A small JSON value, parser and writer: enough for Claude Code's hook and status-line payloads and for `--settings` (`docs/DESIGN.md` §3.6: chosen over serde_json by binary size).
-
-- Objects keep their key order; numbers are f64; nesting is limited to 128 levels.
-- `get` returns the first member with that key; `at(&["a", "b"])` is `.a.b`; `set` replaces an existing member.
 
 ### `crates/haetty-cc/src/launch.rs`
 
@@ -163,6 +165,7 @@ A session's edits in the shape Claude Code draws them, for the inline diff (stag
 - `KEEP` (64) patches per session, the newest.
 - `hunks_of`: three lines of context, a tab as two spaces. A new file has none (Claude Code shows its content, not a diff).
 - `Span` is a range of characters, end excluded. `changed_words` gives the ranges of both texts, in characters, that a word diff marks as changed (the deeper tint of a changed line).
+- `WirePatch.turn` (stage DF3): the count of `Stop` and `StopFailure` events `Patches` has seen when the edit first arrived, the same count as `ClaudeInfo.turns` (a test feeds both through `state::Claude`). A turn's edits are those with `turn` equal to `turns` while Claude Code is busy, `turns - 1` once it stopped.
 
 ### `crates/haetty-cc/src/proxy.rs`
 
@@ -200,11 +203,13 @@ The `claude` proxy (stage PH, H1; `docs/DESIGN.md` §3.13): `claude` typed in a 
 
 ### `crates/haetty-cc/src/resume.rs`
 
-Reopening a Claude Code conversation in a restored tab: `--resume ID` when Claude Code still has its transcript (after ccx's savetabs.sh). Only the file's existence is checked; it is never read.
+Reopening a Claude Code conversation in a restored tab: `--resume ID` when Claude Code still has its transcript (after ccx's savetabs.sh). Only the file's existence is checked, except where claude's folder is not known (below): then only the `cwd` fields at the start of the transcript are read, nothing else.
 
 - `claude_dir`: `CLAUDE_CONFIG_DIR`, else `~/.claude`. On Windows it is `crate::toolset::Places::of`'s folder; on Unix `CLAUDE_CONFIG_DIR`, else `HOME`'s (or without one `USERPROFILE`'s) `.claude`, an empty home value taken as given.
 - `project_key`: Claude Code's project folder name; every character that is not ASCII alphanumeric becomes `-`.
 - `transcript_path`: `<claude dir>/projects/<project key of cwd>/<id>.jsonl`; `None` for an id that is not a session id, or with no home folder.
+- `transcript_folder`: the folder a transcript's conversation ran in: the first `cwd` in its first 8 MiB (lines over 1 MiB skipped) whose `project_key` is the transcript's project folder name and that is a folder now. `None` for a file that is not `<...>/projects/<key>/<name>.jsonl`.
+- `folder_in(projects, saved, id)`: the saved folder when the transcript is under its key, else the `transcript_folder` of `<id>.jsonl` in any project folder (a shell tab such as `cmd.exe` that sends no OSC 7 saved where it started, not where its `claude` ran; 2026-12-20).
 - `resume_args`: the saved arguments without an earlier resume or continue request, plus `--resume ID`. `without_resume` drops those requests (and the value of one that has a value).
 
 ### `crates/haetty-cc/src/settings.rs`

@@ -3,8 +3,7 @@
 haetty is developed inside haetty. The **stable** instance (the installed
 version, which hosts your Claude Code sessions) is never touched by
 development. New builds run only as the **dev** instance. This page follows
-the rules in `CLAUDE.md` (Working rules: self-hosting, processes, heavy jobs,
-commits).
+the rules in `CLAUDE.md` ("Not deleted", "Autonomous work", "Judgement").
 
 ## The two instances
 
@@ -32,9 +31,8 @@ path.
 2. **Try a change in dev.** In a stable tab, in the worktree:
    - Linux: `tools/dev-run.sh` (`--debug` builds faster, `--no-build` starts
      the last build);
-   - Windows: `pwsh -ExecutionPolicy Bypass -File
-     \\wsl.localhost\<distro>\…\haetty\tools\dev-run.ps1` (`-Debug`,
-     `-NoBuild`; Bypass because scripts on `\\wsl.localhost` are unsigned).
+   - Windows (a checkout on the Windows PC; no WSL there): `pwsh -ExecutionPolicy Bypass -File
+     tools\dev-run.ps1` (`-Debug`, `-NoBuild`; Bypass because the scripts are unsigned).
      The dev daemon it starts is in that stable tab's job: it ends if the
      stable daemon is killed or crashes (not when the tab is closed).
 
@@ -55,9 +53,10 @@ path.
 5. **Heavy jobs:** at most two at a time, Linux and Windows together. The
    build, gate, check-range, e2e and soak scripts take a slot themselves
    (`tools/heavy.sh --status` shows who holds them).
-6. **Before a push:** the gate on each commit (`scripts/gate.sh`) and
-   `tools/check-range.sh origin/main..HEAD` ending in "0 failing"
-   (`CLAUDE.md`, Commits).
+6. **Before the merge into main, once:** the gate (`scripts/gate.sh`),
+   `tools/check-range.sh --tip-only origin/main..HEAD` ending in "0 failing"
+   and `scripts/e2e/run-all.sh` (RULES #27, #28; a commit before that runs
+   only the tests of what it changes, a documents-only commit layer 1 alone).
 
 ## Coordinating workers
 
@@ -81,7 +80,7 @@ use taught (its record: `docs/history/2026-11-19-pm.md`, M2):
    - say "no window and no command for the stable haetty; a dev window only through `scripts/e2e/xvfb.sh`", not "no
      haetty windows" (a classifier then refuses the e2e scripts);
    - processes by PID only: a deny rule in the person's own Claude Code settings holds it better than a brief.
-5. **Merge one worker at a time:** rebase its branch on the stage branch, fast-forward, and gate the result; the
+5. **Merge one worker at a time:** rebase its branch on the stage branch, fast-forward, and run the tests of what it changed (the gate comes once, before main); the
    merged branch's worktree is removed with palette "Remove a task's worktree" (never `--force`).
 6. **In a dev instance** a shell tab's `haetty` is the dev build (the proxy folder holds it), so `haetty task new`
    and `haetty workers` reach the dev daemon. `observe-workers = true` in the dev config lets the coordinator read the
@@ -89,7 +88,7 @@ use taught (its record: `docs/history/2026-11-19-pm.md`, M2):
 
 ## Windows build without WSL
 
-The Windows build that the installer ships is cross-compiled in WSL (mingw, with libghostty and Zig). A build with
+The Windows build that the installer ships is cross-compiled on Linux (mingw, with libghostty and Zig; the Windows PC has no WSL). A build with
 the native engine alone needs none of that:
 
 1. **Toolchain**: Rust for MSVC (`rustup default stable-x86_64-pc-windows-msvc`), and Visual Studio 2022 Build Tools
@@ -144,16 +143,17 @@ sha256, tests, soak) and your short confirmation for that replacement (changed 2
    between them and the check.
 
    The results go into `HANDOFF.md` and the release's history record. The
-   one-hour soak (`tools/overnight-soak-linux.sh night`) is not a tag
-   condition since P1c (2026-11-12); a stage that changes the PTY layer, the
-   daemon's session lifetime or the engine's memory structure runs it as its
-   own check (`docs/OPERATING.md`, "The one-hour soak"). The Windows checks
+   one-hour soak (`tools/overnight-soak-linux.sh night`) runs only for a
+   major release (the person, 2026-12-23): once on a `0.n.0` or `X.0.0`
+   candidate, after its candidate check, and a FAIL holds it; a patch
+   candidate (`0.n.m`) and a stage do not run it (`docs/OPERATING.md`, "The
+   one-hour soak"). The Windows checks
    (unit tests, smoke, installer self-test, `tools/overnight-soak.ps1`) do not
    hold the tag (P1, 2026-11-12: the v0.3.1 candidate's Windows night passed
    once in three runs of one build, stopped twice by the desktop's focus
    check). The
    release's CHANGELOG section ends with a "Windows:" line: verified (with
-   the `checks/windows-<date>` record), unverified, or known problems.
+   the Windows check record in `docs/checks/`), unverified, or known problems.
 2. **Your approval** of that commit. A tag needs it, unless you approved a
    tag in advance on stated conditions.
 3. **Tag.** An annotated `haetty-vX.Y.Z` on that commit (crate version
@@ -166,7 +166,7 @@ sha256, tests, soak) and your short confirmation for that replacement (changed 2
    to the older versions and makes it active. A stable haetty that is open
    keeps running its old version until all its windows are closed and its
    daemon has exited; then start it again.
-5. **HANDOFF.** The "current stable" section is updated only when you say
+5. **HANDOFF.** The "**Stable:**" bullet of its "Current state" is updated only when you say
    the new version is installed.
 6. **Or the in-app update** (from the first release with your key on): publish the release ("Releases"
    below); your installed haetty offers it in the settings panel — the same install, done by you in the GUI.
@@ -189,6 +189,29 @@ from a Claude Code session (`tools/release.sh` stops before signing there).
    updates; builds before it find updates and show "install it by hand".
 4. Key rotation (later): the design is in DESIGN §3.17 (`next_keys`); for now add a second key as a second
    `minisign.pub`-style block to `assets/update/haetty.pub` (every listed key is trusted).
+
+**How often, and which number** (the person, 2026-12-22; OPERATING points here).
+
+The person's words: "minor release도 자주 해줘. 너무 몰아서 0.n.0만 내놓잖아", "0.n.m도 좀 내놔야함". Until 1.0.0 a
+version is `0.n.m`. The tag, the signing and the release stay the person's (CLAUDE.md); what a session does is prepare the
+candidate and run its check ("Dev → stable" above).
+
+- **When:** a candidate is prepared as soon as `main` holds, since the last release, one or two finished stages, a
+  merged Windows branch, or a fix of a defect the person meets in use; it does not wait for a stage bundle to finish.
+  The session that finishes such a stage prepares it as its next stage (`stage.sh start RELnn`), unless the person's
+  order in HANDOFF says otherwise. At most one candidate waits for the person at a time: a newer one replaces an
+  untagged one, and its record says so.
+- **`0.n.m` (a patch):** the same protocol number (`VERSION` in `crates/haetty-proto/src/wire.rs`) as `0.n.0`, no setting
+  or command removed or renamed, no changed meaning of a written setting, and the state files read as before. Such a
+  version can be installed while `0.n.(m-1)` windows and daemons run, and they still talk to each other.
+- **`0.n.0` (a minor):** anything else: a protocol change (the daemon and windows of the old version then refuse the new
+  one, decision 18), a removed or renamed setting or command, a changed default that changes what the person sees (the
+  default engine, say), a changed state format, or a large bundle of new features (a stage bundle such as "PR").
+- **A protocol change on `main` ends the `0.n` line there:** the next candidate from `main` is `0.(n+1).0`. A fix that
+  the released `0.n` needs before then is made on a branch `rel/0.n` from the tag, with the fix's commits cherry-picked
+  and the candidate check run on that branch; such a branch is never merged back.
+- **The record:** the release's history record says which rule gave the number. A stage that raises the protocol says so
+  in its CHANGELOG section's heading (as DF3 did), so the next candidate's number is plain.
 
 **Each release.** After the candidate check passed (below, "Dev → stable"):
 
@@ -235,4 +258,4 @@ nothing in haetty's development may remove or break it (`CLAUDE.md`).
    `%LOCALAPPDATA%\haetty\tabs\last.tsv`) aside before starting; do not
    delete it, it is needed to find the cause.
 5. Tell the next development session what happened: the haetty log, the
-   version (`haetty --version`), what you did. Record it in `HANDOFF.md`.
+   version (`haetty --version`), what you did. Record it in the newest file of `docs/history/`.

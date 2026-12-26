@@ -1,7 +1,7 @@
 # The person's manual checks
 
 What automation could not show, for the person to run (CLAUDE.md "Read when the stage points to it"). Moved from
-HANDOFF §6.1 in stage PA (2026-12-05); a stage that adds a check adds it here.
+HANDOFF §6.1 in stage PA (2026-12-05); a stage that adds a check adds it here. Item numbers 18–23, 28 and 31 are not used (moved or removed); numbers are not reused.
 
 
 The re-check list of 0.3.1 and the results table (kramers 2026-11-06 and 2026-11-09, files in [`docs/checks/`](checks/)):
@@ -37,7 +37,7 @@ for a build beside your stable one use `HAETTY_INSTANCE=dev haetty …`.
    Shift+Insert; the tab bar and hints legible on your display.
 6. [kramers 2026-11-09: pass] **Mouse**: a wheel notch = one step in a full-screen program; touchpad
    scrolling smooth enough.
-7. [kramers 2026-11-09: FAIL, still in 0.2.0 (open, §6.0)] **Window**: drag the edge to resize (padding while dragging); HiDPI
+7. [kramers 2026-11-09: FAIL, still in 0.2.0] **Window**: drag the edge to resize (padding while dragging); HiDPI
    150–200 % on Wayland and moving between monitors of different scale;
    dark title bar on GNOME/KDE X11 (`_GTK_THEME_VARIANT`) and the dark
    adwaita decorations on Wayland.
@@ -94,13 +94,13 @@ for a build beside your stable one use `HAETTY_INSTANCE=dev haetty …`.
 29. [kramers 2026-11-09: not run] **Windows GUI end-to-end runs** (`tabs.ps1`, `orchestrator.ps1`; need
     a desktop nobody uses): at night with item 30's `-GuiE2E` (`RESULT
     GUI-TABS` / `GUI-ORCHESTRATOR`), or by hand (`pwsh -ExecutionPolicy
-    Bypass -File scripts\e2e\windows\tabs.ps1 -Exe <haetty.exe>`). Expect
-    GUI-TABS FAIL for `63822de` (the Hangul rename fix is `6a67b22`);
-    `main` passed 14/14 and 17/17 (V6).
+    Bypass -File scripts\e2e\windows\tabs.ps1 -Exe <haetty.exe>`). The old
+    `63822de` failed GUI-TABS (the Hangul rename fix is `6a67b22`); `main` passed 14/14 and 17/17 (V6).
 
 30. **Night runs.** Windows PC: `tools/overnight-soak.ps1` from a PowerShell window (the command, the rules and
     the result file: `docs/dev-commands.md`, "Windows night run"). kramers: the short soak is in the candidate check;
-    the one-hour soak is a stage's own check (`docs/dev-commands.md`, "Short soak", "One-hour soak"; P1c).
+    the one-hour soak and the Windows night run only for a major release's candidate (2026-12-23; `docs/dev-commands.md`,
+    "Short soak", "One-hour soak").
 
 
 32. [kramers 2026-11-09: open: the 2026-11-09 run was on 0.2.0 and failed (see 7)] **A7 again on kramers** (fixed after `b442fff`): Wayland, lid closed,
@@ -161,6 +161,11 @@ for a build beside your stable one use `HAETTY_INSTANCE=dev haetty …`.
     settings panel's Updates) was done by the person 2026-11-22.
 39. [new, PD 2026-11-22] **Edit blocks side by side** in real use (docked sidebar, HiDPI): blocks redrawn, a click on
     `⇄` turns one back, the palette's "Toggle inline diff layout" (record, "For the person").
+40. [new, MV1 2026-12-24] **Two panes in real use** (record `history/2026-12-24-mv1.md`): Ctrl+Shift+\\, a Claude Code
+    tab in each pane; while one asks a permission question in the unfocused pane, type in the focused one: no key
+    reaches the question, and Ctrl+Shift+arrow then answering works. Narrow the window: the sidebar goes first, then
+    one pane with `1/2`; Claude Code redraws once per act, not on every event. Real mouse: a click into the other pane
+    only focuses it, a selection stays inside its pane, the wheel scrolls the pane under the pointer.
 
 #### C. Windows 11 (and 10 where noted)
 

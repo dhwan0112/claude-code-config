@@ -7,7 +7,7 @@ sessions (programs in pseudo-terminals) live in a per-user daemon,
 a command palette and a config file, and in Claude Code tabs it adds
 attention marks, a status row, a sidebar (agents, files, workers, log) and a diff view of the last
 edit, fed by Claude Code's hooks and status line. Terminal emulation is
-libghostty-vt; the window draws on the CPU (winit + softbuffer + swash).
+haetty's own engine in Rust (`haetty-vt`) by default, or libghostty-vt with `engine = ghostty`; the window draws on the CPU (winit + softbuffer + swash).
 `haetty-headless` runs programs without a window for testing.
 
 ```sh
@@ -44,8 +44,8 @@ haetty hook EVENT        (run by Claude Code)
 haetty statusline        (run by Claude Code)
 ```
 
-- `haetty` runs your shell (`$SHELL`, else `/bin/sh`; Windows `%COMSPEC%`,
-  else `cmd.exe`); `haetty claude` runs a program directly. `haetty gui ...`
+- `haetty` runs your shell (`$SHELL`, else `/bin/sh`; Windows: Windows PowerShell,
+  `powershell.exe -NoLogo`, else `%COMSPEC%`, else `cmd.exe`; `new-tab-program` changes it); `haetty claude` runs a program directly. `haetty gui ...`
   is the same as `haetty ...`.
 - Subcommands must be the first word. The names `gui`, `daemon`, `status`,
   `events`, `screen`, `install-desktop`, `completions`, `hook`, `statusline` are subcommands, and `run` and
@@ -157,8 +157,11 @@ everywhere.
 
 Each tab is a daemon session. The tab bar (one row, on the terminal's own
 background; the active tab in the text colour with a thin line under it,
-the others dim) appears from two tabs on; click a tab to select it. A new tab runs the program the window was
-started with, in the active tab's folder. Tab names: your own (Ctrl+Shift+R;
+the others dim) appears from two tabs on; click a tab to select it. A new tab runs the program `new-tab-program` names (empty: your login shell,
+`$SHELL`; on Windows Windows PowerShell (`powershell.exe -NoLogo`; `new-tab-program = cmd.exe` gives cmd back); a window started as `haetty -- PROGRAM` keeps opening PROGRAM),
+in the active tab's folder (`new-tab-folder = home`: always in your home folder); a window's first tab starts in your home folder, or in the terminal's folder when a terminal started haetty (`start-folder`). The setting applies to the next new tab; tabs that are open or come back from a
+tab set keep the program they had. A program that is not found opens the default shell and the status line
+says so. `new-tab-program` can also be the name of a shell profile (below). Tab names: your own (Ctrl+Shift+R;
 an empty name brings the automatic one back), else Claude Code's session
 name, else for Claude Code tabs `repo:branch` of the tab's folder, else the
 title (without Claude Code's leading state glyph),
@@ -169,6 +172,25 @@ when its program exits and `haetty` returns the program's exit code.
 Application shortcuts use Ctrl+Shift (plus Ctrl+Tab, Alt+digit and Ctrl+, for the
 settings); plain Ctrl+letter keys go to the program.
 
+Shell profiles: haetty looks for the shells installed on the machine (Linux and macOS: your login shell, `/etc/shells`, and bash, zsh, fish,
+nu, pwsh, dash, ksh, tcsh, xonsh and elvish on `PATH`, each file once; Windows: `cmd`, Windows PowerShell, `pwsh` when installed, Git Bash, each WSL distribution
+(`wsl.exe -l -q`, never `docker-desktop`), MSYS2 (`C:\msys64`) and Cygwin (`C:\cygwin64`); the default is marked, on Windows
+PowerShell) when it starts and when the settings screen opens, and lists them with the profiles you write in the config file. Settings, Terminal,
+`new-tab-program` picks one from the list (typing a program stays possible). Ctrl+Shift+1 … Ctrl+Shift+9 open the first nine profiles
+in a new tab; the order is: `profile-order` names first, then your written profiles in file order, then the found ones. A number without a profile
+only shows a hint.
+
+```
+profile.dev.command = pwsh -NoLogo -NoProfile
+profile.dev.title = PowerShell, quick
+profile.bash.hidden = true
+profile-order = dev, zsh, fish
+keybind = ctrl+shift+1=unbind
+```
+
+Ctrl+Shift+digit goes to haetty and not to the program in the tab (with the kitty keyboard protocol a program would have received it).
+`keybind = ctrl+shift+1=unbind` gives a key back.
+
 | Action | Default | `keybind` action |
 |---|---|---|
 | New tab | Ctrl+Shift+T | `new_tab` |
@@ -176,15 +198,22 @@ settings); plain Ctrl+letter keys go to the program.
 | Next tab | Ctrl+Tab, Ctrl+PageDown | `next_tab` |
 | Previous tab | Ctrl+Shift+Tab, Ctrl+PageUp | `previous_tab` |
 | Go to tab N | Alt+1 … Alt+9 | `goto_tab:N` (1–9) |
+| New tab with shell profile N | Ctrl+Shift+1 … Ctrl+Shift+9 | `profile:N` (1–9) |
 | Command palette | Ctrl+Shift+P | `command_palette` |
 | Copy the selection | Ctrl+Shift+C | `copy` |
 | Paste | Ctrl+Shift+V, Shift+Insert, Paste key; Windows also Ctrl+V | `paste` |
 | Diff overlay (Claude Code tabs): last edit, `m` → vs HEAD → working tree | Ctrl+Shift+D | `diff_view` |
 | Rename tab | Ctrl+Shift+R | `rename_tab` |
+| Split pane right (one pane only: adds an empty pane after it and focuses it) | Ctrl+Shift+\ | `split_right` |
+| Split pane down | Ctrl+Shift+- | `split_down` |
+| Focus pane left / right / above / below | Ctrl+Shift+←, →, ↑, ↓ | `focus_pane_left`, `focus_pane_right`, `focus_pane_up`, `focus_pane_down` |
+| Move the pane's active tab to the pane left / right / above / below (the focus follows) | Ctrl+Shift+Alt+←, →, ↑, ↓ | `move_tab_to_pane_left`, `move_tab_to_pane_right`, `move_tab_to_pane_up`, `move_tab_to_pane_down` |
+| Close pane (only while split; its tabs go to the other pane) | Ctrl+Shift+X | `close_pane` |
 | Settings panel ([Settings](#settings)) | Ctrl+, | `settings` |
 | Updates ([Updates](#updates)) | — (palette) | `updates` |
 | Reopen a closed tab (last 20) | — (palette) | `reopen_closed_tab` |
 | Detach tab (keeps running) | — (palette) | `detach_tab` |
+| End session on host (a tab of another device's session: ends that session there) | — (palette) | `end_session` |
 | Attach detached sessions | — (palette) | `attach_detached` |
 | New task (a worker in a git worktree) | — (palette) | `new_task` |
 | New task on host… | — (palette) | `new_task_on_host` |
@@ -192,11 +221,13 @@ settings); plain Ctrl+letter keys go to the program.
 | Remove a task's worktree | — (palette) | `remove_task_worktree` |
 | Sidebar: show or hide (narrow window: over the terminal) | Ctrl+Shift+S | `status_panel` |
 | Sidebar: keyboard (↑/↓, ←/→, Enter, Esc; narrow window: over the terminal) | Ctrl+Shift+E | `focus_sidebar` |
+| Docked diff: keyboard (j/k, n/p, ]/[, v, m, r; Esc gives it back; never while Claude Code asks) | Ctrl+Shift+G | `focus_diff` |
 | Sidebar wider / narrower | — (palette) | `status_panel_wider` / `status_panel_narrower` |
 | All agents (every tab, the longest waiting first) | Ctrl+Shift+A | `all_agents` |
 | Sessions: every Claude Code conversation (open, continue, fork) | Ctrl+Shift+O | `sessions` |
 | Processes of this tab's session (`x` ends the selected one) | Ctrl+Shift+K | `processes` |
 | Fleet: every machine's sessions and workers, and who waits for you | Ctrl+Shift+F | `fleet` |
+| Git: repositories, their state, log and diffs (read only) | — (palette) | `git` |
 | Save tabs as the set "saved" | — (palette) | `save_tabs` |
 | Open saved tabs | — (palette) | `open_saved_tabs` |
 | Open the previous run's tabs | — (palette) | `open_previous_tabs` |
@@ -206,6 +237,10 @@ settings); plain Ctrl+letter keys go to the program.
   again within 3 s closes the tab; the palette's "Close tab" does the same
   (its hint reads "Close tab again, or Ctrl+Shift+W, closes this tab"). There is
   no dialog. An exited tab closes on the first press.
+  A tab of another device's session closes on the first press and only
+  detaches it: the session keeps running on its host (hint `detached · still
+  runs on HOST`), the tab is not put on the reopen list, and the session list
+  attaches it again. The palette's "End session on host" ends it there.
 - Command palette (Ctrl+Shift+P): lists every action with its shortcut.
   Type to filter, arrow keys to move, Enter to run, Esc to close.
 - Alt+digit is also bash/readline's numeric argument; rebind it if you need
@@ -297,6 +332,11 @@ haetty looks for a newer release by itself and installs one when you say so (DES
   in shell tabs end; Claude Code tabs come back with `--resume` — waits for the daemon to exit, and starts the new
   version. **Later**: the new version starts the next time haetty starts after its daemon has exited. A new version
   that does not stay up for 20 seconds is rolled back by itself, and the panel says so.
+- **What still runs.** A new version that speaks another daemon protocol starts only once this daemon has ended, and
+  the daemon runs while any session does. So the Updates group shows a **Still running** row before you download:
+  how many sessions are open in other windows and how many run without a window (detached workers, held or ended
+  tabs). **Download and install** then takes a second press, and **Restart now**'s first press names them and selects
+  **Later**. haetty ends none of them; close them yourself, then restart.
 - **Manual installs** stay as they were: `tools/install-stable.sh` (Linux) and `install-stable.ps1` (Windows) use
   the same layout code; releases and keys: `docs/SELF-HOSTING.md`, "Releases".
 
@@ -330,11 +370,19 @@ keybind = ctrl+shift+n=new_tab
 | `window-padding-color` | `background` / `extend` / `extend-always` (as in Ghostty) | `extend` |
 | `decorations` | `auto` / `native` / `integrated` / `none` — auto: the system's title bar where it takes the theme's colour (Windows 11, X11), haetty's own (integrated) on Wayland; integrated is Linux only (Windows: native) | `auto` |
 | `settings-button` | `auto` / `always` / `never` — the dim ⚙ that opens the settings: auto: always in a Claude Code tab's status row, in other tabs only while the pointer is near the bottom-right corner; always: in other tabs whenever the pointer is in the window; never: no button (Ctrl+, and the palette's "Settings" stay) | `auto` |
+| `pane-min-cols` | columns (40–400): the narrowest pane beside another; two panes side by side need twice this plus one column (the docked sidebar undocks first), else only the focused pane is shown | `80` |
 | `scrollback-limit` | bytes of scrollback per session, as in Ghostty (plain bytes, `_` allowed; rows of 120 columns take ~1.1 KB, the default keeps ~11 000 of them) | `12000000` |
 | `copy-on-select` | `true` / `false` / `clipboard` — what a finished mouse selection is copied to, as in Ghostty: `true` the primary selection (pasted with a middle click; Linux), `clipboard` the primary selection and the clipboard, `false` nothing until Ctrl+Shift+C ([Selecting and copying](#selecting-and-copying)); Windows has no primary selection: `true` copies nothing there | `true` |
 | `selection-clear-on-typing` | `true` / `false` — a key that types something clears the selection (Esc and a click outside it always do) | `true` |
 | `selection-esc` | `clear` / `clear-and-send` — Esc while text is selected: `clear` only clears the selection (the program does not see the key); `clear-and-send` clears it and sends the Esc to the program too, so one press also stops Claude Code | `clear` |
 | `selection-word-chars` | the characters that end a word for a double click, besides spaces and tabs (always); Ghostty's default list | `'"│`|:;,()[]{}<>$` |
+| `new-tab-program` | the program a new tab opens: a profile's name (the settings panel lists them; see `profile.NAME.command`) or a program with its arguments, space-separated and quoted like `worker-command`: `new-tab-program = pwsh -NoLogo`, `new-tab-program = "C:\Program Files\PowerShell\7\pwsh.exe"`. Empty opens the platform's default shell. A value that is one word and the name of a profile opens that profile; anything else is a program Applies to the next new tab and to the first tab of a window; tabs reopened from a saved tab set and running sessions keep the program they had; a window started as `haetty -- PROGRAM` keeps opening PROGRAM. A program that is not found opens the default shell and says so in the status line. Shell integration (cwd, prompt marks) is injected into bash and zsh only and only without arguments | empty: your login shell (`$SHELL`; Windows: `%COMSPEC%`) |
+| `profile.NAME.command` | a shell profile named NAME (letters, digits, `.`, `_`, `-`): the program a profile opens in a new tab, with its arguments, written like `new-tab-program`. A name that a found profile has (`bash`, `zsh`, `cmd`, …) replaces the found program. Profiles are numbered in the order of `profile-order`, then the written ones in file order, then the found ones; Ctrl+Shift+1 … Ctrl+Shift+9 open the first nine (file only, one line per profile) | none: the profiles haetty finds on this machine |
+| `profile.NAME.title` | the name the settings list shows for the profile NAME, written or found (file only) | the name |
+| `profile.NAME.hidden` | `true` hides the profile NAME (written or found) from the list and the numbering; `new-tab-program = NAME` still opens it (file only) | `false` |
+| `profile-order` | profile names, comma-separated, that come first in this order: the first is profile 1 (Ctrl+Shift+1), the second profile 2, and so on; a name that does not exist on this machine is skipped, profiles not named follow in their usual order (file only) | written profiles, then found ones |
+| `start-folder` | `auto` / `home` / `launch` — the folder of a window's first tab, and of a new tab when the active tab has none: `home` is your home folder (`%USERPROFILE%` on Windows, `$HOME` elsewhere); `launch` the folder haetty was started in (on Windows a start in the Windows folder or System32 means home); `auto` is `launch` when haetty was started from a terminal (`cd repo` then `haetty`) and `home` otherwise (Start menu, taskbar, desktop, a file manager). A written value wins over `auto`'s guess. Later new tabs follow `new-tab-folder`; tabs reopened from a saved tab set keep theirs | `auto` |
+| `new-tab-folder` | `active` / `home` — the folder of a new tab (Ctrl+Shift+T, a profile's Ctrl+Shift+1 … 9, the palette): `active` the active tab's folder (when it has none, the window's start folder, `start-folder`); `home` always your home folder. Tabs with a folder of their own keep it: reopened from a tab set, workers in their worktree, tabs of a remote host, a window's first tab (`start-folder`) | `active` |
 | `restore-tabs` | `true` / `false` — reopen the previous run's tabs at start | `true` |
 | `sidebar` | `auto` / `hide` — auto: the sidebar on the right from `sidebar-min-cols` columns on, for every tab (Ctrl+Shift+S hides or shows it; a narrower window shows it over the terminal); hide: only over the terminal, on Ctrl+Shift+S | `auto` |
 | `sidebar-width` | columns, the line included (24–80); the palette's "Sidebar wider" / "Sidebar narrower" change it for the window | `42` |
@@ -345,10 +393,12 @@ keybind = ctrl+shift+n=new_tab
 | `sidebar-log` | `true` / `false` — the Log section (the tab's recent events) | `true` |
 | `diff-view` | `auto` / `split` / `stacked` — the diff overlay's layout: auto: side by side from `diff-split-cols` columns on, else stacked; split: side by side; stacked: one column | `auto` |
 | `diff-split-cols` | columns (40–400): the width from which `diff-view = auto` shows the diff side by side | `100` |
+| `diff-dock` | `auto` / `off` — auto: the diff key docks the diff beside the program when the window leaves the program at least 80 columns and the panel at least `diff-split-cols`; the program's grid narrows by the panel's width, once on opening and once on closing, and keys stay with the program; else, and with off, the overlay as before | `off` |
 | `diff-after-edit` | `true` / `false` — an edit by Claude Code in the active tab opens the diff overlay on that file | `false` |
 | `restore-claude-args` | `saved` / `none` — a resumed `claude` (restored tab, reopened tab, restart after an update): saved: with the arguments it was started with (model, permission mode, added folders; not its prompt, resume, session or `--settings` arguments, nor values that look like keys), as `claude ARGS --resume ID`; none: `claude --resume ID` only | `saved` |
 | `restore-claude` | `resume` / `shell` — a shell tab saved while `claude` ran in it: reopen the shell and run `claude --resume ID` there, or the shell only | `resume` |
-| `engine` | `ghostty` / `native` — the terminal engine of new tabs: libghostty-vt, or haetty's own (DESIGN.md §10; a build without libghostty always runs native) | `ghostty` |
+| `engine` | `native` / `ghostty` — the terminal engine of new tabs: haetty's own (the default), or libghostty-vt (DESIGN.md §10; a build without libghostty always runs native) | `native` |
+| `diff-syntax` | `on` / `off` — the diff overlay colours keywords, strings, numbers, comments and type names of ten language families chosen by the file's extension (Rust, C and C++, Python, JavaScript and TypeScript, shell, JSON, TOML and YAML, Markdown, Go, Java), with colours 3, 2 and 6 and the theme's greys; other files and lines over 2000 characters stay uncoloured; the inline form is not changed | `off` |
 | `inline-diff` | `split` / `unified` — Claude Code's edit blocks: split: haetty redraws a block side by side in place when it matches an edit the hooks reported (the program and its output do not change); unified: as Claude Code draws them | `split` |
 | `inline-diff-min-cols` | columns (40–400): the program area's width from which `inline-diff = split` redraws edit blocks | `110` |
 | `claude-integration` | `true` / `false` — hooks and status line in Claude Code tabs | `true` |
@@ -371,6 +421,9 @@ keybind = ctrl+shift+n=new_tab
 | `tailnet-port` | the TCP port of the tailnet listener (file only) | `47501` |
 | `tailnet-allow` | the node names (as Tailscale shows them, without the tailnet suffix) that may connect, separated by commas or spaces; empty accepts nobody, so a listener with no names is never used (file only) | empty: nobody |
 | `mcp-task-repos` | the repositories a tool started as `haetty mcp --tasks NAME` may make tasks in, separated by commas: absolute folders, each the top folder of a git repository (file only) | empty: no repository, so `haetty mcp --tasks` makes no task |
+| `git-github-hosts` | more host names the `gh` tool serves (GitHub Enterprise), separated by commas, for the Git screen's hubs column (key H); github.com needs no entry (file only) | empty: the Git screen's hubs column knows github.com only |
+| `git-gitlab-hosts` | more host names the `glab` tool serves (self-managed GitLab), separated by commas, for the Git screen's hubs column (key H); gitlab.com needs no entry (file only) | empty: the Git screen's hubs column knows gitlab.com only |
+| `git-repos` | more folders the Git screen (palette "Git") lists, separated by commas: absolute folders inside git repositories; one that is not in a repository is counted on the screen's top line (file only); on a machine that others connect to, the same setting lists what its daemon offers the Git screen | empty: the Git screen lists the repositories of open tabs and tasks only |
 | `mcp-task-start` | `held` / `at-once` — a worker that a tool made through `haetty mcp --tasks` starts held: its session exists and the sidebar's Workers shows `held · by NAME · click to start`, but claude runs only after your click or Enter. `at-once` lets your window start it without the click; that is done only when the worker command is the plain `claude` and its arguments carry no `--dangerously-skip-permissions`, `--allow-dangerously-skip-permissions`, `--permission-mode` other than `default` or `plan`, `--settings`, `--allowedTools` or `--allowed-tools`, otherwise the worker stays held and the line says `at-once ignored`. A permission default set in Claude Code's own settings is not read by haetty and not seen: with such a default (for example bypass or auto), `at-once` runs an outside brief without questions (file only) | `held` |
 | `notifications` | `true` / `false` — desktop notification (Linux `notify-send`) when Claude Code waits and the window is unfocused | `true` |
 | `observe-new-tabs` | `true` / `false` — new tabs start observable by `haetty screen` / `haetty events` ([Observing a tab](#observing-a-tab-read-only)) | `false` |
@@ -487,7 +540,7 @@ environment variables.
 - Tabs whose folder no longer exists are skipped (logged). A Claude Code
   conversation that is running in any tab or window is never opened (or
   resumed) a second time.
-- A reopened tab is a new session: the program is started again. For
+- A reopened tab is a new session: the program it had is started again, whatever `new-tab-program` says now. For
   Claude Code tabs see [Resume](#resume).
 - A renamed tab keeps its name in tab sets; automatic names are worked out
   again.
@@ -622,6 +675,32 @@ shows a row's summary, `z` folds a machine. It reads only while open (every 2 s,
 machine, at most 200 rows for each), never opens a connection and answers nothing. `haetty fleet [--json]` and the MCP
 tool `fleet` give the same rows, observable tabs only and no command lines; machines other than this one come from the
 last list the window got, with `as_of`.
+
+**Git (palette "Git").** The git repositories of your open tabs, of tasks and their worktrees, and of the folders
+the `git-repos` setting names, on one screen: each with its branch, how far it is ahead (`↑`) or behind (`↓`) its
+upstream, and its changed and untracked files; a worktree under its repository. The right side shows the selected
+repository's newest 200 commits. Enter goes to the log, Enter on a commit shows its diff, `d` the working tree's
+diff, `t` opens a new tab in the repository, `f` opens a new tab there that runs `git fetch --all --prune` (any login
+prompt is git's own, in that tab), `r` reads again, Esc goes back or closes. The log draws the commit graph. `c` shows
+the repository's changes, staged and not staged: Space stages or unstages a file, `+`/`-` all of them, Enter shows a
+file's diff where `]`/`[` pick a hunk and `s`/`u` stage or unstage it, `c` commits with a one-line message and `a`
+amends the last commit. `b` lists the branches (Enter switches, `n` new, `m` rename, `D` delete a merged one) and `w`
+the worktrees (Enter lists one, `t` opens a tab, `n` adds one for a new branch beside the repository, `D` removes one
+without changes). `p` and `P` open a tab that pulls (`--ff-only`) or pushes the current branch (a branch without an
+upstream asks `y` first); in the branches column `M` merges and `R` rebases, after `y`. A conflict lists its files
+(`x`); Enter shows ours and theirs side by side, `o`/`t` take a side, `b` shows the base, `a` marks the file resolved, `e` opens
+your editor in a tab, `C` continues and `A` aborts. `H` lists the open pull requests (GitHub) or merge requests (GitLab)
+of the repository, or its issues (`i`), through the `gh` or `glab` you have installed and are logged in to (haetty never
+reads their configuration or login, and runs no `auth` command): Enter opens one in the browser, `C` checks it out into a
+branch `hub-pr-N` or `hub-mr-N` after `y` (not while the repository has changes), `n` opens a tab that runs `gh pr
+create` or `glab mr create`, `s` goes to the next hub remote and `r` reads again; it is read only when you press
+one of these. Hosts other than github.com and gitlab.com are named in `git-github-hosts` and `git-gitlab-hosts`. It uses the
+`git` you have installed and asks for no login; a login for a pull or push is git's own, in its tab; nothing is forced
+or discarded.
+A host you are already connected to with `ssh-host.NAME.daemon = yes` shows under its name the repositories listed
+on that machine (its own `git-repos` and `mcp-task-repos`, its tasks and live sessions), read only: log, changes,
+branches, worktrees and the working tree's diff through its daemon (haetty 0.13 there, protocol 34); `f`, `p` and `t`
+open a tab on that machine in the repository. With the link down the rows stay dimmed with `as of`.
 
 **Connections (palette "Connections").** What Claude Code has connected for the active tab's project, read from its
 own files and never written: the MCP servers by scope (local, project, user) with their transport, the numbers of

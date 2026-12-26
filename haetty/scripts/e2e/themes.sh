@@ -30,7 +30,7 @@ check "palette reload -> CGA (tab 2)" 141414 d03333
 xdotool key alt+1; check "palette reload -> CGA (tab 1)" 141414 d03333
 conf "IBM 5153 CGA (Black)" 10
 HAETTY_SOCKET=$W/rt2/d.sock HAETTY_CONFIG_DIR=$W/cfg2 HAETTY_STATE_DIR=$W/state2 HAETTY_DUMP_FRAME=$W/other.ppm HAETTY_LOG_FILE=$W/other.log \
-  setsid $BIN --cols 20 --rows 3 --restore-tabs false sh -c 'exec sleep 600' > /dev/null 2>&1 < /dev/null & OP=$!
+  setsid $BIN --cols 20 --rows 3 --restore-tabs false --start-folder launch sh -c 'exec sleep 600' > /dev/null 2>&1 < /dev/null & OP=$!
 OW=$(timeout 10 xdotool search --sync --onlyvisible --pid $OP | head -1); xdotool windowfocus $OW; sleep 1; xdotool windowfocus $GW
 check "focus reload -> CGA Black (tab 1)" 000000 c40000
 xdotool key alt+2; check "focus reload -> CGA Black (tab 2)" 000000 c40000

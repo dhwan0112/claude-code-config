@@ -46,6 +46,24 @@ fn remote_spec(set: &SshHost, claude: bool) -> TabSpec {
     TabSpec { program: program.into(), args, cwd: dir.map(str::to_string), ..TabSpec::default() }
 }
 
+fn remote_tab_spec(set: &SshHost, up: bool, host: &str, cwd: &str, command: Option<&str>) -> Result<TabSpec, String> {
+    let short = crate::hosts::short(host);
+    if !up {
+        return Err(format!("{short} is not connected"));
+    }
+    if set.shell != RemoteShell::Posix {
+        return Err(format!("{short} has no posix shell for a tab in a folder"));
+    }
+    if cwd.is_empty() || cwd.contains('\0') {
+        return Err("not a folder".into());
+    }
+    Ok(TabSpec {
+        program: "/bin/sh".into(),
+        args: vec!["-c".into(), crate::hosts::remote_command(Some(cwd), command)],
+        ..TabSpec::default()
+    })
+}
+
 fn saved_spec(t: &SavedTab, set: &SshHost) -> TabSpec {
     TabSpec {
         program: t.program.clone(),
@@ -120,11 +138,19 @@ impl Win {
         Ok(())
     }
 
+    pub(super) fn open_remote_in(&mut self, host: &str, cwd: &str, command: Option<&str>) -> Result<(), String> {
+        let up = self.link_of(host).and_then(Link::up).is_some();
+        let spec = remote_tab_spec(&self.cfg.ssh_host(host), up, host, cwd, command)?;
+        self.placeholder(host, spec, None)?;
+        self.realize_or_connect(host);
+        Ok(())
+    }
+
     fn placeholder(&mut self, host: &str, spec: TabSpec, id: Option<String>) -> Result<(), String> {
         self.remote_seq += 1;
         let known = id.is_some();
         let id = id.unwrap_or_else(|| format!("pending-{}", self.remote_seq));
-        let size = self.term_grid_for(false, self.tabs.len() + 1);
+        let size = self.grid_for_new(false);
         let remote = Remote { host: host.to_string(), live: false, known, ts: false };
         self.push_tab(RemoteSession::unreachable(&id), spec, size, false, Some(remote))
     }
@@ -242,6 +268,7 @@ impl Win {
                 self.log_link(k);
             }
         }
+        self.git_sync_hosts();
         self.full = true;
         self.recompose();
     }
@@ -286,6 +313,7 @@ impl Win {
             live.len()
         );
         self.realize(&host, &live);
+        self.git_link_up(&host);
     }
 
     pub(super) fn link_said(&mut self, host: &str, gen: u64, text: String, open: bool) {
@@ -296,7 +324,8 @@ impl Win {
         if !asked && self.links[k].asks() {
             self.log_link(k);
         }
-        if self.tabs.get(self.active).and_then(|t| t.remote.as_ref()).is_some_and(|r| r.host == host) {
+        let git = self.git_sync_hosts();
+        if git || self.tabs.get(self.active).and_then(|t| t.remote.as_ref()).is_some_and(|r| r.host == host) {
             self.full = true;
             self.recompose();
         }
@@ -343,7 +372,7 @@ impl Win {
 
     fn create_remote(&mut self, i: usize) -> Result<String, String> {
         let host = self.tabs[i].remote.as_ref().map(|r| r.host.clone()).unwrap_or_default();
-        let size = self.term_grid_for(false, self.tabs.len());
+        let size = self.grid_for_tab(i);
         let spec = &self.tabs[i].spec;
         let create = CreateSpec {
             program: spec.program.clone(),
@@ -389,6 +418,7 @@ impl Win {
                 r.live = false;
             }
         }
+        self.git_sync_hosts();
         self.full = true;
         self.recompose();
     }
@@ -416,6 +446,9 @@ impl Win {
                 self.connect_link(k);
                 self.recompose();
             }
+        }
+        if self.git_sync_hosts() {
+            self.recompose();
         }
         self.links.iter().filter(|l| wanted.contains(&l.host) || l.up().is_some()).filter_map(Link::next).min()
     }
@@ -447,6 +480,7 @@ impl Win {
             log::info!("remote {}: retry at once (Enter)", crate::hosts::short(&host));
             self.links[k].retry_now();
             self.connect_link(k);
+            self.git_sync_hosts();
             self.recompose();
             return true;
         }
@@ -567,6 +601,35 @@ mod tests {
             assert_eq!((&s.program, &s.args, s.cwd), (&made.program, &made.args, made.cwd), "{shell:?}");
             assert_eq!(saved_spec(&t, &SshHost { dir: String::new(), ..set }).cwd, None, "{shell:?}");
         }
+    }
+}
+
+#[cfg(test)]
+mod remote_tab_tests {
+    use super::*;
+
+    #[test]
+    fn a_tab_in_a_repository_folder_is_refused_when_the_link_is_down_and_never_starts_a_connection() {
+        let set = SshHost { daemon: true, ..SshHost::default() };
+        let down = remote_tab_spec(&set, false, "kim@pauli", "/srv/rapid", Some("git fetch --all --prune"));
+        assert_eq!(down.unwrap_err(), "pauli is not connected");
+        let link = Link::new("kim@pauli");
+        assert!(link.up().is_none());
+    }
+
+    #[test]
+    fn a_tab_in_a_repository_folder_changes_into_it_and_runs_only_the_given_command() {
+        let set = SshHost { daemon: true, ..SshHost::default() };
+        let s = remote_tab_spec(&set, true, "pauli", "/srv/my rapid", Some("git pull --ff-only")).unwrap();
+        assert_eq!(s.program, "/bin/sh");
+        assert_eq!(s.args[0], "-c");
+        assert!(s.args[1].starts_with("cd '/srv/my rapid' && exec env "), "{}", s.args[1]);
+        assert!(s.args[1].ends_with(" -c 'git pull --ff-only'"), "{}", s.args[1]);
+        let shell = remote_tab_spec(&set, true, "pauli", "/srv/rapid", None).unwrap();
+        assert!(!shell.args[1].contains(" -c '"), "{}", shell.args[1]);
+        assert!(remote_tab_spec(&set, true, "pauli", "", None).is_err());
+        let cmd = SshHost { shell: RemoteShell::Cmd, ..set };
+        assert!(remote_tab_spec(&cmd, true, "pauli", "C:\\work", None).is_err());
     }
 }
 

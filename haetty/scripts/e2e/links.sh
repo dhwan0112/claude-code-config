@@ -14,7 +14,7 @@ printf '\033[4mone\033[0m \033[4:2mtwo\033[0m \033[4:3mthree\033[0m \033[4:4mfou
 printf '\033]8;id=n;file:///tmp/notes.txt\033\\notes\033]8;;\033\\\r\n'
 exec sleep 600
 EOF
-setsid $BIN --cols 60 --rows 10 --restore-tabs false sh $W/prog.sh > /dev/null 2>&1 < /dev/null & GP=$!
+setsid $BIN --cols 60 --rows 10 --restore-tabs false --start-folder launch sh $W/prog.sh > /dev/null 2>&1 < /dev/null & GP=$!
 GW=$(timeout 10 xdotool search --sync --onlyvisible --pid $GP | head -1); sleep 2
 for i in 1 2 3 4 5 6 7 8 9 10; do xdotool windowfocus --sync $GW 2>/dev/null; [ "$(xdotool getwindowfocus 2>/dev/null)" = "$GW" ] && break; sleep 0.3; done
 eval "$(xdotool getwindowgeometry --shell $GW)"

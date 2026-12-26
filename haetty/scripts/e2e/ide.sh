@@ -35,7 +35,7 @@ start() {
 stop() { kill $GP 2>/dev/null; sleep 0.5; haetty_stop_daemon "$BIN"; sleep 0.6; }
 cd $W/work || exit 2
 
-start --cols 110 --rows 30 --restore-tabs false
+start --cols 110 --rows 30 --restore-tabs false --start-folder launch
 typ "claude"; sleep 2
 grep -q "initialize: 2024-11-05" $W/client.log 2>/dev/null && ok "claude through the proxy connected with the lock's token" || bad "connect" "$(cat $W/client.log 2>&1)"
 port=$(ls $W/claude/ide 2>/dev/null | sed -n 's/\.lock$//p')

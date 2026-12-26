@@ -43,7 +43,7 @@ and `events.log`, the user PATH); no haetty process of the person's was signalle
 Not reproduced: at the time of the check the haetty button showed the haetty icon. Best fit, not established: the
 button seen was the 0.10.0 window started from the build copy, with the 0.10.0 drawing (a `>_` on a nearly black
 background) and a file name for its label, because no shortcut carries the window's id and the exe had no version
-resource; or the pinned Windows Terminal next to it. The question is waiting-for-person 16.
+resource; or the pinned Windows Terminal next to it. The question is waiting-for-person 75.
 
 What haetty lacked, shown on the taskbar: with no shortcut carrying the window's AppUserModelID (the installed 0.10.0
 shortcut, every dev instance, every build copy), the shell names the button after the exe's `FileDescription`, and
@@ -85,7 +85,7 @@ warns when `windres` is missing, and nothing checked that the built exe has its 
 
 ## Not verified
 
-- What the person saw: which button, when, and which logo they expected (waiting-for-person 16).
+- What the person saw: which button, when, and which logo they expected (waiting-for-person 75).
 - The taskbar after a reinstall from this branch or main: the shortcut with the id, the button named from the
   shortcut, the black icon on the Start menu entry. Nothing was installed here.
 - The Windows icon cache after the junction moves to a version with a different icon (the shell drew 0.10.0's for
@@ -104,3 +104,33 @@ warns when `windres` is missing, and nothing checked that the built exe has its 
    `Get-Process haetty | Select-Object Id, Path` gives `current\haetty.exe`.
 3. Look at the taskbar button: expected the black haetty icon (orange bar and `>`, grey `_`) and the name `haetty`
    on hover.
+
+## 2026-12-27: `main` merged in
+
+The branch was 146 commits behind and never merged. `origin/main` (`bec3449`) was merged into it, not rebased. Conflicts:
+`docs/pitfalls.md` (both sides kept) and `docs/waiting-for-person.md`. The question is now item 75: `main` had used 16
+for another decision, and the open branches use numbers up to 74. `main` still wrote the icon without a version resource,
+so the fix was still missing there. The CHANGELOG line that "Choices made" left out is now under 0.13.0.
+
+Read on the installed 0.12.2 (`3303be1`; processes, files, the taskbar by UI Automation; nothing sent to it):
+
+- `current\haetty.exe` has no `FileDescription`, `ProductName` or `FileVersion`, as expected without this branch.
+- `haetty.lnk` is still the one of 2026-12-17 18:56:50, without an AppUserModelID: the updates since did not rewrite it.
+- The taskbar button has the AppId `io.github.dhwan0112.haetty` and the name `haetty`, and is pinned. Where the name
+  comes from was not established (the pin is the likely source). The icon's picture was not captured this time.
+
+Checks of the merged tree (Windows PC in use, `tools\gate.ps1 -Light`, `CARGO_TARGET_DIR=target-win\icon`; the gate's
+first lines name `a362cef`, the branch's tip before the merge commit, since it ran on the uncommitted merge):
+`GATE fail=1 (test)`. Every other step passed (both builds, clippy for Windows and Linux, comments, build shape, docs,
+frames, self-tests, sizes, linkage). `tests/exe_resources.rs`: 2 passed. Five tests failed, none in a file this branch
+changes; the same tests were not run on `main` alone:
+
+| Test | Seen |
+|---|---|
+| `gitrepos::tests::real_repositories_their_worktree_and_a_folder_that_is_not_one` | a `\\?\` prefix; fixed on `windows/2026-12-24-wincheck`, not merged |
+| `gitscreen::tests::a_worktree_is_added_at_the_computed_path_and_removed_after_a_confirmation` | the path separator; fixed on the same branch |
+| `reftest::reference_frames` | the Windows frames HANDOFF's PW list owes |
+| `dispatchrun::tests::a_runner_that_hangs_is_given_up_through_the_real_limit_and_reads_as_one_reason` | it starts `sh`, which was not on the gate's PATH |
+| `tests/remote_git.rs` `each_daemon_answers_git_only_for_its_own_listed_repository_over_the_bridge` | the daemon lists no repository; looked into on `windows/2026-12-27-git` |
+
+Still not verified: the Linux cross-build with the new resource script, and the taskbar after an install of this build.

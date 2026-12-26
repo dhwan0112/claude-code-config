@@ -78,7 +78,7 @@ EOP
 }
 grid() { echo "$(sess cols)x$(sess rows)"; }
 
-start --cols 170 --rows 34 --restore-tabs false; cells 170 34
+start --cols 170 --rows 34 --restore-tabs false --start-folder launch; cells 170 34
 typ "claude"; sleep 2
 g0=$(grid); TC=${g0%x*}
 [ "$(sess claude_session)" = "$SID" ] && ok "a Claude Code tab with edits of three files (grid $g0)" || bad "claude tab" "$(sess claude_session)"
@@ -107,10 +107,12 @@ same before after && ok "Esc: the frame is exactly the one before the overlay" |
 [ "$(ng)" = 0 ] && ok "closed: 0 non-grey pixels again" || bad "grey again" "$(ng)"
 key ctrl+shift+d; frame last
 [ "$(ng)" -gt 0 ] && ok "Ctrl+Shift+D: the last edit" || bad "ctrl+shift+d" "$(ng)"
+key m; frame turn
+same last turn && bad "m" "the view did not change" || ok "m: the next view (this turn)"
 key m; frame head
-same last head && bad "m" "the view did not change" || ok "m: the next view (vs HEAD)"
+same turn head && bad "m" "the view did not change" || ok "m again: vs HEAD"
 key m; frame tree
-same head tree && bad "m" "the view did not change" || ok "m again: the working tree (three files, taller than the screen)"
+same head tree && bad "m" "the view did not change" || ok "m a third time: the working tree (three files, taller than the screen)"
 key bracketright; frame hunk2
 same tree hunk2 && bad "]" "no move to the next hunk" || ok "]: the next hunk"
 key bracketleft; frame hunk1
@@ -130,7 +132,7 @@ grep -qE "C10|C3: u32|f5\(\)" $W/gui.log && bad "log" "file contents in the debu
 stop
 
 $G checkout -q -- .; rm -f $W/step2 $W/state/tabs/last.tsv; printf 'restore-tabs = false\n' > $W/cfg/config
-start --cols 90 --rows 30 --restore-tabs false; cells 90 30
+start --cols 90 --rows 30 --restore-tabs false --start-folder launch; cells 90 30
 typ "claude"; sleep 2
 g1=$(grid); TC=${g1%x*}; [ "${g1%x*}" = 90 ] && ok "narrow: the terminal has all 90 columns ($g1)" || bad "narrow grid" "$g1"
 frame nbefore
@@ -141,10 +143,24 @@ shot narrow
 key Escape; frame nafter
 same nbefore nafter && ok "narrow: Esc leaves the frame as before" || bad "narrow close" "frames differ"
 stop
+$G checkout -q -- .; rm -f $W/step2 $W/state/tabs/last.tsv; printf 'restore-tabs = false\n' > $W/cfg/config
+start --cols 170 --rows 34 --restore-tabs false --start-folder launch; cells 170 34
+typ "claude"; sleep 2
+key ctrl+shift+d; frame plain; n0=$(ng)
+key Escape
+printf 'restore-tabs = false\ndiff-syntax = on\n' > $W/cfg/config
+key ctrl+shift+p; xdotool type --delay 20 "reload config"; sleep 0.3; key Return; sleep 0.5
+key ctrl+shift+d; frame coloured; n1=$(ng)
+[ "$n1" -gt "$n0" ] && ok "diff-syntax = on: the same last edit of a Rust file has more non-grey pixels ($n0 -> $n1)" || bad "syntax on" "$n0 -> $n1"
+[ "$(grid)" = "$g0" ] && ok "diff-syntax = on: the grid unchanged" || bad "grid syntax" "$(grid)"
+shot syntax
+key Escape; sleep 0.8
+[ "$(ng)" = 0 ] && ok "diff-syntax = on, closed: 0 non-grey pixels" || bad "syntax grey" "$(ng)"
+stop
 for th in "haetty classic" "IBM 5153 CGA (Black)"; do
   $G checkout -q -- .; rm -f $W/step2 $W/state/tabs/last.tsv
   printf 'restore-tabs = false\ntheme = %s\n' "$th" > $W/cfg/config
-  start --cols 170 --rows 34 --restore-tabs false; cells 170 34
+  start --cols 170 --rows 34 --restore-tabs false --start-folder launch; cells 170 34
   typ "claude"; sleep 2; click 140 4
   shot "theme-$(echo "$th" | tr 'A-Z ()' 'a-z-' | tr -s - | sed 's/-$//')"
   stop

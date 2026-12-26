@@ -719,6 +719,28 @@ fn health_counts_the_hourly_line_and_the_idle_exit() {
     haetty_testkit::remove_dir_all(&dir);
 }
 
+#[test]
+fn a_reporter_kept_after_its_client_is_dropped_lets_the_idle_daemon_end() {
+    let dir = tmp("reporter-left");
+    let (ep, daemon) = start(&dir, Duration::from_secs(2));
+    let gui = Client::connect(&ep, Role::Control, "gui").unwrap();
+    let id = gui.create(sleeping()).unwrap();
+    gui.close(&id).unwrap();
+    assert!(gui.sync(Duration::from_secs(5)));
+    let kept = gui.reporter();
+    drop(gui);
+    let gone = Instant::now();
+    let end = gone + Duration::from_secs(20);
+    while !daemon.is_finished() {
+        assert!(Instant::now() < end, "the daemon still counts the dropped client while its reporter is kept");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(gone.elapsed() >= Duration::from_millis(1900), "{:?}", gone.elapsed());
+    kept.friction("panic", &[("what", "after the end".into())]);
+    daemon.join().unwrap().unwrap();
+    haetty_testkit::remove_dir_all(&dir);
+}
+
 #[cfg(unix)]
 #[test]
 fn the_proxys_claude_arguments_come_from_report_only_and_reach_the_claude_state() {

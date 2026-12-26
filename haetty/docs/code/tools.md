@@ -18,7 +18,7 @@ pwsh -NoProfile -File tools\build.ps1 -UpdateTest           # only what scripts\
 
 ### `tools/candidate-check.sh`
 
-The Linux candidate check of a release (P1c rule). Runs in order: run-all, the short soak on both engines and its verdict test, the install test from the previous release, `release.sh` as a dry run, then `check-range PREVIOUS..COMMIT`, by default in the tip-only mode (below).
+The Linux candidate check of a release (P1c rule). Runs in order: run-all, the short soak on both engines (each named by `E2E_ENGINE`) and its verdict test, the install test from the previous release, `release.sh` as a dry run, then `check-range PREVIOUS..COMMIT`, by default in the tip-only mode (below).
 
 - The steps run one after another and alone: the script holds every heavy slot (`tools/heavy.sh`) from start to end, so no gate, check-range or e2e of this or another session runs beside run-all. (0.6.1's, the PW merge's and 0.7.0's first checks failed because of leftovers of run-all's steps or a check-range started beside it.)
 - The stable instance's PIDs are compared before and after.
@@ -114,11 +114,11 @@ pwsh -File \\wsl.localhost\Ubuntu\home\<you>\projects\claude-code-config\haetty\
 
 ### `tools/check-range.sh`
 
-Checks every commit of a range on its own (`CLAUDE.md`: every commit passes the gate alone).
+Checks the commits of a range, once before the merge into `main` with `--tip-only` (RULES #28).
 
 ```text
 HAETTY_TEST_TMP=/tmp/haetty-test tools/check-range.sh haetty-v0.1.1..HEAD
-HAETTY_TEST_TMP=/tmp/haetty-test tools/check-range.sh origin/main..HEAD     # before a push
+HAETTY_TEST_TMP=/tmp/haetty-test tools/check-range.sh --tip-only origin/main..HEAD     # once, before the merge into main
 ```
 
 For each commit of the range (oldest first) that changes `haetty/`, a temporary detached worktree in the test run directory runs the quick gate:
@@ -138,7 +138,7 @@ Behaviour:
 - A failing fmt or clippy step names its saved output in the line, as a failing test does: `(output: $HAETTY_RUN/check-<commit>.fmt.log)`, `….clippy-linux.log`, `….clippy-windows.log` (the whole output of that run; `…test.log` for the tests). A passing line is unchanged: one line per commit.
 - The result store (RULES #174; the person's decision of 2026-12-16): a folder outside the repository, `$HAETTY_CHECK_STORE`, else `$HAETTY_WORK/check-store`, one file per key. After a real run of a code state the script writes its file (atomically; a store that cannot be written changes nothing). Before a run it reads the file of the same key; a commit whose file holds a pass is reported `PASS (stored: checked DATE as COMMIT)` and not built, and the total ends `N from the store`. The key is the SHA-256 of `code_of` (the tree without documents), the output of `rustc -V`, `cargo -V` and `zig version`, the result version (`result_version=` in `tools/check-range.sh`), the options in effect (Windows clippy on or off, tests on or off) and `hostname`. So a new toolchain, other options, another machine or a raised result version is a miss for every commit; an edit of `check-range.sh`, `known-gate-judge.sh` or `scripts/test-guard.sh` is not. (Until 2026-12-19 the key held those three scripts' hashes, so any edit threw every stored result away. The hashes protected against a stored pass made by a weaker script; the result version has that job now, and it is raised by hand: raise `result_version` in the same commit that changes what a commit is checked for, that is, a step added, removed or loosened, a changed judgement of a step's output, or a changed meaning of a stored line. A cosmetic or speed-only edit, a new option that does not change what is run, a new message or a fix of the store's own reading does not raise it. Forgetting to raise it lets a pass made by the older, weaker check be believed.) Stores made under the old key simply miss; there is no migration. The file (7 lines: format, key, commit, date, steps, broken, failed test names) is read strictly: another format, a key that is not its own name, a line missing or added, a symbolic link, a bad date, any failing step, a broken build or any failed test name is a miss. A fail is written for the record and never believed: that commit is built again. The store holds what failed, not the verdict, so a known list that changed is applied to a stored result as it is now; only a commit that is listed as known is built again. `--fresh COMMIT` never reads the store for the code state of that commit (a document-only tip carries the code state of the commit before it, which is then built too); it still writes. If a toolchain version cannot be read, the store is not used at all. Clear it with `rm -r "$HAETTY_WORK/check-store"`.
 - `--tip-only` (2026-12-19; RULES #175): the last commit of the range gets the full checks, fresh (its code state is never read from the store, as with `--fresh`). Every other commit gets, in this order of preference: a stored pass (`PASS (stored: …)`, as above); the same result as the commit before it when only documents changed; else only the light checks, and the line says `LIGHT (…)`, never PASS, with what was checked. Nothing is built for a LIGHT commit.
-  - Light checks, run for every commit but the last, also those with a stored pass: the message rules of `tools/stage/msg-check.sh` (the script beside check-range, called with the commit's message, author and committer, from a scratch repository on a branch named `light`, so the current branch's rules do not apply: an AI co-author or generator line, the author or committer is not the configured `user.email`); `tools/check-comments.sh` of that commit's own tree, in a scratch worktree moved from commit to commit without building anything (one run for each code state; a commit that has no `tools/check-comments.sh` is skipped with the visible note `comments: skipped, this commit is older than tools/check-comments.sh`). A failing light check is a `FAIL — message: …` or `FAIL — comments: N lines (output: …)` line and counts as failing. The protected-area boundary is not checked: no script does it (the line says `protected area: not checked, no script does it`; RULES #23 is `none`; a check would need a versioned list of protected paths and symbols, `Daemon::message` and the like, and a rule that a commit touching one says "protected area, approved" in its message; none exists, so none was invented).
+  - Light checks, run for every commit but the last, also those with a stored pass: the message rules of `tools/stage/msg-check.sh` (the script beside check-range, called with the commit's message, author and committer, from a scratch repository on a branch named `light`, so the current branch's rules do not apply: an AI co-author or generator line, the author or committer is not the configured `user.email`); `tools/check-comments.sh` of that commit's own tree, in a scratch worktree moved from commit to commit without building anything (one run for each code state; a commit that has no `tools/check-comments.sh` is skipped with the visible note `comments: skipped, this commit is older than tools/check-comments.sh`). A failing light check is a `FAIL — message: …` or `FAIL — comments: N lines (output: …)` line and counts as failing. The protected-area boundary is checked by `tools/check-protected.sh` of the script beside check-range, run from the project folder for every commit of the range, in the full path as well (the line says `protected area: …`; a commit whose tree has no `tools/protected-paths` is `not judged`; a merge is judged through its own commits). A listed path changed without the approval phrase is `FAIL — protected area: PATH changed without …` and counts as failing.
   - If the last commit fails a step that `tools/known-gate-failures` does not excuse, the script bisects: it builds the first commit of the range, then the middle of the part still open, and so on with the full checks, until it knows the first commit at which that step (the first unexcused one) fails; a commit whose failure of that step is listed as known counts as passing for this. Each probe is printed (`probe N  COMMIT  SUBJECT  ok|bad (built|stored…|same code state…)`) and stored like any run; a pass is reused later, a fail never believed. At most ceil(log2 N) + 3 probes (N commits: the first, ceil(log2 N) halvings at most, one more to check the neighbour). It ends with `bisect: FIRST FAILING for STEP: COMMIT SUBJECT`, `… the first commit of the range` (it fails there already), or `bisect: NOT MONOTONIC: …` when the commit after the one named passes again: the failure was fixed and came back, or it is flaky; the commit named is then only the first failure of this search. A broken build in the middle counts as failing every step, so the search may name the commit that broke the build. If the tip passes nothing else is built.
   - The total line: `N commit(s) changing haetty/, F failing, K known, S from the store, B built, L light only, D same code as the one before[, P bisection probe(s)]`. A reader sees from it what was built (B, plus P), what was reused (S, D) and what had only the light checks (L).
   - What tip-only loses: a commit in the middle that does not build, fails clippy or fails a test is found only when the tip fails for it (then by the bisection), or if that commit was checked on its own before, by `tools/stage/push.sh` (which `stage.sh finish` runs: check-range over every commit it pushes, RULES #28). A middle commit that fails and is repaired by a later commit is never seen by the candidate check: the old claim "every commit passes the gate on its own" (RULES #27) is then held only by that check. Bisecting an old bug in a release may land on such a commit; to see every commit of a range, run check-range without `--tip-only` (or `candidate-check.sh --every-commit`).
@@ -462,8 +462,9 @@ overnight-soak-linux.sh soak MINUTES XROOT WINOUT [ENGINE]
                                                      the current harness - under Xvfb) with the commit's build;
                                                      output and CSV to WINOUT;
                                                      XROOT (HAETTY_XROOT) relative to $HOME unless absolute;
-                                                     ENGINE `native`: every session on haetty's own engine
-                                                     (scripts/e2e/engine-gui.sh, as run-all.sh's E2E_ENGINE)
+                                                     ENGINE `native` (default) or `ghostty`: every session on
+                                                     that engine, always passed on through
+                                                     scripts/e2e/engine-gui.sh (run-all.sh's E2E_ENGINE)
 overnight-soak-linux.sh clean                        removes the checkout and the test files (keeps the target)
 overnight-soak-linux.sh night COMMIT [MINUTES] [ENGINE] [OUT]
                                                      a Linux machine alone: check, both heavy slots, the Linux
@@ -499,7 +500,7 @@ It needs no WSL: the checkout is a Windows folder and the build is native. The L
 
 Options and outputs:
 
-- `-Engine native`: every session on haetty's own engine (the GUI's `--engine`, through `scripts/e2e/windows/lib.ps1`). Default `ghostty` (libghostty-vt).
+- `-Engine native`: every session on haetty's own engine (the GUI's `--engine`, through `scripts/e2e/windows/lib.ps1`). The default is `native` (since 2026-12-20, as the engine of the build) and the script always passes the engine on, so the label is the engine that runs; `-Engine ghostty` selects libghostty-vt.
 - `-GuiE2E`: also the Windows GUI end-to-end runs after the soak.
 - `-DryRun`: steps 1 and 2, the version lines and a parse of the scripts it would run; then it stops: no window is opened, no key is sent, and the verdicts are `NOT-RUN (dry run)`. It runs anywhere; a real run refuses to start from Claude Code.
 - Every haetty of the run is a dev instance in `HAETTY_TEST_TMP` (default `%PUBLIC%\haetty-test`; `scripts\test-guard.ps1`, `scripts\e2e\windows\lib.ps1`).
@@ -583,10 +584,11 @@ tools/release.sh COMMIT --out DIR                                  a dry run: as
 c.sh MSGFILE
 ```
 
-- Gate, then commit only the `haetty/` tree (no push). The gate's whole output is kept in `$HAETTY_TEST_TMP/gate-last.log` (by `scripts/gate.sh` itself; `c.sh` writes that file only when the gate printed no `gate: …; full output:` line, i.e. the fallback `g.sh` or an older `gate.sh`).
+- Commits only the `haetty/` tree (no push) after the checks its kind needs (RULES #27, 2026-12-24): the staged tree's code (`haetty/` without `docs/` and `*.md`, as check-range's `code_of`) equal to `HEAD`'s: the document checks (`check-docs.py`, `check-exec.sh`, `check-comments.sh`) and the tests that read those files (`tools/stage/doc-tests.tsv`: path prefix, tab, `cargo test` arguments); otherwise on a `haetty/*` branch the pre-commit checks (unless the hooks are on), `cargo test -p` for each changed crate (`--workspace` when `Cargo.toml`, `Cargo.lock` or `.cargo/` changed) and `tools/test-NAME.sh` of each changed tool; otherwise (main, the first commit of a repository, or any commit with `HAETTY_COMMIT_MODE=gate`) the gate, whose pass is recorded (`tools/stage/gatemark.sh`, `$HAETTY_GATE_MARKS` or `$HAETTY_WORK/gate-pass/`).
+- `stage.sh gate` runs the gate on the clean tip of the stage worktree and records its pass; `stage.sh finish` refuses a tip without one, except that documents after a pass get the document checks; `stage.sh start` makes the worktree first, then commits the in-progress line on main (documents: no gate), fast-forwards the new branch to it and pushes. Self-test: `tools/test-stage.sh` (in the gate). The gate's whole output is kept in `$HAETTY_TEST_TMP/gate-last.log` (by `scripts/gate.sh` itself; `c.sh` writes that file only when the gate printed no `gate: …; full output:` line, i.e. the fallback `g.sh` or an older `gate.sh`).
 - It shows the last 40 lines of what the gate printed (the gate's own summary is shorter: 7 lines when it passes) and, only when the gate printed more than 40 lines, the first 12 failure lines.
 - The gate is the repository's `scripts/gate.sh` when the checkout has it (stage T2 on), else the session's `g.sh`.
-- `msg-check.sh` runs before the gate.
+- `msg-check.sh` and `check-protected.sh --message MSGFILE` run before the gate: a commit that touches a path of `tools/protected-paths` without the approval phrase is refused before any long step.
 
 ### `tools/stage/e.sh`
 
@@ -610,7 +612,7 @@ msg-check.sh MSGFILE
 
 ### `tools/stage/push.sh`
 
-- Every new commit passes the quick gate on its own before a push (`CLAUDE.md`): `tools/check-range.sh origin/main..HEAD`.
+- Runs `tools/check-range.sh origin/main..HEAD` (without `--tip-only`) at every push; RULES #28 wants it once, with `--tip-only`, before the merge into `main` (change proposed: `history/2026-12-24-check-rules.md`).
 - Refuses a push whose unpushed commits name an AI co-author or generator (RULES #43).
 - The Dropbox mirror copies the working tree: only what is committed goes (a file changed outside `haetty/` would go too). With `HAETTY_DROPBOX` empty it prints `no Dropbox mirror on this machine`.
 
@@ -652,9 +654,29 @@ Self-test of the result store, `--fresh` and `--known-at` of `tools/check-range.
 HAETTY_TEST_TMP=/tmp/haetty-test tools/test-check-range-store.sh
 ```
 
+### `tools/check-protected.sh`
+
+```text
+tools/check-protected.sh COMMIT
+tools/check-protected.sh --message MSGFILE
+```
+
+- Run inside the project folder. Judges one commit, or the message file against everything `git add -A .` would stage there (staged, unstaged and untracked changes, read with `git status`, nothing is staged). Exit 0 passes (the line says why), 1 refuses (`NOT COMMITTED: …` in the message mode), 2 is a usage error.
+- `tools/protected-paths` lists the paths, one per line, relative to the project folder: a name ending in `/` is a folder (everything below it), any other line is one file. No comment lines. It is derived from CLAUDE.md's list of protected areas: `docs/design/01-principles-and-outer.md` (DESIGN §2 lives there), the reference frames folder, `crates/haetty-cc/src/report.rs`, `crates/haetty-cc/src/state.rs` (attention `Ask`, `input_held`), `crates/haetty-cc/src/settings.rs` and `proxy.rs` (the settings haetty injects), `crates/haetty-daemon/src/roles.rs` (the IPC role checks `Daemon::message` and `Daemon::input`, in a file of their own since stage RC1), `tools/install-stable.sh` and `.ps1`.
+- A commit is judged with the list of its own tree; a tree without the list is not judged. `tools/protected-paths` and `tools/check-protected.sh` count as listed whenever a commit changes them, so deleting the list is a protected change. A rename counts by both names. A merge commit is not judged itself, its own commits are.
+- The approval phrase is `protected area, approved (` or `DESIGN §2 change, approved (` followed by a reason, anywhere in the message. Whether the person said it is not checked.
+
+### `tools/test-check-protected.sh`
+
+Self-test of `tools/check-protected.sh` in a scratch repository (project folder `haetty/` inside it). Checks: a tree without a list and a commit touching no listed path pass; a listed file, a file below a listed folder, adding or changing or deleting the list and changing the script fail without the phrase and pass with either phrase; `src/sub2.rs` is not below `src/sub/`; the phrase without a reason or with an empty parenthesis fails; a rename out of or into a listed path fails, between unlisted paths passes; a deleted list means not judged; a merge passes and the merged branch's own commit fails; the message mode sees unstaged, staged and untracked changes inside the project folder, not outside it, and exits 2 for a missing file, an unknown commit and no argument; with the repository's real list, a change of `crates/haetty-daemon/src/roles.rs` (the IPC role checks, stage RC1) fails without the phrase. Fail-first (2026-12-20): without the rule that the list and the script are always protected, 6 of these checks fail. Unsets the inherited `GIT_*` and `HAETTY_*` run variables at its top.
+
+```text
+HAETTY_TEST_TMP=/tmp/haetty-test tools/test-check-protected.sh
+```
+
 ### `tools/test-check-range-tip.sh`
 
-Self-test of `--tip-only` in a scratch repository (fake `cargo`, `rustc`, `zig`, `rustup`, `hostname`; an isolated `HOME` whose git config names the configured user; the repository's branch is named `haetty/issue-9` to show that the current branch's message rules do not apply to the commits checked). Checks: a passing tip is the only full check and the other four commits are LIGHT, never PASS, with a LIGHT line that says what was checked; a commit older than `tools/check-comments.sh` is noted, not failed; the total counts built, stored and light apart; no worktree is left; the tip is built again though stored (fresh); without `--tip-only` all commits are built; stored passes are used for the others; an AI co-author line, a foreign author and a comment in an intermediate commit each fail its light check; a document-only tip is built for its code state; a tip broken by commit 4 of 8 is bisected to that commit in 5 probes (bound 6), the commits no probe needs are not built, each probe is printed and stored, and a second run takes the passes from the store; a failure that was fixed and came back is named NOT MONOTONIC; a tip listed in `known-gate-failures` is KNOWN and not bisected, and a listed commit counts as passing during a bisection; a range of one commit is not bisected; `--no-test` still works. Fail-first (2026-12-19): with the bisection's `hi`/`lo` step replaced by `lo=$mid`, 7 of these checks fail (the search names the tip).
+Self-test of `--tip-only` in a scratch repository (fake `cargo`, `rustc`, `zig`, `rustup`, `hostname`; an isolated `HOME` whose git config names the configured user; the repository's branch is named `haetty/issue-9` to show that the current branch's message rules do not apply to the commits checked). Checks: a passing tip is the only full check and the other four commits are LIGHT, never PASS, with a LIGHT line that says what was checked; a commit older than `tools/check-comments.sh` is noted, not failed; the total counts built, stored and light apart; no worktree is left; the tip is built again though stored (fresh); without `--tip-only` all commits are built; stored passes are used for the others; an AI co-author line, a foreign author and a comment in an intermediate commit each fail its light check; a document-only tip is built for its code state; a tip broken by commit 4 of 8 is bisected to that commit in 5 probes (bound 6), the commits no probe needs are not built, each probe is printed and stored, and a second run takes the passes from the store; a failure that was fixed and came back is named NOT MONOTONIC; a tip listed in `known-gate-failures` is KNOWN and not bisected, and a listed commit counts as passing during a bisection; a range of one commit is not bisected; `--no-test` still works; a commit that changes a listed path without the approval phrase fails in the light path and in the full path, with the phrase it passes. Fail-first (2026-12-19): with the bisection's `hi`/`lo` step replaced by `lo=$mid`, 7 of these checks fail (the search names the tip).
 
 ```text
 HAETTY_TEST_TMP=/tmp/haetty-test tools/test-check-range-tip.sh
@@ -944,8 +966,10 @@ It:
    - `remote`: remote-daemon tabs against the same kind of test sshd, its remote a second haetty of the run: the window's link without a window (a unit test of the build, the drop, a silent drop, the refusals, a passphrase), then in a window Enter on a daemon host, the remote tab's sidebar, the drop and the reconnect by itself, `c` with a fake claude on the remote, the restart reattaching, a passphrase on the tab's line, a plain ssh host (builds the unit tests: `tools\windows-env.ps1`)
    - `kill-shells`: `daemon-kill-shells.ps1`: a daemon ended by its PID leaves nothing of a cmd, a PowerShell and a Git Bash tab, also while they start programs (a window, no key sent)
    - `update`: the in-app update against the TEST-ONLY release server (`tools\build.ps1 -UpdateTest` builds it and the two test versions): Download and install, Restart now, Roll back, a version that ends at once, the single file replaced
-   - `soak-ghostty`: `soak.ps1` for `-SoakMinutes` (default 10) on libghostty
-   - `soak-native`: the same on the native engine
+   - `newtab-program`: `newtab-program.ps1`: the default tab is Windows PowerShell, `new-tab-program` changes it
+   - `profiles`: `profiles.ps1`: Ctrl+Shift+1 … 9 open the shells this PC has (cmd, Windows PowerShell, pwsh, Git Bash, each WSL distribution, MSYS2, Cygwin), written, hidden and missing profiles
+   - `soak-ghostty`: `soak.ps1` for `-SoakMinutes` (default 10) on libghostty (`HAETTY_E2E_ENGINE=ghostty`)
+   - `soak-native`: the same on the native engine (`HAETTY_E2E_ENGINE=native`)
 
    and, with `-TaskFocusProbe`, `focus-probe.ps1` once more from a scheduled task of its own (run level Limited, as the night runs; the task is removed again) to compare the two DIAG lines;
 3. stops a script at once when you touch the keyboard or the mouse, or when another window takes the foreground (no more keys are sent). The stopped item starts once more (`-Restarts`, default 1) after the desktop has been idle again; stopped again it is `FAIL (stopped ...)`. The row and the log say what stopped it: input (whether the pointer moved) or the foreground, and the program whose window was in front (never a window title);

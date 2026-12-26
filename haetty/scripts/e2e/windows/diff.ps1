@@ -72,10 +72,12 @@ if ((Grid) -eq $g0) { Ok "closed: the grid unchanged" } else { Bad "grid closed"
 $n = Grey-Count after; if ($n -eq 0) { Ok "closed: 0 non-grey pixels again" } else { Bad "grey again" "$n" }
 Keys "^+d"; Snap last
 $n = Grey-Count last; if ($n -gt 0) { Ok "Ctrl+Shift+D: the last edit" } else { Bad "ctrl+shift+d" "$n" }
+Keys "m"; Snap turn
+if (Differs last turn) { Ok "m: the next view (this turn)" } else { Bad "m" "the view did not change" }
 Keys "m"; Snap head
-if (Differs last head) { Ok "m: the next view (vs HEAD)" } else { Bad "m" "the view did not change" }
+if (Differs turn head) { Ok "m again: vs HEAD" } else { Bad "m" "the view did not change" }
 Keys "m"; Snap tree
-if (Differs head tree) { Ok "m again: the working tree (three files, taller than the screen)" } else { Bad "m" "the view did not change" }
+if (Differs head tree) { Ok "m a third time: the working tree (three files, taller than the screen)" } else { Bad "m" "the view did not change" }
 Keys "{]}"; Snap hunk2
 if (Differs tree hunk2) { Ok "]: the next hunk" } else { Bad "]" "no move to the next hunk" }
 Keys "{[}"; Snap hunk1
@@ -109,6 +111,25 @@ $n = Grey-Count narrow; if ($n -gt 0) { Ok "narrow: the sidebar over the termina
 if ((Grid) -eq $g1) { Ok "narrow: the grid unchanged" } else { Bad "narrow grid open" (Grid) }
 Keys "{ESC}"; Snap nafter
 if (Same-Left nbefore nafter) { Ok "narrow: Esc leaves the frame as before" } else { Bad "narrow close" "frames differ" }
+Stop-Gui
+
+RepoGit $R checkout -q -- .
+Remove-Item "$W\state\tabs\last.tsv" -ErrorAction SilentlyContinue
+"restore-tabs = false" | Set-Content "$W\cfg\config" -Encoding ascii
+Open-Gui 170 34 "$W\bin\claude.exe" @() $R
+Claude-Turn
+$g3 = Grid; $script:TermPx = $OX + [int]($g3 -split 'x')[0] * $CW
+Keys "^+d"; Snap plain
+$n0 = Grey-Count plain
+Keys "{ESC}"
+"restore-tabs = false`ndiff-syntax = on" | Set-Content "$W\cfg\config" -Encoding ascii
+Palette "reload config"; Start-Sleep -Milliseconds 500
+Keys "^+d"; Snap coloured
+$n1 = Grey-Count coloured
+if ($n1 -gt $n0) { Ok "diff-syntax = on: the same last edit of a Rust file has more non-grey pixels ($n0 -> $n1)" } else { Bad "syntax on" "$n0 -> $n1" }
+if ((Grid) -eq $g3) { Ok "diff-syntax = on: the grid unchanged" } else { Bad "grid syntax" (Grid) }
+Keys "{ESC}"; Snap syntaxclosed
+$n = Grey-Count syntaxclosed; if ($n -eq 0) { Ok "diff-syntax = on, closed: 0 non-grey pixels" } else { Bad "syntax grey" "$n" }
 Stop-Gui
 } catch { Script-Error $_ } finally { Stop-All }
 Total "diff (Windows)"

@@ -78,7 +78,7 @@ step() {
   [ $rc = 0 ] || failed="$failed $name"
 }
 step run-all bash scripts/e2e/run-all.sh
-step soak-ghostty bash scripts/e2e/soak-short.sh "$O/soak-ghostty.csv"
+step soak-ghostty env E2E_ENGINE=ghostty bash scripts/e2e/soak-short.sh "$O/soak-ghostty.csv"
 step soak-native env E2E_ENGINE=native bash scripts/e2e/soak-short.sh "$O/soak-native.csv"
 step soak-verdict bash tools/test-soak-verdict.sh
 step install bash tools/test-install-stable.sh "$prev" "$commit"

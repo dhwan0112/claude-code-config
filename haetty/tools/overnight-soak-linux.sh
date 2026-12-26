@@ -31,15 +31,13 @@ build)
   echo "linux:   $($B/target/release/haetty --version)"
   ;;
 soak)
-  min=$2 xroot=$3 out=$(topath "$4") engine=${5:-ghostty}
+  min=$2 xroot=$3 out=$(topath "$4") engine=${5:-native}
   case "$xroot" in /*|"") ;; *) xroot=$HOME/$xroot ;; esac
   cd "$top/haetty" || exit 2
   rm -rf $T; mkdir -p $T
   export HAETTY_BIN=$B/target/release/haetty HAETTY_HEADLESS_BIN=$B/target/release/haetty-headless HAETTY_TEST_TMP=$T
-  if [ "$engine" != ghostty ]; then
-    export E2E_ENGINE=$engine HAETTY_E2E_REAL_BIN=$HAETTY_BIN HAETTY_E2E_REAL_HL=$HAETTY_HEADLESS_BIN
-    export HAETTY_BIN=$top/haetty/scripts/e2e/engine-gui.sh HAETTY_HEADLESS_BIN=$top/haetty/scripts/e2e/engine-headless.sh
-  fi
+  export E2E_ENGINE=$engine HAETTY_E2E_REAL_BIN=$HAETTY_BIN HAETTY_E2E_REAL_HL=$HAETTY_HEADLESS_BIN
+  export HAETTY_BIN=$top/haetty/scripts/e2e/engine-gui.sh HAETTY_HEADLESS_BIN=$top/haetty/scripts/e2e/engine-headless.sh
   echo "engine: $engine"
   [ -n "$xroot" ] && [ -d "$xroot" ] && export HAETTY_XROOT=$xroot
   scripts/e2e/xvfb.sh bash scripts/e2e/soak.sh "$out/linux.csv" $((min * 60)) 2>&1 | grep -v -e XGetInputFocus -e 'screen size is bogus'
@@ -49,7 +47,7 @@ clean)
   git -C "$top" worktree remove --force $B/wt 2> /dev/null; rm -rf $B/wt $T; git -C "$top" worktree prune
   ;;
 night)
-  commit=${2:?night COMMIT [MINUTES] [ENGINE] [OUT]} min=${3:-60} engine=${4:-ghostty} out=${5:-$B/out}
+  commit=${2:?night COMMIT [MINUTES] [ENGINE] [OUT]} min=${3:-60} engine=${4:-native} out=${5:-$B/out}
   mkdir -p "$out" || exit 2
   if [ -z "${HAETTY_HEAVY_SLOT:-}" ]; then
     chk=$(bash "$0" check) || { printf 'RESULT LINUX NOT-RUN (other heavy work running)\n%s\n' "$chk" > "$out/latest.txt"; cat "$out/latest.txt"; exit 1; }

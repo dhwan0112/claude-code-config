@@ -11,7 +11,7 @@ cat > $W/prog.sh <<'EOF'
 printf 'remap check\r\nline two\r\n\033[7m reverse \033[0m\r\n'
 exec sleep 600
 EOF
-setsid $BIN --cols 50 --rows 8 --restore-tabs false sh $W/prog.sh > /dev/null 2>&1 < /dev/null & GP=$!
+setsid $BIN --cols 50 --rows 8 --restore-tabs false --start-folder launch sh $W/prog.sh > /dev/null 2>&1 < /dev/null & GP=$!
 GW=$(timeout 10 xdotool search --sync --onlyvisible --pid $GP | head -1); sleep 2
 differ() {
   python3 -I - "$1" "$2" <<'PY'

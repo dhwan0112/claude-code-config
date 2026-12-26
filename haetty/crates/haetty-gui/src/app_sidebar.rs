@@ -22,7 +22,7 @@ impl Win {
     }
 
     pub(super) fn sidebar_keys(&self) -> bool {
-        self.diff.is_none()
+        (self.diff.is_none() || self.dock_open())
             && !self.over_terminal()
             && (self.overlay_cols() > 0 || (self.sidebar_focus && self.panel_cols() > 0))
     }

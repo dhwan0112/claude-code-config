@@ -75,8 +75,8 @@ pub fn fetch_signed(f: &dyn Fetch, origin: &Origin, api: &str) -> Result<(Vec<u8
         }
         Origin::GitHub => {
             let api = f.get(api, 1024 * 1024)?;
-            let j = haetty_cc::json::Json::parse(&String::from_utf8_lossy(&api))
-                .map_err(|e| format!("release list: {e}"))?;
+            let j =
+                haetty_json::Json::parse(&String::from_utf8_lossy(&api)).map_err(|e| format!("release list: {e}"))?;
             let tag = j.get("tag_name").and_then(|t| t.str()).ok_or("release list: no tag")?.to_string();
             let url_of = |name: &str| {
                 j.get("assets")

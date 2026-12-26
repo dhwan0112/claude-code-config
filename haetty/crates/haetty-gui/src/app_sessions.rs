@@ -203,6 +203,7 @@ impl Win {
                     host: host.to_string(),
                     remote_id: sid.clone(),
                     ts: String::new(),
+                    pane: 0,
                 };
                 if self.open_saved_remote(&t) {
                     Ok(())
@@ -286,6 +287,7 @@ impl Win {
             host: String::new(),
             remote_id: String::new(),
             ts: String::new(),
+            pane: 0,
         }
     }
 

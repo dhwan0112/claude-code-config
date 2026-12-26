@@ -194,6 +194,7 @@ Alt+M/P/T/O/Y/B/F/D/V.
 | Close tab (press twice) | Ctrl+Shift+W | Claude Code: Ctrl+W (delete word); same remark |
 | Next / previous tab | Ctrl+Tab / Ctrl+Shift+Tab, Ctrl+PageDown / Ctrl+PageUp | free in Claude Code; Shift+Tab alone stays with the program |
 | Go to tab N | Alt+1 … Alt+9 | free in Claude Code; bash/readline uses Alt+digit as a numeric argument (rarely typed) — rebind if needed |
+| New tab with shell profile N (stage PROF) | Ctrl+Shift+1 … Ctrl+Shift+9 | free in Claude Code (it binds Ctrl+Shift+- only); with the kitty keyboard protocol the program no longer receives these chords; `keybind = ctrl+shift+1=unbind` gives one back |
 | Command palette | Ctrl+Shift+P | free (Claude Code: Ctrl+P = previous history line) |
 | Copy (stage PX) | Ctrl+Shift+C | Claude Code binds Ctrl+C (interrupt), not this; without a selection it does nothing and is not sent |
 | Paste | Ctrl+Shift+V, Shift+Insert, Paste key; Windows also Ctrl+V | Linux plain Ctrl+V stays with Claude Code (image paste) |

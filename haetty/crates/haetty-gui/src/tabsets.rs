@@ -16,6 +16,7 @@ pub struct SavedTab {
     pub host: String,
     pub remote_id: String,
     pub ts: String,
+    pub pane: u8,
 }
 
 pub const CLOSED: &str = "closed";
@@ -70,16 +71,24 @@ pub fn path(dir: &Path, name: &str) -> PathBuf {
     dir.join(format!("{name}.tsv"))
 }
 
+#[cfg(test)]
 pub fn format(name: &str, tabs: &[SavedTab]) -> String {
+    format_with(name, tabs, None)
+}
+
+pub fn format_with(name: &str, tabs: &[SavedTab], layout: Option<&str>) -> String {
     let mut s = format!(
-        "# haetty tabs \"{name}\": {} tab(s). Columns: name, folder, program, args (U+001F-separated), Claude Code session id, active, custom name, claude's arguments (U+001F-separated), host, remote session, tailnet address\n",
+        "# haetty tabs \"{name}\": {} tab(s). Columns: name, folder, program, args (U+001F-separated), Claude Code session id, active, custom name, claude's arguments (U+001F-separated), host, remote session, tailnet address, pane (0 or 1)\n",
         tabs.len()
     );
+    if let Some(l) = layout {
+        s.push_str(&format!("#layout {l}\n"));
+    }
     for t in tabs {
         let args: Vec<String> = t.args.iter().map(|a| esc(a)).collect();
         let claude_args: Vec<String> = t.claude_args.iter().map(|a| esc(a)).collect();
         s.push_str(&format!(
-            "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
+            "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
             esc(&t.name),
             esc(&t.cwd),
             esc(&t.program),
@@ -90,7 +99,8 @@ pub fn format(name: &str, tabs: &[SavedTab]) -> String {
             claude_args.join("\u{1f}"),
             esc(&t.host),
             esc(&t.remote_id),
-            esc(&t.ts)
+            esc(&t.ts),
+            u8::from(t.pane == 1)
         ));
     }
     s
@@ -120,15 +130,24 @@ pub fn parse(text: &str) -> Vec<SavedTab> {
                 host: f.get(8).map(|h| unesc(h)).unwrap_or_default(),
                 remote_id: f.get(9).map(|h| unesc(h)).unwrap_or_default(),
                 ts: f.get(10).map(|h| unesc(h)).unwrap_or_default(),
+                pane: f.get(11).and_then(|p| p.trim().parse::<u8>().ok()).filter(|p| *p <= 1).unwrap_or(0),
             })
         })
         .collect()
 }
 
+pub fn layout_of(text: &str) -> Option<String> {
+    text.lines().find_map(|l| l.strip_prefix("#layout ")).map(str::to_string)
+}
+
 pub fn save(dir: &Path, name: &str, tabs: &[SavedTab]) -> io::Result<()> {
+    save_with(dir, name, tabs, None)
+}
+
+pub fn save_with(dir: &Path, name: &str, tabs: &[SavedTab], layout: Option<&str>) -> io::Result<()> {
     std::fs::create_dir_all(dir)?;
     let p = path(dir, name);
-    let text = format(name, tabs);
+    let text = format_with(name, tabs, layout);
     if std::fs::read_to_string(&p).is_ok_and(|old| old == text) {
         return Ok(());
     }
@@ -147,16 +166,27 @@ pub fn load(dir: &Path, name: &str) -> Option<Vec<SavedTab>> {
     std::fs::read_to_string(path(dir, name)).ok().map(|t| parse(&t))
 }
 
+pub fn load_with(dir: &Path, name: &str) -> (Vec<SavedTab>, Option<String>) {
+    match std::fs::read_to_string(path(dir, name)) {
+        Ok(t) => (parse(&t), layout_of(&t)),
+        Err(_) => (vec![], None),
+    }
+}
+
 fn plain_dir(p: &str) -> String {
     haetty_proto::paths::osc7_folder(p).trim_end_matches('/').to_string()
 }
 
 pub fn not_live(saved: &[SavedTab], live: &[SessionInfo]) -> Vec<SavedTab> {
+    saved.iter().zip(matched(saved, live)).filter(|(_, m)| m.is_none()).map(|(t, _)| t.clone()).collect()
+}
+
+pub fn matched(saved: &[SavedTab], live: &[SessionInfo]) -> Vec<Option<String>> {
     let mut free: Vec<&SessionInfo> = live.iter().filter(|s| s.state == SessionState::Running).collect();
     let mut out = vec![];
     for t in saved {
         if !t.host.is_empty() {
-            out.push(t.clone());
+            out.push(None);
             continue;
         }
         let hit = if !t.claude_session.is_empty() {
@@ -169,23 +199,25 @@ pub fn not_live(saved: &[SavedTab], live: &[SessionInfo]) -> Vec<SavedTab> {
                     && plain_dir(&s.cwd) == plain_dir(&t.cwd)
             })
         };
-        match hit {
-            Some(i) => {
-                free.remove(i);
-            }
-            None => out.push(t.clone()),
-        }
+        out.push(hit.map(|i| free.remove(i).id.clone()));
     }
     out
 }
 
-pub fn rotate_last(dir: &Path) -> Vec<SavedTab> {
-    let Some(tabs) = load(dir, "last") else { return vec![] };
+pub fn shell_resume(t: &SavedTab, projects: &Path, with_args: bool) -> Option<(String, String)> {
+    let folder = haetty_cc::resume::folder_in(projects, &t.cwd, &t.claude_session)?;
+    let args = if with_args { t.claude_args.as_slice() } else { &[] };
+    let shell = haetty_cc::launch::LineShell::of(&t.program);
+    Some((folder, haetty_cc::launch::resume_line_for(shell, args, &t.claude_session)))
+}
+
+pub fn rotate_last(dir: &Path) -> (Vec<SavedTab>, Option<String>) {
+    let (tabs, layout) = load_with(dir, "last");
     if !tabs.is_empty() {
-        let _ = save(dir, "previous", &tabs);
+        let _ = save_with(dir, "previous", &tabs, layout.as_deref());
     }
     let _ = std::fs::remove_file(path(dir, "last"));
-    tabs
+    (tabs, layout)
 }
 
 #[cfg(test)]
@@ -209,7 +241,43 @@ mod tests {
             host: if name.starts_with("two") { "me@pauli".into() } else { String::new() },
             remote_id: if name.starts_with("two") { "19aa-3".into() } else { String::new() },
             ts: if name.starts_with("two") { "100.64.0.2".into() } else { String::new() },
+            pane: u8::from(name.starts_with("two")),
         }
+    }
+
+    #[test]
+    fn a_cmd_tab_whose_claude_ran_in_another_folder_resumes_there() {
+        let d = haetty_testkit::run_dir("tabs-resume-folder");
+        let projects = d.join("projects");
+        let (system, work) = (d.join("system32"), d.join("wt-pw"));
+        std::fs::create_dir_all(&system).unwrap();
+        std::fs::create_dir_all(&work).unwrap();
+        let (system, work) = (system.to_str().unwrap().to_string(), work.to_str().unwrap().to_string());
+        let id = "b080398c-82e5-41a0-bb86-53768c4dff6a";
+        let key = projects.join(haetty_cc::resume::project_key(&work));
+        std::fs::create_dir_all(&key).unwrap();
+        let line = format!(r#"{{"type":"user","cwd":"{}","message":{{"content":"hi"}}}}"#, work.replace('\\', "\\\\"));
+        std::fs::write(key.join(format!("{id}.jsonl")), line + "\n").unwrap();
+        let tab = SavedTab {
+            name: "haetty Windows".into(),
+            cwd: system.clone(),
+            program: r"C:\WINDOWS\system32\cmd.exe".into(),
+            args: vec![],
+            claude_session: id.into(),
+            active: true,
+            custom: true,
+            claude_args: vec!["--dangerously-skip-permissions".into()],
+            host: String::new(),
+            remote_id: String::new(),
+            ts: String::new(),
+            pane: 0,
+        };
+        let resume = format!("claude --dangerously-skip-permissions --resume {id}");
+        assert_eq!(shell_resume(&tab, &projects, true), Some((work.clone(), resume)));
+        assert_eq!(shell_resume(&tab, &projects, false), Some((work.clone(), format!("claude --resume {id}"))));
+        std::fs::remove_dir_all(&work).unwrap();
+        assert_eq!(shell_resume(&tab, &projects, true), None, "claude's folder is gone: the tab opens as saved");
+        haetty_testkit::remove_dir_all(&d);
     }
 
     #[test]
@@ -245,10 +313,10 @@ mod tests {
         assert!(parse(&text)[1].custom);
         let d = haetty_testkit::run_dir("tabsets");
         save(&d, "last", &tabs).unwrap();
-        assert_eq!(rotate_last(&d), tabs);
+        assert_eq!(rotate_last(&d), (tabs.clone(), None));
         assert!(load(&d, "last").is_none());
         assert_eq!(load(&d, "previous").unwrap(), tabs);
-        assert!(rotate_last(&d).is_empty());
+        assert!(rotate_last(&d).0.is_empty());
         haetty_testkit::remove_dir_all(&d);
     }
 
@@ -292,6 +360,7 @@ mod tests {
             host: String::new(),
             remote_id: String::new(),
             ts: String::new(),
+            pane: 0,
         };
         let saved = vec![
             tab("claude", "/p", "aaa"),
@@ -310,6 +379,28 @@ mod tests {
             [("claude", "bbb"), ("bash", "")]
         );
         assert_eq!(not_live(&saved, &[]).len(), 4);
+    }
+
+    #[test]
+    fn each_saved_row_names_the_running_session_it_matched_once() {
+        let row = |prog: &str, sid: &str, pane: u8| SavedTab {
+            cwd: "/home".into(),
+            program: prog.into(),
+            claude_session: sid.into(),
+            pane,
+            ..SavedTab::default()
+        };
+        let saved = vec![row("bash", "", 0), row("claude", "aaa", 1), row("bash", "", 1), row("bash", "", 0)];
+        let with_id = |id: &str, s: SessionInfo| SessionInfo { id: id.into(), ..s };
+        let live = vec![
+            with_id("s1", live("bash", &[], "/home", "", true)),
+            with_id("s2", live("claude", &[], "/p", "aaa", true)),
+            with_id("s3", live("bash", &[], "/home", "", true)),
+            with_id("s4", live("bash", &[], "/home", "", false)),
+        ];
+        let m = matched(&saved, &live);
+        assert_eq!(m, [Some("s1".into()), Some("s2".into()), Some("s3".into()), None]);
+        assert_eq!(not_live(&saved, &live), [saved[3].clone()]);
     }
 
     #[test]
@@ -332,6 +423,86 @@ mod tests {
         assert_eq!(v.iter().filter(|t| t.claude_session == "s10").count(), 1);
         remove_closed(&d, &v[0]).unwrap();
         assert!(load(&d, CLOSED).unwrap().iter().all(|t| t.claude_session != "s10"));
+        haetty_testkit::remove_dir_all(&d);
+    }
+
+    const LAYOUT: &str = "cols=0,0.5,1 rows=0,1 cells=0,0,1,1;1,0,2,1 focus=1";
+
+    #[test]
+    fn the_pane_column_round_trips_and_the_header_names_it() {
+        let tabs = vec![t("one", false), t("two", true), SavedTab { pane: 1, ..t("three", false) }];
+        let text = format("last", &tabs);
+        assert!(text.lines().next().unwrap().ends_with("tailnet address, pane (0 or 1)"));
+        assert!(text.lines().nth(1).unwrap().ends_with("\t0"));
+        assert_eq!(parse(&text).iter().map(|t| t.pane).collect::<Vec<_>>(), [0, 1, 1]);
+        assert_eq!(parse(&text), tabs);
+    }
+
+    #[test]
+    fn old_files_load_with_pane_zero_and_bad_values_too() {
+        let eleven = "n\t/p\tclaude\t\tsid\t1\t0\t\tme@h\tr1\t100.64.0.2\n";
+        assert_eq!(parse(eleven)[0].pane, 0);
+        assert_eq!(parse(eleven)[0].host, "me@h");
+        assert_eq!(parse("n\t/p\tclaude\t\tsid\t1\t0\n")[0].pane, 0);
+        for bad in ["2", "x", "", "-1", "300"] {
+            assert_eq!(parse(&eleven.replace('\n', &format!("\t{bad}\n")))[0].pane, 0, "{bad:?}");
+        }
+        assert_eq!(parse(&eleven.replace('\n', "\t1\n"))[0].pane, 1);
+    }
+
+    #[test]
+    fn a_layout_line_is_skipped_by_parse_and_read_by_layout_of() {
+        let tabs = vec![t("one", false), SavedTab { pane: 1, ..t("two", true) }];
+        let text = format_with("last", &tabs, Some(LAYOUT));
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!(lines[1], format!("#layout {LAYOUT}"));
+        assert_eq!(layout_of(&text).as_deref(), Some(LAYOUT));
+        assert_eq!(parse(&text), tabs);
+        assert_eq!(layout_of(&format("last", &tabs)), None);
+        assert_eq!(format_with("last", &tabs, None), format("last", &tabs));
+    }
+
+    #[test]
+    fn a_new_file_loads_every_tab_the_way_an_older_reader_does() {
+        let text = "# haetty tabs \"last\": 3 tab(s). Columns: x\n\
+                    #layout cols=0,1 rows=0,0.5,1 cells=0,0,1,1;0,1,1,2 focus=0\n\
+                    a\t/p\tzsh\t\t\t1\t0\t\t\t\t\t0\n\
+                    b\t/q\tzsh\t\t\t0\t0\t\t\t\t\t1\n\
+                    c\t/r\tzsh\t\t\t0\t0\t\t\t\t\t1\n";
+        let tabs = parse(text);
+        assert_eq!(tabs.iter().map(|t| t.name.as_str()).collect::<Vec<_>>(), ["a", "b", "c"]);
+        assert!(tabs[0].active && !tabs[1].active);
+        assert_eq!(tabs.iter().map(|t| t.cwd.as_str()).collect::<Vec<_>>(), ["/p", "/q", "/r"]);
+    }
+
+    #[test]
+    fn rotation_keeps_the_layout_line_in_previous() {
+        let d = haetty_testkit::run_dir("tabsets-layout");
+        let tabs = vec![t("one", false), SavedTab { pane: 1, ..t("two", true) }];
+        save_with(&d, "last", &tabs, Some(LAYOUT)).unwrap();
+        assert_eq!(load_with(&d, "last"), (tabs.clone(), Some(LAYOUT.to_string())));
+        assert_eq!(rotate_last(&d), (tabs.clone(), Some(LAYOUT.to_string())));
+        assert!(load(&d, "last").is_none());
+        assert_eq!(load_with(&d, "previous"), (tabs, Some(LAYOUT.to_string())));
+        assert_eq!(rotate_last(&d), (vec![], None));
+        assert_eq!(load_with(&d, "last"), (vec![], None));
+        haetty_testkit::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn saving_the_same_tabs_and_layout_twice_does_not_rewrite() {
+        let d = haetty_testkit::run_dir("tabsets-stable");
+        let tabs = vec![t("one", false), SavedTab { pane: 1, ..t("two", true) }];
+        save_with(&d, "last", &tabs, Some(LAYOUT)).unwrap();
+        let p = path(&d, "last");
+        let first = std::fs::read(&p).unwrap();
+        let stamp = std::fs::metadata(&p).unwrap().modified().unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        save_with(&d, "last", &tabs, Some(LAYOUT)).unwrap();
+        assert_eq!(std::fs::read(&p).unwrap(), first);
+        assert_eq!(std::fs::metadata(&p).unwrap().modified().unwrap(), stamp);
+        save_with(&d, "last", &tabs, None).unwrap();
+        assert_ne!(std::fs::read(&p).unwrap(), first);
         haetty_testkit::remove_dir_all(&d);
     }
 }

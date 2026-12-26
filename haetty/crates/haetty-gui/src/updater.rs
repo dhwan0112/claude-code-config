@@ -412,3 +412,76 @@ impl Detach for std::process::Command {
         self
     }
 }
+
+pub fn still_running(new_protocol: u32, mine: &[&str], live: &[haetty_proto::SessionInfo]) -> Option<String> {
+    let ours = haetty_proto::wire::VERSION;
+    if new_protocol == ours {
+        return None;
+    }
+    let others: Vec<&haetty_proto::SessionInfo> = live.iter().filter(|s| !mine.contains(&s.id.as_str())).collect();
+    let windows = others.iter().filter(|s| s.attached > 0).count();
+    let alone = others.len() - windows;
+    let mut parts = vec![];
+    if windows > 0 {
+        parts.push(format!("{windows} session(s) in other windows"));
+    }
+    if alone > 0 {
+        parts.push(format!("{alone} session(s) without a window (detached workers, held or ended tabs)"));
+    }
+    if parts.is_empty() {
+        return None;
+    }
+    Some(format!(
+        "{} keep this daemon (protocol {ours}) running; the new version (protocol {new_protocol}) starts only after it ends, so a restart before they close rolls back. Nothing is ended for you.",
+        parts.join(" and ")
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::still_running;
+    use haetty_proto::{SessionInfo, SessionState};
+
+    fn session(id: &str, attached: u32, state: SessionState) -> SessionInfo {
+        SessionInfo { attached, state, ..SessionInfo::reduced(id.into()) }
+    }
+
+    fn live() -> Vec<SessionInfo> {
+        vec![
+            session("mine-1", 1, SessionState::Running),
+            session("mine-2", 1, SessionState::Running),
+            session("other-window", 1, SessionState::Running),
+            session("worker", 0, SessionState::Running),
+            session("held", 0, SessionState::Held),
+        ]
+    }
+
+    #[test]
+    fn a_new_protocol_names_other_windows_and_sessions_without_a_window_before_the_update() {
+        let next = haetty_proto::wire::VERSION + 1;
+        let t = still_running(next, &["mine-1", "mine-2"], &live()).unwrap();
+        assert!(t.starts_with("1 session(s) in other windows and 2 session(s) without a window"), "{t}");
+        assert!(t.contains(&format!("protocol {next}")) && t.contains("rolls back"), "{t}");
+    }
+
+    #[test]
+    fn nothing_is_named_when_only_this_window_uses_the_daemon() {
+        let next = haetty_proto::wire::VERSION + 1;
+        let only_mine = &live()[..2];
+        assert_eq!(still_running(next, &["mine-1", "mine-2"], only_mine), None);
+        assert_eq!(still_running(next, &["mine-1", "mine-2"], &[]), None);
+    }
+
+    #[test]
+    fn the_same_protocol_names_nothing_because_the_new_windows_talk_to_the_running_daemon() {
+        assert_eq!(still_running(haetty_proto::wire::VERSION, &["mine-1"], &live()), None);
+    }
+
+    #[test]
+    fn an_ended_session_still_held_by_the_daemon_counts_as_one_without_a_window() {
+        let next = haetty_proto::wire::VERSION + 1;
+        let live = vec![session("ended", 0, SessionState::Exited { code: Some(0) })];
+        let t = still_running(next, &[], &live).unwrap();
+        assert!(t.starts_with("1 session(s) without a window"), "{t}");
+    }
+}

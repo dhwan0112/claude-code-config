@@ -22,7 +22,7 @@ $orig = "# my settings`r`nbogus-key = 1`r`n"
 [IO.File]::WriteAllText("$W\cfg\config", $orig); [IO.File]::WriteAllText("$W\config.orig", $orig)
 
 function Start-Settings([string]$Program, [string[]]$Arguments) {
-    $al = @("--cols", "$Cols", "--rows", "$Rows", "--restore-tabs", "false") + (Engine-Args) + @($Program) + $Arguments
+    $al = @("--cols", "$Cols", "--rows", "$Rows", "--restore-tabs", "false", "--start-folder", "launch") + (Engine-Args) + @($Program) + $Arguments
     $script:Gui = Start-Process -FilePath $Exe -ArgumentList $al -WorkingDirectory $W -PassThru
     for ($i = 0; $i -lt 60; $i++) { Start-Sleep -Milliseconds 250; $script:Gui.Refresh(); if ($script:Gui.MainWindowHandle -ne 0) { break } }
     Start-Sleep 2

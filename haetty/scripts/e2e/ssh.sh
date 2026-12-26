@@ -30,7 +30,7 @@ KbdInteractiveAuthentication no
 PubkeyAuthentication yes
 PrintMotd no
 PrintLastLog no
-AllowTcpForwarding no
+AllowTcpForwarding local
 AllowAgentForwarding no
 X11Forwarding no
 SetEnv HOME=$W/rhome ZDOTDIR=$W/rhome SHELL=/bin/sh ENV=
@@ -98,7 +98,7 @@ assert h["test-b"]["address"] == sys.argv[2] + "@127.0.0.1:" + sys.argv[3], h["t
 assert h["far.t.ts.net"]["source"] == "tailscale" and h["far.t.ts.net"]["online"] is False
 ' "$L" "$(id -un)" "$PORT" && ok "ssh --list: Include, no wildcard host, Match, both aliases of the tailscale device merged with it" || bad "list" "$L"
 
-setsid $BIN --cols 120 --rows 30 --restore-tabs false > /dev/null 2>&1 < /dev/null & GP=$!
+setsid $BIN --cols 120 --rows 30 --restore-tabs false --start-folder launch > /dev/null 2>&1 < /dev/null & GP=$!
 GW=$(timeout 10 xdotool search --sync --onlyvisible --pid $GP | head -1); sleep 2; xdotool windowfocus --sync $GW; sleep 0.3
 N0=$(n_sessions)
 pal "SSH: connect"; waitlog "hosts: 3 rows (tailscale installed)" && ok "the Hosts screen read both sources" || bad "hosts read" "$(grep 'hosts:' $W/gui.log | tail -1)"
@@ -150,6 +150,22 @@ setsid $BIN ssh test-a > /dev/null 2>&1 < /dev/null & GP=$!
 timeout 10 xdotool search --sync --onlyvisible --pid $GP > /dev/null
 waitscr "remote\$" && ok "haetty ssh test-a: a window with the connection" || bad "haetty ssh" "$(scr)"
 grep -q "secret\|PRIVATE KEY" $W/gui.log $W/state/*.log 2>/dev/null && bad "log" "key material in a log" || ok "no key material in any log"
+freeport() { python3 -Ic 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])'; }
+fetch() { python3 -Ic 'import sys, urllib.request; print(urllib.request.urlopen(sys.argv[1], timeout=2).read().decode().strip())' "$1" 2>/dev/null; }
+RP=$(freeport); LP=$(freeport)
+mkdir -p $W/www; echo "through the forward" > $W/www/ok.txt
+python3 -I -m http.server "$RP" --bind 127.0.0.1 --directory $W/www > /dev/null 2>&1 & HP=$!
+GW=$(timeout 10 xdotool search --onlyvisible --pid $GP | head -1)
+for _ in $(seq 10); do xdotool windowfocus --sync "$GW" 2>/dev/null; [ "$(xdotool getwindowfocus)" = "$GW" ] && break; sleep 0.3; done
+N2=$(ls $W/in/*.args | wc -l)
+pal "SSH: connect"; waitlog "hosts: 3 rows" 3; key slash; typ "test-a"; key Return; key f; typ "$LP:127.0.0.1:$RP"; shot forward-hosts; key Return
+for _ in $(seq 40); do [ "$(ls $W/in/*.args | wc -l)" -gt "$N2" ] && break; sleep 0.25; done
+A=$(last_args)
+[ "$A" = "-F $W/ssh_config -L $LP:127.0.0.1:$RP test-a" ] && ok "f on the Hosts screen: ssh got exactly the line shown ($A)" || bad "forward args" "$A; $(grep -E 'forward|action' $W/gui.log | tail -3)"
+got=
+for _ in $(seq 40); do got=$(fetch "http://127.0.0.1:$LP/ok.txt"); [ -n "$got" ] && break; sleep 0.25; done
+[ "$got" = "through the forward" ] && ok "the forwarded port reaches the host's port" || bad "forward" "got '$got'"
+kill $HP 2>/dev/null; haetty_reap 10 $HP
 kill $GP 2>/dev/null; haetty_reap 20 $GP
 haetty_stop_daemon "$BIN"
 kill $SP 2>/dev/null; haetty_reap 10 $SP

@@ -107,9 +107,18 @@ impl Win {
             return;
         }
         let Some(s) = self.tab().snap.as_ref() else { return };
+        let Some(at) = self.focused_body().filter(|_| !self.focused_empty()) else { return };
         let g = ui::Greys::new(s.default_fg, s.default_bg, &self.theme.palette);
         for ((f, p), d) in c.blocks.iter().zip(&c.drawn) {
-            inline_diff::paint(frame, self.top(), d, f, p, g);
+            if at.x == 0 {
+                inline_diff::paint(frame, at.y, d, f, p, g);
+                continue;
+            }
+            let mut d = d.clone();
+            d.x0 += at.x;
+            d.x1 += at.x;
+            d.mark = d.mark.map(|(x, y)| (x + at.x, y));
+            inline_diff::paint(frame, at.y, &d, f, p, g);
         }
     }
 
@@ -163,7 +172,7 @@ impl Win {
         if !inside || self.overlay_open() || self.palette.is_some() || self.settings_panel.is_some() {
             return false;
         }
-        let (top, _, _) = self.term_area();
-        self.inline_click(col, row - top)
+        let (x, top, _, _) = self.term_area();
+        self.inline_click(col - x, row - top)
     }
 }

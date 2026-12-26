@@ -471,7 +471,7 @@ mod tests_support {
         let before = post.at(&["tool_response", "originalFile"]).and_then(Json::str).unwrap_or("");
         let after = haetty_cc::edit::apply_edit(tool, input, Some(before))?;
         let hunks = haetty_cc::patch::hunks_of(before, &after);
-        Some(Patch::from_wire(&haetty_proto::wire::WirePatch { id, path, done: false, hunks }))
+        Some(Patch::from_wire(&haetty_proto::wire::WirePatch { id, path, done: false, hunks, turn: 0 }))
     }
 
     pub fn load(name: &str) -> Rec {

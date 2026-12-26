@@ -35,7 +35,7 @@ sid() { $BIN status --json | python3 -c "import json,sys; print(json.load(sys.st
 sl() { echo "$2" | HAETTY_SESSION_ID=$1 $BIN statusline; }
 hk() { echo "$3" | HAETTY_SESSION_ID=$1 $BIN hook $2; }
 
-HAETTY_DUMP_FRAME=$W/f.ppm HAETTY_LOG_FILE=$OUT/gui.log setsid $BIN --cols 80 --rows 20 --restore-tabs false ${E2E_ARGS:-} $W/bin/claude > /dev/null 2>&1 < /dev/null & P=$!
+HAETTY_DUMP_FRAME=$W/f.ppm HAETTY_LOG_FILE=$OUT/gui.log setsid $BIN --cols 80 --rows 20 --restore-tabs false --start-folder launch ${E2E_ARGS:-} $W/bin/claude > /dev/null 2>&1 < /dev/null & P=$!
 WW=$(timeout 10 xdotool search --sync --onlyvisible --pid $P | head -1); sleep 2
 A=$(sid 0)
 sl $A '{"session_id":"s1","context_window":{"used_percentage":12,"context_window_size":200000},"rate_limits":{"five_hour":{"used_percentage":20}},"cost":{"total_cost_usd":0.42}}'

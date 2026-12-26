@@ -35,7 +35,7 @@ pal() { key ctrl+shift+p; typ "$1"; key Return; }
 waitlog() { local n=0; until [ "$(grep -c -- "$1" $W/gui.log 2>/dev/null)" -ge "${2:-1}" ]; do n=$((n+1)); [ $n -gt 80 ] && return 1; sleep 0.25; done; }
 calls() { grep -c -- "$1" $W/calls 2>/dev/null; }
 
-setsid $BIN --cols 120 --rows 30 --restore-tabs false > /dev/null 2>&1 < /dev/null & GP=$!
+setsid $BIN --cols 120 --rows 30 --restore-tabs false --start-folder launch > /dev/null 2>&1 < /dev/null & GP=$!
 GW=$(timeout 10 xdotool search --sync --onlyvisible --pid $GP | head -1); sleep 2; xdotool windowfocus --sync $GW; sleep 0.3
 
 pal "SSH: connect"
@@ -104,7 +104,7 @@ for mode in on off; do
   printf 'program-status = %s\n' $mode > $W/cfg/config
   echo $mode > $W/mode
   : > $W/gui.log
-  setsid $BIN --cols 120 --rows 30 --restore-tabs false -- ssh -t -- far > /dev/null 2> $W/gui-$mode.err < /dev/null & GP=$!
+  setsid $BIN --cols 120 --rows 30 --restore-tabs false --start-folder launch -- ssh -t -- far > /dev/null 2> $W/gui-$mode.err < /dev/null & GP=$!
   timeout 10 xdotool search --sync --onlyvisible --pid $GP > /dev/null
   n=0; until [ -s $W/reply-$mode ]; do n=$((n+1)); [ $n -gt 40 ] && break; sleep 0.25; done
   R=$(cat -v $W/reply-$mode 2>/dev/null)

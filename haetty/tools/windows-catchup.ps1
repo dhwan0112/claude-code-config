@@ -26,6 +26,7 @@ $items = @(
     @{ name = "orchestrator"; script = "orchestrator.ps1"; args = @("-Exe", $exe) },
     @{ name = "settings"; script = "settings.ps1"; args = @("-Exe", $exe) },
     @{ name = "diff"; script = "diff.ps1"; args = @("-Exe", $exe) },
+    @{ name = "diff-dock"; script = "diff-dock.ps1"; args = @("-Exe", $exe) },
     @{ name = "sidebar"; script = "sidebar.ps1"; args = @("-Exe", $exe) },
     @{ name = "coordinator"; script = "coordinator.ps1"; args = @("-Exe", $exe) },
     @{ name = "select"; script = "select.ps1"; args = @("-Exe", $exe) },
@@ -33,6 +34,9 @@ $items = @(
     @{ name = "messages"; script = "messages.ps1"; args = @("-Exe", $exe) },
     @{ name = "remote-messages"; script = "remote-messages.ps1"; args = @("-Exe", $exe) },
     @{ name = "title-save"; script = "title-save.ps1"; args = @("-Exe", $exe) },
+    @{ name = "restore-cmd"; script = "restore-cmd.ps1"; args = @("-Exe", $exe) },
+    @{ name = "newtab-program"; script = "newtab-program.ps1"; args = @("-Exe", $exe) },
+    @{ name = "profiles"; script = "profiles.ps1"; args = @("-Exe", $exe) },
     @{ name = "real-claude"; script = "real-claude-check.ps1"; args = @("-Exe", $exe) },
     @{ name = "lessons"; script = "lessons.ps1"; args = @("-Exe", $exe) },
     @{ name = "sessions"; script = "sessions.ps1"; args = @("-Exe", $exe) },
@@ -48,7 +52,7 @@ $items = @(
     @{ name = "remote"; script = "remote.ps1"; args = @("-Exe", $exe, "-Window") },
     @{ name = "kill-shells"; script = "daemon-kill-shells.ps1"; args = @("-Exe", $exe) },
     @{ name = "update"; script = "update.ps1"; args = @("-From", $updTest) },
-    @{ name = "soak-ghostty"; script = "soak.ps1"; args = @("-Exe", $exe, "-Out", (Join-Path $logs "soak-ghostty.csv"), "-Dur", "$($SoakMinutes * 60)"); engine = "" },
+    @{ name = "soak-ghostty"; script = "soak.ps1"; args = @("-Exe", $exe, "-Out", (Join-Path $logs "soak-ghostty.csv"), "-Dur", "$($SoakMinutes * 60)"); engine = "ghostty" },
     @{ name = "soak-native"; script = "soak.ps1"; args = @("-Exe", $exe, "-Out", (Join-Path $logs "soak-native.csv"), "-Dur", "$($SoakMinutes * 60)"); engine = "native" }
 )
 $want = @($Only | ForEach-Object { $_ -split "," } | ForEach-Object { $_.Trim() } | Where-Object { $_ })

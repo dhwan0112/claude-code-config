@@ -96,7 +96,7 @@ pal() { key ctrl+shift+p; typ "$1"; key Return; }
 host_tab() { pal "SSH: connect"; waitlog "hosts: .* rows" "$1"; key slash; typ "$2"; key Return; key Return; }
 cd $W/home/projects/repo || exit 2
 
-setsid $BIN --cols 150 --rows 30 --restore-tabs false sh -c 'exec sleep 600' > /dev/null 2>&1 < /dev/null & GP=$!
+setsid $BIN --cols 150 --rows 30 --restore-tabs false --start-folder launch sh -c 'exec sleep 600' > /dev/null 2>&1 < /dev/null & GP=$!
 GW=$(timeout 10 xdotool search --sync --onlyvisible --pid $GP | head -1); sleep 2
 for _ in 1 2 3 4 5 6 7 8 9 10; do xdotool windowfocus --sync $GW 2>/dev/null; [ "$(xdotool getwindowfocus)" = "$GW" ] && break; sleep 0.3; done
 host_tab 1 test-r

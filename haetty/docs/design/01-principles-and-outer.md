@@ -44,7 +44,35 @@ away. Functions stay; what changes is when they are visible.
   diff overlay and an agent's record are hidden by default and opened by key, palette or click; folded sections and
   sizes persist per user. The diff overlay (stage PM, §13.4) covers the terminal area beside the docked sidebar, side by
   side from `diff-split-cols` (100) columns else top and bottom, and closes back to the exact screen it covered; its
-  added and removed tints are the only colours it brings, and only while it is open.
+  added and removed tints are the only colours it brings, and only while it is open. With `diff-syntax = on` (default
+  `off`; stage DF1, 2026-12-21) it also colours the text of a file whose extension names one of ten language families:
+  keywords colour 3, strings colour 2, numbers colour 6, comments the dim grey, type names the strong grey, likewise
+  only while it is open; the added and removed tints stay the line backgrounds, the line numbers stay dim, and the
+  inline form (§2.5) is not coloured.
+  With `diff-dock = auto` (default `off`; stage DF2, 2026-12-21) the diff key docks the same view beside the program
+  instead, when the window leaves the program at least 80 columns and the panel at least `diff-split-cols`: the
+  program's grid narrows by the panel's width exactly as by the sidebar, once when the person opens it and once when
+  the person closes it (the diff key, or a tab switch or the settings panel, which close it); no event opens, moves or
+  resizes it, and an edit changes only what it shows. Keys stay with the program unless the person gives the panel the
+  keyboard (`focus_diff`); while Claude Code asks a permission question the keyboard is the program's. The panel shows
+  no editor proposal; a narrower window gets the overlay as before. The wheel over the panel scrolls it.
+  **Two panes** (stage MV1, 2026-12-24; the person's Q6–Q8 and Q15, design/20 §20.4): the person splits the window
+  into two panes side by side (Ctrl+Shift+\\) or one above the other (Ctrl+Shift+-). Each pane has its own tabs and its
+  own active tab, and its own tab row only from two tabs in it; the separator is the existing dim line, one cell wide,
+  no accent colour. One pane has the focus: its active tab's title drawn as the active tab is today and its cursor
+  solid, the other pane's title dim and its cursor hollow; nothing else marks it. Only the person moves the focus
+  (Ctrl+Shift+arrows, or a click, which only focuses and is not sent to that pane's program); the wheel scrolls
+  the pane under the pointer.
+  Ctrl+Shift+Alt+arrows moves the active tab to the other pane, Ctrl+Shift+X closes the focused pane and its tabs join
+  the other one (nothing closes). A pane whose last tab ends stays, showing `empty · Ctrl+Shift+T new tab ·
+  Ctrl+Shift+X close pane` in the dim grey. The sidebar shows the focused pane's tab. When the window cannot give both
+  panes `pane-min-cols` (80) columns and the docked sidebar its width, the sidebar undocks first (Ctrl+Shift+S shows it
+  over the panes, with the narrow mark of §2.4); below `2 × pane-min-cols + 1` columns only the focused pane is shown,
+  at full width, with its tab row and a dim `1/2` at the row's right end, and the other pane's programs keep their size
+  until it is shown again. While two panes are shown the diff key opens the overlay over the focused pane, not the
+  dock. Each session whose area changes gets one resize per act of the person (a split, a close, a move, a window
+  resize, Ctrl+Shift+S), none on an event; the layout is saved in tab sets. Reference frames `panes-two`, `panes-rows`,
+  `panes-narrow`, `panes-empty` (each in the three themes).
 - Events never change the layout. An edit, a finished worker or a pending
   permission shows an indicator in the status line or on the tab
   ("3 files changed · Ctrl+Shift+D"; plain Ctrl+D belongs to Claude Code, §3.10); only the user opens panes. Reason: every
@@ -150,8 +178,10 @@ away. Functions stay; what changes is when they are visible.
   source), and on the last row `Enter runs: ssh NAME`. Enter connects in a new tab, `c` connects and runs the host's
   `ssh-host.NAME.command` (default `claude`), `/` filters, Esc closes. A connection is the system's `ssh` in a tab
   (`-t`, `--`, the host, and a remote command that starts the login shell again with `COLORTERM=truecolor` and
-  `TERM_PROGRAM=haetty`, in `ssh-host.NAME.dir` when set; none when the config sets a `RemoteCommand`); haetty adds no
-  option of its own, no forwarding of any kind. An SSH tab (any tab whose program is `ssh`) shows its host dim after
+  `TERM_PROGRAM=haetty`, in `ssh-host.NAME.dir` when set; none when the config sets a `RemoteCommand`); haetty adds no option of its own and no forwarding of its own; the one forward is the person's (stage AR4; DESIGN §2
+  change, approved 2026-12-21 for this sentence): `f` on a host row (the keys line shows `f: forward a port`) asks for
+  `PORT` or `LOCAL:HOST:REMOTE` in the keys line, the last row reads `Enter runs: ssh -L LOCAL:HOST:REMOTE NAME (in a new
+  tab)`, Enter runs exactly that as a plain tab named by it, and Esc goes back. An SSH tab (any tab whose program is `ssh`) shows its host dim after
   the name in the tab bar (the name gives way first), and its sidebar lead is the host, `ssh` dim and `remote: no
   integration (P7)` dim instead of the folder and git lines. When `ssh` ends with its connection error (255), the tab
   stays — also as a window's only tab — and while it is active the bottom row's hint place shows `connection lost ·
@@ -258,6 +288,105 @@ away. Functions stay; what changes is when they are visible.
   session's `pty`. A line in the status row was not taken: a shell tab has no status row and none may be reserved
   for it (above), and a row that appeared for this would be a layout change. Reference frame `tabs-console-host`
   (Windows); no Linux session has the fact, so no Linux frame changes.
+- Git (stage G1, DESIGN §2 change, approved for G1 only by the person 2026-12-24; design/19 §19.8): the palette's
+  `Git` (action `git`, no default key) opens an overlay over the terminal, like the Processes screen, grey only. A head
+  line (`Git · N repositories · M with changes`, `reading K of N` while the states are read, and `git-repos: K folder(s)
+  not in a repository` when the setting names such), a keys line, one reserved line (`reading the diff…`, or why a tab
+  did not open), then two columns split by a dim `│`. Left: the repositories of open tabs, of tasks and their
+  worktrees, of `mcp-task-repos` and of `git-repos`, a worktree indented under its repository, each with its branch,
+  `↑N`/`↓N` against its upstream and its changed, unmerged and untracked counts, or `not read: REASON`. Right: the
+  selected repository's name and folder over its log, the newest 200 commits (short id, date, subject, refs in
+  brackets). Below 72 columns only the focused column shows. Keys: ↑/↓, PageUp/PageDown, Home/End; Enter or → goes to
+  the log, Tab switches, ← or Esc goes back to the repositories; Enter on a commit shows its diff against its first
+  parent, `d` the working tree's diff, `t` opens a new tab in the repository and closes the screen, `f` (stage GF, the
+  person 2026-12-24, waiting item 31 (a)) opens a new tab in the repository that runs `git fetch --all --prune` and
+  closes the screen, so any login prompt is git's own in a terminal the person sees, `r` reads again, Esc closes. A diff is the diff view's drawing over the whole screen, its header naming `commit ID`, its last line the
+  keys that work there; Esc goes back to the list. Read only: the installed `git` (`status`, `log`, `diff-tree`,
+  `cat-file`), at most four at a time, each with the runner's limits, only while the screen is open; the screen itself
+  runs no network command (fetch only in its tab), no write, no credential (design/19 §19.4). No accent colour, no sound, no pop-up; a window never shown the screen is
+  unchanged, so existing frames are unchanged. Reference frames `git-list`, `git-log`, `git-commit`, `git-narrow`
+  (GF changed the keys line of `git-list`, `git-log`, `git-narrow`).
+  G2 (stage G2, the person 2026-12-24, waiting item 31 (b): design/19 §19.8's G2 scope; DESIGN §2 change approved
+  for that scope): the log draws a commit graph left of each commit, one row per commit (`●` a commit, `○` a merge,
+  `│ ─ ┐ ┘ ├ ┤ ┼` its lanes, at most 8 lanes then `…`), dim grey. `c` opens a third right-hand column, the selected
+  repository's changes: `Staged (N)` and `Not staged (N)` with each file's letter (`M A D R U ?`); Space stages or
+  unstages the selected file, `+`/`-` all of them, Enter shows the file's diff (staged: HEAD to index; not staged:
+  index to working tree) in the diff view's drawing, where `]`/`[` select a hunk (its `@@` row strong grey with `›`,
+  the last line `hunk K of N`) and `s` stages or `u` unstages it. `c` there types a one-line commit message on the
+  reserved line (`commit message: …▏ · Enter: commit · Esc: cancel`), `a` an amend with the last subject; a refusal
+  or git's first error line goes on that line. Writes: the installed `git` (`add`, `restore --staged`, `rm --cached`,
+  `apply --cached`, `commit -F -`, `commit --amend`), each on its own thread with a deadline, never forced, nothing
+  discarded, the hooks run. `b` opens the branches column (local branches, the current first with `*`, each with
+  its upstream, `↑N`/`↓N` or `gone`): Enter switches, `n` creates and switches, `m` renames, `D` deletes after a `y` on
+  the reserved line (`git branch -d` only). `w` opens the worktrees column (the main first, `locked`/`prunable`):
+  Enter lists and selects one, `t` opens a tab there, `n` adds one for a new branch at `<parent>/<repository>-wt/NAME`
+  (or `-worktrees/NAME` where that would be inside another worktree; the path shown before Enter), `D` removes a
+  linked one after a `y` (`git worktree remove`, never forced: a worktree with changes stays). Branch names are checked
+  with `git check-ref-format --branch` first. Reference frames `git-changes`, `git-hunk`, `git-branches` (new);
+  `git-list`, `git-log`, `git-narrow` changed (graph, keys line).
+  G3 (stage G3, the person 2026-12-24, waiting item 32 (a)–(e): design/19 §19.8's G3 scope; DESIGN §2 change
+  approved for that scope): `p` opens a new tab in the repository that runs `git pull --ff-only` and `P` one that
+  pushes the current branch to its upstream (`git push REMOTE BRANCH:UPSTREAM`), each closing the screen, so any
+  login prompt is git's own in a terminal the person sees; a branch without an upstream first asks on the reserved
+  line (`push BRANCH to REMOTE and set it as upstream? y: push`, then `git push -u REMOTE BRANCH` in the tab).
+  Nothing of the force family, no `--delete`, no `+` refspec. In the branches column `M` merges the selected branch
+  into the current one (`git merge --no-edit`) and `R` rebases the current one onto it (`git rebase`), each after a
+  `y` on the reserved line, on a thread; a repository with a merge or rebase open shows `merging · ` or `rebasing · `
+  before its branch. A conflict leaves the operation open and opens the conflicts column (`x` opens it too): a banner
+  (`merging: N file(s) in conflict`) over the unmerged files (`  U path`); `A` aborts after a `y` (`merge --abort` /
+  `rebase --abort`), `C` continues once no file is left (`commit --no-edit` / `rebase --continue`, with
+  `GIT_EDITOR=true`). Enter on a file opens the conflict view over the whole screen: each conflict's ours and theirs
+  side by side, `o` or `t` writes that side for the selected conflict into the file, `a` marks the file resolved
+  (`git add`) once no marker of any kind is left, `b` shows the common base (a third column, or a block under each
+  conflict on a narrow screen; a note when the file has none), `e` opens a tab with the person's editor on the file
+  (free editing there) and closes the view, Esc goes back. Before `o`, `t` or `a` the file is read again, and a file
+  changed since the view was read is refused (`the file changed: read again (Esc, Enter)`). The abort asks
+  `abort the merge? edits in the files in conflict are lost · y: abort` (or the rebase). Reference frames `git-conflicts`, `git-conflict` (new); the keys lines of `git-list`, `git-log`,
+  `git-narrow`, `git-changes`, `git-branches` changed (`p/P: pull/push`, `x: merge`, `M`, `R`).
+  G4 (stage G4, the person 2026-12-25, waiting item 33 (a)–(b): design/19 §19.8's G4 scope, the open choices as
+  recommended; DESIGN §2 change approved for that scope): `H` in the repository list opens the Hubs column, which lists
+  the open pull requests (GitHub) or merge requests (GitLab) of the repository's hub remote through the installed `gh`
+  or `glab` (`--json` / `--output json`, at most 30, never an API from haetty). The hub remotes come from `git remote -v`
+  (git applies `insteadOf`; any `user[:password]@` is dropped before anything is kept): github.com goes to `gh`,
+  gitlab.com to `glab`, any other host only when it is named in the file-only setting `git-github-hosts` or
+  `git-gitlab-hosts`; nothing of gh's or glab's own configuration or login is read, no `auth` command is ever run, and
+  a login the tool needs is shown as `run gh auth login in a tab` (display text). A banner (`GitHub · pull requests ·
+  3`, with `· 1/2 remotes` when the repository has several) is followed by one row per item (`#12 title · author ·
+  branch`, `draft ·` before the title of a draft; an issue has no branch). `↑↓` move; Enter (or `o`) opens the item in
+  the browser, only a link on the hub's own host (`https://` or `http://`), else `the link is not on this hub`; `C`
+  checks a pull or merge request out after a `y` on the reserved line (`check out pull request 9 into branch
+  hub-pr-9? y: check out · other key: cancel`), refused first on a repository with changes (`commit or stash your
+  changes first`), on a thread with `gh pr checkout N --branch hub-pr-N -R HOST/PATH` (`glab mr checkout`, branch
+  `hub-mr-N`), never forced; `n` opens a tab in the repository running `gh pr create` or `glab mr create` and closes
+  the screen (nothing is created from the screen, and no issue is created at all); `i` toggles between pull or merge
+  requests and issues of the same remote, `s` goes to the next hub remote, `r` reads again, `←` goes back. The hub is
+  read only on `H`, `i`, `s` and `r`: not on opening the screen, on a timer, or while the column is closed. A missing
+  tool, a login need, a limit passed (20 s for a list, 60 s for a checkout) or the tool's own failure line is a line
+  on the reserved row, never a dialog. The repositories' keys line becomes `Enter: log · c: changes · b: branches · w:
+  trees · d: tree · f: fetch · p/P: pull/push · x: merge · t: tab · H: hubs`; the Hubs column has its own (`↑↓ · Enter:
+  browser · C: checkout · n: new in a tab · i: pulls/issues · s: next remote · r: read again · ←: back`). Reference
+  frames `git-hub` (new) and `git-list` changed (the repositories' keys line); `git-narrow`, approved too,
+  shows the log column's keys and stays unchanged.
+  G5 (stage G5, the person 2026-12-25, waiting item 34 (a)–(c): design/19 §19.6 and §19.8's G5 scope, protocol 34;
+  DESIGN §2 change approved for that scope): after the local repositories, a dim header row for each host whose
+  daemon link (`ssh-host.NAME.daemon = yes`) is up or was up in this run (`pauli · connected`, `· reading` while its
+  states are read), not selectable, with that host's listed repositories below it, a worktree indented under its main,
+  each with its branch and counts as a local row, in the same greys. The rows are the repositories the person listed on
+  that machine (`git-repos`, `mcp-task-repos`, its task records and live sessions), read through its daemon
+  (`GetGit`, Control links only); the screen never starts a connection. Read only: Enter shows the log, `c` the changes
+  (names and states), `b` the branches, `w` the worktrees, `d` the working-tree diff, Enter on a commit its diff; the
+  keys line reads `Enter: log · c: changes · b: branches · w: worktrees · d: tree · f: fetch · p: pull · t: tab there · Esc`.
+  `f` and `p` open a new tab on that machine in the repository's folder that runs `git fetch --all --prune` or
+  `git pull --ff-only` and close the screen, so every prompt is the person's, in a terminal; `t` opens a shell there;
+  push is not offered. A write key (staging, commit, branches, merge, rebase, abort, `P`) shows on the reserved line
+  `HOST: read only here · t: open a tab there`. With the link down the host's header shows the link's line
+  (`connection lost · reconnecting`, or the version line `remote haetty X (protocol N), here haetty Y (protocol M) ·
+  update haetty on HOST` for an older daemon), its rows stay dimmed with `as of` before their state and `as of the last
+  read` over the log, nothing is asked, and a key that needs the link shows the header's line; when the link is up
+  again the host is read once more. The daemon runs only the installed `git`'s read subcommands (`status`, `log`,
+  `for-each-ref`, `worktree list`, `diff-tree`, `cat-file`, `rev-parse` for the HEAD check) with the runner's limits,
+  and no network command. Reference frames `git-remote`, `git-remote-down` (new); the existing Git frames are
+  unchanged, and a window with no connected host draws the screen as before.
 
 ### 2.2 Visual rules
 - Colours come from one theme (Ghostty's theme format, §3.14); the default
@@ -269,8 +398,9 @@ away. Functions stay; what changes is when they are visible.
   and foreground (background, separator, dim, normal, strong), plus one
   accent family used only for state, taken from the theme: waiting = colour
   3, permission/question = colour 9 (also usage ≥ 80 % / ≥ 95 %); the diff
-  view tints added/removed lines with colours 2/1. Another theme changes
-  all of them. Idle screen shows no accent colour.
+  view tints added/removed lines with colours 2/1, and with `diff-syntax = on` colours the text of a
+  known language with colours 3, 2 and 6 and the dim and strong greys (§2.1). Another theme changes
+  all of them. Idle screen shows no accent colour: syntax colours show only while a diff is on screen.
 - One font, one size everywhere; hierarchy by weight and dimming only. State
   glyphs (● ✓ ✗ ? -) instead of icons.
 - Space instead of boxes; where a separator is needed, a 1 px low-contrast

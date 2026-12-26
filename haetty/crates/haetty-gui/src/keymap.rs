@@ -7,6 +7,7 @@ pub enum Action {
     NextTab,
     PreviousTab,
     GotoTab(u8),
+    OpenProfile(u8),
     CommandPalette,
     Paste,
     Copy,
@@ -22,7 +23,19 @@ pub enum Action {
     RenameTab,
     ReopenClosedTab,
     DetachTab,
+    EndSession,
     MoveTabToNewWindow,
+    SplitRight,
+    SplitDown,
+    FocusPaneLeft,
+    FocusPaneRight,
+    FocusPaneUp,
+    FocusPaneDown,
+    MoveTabToPaneLeft,
+    MoveTabToPaneRight,
+    MoveTabToPaneUp,
+    MoveTabToPaneDown,
+    ClosePane,
     StopMessages,
     ReceiveMessages,
     StopMessagesFrom,
@@ -44,7 +57,9 @@ pub enum Action {
     Hosts,
     Processes,
     Fleet,
+    Git,
     FocusSidebar,
+    FocusDiff,
 }
 
 impl Action {
@@ -55,6 +70,7 @@ impl Action {
             Action::NextTab => "next_tab".into(),
             Action::PreviousTab => "previous_tab".into(),
             Action::GotoTab(n) => format!("goto_tab:{n}"),
+            Action::OpenProfile(n) => format!("profile:{n}"),
             Action::CommandPalette => "command_palette".into(),
             Action::Paste => "paste".into(),
             Action::Copy => "copy".into(),
@@ -70,7 +86,19 @@ impl Action {
             Action::RenameTab => "rename_tab".into(),
             Action::ReopenClosedTab => "reopen_closed_tab".into(),
             Action::DetachTab => "detach_tab".into(),
+            Action::EndSession => "end_session".into(),
             Action::MoveTabToNewWindow => "move_tab_to_new_window".into(),
+            Action::SplitRight => "split_right".into(),
+            Action::SplitDown => "split_down".into(),
+            Action::FocusPaneLeft => "focus_pane_left".into(),
+            Action::FocusPaneRight => "focus_pane_right".into(),
+            Action::FocusPaneUp => "focus_pane_up".into(),
+            Action::FocusPaneDown => "focus_pane_down".into(),
+            Action::MoveTabToPaneLeft => "move_tab_to_pane_left".into(),
+            Action::MoveTabToPaneRight => "move_tab_to_pane_right".into(),
+            Action::MoveTabToPaneUp => "move_tab_to_pane_up".into(),
+            Action::MoveTabToPaneDown => "move_tab_to_pane_down".into(),
+            Action::ClosePane => "close_pane".into(),
             Action::StopMessages => "stop_messages".into(),
             Action::NoteCorrection => "note_correction".into(),
             Action::Lessons => "lessons".into(),
@@ -92,7 +120,9 @@ impl Action {
             Action::Hosts => "hosts".into(),
             Action::Processes => "processes".into(),
             Action::Fleet => "fleet".into(),
+            Action::Git => "git".into(),
             Action::FocusSidebar => "focus_sidebar".into(),
+            Action::FocusDiff => "focus_diff".into(),
         }
     }
 
@@ -103,6 +133,7 @@ impl Action {
             Action::NextTab => "Next tab".into(),
             Action::PreviousTab => "Previous tab".into(),
             Action::GotoTab(n) => format!("Go to tab {n}"),
+            Action::OpenProfile(n) => format!("New tab with shell profile {n}"),
             Action::CommandPalette => "Command palette".into(),
             Action::Paste => "Paste".into(),
             Action::Copy => "Copy".into(),
@@ -118,7 +149,19 @@ impl Action {
             Action::RenameTab => "Rename tab".into(),
             Action::ReopenClosedTab => "Reopen a closed tab".into(),
             Action::DetachTab => "Detach tab (keeps running)".into(),
+            Action::EndSession => "End session on host".into(),
             Action::MoveTabToNewWindow => "Move tab to new window".into(),
+            Action::SplitRight => "Split pane right".into(),
+            Action::SplitDown => "Split pane down".into(),
+            Action::FocusPaneLeft => "Focus pane left".into(),
+            Action::FocusPaneRight => "Focus pane right".into(),
+            Action::FocusPaneUp => "Focus pane above".into(),
+            Action::FocusPaneDown => "Focus pane below".into(),
+            Action::MoveTabToPaneLeft => "Move tab to pane left".into(),
+            Action::MoveTabToPaneRight => "Move tab to pane right".into(),
+            Action::MoveTabToPaneUp => "Move tab to pane above".into(),
+            Action::MoveTabToPaneDown => "Move tab to pane below".into(),
+            Action::ClosePane => "Close pane".into(),
             Action::StopMessages => "Stop messages to this tab".into(),
             Action::NoteCorrection => "Note a correction".into(),
             Action::Lessons => "Lessons".into(),
@@ -140,7 +183,9 @@ impl Action {
             Action::Hosts => "SSH: connect (the hosts of ~/.ssh/config and Tailscale)".into(),
             Action::Processes => "Processes (of this tab's session; x ends the selected one)".into(),
             Action::Fleet => "Fleet (every machine's sessions and workers; who waits for you)".into(),
+            Action::Git => "Git (repositories, their log and diffs; read only)".into(),
             Action::FocusSidebar => "Sidebar: keyboard (↑/↓, Enter, Esc)".into(),
+            Action::FocusDiff => "Docked diff: keyboard (j/k, n/p, ]/[, Esc)".into(),
         }
     }
 
@@ -165,7 +210,19 @@ impl Action {
             "rename_tab" => Action::RenameTab,
             "reopen_closed_tab" => Action::ReopenClosedTab,
             "detach_tab" => Action::DetachTab,
+            "end_session" => Action::EndSession,
             "move_tab_to_new_window" => Action::MoveTabToNewWindow,
+            "split_right" => Action::SplitRight,
+            "split_down" => Action::SplitDown,
+            "focus_pane_left" => Action::FocusPaneLeft,
+            "focus_pane_right" => Action::FocusPaneRight,
+            "focus_pane_up" => Action::FocusPaneUp,
+            "focus_pane_down" => Action::FocusPaneDown,
+            "move_tab_to_pane_left" => Action::MoveTabToPaneLeft,
+            "move_tab_to_pane_right" => Action::MoveTabToPaneRight,
+            "move_tab_to_pane_up" => Action::MoveTabToPaneUp,
+            "move_tab_to_pane_down" => Action::MoveTabToPaneDown,
+            "close_pane" => Action::ClosePane,
             "stop_messages" => Action::StopMessages,
             "note_correction" => Action::NoteCorrection,
             "lessons" => Action::Lessons,
@@ -187,13 +244,23 @@ impl Action {
             "hosts" => Action::Hosts,
             "processes" => Action::Processes,
             "fleet" => Action::Fleet,
+            "git" => Action::Git,
             "focus_sidebar" => Action::FocusSidebar,
+            "focus_diff" => Action::FocusDiff,
             _ => {
-                let n: u8 = s.strip_prefix("goto_tab:")?.parse().ok()?;
+                let (goto, rest) = match s.strip_prefix("goto_tab:") {
+                    Some(r) => (true, r),
+                    None => (false, s.strip_prefix("profile:")?),
+                };
+                let n: u8 = rest.parse().ok()?;
                 if !(1..=9).contains(&n) {
                     return None;
                 }
-                Action::GotoTab(n)
+                if goto {
+                    Action::GotoTab(n)
+                } else {
+                    Action::OpenProfile(n)
+                }
             }
         })
     }
@@ -207,10 +274,23 @@ impl Action {
             Action::RenameTab,
             Action::ReopenClosedTab,
             Action::DetachTab,
+            Action::EndSession,
             Action::MoveTabToNewWindow,
+            Action::SplitRight,
+            Action::SplitDown,
+            Action::FocusPaneLeft,
+            Action::FocusPaneRight,
+            Action::FocusPaneUp,
+            Action::FocusPaneDown,
+            Action::MoveTabToPaneLeft,
+            Action::MoveTabToPaneRight,
+            Action::MoveTabToPaneUp,
+            Action::MoveTabToPaneDown,
+            Action::ClosePane,
             Action::ToggleObserve,
         ];
         v.extend((1..=9).map(Action::GotoTab));
+        v.extend((1..=9).map(Action::OpenProfile));
         v.extend([
             Action::AllAgents,
             Action::Sessions,
@@ -218,6 +298,7 @@ impl Action {
             Action::ToggleInlineDiff,
             Action::StatusPanel,
             Action::FocusSidebar,
+            Action::FocusDiff,
             Action::StatusPanelWider,
             Action::StatusPanelNarrower,
             Action::AttachDetached,
@@ -245,6 +326,7 @@ impl Action {
             Action::Hosts,
             Action::Processes,
             Action::Fleet,
+            Action::Git,
         ]);
         v
     }
@@ -323,6 +405,9 @@ impl Default for Keymap {
         for n in 1..=9u8 {
             b(&format!("alt+{n}"), Action::GotoTab(n));
         }
+        for n in 1..=9u8 {
+            b(&format!("ctrl+shift+{n}"), Action::OpenProfile(n));
+        }
         b("ctrl+shift+p", Action::CommandPalette);
         b("ctrl+,", Action::Settings);
         b("ctrl+shift+d", Action::DiffView);
@@ -332,7 +417,19 @@ impl Default for Keymap {
         b("ctrl+shift+k", Action::Processes);
         b("ctrl+shift+f", Action::Fleet);
         b("ctrl+shift+e", Action::FocusSidebar);
+        b("ctrl+shift+g", Action::FocusDiff);
         b("ctrl+shift+r", Action::RenameTab);
+        b("ctrl+shift+\\", Action::SplitRight);
+        b("ctrl+shift+-", Action::SplitDown);
+        b("ctrl+shift+left", Action::FocusPaneLeft);
+        b("ctrl+shift+right", Action::FocusPaneRight);
+        b("ctrl+shift+up", Action::FocusPaneUp);
+        b("ctrl+shift+down", Action::FocusPaneDown);
+        b("ctrl+shift+alt+left", Action::MoveTabToPaneLeft);
+        b("ctrl+shift+alt+right", Action::MoveTabToPaneRight);
+        b("ctrl+shift+alt+up", Action::MoveTabToPaneUp);
+        b("ctrl+shift+alt+down", Action::MoveTabToPaneDown);
+        b("ctrl+shift+x", Action::ClosePane);
         b("ctrl+shift+n", Action::NoteCorrection);
         b("ctrl+shift+c", Action::Copy);
         b("ctrl+shift+v", Action::Paste);
@@ -383,6 +480,7 @@ mod tests {
         assert_eq!(k.action(&ch("ctrl+shift+r")), Some(Action::RenameTab));
         assert_eq!(k.action(&ch("ctrl+r")), None);
         assert_eq!(k.action(&ch("ctrl+shift+e")), Some(Action::FocusSidebar));
+        assert_eq!(k.action(&ch("ctrl+shift+g")), Some(Action::FocusDiff));
         assert_eq!(k.action(&ch("ctrl+e")), None, "Claude Code's line end");
         for a in Action::all() {
             assert_eq!(Action::parse(&a.name()), Some(a), "{a:?}");
@@ -402,8 +500,58 @@ mod tests {
         assert!(k.apply("hyper+x=new_tab").is_err());
         assert!(k.apply("nothing").is_err());
         assert_eq!(Action::parse("goto_tab:10"), None);
+        assert_eq!(Action::parse("profile:0"), None);
+        assert_eq!(Action::parse("profile:10"), None);
+        assert_eq!(Action::parse("profile:x"), None);
+        assert_eq!(Action::parse("profile:3"), Some(Action::OpenProfile(3)));
+        assert_eq!(k.action(&ch("ctrl+shift+1")), Some(Action::OpenProfile(1)));
+        assert_eq!(k.action(&ch("Ctrl+Shift+9")), Some(Action::OpenProfile(9)));
+        assert_eq!(k.action(&ch("ctrl+shift+0")), None);
+        assert_eq!(k.action(&ch("ctrl+1")), None, "plain Ctrl+digit stays with the program");
+        assert_eq!(k.action(&ch("alt+1")), Some(Action::GotoTab(1)), "Alt+digit still goes to a tab");
+        assert_eq!(k.chord_for(Action::OpenProfile(2)).unwrap().to_string(), "Ctrl+Shift+2");
+        k.apply("ctrl+shift+2=unbind").unwrap();
+        assert_eq!(k.action(&ch("ctrl+shift+2")), None);
+        assert_eq!(k.chord_for(Action::OpenProfile(2)), None);
+        k.apply("ctrl+alt+7=profile:2").unwrap();
+        assert_eq!(k.action(&ch("ctrl+alt+7")), Some(Action::OpenProfile(2)));
+        k.apply("ctrl+shift+1=goto_tab:4").unwrap();
+        assert_eq!(k.action(&ch("ctrl+shift+1")), Some(Action::GotoTab(4)));
         for a in Action::all() {
             assert_eq!(Action::parse(&a.name()), Some(a));
+        }
+    }
+
+    #[test]
+    fn pane_actions_have_unbound_default_chords() {
+        let k = Keymap::default();
+        let ch = |s: &str| Chord::parse(s).unwrap();
+        let want = [
+            ("ctrl+shift+\\", Action::SplitRight, "split_right"),
+            ("ctrl+shift+-", Action::SplitDown, "split_down"),
+            ("ctrl+shift+left", Action::FocusPaneLeft, "focus_pane_left"),
+            ("ctrl+shift+right", Action::FocusPaneRight, "focus_pane_right"),
+            ("ctrl+shift+up", Action::FocusPaneUp, "focus_pane_up"),
+            ("ctrl+shift+down", Action::FocusPaneDown, "focus_pane_down"),
+            ("ctrl+shift+alt+left", Action::MoveTabToPaneLeft, "move_tab_to_pane_left"),
+            ("ctrl+shift+alt+right", Action::MoveTabToPaneRight, "move_tab_to_pane_right"),
+            ("ctrl+shift+alt+up", Action::MoveTabToPaneUp, "move_tab_to_pane_up"),
+            ("ctrl+shift+alt+down", Action::MoveTabToPaneDown, "move_tab_to_pane_down"),
+            ("ctrl+shift+x", Action::ClosePane, "close_pane"),
+        ];
+        let all = Action::all();
+        for (chord, action, name) in want {
+            assert_eq!(k.action(&ch(chord)), Some(action), "{chord}");
+            assert_eq!(action.name(), name);
+            assert_eq!(Action::parse(name), Some(action));
+            assert!(all.contains(&action), "{name} is in the palette");
+            assert_eq!(k.binds.iter().filter(|(c, _)| *c == ch(chord)).count(), 1, "{chord} bound once");
+            assert_eq!(k.chord_for(action), Some(&ch(chord)));
+        }
+        assert_eq!(ch("ctrl+shift+\\").to_string(), "Ctrl+Shift+\\");
+        let mut seen = std::collections::HashSet::new();
+        for (c, _) in &k.binds {
+            assert!(seen.insert(c.clone()), "duplicate default chord {c}");
         }
     }
 }

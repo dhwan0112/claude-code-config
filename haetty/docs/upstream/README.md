@@ -41,3 +41,6 @@ See also `libghostty-update-2026-11.md` (E5e): what a libghostty-vt update after
   Status Protocol (OSC 7501) and Program Resume Protocol (OSC 7577); what the installed Claude Code 2.1.336 sends;
   what an SSH tab without the remote daemon could learn from it (a proposal, not implemented); Rex's server–client
   channel against design/14.
+
+- [`agent-programs-2026-12.md`](agent-programs-2026-12.md) (stage AR2, 2026-12-21): what Codex CLI, Gemini CLI
+  and OpenCode document about OSC 7501, hooks, sessions, permission questions and login; from their official pages, nothing run.

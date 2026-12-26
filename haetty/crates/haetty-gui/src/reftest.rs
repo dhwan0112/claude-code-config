@@ -159,6 +159,7 @@ fn screen_in(t: &Theme, cols: u16, rows: u16, lines: &[&str], cursor: Option<(u1
 
 fn compose<'a>(screen: &'a Snapshot, accents: &'a [Rgb; 16]) -> Compose<'a> {
     Compose {
+        dock: 0,
         screen,
         accents,
         cols: COLS,
@@ -172,6 +173,8 @@ fn compose<'a>(screen: &'a Snapshot, accents: &'a [Rgb; 16]) -> Compose<'a> {
         link: None,
         settings: None,
         gear: None,
+        panes: vec![],
+        sep: None,
     }
 }
 
@@ -897,6 +900,46 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
         None,
     ));
 
+    let git_wide = screen(120, 14, &["$ ", "", ""], Some((0, 2)));
+    let git_small = screen(COLS, ROWS, &["$ ", "", ""], Some((0, 2)));
+    let mut log = crate::gitscreen::tests::sample();
+    log.key("enter", false, 120, 14);
+    log.key("down", false, 120, 14);
+    let git_views = [
+        ("git-list", crate::gitscreen::tests::sample(), &git_wide),
+        ("git-log", log, &git_wide),
+        ("git-commit", crate::gitscreen::tests::commit_sample(), &git_wide),
+        ("git-changes", crate::gitscreen::tests::changes_sample(), &git_wide),
+        ("git-hunk", crate::gitscreen::tests::hunk_sample(), &git_wide),
+        ("git-branches", crate::gitscreen::tests::branches_sample(), &git_wide),
+        ("git-conflicts", crate::gitscreen::tests::conflicts_sample(), &git_wide),
+        ("git-hub", crate::gitscreen::tests::hubs_sample(), &git_wide),
+        ("git-remote", crate::gitscreen::tests::remote_sample(), &git_wide),
+        ("git-remote-down", crate::gitscreen::tests::remote_down_sample(), &git_wide),
+    ];
+    for (name, v, s) in git_views.iter() {
+        let rows = v.draw(s.cols as usize, s.rows as usize, g);
+        out.push((
+            name,
+            Compose { cols: s.cols, rows: s.rows, settings: Some((rows, None)), ..compose(s) }.build(),
+            None,
+            None,
+        ));
+    }
+    let conflict = crate::gitconflict::tests::sample();
+    let mut grid = vec![vec![crate::ui::blank(g.normal, g.bg); 120]; 14];
+    conflict.draw(&mut grid, crate::diffview::Rect { x: 0, y: 0, w: 120, h: 14 }, g);
+    out.push((
+        "git-conflict",
+        Compose { cols: 120, rows: 14, settings: Some((grid, None)), ..compose(&git_wide) }.build(),
+        None,
+        None,
+    ));
+    let mut narrow = crate::gitscreen::tests::sample();
+    narrow.key("enter", false, COLS as usize, ROWS as usize);
+    let rows = narrow.draw(COLS as usize, ROWS as usize, g);
+    out.push(("git-narrow", Compose { settings: Some((rows, None)), ..compose(&git_small) }.build(), None, None));
+
     let fleet_screen = screen(COLS, ROWS, &["$ ", "", ""], Some((0, 2)));
     let fleet = |v: &crate::fleetview::FleetView| {
         Compose { settings: Some((v.draw(COLS as usize, ROWS as usize, g), None)), ..compose(&fleet_screen) }.build()
@@ -1022,6 +1065,17 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
         let snap = Compose { cols, rows, diff: Some(&view), ..self::compose(&s, &acc) }.build();
         out.push((name, snap, None, None));
     }
+    let sv = syntax_view();
+    for (theme_name, name) in SYNTAX_THEMES {
+        let t = Theme::builtin(theme_name).expect("built in");
+        let s = screen_in(&t, 110, 14, &["$ cargo test"], Some((0, 1)));
+        out.push((
+            name,
+            Compose { cols: 110, rows: 14, diff: Some(&sv), ..self::compose(&s, &t.palette) }.build(),
+            None,
+            None,
+        ));
+    }
     let s = screen(COLS, ROWS, &SELECT_LINES, Some((2, 5)));
     let point = |row, col| crate::selection::Point { row, col };
     let snap = selected(compose(&s).build(), (point(0, 7), point(1, 15)), false);
@@ -1031,6 +1085,17 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
     let s = screen(110, 14, &["$ cargo test", "   Compiling haetty v0.1.0"], Some((0, 1)));
     let diff = Compose { cols: 110, rows: 14, diff: Some(&view), ..self::compose(&s, &acc) }.build();
     out.push(("selection-diff", selected(diff, (point(3, 60), point(5, 80)), false), None, None));
+    for (name, window, pref) in [
+        ("diff-dock", 222u16, crate::diffview::DiffLayoutPref::Auto),
+        ("diff-dock-stacked", 222, crate::diffview::DiffLayoutPref::Stacked),
+        ("diff-dock-narrow", 200, crate::diffview::DiffLayoutPref::Auto),
+    ] {
+        out.push((name, dock_scene(&t, window, pref), None, None));
+    }
+    for (theme_name, name) in DOCK_THEMES {
+        let th = Theme::builtin(theme_name).expect("built in");
+        out.push((name, dock_scene(&th, 222, crate::diffview::DiffLayoutPref::Auto), None, None));
+    }
     for (name, snap) in inline_scenes() {
         out.push((name, snap, None, None));
     }
@@ -1043,8 +1108,12 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
         None,
         None,
     ));
+    out.extend(refpanes::scenes().into_iter().map(|(n, s)| (n, s, None, None)));
     out
 }
+
+#[path = "refpanes.rs"]
+mod refpanes;
 
 const SELECT_LINES: [&str; 6] = [
     "$ echo 안녕하세요 hello-world",
@@ -1057,6 +1126,90 @@ const SELECT_LINES: [&str; 6] = [
 
 const DIFF_BEFORE: &str = "fn main() {\n    let n = 3;\n    println!(\"{n}\");\n    run(n);\n}\n\nfn run(n: u32) {\n    for i in 0..n {\n        step(i);\n    }\n}\n";
 const DIFF_AFTER: &str = "fn main() {\n    let n = 4;\n    println!(\"n = {n}\");\n    run(n);\n}\n\nfn run(n: u32) {\n    for i in 0..n {\n        step(i);\n        log(i);\n    }\n}\n";
+
+const SYNTAX_BEFORE: &str =
+    "/* the steps */\nfn main() {\n    let n: u32 = 3;\n    println!(\"{n} steps\");\n    run(n);\n}\n";
+const SYNTAX_AFTER: &str =
+    "/* the steps */\nfn main() {\n    let n: u32 = 0x4;\n    println!(\"n = {n}\");\n    run(Steps::new(n));\n}\n";
+
+fn syntax_view() -> crate::diffview::DiffView {
+    use haetty_proto::wire::{EditView, Secret, SnapStatus};
+    let e = EditView {
+        meta: EditMeta {
+            path: "/work/src/main.rs".into(),
+            agent: "main".into(),
+            at_ms: 0,
+            added: 3,
+            removed: 3,
+            diffable: true,
+        },
+        status: SnapStatus::Copied,
+        before: Secret(SYNTAX_BEFORE.into()),
+        after: Secret(SYNTAX_AFTER.into()),
+    };
+    let mut v = crate::diffview::DiffView::new(Some(&e));
+    v.set_root("/work");
+    v.set_syntax(true);
+    v
+}
+
+const SYNTAX_THEMES: [(&str, &str); 3] = [
+    ("haetty classic", "diff-syntax-haetty-classic"),
+    ("IBM 5153 CGA", "diff-syntax-ibm-5153-cga"),
+    ("IBM 5153 CGA (Black)", "diff-syntax-ibm-5153-cga-black"),
+];
+
+const DOCK_THEMES: [(&str, &str); 3] = [
+    ("haetty classic", "diff-dock-haetty-classic"),
+    ("IBM 5153 CGA", "diff-dock-ibm-5153-cga"),
+    ("IBM 5153 CGA (Black)", "diff-dock-ibm-5153-cga-black"),
+];
+
+const DOCK_SIDEBAR: u16 = 42;
+
+fn dock_scene(t: &Theme, window: u16, pref: crate::diffview::DiffLayoutPref) -> Snapshot {
+    let rows = 14u16;
+    let g = Greys::new(t.foreground, t.background, &t.palette);
+    let dock = crate::app::dock_width(window, DOCK_SIDEBAR, 100).unwrap_or(0);
+    let program = window - DOCK_SIDEBAR - dock;
+    let s = screen_in(
+        t,
+        program,
+        rows,
+        &["> Fix the off-by-one in main.rs", "", "● Update src/main.rs", "  ⎿ +3 -2", "", "> "],
+        Some((2, 5)),
+    );
+    let info = claude_info();
+    let m = crate::sidebar::Model {
+        claude: Some(&info),
+        folder: "~/work".into(),
+        root: "/work".into(),
+        branch: Some("main".into()),
+        git: None,
+        workers: &[],
+        log: &[],
+        unintegrated: false,
+        proxy_missing: false,
+        folded: &[],
+        hidden: &[],
+        tokens: None,
+        lessons: None,
+        tools: None,
+        mark: false,
+        now_ms: NOW_MS,
+        selected: None,
+        keys: false,
+        host: None,
+        bridged: false,
+        status_only: false,
+        processes: None,
+    };
+    let panel = crate::sidebar::draw(&m, DOCK_SIDEBAR as usize, rows as usize, g).0;
+    let mut v = diff_view();
+    v.set_layout(pref, 100);
+    Compose { cols: window, rows, panel: Some(panel), diff: Some(&v), dock: dock as usize, ..compose(&s, &t.palette) }
+        .build()
+}
 
 fn diff_view() -> crate::diffview::DiffView {
     use haetty_proto::wire::{EditView, Secret, SnapStatus};
@@ -1600,6 +1753,22 @@ fn update_selection_dumps() {
     let diff = Compose { cols: 110, rows: 14, diff: Some(&view), ..compose(&s, &t.palette) }.build();
     let cv = render(&mut painter, &selected(diff, (point(3, 60), point(5, 80)), false), None, None);
     std::fs::write(dir.join("px-diff.png"), png_wh(cv.width, cv.height, &rgba(&cv.pixels))).unwrap();
+    let sv = syntax_view();
+    for (theme_name, name) in SYNTAX_THEMES {
+        let t = Theme::builtin(theme_name).expect("built in");
+        painter.set_look(Look::of(&t));
+        let s = screen_in(&t, 110, 14, &["$ cargo test"], Some((0, 1)));
+        let snap = Compose { cols: 110, rows: 14, diff: Some(&sv), ..compose(&s, &t.palette) }.build();
+        let cv = render(&mut painter, &snap, None, None);
+        std::fs::write(dir.join(format!("px-{name}.png")), png_wh(cv.width, cv.height, &rgba(&cv.pixels))).unwrap();
+    }
+    for (theme_name, name) in DOCK_THEMES {
+        let t = Theme::builtin(theme_name).expect("built in");
+        painter.set_look(Look::of(&t));
+        let snap = dock_scene(&t, 222, crate::diffview::DiffLayoutPref::Auto);
+        let cv = render(&mut painter, &snap, None, None);
+        std::fs::write(dir.join(format!("px-{name}.png")), png_wh(cv.width, cv.height, &rgba(&cv.pixels))).unwrap();
+    }
 }
 
 #[test]

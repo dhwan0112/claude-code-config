@@ -8,7 +8,7 @@
 Goal: an engine of our own in Rust beside libghostty-vt. A build with only
 that engine needs no Zig, builds on Windows directly, and is all Rust.
 **The default engine stays libghostty-vt** until the differential tests
-(§10.5) show no difference from it. Stages: E0 this design, E1 the
+(§10.5) show no difference from it (changed 2026-12-20: the default is `native`, [the record](../history/2026-12-20-default-shell.md)). Stages: E0 this design, E1 the
 differential tool (before the engine), E2 the core engine, E3 encoders and
 the rest.
 
@@ -95,7 +95,7 @@ included); the native engine should stay well under that.
   Zig. The gate gets a step that builds it for both targets with `zig`
   taken off `PATH`. E3 also builds it on Windows itself (`cargo` on Windows,
   no WSL).
-- Choice: the setting `engine = ghostty | native` (default `ghostty`) per
+- Choice: the setting `engine = ghostty | native` (default `ghostty`; `native` since 2026-12-20) per
   **session**. It travels in `CreateSpec` (protocol 9), so one window can
   hold both for comparison, and an engine that is not compiled in is
   refused with a hint. Decided per session rather than per daemon: the

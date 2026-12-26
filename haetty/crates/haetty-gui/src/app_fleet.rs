@@ -403,6 +403,7 @@ impl Win {
                 host: h.clone(),
                 remote_id: s.id.clone(),
                 ts: String::new(),
+                pane: 0,
             };
             if self.open_saved_remote(&saved) {
                 self.close_fleet();

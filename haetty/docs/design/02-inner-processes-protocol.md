@@ -82,6 +82,7 @@ Robustness rules (stage S4, 2026-11-06):
 | `haetty-core` | VT engine thread, snapshots, input encoding (libghostty-vt behind FFI) |
 | `haetty-proto` | product name constants, paths, wire types (postcard), framing, local socket / named pipe transport, client for the session API |
 | `haetty-daemon` | session owner: sessions, subscriptions and frame diffs, roles, state file, event log |
+| `haetty-json` | the JSON reader and writer; `haetty-cc` re-exports it, `haetty-update` uses it without `haetty-cc` (stage AR1, 2026-12-21) |
 | `haetty-cc` | Claude Code adapter: `--settings` builder, hook and status-line parsing, edit snapshots (milestone 3) |
 | `haetty-gui` (bin `haetty`) | window, renderer, tabs, palette, panels; subcommand dispatch (`gui`, `daemon`, `status`, `hook`, `statusline`, `install-desktop`) |
 | `haetty-headless` | in-process step runner |

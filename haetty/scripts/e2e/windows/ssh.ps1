@@ -266,6 +266,31 @@ function Invoke-WindowHalf {
         Focus-Diag "window up (haetty ssh test-a)"
         if (& $shows 'remote$' 40000) { Ok "window: haetty ssh test-a: a window whose tab is the connection" } else { Bad "window: haetty ssh" (& $tail) }
         if (Log-Has @("PRIVATE KEY")) { Bad "window: log" "key material in a log" } else { Ok "window: no key material in any log" }
+
+        $python = @(Get-Command python, py -CommandType Application -ErrorAction SilentlyContinue | Where-Object { $_.Source -notlike "*\WindowsApps\*" } | Select-Object -First 1)
+        if (-not $python.Count) { Write-Host "INFO window: f on the Hosts screen not run: no Python for the server behind the forward" } else {
+            $rp = Get-TestSshdFreePort; $lp = Get-TestSshdFreePort
+            New-Item -ItemType Directory -Force "$W\www" | Out-Null
+            [IO.File]::WriteAllText("$W\www\ok.txt", "through the forward`n")
+            $web = Start-TestSshdTool $python[0].Source @("-I", "-m", "http.server", "$rp", "--bind", "127.0.0.1", "--directory", "$W\www")
+            try {
+                $n2 = @(& $started).Count
+                Palette "SSH: connect"
+                [void](Wait-For { (Log-Count 'hosts: 3 rows') -ge 3 } 20000)
+                Keys "/"; Keys "test-a"; Keys "{ENTER}"; Keys "f"; Keys "${lp}:127.0.0.1:$rp"
+                Snap "forward-hosts"
+                Keys "{ENTER}"
+                [void](Wait-For { @(& $started).Count -gt $n2 } 10000)
+                $got = @(@(& $started) | Select-Object -Last 1 | ForEach-Object { $_.Args })
+                $want = @("-F", $client.Config, "-L", "${lp}:127.0.0.1:$rp", "test-a")
+                if (@(& $started).Count -gt $n2 -and ($got -join "`n") -ceq ($want -join "`n")) { Ok "window: f on the Hosts screen: ssh got exactly the line shown (-F, -L ${lp}:127.0.0.1:$rp, test-a)" } else { Bad "window: forward arguments" "$(Plain ($got -join ' | ')); $(& $log 'forward|action')" }
+                [void](Wait-For { try { $script:body = (Invoke-WebRequest -UseBasicParsing -TimeoutSec 2 "http://127.0.0.1:$lp/ok.txt").Content.Trim() } catch { $script:body = "" }; $script:body } 15000)
+                if ($script:body -ceq "through the forward") { Ok "window: the forwarded port reaches the port on the host" } else { Bad "window: forward" "got '$($script:body)'" }
+            } finally {
+                if (-not $web.Process.HasExited) { $web.Process.Kill($true) }
+                [void]$web.Process.WaitForExit(10000)
+            }
+        }
     } catch { Script-Error $_ } finally {
         Stop-All
         foreach ($v in "HAETTY_TEST_SSH_REAL", "HAETTY_TEST_RECORD", "HAETTY_DUMP_FRAME") { Remove-Item -LiteralPath "env:$v" -ErrorAction SilentlyContinue }
@@ -281,7 +306,7 @@ $S = $null
 try {
     $user = ""
     if ($tools) {
-        $S = Start-TestSshd -Dir "$W\sshd" -GitRoot $tools.Root
+        $S = Start-TestSshd -Dir "$W\sshd" -GitRoot $tools.Root -LocalForward:$Window
         $S.ClientHome = "$W\home"
         Ok "an isolated sshd on 127.0.0.1:$($S.Port) (pid $($S.ListenerPid)), its probe passed"
         foreach ($line in $S.Evidence) { Write-Host "INFO $(Plain $line)" }

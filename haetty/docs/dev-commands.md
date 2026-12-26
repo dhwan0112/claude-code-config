@@ -6,7 +6,7 @@ Moved verbatim from `CLAUDE.md` in stage G0; `CLAUDE.md` keeps the rules and poi
 
 The development machine is **kramers** (Linux, from 2026-11-10; record: `docs/history/2026-11-10-kramers-dev-machine.md`).
 The Windows PC checks (see "Windows-only checks" below) and, in stage PW, fixes; it has no WSL (removed 2026-11-27)
-and pushes only to `windows/*` and `checks/windows-*` branches. The Linux gate, `tools/check-range.sh` on such a branch
+and pushes only to `windows/*` branches. The Linux gate, `tools/check-range.sh` on such a branch
 and its merge into `main` are kramers' (the person, 2026-12-02). Values that differ between machines are in one place:
 `tools/machine.sh` (defaults) and `tools/machines/<hostname>.env`; the stage scripts, the gate, check-range, the
 night run and `tools/ghostty-ref/build.sh` source it.
@@ -53,9 +53,16 @@ the system PATH or the registry.
 ```powershell
 pwsh -NoProfile -File tools\build.ps1 -Profile release,dist   # haetty.exe, haetty-headless.exe: path, size, --version
 pwsh -NoProfile -File tools\gate.ps1                          # the Windows gate: ends with "GATE fail=0"
+pwsh -NoProfile -File tools\gate.ps1 -Light [-Jobs 1]        # the same gate while the PC is in use: low priority, 2 (or N) jobs
 pwsh -NoProfile -File tools\heavy.ps1 -Status                 # who holds the two heavy slots
 ```
 
+- `-Light` changes how the gate runs, not what it checks: the gate's process and everything it starts run at
+  below-normal priority (Windows hands that class on to child processes), with `CARGO_BUILD_JOBS` and
+  `RUST_TEST_THREADS` set to `-Jobs` (2). The Windows PC runs its checks this way while the person uses it (the
+  person, 2026-12-22: no waiting for an idle desk); if memory still runs short, `-Jobs 1`, then one step at a time.
+  Window e2e scripts are not part of the gate: they take the focus and type keys, so they still need an idle desk
+  (`Require-Idle`) and are reported as not run, never as passed.
 - Why two toolchains: `libghostty-vt-sys` passes `-Dtarget` to Zig only when the build is a cross build (target ≠
   host). A gnu-hosted rustc building `x86_64-pc-windows-gnu` is a native build, and Ghostty's `build.zig` then picks
   the MSVC ABI: its C++ objects (simdutf) do not link with MinGW (`__std_terminate`, `type_info`). The MSVC-hosted
@@ -121,20 +128,18 @@ What a `std::process::Command` started in the same moment takes from `Console::s
 the exit code is 1 when there was one. `race` found 235 of 2000, `lock` and `none` 0.
 
 Flow: code changes are made on kramers and pushed to `main`. The Windows PC pulls, builds natively ("Building on
-Windows (without WSL)" above), runs the checks, and pushes the result as a document on a branch
-`checks/windows-<date>` (`haetty/docs/checks/<date>-windows.md`). Code it changes (stage PW, the person,
-2026-12-02) goes on a branch `windows/<date>-<stage>`, never to `main`: without WSL it has no Linux gate. kramers
+Windows (without WSL)" above), runs the checks, and pushes the result as a document (`haetty/docs/checks/<date>-windows.md`)
+and the code it changes (stage PW, the person, 2026-12-02) on a branch `windows/<date>-<stage>`, never to `main`: without WSL it has no Linux gate. kramers
 fetches such a branch into its own worktree, runs the Linux gate at its tip, `tools/check-range.sh
 origin/main..origin/windows/<branch>` and `scripts/e2e/run-all.sh`, puts a fixing commit after any failing one (the
 branch's history is not rewritten), and merges it into `main`; protected-area commits need the person's approval as
-always. kramers fetches a `checks/windows-*`
-branch, judges it and records the verdict in HANDOFF; since P1 (2026-11-12) a tag needs the Linux results here only (P1c: the candidate check with the short soak),
+always. Older check records stay on the `checks/windows-*` branches they were pushed to. Since P1 (2026-11-12) a tag needs the Linux results here only (P1c: the candidate check with the short soak),
 and the Windows result goes into the release's CHANGELOG "Windows:" line (verified / unverified / known problems). (Automating the hand-over from `overnight-soak.ps1` is the next stage's work.)
 
 ### Windows check list ("Windows unverified")
 
 Items a stage could not check because they need Windows; the PC works through them and records each on its
-`checks/windows-<date>` branch. Newest last; an item goes when a check record covers it.
+`windows/<date>-<stage>` branch. Newest last; an item goes when a check record covers it.
 
 - `70f97a4` (#1): `Focused` and `Occluded(false)` now draw a full frame on every platform. On Windows: restore from
   minimized and switch focus a few times — the window looks as before, idle CPU stays about 0 %.
@@ -177,18 +182,18 @@ HAETTY_TEST_TMP=/tmp/haetty-test scripts/e2e/soak-short.sh /tmp/haetty-test/shor
   scrollback limit 160 000 bytes, so every tab is full within about 3 min; samples every 30 s; the verdict needs
   half the run (300 s) after the full time. The reasons and the measurements: the header of
   `scripts/e2e/soak-short.sh` and `docs/history/2026-11-12-p1.md` ("P1c").
-- `E2E_ENGINE=native` with `HAETTY_BIN=scripts/e2e/engine-gui.sh` (as `run-all.sh` sets them) runs every session on
-  haetty's own engine.
+- `E2E_ENGINE=ghostty` (or `native`) with `HAETTY_BIN=scripts/e2e/engine-gui.sh` (as `run-all.sh` sets them) runs every
+  session on that engine; without it the build's default, `native`, runs.
 
-## One-hour soak (a stage's own check, P1c)
+## One-hour soak (a major release's candidate only)
 
-Not a tag condition since P1c; a stage that changes the PTY layer, the daemon's session lifetime or the engine's
-memory structure runs it before its `finish` (the criteria: `docs/OPERATING.md`, "The one-hour soak"). Any time, no
-timer or night needed; about 70 min for a 60 min soak:
+Only on the candidate of a major release (`0.n.0`, `X.0.0`), once; not for a patch candidate or a stage (the person,
+2026-12-23; the rule: `docs/OPERATING.md`, "The one-hour soak"). Any time, no timer or night needed; about 70 min for
+a 60 min soak:
 
 ```sh
 systemd-inhibit --what=sleep:idle --who=haetty --why='haetty one-hour soak' \
-  bash tools/overnight-soak-linux.sh night COMMIT 60 ghostty
+  bash tools/overnight-soak-linux.sh night COMMIT 60 native
 ```
 
 - Result: `$HAETTY_NIGHT_DIR/out/latest.txt` (first line `RESULT LINUX PASS|FAIL|NOT-RUN …`), `linux.csv`
@@ -201,12 +206,16 @@ systemd-inhibit --what=sleep:idle --who=haetty --why='haetty one-hour soak' \
   'nothing'`), so a closed lid on the charger keeps running. **On battery a closed lid suspends**
   (`HandleLidSwitch=suspend`): the run then stops and its verdict is FAIL or missing — keep the charger in.
   `systemd-inhibit --what=sleep:idle` blocks an idle or requested suspend, not the lid switch.
-- Engine `native` instead of `ghostty` runs every session on haetty's own engine.
+- The engine argument (default `native`, since 2026-12-20; `ghostty` runs every session on libghostty-vt) is always passed on
+  (`E2E_ENGINE`), so a run names the engine it used.
 - The verdict (DESIGN.md §10.11): on `ghostty` a tab's rows go up and down by a libghostty page, so such a tab is
   judged by the band computed from the engine and the scrollback limit (352–738 rows for the soak's tabs) and fails
   only above it; on `native` by growth.
 
 ## Windows night run (moved from HANDOFF §6.1 item 30, 2026-11-10)
+
+Like the Linux one-hour soak, only for a major release's candidate (the person, 2026-12-23); not for a patch
+candidate, a stage or a Windows branch.
 
 30. **Overnight soak v2, native engine (F0; the night run of 2026-11-09 passed, §10.11).** On the Windows PC,
     without WSL since PW3 (2026-12-03): the checkout is a Windows folder, the build is native ("Building on Windows
@@ -243,7 +252,7 @@ systemd-inhibit --what=sleep:idle --who=haetty --why='haetty one-hour soak' \
 
 ```sh
 cargo build --release
-cargo test                                   # core 8+12 (Linux, python3); gui 92 (+1 ignored measurement) + completions, daemoncrash, instances, migrate, observe, orchestrator, permission, threads 1 each; proto 5; cc 17; daemon 1+5 (Unix); testkit 1
+cargo test
 cargo clippy --all-targets                   # must stay warning-free
 cargo clippy --all-targets --target x86_64-pc-windows-gnu
 cargo build --release --target x86_64-pc-windows-gnu
@@ -256,22 +265,22 @@ cargo run --release -p haetty-core --example mem -- 3 67108864 10000   # anon me
 tests, sizes; ends with `GATE fail=0`); `tools/check-range.sh RANGE` runs the
 quick gate on every commit of a range (see Commits and reference frames).
 Heavy jobs — builds, the gate, check-range, end-to-end and soak runs,
-fuzzing, installer self-tests, WSL builds for Windows — run at most **two at
+fuzzing, installer self-tests — run at most **two at
 a time** (on the Windows PC: Linux and Windows together). The scripts
 above take a slot themselves (`tools/heavy.sh`; Windows `tools/heavy.ps1`);
 run any other heavy command through `tools/heavy.sh CMD` /
 `pwsh -File tools\heavy.ps1 -Label TEXT -- CMD`, and never around it.
 `tools/heavy.sh --status` shows who holds the slots.
-The native engine (DESIGN.md §10, not the default): `crates/haetty-vt`
-(pure Rust), wrapped as `haetty_core::native`, chosen per session with
-`engine = native` (config, `--engine`). libghostty-vt is the default
+The native engine (DESIGN.md §10, the default since 2026-12-20): `crates/haetty-vt`
+(pure Rust), wrapped as `haetty_core::native`; `engine = ghostty` (config, `--engine`)
+chooses libghostty-vt per session, the default
 feature `ghostty`; `--no-default-features` builds without it and without
 Zig (the gate checks this). `cargo run -p haetty-vtdiff --release --
 --corpus $HAETTY_WORK/vtcorpus --report FILE` compares the engines cell by cell
 (dev only); `--encoders` compares their key/mouse/paste/focus bytes,
 `--bisect NAME` finds the first differing byte and a minimal input,
 `--probe 'BYTES'` shows both engines' state, `--refresh` measures the
-default engine's render-state refresh (DESIGN.md §10.8). A differing run is
+libghostty engine's render-state refresh (DESIGN.md §10.8). A differing run is
 KNOWN only if an entry of `docs/vtdiff/known-vt-differences.txt` explains it for the reference it names
 (`refs`: `ghostty-main` or `ghostty-0.2.2`; pattern in the input, fields covered, identical with the entry's
 `haetty_vt::Compat` switch on); everything else is FAIL. The newest Ghostty (`ghostty-main`, the default
@@ -289,7 +298,7 @@ approval** (record the date and their words in `approved`). The reasoning for ea
 `scripts/zig-mode.sh` shows libghostty-vt's Zig mode per profile (all
 optimized); `scripts/e2e/measure.sh` measures the §3.4 budgets.
 End-to-end checks of the real GUI (Linux, Xvfb): `scripts/e2e/run-all.sh`,
-`E2E_ENGINE=native scripts/e2e/run-all.sh` for every session on haetty's engine
+`E2E_ENGINE=ghostty scripts/e2e/run-all.sh` for every session on libghostty-vt
 (`scripts/e2e/README.md`: what each script checks, Xvfb without root, the
 VT fuzz corpus); Windows: `scripts/e2e/windows/`.
 
@@ -301,7 +310,7 @@ commit, build date, protocol and instance.
 
 `haetty-headless` drives any program without a window (see README), e.g.
 `haetty-headless --trace -e "wait-idle 3000 60000" -e modes -- claude`.
-Use it to check behaviour against a real Claude Code before and after a change.
+Use it against a fake `claude`, or against a real one only in a dev instance where the stage text approves real runs.
 `HAETTY_DUMP_FRAME=f.ppm haetty ...` writes every GUI frame to a file, which
 is how rendering can be checked without a screen capture.
 
@@ -329,7 +338,7 @@ reads the known list from that commit. Contract: `docs/code/tools.md`, RULES #17
   loop, `haetty_reap`) stays shell: it prints nothing, needs no binary, and the first two wait on `flock` or on two
   conditions at once, which `haetty wait` does not do. Where a script already runs a built haetty and waits for a
   file, screen or worker, use `haetty wait` (`tools/test-dev-run.sh`, `scripts/e2e/coordinator.sh`); the e2e
-  scripts' remaining `sleep` loops are `docs/waiting-for-person.md` 11.
+  scripts' remaining `sleep` loops stay.
 - When moving text, `tools/check-moved-lines.py OLD NEW…` shows nothing was lost.
 
 ## Layered checks: git hooks, then the gate (2026-12-15)
@@ -338,8 +347,8 @@ reads the known list from that commit. Contract: `docs/code/tools.md`, RULES #17
 |---|---|---|---|
 | 1, pre-commit | a commit that stages files under `haetty/` | `tools/check-comments.sh`; shellcheck (`-S warning -x`) on the staged `*.sh`; with a staged Rust or Cargo file, `cargo fmt --all -- --check` and `cargo clippy --all-targets` on this platform, where any warning fails | `tools/hooks/pre-commit.sh`, `tools/hooks/cargo-checks.sh` |
 | 1, commit-msg | every commit | `tools/stage/msg-check.sh`: no Co-Authored-By, Claude-Session or generator line; author and committer are the configured user | `tools/hooks/commit-msg` |
-| 2, pre-push | a push whose commits change `haetty/` | `cargo build --workspace --all-targets`, then the unit tests: `cargo test --workspace --lib --bins` | `tools/hooks/pre-push.sh`, `tools/hooks/cargo-checks.sh` |
-| 3 | `c.sh`, `push.sh`, before a tag | the gate, check-range and the candidate check, as before | `scripts/gate.sh`, `tools/check-range.sh`, `tools/candidate-check.sh` |
+| 2, pre-push | a push whose commits change `haetty/` outside documents (the hook still runs for a documents-only push: `history/2026-12-24-check-rules.md`) | `cargo build --workspace --all-targets`, then the unit tests: `cargo test --workspace --lib --bins` | `tools/hooks/pre-push.sh`, `tools/hooks/cargo-checks.sh` |
+| 3 | once before the merge into `main` (`stage.sh gate`, which `finish` requires); before a tag | the gate, check-range `--tip-only` and run-all; the candidate check | `scripts/gate.sh`, `tools/check-range.sh`, `tools/candidate-check.sh` |
 
 - Turn them on once per clone with `tools/install-hooks.sh`, which sets `core.hooksPath` to `haetty/tools/hooks` for
   every worktree of the clone. `--off` undoes it. It refuses when the clone already has hooks of its own or another
@@ -364,7 +373,7 @@ reads the known list from that commit. Contract: `docs/code/tools.md`, RULES #17
   `haetty_guard PATH`; PowerShell dot-sources `scripts/test-guard.ps1`
   (`Initialize-HaettyGuard`, `Assert-HaettyPath`). An empty base variable or
   a path in the real HOME, `~/.config`, `~/.local`, `~/.claude`, XDG dirs,
-  `%APPDATA%`, `%LOCALAPPDATA%` (and, in WSL, the Windows profile) is refused
+  `%APPDATA%`, `%LOCALAPPDATA%` is refused
   before anything is written. Bases: Linux `/tmp/…`; Windows
   `%PUBLIC%\haetty-test` (the Windows temp folder is under `%LOCALAPPDATA%`).
   Claude Code in tests: an isolated home in the run directory and a dummy
@@ -373,18 +382,16 @@ reads the known list from that commit. Contract: `docs/code/tools.md`, RULES #17
 ## Commits and reference frames (full rules)
 
 - Commits and reference frames:
-  - Every commit passes the full gate on its own (both targets, clippy 0
-    on both, all tests including the reference frames) — no commit relies
-    on a later one to become green.
-  - Before every push, check each new commit on its own:
-    `HAETTY_TEST_TMP=/tmp/haetty-test tools/check-range.sh origin/main..HEAD`
-    (Windows: `tools/check-range.ps1 origin/main..HEAD`) must end with
-    "0 failing". It builds each commit that changes `haetty/` in a
-    temporary worktree and runs fmt, clippy on both targets (sources
-    touched, one run per target) and `cargo test`. A failing commit is
-    fixed before the push (the branch is not pushed yet, so it may be
-    rewritten); pushed history is never rewritten — a commit found failing
-    later is recorded in HANDOFF.md instead.
+  - Each commit passes layer 1 and the tests of what it changes; a
+    documents-only commit (`docs/`, `*.md`) layer 1 alone (the person,
+    2026-12-24).
+  - Once, right before the merge into `main`: the gate,
+    `HAETTY_TEST_TMP=/tmp/haetty-test tools/check-range.sh --tip-only origin/main..HEAD`
+    (Windows: `tools/check-range.ps1 origin/main..HEAD`) ending in
+    "0 failing", and `scripts/e2e/run-all.sh` when code changed. A failing
+    commit is fixed before the merge (the branch may still be rewritten);
+    pushed history is never rewritten — a commit found failing later is
+    recorded in HANDOFF.md instead.
   - `tools/known-gate-failures` lists the pushed commits known to fail on
     their own (stage T1); check-range reports them as KNOWN — only for the
     steps listed — and everything else as FAIL. **Adding, changing or

@@ -40,10 +40,10 @@ alive() { local n=0 p; for p in "$@"; do [ -d /proc/$p ] && ! grep -q ') Z' /pro
 names() { local p; for p in "$@"; do [ -r /proc/$p/cmdline ] && printf '%s:%s ' $p "$(tr '\0' ' ' < /proc/$p/cmdline | cut -c1-40)"; done; }
 
 cd $W || exit 2
-setsid $BIN --cols 100 --rows 24 --restore-tabs false zsh > /dev/null 2>&1 < /dev/null & GP=$!
+setsid $BIN --cols 100 --rows 24 --restore-tabs false --start-folder launch zsh > /dev/null 2>&1 < /dev/null & GP=$!
 GW=$(timeout 10 xdotool search --sync --onlyvisible --pid $GP | head -1); sleep 2; xdotool windowfocus --sync $GW; sleep 0.3
 typ "sleep 1001 &"; typ "claude"; sleep 1
-setsid $BIN --cols 100 --rows 24 --restore-tabs false bash > /dev/null 2>&1 < /dev/null & GP2=$!
+setsid $BIN --cols 100 --rows 24 --restore-tabs false --start-folder launch bash > /dev/null 2>&1 < /dev/null & GP2=$!
 GW2=$(timeout 10 xdotool search --sync --onlyvisible --pid $GP2 | head -1); sleep 2; xdotool windowfocus --sync $GW2; sleep 0.3
 typ "sleep 2001 &"; typ "claude"; sleep 1.5
 DP=$(J | python3 -Ic 'import json,sys; print(json.load(sys.stdin)["daemon_pid"])')

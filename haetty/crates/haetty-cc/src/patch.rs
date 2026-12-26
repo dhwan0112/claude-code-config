@@ -11,10 +11,16 @@ pub const KEEP: usize = 64;
 pub struct Patches {
     list: VecDeque<WirePatch>,
     pub gen: u64,
+    stops: u32,
 }
 
 impl Patches {
     pub fn hook(&mut self, event: &str, j: &Json, pending: &HashMap<String, PreSnapshot>) -> bool {
+        if matches!(event, "Stop" | "StopFailure") {
+            self.stops = self.stops.saturating_add(1);
+            return false;
+        }
+        let turn = self.stops;
         let tool = j.get("tool_name").and_then(Json::str).unwrap_or_default();
         let (Some(id), Some(input)) = (j.get("tool_use_id").and_then(Json::str), j.get("tool_input")) else {
             return false;
@@ -34,9 +40,12 @@ impl Patches {
         let done = event == "PostToolUse";
         let old = self.list.iter().position(|p| p.id == id);
         match (hunks.filter(|h| !h.is_empty()), old) {
-            (Some(hunks), Some(n)) => self.list[n] = WirePatch { id: id.into(), path: path.into(), done, hunks },
+            (Some(hunks), Some(n)) => {
+                let turn = self.list[n].turn;
+                self.list[n] = WirePatch { id: id.into(), path: path.into(), done, hunks, turn }
+            }
             (Some(hunks), None) => {
-                self.list.push_back(WirePatch { id: id.into(), path: path.into(), done, hunks });
+                self.list.push_back(WirePatch { id: id.into(), path: path.into(), done, hunks, turn });
                 while self.list.len() > KEEP {
                     self.list.pop_front();
                 }
@@ -134,6 +143,33 @@ mod tests {
     fn pending(id: &str, text: &str) -> HashMap<String, PreSnapshot> {
         let snap = PreSnapshot { path: "/w/a.py".into(), status: SnapStatus::Copied, text: Secret(Some(text.into())) };
         HashMap::from([(id.to_string(), snap)])
+    }
+
+    #[test]
+    fn each_patch_carries_the_turn_the_state_counts() {
+        let mut c = crate::state::Claude::default();
+        let edit = |id: &str| {
+            j(&format!(
+                r#"{{"session_id":"s","tool_name":"Edit","tool_use_id":"{id}","tool_input":{{"file_path":"/w/a.py"}},"tool_response":{{"structuredPatch":[{{"oldStart":1,"oldLines":1,"newStart":1,"newLines":1,"lines":["-a","+b"]}}]}}}}"#
+            ))
+        };
+        let s = j(r#"{"session_id":"s"}"#);
+        let mut seen = vec![];
+        c.hook("UserPromptSubmit", &s, 10, None);
+        c.hook("PostToolUse", &edit("t1"), 11, None);
+        seen.push(c.info.turns);
+        c.hook("Stop", &s, 12, None);
+        c.hook("UserPromptSubmit", &s, 13, None);
+        c.hook("PostToolUse", &edit("t2"), 14, None);
+        seen.push(c.info.turns);
+        c.hook("StopFailure", &s, 15, None);
+        c.hook("SessionStart", &j(r#"{"session_id":"s","source":"resume"}"#), 16, None);
+        c.hook("UserPromptSubmit", &s, 17, None);
+        c.hook("PostToolUse", &edit("t3"), 18, None);
+        seen.push(c.info.turns);
+        let turns: Vec<u32> = c.patches().1.iter().map(|p| p.turn).collect();
+        assert_eq!(turns, seen, "a patch's turn is the state's count of ended turns when it was made");
+        assert_eq!(turns, [0, 1, 2]);
     }
 
     #[test]

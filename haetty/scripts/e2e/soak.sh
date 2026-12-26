@@ -24,7 +24,7 @@ theme() { printf 'theme = %s\nscrollback-limit = %s\nworker-command = %s\n' "$1"
 theme "IBM 5153 CGA"
 for m in 0 1 2; do printf 'tab%s\t%s\t/bin/sh\t%s\x1f%s\t\t0\t0\n' $m $R $W/tab.sh $m; done > $W/state/tabs/last.tsv
 cd $R || exit 2
-setsid $BIN --cols 120 --rows 36 $W/tab.sh 3 > /dev/null 2>&1 < /dev/null & GP=$!
+setsid $BIN --cols 120 --rows 36 --start-folder launch $W/tab.sh 3 > /dev/null 2>&1 < /dev/null & GP=$!
 GW=$(timeout 15 xdotool search --sync --onlyvisible --pid $GP | head -1); sleep 3
 J() { HAETTY_LOG=warn $BIN status --json; }
 DP=$(J | python3 -Ic 'import json,sys; print(json.load(sys.stdin)["daemon_pid"])')
@@ -75,5 +75,5 @@ alive=$(kill -0 $GP 2>/dev/null && kill -0 $DP 2>/dev/null && echo yes || echo n
 grid=$(J | python3 -Ic 'import json,sys; print(next(("%dx%d" % (s["cols"], s["rows"]) for s in json.load(sys.stdin)["sessions"] if "cols" in s), "-"))' 2>/dev/null)
 kill $GP 2>/dev/null; haetty_reap 20 $GP; haetty_stop_daemon "$BIN"
 echo "operations: tabs $tabs/200, detach $dets/50, tasks $tasks/20, themes $themes/10; task failures (not created or not cleaned up) $fails; alive at the end: $alive"
-echo "verdict: engine ${E2E_ENGINE:-ghostty}, scrollback limit $SOAK_LIMIT bytes, grid ${grid:--}"
-python3 -I "$E2E/soak-verdict.py" "$OUT" "$DUR" "$alive" "${E2E_ENGINE:-ghostty}" "$SOAK_LIMIT" "${grid:--}"
+echo "verdict: engine ${E2E_ENGINE:-native}, scrollback limit $SOAK_LIMIT bytes, grid ${grid:--}"
+python3 -I "$E2E/soak-verdict.py" "$OUT" "$DUR" "$alive" "${E2E_ENGINE:-native}" "$SOAK_LIMIT" "${grid:--}"

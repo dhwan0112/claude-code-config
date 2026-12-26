@@ -10,7 +10,7 @@ bad() { echo "FAIL $1 :: $2"; fail=$((fail+1)); }
 sid() { $BIN status --json | python3 -Ic 'import json,sys; s=json.load(sys.stdin)["sessions"]; print(s[-1]["id"] if s else "")'; }
 screen() { $BIN status --screen "$(sid)" 2>&1; }
 wait_screen() { for i in $(seq 1 ${2:-50}); do screen | grep -qF -- "$1" && return 0; sleep 0.2; done; return 1; }
-gui() { local r=(--restore-tabs false); [ "$RESTORE" = 1 ] && r=(); HAETTY_LOG_FILE=$OUT/$1.log setsid $BIN --cols 80 --rows 20 "${r[@]}" "${@:2}" > /dev/null 2>&1 < /dev/null & GP=$!; GW=$(timeout 10 xdotool search --sync --onlyvisible --pid $GP | head -1); }
+gui() { local r=(--restore-tabs false --start-folder launch); [ "$RESTORE" = 1 ] && r=(--start-folder launch); HAETTY_LOG_FILE=$OUT/$1.log setsid $BIN --cols 80 --rows 20 "${r[@]}" "${@:2}" > /dev/null 2>&1 < /dev/null & GP=$!; GW=$(timeout 10 xdotool search --sync --onlyvisible --pid $GP | head -1); }
 focus() { for i in 1 2 3 4 5 6 7 8 9 10; do xdotool windowfocus --sync $1 2>/dev/null; [ "$(xdotool getwindowfocus 2>/dev/null)" = "$1" ] && return 0; sleep 0.3; done; echo "WARN focus did not take for $1"; return 1; }
 stop() { kill $GP 2>/dev/null; haetty_reap 20 $GP; haetty_stop_daemon "$BIN"; sleep 0.4; }
 session_pids() { HAETTY_LOG=warn $BIN status --json 2>/dev/null | python3 -Ic 'import json,sys; print(" ".join(str(s["pid"]) for s in json.load(sys.stdin)["sessions"] if s.get("pid")))'; }
@@ -45,7 +45,7 @@ stop
   [ -x "$CLAUDE" ] || { echo SKIP > $W/ctrlc.n; exit 0; }
   n=0
   for r in 1 2 3; do
-    HAETTY_LOG_FILE=$OUT/ctrlc$r.log setsid $BIN --cols 100 --rows 30 --restore-tabs false "$CLAUDE" > /dev/null 2>&1 < /dev/null & P=$!
+    HAETTY_LOG_FILE=$OUT/ctrlc$r.log setsid $BIN --cols 100 --rows 30 --restore-tabs false --start-folder launch "$CLAUDE" > /dev/null 2>&1 < /dev/null & P=$!
     WW=$(timeout 10 xdotool search --sync --pid $P | head -1)
     for i in $(seq 1 150); do case "$(xdotool getwindowname $WW 2>/dev/null)" in *"Claude Code"*) break;; esac; sleep 0.1; done
     sleep 6; xdotool windowfocus --sync $WW; sleep 0.3; xdotool key ctrl+c; sleep 0.3; xdotool key ctrl+c
@@ -121,7 +121,7 @@ n=$(count); [ "$n" = 3 ] && ok "restart reopened 2 tabs (+1 requested)" || bad "
 [ -f $HAETTY_STATE_DIR/tabs/previous.tsv ] && ok "set previous written" || bad "previous" "missing"
 grep -q 'reopened 2 tab' $OUT/ts2.log 2>/dev/null; stop
 B=0; B=$(count)
-gui ts3 --restore-tabs false sh -c 'exec sleep 600'; sleep 3
+gui ts3 --restore-tabs false --start-folder launch sh -c 'exec sleep 600'; sleep 3
 n=$(count); [ "$n" = 1 ] && ok "restore-tabs false: only the requested tab" || bad "restore off" "new sessions=$n"
 stop
 XDG_DATA_HOME=$W/xdg $BIN install-desktop > $OUT/install.txt 2>&1

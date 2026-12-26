@@ -20,6 +20,7 @@ struct PanelSource<'a> {
     cli: &'a [(String, String)],
     fonts: &'a mut Option<Vec<String>>,
     renderer: &'a mut dyn Renderer,
+    profiles: &'a [crate::profiles::Profile],
 }
 
 impl Source for PanelSource<'_> {
@@ -58,6 +59,18 @@ impl Source for PanelSource<'_> {
     fn path(&self) -> String {
         config::file_path().display().to_string()
     }
+    fn shells(&self) -> Vec<String> {
+        self.profiles.iter().map(|p| p.name.clone()).collect()
+    }
+    fn shell_label(&self, name: &str) -> String {
+        let Some(i) = self.profiles.iter().position(|p| p.name == name) else { return name.to_string() };
+        let p = &self.profiles[i];
+        let number = if i < 9 { format!("{}  ", i + 1) } else { "   ".to_string() };
+        let mut words = vec![p.shell.program.clone()];
+        words.extend(p.shell.args.iter().cloned());
+        let default = if p.default { "  (default)" } else { "" };
+        format!("{number}{}  {}{default}", p.name, words.join(" "))
+    }
 }
 
 fn load_family(family: Option<&str>) -> Result<Fonts, String> {
@@ -87,7 +100,9 @@ impl Win {
         }
         log::info!("settings: opened");
         self.palette = None;
-        self.diff = None;
+        self.drop_diff();
+        self.finder.refresh();
+        self.refresh_update_remains();
         self.settings_panel = Some(SettingsPanel::new(self.update_pending()));
         self.full = true;
         self.recompose();
@@ -106,6 +121,7 @@ impl Win {
     pub(super) fn draw_settings(&mut self, g: ui::Greys) -> Option<ui::PanelGrid> {
         let (cols, rows) = self.settings_area();
         let view = self.update_view();
+        let profiles = self.profile_list();
         let panel = self.settings_panel.as_mut()?;
         panel.set_update(view);
         let mut grid = vec![vec![Cell::default(); cols]; rows];
@@ -114,6 +130,7 @@ impl Win {
             cli: &self.settings,
             fonts: &mut self.font_list,
             renderer: self.renderer.as_mut(),
+            profiles: &profiles,
         };
         let at = panel.draw(&mut grid, g, &mut src);
         Some((grid, at))
@@ -132,12 +149,21 @@ impl Win {
         }
         let plain = !chord.ctrl && !chord.alt && !chord.sup;
         let text = ev.text.as_deref().filter(|t| plain && !t.chars().any(char::is_control));
+        let profiles = self.profile_list();
+        if self.settings_panel.as_ref().is_some_and(|p| p.group() == crate::config::Group::Updates) {
+            self.refresh_update_remains();
+            let view = self.update_view();
+            if let Some(p) = self.settings_panel.as_mut() {
+                p.set_update(view);
+            }
+        }
         let Some(panel) = self.settings_panel.as_mut() else { return };
         let mut src = PanelSource {
             cfg: &self.cfg,
             cli: &self.settings,
             fonts: &mut self.font_list,
             renderer: self.renderer.as_mut(),
+            profiles: &profiles,
         };
         let e = panel.key(&chord.key, chord.shift, text, &mut src);
         self.settings_effect(e);
@@ -156,12 +182,14 @@ impl Win {
         if r >= rows || col as usize >= cols {
             return;
         }
+        let profiles = self.profile_list();
         let Some(panel) = self.settings_panel.as_mut() else { return };
         let mut src = PanelSource {
             cfg: &self.cfg,
             cli: &self.settings,
             fonts: &mut self.font_list,
             renderer: self.renderer.as_mut(),
+            profiles: &profiles,
         };
         let e = panel.click(col as usize, r, cols, rows, &mut src);
         self.settings_effect(e);
@@ -472,7 +500,22 @@ impl Win {
             warn: (!warn.is_empty()).then(|| warn.join(" · ")),
             tabs: self.tabs.len(),
             note: u.note.clone(),
+            remains: self.update_remains.clone(),
         }
+    }
+
+    pub(super) fn refresh_update_remains(&mut self) {
+        let Some(protocol) = self.updater.release.as_ref().map(|r| r.manifest.protocol) else {
+            self.update_remains = None;
+            return;
+        };
+        let live = if protocol == haetty_proto::wire::VERSION {
+            vec![]
+        } else {
+            self.client.list_sessions().unwrap_or_default()
+        };
+        let mine: Vec<&str> = self.tabs.iter().map(|t| t.session.id.as_str()).collect();
+        self.update_remains = crate::updater::still_running(protocol, &mine, &live);
     }
 
     fn update_effect(&mut self, cmd: UpdateCmd) {

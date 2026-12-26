@@ -57,6 +57,7 @@ key() { xdotool key --clearmodifiers "$@"; sleep 0.5; }
 typ() { xdotool type --delay 20 "$1"; sleep 0.2; key Return; }
 shot() { [ -n "$OUT" ] && sleep 0.8 && pnmtopng $W/f.ppm > "$OUT/ph-$1.png" 2> /dev/null; }
 waitfor() { for i in $(seq 1 50); do grep -q "$1" "$2" 2>/dev/null && return 0; sleep 0.2; done; return 1; }
+until_true() { local i; for i in $(seq 75); do eval "$1" && return 0; sleep 0.2; done; return 1; }
 cd $W/work || exit 2
 start() {
   setsid $BIN "$@" > /dev/null 2>&1 < /dev/null & GP=$!
@@ -69,7 +70,7 @@ cpu() {
   python3 -Ic "print(round(($b-$a)*100/$(getconf CLK_TCK)/$2, 2))"
 }
 
-start --cols 130 --rows 30
+start --cols 130 --rows 30 --start-folder launch
 cols0=$(sess cols); rows0=$(sess rows); [ -n "$cols0" ] && [ "$cols0" -le 90 ] && ok "a shell tab with the sidebar docked: $cols0 terminal columns of 130" || bad "docked" "cols=$cols0"
 shot 4-shell-tab
 typ "claude --model haiku"
@@ -108,7 +109,7 @@ stop
 grep -q "my dir 한글" $W/state/tabs/last.tsv && [ "$(stat -c %a $W/state/tabs/last.tsv)" = 600 ] && ok "the tab set keeps claude's arguments, mode 0600" || bad "tab set" "$(stat -c %a $W/state/tabs/last.tsv)"
 grep -q "sk-ant\|fix the parser" $W/state/tabs/last.tsv && bad "kept" "a key or the prompt in the tab set" || ok "no key-like value and no prompt in the tab set"
 rm -f $W/claude-args
-start --cols 130 --rows 30
+start --cols 130 --rows 30 --start-folder launch
 for i in $(seq 1 30); do [ -s $W/claude-args ] && break; sleep 0.2; done
 want=$(printf '%s\n' --model haiku --add-dir "/w/my dir 한글" --permission-mode=acceptEdits --dangerously-skip-permissions --resume "$SID")
 [ "$(grep -v -x -e --settings -e '/.*settings.*json' $W/claude-args)" = "$want" ] && ok "restored: claude <its arguments> --resume $SID, in order, quoted" || bad "restore" "$(tr '\n' '|' < $W/claude-args 2>/dev/null)"
@@ -117,7 +118,7 @@ touch $W/step2; sleep 1
 stop
 printf 'observe-new-tabs = true\nrestore-claude-args = none\n' > $W/cfg/config
 rm -f $W/claude-args $W/step2
-start --cols 130 --rows 30
+start --cols 130 --rows 30 --start-folder launch
 for i in $(seq 1 30); do [ -s $W/claude-args ] && break; sleep 0.2; done
 [ "$(grep -v -x -e --settings -e '/.*settings.*json' $W/claude-args)" = "$(printf '%s\n' --resume "$SID")" ] && ok "restore-claude-args = none: claude --resume $SID only" || bad "none" "$(tr '\n' '|' < $W/claude-args 2>/dev/null)"
 touch $W/step2; sleep 1
@@ -125,7 +126,7 @@ stop
 printf 'observe-new-tabs = true\n' > $W/cfg/config
 
 rm -f $W/step2 $W/step3 $W/state/tabs/last.tsv
-start --cols 100 --rows 30 --restore-tabs false
+start --cols 100 --rows 30 --restore-tabs false --start-folder launch
 c0=$(sess cols); [ "$c0" = 100 ] && ok "narrow: no sidebar, the terminal has all 100 columns" || bad "narrow" "$c0"
 typ "claude"; sleep 1.2; touch $W/step2; sleep 1.2
 key ctrl+shift+s
@@ -138,7 +139,7 @@ key ctrl+shift+s
 stop
 for n in 120 121; do
   rm -f $W/step2 $W/step3 $W/state/tabs/last.tsv
-  start --cols $n --rows 30 --restore-tabs false
+  start --cols $n --rows 30 --restore-tabs false --start-folder launch
   typ "claude"; sleep 1.2; touch $W/step2; sleep 1.2
   c=$(sess cols)
   if [ $n = 120 ]; then
@@ -153,10 +154,12 @@ rm -f $W/step2 $W/step3 $W/state/tabs/last.tsv $W/claude-args
 ZSH=$(command -v zsh) || bad "zsh" "not installed (the shell integration needs it)"
 mkdir -p $W/zhome/.local/bin; cp $W/bin/claude $W/zhome/.local/bin/claude
 printf 'PATH=$HOME/.opencode/bin:$HOME/.local/bin:$PATH\nPS1="%%%% "\n' > $W/zhome/.zshrc
-HOME=$W/zhome SHELL=$ZSH start --cols 130 --rows 30 --restore-tabs false
-typ "claude"; sleep 1.5
+HOME=$W/zhome SHELL=$ZSH start --cols 130 --rows 30 --restore-tabs false --start-folder launch
+until_true 'HAETTY_LOG=warn $BIN status --screen "$(sess id)" 2>/dev/null | grep -q "^% "'
+typ "claude"; until_true 'grep -qx -- "--settings" $W/claude-args 2>/dev/null'; sleep 0.3
 grep -qx -- "--settings" $W/claude-args && ok "zsh with ~/.local/bin first: claude went through the proxy" || bad "zsh proxy" "$(tr '\n' ' ' < $W/claude-args 2>/dev/null)"
-touch $W/step2; sleep 1.5
+touch $W/step2; until_true '[ "$(sess claude_session)" = "$SID" ]'
+until_true '[ "$(HAETTY_LOG=warn $BIN agents --json | python3 -Ic "import json,sys; print(len(json.load(sys.stdin)[\"sessions\"][0][\"agents\"]))" 2>/dev/null)" = 5 ]'
 [ "$(sess claude_session)" = "$SID" ] && ok "zsh: the sidebar's Lead (a Claude Code tab)" || bad "zsh lead" "$(sess claude_session)"
 N=$(HAETTY_LOG=warn $BIN agents --json | python3 -Ic "import json,sys; print(len(json.load(sys.stdin)['sessions'][0]['agents']))" 2>/dev/null)
 [ "$N" = 5 ] && ok "zsh: the sidebar's Agents (5)" || bad "zsh agents" "$N"
@@ -173,7 +176,7 @@ stop
 for th in "haetty classic" "IBM 5153 CGA (Black)"; do
   rm -f $W/step2 $W/step3 $W/state/tabs/last.tsv
   printf 'observe-new-tabs = true\ntheme = %s\n' "$th" > $W/cfg/config
-  start --cols 130 --rows 30 --restore-tabs false
+  start --cols 130 --rows 30 --restore-tabs false --start-folder launch
   typ "claude"; sleep 1.2; touch $W/step2; sleep 1.2
   shot "8-theme-$(echo "$th" | tr 'A-Z ()' 'a-z-' | tr -s - | sed 's/-$//')"
   stop

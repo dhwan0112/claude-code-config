@@ -1,10 +1,415 @@
 # Changelog
 
-## 0.11.0 (2026-12-19, candidate)
+## 0.13.0 from G5 on (protocol 34), on `main`, not released: the Git screen's G4 and G5
+
+Protocol 34 (`VERSION` in `crates/haetty-proto/src/wire.rs`): G5 changes the protocol, so the next version on `main`
+is 0.13.0 (33 stays reserved for TV2's unreleased branch and is never released). Neither G4 nor G5 is in the 0.12.3
+candidate (`dfe581e`), which was cut from `main` `2bde57b` before they were merged.
+
+**New: pull requests, merge requests and issues on the Git screen** (stage G4, the person 2026-12-25, the later waiting item 33).
+- `H` in the repository list opens the Hubs column: the open pull requests of the repository's GitHub remote (through
+  your `gh`) or merge requests of its GitLab remote (through your `glab`), at most 30, drafts marked; `i` switches to
+  its issues, `s` to the next hub remote, `r` reads again. Nothing is read until one of these keys is pressed. Enter
+  opens the item in the browser (only a link on that hub). `C` checks a pull or merge request out into `hub-pr-N` or
+  `hub-mr-N` after `y`, never forced and not while the repository has changes. `n` opens a tab running `gh pr create`
+  or `glab mr create`. haetty never reads gh's or glab's configuration or login and runs no `auth` command; a missing
+  tool or login is a line on the screen.
+- github.com and gitlab.com are known; other hosts are named in the new file-only settings **`git-github-hosts`** and
+  **`git-gitlab-hosts`** (comma-separated). The repositories' keys line now names `H: hubs`. No protocol change.
+
+**New: repositories of other machines on the Git screen** (stage G5, the person 2026-12-25, waiting item 34; protocol 34).
+- A machine you are already connected to with `ssh-host.NAME.daemon = yes` shows under its name, below the local
+  repositories, the repositories **listed on that machine** (its `git-repos` and `mcp-task-repos`, its task
+  repositories and the folders of its live sessions), each with its branch and counts. Enter shows the log, `c` the
+  changes, `b` the branches, `w` the worktrees, `d` the working tree's diff, Enter on a commit its diff. The Git screen
+  never opens a connection, and a machine's repositories are read through its haetty daemon, not by ssh.
+- Read only: staging, commit, branches, merge, rebase and push answer `HOST: read only here · t: open a tab there`.
+  `f` and `p` open a tab on that machine in the repository that runs `git fetch --all --prune` or `git pull --ff-only`
+  (a login is git's own there), `t` opens a shell tab there.
+- With the link down the rows stay, dimmed, with `as of` before their state, and nothing is asked until the link is up
+  again, when the machine is read once more. Only a `Control` link is answered; a daemon of another protocol shows the
+  version line as the machine's header (**update haetty on that machine** to 0.13, protocol 34).
+- The daemon answers only for the repositories listed there and runs only git's read subcommands, with `-c
+  core.fsmonitor=false` (RULES #179); no setting is new.
+
+**Fixed (Windows): `haetty.exe` names itself.** The program carries a version resource (`haetty` and its version), so a
+taskbar button without a haetty shortcut reads `haetty`, not a file name (`docs/history/2026-12-20-windows-icon.md`).
+
+## 0.12.3 (2026-12-26, candidate): two panes, the Git screen's G3, detached remote tabs; a 0.12.x by the person's decision
+
+**Protocol 32, the same as 0.12.2** (`VERSION` in `crates/haetty-proto/src/wire.rs` is 32 at `haetty-v0.12.2` and
+here; neither `haetty-proto` nor `haetty-daemon` has a change since `haetty-v0.12.2`). **The number is the person's
+0.12.x exception**, the one 0.12.2 was cut under (2026-12-25, record `docs/history/2026-12-25-rel122.md`): 0.13.0 comes
+when G1 to G5 of the Git screen are all on `main`, and until then what is finished goes out as 0.12.x; G4 and G5 are
+not on `main`. Under SELF-HOSTING "Releases" alone, default chords that haetty now takes before the program
+(Ctrl+Shift+\, Ctrl+Shift+-, Ctrl+Shift+arrows, Ctrl+Shift+Alt+arrows, Ctrl+Shift+X) are a changed default you see,
+and two panes with G3 a bundle of features, so the rule would give 0.13.0; the rule itself is unchanged. What a patch
+promises holds: no setting or command is removed or renamed (one setting, `pane-min-cols`, and twelve actions are
+added), no written setting changes its meaning, and 0.12.2's state files read as before (a tab set without the pane
+column opens as one pane). 0.12.3 windows, commands and hooks talk to a running 0.12.2 daemon and the other way round,
+so it installs while 0.12.2 runs. This is `main` after `haetty-v0.12.2` up to `2bde57b`: MV1 (two panes, left out of
+0.12.2 by the person's choice "MV1 없이 지금 (권장)"), G3 and TV1's closing part. Records
+`docs/history/2026-12-26-rel123.md`, `docs/history/2026-12-24-mv1.md`, `docs/history/2026-12-24-g3.md`,
+`docs/history/2026-12-25-tv1-close.md`.
+
+**New: two panes in one window** (stage MV1, the person's Q6–Q8 and Q15 of 2026-12-24; design/20 §20.4; DESIGN §2
+change approved within Q15). Record `docs/history/2026-12-24-mv1.md`.
+- Ctrl+Shift+\ splits the window into two panes side by side, Ctrl+Shift+- one above the other; the new pane starts
+  empty and has the focus (Ctrl+Shift+T opens a tab in it). Each pane has its own tabs and its own tab row from two
+  tabs. Ctrl+Shift+arrows moves the focus, Ctrl+Shift+Alt+arrows moves the active tab to the other pane, Ctrl+Shift+X
+  closes the focused pane and its tabs join the other one (no tab closes). All are in the palette and rebindable.
+- Keys, paste and mouse reports go to the focused pane only; a click into the other pane only focuses it. The wheel
+  scrolls the pane under the pointer. The unfocused pane's tab row is dim and its cursor hollow.
+- Narrow windows: the docked sidebar undocks first (Ctrl+Shift+S shows it over the panes); below
+  `2 × pane-min-cols + 1` columns (new setting **`pane-min-cols`**, default 80) only the focused pane shows, with
+  `1/2` or `2/2` at the end of its tab row, and the other pane's programs keep their size.
+- A program gets one resize for each act of yours that changes its area, never on an event. The layout is saved in
+  tab sets (a twelfth column and a `#layout` line); a haetty before this opens such a set as one pane.
+
+**New: pull, push, merge, rebase and conflicts on the Git screen** (stage G3, the person 2026-12-24, waiting item
+32).
+- `p` opens a tab that runs `git pull --ff-only`, `P` one that pushes the current branch to its upstream; a branch
+  without an upstream asks `y` first and pushes with `-u`. Nothing is ever forced; a login is git's own in that tab.
+- In the branches column `M` merges the selected branch into the current one and `R` rebases onto it, after `y`. A
+  conflict leaves the merge or rebase open and lists the files in conflict (`x` lists them later): Enter shows a file's
+  conflicts with ours and theirs side by side, `o`/`t` take a side, `b` shows the common base, `a` marks the file
+  resolved, `e` opens your editor in a tab; `C` continues, `A` aborts after `y`. A file changed since the view read it
+  is never overwritten.
+
+**Changed: closing another device's tab detaches it** (stage TV1's closing part, design/20 Q5 and waiting item 33
+(d), the person 2026-12-24). Ctrl+Shift+W, a tab's close and the window's close send only a detach for a remote tab,
+with the hint `detached · still runs on HOST`, and ask nothing first; the session keeps running there and the session
+list attaches it again. The palette action **End session on host** (no default key) ends it. A detached remote tab is
+not put on the reopen list. Local tabs close as before. No protocol, setting or state-file change. Record
+`docs/history/2026-12-25-tv1-close.md`.
+
+**Not in this version.** Several windows (MW1), TV2 (protocol 33) and the rest of TV1 (`tailnet-discover`, the
+`NAME=STABLEID` form of `tailnet-allow`, `tailnet-found.json`; with TV2 for 0.13.0), the Git screen's G4 and G5 (for
+0.13.0), all on their branches. Windows branches not merged: `windows/2026-12-24-wincheck` (the fixes under "Known
+problems", the seven Windows Git frames, the quiet daemon scripts; waiting item 36), `windows/2026-12-25-mv1` (MV1's
+Windows check, `panes.ps1`, the twelve Windows pane frame candidates), `windows/2026-12-25-layout`,
+`windows/2026-12-24-keychain` (design 22, a draft); as 0.12.2 named: `windows/2026-12-18-tn`, `-19-sshlink`,
+`-19-choices`, `-19-intoff`, `-20-icon`; never `windows/2026-12-20-shell`. A restart that waits for the old daemon
+(waiting item 29).
+
+**Linux: verified** (kramers): each stage's checks in its record (MV1, G3, TV1's closing part: the gate, check-range
+and run-all on each merged tip); the candidate check follows (record `docs/history/2026-12-26-rel123.md`).
+
+**Windows: verified** (the Windows PC, 2026-12-25, on MV1's branch before G3 and TV1's closing part, not on this
+commit; record `docs/history/2026-12-25-windows-mv1.md` on `windows/2026-12-25-mv1`): `haetty/mv1` `55cd9b7` builds in
+release, `cargo test -p haetty-gui` 714 passed and 3 failed (the two Git tests that `windows/2026-12-24-wincheck` fixes
+and the reference frame test, below), `panes.ps1` 24 passed with that branch's start fix (21 passed, 3 failed without
+it).
+
+**Windows: unverified:** a Windows build and test run of this commit itself; G3 (pull, push, merge, rebase and the
+conflict view with `git.exe`, CRLF conflicts; no Windows twin of `git.sh`); the pane chords with the Korean IME, and the
+pane cases that need keys (no twin of `panes.sh`); closing a remote tab and End session on host from a Windows window;
+the in-app update from 0.12.2; everything 0.12.2 listed as unverified. The list: `docs/history/2026-12-26-rel123.md`,
+"Windows".
+
+**Known problems:**
+- *Windows, found after 0.12.2:* right after the window opens, winit delivers the size of another grid and then the
+  asked one, so the first tabs (or the restored tabs of a two-pane set) get two resizes before their program has drawn;
+  fixed on `windows/2026-12-25-mv1` and `windows/2026-12-24-wincheck`, not in this version.
+- *Windows, found after 0.12.2:* two haetty processes writing `dispatch.json` at once can lose one change while the
+  lock file is being deleted (about once in 200 runs of the two-writer test under load); fixed on
+  `windows/2026-12-24-wincheck`, not in this version.
+- *Windows:* the reference frame test fails for nine Git frames (0.12.2's seven, whose Windows frames are on
+  `windows/2026-12-24-wincheck`, and G3's `git-conflicts`, `git-conflict`) and MV1's twelve pane frames, which exist for
+  Linux only in this version (MV1's Windows candidates wait for the person's approval).
+- *Windows, carried from 0.12.2:* the Git screen shows a repository found through one of its worktrees as `\\?\C:\...`;
+  fixed on `windows/2026-12-24-wincheck`, not in this version.
+- *Rolling back to 0.12.2:* `pane-min-cols`, once written, is reported there as unknown and skipped, and a two-pane tab
+  set opens as one pane; a `keybind` to a new action is skipped the same way.
+- *Carried from 0.12.2:* every known problem listed there stands.
+
+## 0.12.2 (2026-12-25; published 2026-12-25): a 0.12.x by the person's decision, not the 0.13.0 of the rule
+
+**Protocol 32, the same as 0.12.1** (`VERSION` in `crates/haetty-proto/src/wire.rs` is unchanged, `haetty-proto` has
+no change since `haetty-v0.12.1`). **The number is an exception the person made** (2026-12-25): under SELF-HOSTING
+"Releases" a changed default that you see (`start-folder` `auto`) and a new screen with a bundle of features (the Git
+screen) make a `0.n.0`, so the rule gives 0.13.0; the person decided "깃 내용 완료되면 다음 릴리즈로 끊을거야" / "G5까지
+전부" / "그 전은 마이너로": 0.13.0 comes when G1 to G5 of the Git screen are all in, and until then what is finished goes
+out as 0.12.x. The rule itself is unchanged. What a patch promises still holds: no setting or command is removed or
+renamed, no written setting changes its meaning, and the state files read as before. 0.12.2 windows, commands and
+hooks talk to a running 0.12.1 daemon and the other way round, so it installs while 0.12.1 runs. This is `main` after
+`haetty-v0.12.1`: where a tab starts, the Git screen (G1, GF, G2) and a fix for remote observers (TV0). Records
+`docs/history/2026-12-25-rel122.md`, `docs/history/2026-12-23-windows-home.md`, `docs/history/2026-12-23-whome.md`,
+`docs/history/2026-12-24-g1.md`.
+
+**Fixed: a remote observer saw sessions you had not opened to observers** (stage TV0, the person's Q11 of 2026-12-24;
+design/20 F1). Through `haetty bridge --observe` or `tailnet-listen = observe`, an observer listed such a session only
+by its id but could still attach that id and receive its screen. Now that attach is refused (`not observable`), and
+turning observing off for a session stops its frames to remote observers at once. Local observers (`haetty status
+--screen`) are unchanged. No protocol change.
+
+**New: the Git screen** (stage G1, the person 2026-12-24; design/19; DESIGN §2 change approved for G1).
+- The palette's **Git** (action `git`, no default key) lists the git repositories of your open tabs, of tasks and
+  their worktrees, of `mcp-task-repos` and of the new file-only setting **`git-repos`** (folders, separated by
+  commas): each with its branch, `↑`/`↓` against its upstream and its changed, unmerged and untracked counts, a
+  worktree under its repository. The right side shows the selected repository's newest 200 commits with their refs.
+- Enter on a commit shows its diff against its first parent, `d` the working tree's diff (the diff view's drawing,
+  `v` for the layout, `n`/`p` between files), `t` opens a new tab in the repository, `r` reads again.
+- Read only: the installed `git`, at most four calls at a time and only while the screen is open. No fetch on its own
+  (`f` below), no commit, no login; nothing asks git, `gh` or `glab` for a credential (RULES #178,
+  checked by a test).
+
+**New: staging and committing on the Git screen** (stage G2, the person 2026-12-24, waiting item 31 (b)).
+- The log draws the commit graph (one row per commit, dim grey).
+- `c` shows the selected repository's changes in two groups, staged and not staged. Space stages or unstages a file,
+  `+`/`-` all files; Enter shows a file's diff, where `]`/`[` select a hunk and `s`/`u` stage or unstage it.
+- `c` there commits with a one-line message typed on the screen (`git commit -F -`, hooks run), `a` amends the last
+  commit (an unchanged subject keeps the whole message). Nothing is forced, reset or discarded.
+- `b` lists the local branches: Enter switches, `n` creates and switches, `m` renames, `D` deletes a merged branch
+  after `y`. `w` lists the worktrees: Enter adds one to the list, `t` opens a tab there, `n` adds a worktree for a new
+  branch beside the repository (`NAME-wt/BRANCH`), `D` removes one that has no changes, after `y`.
+
+**New: fetch from the Git screen** (stage GF, the person 2026-12-24, waiting item 31 (a)).
+- `f` on the Git screen opens a new tab in the selected repository that runs `git fetch --all --prune` and closes the
+  screen; a login, passphrase or 2FA prompt is git's own in that tab. Nothing is fetched in the background.
+
+**New: `start-folder` and `new-tab-folder`** (`479e28f`, `3f0b5e7`, merge `d60d57e`; the person, 2026-12-23).
+- `start-folder` (`auto` / `home` / `launch`, default **`auto`**): a window's first tab opens in your home folder
+  (`$HOME`, `%USERPROFILE%` on Windows) when haetty was started from the Start menu, the taskbar, the desktop or a
+  file manager, and in the terminal's folder when a terminal started it (`cd repo`, then `haetty`; the person's
+  answer to waiting item 30, 2026-12-23: as recommended). `home` always opens at home, `launch` (or
+  `--start-folder launch` for one start) always where haetty was started, as every version before did; a written
+  value wins over `auto`. **Changed default.** A terminal is told apart by the parent's console on Windows
+  (`AttachConsole` to the parent, at once released) and by a terminal on stdin, stdout or stderr on Linux
+  (`windows/2026-12-24-termfolder`).
+- `new-tab-folder` (`active` / `home`, default `active`): a new tab (Ctrl+Shift+T, a profile's Ctrl+Shift+1 … 9, the
+  palette) opens in the active tab's folder as before, or with `home` always at home.
+- Tabs with a folder of their own keep it under both: tabs reopened from a tab set, workers in their worktree, a
+  remote host's tabs. Both settings are in the settings panel (Terminal), the config file and the command line, and
+  apply to the next tab without a restart.
+
+**Checks** (no change in behaviour).
+- `scripts/e2e/start-folder.sh` (`0969852`): the first, new and restored tabs' folders in a real window, in
+  `run-all.sh`.
+- `scripts/e2e/windows/start-folder.ps1`: the same first-tab cases on Windows, with a start from a terminal and one
+  like a shortcut, on a desktop of its own (no key, no focus). `HAETTY_E2E_QUIET=1` runs any Windows script that sends
+  no keys or pointer input that way.
+- The one-hour soak and the Windows night run now run only on a major release's candidate (`0.n.0`, `X.0.0`), once,
+  after its candidate check; not for a patch or a stage (`02e9c5a`, merge `9f03755`; the person, 2026-12-23).
+- The soak's window starts in its repository again (`--start-folder launch`; under `auto` its first tab opened in
+  `$HOME` and no task was made), and the checks that failed under load on kramers wait for the state they read instead
+  of a fixed sleep (`synchronized_output_holds_wakeups`, `select.sh`'s drags, `sidebar.sh`'s zsh case, `sessions.sh`'s
+  warm budget as the best of three reads, `settings.sh`'s font size; record `docs/history/2026-12-25-rel122.md`).
+
+**Not in this version.** Two panes in one window (MV1: not yet on `main` when this candidate was made; the person,
+2026-12-25: without it); `windows/2026-12-24-wincheck` (the Windows fix under "Known problems", the quiet daemon
+scripts) and `windows/2026-12-24-keychain` (design 21, a draft), both of 2026-12-24 and not merged; as 0.12.1 named:
+`windows/2026-12-18-tn`, `-19-sshlink`, `-19-choices`, `-19-intoff`, `-20-icon`; never `windows/2026-12-20-shell`. The
+Git screen's G3 to G5, TV1, TV2 (on their branches). A restart that waits for the old daemon (waiting item 29).
+
+**Linux: verified** (kramers): each stage's checks in its record (WHOME, G1, GF, G2, TV0); the candidate check
+(record `docs/history/2026-12-25-rel122.md`).
+
+**Windows: verified** (the Windows PC, 2026-12-24, `main` `728a741`, whose crates equal this version's but the version
+number; record `docs/history/2026-12-24-windows-check.md` on `windows/2026-12-24-wincheck`): release build,
+`haetty-cc` 132 and `haetty-daemon` 86 passed, `haetty-gui` 658 passed and 4 failed (below), `start-folder.ps1` 6
+passed on a desktop of its own.
+
+**Windows: unverified:** a Windows build and test run of this commit itself; the Git screen's writes with `git.exe` (no
+twin of `git.sh`); `start-folder` from the real Start menu and taskbar; TV0 with a Windows observer; the in-app update
+from 0.12.1; the window scripts that type keys; everything 0.12.1 listed as unverified. The list:
+`docs/history/2026-12-25-rel122.md`, "Windows".
+
+**Known problems:**
+- *Windows, new:* the Git screen shows a repository found through one of its worktrees as `\\?\C:\...` (its header and
+  `t`'s new tab); fixed on `windows/2026-12-24-wincheck`, not in this version.
+- *Windows, new:* the reference frame test fails for the seven Git frames, which exist for Linux only (frames need the
+  person's approval).
+- *Rolling back to 0.12.1:* the new settings, once written, are reported there as unknown and skipped.
+- *Carried from 0.12.1:* every known problem listed there stands.
+
+## 0.12.1 (2026-12-23; published 2026-12-23)
+
+**Protocol 32, the same as 0.12.0** (`VERSION` in `crates/haetty-proto/src/wire.rs` is unchanged): a patch under
+SELF-HOSTING "Releases". No setting or command is removed or renamed, no written setting changes its meaning, and the
+state files read as before. 0.12.1 windows, commands and hooks talk to a running 0.12.0 daemon and the other way round,
+so it installs while 0.12.0 runs; the 0.11.0 or older daemons still refuse it (protocol 31 and lower). This is `main`
+after `haetty-v0.12.0`: the bold Hangul fix, the update's "Still running" row, two Windows branches and a stage-tool
+fix (record `docs/history/2026-12-23-rel121.md`).
+
+**Fixed: bold Hangul nearly invisible** (`windows/2026-12-23-bold` `b05eb92`, merge `2cd2f1a`; the person's report of
+2026-12-23, a 0.12.0 window on Windows).
+- For a face without its own bold haetty emboldens the outline; for some Malgun Gothic Regular glyphs (드, 관, 프, 걸,
+  받) that shrank the ink to a tenth (드 at 11 pt: 9851 regular, 908 bold). When the emboldened glyph has less ink than
+  the regular one, haetty now draws the regular glyph twice, `round(px / 14)` pixels apart. Every other glyph is drawn as
+  before; the reference frames are unchanged on Linux and Windows. Not in this version: Malgun Gothic Bold for bold
+  Hangul (the person, 2026-12-23).
+
+**New: the update names what still runs** (`c60154c`).
+- When the release speaks another daemon protocol, the Updates group shows a **Still running** row before you
+  download: the sessions open in other windows and those without a window (detached workers, held or ended tabs),
+  which keep this daemon up so that the new version would be refused and rolled back. **Download and install** then
+  takes a second press, and **Restart now**'s first press names them and selects **Later**. Nothing is ended. With the
+  same protocol (as from 0.12.0 to 0.12.1) nothing is shown: the new windows talk to the running daemon.
+
+**On Windows** (the Windows PC's branches merged on 2026-12-23; records `docs/history/2026-12-22-windows-check.md`,
+`docs/history/2026-12-23-windows-check.md`):
+- `tools\gate.ps1 -Light [-Jobs N]` (`f41bce1`, merge `705f6ee`; the same change as `50e3b29`): the same gate at
+  below-normal priority with N cargo jobs and test threads, for a PC in use;
+- `scripts\e2e\windows\remote-messages.ps1 -NoKeys` (`d879a37`, merge of `windows/2026-12-23-check`): the tab opened
+  by a restore and the window on a desktop of its own, so the person's focus is kept.
+
+**Build and tools** (no change in behaviour).
+- `tools/stage/stage.sh start` prints the gate lines and "STAGE NOT STARTED" when the gate fails (before, `set -e`
+  ended it silently; `c08a8cf`).
+
+**Not in this version.** As 0.12.0 named them: `windows/2026-12-18-tn`, `-19-sshlink`, `-19-choices`, `-19-intoff`,
+`-20-icon`; never `windows/2026-12-20-shell`. A restart that waits for the old daemon instead of starting the new
+version into a refusal (waiting item 29).
+
+**Linux: verified** (kramers, 2026-12-23): the bold test (90 synthetic bold glyphs, bold ink never below regular) and
+the reference frames (all identical) at `2cd2f1a`; the gate on each commit; the candidate check (record).
+
+**Windows: verified** (Windows 11, the Windows PC, 2026-12-23):
+- the 0.12.0 candidate `fa01b30`: `gate.ps1 -Light -NoTest` `GATE fail=0`; tests per package 924 passed, 0 failed;
+  0.12.0 installed and active there;
+- the bold fix: `haetty-gui` 594 passed, 0 failed (frames included); the new test fails without the fix and passes
+  with it; a dev window shows the five letters in bold and bold dim;
+- `remote-messages.ps1 -NoKeys`: 16 passed, 0 failed, 3 runs of 3 (the palette's two checks skipped: keys only).
+
+**Windows: unverified:**
+- a Windows gate on the 0.12.1 commit itself; the "Still running" row in a Windows window;
+- the 33 window scripts that type keys (last run on 2026-12-22's builds), and everything 0.12.0 listed as unverified.
+
+**Known problems:**
+- *All platforms, new:* a restart into another protocol while other windows or detached sessions run still ends in a
+  rollback; it is now named before the update starts. A daemon kept up only by `tailnet-listen` is not named.
+- *Windows, new:* the repaired bold glyphs are a little lighter than their neighbours.
+- *Carried from 0.12.0:* every known problem listed there stands.
+
+## 0.12.0 (2026-12-22; published 2026-12-23)
+
+**Protocol 32** (DF3 raised it from 31: read-only additions, `GitScope::Base` and `WirePatch.turn`). A 0.11.0 daemon and
+0.12.0 windows and commands refuse each other with both versions (decision 18: the exact match stays): a 0.12.0 window
+opens only after every window of the running 0.11.0 daemon is closed and that daemon has exited, and every machine that
+runs a remote daemon is updated together with the windows. The in-app update from 0.11.0 restarts into 0.12.0 only
+when the 0.11.0 daemon has ended: a detached worker or another window keeps it, the new window is refused and the update
+rolls back, as Windows' update from 0.10.0 did on 2026-12-20 (record on `windows/2026-12-20-updrestart`); close every
+window and end the workers first. This is `main` with nothing taken out: the stages RC1, DF1, DF2, DF3, AR1, AR2, AR4
+and AR4H, the native engine as the default, `new-tab-program` and shell profiles, the protected-area check (records in
+`docs/history/`, 2026-12-20 and 2026-12-21), and five Windows branches the Windows PC checked on 2026-12-22 and the
+person had merged (restore, check, DF4, profiles, updrestart: `docs/history/2026-12-22-windows-check.md`). The person
+asked for a 0.11.1 first; it is 0.12.0 because the protocol changed (SELF-HOSTING "Releases"; record
+`docs/history/2026-12-22-rel12.md`).
+
+**Not in this version.** These branches of the Windows PC are pushed and not merged; what passes its check goes to a
+0.12.x:
+- `windows/2026-12-18-tn` (the tailnet listener and `haetty remote tailnet-setup` on Windows), `windows/2026-12-19-sshlink`
+  (a start lock for the `ssh.exe` link), `windows/2026-12-19-choices` (copy-on-select, a tray balloon, `remote install`'s
+  wording) and `windows/2026-12-19-intoff` (`integration off` on Windows): named by 0.11.0, not checked since;
+- `windows/2026-12-20-icon` (a version resource that names the taskbar button): another session works on it;
+- `f41bce1` on `windows/2026-12-22-check` (`tools\gate.ps1 -Light`), pushed after the approved frames;
+- never: `windows/2026-12-20-shell` (superseded by profiles) and the old `windows/2026-11-17-fixes`, `-ph-fixes`.
+
+**Changed: the native engine is the default** (`dba1d67`, 2026-12-20).
+- `engine` defaults to `native` (haetty's own `haetty-vt`) in the config, the daemon, `haetty-headless` and the tests;
+  `engine = ghostty`, `--engine ghostty` or `HAETTY_ENGINE=ghostty` still selects libghostty-vt. The settings panel marks
+  `ghostty` as the changed value. Both short soaks still run, each naming its engine; `scripts/e2e/soak.sh`,
+  `tools/overnight-soak-linux.sh` and the Windows soak scripts default to `native`. Reference frames are unchanged.
+
+**New: the diff beside the program** (STAGES "PR", design/17; DESIGN §2 changes, approved by the person 2026-12-21, item 21).
+- **Syntax colours** (DF1, `4742026`): `diff-syntax = on | off` (default `off`; settings panel, config, `--diff-syntax`)
+  colours keywords, strings, numbers, comments and type names of Rust, C and C++, Python, JavaScript and TypeScript,
+  shell, JSON, TOML and YAML, Markdown, Go and Java in the diff overlay, only while it is open. A scanner of haetty's own,
+  no new dependency (a highlighting crate measured +5.81 MB and was not added).
+- **The docked panel** (DF2, `713ebcc`, `24d7c14`; also a protected area, approved): `diff-dock = auto | off` (default
+  `off`) docks the diff beside the program when the window leaves the program 80 columns; the program's grid narrows once
+  on opening and once on closing, no event moves it. `focus_diff` (Ctrl+Shift+G) gives the panel the keyboard; while
+  Claude Code asks a permission question the keyboard goes back to the program at once. A narrower window gets the
+  overlay as before.
+- **A live panel and two more views** (DF3, `d119ae5`, protocol 32): the docked diff refreshes when Claude Code edits and
+  every 3 s without stalling the window, keeping the shown file and the scroll; `m` also offers "this turn" (the edits
+  since the last prompt) and, in a task's worker, "since base" (everything since the task's base branch). Files changed
+  outside Claude Code's edit tools are marked "not seen by the hooks".
+
+**New: the program of a new tab, and shell profiles** (2026-12-20).
+- **`new-tab-program = PROGRAM [ARGS…]`** (`f8e0640`; settings panel, config, `--new-tab-program`) chooses what a new tab
+  and a window's first tab open. Empty is the platform's default: the login shell on Linux and macOS as before, Windows
+  PowerShell on Windows (below). Open, restored and
+  reattached tabs keep their program; a program that is not found opens the default shell and says so. Shell integration
+  still injects only into a bash or zsh started without arguments.
+- **Shell profiles** (`1fba4c8`): haetty finds the installed shells (Linux and macOS: the login shell, `/etc/shells`, and
+  common shells on `PATH`; Windows: below) and adds `profile.NAME.command`, `.title`, `.hidden` and
+  `profile-order` from the config. Ctrl+Shift+1 … Ctrl+Shift+9 (`profile:N`, rebindable) open profile N in a new tab, and
+  no longer reach the program in the tab. `new-tab-program` is a list of the profiles in the settings panel.
+
+**New: a port forward from the Hosts screen** (AR4 `48e7f97`, AR4H `4095b9a`; DESIGN §2 change, approved 2026-12-21).
+- `f` on a host row: type a port (or `LOCAL:HOST:REMOTE`), the last row shows the exact `ssh -L …` line, Enter runs it in
+  a new tab. haetty adds nothing to the command. The palette action of AR4 is gone again.
+
+**On Windows** (the Windows PC's branches merged on 2026-12-22; records `docs/history/2026-12-20-windows-restore.md`,
+`2026-12-21-windows-profiles.md`, `2026-12-21-windows-df4.md`, `2026-12-20-windows-updrestart.md`,
+`2026-12-22-windows-check.md`).
+- **A restored `cmd` tab gets its Claude Code conversation back** (restore): a shell tab whose `claude` ran in another
+  folder than the tab's own (a `cmd` tab reports no folder; the person's were saved in `System32`) now saves claude's
+  folder, with `restore-claude` on; a restored tab whose conversation is not under its saved folder finds the
+  transcript by its id in Claude Code's project folders (only a transcript's first MiB is read) and opens there with
+  `claude --resume` typed. Tab sets saved by older versions are restored the new way too. Shared code: Linux too.
+- **A stray build never updates itself** (restore): a haetty started from a cargo build under a `target-*` folder or
+  from a `deps` folder is a dev build and offers no update (on Windows one had downloaded 0.11.0 over itself).
+- **Shell profiles on Windows, PowerShell by default** (profiles): the list also finds Windows PowerShell, `pwsh`, Git
+  Bash, each WSL distribution (`wsl.exe -l -q`, one `wsl-NAME` each), MSYS2 and Cygwin; a new tab's default is
+  `powershell.exe -NoLogo`, else `%COMSPEC%`, else `cmd.exe` with a note; `new-tab-program = cmd.exe` gives the old
+  behaviour, and tabs saved earlier keep their program. It supersedes `windows/2026-12-20-shell`.
+- **The Windows gate on main's code** (check): the forward and Hosts tests expect `-F` when the test environment sets
+  it, the relay tests' daemons get pipes of their own (on Linux their socket paths stay as before, `01977c8`, so a
+  32-character `HAETTY_TEST_TMP` still fits), two e2e script variables are renamed, `haetty-update` builds alone on
+  Windows, and `test-guard.ps1` drops the variables of the haetty tab a run starts from. `ssh.ps1 -Window` checks the
+  Hosts screen's `f` through a test sshd.
+- **DF1 to DF3 in a window** (DF4): `diff.ps1` with the five views and `diff-syntax = on`, the new `diff-dock.ps1`;
+  the 12 Windows reference frames of D1, DF1, DF2 and AR4H are in the tree (`616739b`, protected area, approved by the
+  person on 2026-12-22).
+- **The update that rolled back** (updrestart): a daemon test for its cause, a reporter kept after its client is
+  dropped; the fix, `068e3b3`, is in 0.11.0. From 0.10.0 on Windows: choose "Later", close every window, wait 10 s,
+  start again.
+
+**Build and tools** (no change in behaviour).
+- `haetty-json` is a crate of its own, re-exported by `haetty-cc`; `haetty-update` no longer builds `haetty-cc` (AR1,
+  `e1d31aa`): the stripped binaries are 5 to 12 KB smaller (accepted by the person, item 24).
+- The IPC role checks live in `crates/haetty-daemon/src/roles.rs` (RC1, `69aa7f3`), unchanged, and `tools/protected-paths`
+  lists that file.
+- `tools/check-protected.sh` (`1044916`, RULES #176) refuses a commit that changes a protected path without "protected
+  area, approved (…)" or "DESIGN §2 change, approved (…)": in `tools/stage/c.sh` before the gate, and in check-range for
+  every commit of a range.
+- Documents only: the audit of the instruction documents (2026-12-20); design/17 and the review of an outside
+  architecture proposal; the person's decisions 18, 20 to 22, 24 and 25; AR2's study of Codex CLI, Gemini CLI and
+  OpenCode (`docs/upstream/agent-programs-2026-12.md`, design/18); the release rule of this version (SELF-HOSTING
+  "Releases", RULES #177) and the 1.0.0 criteria draft (`docs/history/2026-12-22-1.0.0-criteria-draft.md`).
+
+**Windows: verified** (Windows 11, the Windows PC, 2026-12-22, on the branches as merged; record
+`docs/history/2026-12-22-windows-check.md`):
+- `tools\gate.ps1` on main `4095b9a` found three failing steps, all fixed on `windows/2026-12-22-check`; after the
+  fixes the `haetty-gui` bin passed but for the frames, and `reftest::reference_frames` passed after `616739b`;
+- in a window: `restore-cmd.ps1` 5 of 5 (main 0 of 3), `diff.ps1` 30 passed, `diff-dock.ps1` 16 passed,
+  `newtab-program.ps1` 11 of 11, `profiles.ps1` 9 of 9, `title-save.ps1` 10 of 10, `sidebar.ps1` 21 of 21,
+  `ssh.ps1 -Window` 70 passed;
+- tests: the updrestart daemon test 3 of 3, the relay tests 7 in each of 5 runs, the 43 unit tests of the profiles.
+
+**Windows: unverified:**
+- a full Windows gate on a commit of this version (the run on `616739b` was stopped for low memory after fmt and the
+  release build passed); the native engine in a Windows soak or a night;
+- `remote-messages.ps1` in a window; DF's remote case through `ssh.exe` to a Linux host; Git Bash in the profile list on
+  a real profile, Ctrl+Shift+digit with the Korean IME, a console window flashing at start (the person's checks); the
+  docked diff and colours with a real mouse at the display's own scale (person-checks 38, 39);
+- everything 0.11.0 listed as unverified on Windows that the Windows PC has not run since.
+
+**Known problems:**
+- *All platforms, new:* a turn interrupted without a Stop event merges with the next one in the "this turn" view (DF3);
+  Ctrl+Shift+1 … 9 no longer reach the program in a tab (rebind or unbind `profile:N` with `keybind`).
+- *Windows, new:* none found by the checks of 2026-12-22.
+- *Carried from 0.11.0:* every known problem listed there, Windows and all platforms, stands; the Windows items fixed on
+  the unmerged branches above are not fixed in this version.
+
+## 0.11.0 (2026-12-19; published 2026-12-20)
 
 **Protocol 31** (R8 raised it from 29 to 30, D1 from 30 to 31; FL, AD and the rest left it where it was). A 0.10.x daemon
 and 0.11.0 windows and commands refuse each other with both versions, so update every machine that runs a remote
-daemon together with the windows. This is `main` as it was at `e08c9f7`, with nothing taken out, and what the first candidate check asked for
+daemon together with the windows. This is `main` at `d420be3` (the tag `haetty-v0.11.0`; the section was first written at `e08c9f7`), with nothing taken out, and what the first candidate check asked for
 (the release script and the tab test under "Tooling and tests", the candidate check of the last commit only). Stages: FL, R8, AD,
 D1, the pieces of P9, `haetty merge TASK`, FC, F, SC and NC's tools, and the Windows PC's work merged since 0.10.0
 (records in `docs/history/`, 2026-12-16 to 2026-12-19). `haetty --version` now prints the protocol, so a remote's

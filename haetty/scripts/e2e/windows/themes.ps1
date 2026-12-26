@@ -85,7 +85,7 @@ New-Item -ItemType Directory -Force "$W\cfg2", "$W\state2" | Out-Null
 $env:HAETTY_SOCKET = "$($keep['HAETTY_SOCKET'])-other"; $env:HAETTY_CONFIG_DIR = "$W\cfg2"; $env:HAETTY_STATE_DIR = "$W\state2"
 $env:HAETTY_DUMP_FRAME = "$W\other.ppm"; $env:HAETTY_LOG_FILE = "$W\other.log"
 try {
-    $script:Other = Start-Process -FilePath $Exe -ArgumentList @("--cols", "20", "--rows", "3", "--restore-tabs", "false", "cmd.exe", "/k") -WorkingDirectory $W -PassThru
+    $script:Other = Start-Process -FilePath $Exe -ArgumentList @("--cols", "20", "--rows", "3", "--restore-tabs", "false", "--start-folder", "launch", "cmd.exe", "/k") -WorkingDirectory $W -PassThru
 } finally { foreach ($k in $keep.Keys) { [Environment]::SetEnvironmentVariable($k, $keep[$k]) } }
 for ($i = 0; $i -lt 60; $i++) { Start-Sleep -Milliseconds 250; $script:Other.Refresh(); if ($script:Other.MainWindowHandle -ne 0) { break } }
 Start-Sleep 1

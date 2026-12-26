@@ -172,7 +172,11 @@ light_checks() {
   lfail='' lnote=''
   light_message "$1"
   light_comments "$1" "$2" "$3"
-  lnote="$lnote; protected area: not checked, no script does it"
+}
+light_protected() {
+  local out
+  if [ ! -f "$here/check-protected.sh" ]; then lnote="$lnote; protected area: skipped, no tools/check-protected.sh"; return 0; fi
+  if out=$(cd "$here/.." && bash "$here/check-protected.sh" "$1" 2>&1); then lnote="$lnote; $out"; else lfail="${lfail:+$lfail; }$(printf '%s\n' "$out" | head -1 | cut -c1-200)"; fi
 }
 judge() {
   local listed
@@ -254,6 +258,7 @@ for c in $commits; do
   code=$(code_of "$c")
   mode=full lfail='' lnote=''
   [ $tip_only = 1 ] && [ $n -lt $total ] && { mode=light; light_checks "$c" "$short" "$code"; }
+  light_protected "$c"
   run=0 kind=built
   if [ "$code" = "$last_code" ]; then
     why=$last_result steps=$last_steps failed=$last_failed broken=$last_broken same=" (same code as $last_commit)" kind=same

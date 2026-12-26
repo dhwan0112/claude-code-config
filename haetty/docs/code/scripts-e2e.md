@@ -77,7 +77,7 @@ Inside `xvfb.sh`: dumps one frame of a fixed sample (Linux, X11/Xvfb).
 
 ### `scripts/e2e/engine-gui.sh`, `scripts/e2e/engine-headless.sh`, `scripts/e2e/engine.sh`
 
-With `E2E_ENGINE=native scripts/e2e/run-all.sh`, `HAETTY_BIN` points at `engine-gui.sh` and `HAETTY_HEADLESS_BIN` at `engine-headless.sh`. They start the real binary (`$HAETTY_E2E_REAL_BIN`, `$HAETTY_E2E_REAL_HL`) with `--engine $E2E_ENGINE` in front of its options; subcommands pass unchanged (`exec`: same PID). `engine.sh` is sourced by `run-all.sh` and `soak-short.sh` (after `here=`) to set this up, and prints the engine the run uses.
+With `E2E_ENGINE=ghostty scripts/e2e/run-all.sh` (or `native`; without it every session runs on the build's default engine, `native`), `HAETTY_BIN` points at `engine-gui.sh` and `HAETTY_HEADLESS_BIN` at `engine-headless.sh`. They start the real binary (`$HAETTY_E2E_REAL_BIN`, `$HAETTY_E2E_REAL_HL`) with `--engine $E2E_ENGINE` in front of its options; subcommands pass unchanged (`exec`: same PID). `engine.sh` is sourced by `run-all.sh` and `soak-short.sh` (after `here=`) to set this up, and prints the engine the run uses.
 
 ### `scripts/e2e/firehose.sh`
 
@@ -204,6 +204,30 @@ Messages between sessions (stage PT). A GUI whose tab runs a fake `claude` (C, t
 - `haetty handoff` (a message to itself, then a new session with the summary: a new detached session, a task whose parent is the tab);
 - "Move tab to new window": `t1` opened here (Attach detached sessions), then moved; a second window shows it.
 
+### `scripts/e2e/newtab-program.sh`
+
+```text
+newtab-program.sh
+```
+
+`new-tab-program` in a real window (Xvfb), with two fake shells (`fakea`, `fakeb`: log their arguments, then `sleep`), `SHELL` set to `fakeb`. Checks, reading the fakes' logs and `state/tabs/last.tsv`:
+- unset: the first tab and a new tab (Ctrl+Shift+T) run `$SHELL`, as before the setting;
+- set to `fakea -x "two words"`: both tabs run it with `-x` and `two words` as separate arguments;
+- a saved tab set (`last`) keeps `fakea` for its two tabs when the setting is changed to `fakeb`, and the new tab runs `fakeb`;
+- a program that is not found: the first tab is `$SHELL`, the log says `new-tab-program: "/no/such/prog" is not a file …`, and the saved tab is `$SHELL`, not the missing program;
+- a window started with `-- fakeb` keeps opening `fakeb` although the setting names `fakea`.
+
+### `scripts/e2e/profiles.sh`
+
+Shell profiles in a real window (Xvfb), with fake shells (`fakea`, `fakeb`, `fakec` = `$SHELL`, `fish` on `PATH`) that log their arguments and `sleep`. `xdotool key ctrl+shift+N`. Checks:
+- two written profiles: the first tab is `$SHELL`; Ctrl+Shift+1 opens the first with its arguments, Ctrl+Shift+2 the second, Ctrl+Shift+9 nothing;
+- `profile-order = pb, pa` swaps them; `profile.pa.hidden = true` leaves `pb` as profile 1;
+- a fake `fish` on `PATH` is found and `profile-order = fish` makes it profile 1;
+- `new-tab-program = pb` (a profile name) opens `pb` for the first tab and for Ctrl+Shift+T;
+- a profile whose program is missing opens `$SHELL` and the log says `profile gone: "/no/such/prog" is not a file`;
+- `keybind = ctrl+shift+1=unbind` opens nothing; `keybind = ctrl+alt+7=profile:1` opens profile 1.
+With `keybind = ctrl+shift+1=unbind` and `ctrl+shift+2=unbind` added to every config the script fails 9 of its 14 checks (2026-12-20).
+
 ### `scripts/e2e/orchestrator.sh`
 
 Stage S3 orchestrator end to end (GUI). A fake worker `claude` logs its folder and arguments and records every byte it reads. `HOME` and `CLAUDE_CONFIG_DIR` are inside `$HAETTY_RUN`. Checks:
@@ -221,6 +245,14 @@ processes.sh [PNG-DIR]
 ```
 
 The Processes overlay (stage TM). A shell tab whose program starts `sleep 4711` and becomes `sleep 4712` (the session's own program). The palette and Ctrl+Shift+K open the overlay; it lists the child; `x` on the child sends TERM (the child ends, the list shrinks); `x` on the top row ends nothing; Esc closes it and the window logs no further processes line (it asks nothing while the screen is closed). Command lines are in no log.
+
+### `scripts/e2e/git.sh`
+
+```text
+git.sh [PNG-DIR]
+```
+
+The Git screen (stage G1). Three repositories and a worktree in the run folder (`alpha` with an upstream in a local bare repository, a committed change, a changed and an untracked file; `beta` clean; `gamma` without a commit), the window started in `alpha`, `git-repos` naming the others and a folder that is not a repository. The palette's "Git repositories" opens the screen: four repositories, the states read, the logs (3, 2, 4 and 0 commits) read once each as the selection moves, a commit's diff, the working tree's diff, `t` opens a tab whose shell starts in the worktree, `r` and a second opening read again, Esc closes and nothing more is read. No git line names a repository, branch or folder; `FETCH_HEAD` and the index are unchanged.
 
 ### `scripts/e2e/fleet.sh`
 
@@ -335,7 +367,7 @@ Remote-daemon tabs (stage R2, `design/14 §14.8`–`§14.9`) against an isolated
 ### `scripts/e2e/run-all.sh`
 
 ```text
-HAETTY_TEST_TMP=/tmp/haetty-test [E2E_ENGINE=native] scripts/e2e/run-all.sh [--no-build]
+HAETTY_TEST_TMP=/tmp/haetty-test [E2E_ENGINE=ghostty|native] scripts/e2e/run-all.sh [--no-build]
 ```
 
 Every end-to-end check of a release build, Linux (Xvfb): the regression run, `DESIGN §2.3` (system and integrated decorations), theme change, the integrated title row, the repaint after an unmap and map, underlines and hyperlinks, tab features, the orchestrator, the GUI after a daemon crash, the shell tabs' processes after a SIGKILL to the daemon, the first window at 100-200 % scale, the settings button and panel, the in-app update (two test builds, a local release server), the sidebar, the diff overlay, haetty as Claude Code's editor, text selection, the keypad's bytes with Num Lock off and on, the coordinator commands, the messages between sessions, the lessons (corrections to checks), the session browser and the tailnet way to a remote daemon.
@@ -404,7 +436,7 @@ Frame dumps go to `docs/look/ph-*`.
 ### `scripts/e2e/soak-short.sh`
 
 ```text
-HAETTY_TEST_TMP=/tmp/haetty-test [E2E_ENGINE=native …] scripts/e2e/soak-short.sh OUT.csv
+HAETTY_TEST_TMP=/tmp/haetty-test [E2E_ENGINE=ghostty|native …] scripts/e2e/soak-short.sh OUT.csv
 ```
 
 The short soak (P1c, 2026-11-12): part of the candidate check for a tag (`docs/SELF-HOSTING.md`, "Dev → stable"). `soak.sh`'s operations and verdict rule (`scripts/e2e/soak-verdict.py`) in 600 s instead of 3600 s. Numbers measured on kramers 2026-11-12, both engines (`docs/history/2026-11-12-p1.md`, "P1c"):

@@ -24,6 +24,11 @@ function Test-HaettyAbsolute([string]$p) {
     ($p -match '^[A-Za-z]:[\\/]') -or ($p -match '^[\\/]{2}[^\\/]')
 }
 
+$script:HaettyInherited = '^(HAETTY_SESSION_ID|HAETTY_PROXY_DIR|HAETTY_PROXIED|HAETTY_CLAUDE_SETTINGS|HAETTY_IDE_PORT|CLAUDECODE|CLAUDE_CODE_.*)$'
+function Clear-HaettyInherited {
+    foreach ($v in @(Get-ChildItem env: | Where-Object { $_.Name -match $script:HaettyInherited })) { Remove-Item -LiteralPath "env:$($v.Name)" }
+}
+
 function Initialize-HaettyGuard([string]$Name) {
     $base = [Environment]::GetEnvironmentVariable($Name)
     if (-not $base) { throw "test-guard: refusing: `$env:$Name is unset or empty" }
@@ -31,6 +36,7 @@ function Initialize-HaettyGuard([string]$Name) {
     foreach ($d in Get-HaettyProtected) {
         if (Test-HaettyInside $base $d) { throw "test-guard: refusing: `$env:$Name=$base is (inside) the real $d" }
     }
+    Clear-HaettyInherited
     if ($env:HAETTY_RUN -and (Test-Path $env:HAETTY_RUN) -and (Test-HaettyInside $env:HAETTY_RUN $base) -and
         ((Get-HaettyNormPath $env:HAETTY_RUN) -ne (Get-HaettyNormPath $base))) { return $env:HAETTY_RUN }
     New-Item -ItemType Directory -Force $base | Out-Null

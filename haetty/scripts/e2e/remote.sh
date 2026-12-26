@@ -171,7 +171,7 @@ grep -q "has no session there any more" $W/gui.log && bad "gone" "a session was 
 kill $GP; haetty_reap 20 $GP
 
 rm -f $W/state/tabs/last.tsv
-start --restore-tabs false
+start --restore-tabs false --start-folder launch
 host_tab 3 test-p
 waitlog "remote test-p: ssh asks a question on the tab's line" 1 40 && ok "the passphrase question waits on the tab's line" || bad "question" "$(grep remote $W/gui.log | tail -3)"
 shot r2-e2e-4-passphrase
@@ -205,7 +205,7 @@ echo "$RA" | grep -q -- "--resume $RID" && [ "$(lcount)" = "$L0" ] && ok "R4: En
 shot r4-e2e-2-resumed
 kill $GP; haetty_reap 20 $GP
 NA=$(ls $W/in/*.args | wc -l)
-start --restore-tabs false
+start --restore-tabs false --start-folder launch
 key ctrl+shift+o
 waitlog "sessions: [0-9]* shown from the last answer, 1 of them from a list not refreshed" 1 40 && ok "R4: a window not connected to test-p shows its last list (as of), the local list first" || bad "as of" "$(grep 'sessions:' $W/gui.log | tail -3)"
 grep "shown from the last answer" $W/gui.log | tail -1 | grep -qv "sessions: 0 shown" && ok "R4: the first screen is the last list, not empty" || bad "empty" "$(grep 'shown from' $W/gui.log | tail -1)"

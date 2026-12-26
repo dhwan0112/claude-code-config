@@ -33,7 +33,7 @@ printf '# Fix the parser\n\nHandle CRLF line ends; cargo test passes.\n' > $W/br
 cd $R || exit 2
 out=$(HAETTY_LOG=warn $BIN task new --title "Fix the parser" 2>&1)
 [ $? = 1 ] && echo "$out" | grep -q "no haetty daemon runs" && [ ! -d $W/proj-tasks ] && ok "no daemon: refused before anything is made" || bad "no daemon" "$out"
-setsid $BIN --cols 150 --rows 30 --restore-tabs false sh -c 'exec sleep 600' > /dev/null 2>&1 < /dev/null & GP=$!
+setsid $BIN --cols 150 --rows 30 --restore-tabs false --start-folder launch sh -c 'exec sleep 600' > /dev/null 2>&1 < /dev/null & GP=$!
 GW=$(timeout 10 xdotool search --sync --onlyvisible --pid $GP | head -1); sleep 2; xdotool windowfocus --sync $GW; sleep 0.3
 PD=$(find $W/rt $W/xrt -type l -name claude -printf '%h\n' 2>/dev/null | head -1)
 [ "$(readlink $PD/haetty)" = "$(readlink $PD/claude)" ] && [ -n "$(readlink $PD/claude)" ] && ok "proxy folder: haetty beside claude, the same executable" || bad "proxy haetty" "$(ls -l $PD 2>&1)"

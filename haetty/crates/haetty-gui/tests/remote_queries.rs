@@ -154,6 +154,13 @@ fn check(c: &Client, s: &Side, other: &Side, tasks: &[&str], how: &str) {
         }
         other => panic!("{what}: {other:?}"),
     }
+    match git_q(GitScope::Base { dir: None, base: s.name.to_string() }) {
+        Ok(GitAnswer::Files(f)) => {
+            let names: Vec<&str> = f.files.iter().map(|x| x.path.as_str()).collect();
+            assert_eq!(names, ["both.txt", &format!("{}.txt", s.name)], "{what}: since its own branch = the tree");
+        }
+        other => panic!("{what}: {other:?}"),
+    }
     let elsewhere = other.repo.join("both.txt").to_string_lossy().into_owned();
     match ask(c, Query::GetGitDiff { session: id.clone(), scope: GitScope::Head { file: elsewhere } }) {
         Answer::Refused { why, .. } => assert_eq!(why, "outside the session's repository", "{what}"),

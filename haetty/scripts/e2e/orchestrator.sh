@@ -31,7 +31,7 @@ export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
 $G init -q -b main; echo one > $R/a.txt; $G add .; $G commit -qm one
 
 cd $R || exit 2
-setsid $BIN --cols 110 --rows 26 --restore-tabs false sh -c 'exec sleep 600' > /dev/null 2>&1 < /dev/null & GP=$!
+setsid $BIN --cols 110 --rows 26 --restore-tabs false --start-folder launch sh -c 'exec sleep 600' > /dev/null 2>&1 < /dev/null & GP=$!
 GW=$(timeout 10 xdotool search --sync --onlyvisible --pid $GP | head -1); sleep 2; xdotool windowfocus --sync $GW; sleep 0.3
 pal "new task"; typ "Fix the parser"; key Return; typ "Handle CRLF"; key Return; for _ in 1 2 3 4; do key Return; done; shot s3-1-new-task-place; key Return; sleep 1.5
 WT=$W/proj-tasks/t1-fix-the-parser

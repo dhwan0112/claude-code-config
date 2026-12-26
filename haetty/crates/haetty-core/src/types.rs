@@ -48,6 +48,7 @@ impl CellFlags {
     pub const SELECTED: u16 = 1 << 9;
     pub const HAETTY_UI: u16 = 1 << 10;
     pub const TAB_ACTIVE: u16 = 1 << 11;
+    pub const HOLLOW_CURSOR: u16 = 1 << 12;
     pub fn has(self, bit: u16) -> bool {
         self.0 & bit != 0
     }

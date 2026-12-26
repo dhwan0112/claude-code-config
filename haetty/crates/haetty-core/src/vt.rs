@@ -20,11 +20,7 @@ impl EngineKind {
     pub const NAMES: [&'static str; 2] = ["ghostty", "native"];
 
     pub fn default_kind() -> EngineKind {
-        if cfg!(feature = "ghostty") {
-            EngineKind::Ghostty
-        } else {
-            EngineKind::Native
-        }
+        EngineKind::Native
     }
 
     pub fn parse(s: &str) -> Option<EngineKind> {

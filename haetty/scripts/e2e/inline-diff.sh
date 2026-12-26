@@ -28,7 +28,7 @@ sid() { HAETTY_LOG=warn $BIN status --json | python3 -Ic "import json,sys; print
 cols() { HAETTY_LOG=warn $BIN status --json | python3 -Ic "import json,sys; print(json.load(sys.stdin)['sessions'][-1]['cols'])"; }
 row_of() { HAETTY_LOG=warn $BIN screen --json "$(sid)" | python3 -Ic "import json,sys; l=json.load(sys.stdin)['lines']; print(next(i for i,t in enumerate(l) if sys.argv[1] in t))" "$1"; }
 grid_to() { xdotool windowsize --sync $GW $(( $1 * CW + 20 )) $HEIGHT; sleep 1.2; eval "$(xdotool getwindowgeometry --shell $GW)"; cells $1 40; }
-setsid $BIN --cols 160 --rows 40 --restore-tabs false > /dev/null 2>&1 < /dev/null & GP=$!
+setsid $BIN --cols 160 --rows 40 --restore-tabs false --start-folder launch > /dev/null 2>&1 < /dev/null & GP=$!
 GW=$(timeout 10 xdotool search --sync --onlyvisible --pid $GP | head -1); sleep 2
 for i in 1 2 3 4 5 6 7 8 9 10; do xdotool windowfocus --sync $GW 2>/dev/null; [ "$(xdotool getwindowfocus)" = "$GW" ] && break; sleep 0.3; done
 eval "$(xdotool getwindowgeometry --shell $GW)"; cells 160 40

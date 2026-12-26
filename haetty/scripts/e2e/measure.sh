@@ -50,7 +50,7 @@ gui_case() {
       set -- -c "$script"; args="-c$(printf '\x1f')$script"; fi
     mkdir -p $W/state/tabs; : > $W/state/tabs/last.tsv
     for i in $(seq 2 $tabs); do printf 'tab%s\t%s\t%s\t%s\t\t0\t0\n' $i "$PWD" "$prog" "$args" >> $W/state/tabs/last.tsv; done
-    HAETTY_LOG=info HAETTY_LOG_FILE=$W/gui-$kind-$tabs.log setsid $BIN $EARG --cols 120 --rows 36 "$prog" "$@" > /dev/null 2>&1 < /dev/null & P=$!
+    HAETTY_LOG=info HAETTY_LOG_FILE=$W/gui-$kind-$tabs.log setsid $BIN $EARG --cols 120 --rows 36 --start-folder launch "$prog" "$@" > /dev/null 2>&1 < /dev/null & P=$!
     timeout 15 xdotool search --sync --onlyvisible --pid $P > /dev/null; sleep 20
     D=$(dpid)
     g0=$(ticks $P); d0=$(ticks $D); sleep 30; g1=$(ticks $P); d1=$(ticks $D)
@@ -65,7 +65,7 @@ gui_case filled 2
 gui_case filled 4
 
 echo "== GUI draw per incremental frame while typing (120x36)"
-HAETTY_LOG=trace HAETTY_LOG_FILE=$W/draw.log setsid $BIN $EARG --cols 120 --rows 36 --restore-tabs false python3 $PROBE echo-input > /dev/null 2>&1 < /dev/null & P=$!
+HAETTY_LOG=trace HAETTY_LOG_FILE=$W/draw.log setsid $BIN $EARG --cols 120 --rows 36 --restore-tabs false --start-folder launch python3 $PROBE echo-input > /dev/null 2>&1 < /dev/null & P=$!
 WW=$(timeout 10 xdotool search --sync --onlyvisible --pid $P | head -1); sleep 2; xdotool windowfocus --sync $WW; sleep 0.3
 xdotool type --delay 60 'the quick brown fox jumps over the lazy dog 0123456789'; sleep 1
 python3 -I - $W/draw.log <<'PY'

@@ -6,10 +6,11 @@ session". Approved protected-area scopes are quoted here exactly as given; anyth
 
 ## How stages run
 
-- One stage per session (`docs/OPERATING.md`). At the end write the next stage into HANDOFF and stop; after `/clear` the
-  person says "next stage". A small docs-only stage may be followed by the next one in the same session. A long stage is
-  split into sessions (research / implementation / test) with the remaining work in HANDOFF.
-- `tools/stage/`, the heavy slots, the gate and check-range, then push and the Dropbox mirror. Commits carry the
+- When a stage is finished and recorded, go on to the next stage in the same session; stop at 40 % of the context (the
+  person, 2026-12-20; `docs/OPERATING.md`), with the next stage written into HANDOFF; after `/clear` the person says
+  "next stage". A long stage is split into sessions (research / implementation / test) with the remaining work in HANDOFF.
+- `tools/stage/`, the heavy slots; each commit its related tests, the gate, check-range and run-all once before the
+  merge into main (2026-12-24); then push and the Dropbox mirror. Commits carry the
   person's git identity, no AI mark. A new dependency: report the dist size change.
 - Never touch the stable haetty on this machine, its daemon or `~/.local/opt/haetty`. Tests only in dev instances and
   test run directories. Installing or replacing stable is the person's job. The person's config files: show the change,
@@ -273,8 +274,8 @@ examples, what a Rakazo bot would really become able to do (taken out by the per
 - The token tools in the dev scripts: long output the `haetty run` way, polling waits replaced by `haetty wait`.
   Compare the number of screen lines one gate run prints, before and after.
   Done 2026-12-18 ([history/2026-12-18-token-tools.md](history/2026-12-18-token-tools.md)): the gate prints 7 lines instead
-  of 112; the polling waits stay shell, the e2e ones are `waiting-for-person.md` 11.
-- Windows results and failure kinds: when `overnight-soak.ps1` ends, push a result summary to `checks/windows-<date>`;
+  of 112; the polling waits stay shell, the e2e ones stay too.
+- Windows results and failure kinds: when `overnight-soak.ps1` ends, push a result summary to a `windows/<date>-<stage>` branch (decision of 2026-12-20);
   at start check that the haetty window really came to the foreground, else "NOT-RUN (foreground)" (record the
   foreground window's program name, the time without input, the way it was started). Code changed here, Windows
   unverified.
@@ -604,17 +605,17 @@ Changes to the order (the person, 2026-11-21, after the text above): "PD, the si
 after PX and before PK; "PT, messages between sessions" goes after PK and before P4; P9's proposal for P19 is replaced
 by PT. The order is now PX → PD → PK → PT → P4 → P5 → P6 → P7·P8 → P9 → PW. PD and PT also end with a release
 candidate (the version is the next number at that time). Changed by the person (2026-11-30): PL goes after PT and before P4
-(section "PL" below PT; its text came 2026-12-01). Changed by the person (2026-12-02): **PW is done now**, on the
+(section "PL" below PT; its text came 2026-12-01). Changed by the person (2026-12-02): **PW goes now** (its state: HANDOFF's PW list), on the
 Windows PC, which merges, fixes and checks itself (no more "kramers does W-a, the Windows PC only checks"); the rest
 (PL, P4, P5, P6, P7·P8, P9) stays with kramers in the same order. The text: "PW", "The person's text of 2026-12-02".
 Changed by the person later the same day: the Windows PC has no WSL (removed 2026-11-27), so it pushes only to
 `windows/*` branches; the Linux gate, check-range and the merge into `main` are kramers'. Old branches
 (`windows/2026-11-17-fixes`, `windows/2026-11-17-ph-fixes`, `checks/windows-*`) are kept. Set by the person (2026-12-05, after
-P7·P8's decisions): PA → R0·R1 → R2 → T1·P-R1 → R3 → R4·R5 → R6 → R7 → D1 → P9 → PW (section "R, T and D" below PA).
+P7·P8's decisions): PA → R0·R1 → R2 → T1·P-R1 → R3 → R4·R5 → R6 → R7 → D1 → P9 → PW (section "R, T and D" below PA). Set by the person (2026-12-21): RC1 → DF1 → DF2 → DF3 → DF4 → AR1 (optional) → AR2 → AR4 (section "PR").
 
 ### Common rules (every stage)
 
-- One stage is one session. No asking for confirmation midway. Where a criterion is written, follow it; where a
+- A stage runs to its end in one go. No asking for confirmation midway. Where a criterion is written, follow it; where a
   choice is needed, take the option closest to the four points and write it under "Choices and alternatives". Stop only
   in a stage's "Stop when" cases and the ones written here. If the session limit is hit, push what is finished and
   write in HANDOFF where to continue; the stage continues at the next "next stage".
@@ -636,9 +637,8 @@ P7·P8's decisions): PA → R0·R1 → R2 → T1·P-R1 → R3 → R4·R5 → R6 
   never read, stored or passed on. Always run the claude the user installed, with its arguments unchanged (except the
   observing `--settings`). No typed text, prompts, file contents or selected text in logs.
 - Stable: no command to and no write into this machine's stable haetty, its daemon, `~/.local/opt/haetty` or the
-  stable config. Installing, replacing, applying updates, tagging, signing and publishing releases are the person's.
-  (Changed by the person on 2026-12-13: a session replaces the stable binary after the strict check and the
-  person's short confirmation, CLAUDE.md; applying updates, tags, signatures and releases stay the person's.)
+  stable config, except the replacement CLAUDE.md allows (the person, 2026-12-13: after the strict check and the
+  person's short confirmation). Applying updates, tagging, signing and publishing releases are the person's.
   A Claude session never creates, uploads to or deletes a GitHub release, drafts included (`gh release`: only `view`
   and `list`; 2026-11-22).
   Processes: only dev and test ones, by PID or their own socket (never killed by name).
@@ -653,8 +653,9 @@ P7·P8's decisions): PA → R0·R1 → R2 → T1·P-R1 → R3 → R4·R5 → R6 
   usage headers). Why it changed goes into the commit body and `docs/history/`, the body without a per-file list. A
   mistake made the second time is blocked by a check, not by text; a tool that would grow bigger than the work itself
   is not built but written as a proposal. (After PK, the three skills are the basis of this line.)
-- Commits: the user's git identity, no AI mark and no Co-authored-by. Each commit passes the gate on its own. Before
-  a push `tools/check-range.sh origin/main..HEAD` 0 failing. No lines added to known-gate-failures (propose if
+- Commits: the user's git identity, no AI mark and no Co-authored-by. Each commit passes layer 1 and the tests of what
+  it changes (documents only: layer 1); the gate, `tools/check-range.sh --tip-only origin/main..HEAD` 0 failing and
+  run-all once before the merge into main; nobody waits for a running check (the person, 2026-12-24). No lines added to known-gate-failures (propose if
   needed). Past history is not rewritten. At most two heavy jobs at a time.
 - No new dependency by default. If one is really needed, measure the dist size before and after; over +1 MB for the
   two targets together, do not add it and report. The dist budget is 12 MB Linux, 10 MB Windows.
@@ -1249,7 +1250,7 @@ there) and set the order. The person's original (Korean) is in
 [history/2026-12-05-p78.md](history/2026-12-05-p78.md), "The person's decisions and order".
 
 **Order** (HANDOFF "Next session"; T1·P-R1 since decision 21; TM, FL, R8, AD since P10, 2026-12-07): PA → R0·R1 → R2 → T1·P-R1 → R3 →
-R4·R5 → R6 → R7 → TM → FL → R8 → AD → D1 → P9 → PW. TM, FL, R8 (redesigned) and AD: [design/16](design/16-fleet.md); TM
+R4·R5 → R6 → R7 → TS → TM → FL → R8 → AD → D1 → P9 → PW. TM, FL, R8 (redesigned) and AD: [design/16](design/16-fleet.md); TM
 only after the person's decisions 22–28 and approvals TM-1, TM-2. R4 also shows the last list first (§16.6).
 - Each stage's content, tests and size are its line in design/14 §14.9–§14.11 and design/15 §15.5; they are not
   copied here.
@@ -1261,8 +1262,7 @@ only after the person's decisions 22–28 and approvals TM-1, TM-2. R4 also show
 - R0·R1 are one session. R2 is one session and ends with a release candidate (0.8.0). T1 and P-R1 are one session (T1·P-R1). R4·R5 are one
   session and end with a candidate. R6 may go with R3. D2 and the J stages are not in the order.
 - When R2 ends, its record's "For the person" lists, numbered, the protected-area approvals R3 and the stages after it
-  and D1 need. The person gives them then. Without them the session does not go on to R3 (after R2, "next stage" is
-  T1·P-R1).
+  and D1 need. The person gave them (2026-12-06).
 
 **P-R1 and decisions 18–21 (the person, 2026-12-05, before R2; the original in
 [history/2026-12-05-r0-r1.md](history/2026-12-05-r0-r1.md), "What the person decides").** 18: the exact version match
@@ -1325,6 +1325,177 @@ published, from the official pages and documents:
 - No other protected area is touched (the hooks' content and output rules, the injected settings, the delegated
   input path, the permission-prompt path).
 
+## PR. The decisions of 2026-12-21: RC1 → DF1 → DF2 → DF3 → DF4 → AR1 (optional) → AR2 → AR4
+
+The person's words are in [history/2026-12-21-decisions.md](history/2026-12-21-decisions.md) (items 18, 21, 22 are
+the source of these stages: "전부 권고대로"). Drafts: [design/17](design/17-diff-panel-and-headless.md) §17.5–17.6 for DF1 to DF4,
+[history/2026-12-21-architecture-proposal-review.md](history/2026-12-21-architecture-proposal-review.md)
+for AR1, AR2 and AR4. PQ's common rules apply to each stage. Not staged, by the person's answers: HL0 (headless Claude
+Code is not adopted), AR3 (decision 15 stays), the three-layer split of `haetty-cc`, capability negotiation (decision
+18 stays), a relay between daemons (decision 22 stays), stored secrets (item 23 is open).
+
+**Order** (HANDOFF "Next session"): RC1 → DF1 → DF2 → DF3 → DF4 → AR1 (optional) → AR2 → AR4. RC1 is first because it
+is small, changes no behaviour and puts the role checks under the protected-area check before DF3 touches the daemon's
+query handling. AR2 is documents only and may run in a session beside any other stage (it shares no file). DF4 is the
+Windows PC's, on a `windows/<date>-df4` branch; the stages after it do not wait for it. An optional stage is not started
+by "next stage": the person names it.
+
+### RC1. The IPC role checks in a file of their own (protected area; the person's approval 18, 2026-12-21)
+
+Scope
+- Move `Daemon::message` and `Daemon::input` (now in `crates/haetty-daemon/src/lib.rs`) into a new file of the same
+  crate (for example `crates/haetty-daemon/src/roles.rs`) as they are: same bodies, same names, same behaviour;
+  visibility only as far as the move needs (`pub(crate)` or module-private, no public item of the crate changes).
+- Add that file to `tools/protected-paths`. Update `docs/code/haetty-daemon.md`, `docs/code/tools.md` and the sentence of
+  RULES #176 (and CLAUDE.md's list text only if the person agrees: CLAUDE.md names the checks, not a file) in a separate
+  commit.
+
+Approved (the person, 2026-12-21, item 18: "권고한 IPC 역할 검사 방식대로")
+- One commit of its own with the move and the new line in `tools/protected-paths` and nothing else, whose message says
+  "protected area, approved (the person, 2026-12-21: item 18, move of the IPC role checks, behaviour unchanged)".
+- Everything else is not approved: any change of what a role may do, a changed message or error text, a changed order of
+  checks, any other edit of the daemon.
+
+Tests: the tests that pin the role checks (`tests/permission.rs`, `tests/observe.rs`, the daemon's role tests, RULES 152
+and 153's tests) pass unchanged, with no edit to a test file; `tools/test-check-protected.sh` gets a case for the new
+path (a change to the file without the phrase is refused); `tools/check-protected.sh` on the move commit passes with the
+phrase; the gate; check-range 0 failing. A diff of the two function bodies before and after shows only the move.
+
+Stop when: the move needs a body to change, a signature to change or a role table row to change (propose and stop); a
+pinning test needs an edit; `lib.rs` loses or gains any logic other than the two functions' removal and a `mod`.
+
+### DF1. Syntax colours in the diff screens (point 1)
+
+Content: design/17 §17.6 "DF1" as written (the scanner in `haetty-gui` with the single entry `colour_of`; ten language
+families by extension; the setting `diff-syntax = on | off`, default `off`; the measurement of a crate on a branch; the
+inline form not changed).
+
+Approved (the person, 2026-12-21, item 21: "좌우 diff 패널안", recommendations of §17.7 as written)
+- The scanner written in haetty, and the measurement of a crate beside it on a branch that is not merged.
+- The DESIGN §2 change of §17.5 items 1 and 3 with the reference frames (the frames of the three themes with colours
+  on; the existing `diff*` and `inline-diff*` frames stay byte-identical with the setting off), in one commit whose
+  message says "DESIGN §2 change, approved (the person, 2026-12-21: item 21, syntax colours in the diff screens)".
+- Not approved: a crate in the build (the numbers go to the person first; PQ's rule: over +1 MB for the two targets, not
+  added); syntax colours in the inline form (§17.5 item 4, a separate answer); the default `on`.
+
+Tests, stop conditions: design/17 §17.6 "DF1". The Windows twin is written for the Windows PC (PW line).
+
+### DF2. The docked diff panel (point 1)
+
+Content: design/17 §17.6 "DF2" as written (`diff-dock = auto | off`, default `off`; the same `DiffView` docked; the
+program's grid narrows exactly as for the sidebar; `focus_diff`).
+
+Approved (the person, 2026-12-21, item 21)
+- The DESIGN §2 change of §17.5 items 2 and 5, with the new frames `diff-dock`, `diff-dock-stacked`, `diff-dock-narrow`
+  and a panel beside the sidebar in three themes, one commit: "DESIGN §2 change, approved (the person, 2026-12-21: item
+  21, the docked diff panel)".
+- The permission rule (§17.7 item 4, the first way; §17.5 item 6): the focused panel reads attention and `asking` and
+  gives the keyboard back to the program while a permission question is asked. A protected-area commit of its own,
+  message "protected area, approved (the person, 2026-12-21: item 21, the docked panel gives the keyboard back while a
+  question is asked)", limited to reading attention for the focus rule.
+- Not approved: any change to the attention state, the input hold, the hooks, the roles or the permission-prompt path
+  beyond that read. If the rule cannot be built as a read, the stage falls back to the second way of §17.7 item 4 (the
+  panel never takes the keyboard: mouse only, no `focus_diff`), which needs no approval, and says so.
+
+Tests, stop conditions: design/17 §17.6 "DF2" (the `tests/permission.rs` cases, the resize log, idle CPU and latency).
+
+### DF3. A live panel and more sources (points 1 and 3)
+
+Content, tests, stop conditions: design/17 §17.6 "DF3" as written.
+
+Approved: no protected area. A read-only protocol addition for "since the task's base" (a field on `GetGitDiff`) is
+reported with its protocol number. A new query variant with a new row in the role table (now the file RC1 made) is
+approved only under PQ's rule for read-only queries, in a commit of its own with the phrase "protected area, approved
+(the person, 2026-12-21: item 21, a read-only query)"; anything that changes what a role may do stops the stage.
+
+### DF4. Windows and remote checks (points 1 and 2)
+
+Content: design/17 §17.6 "DF4". Done on the Windows PC's branch `windows/<date>-df4`; kramers merges after the Windows
+PC's run and the Linux gate, on the person's word. Approved: no protected area. Stop: a frame differs beyond the
+approved change (recorded with a difference image, not updated).
+
+### AR1. `haetty-update` without `haetty-cc` (optional; build structure)
+
+Content: a crate `haetty-json` holding `json.rs`; `haetty-cc/src/lib.rs` says `pub use haetty_json as json;` and keeps
+`pub use json::Json;`; `haetty-update` depends on `haetty-json`; a row in design/02 §3.2. `report.rs`, `state.rs`,
+`settings.rs` and `proxy.rs` are not edited.
+
+Approved (the person, 2026-12-21, item 22: "optional", staged as the review drafts it): the stage itself, when the
+person names it. No protected area, no new dependency.
+
+Tests: `cargo tree -p haetty-update | grep -c haetty-cc` is 0; the tests of `json` move with the file; `tools/check-build-shape.sh`
+sizes unchanged; the gate; the Windows cross build. Stop when: a protected file would have to be edited, or the
+executable's size changes.
+
+### AR2. What other agent programs offer (research, documents only; point 4)
+
+Content: review "AR2": for Codex, Gemini CLI and OpenCode (and any the person adds), from each program's official
+documentation: OSC 7501, hooks or a status output, session and transcript files, how its permission questions are shown,
+whether starting it needs a login. A table in a new `docs/upstream/` file and a design section with the options; the
+crate or module name question (`haetty-agents` clashes with `agents.rs` and the sidebar's Agents).
+
+Approved: documents only; nothing installed, run or connected to; no isolated run (the person has not allowed one);
+credentials never read. Tests: `tools/check-docs.py` clean. The person decides afterwards whether Tier 2 belongs in
+haetty and whether scraping may ever decide a state. Stop when: a source would need a login or a run.
+
+### AR4. A port-forward helper (`ssh -L`; point 2)
+
+Content: review "AR4": the Hosts screen (or the palette) shows `ssh -L PORT:HOST:PORT NAME` for a chosen host; Enter runs
+it in a new tab, as `tailscale up` and `mcp install` do; haetty adds nothing to the person's ssh arguments itself.
+
+Approved (the person, 2026-12-21, item 22): the helper in that form; no protected area. DESIGN §2 is not approved: if the
+built form needs a sentence of §2 changed, propose it and stop. Tests: `scripts/e2e/ssh.sh` style with the isolated sshd
+(the command shown equals the one run; no `-L` anywhere else in `hosts.rs`; the existing test that allows only `-t`
+stays); Windows: `ssh.exe`, unverified (PW line). Size about 200 lines.
+
+## PV. Other devices' sessions, panes, several windows: TV0 → MV1 → TV1 → TV2 → MW1 → MV2 → TV3 → MW2 (the person's decisions of 2026-12-24)
+
+The person's words are in [history/2026-12-24-design20-decisions.md](history/2026-12-24-design20-decisions.md) ("전부
+권고대로", 14:15 KST; MV1's scope "1~3번 권고대로", 13:00 KST). Design: [design/20](design/20-tailnet-sessions-panes-windows.md),
+whose §20.6 holds each stage's scope, size, tests and risks. PQ's common rules apply to each stage.
+
+**Order** (HANDOFF "Next session"): after G2, before G3. TV0 → MV1 → TV1 → TV2 → MW1 → MV2 → TV3 → MW2. Beside them:
+FP (the font, any time, not before MV1) and TS-W (the Windows listener branch, on the Windows PC). MV2, TV3 and MW2
+start on the person's word after using the stage before.
+
+**Approved for every PV stage:** the choices of design/20 §20.8 (Q1–Q15). **Not approved by them:** a stage's DESIGN §2
+sentences and new reference frames (except MV1's, within Q15's scope), any change of an existing reference frame (shown
+before and after, Q14's rule), and any protected-area or protocol change other than TV0's. Each stage proposes these
+when it starts and stops for the person's approval.
+
+### TV0. Remote observers attach only observable sessions (protected area; the person's Q11, 2026-12-24)
+
+Scope
+- design/20 F1: an Observe client through a bridge or the tailnet (`Via::is_remote`) that sends `Attach` for a session
+  that is not observable gets `Denied` ("not observable"), as `GetScreen`, `GetClaude`, `GetRows` and the others do;
+  an observable session still streams. A local Observe client is unchanged (`haetty status --screen` and the e2e
+  scripts rely on it; it runs as the same OS user).
+- When the person turns observing off for a session, the remote observers attached to it stop getting its frames.
+- In `crates/haetty-daemon/src/roles.rs` (protected: a commit of its own whose message carries "protected area,
+  approved (the person, 2026-12-24: Q11, …)") and, for the second point, `set_observable` in `lib.rs`.
+- No protocol change (an existing reply, `Denied`), no new message, no change to any other role rule. If the fix needs
+  more than this, stop and ask.
+
+Tests: a regression test through a bridge (`--observe`) and through the tailnet (`tailnet-listen = observe`, the fake
+LocalAPI): a non-observable session is denied and sends no frame; an observable one streams; turning observing off
+stops the frames; a local observer still attaches. Each commit: the hooks and the touched crates' tests. After G2 is on
+`main`: rebase, then once on the tip `stage.sh gate`, `check-range --tip-only` and run-all, then the merge.
+
+### MV1. Two panes (point 1; the person's Q15, 2026-12-24)
+
+Content: design/20 §20.4 for two panes (columns or rows), focus, moving a tab to the other pane, closing a pane, the
+narrow rule (`pane-min-cols = 80`; the sidebar undocks first), tab-set columns, per-pane hit-tests, the keys of
+§20.4.3 marked MV1. Approved: that scope and its new frames (`panes-two`, `panes-rows`, `panes-narrow`, `panes-empty`);
+the DESIGN §2 sentences are written first and shown with the frames in the approved commit. Tests and risks: §20.6.
+
+### TV1, TV2, MW1, MV2, TV3, MW2, FP, TS-W
+
+Content, protocol and approvals still needed: design/20 §20.6 and §20.6.1. TV2 (protocol 33 on its branch; G5 goes to `main` first with 34 on
+2026-12-26, so 33 is never released and TV2 takes the next free number when it merges) and MW2 (protocol 34 in the plan,
+or with TV2's; G5 took 34 on 2026-12-25, so MW2 takes the next free number) need their protected approvals when they start (the IPC role checks, the permission path, `Daemon::input`
+for `Resize`). FP: `font-family` defaults to IBM Plex Mono with today's fallback list; kramers has Plex installed, so
+every Linux reference frame changes: the before and after frames go to the person first.
+
 ## PW. Windows catch-up (last)
 
 After all other stages. Inputs: the branches `checks/windows-2026-11-17` (its record's "For kramers": the fixes
@@ -1333,7 +1504,7 @@ branch table, the merge conflicts and their resolution, "Not fixed here"), `wind
 
 ### Added in PQ (2026-11-21)
 
-The work of two machines. When the order reaches PW, the kramers session does only W-a below and stops. W-b needs a
+Superseded by the person on 2026-12-02 (the Windows PC does PW itself: "PW", "The person's text of 2026-12-02"); kept as given. The work of two machines. When the order reaches PW, the kramers session does only W-a below and stops. W-b needs a
 text the person gives the Windows PC, so W-a's report lists "what the Windows PC checks" and the person writes it.
 
 W-a (kramers)

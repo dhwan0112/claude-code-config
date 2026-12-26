@@ -163,7 +163,7 @@ $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File inline-diff.ps1 -Ex
 
 Dot-sourced after `lib.ps1` by the Windows ports of `diff.sh`, `sidebar.sh`, `coordinator.sh`, `select.sh`, `inline-diff.sh` and `messages.sh`. Adds:
 
-- `Open-Gui COLS ROWS PROGRAM ARGS CWD [-Restore]`: a window of that grid (`Start-Gui` of `lib.ps1` fixes 100x26).
+- `Open-Gui COLS ROWS PROGRAM ARGS CWD [-Restore]`: a window of that grid (`Start-Gui` of `lib.ps1` fixes 100x26). With an empty PROGRAM it adds `Cmd-Tab-Args` (`--new-tab-program cmd.exe`, `lib.ps1`) so the default tab stays cmd.exe now that the default is Windows PowerShell; a script that checks the default itself (`newtab-program.ps1`) starts the window on its own.
 - `Snap NAME`, `Grey-Count NAME`, `Same-Left A B`: frame dumps (`HAETTY_DUMP_FRAME` = `$W\f.ppm`) kept as `$W\NAME.ppm`, their non-grey pixels, two frames equal left of `$script:TermPx`.
 - `Set-Cells COLS ROWS`, `Click-Cell`, `Clicks-Cell`, `Drag-Cells`, `Wheel-At`: the pointer on the cell grid, with `lib.ps1`'s rules (nothing while somebody else uses the computer or the window is not in front; a held button or modifier is let go before a stop).
 - `Run-Cli ARGS [-Env @{}] [-Cwd DIR]`, `Start-Cli`, `Finish-Cli`: haetty's CLI; exit code, stdout, stderr (UTF-8).
@@ -193,11 +193,12 @@ $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File lessons.ps1 -Exe C:
 Dot-sourced by the Windows e2e scripts. Provides an isolated dev instance of haetty (own pipe, state, config, log) in a test run directory (`test-guard.ps1`), a fake `claude`, key input, pointer input and checks.
 
 - Required: `$Exe` (haetty.exe). The daemon is stopped by the PID `status --json` reports, never by name.
-- The fake `claude` is `powershell.exe` copied as `claude.exe` (Claude Code's integration applies to programs of that name); it logs its folder and arguments and records every key it reads. `Fake-Claude` gives it as (program, args).
+- The fake `claude` is `powershell.exe` copied as `claude.exe` (Claude Code's integration applies to programs of that name); it logs its folder and arguments to the run's `claude-starts.log` (one append per start, tried again for up to a second while another fake holds the file: two tabs restored together start theirs about 80 ms apart, and a lost append looked like a conversation that was not resumed) and records every key it reads. `Fake-Claude` gives it as (program, args).
 - This file is dot-sourced: `exit` here would not stop the calling script, so it `throw`s. A caller that already holds a heavy slot needs no `heavy.ps1`; otherwise at most two heavy jobs run, Linux and Windows together (`tools/heavy.ps1`).
 - Idle rule: `$script:MinIdle = 120` seconds without input (else SKIP, exit 77); the scripts stop for good (window and daemon closed, exit 2) the moment the haetty window is not in the foreground.
 - Focus diagnostics (stage W1): `Focus-Diag` writes one line to the host, never to captured output: who runs the script (integrity, session, window station, desktop), the foreground window (process, integrity, window class, never its title), whether the screen is locked, the input desktop, idle time, foreground lock timeout, display idle timeout. It only reads. `Front` prints `DIAG SetForegroundWindow tries (result/error)` when ten tries fail.
 - `Mark-Sent` follows every key or pointer move of the script itself (input stamp and pointer place). `Someone-Active` is true when input came more than 1500 ms after our own last one (`GetLastInputInfo` counts SendInput too). `Stop-ForInput` logs how long after the last own key the input came, whether the pointer moved, and which program's window is in front (process and class, never the title).
+- `Cmd-Tab-Args`: `--new-tab-program cmd.exe`, for a window started without a program whose script types cmd commands (the command line wins over the config file).
 - `Engine-Args`: `HAETTY_E2E_ENGINE` (`tools/overnight-soak.ps1 -Engine`) puts every GUI of the run on that engine via `--engine`.
 - `Keys` uses SendKeys syntax: `^` Ctrl, `+` Shift, `%` Alt, `{ENTER}`, `{BS}`; literal text must not contain `+ ^ % ~ ( ) { } [ ]`.
 - Pointer functions (`Move-To`, `Click-At`; `($X, $Y)` are pixels in the window's client area) follow the same rules as `Keys`: nothing while somebody else types or moves the mouse, nothing unless the haetty window is in front.
@@ -339,7 +340,7 @@ one the window's own. Fake claudes on both sides.
 
 ```text
 $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"
-pwsh -NoProfile -File scripts\e2e\windows\remote-messages.ps1 -Exe C:\...\release\haetty.exe [-GitRoot <Git for Windows>]
+pwsh -NoProfile -File scripts\e2e\windows\remote-messages.ps1 -Exe C:\...\release\haetty.exe [-GitRoot <Git for Windows>] [-NoKeys]
 ```
 
 - Before the window: through a login, the remote side's `HAETTY_*` are the fixture's letter for letter (a dev
@@ -349,7 +350,15 @@ pwsh -NoProfile -File scripts\e2e\windows\remote-messages.ps1 -Exe C:\...\releas
   receiver refused with its reason, the 31st message of the hour refused, the palette's "Stop messages from HOST" and
   "Receive messages from HOST", and after the window closed "not connected" at once; no message text in the log, no
   window of the fixture.
-- Not run yet (2026-12-17): written while the desk was in use; its first window run is in the parity record.
+- `-NoKeys`: for a PC in use (the person, 2026-12-22: no waiting for an idle desk). No idle check, no key, no pointer
+  move. The window is opened by a restore, not by the Hosts screen: `last.tsv` holds one tab with `host = test-r`,
+  program `cmd.exe /d` (it runs on the far daemon, here Windows) and no remote session, so the window makes a session
+  on test-r's daemon and the bridge comes up. The window runs on a desktop of its own (`CreateDesktopW`, `lpDesktop`):
+  started on the desktop in use, even `SW_SHOWMINNOACTIVE`, it came up restored and in the foreground (2026-12-23), and
+  a window on another desktop cannot take that desktop's focus. One more check: the person's foreground window is not
+  haetty's. The palette's Stop and Receive (2 checks) are skipped: they need keys and have no command line.
+- First run 2026-12-23 (`-NoKeys`, build of `windows/2026-12-23-check`): 16 passed, 0 failed, 3 runs of 3; the two
+  palette checks and the run with keys not yet.
 
 ### `scripts/e2e/windows/remote.ps1`
 
@@ -375,6 +384,27 @@ Without `-Window`: no window, no key, about three minutes (a build included).
 `test-w` is a Windows host whose login shell is cmd.exe, as Windows' own OpenSSH server has it by default. This machine has no such server; its stand-in is a key of its own in `authorized_keys` whose forced command hands the client's command to cmd.exe (written into a `.cmd` file, run with `cmd.exe /d /c FILE`: MSYS would quote the words in its own way, which cmd does not read). Win32-OpenSSH's own form, `cmd.exe /c "WORDS"`, is run by `remote::tests::each_login_shell_starts_haetty_bridge_once_from_the_install_place_or_path`. The client config names `test-a`, `test-p`, `test-w` and `test-n` (a plain host for the window half) and keeps everything in the fixture's folder.
 
 Exit code: the number of failed checks (with `-Window` also 77 and 2, as `lib.ps1` gives them). Without Git for Windows' sshd.exe: one SKIP line, exit 0.
+
+### `scripts/e2e/windows/restore-cmd.ps1`
+
+A restored `cmd` tab gets its Claude Code conversation back in the folder claude ran in
+(`windows/2026-12-20-restore`, record `docs/history/2026-12-20-windows-restore.md`). Needs the idle desktop of
+`lib.ps1` (no key is sent, but a window opens twice).
+
+```text
+$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File restore-cmd.ps1 -Exe C:\...\haetty.exe
+```
+
+- The run's `last.tsv` holds four `cmd.exe` tabs: one saved in `%SystemRoot%\System32` whose conversation's transcript
+  lies under the project folder of another folder (`proj a`, its first `cwd` line names it), one saved in its own
+  claude's folder, a plain one, and one saved in `System32` whose claude folder is gone. The window starts in
+  `System32`, as from a `cmd` there, with the tab set restored.
+- Checked at the first start and again after the window and its daemon ended (the second start restores what the first
+  saved; the fake claudes' sessions are told their conversation by a `statusline` report as Claude Code's hooks would):
+  the first conversation resumed in `proj a`, the second in its own folder, none for the gone folder, two claude starts
+  in all, four tabs, the plain tab in its folder, the names and the order. When the first one is not seen, the tab's
+  child processes and its screen's last lines are printed (`DIAG`).
+- A build without the restore fix fails the first check at both starts.
 
 ### `scripts/e2e/windows/select.ps1`
 
@@ -460,6 +490,7 @@ $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File soak.ps1 -Exe C:\..
 - Verdict: `soak-verdict.ps1` (the rule is in `docs/code` under that file; `scripts/e2e/soak-verdict.py` is the Linux twin). In short: threads and handles near the 5-minute sample; descendants, sessions, worktrees; per session the full time; from the last full time on, at least 30 min, and the GUI's and daemon's private working set at most 4 MB above their values at that time; every operation done; alive.
 - The scrollback limit is the test's alone (`-Limit`); the product default is 12 MB. With `-Limit` and `-SampleS` left out: the hour's numbers (800 000 bytes, a sample every 300 s) for `-Dur` 3600 and more, the short soak's (`scripts/e2e/soak-short.sh`: 160 000 bytes, every 30 s) for a shorter run. See `soak.sh` (`SOAK_LIMIT`), measured in DESIGN.md section 10.11.
 - The worker is Claude Code's name (`claude.exe` = powershell); it prints a line and ends after 3 s.
+- The verdict's engine label is `HAETTY_E2E_ENGINE`, `native` when it is not set (the default engine since 2026-12-20); `tools/overnight-soak.ps1` and `tools/windows-catchup.ps1` always set it.
 - It does not use `Start-Gui` (which passes `--restore-tabs false`): the run needs the three restored tabs.
 - `SbMax` is the largest scrollback of a session in rows (-1: the build does not report it); `SbList` gives `id:rows` of every session, `;` between.
 
@@ -484,7 +515,7 @@ Without `-Window`: no window, no key, no daemon, no idle desktop (about a minute
 
 Without Git for Windows' sshd.exe it says so and runs 1 to 3, then what a fake ssh can show: the exit status 255, 3 and 0 of a session whose program is `ssh`.
 
-`-Window` adds, after 1, what needs the haetty window in the foreground (`lib.ps1`'s rules: idle desktop, else SKIP exit 77; stops with exit 2 when the window is not in front or somebody uses the computer; about two more minutes). A recording ssh.exe first on PATH hands on to Windows' own (Git's when there is no other). Checks: the Hosts screen from the palette (3 rows, both sources); Enter on `test-a` in a new tab with `ssh-host.test-a.dir`; the arguments the tab's ssh got (`-F`, `-t`, `--`, the host, the remote command; nothing that forwards); the remote side's `COLORTERM`, `TERM_PROGRAM`, `TERM` and folder on the tab's screen; a 24-bit colour in the window's frame; Hangul; the drop (the tab stays, the log says so, exit code 255); Enter reconnecting and the old session gone; `c` with `ssh-host.test-b.command`; a saved tab set starting ssh again; `haetty ssh test-a` as a window of its own (the first window and its daemon are ended and its tab sets removed before, so the new window reopens no tab of the first). Not ported: OSC 52 (never touch the real clipboard) and the frame PNGs. Without the remote `-Window` adds nothing and says so.
+`-Window` adds, after 1, what needs the haetty window in the foreground (`lib.ps1`'s rules: idle desktop, else SKIP exit 77; stops with exit 2 when the window is not in front or somebody uses the computer; about two more minutes). A recording ssh.exe first on PATH hands on to Windows' own (Git's when there is no other). Checks: the Hosts screen from the palette (3 rows, both sources); Enter on `test-a` in a new tab with `ssh-host.test-a.dir`; the arguments the tab's ssh got (`-F`, `-t`, `--`, the host, the remote command; nothing that forwards); the remote side's `COLORTERM`, `TERM_PROGRAM`, `TERM` and folder on the tab's screen; a 24-bit colour in the window's frame; Hangul; the drop (the tab stays, the log says so, exit code 255); Enter reconnecting and the old session gone; `c` with `ssh-host.test-b.command`; a saved tab set starting ssh again; `haetty ssh test-a` as a window of its own (the first window and its daemon are ended and its tab sets removed before, so the new window reopens no tab of the first). Then, in that window, `f` on the Hosts screen (stage AR4H; `ssh.sh`'s last step): `test-a` picked by `/`, `f`, `LOCAL:127.0.0.1:REMOTE` typed, Enter: the tab's ssh got exactly `-F <config> -L LOCAL:127.0.0.1:REMOTE test-a`, and a page served by `python -m http.server` on 127.0.0.1:REMOTE is read through 127.0.0.1:LOCAL. With `-Window` the test sshd is started with `-LocalForward` (only `-L` is allowed; every other forwarding stays off). Without a Python (the Microsoft Store alias does not count) the forward is not run and the script says so. Not ported: OSC 52 (never touch the real clipboard) and the frame PNGs. Without the remote `-Window` adds nothing and says so.
 
 Configs: Windows' own ssh.exe gets a config whose Include is an absolute path with a drive letter (a relative one it would look up in the account's `.ssh`); Git's gets `<home>\.ssh\config` with a relative Include (it does not follow one written with a drive letter). The session of 4 is left without a logout: Git's `/etc/bash.bash_logout` clears the screen, and the colours are read from the screen at the end.
 
@@ -503,7 +534,7 @@ try { $env:HAETTY_SSH_CONFIG = $S.Config; <ssh -F $S.Config $S.HostAlias ...> } 
 
 Functions:
 
-- `Start-TestSshd -Dir DIR [-HostAlias test-a] [-Passphrase TEXT] [-RemoteEnv @{}] [-AskHostKey] [-GitRoot DIR]`: makes DIR and starts the listener on 127.0.0.1 and a free high port (a clash: another port, five tries), runs the probe and returns the fixture's object; when the probe finds anything off it stops everything again and throws.
+- `Start-TestSshd -Dir DIR [-HostAlias test-a] [-Passphrase TEXT] [-RemoteEnv @{}] [-AskHostKey] [-LocalForward] [-GitRoot DIR]`: `-LocalForward` sets `AllowTcpForwarding local` (and the parsed-config check expects it) for `ssh.ps1 -Window`'s forward; without it no forwarding of any kind is allowed. Makes DIR and starts the listener on 127.0.0.1 and a free high port (a clash: another port, five tries), runs the probe and returns the fixture's object; when the probe finds anything off it stops everything again and throws.
   - DIR must not exist, must lie in the run folder and must have no space in its path (the fixture writes paths into `sshd_config` and `ssh_config` and reads them from `ssh -G` unquoted); such a DIR is refused before anything is made. Hangul in the path is fine.
   - It writes a host key, a user key and, with `-Passphrase`, a second passphrase-protected key (host alias `test-p`, BatchMode no), `authorized_keys`, `sshd_config`, the listener's log and `listener.pid` (its Windows PID and start time; sshd's own PidFile holds an MSYS PID, which is no Windows PID), the client's `ssh_config` (the file for `HAETTY_SSH_CONFIG`) and `known_hosts`.
   - `-AskHostKey` leaves `known_hosts` empty and sets StrictHostKeyChecking ask (the probe uses a file of its own).
@@ -602,6 +633,27 @@ pwsh -NoProfile -File scripts\e2e\windows\test-sshd.ps1 [-Exe <haetty.exe>] [-Gi
 - Checks: the listener starts and the probe passes (its lines are printed); `listener.pid`; a command's output and exit code and a Windows program's environment through Windows' own ssh.exe and Git's; a login with a terminal (`-tt`: tty, stty, the exit code) through both, and a Windows program in such a login while no process of the fixture shows a window (the windows of all processes are counted first: a desktop that lists none would let the check pass blind); a fixture whose login would give haetty a Claude Code folder outside it is refused; the second key and its passphrase; with `-Exe`, that haetty.exe in the remote side's bin folder is the `haetty` of a login, a dev instance with no daemon; the drop (the connection's sshd.exe ended by PID: ssh ends with 255, the listener stays, the next connection works); the listener stopped (a new connection is refused with 255, the one that was up stays) and started again on the same port; `Stop-TestSshd` (no process of the fixture left, nothing listening); a PowerShell that started a fixture and is ended without stopping it (the fixture's job ends the listener).
 - Without Git for Windows' sshd.exe it says so and passes nothing. Exit code: the number of failed checks.
 
+### `scripts/e2e/windows/newtab-program.ps1`
+
+`new-tab-program` on Windows (Linux `newtab-program.sh`; record `docs/history/2026-12-20-windows-shell.md`). Needs an idle desktop (Ctrl+Shift+T is sent). Unverified: not run on Windows yet.
+
+```text
+$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File newtab-program.ps1 -Exe C:\...\haetty.exe
+```
+
+- Dot-sources `lib.ps1` and `kit.ps1`. Reads `tabs\last.tsv` (program, arguments) and the tab's screen (`haetty status --screen`). Unset: the first tab and a new tab run `powershell.exe` with `-NoLogo` and show a `PS C:\` prompt. `new-tab-program = cmd.exe`: both run cmd.exe with cmd's prompt. A saved tab set keeps the two cmd tabs after the setting became PowerShell with `-NoProfile -NoLogo`, and the next new tab follows it with those arguments. A program that is not found: the default PowerShell tab opens and the log says why. A window started as `cmd.exe /k` keeps opening cmd.exe.
+
+### `scripts/e2e/windows/profiles.ps1`
+
+Shell profiles on Windows (Linux `profiles.sh`; record `docs/history/2026-12-21-windows-profiles.md`). Dot-sources `lib.ps1` and `kit.ps1`; needs an idle desktop (Ctrl+Shift+digit is sent). Unverified: not run on Windows yet.
+
+```text
+$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File profiles.ps1 -Exe C:\...\haetty.exe
+```
+
+- It first works out what this PC should list (cmd always; Windows PowerShell, `pwsh`, Git Bash, MSYS2, Cygwin by their files; each WSL distribution from `wsl.exe -l -q` in a job with an 8 s limit, UTF-16 decoded, `docker-desktop*` dropped), prints it and the time `wsl.exe -l -q` took, then sends Ctrl+Shift+1, 2, … for each and reads `tabs\last.tsv` (program file name and arguments) to see that the new tab runs that shell; the time of all keys is printed; the next number opens nothing. Then: a written profile named in `profile-order` is Ctrl+Shift+1; `new-tab-program` naming a profile opens its program and arguments in the first tab; a hidden `cmd` leaves the numbering; a profile whose program is missing opens the default PowerShell and the log says why.
+- The expected list is written independently of the build's finders on purpose, so a finder that misses a shell, or finds one twice, fails.
+
 ### `scripts/e2e/windows/title-save.ps1`
 
 A title that shows the running command never reaches the disk (Linux `title-save.sh`; commit 3a34d1f).
@@ -633,3 +685,24 @@ pwsh -File update.ps1 -Old C:\...\haetty-0.90.0.exe -New C:\...\haetty-0.90.1.ex
 - The haetty window must stay in the foreground while it runs.
 - The restarted window's PID is read from the log line "restart: ... started (pid N)", never by name. Every window this run started or took over, and every daemon the log names, is stopped by PID at the end, whatever way the script ends (`Keys` of `lib.ps1` leaves with `exit` when the focus is lost or somebody types); only processes whose executable lies in this run's folder are stopped.
 - The Start menu shortcut is made as `install-stable.ps1` makes it, in the run's own APPDATA, naming `current\haetty.exe`. `Run-Exe` reads a program's stdout through a pipe of its own (haetty.exe is a GUI-subsystem program).
+
+### `scripts/e2e/windows/start-folder.ps1`
+
+The first tab's folder on Windows (Linux `start-folder.sh`; record `docs/history/2026-12-24-windows-termfolder.md`).
+Runs while the PC is in use: every window is on a desktop of its own, and no key or pointer input is sent.
+
+```text
+$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File start-folder.ps1 -Exe C:\...\haetty.exe
+```
+
+- Builds `bin\launch.exe` (a console program) that starts haetty on the run's own desktop and waits for it. Started
+  with `CREATE_NO_WINDOW` it has a console, as a terminal's shell does ("a terminal"); with `DETACHED_PROCESS` it has
+  none, as Explorer ("a shortcut"). The first tab runs `cmd.exe /d /k cd > pwd-N.txt`, which writes its folder.
+- Cases: `auto` from a terminal in a folder opens there; `auto` like a shortcut opens at home; `auto` from a terminal
+  in System32 opens at home; `start-folder = home` in the file wins over a terminal start; `--start-folder launch`
+  wins over a shortcut-like start; a restored tab opens in its own folder.
+
+Quiet mode (`lib.ps1`): with `HAETTY_E2E_QUIET=1`, `Start-Gui` and `kit.ps1`'s `Open-Gui` start the window on the
+desktop `haetty-e2e-quiet-PID` (`QuietDesk`, `Start-Quiet`), `Require-Idle` does not wait for an idle desktop, and
+`Keys`, `Move-To` (so `Click-At`, `Palette`) stop the script as aborted: only scripts that send no input run that
+way. A window on another desktop has no `MainWindowHandle` for this process, so the quiet path waits 3 s instead.

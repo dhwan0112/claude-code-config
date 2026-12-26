@@ -21,7 +21,16 @@ mod fgproc;
 mod fleetcli;
 mod fleetview;
 mod font;
+mod forward;
 mod geom;
+mod gitconflict;
+mod gitgraph;
+mod githubs;
+mod gitops;
+mod gitpatch;
+mod gitremote;
+mod gitrepos;
+mod gitscreen;
 mod gitview;
 mod help;
 mod hostrun;
@@ -41,7 +50,10 @@ mod mergecli;
 mod migrate;
 mod mouse_route;
 mod msgcli;
+mod newtab;
+mod panes;
 mod procview;
+mod profiles;
 mod ps;
 #[cfg(test)]
 mod reftest;
@@ -53,7 +65,10 @@ mod run;
 mod selection;
 mod sessionview;
 mod settings;
+mod shells;
+mod shells_windows;
 mod sidebar;
+mod syntax;
 mod tabnames;
 mod tabsets;
 mod tailnet;
@@ -79,7 +94,9 @@ pub struct Options {
     pub rows: u16,
     pub command: CommandSpec,
     pub explicit_program: bool,
+    pub from_terminal: bool,
     pub first_hint: Option<String>,
+    pub default_note: Option<String>,
     pub config: config::Config,
     pub theme: haetty_core::theme::Theme,
     pub settings: Vec<(String, String)>,
@@ -88,12 +105,9 @@ pub struct Options {
     pub ssh: Option<(String, bool)>,
 }
 
-fn default_shell() -> CommandSpec {
-    #[cfg(windows)]
-    let prog = std::env::var_os("COMSPEC").unwrap_or_else(|| "cmd.exe".into());
-    #[cfg(not(windows))]
-    let prog = std::env::var_os("SHELL").filter(|s| !s.is_empty()).unwrap_or_else(|| "/bin/sh".into());
-    CommandSpec::new(prog)
+fn default_shell() -> (CommandSpec, Option<String>) {
+    let (shell, note) = newtab::this_platform_default();
+    (CommandSpec::new(shell.program).args(shell.args), note)
 }
 
 pub const SUBCOMMANDS: &[&str] = &[
@@ -430,15 +444,19 @@ fn ssh_window(host: &str, claude: bool) -> Result<Command, String> {
     let mut o = parse_args(Vec::<String>::new())?;
     o.ssh = Some((host.to_string(), claude));
     o.explicit_program = true;
+    o.default_note = None;
     Ok(Command::Gui(Box::new(o)))
 }
 
 fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Options, String> {
+    let (command, default_note) = default_shell();
     let mut o = Options {
         cols: 120,
         rows: 36,
-        command: default_shell(),
+        command,
+        default_note,
         explicit_program: false,
+        from_terminal: false,
         first_hint: None,
         config: config::Config::default(),
         theme: haetty_core::theme::Theme::default(),
@@ -502,6 +520,7 @@ fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Options, String>
     if let Some((prog, rest)) = program.split_first() {
         o.command = CommandSpec::new(prog).args(rest);
         o.explicit_program = true;
+        o.default_note = None;
     }
     o.cols = o.cols.max(2);
     o.rows = o.rows.max(1);
@@ -626,6 +645,36 @@ fn windows_console(stderr: bool) -> bool {
         reopen_console_output();
     }
     attached
+}
+
+#[cfg(windows)]
+fn started_from_terminal() -> bool {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn AttachConsole(pid: u32) -> i32;
+        fn FreeConsole() -> i32;
+        fn GetConsoleWindow() -> *mut core::ffi::c_void;
+        fn GetConsoleProcessList(list: *mut u32, count: u32) -> u32;
+    }
+    const ATTACH_PARENT_PROCESS: u32 = u32::MAX;
+    // SAFETY: plain Win32 calls; `list` outlives the call and its length is the count passed.
+    unsafe {
+        if !GetConsoleWindow().is_null() {
+            let mut list = [0u32; 4];
+            return GetConsoleProcessList(list.as_mut_ptr(), list.len() as u32) > 1;
+        }
+        if AttachConsole(ATTACH_PARENT_PROCESS) == 0 {
+            return false;
+        }
+        FreeConsole();
+    }
+    true
+}
+
+#[cfg(not(windows))]
+fn started_from_terminal() -> bool {
+    use std::io::IsTerminal as _;
+    std::io::stdin().is_terminal() || std::io::stdout().is_terminal() || std::io::stderr().is_terminal()
 }
 
 #[cfg(windows)]
@@ -1009,9 +1058,14 @@ fn main() {
             #[cfg(windows)]
             set_app_user_model_id();
             let mut o = *o;
+            o.from_terminal = started_from_terminal();
             o.watch_start = updater::start_guard();
             o.first_hint = migrate::run().hint();
             load_config_file(&mut o);
+            if let Some(note) = o.default_note.take().filter(|_| o.config.new_tab_words().is_empty()) {
+                log::warn!("{note}");
+                o.first_hint = o.first_hint.take().or(Some(note));
+            }
             if let Some((host, claude)) = o.ssh.take() {
                 let remote = hosts::resolve(&host).is_some_and(|r| r.remote_command);
                 let args = hosts::connect_args(&host, &o.config.ssh_host(&host), claude, remote);

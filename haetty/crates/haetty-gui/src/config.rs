@@ -83,11 +83,14 @@ pub struct Config {
     pub decorations: Decorations,
     pub scrollback_limit: usize,
     pub restore_tabs: bool,
+    pub start_folder: StartFolder,
+    pub new_tab_home: bool,
     pub restore_claude: bool,
     pub restore_claude_args: bool,
     pub sidebar_auto: bool,
     pub sidebar_width: u16,
     pub sidebar_min_cols: u16,
+    pub pane_min_cols: u16,
     pub sidebar_agents: bool,
     pub sidebar_files: bool,
     pub sidebar_workers: bool,
@@ -107,10 +110,16 @@ pub struct Config {
     pub selection_esc: SelectionEsc,
     pub selection_word_chars: String,
     pub worker_command: String,
+    pub new_tab_program: String,
+    pub profiles: Vec<crate::profiles::ProfileDef>,
+    pub profile_order: Vec<String>,
     pub merge_gate: String,
     pub ssh_hosts: std::collections::BTreeMap<String, SshHost>,
     pub machine_name: String,
     pub mcp_task_repos: Vec<String>,
+    pub git_repos: Vec<String>,
+    pub git_github_hosts: Vec<String>,
+    pub git_gitlab_hosts: Vec<String>,
     pub mcp_task_at_once: bool,
     pub notifications: bool,
     pub theme: String,
@@ -126,6 +135,8 @@ pub struct Config {
     pub diff_view: DiffViewSetting,
     pub diff_split_cols: usize,
     pub diff_after_edit: bool,
+    pub diff_syntax: bool,
+    pub diff_dock: bool,
     pub inline_split: bool,
     pub inline_min_cols: u16,
     pub tailnet: haetty_daemon::tailnet::Settings,
@@ -141,11 +152,14 @@ impl Default for Config {
             decorations: Decorations::Auto,
             scrollback_limit: haetty_core::DEFAULT_SCROLLBACK_LIMIT,
             restore_tabs: true,
+            start_folder: StartFolder::Auto,
+            new_tab_home: false,
             restore_claude: true,
             restore_claude_args: true,
             sidebar_auto: true,
             sidebar_width: 42,
             sidebar_min_cols: 121,
+            pane_min_cols: crate::panes::MIN_COLS_DEFAULT,
             sidebar_agents: true,
             sidebar_files: true,
             sidebar_workers: true,
@@ -166,10 +180,16 @@ impl Default for Config {
             selection_word_chars: DEFAULT_WORD_CHARS.into(),
             engine: haetty_core::vt::EngineKind::default_kind(),
             worker_command: "claude".into(),
+            new_tab_program: String::new(),
+            profiles: vec![],
+            profile_order: vec![],
             merge_gate: String::new(),
             ssh_hosts: Default::default(),
             machine_name: String::new(),
             mcp_task_repos: vec![],
+            git_repos: vec![],
+            git_github_hosts: vec![],
+            git_gitlab_hosts: vec![],
             mcp_task_at_once: false,
             notifications: true,
             theme: theme::DEFAULT_THEME.to_string(),
@@ -184,6 +204,8 @@ impl Default for Config {
             diff_view: DiffViewSetting::Auto,
             diff_split_cols: 100,
             diff_after_edit: false,
+            diff_syntax: false,
+            diff_dock: false,
             inline_split: true,
             inline_min_cols: 110,
             tailnet: haetty_daemon::tailnet::Settings::default(),
@@ -236,6 +258,7 @@ pub enum Kind {
     Number { min: f64, max: f64, step: f64, int: bool, clamp: bool },
     Text { empty_ok: bool },
     Font,
+    Shell,
     Theme,
     Color,
     Repeat,
@@ -369,6 +392,18 @@ pub const SETTINGS: &[Setting] = &[
         cli: true,
     },
     Setting {
+        key: "pane-min-cols",
+        kind: num(40.0, 400.0, 1.0, true, true),
+        default: "80",
+        default_note: None,
+        doc: "columns (40–400): the narrowest pane beside another; two panes side by side need twice this plus one column (the docked sidebar undocks first), else only the focused pane is shown",
+        line: "The narrowest a pane may be beside another (Ctrl+Shift+\\ splits the window).",
+        group: Group::Window,
+        when: When::NextStart,
+        panel: true,
+        cli: true,
+    },
+    Setting {
         key: "scrollback-limit",
         kind: num(0.0, U64_MAX, 1_000_000.0, true, false),
         default: "12000000",
@@ -423,6 +458,90 @@ pub const SETTINGS: &[Setting] = &[
         default_note: None,
         doc: "the characters that end a word for a double click, besides spaces and tabs (always); Ghostty's default list",
         line: "Characters that end a word for a double click (spaces and tabs always do).",
+        group: Group::Terminal,
+        when: When::Live,
+        panel: true,
+        cli: true,
+    },
+    Setting {
+        key: "new-tab-program",
+        kind: Kind::Shell,
+        default: "",
+        default_note: Some("empty: your login shell (`$SHELL`; Windows: `%COMSPEC%`)"),
+        doc: "the program a new tab opens: a profile's name (the settings panel lists them; see `profile.NAME.command`) or a program with its arguments, space-separated and quoted like `worker-command`: `new-tab-program = pwsh -NoLogo`, `new-tab-program = \"C:\\Program Files\\PowerShell\\7\\pwsh.exe\"`. Empty opens the platform's default shell. A value that is one word and the name of a profile opens that profile; anything else is a program Applies to the next new tab and to the first tab of a window; tabs reopened from a saved tab set and running sessions keep the program they had; a window started as `haetty -- PROGRAM` keeps opening PROGRAM. A program that is not found opens the default shell and says so in the status line. Shell integration (cwd, prompt marks) is injected into bash and zsh only and only without arguments",
+        line: "The program a new tab opens (empty: your login shell).",
+        group: Group::Terminal,
+        when: When::Live,
+        panel: true,
+        cli: true,
+    },
+    Setting {
+        key: "profile.NAME.command",
+        kind: Kind::Text { empty_ok: true },
+        default: "",
+        default_note: Some("none: the profiles haetty finds on this machine"),
+        doc: "a shell profile named NAME (letters, digits, `.`, `_`, `-`): the program a profile opens in a new tab, with its arguments, written like `new-tab-program`. A name that a found profile has (`bash`, `zsh`, `cmd`, …) replaces the found program. Profiles are numbered in the order of `profile-order`, then the written ones in file order, then the found ones; Ctrl+Shift+1 … Ctrl+Shift+9 open the first nine (file only, one line per profile)",
+        line: "The program of a shell profile.",
+        group: Group::Advanced,
+        when: When::Live,
+        panel: false,
+        cli: false,
+    },
+    Setting {
+        key: "profile.NAME.title",
+        kind: Kind::Text { empty_ok: true },
+        default: "",
+        default_note: Some("the name"),
+        doc: "the name the settings list shows for the profile NAME, written or found (file only)",
+        line: "The shown name of a shell profile.",
+        group: Group::Advanced,
+        when: When::Live,
+        panel: false,
+        cli: false,
+    },
+    Setting {
+        key: "profile.NAME.hidden",
+        kind: Kind::Bool,
+        default: "false",
+        default_note: None,
+        doc: "`true` hides the profile NAME (written or found) from the list and the numbering; `new-tab-program = NAME` still opens it (file only)",
+        line: "Hide a shell profile from the list.",
+        group: Group::Advanced,
+        when: When::Live,
+        panel: false,
+        cli: false,
+    },
+    Setting {
+        key: "profile-order",
+        kind: Kind::Text { empty_ok: true },
+        default: "",
+        default_note: Some("written profiles, then found ones"),
+        doc: "profile names, comma-separated, that come first in this order: the first is profile 1 (Ctrl+Shift+1), the second profile 2, and so on; a name that does not exist on this machine is skipped, profiles not named follow in their usual order (file only)",
+        line: "The order of the shell profiles.",
+        group: Group::Advanced,
+        when: When::Live,
+        panel: false,
+        cli: false,
+    },
+    Setting {
+        key: "start-folder",
+        kind: Kind::Choice(&["auto", "home", "launch"]),
+        default: "auto",
+        default_note: None,
+        doc: "`auto` / `home` / `launch` — the folder of a window's first tab, and of a new tab when the active tab has none: `home` is your home folder (`%USERPROFILE%` on Windows, `$HOME` elsewhere); `launch` the folder haetty was started in (on Windows a start in the Windows folder or System32 means home); `auto` is `launch` when haetty was started from a terminal (`cd repo` then `haetty`) and `home` otherwise (Start menu, taskbar, desktop, a file manager). A written value wins over `auto`'s guess. Later new tabs follow `new-tab-folder`; tabs reopened from a saved tab set keep theirs",
+        line: "Folder of a window's first tab: where a terminal started haetty, else home (auto).",
+        group: Group::Terminal,
+        when: When::Live,
+        panel: true,
+        cli: true,
+    },
+    Setting {
+        key: "new-tab-folder",
+        kind: Kind::Choice(&["active", "home"]),
+        default: "active",
+        default_note: None,
+        doc: "`active` / `home` — the folder of a new tab (Ctrl+Shift+T, a profile's Ctrl+Shift+1 … 9, the palette): `active` the active tab's folder (when it has none, the window's start folder, `start-folder`); `home` always your home folder. Tabs with a folder of their own keep it: reopened from a tab set, workers in their worktree, tabs of a remote host, a window's first tab (`start-folder`)",
+        line: "Folder of a new tab: the active tab's, or always your home folder.",
         group: Group::Terminal,
         when: When::Live,
         panel: true,
@@ -549,6 +668,18 @@ pub const SETTINGS: &[Setting] = &[
         cli: true,
     },
     Setting {
+        key: "diff-dock",
+        kind: Kind::Choice(&["off", "auto"]),
+        default: "off",
+        default_note: None,
+        doc: "`auto` / `off` — auto: the diff key docks the diff beside the program when the window leaves the program at least 80 columns and the panel at least `diff-split-cols`; the program's grid narrows by the panel's width, once on opening and once on closing, and keys stay with the program; else, and with off, the overlay as before",
+        line: "Dock the diff beside the program when the window is wide enough.",
+        group: Group::Sidebar,
+        when: When::Live,
+        panel: true,
+        cli: true,
+    },
+    Setting {
         key: "diff-after-edit",
         kind: Kind::Bool,
         default: "false",
@@ -586,13 +717,25 @@ pub const SETTINGS: &[Setting] = &[
     },
     Setting {
         key: "engine",
-        kind: Kind::Choice(&["ghostty", "native"]),
-        default: "ghostty",
+        kind: Kind::Choice(&["native", "ghostty"]),
+        default: "native",
         default_note: None,
-        doc: "`ghostty` / `native` — the terminal engine of new tabs: libghostty-vt, or haetty's own (DESIGN.md §10; a build without libghostty always runs native)",
-        line: "Terminal engine of new tabs: libghostty-vt or haetty's own (native).",
+        doc: "`native` / `ghostty` — the terminal engine of new tabs: haetty's own (the default), or libghostty-vt (DESIGN.md §10; a build without libghostty always runs native)",
+        line: "Terminal engine of new tabs: haetty's own (native) or libghostty-vt.",
         group: Group::Advanced,
         when: When::NextStart,
+        panel: true,
+        cli: true,
+    },
+    Setting {
+        key: "diff-syntax",
+        kind: Kind::Choice(&["off", "on"]),
+        default: "off",
+        default_note: None,
+        doc: "`on` / `off` — the diff overlay colours keywords, strings, numbers, comments and type names of ten language families chosen by the file's extension (Rust, C and C++, Python, JavaScript and TypeScript, shell, JSON, TOML and YAML, Markdown, Go, Java), with colours 3, 2 and 6 and the theme's greys; other files and lines over 2000 characters stay uncoloured; the inline form is not changed",
+        line: "Syntax colours in the diff overlay (only while it is open).",
+        group: Group::Claude,
+        when: When::Live,
         panel: true,
         cli: true,
     },
@@ -857,6 +1000,42 @@ pub const SETTINGS: &[Setting] = &[
         line: "The repositories an outside tool may make tasks in.",
         group: Group::Advanced,
         when: When::NextStart,
+        panel: false,
+        cli: false,
+    },
+    Setting {
+        key: "git-github-hosts",
+        kind: Kind::Text { empty_ok: true },
+        default: "",
+        default_note: Some("empty: the Git screen's hubs column knows github.com only"),
+        doc: "more host names the `gh` tool serves (GitHub Enterprise), separated by commas, for the Git screen's hubs column (key H); github.com needs no entry (file only)",
+        line: "More GitHub hosts for the Git screen's hubs.",
+        group: Group::Advanced,
+        when: When::Live,
+        panel: false,
+        cli: false,
+    },
+    Setting {
+        key: "git-gitlab-hosts",
+        kind: Kind::Text { empty_ok: true },
+        default: "",
+        default_note: Some("empty: the Git screen's hubs column knows gitlab.com only"),
+        doc: "more host names the `glab` tool serves (self-managed GitLab), separated by commas, for the Git screen's hubs column (key H); gitlab.com needs no entry (file only)",
+        line: "More GitLab hosts for the Git screen's hubs.",
+        group: Group::Advanced,
+        when: When::Live,
+        panel: false,
+        cli: false,
+    },
+    Setting {
+        key: "git-repos",
+        kind: Kind::Text { empty_ok: true },
+        default: "",
+        default_note: Some("empty: the Git screen lists the repositories of open tabs and tasks only"),
+        doc: "more folders the Git screen (palette \"Git\") lists, separated by commas: absolute folders inside git repositories; one that is not in a repository is counted on the screen's top line (file only); on a machine that others connect to, the same setting lists what its daemon offers the Git screen",
+        line: "More repositories for the Git screen.",
+        group: Group::Advanced,
+        when: When::Live,
         panel: false,
         cli: false,
     },
@@ -1138,7 +1317,7 @@ impl Setting {
                 }
                 Value::Text(value.trim().to_string())
             }
-            Kind::Font => Value::Text(value.trim().to_string()),
+            Kind::Font | Kind::Shell => Value::Text(value.trim().to_string()),
             Kind::Theme => {
                 if value.is_empty() {
                     return Err(bad());
@@ -1190,6 +1369,10 @@ impl Setting {
             None => format!("`{}`", self.default),
         }
     }
+}
+
+fn host_list(text: String) -> Vec<String> {
+    text.split(',').map(|h| h.trim().to_lowercase()).filter(|h| !h.is_empty()).collect()
 }
 
 pub fn system_name() -> String {
@@ -1340,6 +1523,10 @@ impl Config {
         command_words(&self.worker_command)
     }
 
+    pub fn new_tab_words(&self) -> Vec<String> {
+        command_words(&self.new_tab_program)
+    }
+
     pub fn merge_gate_words(&self) -> Vec<String> {
         command_words(&self.merge_gate)
     }
@@ -1347,6 +1534,9 @@ impl Config {
     pub fn set(&mut self, key: &str, value: &str) -> Result<(), String> {
         if let Some(rest) = key.strip_prefix("ssh-host.") {
             return self.set_ssh_host(rest, value);
+        }
+        if let Some(rest) = key.strip_prefix("profile.") {
+            return self.set_profile(rest, value);
         }
         let Some(s) = Setting::find(key) else { return Err(format!("unknown setting {key:?}")) };
         if s.kind == Kind::Repeat && key == "keybind" {
@@ -1373,11 +1563,20 @@ impl Config {
             "window-padding-x" => self.window_padding_x = num(),
             "window-padding-y" => self.window_padding_y = num(),
             "restore-tabs" => self.restore_tabs = flag(),
+            "start-folder" => {
+                self.start_folder = match text().as_str() {
+                    "home" => StartFolder::Home,
+                    "launch" => StartFolder::Launch,
+                    _ => StartFolder::Auto,
+                }
+            }
+            "new-tab-folder" => self.new_tab_home = text() == "home",
             "restore-claude" => self.restore_claude = text() == "resume",
             "restore-claude-args" => self.restore_claude_args = text() == "saved",
             "sidebar" => self.sidebar_auto = text() == "auto",
             "sidebar-width" => self.sidebar_width = int() as u16,
             "sidebar-min-cols" => self.sidebar_min_cols = int() as u16,
+            "pane-min-cols" => self.pane_min_cols = int() as u16,
             "sidebar-agents" => self.sidebar_agents = flag(),
             "sidebar-files" => self.sidebar_files = flag(),
             "sidebar-workers" => self.sidebar_workers = flag(),
@@ -1391,6 +1590,8 @@ impl Config {
             }
             "diff-split-cols" => self.diff_split_cols = int() as usize,
             "diff-after-edit" => self.diff_after_edit = flag(),
+            "diff-syntax" => self.diff_syntax = text() == "on",
+            "diff-dock" => self.diff_dock = text() == "auto",
             "inline-diff" => self.inline_split = text() == "split",
             "inline-diff-min-cols" => self.inline_min_cols = int() as u16,
             "observe-new-tabs" => self.observe_new_tabs = flag(),
@@ -1419,6 +1620,13 @@ impl Config {
             }
             "selection-word-chars" => self.selection_word_chars = text(),
             "worker-command" => self.worker_command = text(),
+            "new-tab-program" => {
+                let words = command_words(&text());
+                if let Some(e) = crate::newtab::words_problem(&words) {
+                    return Err(e);
+                }
+                self.new_tab_program = text().trim().to_string();
+            }
             "merge-gate" => self.merge_gate = text(),
             "tailnet-listen" => {
                 self.tailnet.mode = match text().as_str() {
@@ -1489,7 +1697,16 @@ impl Config {
                 self.mcp_task_repos =
                     text().split(',').map(str::trim).filter(|r| !r.is_empty()).map(String::from).collect()
             }
+            "git-repos" => {
+                self.git_repos = text().split(',').map(str::trim).filter(|r| !r.is_empty()).map(String::from).collect()
+            }
+            "git-github-hosts" => self.git_github_hosts = host_list(text()),
+            "git-gitlab-hosts" => self.git_gitlab_hosts = host_list(text()),
             "mcp-task-start" => self.mcp_task_at_once = text() == "at-once",
+            "profile-order" => {
+                self.profile_order =
+                    text().split(',').map(|n| n.trim().to_ascii_lowercase()).filter(|n| !n.is_empty()).collect()
+            }
             k if theme::KEYS.contains(&k) => {
                 Theme::base().set(k, value)?;
                 self.colors.push((k.to_string(), value.to_string()));
@@ -1528,11 +1745,19 @@ impl Config {
             .into(),
             "scrollback-limit" => self.scrollback_limit.to_string(),
             "restore-tabs" => b(self.restore_tabs),
+            "start-folder" => match self.start_folder {
+                StartFolder::Auto => "auto",
+                StartFolder::Home => "home",
+                StartFolder::Launch => "launch",
+            }
+            .into(),
+            "new-tab-folder" => if self.new_tab_home { "home" } else { "active" }.into(),
             "restore-claude" => (if self.restore_claude { "resume" } else { "shell" }).into(),
             "restore-claude-args" => (if self.restore_claude_args { "saved" } else { "none" }).into(),
             "sidebar" => (if self.sidebar_auto { "auto" } else { "hide" }).into(),
             "sidebar-width" => self.sidebar_width.to_string(),
             "sidebar-min-cols" => self.sidebar_min_cols.to_string(),
+            "pane-min-cols" => self.pane_min_cols.to_string(),
             "sidebar-agents" => b(self.sidebar_agents),
             "sidebar-files" => b(self.sidebar_files),
             "sidebar-workers" => b(self.sidebar_workers),
@@ -1545,6 +1770,8 @@ impl Config {
             .into(),
             "diff-split-cols" => self.diff_split_cols.to_string(),
             "diff-after-edit" => b(self.diff_after_edit),
+            "diff-syntax" => (if self.diff_syntax { "on" } else { "off" }).into(),
+            "diff-dock" => (if self.diff_dock { "auto" } else { "off" }).into(),
             "inline-diff" => (if self.inline_split { "split" } else { "unified" }).into(),
             "inline-diff-min-cols" => self.inline_min_cols.to_string(),
             "engine" => self.engine.name().into(),
@@ -1566,6 +1793,7 @@ impl Config {
             .into(),
             "selection-word-chars" => self.selection_word_chars.clone(),
             "worker-command" => self.worker_command.clone(),
+            "new-tab-program" => self.new_tab_program.clone(),
             "merge-gate" => self.merge_gate.clone(),
             "tailnet-listen" => match self.tailnet.mode {
                 haetty_daemon::tailnet::Mode::Off => "off",
@@ -1592,6 +1820,10 @@ impl Config {
             "update-keep" => self.update_keep.to_string(),
             "machine-name" => self.machine_name.clone(),
             "mcp-task-repos" => self.mcp_task_repos.join(", "),
+            "git-repos" => self.git_repos.join(", "),
+            "git-github-hosts" => self.git_github_hosts.join(", "),
+            "git-gitlab-hosts" => self.git_gitlab_hosts.join(", "),
+            "profile-order" => self.profile_order.join(", "),
             "mcp-task-start" => (if self.mcp_task_at_once { "at-once" } else { "held" }).into(),
             k if theme::KEYS.contains(&k) && k != "palette" => {
                 self.colors.iter().rev().find(|(ck, _)| ck == k).map(|(_, v)| v.clone()).unwrap_or_default()
@@ -1618,6 +1850,59 @@ impl Config {
             }
         }
         (t, msgs)
+    }
+
+    fn set_profile(&mut self, rest: &str, value: &str) -> Result<(), String> {
+        let bad = || {
+            format!(
+                "unknown setting \"profile.{rest}\" (profile.NAME.command, profile.NAME.title or profile.NAME.hidden)"
+            )
+        };
+        let (name, field) = rest.rsplit_once('.').filter(|(n, _)| !n.is_empty()).ok_or_else(bad)?;
+        if !crate::shells::valid_name(name) {
+            return Err(format!("profile.{name}: a profile name has letters, digits, \".\", \"_\" and \"-\" only"));
+        }
+        let name = name.to_ascii_lowercase();
+        let v = value.trim().to_string();
+        match field {
+            "command" => {
+                if v.is_empty() {
+                    return Err(format!("profile.{name}.command is empty: write a program, or leave the line out"));
+                }
+                if let Some(e) = crate::newtab::words_problem(&command_words(&v)) {
+                    return Err(e.replace("new-tab-program", &format!("profile.{name}.command")));
+                }
+            }
+            "title" => {
+                if v.chars().any(char::is_control) {
+                    return Err(format!("profile.{name}.title has a control character"));
+                }
+            }
+            "hidden" => {
+                if parse_bool(&v).is_none() {
+                    return Err(format!("profile.{name}.hidden is true or false, not {v:?}"));
+                }
+            }
+            _ => return Err(bad()),
+        }
+        let i = match self.profiles.iter().position(|p| p.name == name) {
+            Some(i) => i,
+            None => {
+                self.profiles.push(crate::profiles::ProfileDef { name, ..Default::default() });
+                self.profiles.len() - 1
+            }
+        };
+        let p = &mut self.profiles[i];
+        match field {
+            "command" => p.command = v,
+            "title" => p.title = v,
+            _ => p.hidden = parse_bool(&v) == Some(true),
+        }
+        Ok(())
+    }
+
+    pub fn profile_listing(&self, found: &[crate::shells::Found]) -> crate::profiles::Listing {
+        crate::profiles::build(&self.profiles, &self.profile_order, found)
     }
 
     fn set_ssh_host(&mut self, rest: &str, value: &str) -> Result<(), String> {
@@ -1700,7 +1985,12 @@ impl Config {
         for (n, kv) in theme::lines(text) {
             let r = kv.and_then(|(k, v)| match k {
                 "keybind" => keys.apply(v),
-                "worker-command" | "merge-gate" => self.set(k, words_as_written(text, n).unwrap_or(v)),
+                "worker-command" | "merge-gate" | "new-tab-program" => {
+                    self.set(k, words_as_written(text, n).unwrap_or(v))
+                }
+                k if k.starts_with("profile.") && k.ends_with(".command") => {
+                    self.set(k, words_as_written(text, n).unwrap_or(v))
+                }
                 _ => self.set(k, v),
             });
             if let Err(e) = r {
@@ -1766,7 +2056,52 @@ pub fn path_once(value: &str, windows: bool) -> String {
     value.split(sep).filter(|e| seen.insert(key(e))).collect::<Vec<_>>().join(sep)
 }
 
-pub fn start_folder(cwd: Option<std::path::PathBuf>, system_root: Option<&str>, home: Option<&str>) -> Option<String> {
+pub fn home_folder() -> Option<String> {
+    let home = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+    std::env::var(home).ok().filter(|h| !h.is_empty())
+}
+
+pub fn tab_folder(
+    own: Option<String>,
+    first: bool,
+    new_tab_home: bool,
+    active: Option<String>,
+    start: Option<String>,
+    home: Option<String>,
+) -> Option<String> {
+    own.or_else(|| match (first, new_tab_home) {
+        (true, _) => start,
+        (false, true) => home.or(start),
+        (false, false) => active.or(start),
+    })
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StartFolder {
+    Auto,
+    Home,
+    Launch,
+}
+
+impl StartFolder {
+    pub fn at_home(self, from_terminal: bool) -> bool {
+        match self {
+            StartFolder::Auto => !from_terminal,
+            StartFolder::Home => true,
+            StartFolder::Launch => false,
+        }
+    }
+}
+
+pub fn start_folder(
+    at_home: bool,
+    cwd: Option<std::path::PathBuf>,
+    system_root: Option<&str>,
+    home: Option<&str>,
+) -> Option<String> {
+    if let Some(h) = home.filter(|_| at_home) {
+        return Some(h.to_string());
+    }
     let cwd = cwd.map(|d| d.to_string_lossy().into_owned())?;
     let plain = |p: &str| p.replace('/', "\\").trim_end_matches('\\').to_ascii_lowercase();
     let inherited = system_root.map(plain).is_some_and(|root| {
@@ -1803,19 +2138,109 @@ mod tests {
     use super::*;
 
     #[test]
+    fn start_folder_auto_is_the_default_keeps_a_terminal_s_folder_and_a_written_value_wins() {
+        use std::path::PathBuf;
+        let c = Config::default();
+        assert_eq!(c.start_folder, StartFolder::Auto);
+        assert_eq!(c.value("start-folder").as_deref(), Some("auto"));
+        assert_eq!(Setting::find("start-folder").map(|s| (s.panel, s.cli, s.when)), Some((true, true, When::Live)));
+        let cases = [
+            (StartFolder::Auto, true, false),
+            (StartFolder::Auto, false, true),
+            (StartFolder::Home, true, true),
+            (StartFolder::Home, false, true),
+            (StartFolder::Launch, true, false),
+            (StartFolder::Launch, false, false),
+        ];
+        for (mode, terminal, home) in cases {
+            assert_eq!(mode.at_home(terminal), home, "{mode:?} from a terminal: {terminal}");
+        }
+        let first = |mode: StartFolder, terminal: bool, cwd: &str| {
+            start_folder(mode.at_home(terminal), Some(PathBuf::from(cwd)), Some(r"C:\WINDOWS"), Some(r"C:\Users\p"))
+        };
+        assert_eq!(first(StartFolder::Auto, true, r"C:\repo").as_deref(), Some(r"C:\repo"), "cd repo, then haetty");
+        assert_eq!(first(StartFolder::Auto, false, r"C:\repo").as_deref(), Some(r"C:\Users\p"), "a shortcut");
+        assert_eq!(first(StartFolder::Auto, true, r"C:\WINDOWS\system32").as_deref(), Some(r"C:\Users\p"));
+        assert_eq!(first(StartFolder::Home, true, r"C:\repo").as_deref(), Some(r"C:\Users\p"), "written home wins");
+        assert_eq!(first(StartFolder::Launch, false, r"C:\repo").as_deref(), Some(r"C:\repo"), "written launch wins");
+        for cwd in [Some(r"C:\proj"), Some(r"C:\WINDOWS\system32"), Some("/usr/src"), None] {
+            let got = start_folder(true, cwd.map(PathBuf::from), Some(r"C:\WINDOWS"), Some(r"C:\Users\p"));
+            assert_eq!(got.as_deref(), Some(r"C:\Users\p"), "{cwd:?}");
+        }
+        assert_eq!(
+            start_folder(true, Some(PathBuf::from("/srv/x")), None, Some("/home/p")).as_deref(),
+            Some("/home/p")
+        );
+        assert_eq!(start_folder(true, Some(PathBuf::from("/srv/x")), None, None).as_deref(), Some("/srv/x"), "no home");
+        let mut c = Config::default();
+        for (v, want) in [("launch", StartFolder::Launch), ("home", StartFolder::Home), ("auto", StartFolder::Auto)] {
+            c.set("start-folder", v).unwrap();
+            assert_eq!((c.start_folder, c.value("start-folder").as_deref()), (want, Some(v)));
+            let written = crate::config_edit::edit_text("", "start-folder", Some(v));
+            let mut read = Config::default();
+            read.apply_file(&written, &mut crate::keymap::Keymap::default());
+            assert_eq!(read.start_folder, want, "{written}");
+        }
+        c.set("start-folder", "home").unwrap();
+        assert!(c.set("start-folder", "~").is_err());
+        assert_eq!(c.start_folder, StartFolder::Home, "a refused value changes nothing");
+    }
+
+    #[test]
+    fn new_tab_folder_follows_the_active_tab_by_default_and_home_is_a_choice() {
+        let c = Config::default();
+        assert!(!c.new_tab_home);
+        assert_eq!(c.value("new-tab-folder").as_deref(), Some("active"));
+        assert_eq!(Setting::find("new-tab-folder").map(|s| (s.panel, s.cli, s.when)), Some((true, true, When::Live)));
+        let mut c = Config::default();
+        c.set("new-tab-folder", "home").unwrap();
+        assert!(c.new_tab_home);
+        assert!(c.set("new-tab-folder", "start").is_err());
+        assert!(c.new_tab_home, "a refused value changes nothing");
+        let written = crate::config_edit::edit_text("", "new-tab-folder", Some("home"));
+        let mut read = Config::default();
+        read.apply_file(&written, &mut crate::keymap::Keymap::default());
+        assert!(read.new_tab_home, "{written}");
+
+        let s = |v: &str| Some(v.to_string());
+        let pick = |own: Option<String>, first: bool, home_choice: bool, active: Option<String>| {
+            tab_folder(own, first, home_choice, active, s("/start"), s("/home/p"))
+        };
+        assert_eq!(pick(None, false, false, s("/repo")), s("/repo"), "default: the active tab's folder");
+        assert_eq!(pick(None, false, false, None), s("/start"), "an active tab without a folder: the start folder");
+        assert_eq!(pick(None, false, true, s("/repo")), s("/home/p"), "home: always home");
+        assert_eq!(pick(None, true, true, s("/repo")), s("/start"), "the first tab follows start-folder");
+        assert_eq!(pick(None, true, false, None), s("/start"));
+        assert_eq!(
+            tab_folder(None, false, true, s("/repo"), s("/start"), None),
+            s("/start"),
+            "no home: the start folder"
+        );
+        for home_choice in [false, true] {
+            for first in [false, true] {
+                assert_eq!(
+                    pick(s("/w/task-1"), first, home_choice, s("/repo")),
+                    s("/w/task-1"),
+                    "a tab with its own folder (worker, restored, remote) keeps it"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn a_window_started_in_the_system_folder_opens_its_first_tab_at_home() {
         use std::path::PathBuf;
-        let at = |cwd: &str| start_folder(Some(PathBuf::from(cwd)), Some(r"C:\WINDOWS"), Some(r"C:\Users\p"));
+        let at = |cwd: &str| start_folder(false, Some(PathBuf::from(cwd)), Some(r"C:\WINDOWS"), Some(r"C:\Users\p"));
         for system in [r"C:\WINDOWS\system32", r"C:\Windows\System32\", r"c:/windows/SysWOW64", r"C:\WINDOWS"] {
             assert_eq!(at(system).as_deref(), Some(r"C:\Users\p"), "{system}");
         }
         for kept in [r"C:\proj", r"C:\Windows\System32\drivers", r"C:\WINDOWS.old", r"D:\Windows\System32"] {
             assert_eq!(at(kept).as_deref(), Some(kept), "{kept}");
         }
-        let without_home = start_folder(Some(PathBuf::from(r"C:\WINDOWS\system32")), Some(r"C:\WINDOWS"), None);
+        let without_home = start_folder(false, Some(PathBuf::from(r"C:\WINDOWS\system32")), Some(r"C:\WINDOWS"), None);
         assert_eq!(without_home.as_deref(), Some(r"C:\WINDOWS\system32"), "no home: the folder as it is");
-        assert_eq!(start_folder(Some(PathBuf::from("/usr")), None, Some("/home/p")).as_deref(), Some("/usr"));
-        assert_eq!(start_folder(None, Some(r"C:\WINDOWS"), Some(r"C:\Users\p")), None);
+        assert_eq!(start_folder(false, Some(PathBuf::from("/usr")), None, Some("/home/p")).as_deref(), Some("/usr"));
+        assert_eq!(start_folder(false, None, Some(r"C:\WINDOWS"), Some(r"C:\Users\p")), None);
     }
 
     #[test]
@@ -1867,16 +2292,10 @@ mod tests {
             assert!(s.line.len() <= 90 && !s.line.contains('`'), "{}: the panel's line is one plain line", s.key);
             let mut d = Config::default();
             if !s.default.is_empty() {
-                let want = if s.key == "engine" { d.engine.name() } else { s.default };
-                d.set(s.key, want).unwrap();
+                d.set(s.key, s.default).unwrap();
                 assert_eq!(d, Config::default(), "{}: the default {:?} is not Config::default()", s.key, s.default);
             }
-            assert_eq!(
-                Config::default().value(s.key).as_deref(),
-                Some(if s.key == "engine" { Config::default().engine.name() } else { s.default }),
-                "{}: value() of the default",
-                s.key
-            );
+            assert_eq!(Config::default().value(s.key).as_deref(), Some(s.default), "{}: value() of the default", s.key);
         }
         let mut c2 = Config::default();
         for (k, v) in [
@@ -1992,11 +2411,14 @@ mod tests {
             decorations: Decorations::Auto,
             scrollback_limit: 12_000_000,
             restore_tabs: true,
+            start_folder: StartFolder::Auto,
+            new_tab_home: false,
             restore_claude: true,
             restore_claude_args: true,
             sidebar_auto: true,
             sidebar_width: 42,
             sidebar_min_cols: 121,
+            pane_min_cols: 80,
             sidebar_agents: true,
             sidebar_files: true,
             sidebar_workers: true,
@@ -2016,10 +2438,16 @@ mod tests {
             selection_esc: SelectionEsc::Clear,
             selection_word_chars: DEFAULT_WORD_CHARS.into(),
             worker_command: "claude".into(),
+            new_tab_program: String::new(),
+            profiles: vec![],
+            profile_order: vec![],
             merge_gate: String::new(),
             ssh_hosts: Default::default(),
             machine_name: String::new(),
             mcp_task_repos: vec![],
+            git_repos: vec![],
+            git_github_hosts: vec![],
+            git_gitlab_hosts: vec![],
             mcp_task_at_once: false,
             notifications: true,
             theme: "IBM 5153 CGA".into(),
@@ -2035,6 +2463,8 @@ mod tests {
             diff_view: DiffViewSetting::Auto,
             diff_split_cols: 100,
             diff_after_edit: false,
+            diff_syntax: false,
+            diff_dock: false,
             inline_split: true,
             inline_min_cols: 110,
             tailnet: haetty_daemon::tailnet::Settings::default(),
@@ -2050,7 +2480,7 @@ mod tests {
              window-padding-color = background\r\ndecorations = \"integrated\"\r\nscrollback-limit = 4_000_000\r\n\
              restore-tabs = 0\r\nobserve-new-tabs = yes\r\ntoken-status = 1\r\nclear-hint = 0\r\n\
              context-window = 1000000\r\nsaving-mode = true\r\nclaude-integration = false\r\n\
-             worker-command =  claude --model opus \r\nmerge-gate = cargo test --workspace\r\nnotifications = false\r\ntheme = haetty classic\r\n\
+             worker-command =  claude --model opus \r\nnew-tab-program = pwsh -NoLogo\r\nmerge-gate = cargo test --workspace\r\nnotifications = false\r\ntheme = haetty classic\r\n\
              palette = 1=#ff0000\r\nbackground = 102030\r\nminimum-contrast = 40\r\nengine = native\r\n",
         );
         assert!(bad.is_empty(), "{bad:?}");
@@ -2062,11 +2492,14 @@ mod tests {
             decorations: Decorations::Integrated,
             scrollback_limit: 4_000_000,
             restore_tabs: false,
+            start_folder: StartFolder::Auto,
+            new_tab_home: false,
             restore_claude: true,
             restore_claude_args: true,
             sidebar_auto: true,
             sidebar_width: 42,
             sidebar_min_cols: 121,
+            pane_min_cols: 80,
             sidebar_agents: true,
             sidebar_files: true,
             sidebar_workers: true,
@@ -2079,6 +2512,7 @@ mod tests {
             claude_integration: false,
             shell_integration: true,
             worker_command: "claude --model opus".into(),
+            new_tab_program: "pwsh -NoLogo".into(),
             merge_gate: "cargo test --workspace".into(),
             notifications: false,
             theme: "haetty classic".into(),
@@ -2238,13 +2672,47 @@ mod tests {
                         | "tailnet-allow"
                         | "machine-name"
                         | "merge-gate"
+                        | "new-tab-program"
                         | "mcp-task-repos"
+                        | "git-repos"
+                        | "git-github-hosts"
+                        | "git-gitlab-hosts"
                 )
             })
-            .filter(|k| !k.starts_with("ssh-host."))
+            .filter(|k| !k.starts_with("ssh-host.") && !k.starts_with("profile"))
         {
             assert!(!c.clone().set(k, "?").unwrap_err().starts_with("unknown"));
         }
+    }
+
+    #[test]
+    fn new_tab_program_is_empty_by_default_reads_like_the_worker_command_and_refuses_an_empty_name() {
+        assert_eq!(Config::default().new_tab_program, "");
+        assert!(Config::default().new_tab_words().is_empty());
+        assert_eq!(Setting::find("new-tab-program").map(|s| (s.panel, s.cli, s.when)), Some((true, true, When::Live)));
+        for (line, words) in [
+            ("new-tab-program = pwsh -NoLogo", vec!["pwsh", "-NoLogo"]),
+            (
+                "new-tab-program = \"C:\\Program Files\\PowerShell\\7\\pwsh.exe\" -NoLogo",
+                vec![r"C:\Program Files\PowerShell\7\pwsh.exe", "-NoLogo"],
+            ),
+            ("new-tab-program = /usr/bin/fish", vec!["/usr/bin/fish"]),
+            ("new-tab-program =", vec![]),
+        ] {
+            let mut c = Config::default();
+            let bad = c.apply_file(&format!("{line}\n"), &mut crate::keymap::Keymap::default());
+            assert!(bad.is_empty(), "{line}: {bad:?}");
+            assert_eq!(c.new_tab_words(), words, "{line}");
+            let written = crate::config_edit::edit_text("", "new-tab-program", Some(&c.new_tab_program));
+            let mut back = Config::default();
+            back.apply_file(&written, &mut crate::keymap::Keymap::default());
+            assert_eq!(back.new_tab_words(), words, "written and read again: {written}");
+        }
+        let mut c = Config::default();
+        c.set("new-tab-program", "pwsh").unwrap();
+        c.set("new-tab-program", "").unwrap();
+        assert_eq!(c.new_tab_program, "", "empty puts the default back");
+        assert!(c.set("new-tab-program", "\"\" -x").unwrap_err().contains("program name is empty"));
     }
 
     #[test]
@@ -2311,6 +2779,58 @@ mod tests {
             assert_eq!(c.tailnet, haetty_daemon::tailnet::Settings::default(), "{bad}");
         }
         assert!(!is_cli_key("tailnet-listen") && !is_cli_key("tailnet-allow"), "file only");
+    }
+
+    #[test]
+    fn profile_lines_add_rename_hide_and_order() {
+        let text = "profile.Dev.command = \"C:\\Program Files\\PowerShell\\7\\pwsh.exe\" -NoLogo\n\
+                    profile.dev.title = Quick shell\nprofile.bash.hidden = yes\nprofile.bash.title = B\n\
+                    profile.web.command = /usr/bin/fish -l\nprofile-order = Web, dev,, gone\n";
+        let mut c = Config::default();
+        let bad = c.apply_file(text, &mut crate::keymap::Keymap::default());
+        assert_eq!(bad, Vec::<String>::new());
+        let names: Vec<&str> = c.profiles.iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(names, ["dev", "bash", "web"], "names are lower case, first appearance keeps the place");
+        assert_eq!(c.profiles[0].command, "\"C:\\Program Files\\PowerShell\\7\\pwsh.exe\" -NoLogo");
+        assert_eq!(c.profiles[0].title, "Quick shell");
+        assert!(c.profiles[1].hidden && !c.profiles[0].hidden);
+        assert_eq!(c.profile_order, ["web", "dev", "gone"]);
+        assert_eq!(c.value("profile-order").as_deref(), Some("web, dev, gone"));
+        let found = vec![crate::shells::Found {
+            name: "bash".into(),
+            title: "bash".into(),
+            shell: crate::newtab::Shell::new("/bin/bash"),
+            default: true,
+        }];
+        let list = c.profile_listing(&found);
+        let shown: Vec<&str> = list.shown.iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(shown, ["web", "dev"]);
+        assert_eq!(list.shown[1].shell.program, r"C:\Program Files\PowerShell\7\pwsh.exe");
+        assert_eq!(list.shown[1].shell.args, ["-NoLogo"]);
+        assert_eq!(list.hidden[0].title, "B");
+    }
+
+    #[test]
+    fn bad_profile_lines_are_refused_with_the_reason() {
+        let mut c = Config::default();
+        for (k, v, why) in [
+            ("profile.x.command", "", "is empty"),
+            ("profile.x.command", "\"\" -l", "program name is empty"),
+            ("profile.x.hidden", "maybe", "true or false"),
+            ("profile.x.shell", "a", "unknown setting"),
+            ("profile.x", "a", "unknown setting"),
+            ("profile..command", "a", "unknown setting"),
+            ("profile.a b.command", "a", "letters, digits"),
+            ("profile.x.title", "a\u{7}b", "control character"),
+        ] {
+            let e = c.set(k, v).unwrap_err();
+            assert!(e.contains(why), "{k} = {v:?}: {e}");
+        }
+        assert!(c.profiles.is_empty(), "a refused line leaves no profile behind");
+        assert_eq!(c.set("profile.ubuntu-22.04.command", "wsl -d Ubuntu-22.04"), Ok(()));
+        assert_eq!(c.profiles[0].name, "ubuntu-22.04", "a name may hold dots");
+        assert_eq!(Config::default().profiles, vec![]);
+        assert_eq!(Config::default().value("profile-order").as_deref(), Some(""));
     }
 
     #[test]

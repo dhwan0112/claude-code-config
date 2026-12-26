@@ -114,6 +114,73 @@ fn exercise(c: &Client) -> String {
     id
 }
 
+#[cfg(unix)]
+fn ticking() -> CreateSpec {
+    spec("sh", &["-c", "i=0; while :; do i=$((i+1)); echo tick$i; sleep 0.2; done"])
+}
+
+#[cfg(windows)]
+fn ticking() -> CreateSpec {
+    let line = "for /L %i in (1,1,600) do @(echo tick%i& ping -n 2 127.0.0.1 >nul)";
+    spec("cmd.exe", &["/d", "/c", line])
+}
+
+fn screen_of(s: &RemoteSession) -> String {
+    s.handle.snapshot().map(|x| x.text()).unwrap_or_default()
+}
+
+fn stays(s: &RemoteSession, what: &str) {
+    std::thread::sleep(Duration::from_millis(500));
+    while s.events.try_recv().is_ok() {}
+    let before = screen_of(s);
+    std::thread::sleep(Duration::from_millis(3000));
+    assert_eq!(screen_of(s), before, "{what}");
+}
+
+fn denied(c: &Client) -> String {
+    let end = Instant::now() + SOON;
+    while let Some(left) = end.checked_duration_since(Instant::now()) {
+        if let Some(DaemonMsg::Denied { what }) = c.next_reply(left) {
+            return what;
+        }
+    }
+    panic!("no Denied within {SOON:?}");
+}
+
+#[test]
+fn an_observer_through_a_bridge_attaches_only_observable_sessions_and_stops_when_observing_ends() {
+    let dir = haetty_testkit::run_dir("bridge-observe-attach");
+    let ep = endpoint(&dir, "bridge-observe-attach");
+    let mut d = daemon(&dir, &ep);
+    let local = connect(&ep, "local");
+    let hidden = local.create(ticking()).unwrap();
+    let shown = local.create(ticking()).unwrap();
+    local.set_observable(&shown, true).unwrap();
+
+    let (stream, _t) = in_process(&ep, true, false);
+    let o = Client::over(stream, Role::Observe, "tool").unwrap();
+    let h = o.attach(&hidden, None).unwrap();
+    assert_eq!(denied(&o), "not observable");
+    stays(&h, "a session that is not observable sent frames through the bridge");
+    assert!(!screen_of(&h).contains("tick"), "{}", screen_of(&h));
+
+    let s = o.attach(&shown, None).unwrap();
+    wait_text(&s, &["tick"]);
+    local.set_observable(&shown, false).unwrap();
+    stays(&s, "frames went on after observing was turned off");
+
+    let here = Client::connect(&ep, Role::Observe, "local-observer").unwrap();
+    let l = here.attach(&hidden, None).unwrap();
+    wait_text(&l, &["tick"]);
+
+    drop((h, s, l, o, here));
+    close_sessions(&local);
+    drop(local);
+    d.kill().unwrap();
+    drop(d);
+    haetty_testkit::remove_dir_all(&dir);
+}
+
 #[test]
 fn a_client_through_an_in_process_bridge_attaches_types_and_follows_a_firehose() {
     let dir = haetty_testkit::run_dir("bridge-pipes");

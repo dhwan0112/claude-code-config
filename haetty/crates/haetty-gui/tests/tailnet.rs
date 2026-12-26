@@ -575,6 +575,57 @@ fn tailnet_listen_observe_accepts_observe_only_and_an_observer_sees_a_reduced_li
     rig.wait_log("tailnet: refused (kramers): observe only");
 }
 
+fn ticking() -> haetty_proto::wire::CreateSpec {
+    spec("sh", &["-c", "i=0; while :; do i=$((i+1)); echo tick$i; sleep 0.2; done"])
+}
+
+fn frames_within(s: &mut TcpStream, session: &str, wait: Duration) -> (usize, Vec<DaemonMsg>) {
+    let end = Instant::now() + wait;
+    let (mut frames, mut other) = (0, vec![]);
+    while let Some(left) = end.checked_duration_since(Instant::now()).filter(|d| !d.is_zero()) {
+        s.set_read_timeout(Some(left)).unwrap();
+        match read_msg::<DaemonMsg>(s) {
+            Ok(DaemonMsg::Frame(f)) if f.session == session => {
+                frames += 1;
+                write_msg(s, &ClientMsg::NextFrame { session: session.into() }).unwrap();
+            }
+            Ok(m) => other.push(m),
+            Err(_) => break,
+        }
+    }
+    (frames, other)
+}
+
+#[test]
+fn an_observer_over_the_tailnet_attaches_only_observable_sessions_and_stops_when_observing_ends() {
+    let mut plan = Plan::new("ts-observe-attach");
+    plan.config = format!("tailnet-listen = observe\ntailnet-allow = {ALLOWED}\n");
+    let rig = start(plan);
+    rig.listening();
+    let local = rig.local();
+    let hidden = local.create(ticking()).unwrap();
+    let shown = local.create(ticking()).unwrap();
+    local.set_observable(&shown, true).unwrap();
+    let mut s = rig.welcomed("127.0.0.3", Role::Observe);
+
+    write_msg(&mut s, &ClientMsg::Attach { session: hidden.clone() }).unwrap();
+    let (frames, other) = frames_within(&mut s, &hidden, Duration::from_secs(3));
+    assert_eq!(frames, 0, "a session that is not observable sent frames over the tailnet");
+    assert!(other.iter().any(|m| matches!(m, DaemonMsg::Denied { what } if what == "not observable")), "{other:?}");
+    assert!(!other.iter().any(|m| matches!(m, DaemonMsg::Claude { .. })), "{other:?}");
+
+    write_msg(&mut s, &ClientMsg::Attach { session: shown.clone() }).unwrap();
+    let (frames, _) = frames_within(&mut s, &shown, Duration::from_secs(3));
+    assert!(frames >= 2, "an observable session streams: {frames} frame(s)");
+
+    local.set_observable(&shown, false).unwrap();
+    frames_within(&mut s, &shown, Duration::from_millis(500));
+    write_msg(&mut s, &ClientMsg::NextFrame { session: shown.clone() }).unwrap();
+    let (frames, _) = frames_within(&mut s, &shown, Duration::from_secs(3));
+    assert_eq!(frames, 0, "frames went on after observing was turned off");
+    rig.wait_log("denied not observable");
+}
+
 #[test]
 fn the_daemon_stays_while_the_listener_is_set_and_the_hello_has_five_seconds() {
     let rig = start(Plan::new("ts-idle"));
