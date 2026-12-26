@@ -2,7 +2,7 @@
 
 What a session needs from the person, one question each: what is needed, and what follows from each answer. Work
 that is not blocked goes on meanwhile. An answered question moves, with the answer verbatim, into the record of its
-stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-12-21-decisions.md`; 24 and 25 in `history/2026-12-21-decisions-24-25.md`; 28 in `history/2026-12-23-rel121.md`; 30 in `history/2026-12-24-windows-termfolder.md`; the earlier 33 (design 20) in `history/2026-12-24-design20-decisions.md`; 32 in `history/2026-12-24-g3.md`; the later 33 (G4) in `history/2026-12-25-g4.md`; 34 in `history/2026-12-25-g5.md`; 35 (MV1) in `history/2026-12-24-mv1.md`; TV1's 33 in `history/2026-12-24-tv1.md`; TV2's 35 in `history/2026-12-24-tv2.md`.
+stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-12-21-decisions.md`; 24 and 25 in `history/2026-12-21-decisions-24-25.md`; 28 in `history/2026-12-23-rel121.md`; 30 in `history/2026-12-24-windows-termfolder.md`; the earlier 33 (design 20) in `history/2026-12-24-design20-decisions.md`; 32 in `history/2026-12-24-g3.md`; the later 33 (G4) in `history/2026-12-25-g4.md`; 34 in `history/2026-12-25-g5.md`; 35 (MV1) in `history/2026-12-24-mv1.md`; TV1's 33 in `history/2026-12-24-tv1.md`; TV2's 35 and 39 in `history/2026-12-24-tv2.md`.
 
 ## Open
 
@@ -149,26 +149,3 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
    - (d) A re-read that finds tailscaled not ready leaves open connections as they are. Recommended: keep it so
      (the list cannot be judged without the status; a stopped tailscaled ends the links anyway).
    - Follows: "권고대로" makes (a)–(c) one small part of TV2 or the stage after it, and (d) stays.
-39. **`haetty remote tailnet-setup` writes the allow line, RULES #154 says it writes nothing into the config** (2026-12-26,
-   TV2, numbered 38 on `haetty/tv2`; now on `haetty/tv2-r`, TV2 rebased onto `main`; design/20 §20.3.5).
-   - Built on the branch: after the unit steps the setup asks for a device and what it may do, then writes the
-     `tailnet-allow` line through the code of `haetty tailnet allow`, shown first and written only on a bare Enter.
-     RULES #154 (decision 33d, 2026-12-13) says the command "writes nothing into the config file"; design/20 cites
-     #154 for "run on Enter", the row was never changed, and your answer to TV2's item 35 (`history/2026-12-24-tv2.md`)
-     approved building the question, not a change of #154. Not on `main`: `haetty/tv2-r` stops before its merge, and
-     this answer comes before it; until then row 154 and the step stay as they are.
-   - Needed: (a) keep the step and change row 154 to "writes the unit file, and the `tailnet-allow` line only in the
-     device step on its own bare Enter" (recommended: it is the line `haetty tailnet allow` writes after Enter, and the
-     plan text says so); or (b) the step prints `haetty tailnet allow NAME --view|--input` as one of your steps and
-     writes nothing.
-   - Follows, (a): a documents commit on `haetty/tv2-r`: row 154's rule text as above, and its enforcement column adds
-     `tailnet_setup::tests::` `an_empty_answer_skips_the_device_step_and_writes_nothing`,
-     `without_a_bare_enter_the_device_is_not_written`, `the_pinned_line_is_shown_and_written_on_a_bare_enter`,
-     `a_word_that_is_not_one_node_name_is_refused_before_anything_is_written`; CHANGELOG's tailnet-setup bullet drops
-     "departs from RULES #154 … waits for the person's answer". No code changes, so the checks already run stay valid.
-   - Follows, (b): a code commit on `haetty/tv2-r`: `device_step` (`crates/haetty-gui/src/tailnet_setup.rs`) prints
-     `haetty tailnet allow NAME --input` or `--view` instead of calling `tailnetcli::run_with`; `plan_text`'s sentence
-     "your haetty config changes only if you answer the device question" and `machine_steps`' step 1 say the allow line
-     is yours to write; `help.rs`'s tailnet-setup text, `docs/code/haetty-gui.md` (`device_step`), CHANGELOG's bullet
-     and the six device-step tests (now: nothing written, the printed command) follow; row 154 stays as it is. Then the
-     unit tests of `haetty-gui` again before the merge checks.

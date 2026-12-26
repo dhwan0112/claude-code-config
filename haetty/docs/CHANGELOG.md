@@ -74,9 +74,7 @@ windows reach together with the windows.
   `--view` would: it shows the `tailnet-allow` line it would write (pinned to the device's StableID when `tailscale
   status` lists it, keeping an existing pin when it does not, otherwise with the unpinned warning) and writes it only
   after Enter at that prompt. A device already allowed with that right is left as it is and nothing is asked; a name
-  that is ambiguous or pinned to another StableID exits 1. The command itself takes no `--view` or `--input`. Writing
-  the config here departs from RULES #154 (decision 33d) and waits for the person's answer before 0.13.0 (waiting
-  item 39).
+  that is ambiguous or pinned to another StableID exits 1. The command itself takes no `--view` or `--input`.
 - `haetty tailnet deny NAME` also ends that device's open connections within 30 s (the daemon re-reads the list every
   30 s and closes what the new list no longer admits, also a Control or Observe connection of a device whose entry
   became `/view`); a View connection of such a device stays. Local and bridge connections are never touched.
