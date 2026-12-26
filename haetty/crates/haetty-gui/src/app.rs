@@ -70,6 +70,8 @@ mod app_sessions;
 mod app_settings;
 #[path = "app_sidebar.rs"]
 mod app_sidebar;
+#[path = "app_tabs.rs"]
+mod app_tabs;
 
 const CONFIRM: Duration = Duration::from_secs(3);
 const PROFILE_WAIT: Duration = Duration::from_millis(1500);
@@ -160,6 +162,7 @@ struct Tab {
     claude: Option<Arc<ClaudeInfo>>,
     claude_folder: Option<(String, u64, Option<String>)>,
     custom_name: Option<String>,
+    width: Option<u16>,
     git_name: Option<String>,
     git_read: Option<(String, Instant)>,
     task: Option<(String, String)>,
@@ -205,6 +208,7 @@ impl Tab {
             claude: None,
             claude_folder: None,
             custom_name,
+            width: None,
             git_name: None,
             git_read: None,
             task: None,
@@ -389,6 +393,7 @@ struct Win {
     active: usize,
     panes: crate::panes::Panes,
     pane_state: app_panes::PaneState,
+    tab_widths: app_tabs::TabWidths,
     composed: Option<Snapshot>,
     dirty: Vec<bool>,
     full: bool,
@@ -642,6 +647,7 @@ impl App {
             active: 0,
             panes: Default::default(),
             pane_state: Default::default(),
+            tab_widths: Default::default(),
             composed: None,
             dirty: vec![],
             full: true,
@@ -2296,7 +2302,7 @@ impl Win {
             self.window.set_cursor(edge.map_or(winit::window::CursorIcon::Default, |d| d.into()));
         }
         let hover = match self.title_col().filter(|_| edge.is_none()) {
-            Some(c) => match titlebar::hit(&self.title_layout(), c, self.title_tabs()) {
+            Some(c) => match titlebar::hit(&self.title_layout(), c, self.window_widths()) {
                 titlebar::Hit::Button(b) => Some(b),
                 _ => None,
             },
@@ -2317,7 +2323,7 @@ impl Win {
             }
         }
         let Some(col) = self.title_col() else { return false };
-        match titlebar::hit(&self.title_layout(), col, self.title_tabs()) {
+        match titlebar::hit(&self.title_layout(), col, self.window_widths()) {
             titlebar::Hit::Tab(i) => self.select(i),
             titlebar::Hit::Button(b) => self.pressed_button = Some(b),
             titlebar::Hit::Empty if self.integrated => {
@@ -2361,7 +2367,7 @@ impl Win {
 
     fn title_release(&mut self) -> bool {
         let Some(b) = self.pressed_button.take() else { return false };
-        let still = self.title_col().map(|c| titlebar::hit(&self.title_layout(), c, self.title_tabs()));
+        let still = self.title_col().map(|c| titlebar::hit(&self.title_layout(), c, self.window_widths()));
         if still != Some(titlebar::Hit::Button(b)) {
             return false;
         }
@@ -2511,6 +2517,7 @@ impl Win {
         if self.tabs.is_empty() {
             return;
         }
+        self.measure_tabs();
         let (pref, split, syntax) = (self.diff_pref(), self.cfg.diff_split_cols, self.cfg.diff_syntax);
         if let Some(d) = self.diff.as_mut() {
             d.set_layout(pref, split);
@@ -2530,27 +2537,22 @@ impl Win {
         let g = ui::Greys::new(screen.default_fg, screen.default_bg, &self.theme.palette);
         let names: Vec<String> = self.tabs.iter().map(Tab::name).collect();
         let bar = (self.top() > 0).then(|| {
-            let views: Vec<TabView> = names
-                .iter()
-                .zip(&self.tabs)
-                .filter(|_| !self.panes.is_split())
-                .map(|(n, t)| TabView {
-                    name: n,
-                    exited: t.exited.is_some(),
-                    attention: t.mark(),
-                    observed: t.observable,
-                    clear: self.clear_mark(t),
-                    mail: t.claude.as_ref().is_some_and(|c| c.messages.queued > 0),
-                    console_host: t.console_host,
-                    host: t.bar_host(),
-                })
-                .collect();
-            if self.integrated {
-                let title = self.title_text();
-                let max = self.window.is_maximized();
-                titlebar::row(&views, self.active, self.grid.cols as usize, g, &title, &self.buttons, self.hover, max)
+            let views: Vec<TabView> = if self.panes.is_split() {
+                vec![]
             } else {
-                ui::tab_bar(&views, self.active, self.grid.cols as usize, g)
+                names.iter().enumerate().map(|(i, n)| self.tab_view(i, n)).collect()
+            };
+            let b = ui::Bar { tabs: &views, widths: self.window_widths().to_vec(), active: self.active };
+            if self.integrated {
+                let c = titlebar::Chrome {
+                    title: &self.title_text(),
+                    buttons: &self.buttons,
+                    hover: self.hover,
+                    maximized: self.window.is_maximized(),
+                };
+                titlebar::row(&b, self.grid.cols as usize, g, &c)
+            } else {
+                ui::tab_bar(&b, self.grid.cols as usize, g)
             }
         });
         let tab = self.tab();

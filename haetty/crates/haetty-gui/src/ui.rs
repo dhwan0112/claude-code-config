@@ -190,31 +190,41 @@ pub struct TabView<'a> {
     pub host: Option<String>,
 }
 
-pub fn tab_share(cols: usize, n: usize) -> usize {
-    (cols / n.max(1)).clamp(6, 32)
+#[derive(Clone)]
+pub struct Bar<'a> {
+    pub tabs: &'a [TabView<'a>],
+    pub widths: Vec<usize>,
+    pub active: usize,
 }
 
-pub fn tab_bar(tabs: &[TabView], active: usize, cols: usize, g: Greys) -> Vec<Cell> {
-    tab_bar_in(tabs, active, cols, g, true)
+impl<'a> Bar<'a> {
+    #[cfg(test)]
+    pub fn auto(tabs: &'a [TabView<'a>], active: usize, cols: usize) -> Bar<'a> {
+        Bar { tabs, widths: crate::tabwidth::auto(tabs, cols), active }
+    }
 }
 
-pub fn tab_bar_dim(tabs: &[TabView], active: usize, cols: usize, g: Greys) -> Vec<Cell> {
-    tab_bar_in(tabs, active, cols, g, false)
+pub fn tab_bar(bar: &Bar, cols: usize, g: Greys) -> Vec<Cell> {
+    tab_bar_in(bar, cols, g, true)
 }
 
-fn tab_bar_in(tabs: &[TabView], active: usize, cols: usize, g: Greys, focused: bool) -> Vec<Cell> {
+pub fn tab_bar_dim(bar: &Bar, cols: usize, g: Greys) -> Vec<Cell> {
+    tab_bar_in(bar, cols, g, false)
+}
+
+fn tab_bar_in(bar: &Bar, cols: usize, g: Greys, focused: bool) -> Vec<Cell> {
+    use crate::tabwidth::{cells, HINT, MIN};
     let mut row = vec![blank(g.dim, g.bg); cols];
-    if tabs.is_empty() || cols == 0 {
+    if bar.tabs.is_empty() || cols == 0 {
         return row;
     }
-    let share = tab_share(cols, tabs.len());
     let mut x = 0;
-    for (i, t) in tabs.iter().enumerate() {
+    for (i, t) in bar.tabs.iter().enumerate() {
         if x >= cols {
             break;
         }
-        let end = (x + share).min(cols);
-        let is_active = i == active;
+        let end = (x + bar.widths.get(i).copied().unwrap_or(MIN)).min(cols);
+        let is_active = i == bar.active;
         let bg = g.bg;
         let fg = if focused && is_active && !t.exited { g.strong } else { g.dim };
         let bold = focused && is_active;
@@ -240,10 +250,11 @@ fn tab_bar_in(tabs: &[TabView], active: usize, cols: usize, g: Greys, focused: b
         if let Some((m, color)) = mark {
             cx = put(&mut row[..end], cx, m, color, bg, true);
         }
-        let hint = if t.clear && end.saturating_sub(cx) >= 10 { " /clear" } else { "" };
+        let name_w = cells(t.name);
+        let hint = if t.clear && end.saturating_sub(cx) >= cells(HINT) + 1 + name_w.clamp(1, 3) { HINT } else { "" };
         let room = end.saturating_sub(cx + 1 + hint.len());
         let host = t.host.as_deref().map(|h| format!(" {h}")).unwrap_or_default();
-        let hw = host.chars().count().min(room.saturating_sub(4));
+        let hw = cells(&host).min(room.saturating_sub(name_w.min(4)));
         cx = put(&mut row[..end], cx, &fit(t.name, room - hw), fg, bg, bold);
         if hw > 0 {
             put(&mut row[..end], cx, &fit(&host, hw), g.dim, bg, false);
@@ -1194,7 +1205,7 @@ mod tests {
                 host: None,
             },
         ];
-        let row = tab_bar(&tabs, 0, 40, g);
+        let row = tab_bar(&Bar::auto(&tabs, 0, 40), 40, g);
         let text: String = row.iter().map(|c| if c.text.is_empty() { " " } else { c.text.as_str() }).collect();
         assert!(text.starts_with(" 1 ◦ one"), "{text:?}");
         assert_eq!(text.matches('◦').count(), 1, "only the observable tab: {text:?}");
@@ -1218,8 +1229,8 @@ mod tests {
         let text = |row: &[Cell]| -> String {
             row.iter().map(|c| if c.text.is_empty() { " " } else { c.text.as_str() }).collect()
         };
-        let plain = tab_bar(&[tab(false)], 0, 50, g);
-        let marked = tab_bar(&[tab(true)], 0, 50, g);
+        let plain = tab_bar(&Bar::auto(&[tab(false)], 0, 50), 50, g);
+        let marked = tab_bar(&Bar::auto(&[tab(true)], 0, 50), 50, g);
         assert!(text(&plain).contains("kim@pauli: ~/src pauli") && !text(&plain).contains(" ts"), "{:?}", text(&plain));
         assert!(text(&marked).contains("kim@pauli: ~/src pauli ts"), "{:?}", text(&marked));
         let at = text(&marked).find("pauli ts").unwrap() + "pauli ".len();
@@ -1241,8 +1252,8 @@ mod tests {
             console_host,
             host: None,
         };
-        let plain = tab_bar(&[tab("one", false), tab("two", false)], 0, 40, g);
-        let marked = tab_bar(&[tab("one", false), tab("two", true)], 0, 40, g);
+        let plain = tab_bar(&Bar::auto(&[tab("one", false), tab("two", false)], 0, 40), 40, g);
+        let marked = tab_bar(&Bar::auto(&[tab("one", false), tab("two", true)], 0, 40), 40, g);
         let text = |row: &[Cell]| -> String {
             row.iter().map(|c| if c.text.is_empty() { " " } else { c.text.as_str() }).collect()
         };
@@ -1251,7 +1262,7 @@ mod tests {
         assert!(text(&marked).contains(" 2 † two"), "after the tab's number: {:?}", text(&marked));
         let mark = marked.iter().find(|c| c.text == "†").unwrap();
         assert_eq!(mark.fg, Some(g.dim), "dim, not an accent colour");
-        assert_eq!(plain[..20], marked[..20], "the other tab's share is the same cells");
+        assert_eq!(plain[..7], marked[..7], "the other tab keeps its cells");
         assert_eq!(plain.len(), marked.len());
     }
 
@@ -1280,7 +1291,7 @@ mod tests {
                 host: None,
             },
         ];
-        let row = tab_bar(&tabs, 0, 40, g);
+        let row = tab_bar(&Bar::auto(&tabs, 0, 40), 40, g);
         let text: String = row.iter().map(|c| if c.text.is_empty() { " ".into() } else { c.text.clone() }).collect();
         assert!(text.starts_with(" 1 one") && text.contains("2 two"), "{text}");
         assert_eq!(row[1].bg, Some(BG));
@@ -1452,7 +1463,7 @@ mod tests {
             console_host: false,
             host: None,
         };
-        let bar = tab_bar(&[tv("a"), tv("b")], 1, 4, g);
+        let bar = tab_bar(&Bar::auto(&[tv("a"), tv("b")], 1, 4), 4, g);
         let out = Compose {
             dock: 0,
             screen: &s,
@@ -1549,9 +1560,9 @@ mod tests {
         };
         let tabs = [tv(label), tv("z")];
         if focused {
-            tab_bar(&tabs, 0, cols as usize, g)
+            tab_bar(&Bar::auto(&tabs, 0, cols as usize), cols as usize, g)
         } else {
-            tab_bar_dim(&tabs, 0, cols as usize, g)
+            tab_bar_dim(&Bar::auto(&tabs, 0, cols as usize), cols as usize, g)
         }
     }
 
@@ -1751,10 +1762,10 @@ mod tests {
             console_host: false,
             host: None,
         };
-        let marked = text(&tab_bar(std::slice::from_ref(&tab), 0, 40, g));
+        let marked = text(&tab_bar(&Bar::auto(std::slice::from_ref(&tab), 0, 40), 40, g));
         assert!(marked.contains("/clear"), "{marked}");
         tab.clear = false;
-        assert!(!text(&tab_bar(std::slice::from_ref(&tab), 0, 40, g)).contains("/clear"));
+        assert!(!text(&tab_bar(&Bar::auto(std::slice::from_ref(&tab), 0, 40), 40, g)).contains("/clear"));
     }
 
     #[test]
@@ -1770,7 +1781,7 @@ mod tests {
             console_host: false,
             host: None,
         };
-        let row = tab_bar(&[tv("one"), tv("two"), tv("three")], 1, 60, g);
+        let row = tab_bar(&Bar::auto(&[tv("one"), tv("two"), tv("three")], 1, 60), 60, g);
         assert!(row.iter().all(|c| c.bg == Some(g.bg)), "no band: the terminal's background everywhere");
         let line = |c: &Cell| c.flags.has(CellFlags::TAB_ACTIVE);
         let t = text(&row);
@@ -1815,7 +1826,7 @@ mod tests {
                 host: None,
             },
         ];
-        let row = tab_bar(&tabs, 0, 60, g);
+        let row = tab_bar(&Bar::auto(&tabs, 0, 60), 60, g);
         let t = text(&row);
         assert!(t.contains("1 a") && t.contains("2 ● b") && t.contains("3 ? c"), "{t}");
         assert!(row.iter().any(|c| c.text == "●" && c.fg == Some(g.wait)));
@@ -1862,7 +1873,7 @@ mod tests {
             let t = Theme::builtin(name).unwrap();
             let g = Greys::new(t.foreground, t.background, &t.palette);
             assert_eq!((g.bg, g.strong, g.wait, g.ask), (t.background, t.foreground, t.palette[3], t.palette[9]));
-            let row = tab_bar(&tabs, 0, 60, g);
+            let row = tab_bar(&Bar::auto(&tabs, 0, 60), 60, g);
             assert!(row.iter().any(|c| c.text == "●" && c.fg == Some(t.palette[3])), "{name}");
             assert!(row.iter().any(|c| c.text == "?" && c.fg == Some(t.palette[9])), "{name}");
             let mut i = ClaudeInfo { context_pct: Some(97.0), ..Default::default() };

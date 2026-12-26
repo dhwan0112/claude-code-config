@@ -361,13 +361,13 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
             host: None,
         },
     ];
-    let bar = ui::tab_bar(&tabs, 0, COLS as usize, g);
+    let bar = ui::tab_bar(&ui::Bar::auto(&tabs, 0, COLS as usize), COLS as usize, g);
     out.push(("tabs", Compose { tab_bar: Some(bar), ..compose(&s) }.build(), None, None));
     #[cfg(windows)]
     {
         let mut hosted = tabs.clone();
         hosted[2].console_host = true;
-        let bar = ui::tab_bar(&hosted, 0, COLS as usize, g);
+        let bar = ui::tab_bar(&ui::Bar::auto(&hosted, 0, COLS as usize), COLS as usize, g);
         out.push(("tabs-console-host", Compose { tab_bar: Some(bar), ..compose(&s) }.build(), None, None));
     }
 
@@ -384,7 +384,9 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
         console_host: false,
         host: None,
     }];
-    let row = titlebar::row(&one, 0, COLS as usize, g, "~/projects/haetty", &b, None, false);
+    let span = titlebar::layout(COLS as usize, &b).tabs.len();
+    let c = titlebar::Chrome { title: "~/projects/haetty", buttons: &b, hover: None, maximized: false };
+    let row = titlebar::row(&ui::Bar::auto(&one, 0, span), COLS as usize, g, &c);
     out.push(("integrated-title", Compose { tab_bar: Some(row), ..compose(&s) }.build(), None, None));
     let two = [
         one[0].clone(),
@@ -399,7 +401,8 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
             host: None,
         },
     ];
-    let row = titlebar::row(&two, 0, COLS as usize, g, "", &b, Some(Button::Close), false);
+    let c = titlebar::Chrome { title: "", buttons: &b, hover: Some(Button::Close), maximized: false };
+    let row = titlebar::row(&ui::Bar::auto(&two, 0, span), COLS as usize, g, &c);
     out.push(("integrated-tabs", Compose { tab_bar: Some(row), ..compose(&s) }.build(), None, None));
 
     let info = claude_info();
@@ -495,7 +498,7 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
             host: None,
         },
     ];
-    let bar = ui::tab_bar(&tabs, 0, COLS as usize, g);
+    let bar = ui::tab_bar(&ui::Bar::auto(&tabs, 0, COLS as usize), COLS as usize, g);
     let rows = [
         crate::sidebar::WorkerRow {
             text: format!("{} t1 Fix the parser · verified", W::Verified.glyph()),
@@ -1657,12 +1660,12 @@ fn update_mark_dumps() {
     let keys = crate::keymap::Keymap::default();
     let pal = ui::Palette { query: "upd".into(), ..Default::default() };
     let a = Compose {
-        tab_bar: Some(ui::tab_bar(&tabs, 0, COLS as usize, g)),
+        tab_bar: Some(ui::tab_bar(&ui::Bar::auto(&tabs, 0, COLS as usize), COLS as usize, g)),
         palette: Some((&pal, &keys)),
         ..compose(&s, &acc)
     }
     .build();
-    let mut bar = ui::tab_bar(&tabs, 0, COLS as usize, g);
+    let mut bar = ui::tab_bar(&ui::Bar::auto(&tabs, 0, COLS as usize), COLS as usize, g);
     if let Some(c) = bar.last_mut() {
         *c = Cell { text: "\u{2191}".into(), ..ui::blank(g.dim, t.background) };
     }
@@ -2115,7 +2118,7 @@ fn processes_sidebar_parts(
         console_host: false,
         host: None,
     };
-    let bar = ui::tab_bar(&[tab], 0, cols as usize, g);
+    let bar = ui::tab_bar(&ui::Bar::auto(&[tab], 0, cols as usize), cols as usize, g);
     let m = crate::sidebar::Model {
         claude: None,
         folder: "~/src/app".into(),
@@ -2200,7 +2203,7 @@ fn ssh_status_parts(t: &Theme, g: Greys, cols: u16, rows: u16) -> (Vec<Cell>, Ve
         tab("kim@vanda: ~/md", Attention::Ask, Some("vanda")),
         tab("kim@nscc: ~", Attention::Wait, Some("nscc")),
     ];
-    let bar = ui::tab_bar(&tabs, 0, cols as usize, g);
+    let bar = ui::tab_bar(&ui::Bar::auto(&tabs, 0, cols as usize), cols as usize, g);
     let m = crate::sidebar::Model {
         claude: None,
         folder: "~/run".into(),
@@ -2248,7 +2251,7 @@ fn remote_tab_marked(t: &Theme, g: Greys, cols: u16, rows: u16, mark: &str) -> (
         host: host.map(String::from),
     };
     let tabs = [tab("bash", None), tab("kim@pauli: ~/src", Some(mark))];
-    let bar = ui::tab_bar(&tabs, 1, cols as usize, g);
+    let bar = ui::tab_bar(&ui::Bar::auto(&tabs, 1, cols as usize), cols as usize, g);
     let m = crate::sidebar::Model {
         claude: None,
         folder: "/home/kim/src".into(),
@@ -2297,7 +2300,7 @@ fn remote_sidebar_parts(t: &Theme, g: Greys, cols: u16, rows: u16) -> (Vec<Cell>
         host: host.map(String::from),
     };
     let tabs = [tab("bash", None), tab("kim@pauli: ~/src/parser", Some("pauli"))];
-    let bar = ui::tab_bar(&tabs, 1, cols as usize, g);
+    let bar = ui::tab_bar(&ui::Bar::auto(&tabs, 1, cols as usize), cols as usize, g);
     let git = crate::sidebar::GitSummary {
         top: "/home/kim/src/parser".into(),
         files: vec![
@@ -2373,7 +2376,7 @@ fn ssh_tab_parts(t: &Theme, g: Greys, cols: u16, rows: u16) -> (Vec<Cell>, Vec<V
         host: host.map(String::from),
     };
     let tabs = [tab("bash", false, None), tab("kim@pauli: ~ [exited 255]", true, Some("pauli"))];
-    let bar = ui::tab_bar(&tabs, 1, cols as usize, g);
+    let bar = ui::tab_bar(&ui::Bar::auto(&tabs, 1, cols as usize), cols as usize, g);
     let m = crate::sidebar::Model {
         claude: None,
         folder: "~".into(),
@@ -2621,7 +2624,7 @@ fn update_lessons_dumps() {
             let base = Compose {
                 cols,
                 rows: rows_n,
-                tab_bar: Some(ui::tab_bar(&tabs, 0, cols as usize, g)),
+                tab_bar: Some(ui::tab_bar(&ui::Bar::auto(&tabs, 0, cols as usize), cols as usize, g)),
                 panel: Some(panel),
                 ..compose(&s, &t.palette)
             };
@@ -2637,7 +2640,7 @@ fn update_lessons_dumps() {
             let c = Compose {
                 cols,
                 rows: rows_n,
-                tab_bar: Some(ui::tab_bar(&tabs, 0, cols as usize, g)),
+                tab_bar: Some(ui::tab_bar(&ui::Bar::auto(&tabs, 0, cols as usize), cols as usize, g)),
                 palette: Some((&note, &keys)),
                 ..compose(&s, &t.palette)
             };
@@ -2646,7 +2649,7 @@ fn update_lessons_dumps() {
             let c = Compose {
                 cols,
                 rows: rows_n,
-                tab_bar: Some(ui::tab_bar(&tabs, 0, cols as usize, g)),
+                tab_bar: Some(ui::tab_bar(&ui::Bar::auto(&tabs, 0, cols as usize), cols as usize, g)),
                 settings: Some((view.draw(cols as usize, area, g), None)),
                 ..compose(&s, &t.palette)
             };

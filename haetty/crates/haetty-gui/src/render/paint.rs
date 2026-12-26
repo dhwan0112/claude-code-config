@@ -837,7 +837,7 @@ mod tests {
             accents: &t.palette,
             cols,
             rows,
-            tab_bar: Some(ui::tab_bar(&tabs, 0, cols as usize, g)),
+            tab_bar: Some(ui::tab_bar(&ui::Bar::auto(&tabs, 0, cols as usize), cols as usize, g)),
             status: Some(ui::status_row_gear(Some(&info), cols as usize, g, "", false, true, false)),
             panel: None,
             diff: None,

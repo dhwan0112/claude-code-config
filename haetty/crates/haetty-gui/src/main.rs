@@ -71,6 +71,7 @@ mod sidebar;
 mod syntax;
 mod tabnames;
 mod tabsets;
+mod tabwidth;
 mod tailnet;
 mod tailnet_setup;
 mod tasks;

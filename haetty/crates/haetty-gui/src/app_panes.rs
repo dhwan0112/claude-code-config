@@ -38,7 +38,7 @@ impl Geo {
         self.shown.panes.iter().find(|p| p.pane == pane).map(|p| p.rect)
     }
 
-    fn bar(&self, pane: usize) -> bool {
+    pub(super) fn bar(&self, pane: usize) -> bool {
         self.bars.get(pane).copied().unwrap_or(false)
     }
 }
@@ -181,14 +181,6 @@ impl Win {
         self.panes.is_split() && self.cfg.sidebar_auto && self.sidebar_shown && self.panel_cols() == 0
     }
 
-    pub(super) fn title_tabs(&self) -> usize {
-        if self.panes.is_split() {
-            0
-        } else {
-            self.tabs.len()
-        }
-    }
-
     fn frame(&self) -> Frame {
         let panel = self.panel_cols();
         Frame {
@@ -201,7 +193,7 @@ impl Win {
         }
     }
 
-    fn geo(&self) -> Geo {
+    pub(super) fn geo(&self) -> Geo {
         geo_with(&self.panes, self.frame())
     }
 
@@ -327,7 +319,7 @@ impl Win {
         self.geo().shown.panes.iter().any(|p| self.panes.active_of(p.pane) == Some(uid))
     }
 
-    fn tab_view<'a>(&self, i: usize, name: &'a str) -> TabView<'a> {
+    pub(super) fn tab_view<'a>(&self, i: usize, name: &'a str) -> TabView<'a> {
         let t = &self.tabs[i];
         TabView {
             name,
@@ -367,13 +359,14 @@ impl Win {
                     .filter_map(|u| self.index_of(*u))
                     .map(|i| self.tab_view(i, names[i].as_str()))
                     .collect();
+                let b = ui::Bar { tabs: &views, widths: self.pane_widths(placed.pane).to_vec(), active: pane.active };
                 if focused {
-                    ui::tab_bar(&views, pane.active, r.cols as usize, g)
+                    ui::tab_bar(&b, r.cols as usize, g)
                 } else {
-                    ui::tab_bar_dim(&views, pane.active, r.cols as usize, g)
+                    ui::tab_bar_dim(&b, r.cols as usize, g)
                 }
             });
-            let more = (geo.shown.folded && bar.is_some()).then(|| format!("{}/2", self.panes.focus() + 1));
+            let more = (geo.shown.folded && bar.is_some()).then(|| self.fold_mark());
             let tab = self.panes.active_of(placed.pane).and_then(|u| self.index_of(u));
             let screen = tab.map(|i| self.tabs[i].snap.as_ref().unwrap_or(empty));
             let status = tab.filter(|&i| self.tabs[i].integrated && docked == 0).map(|i| {
@@ -477,9 +470,8 @@ impl Win {
         let before = self.panes.focused_tab();
         if geo.bar(pane) && row == r.y {
             let n = self.panes.pane(pane).map_or(0, |x| x.tabs.len());
-            let share = ui::tab_share(r.cols as usize, n).max(1);
-            let i = (col - r.x) as usize / share;
-            if !(i < n && self.panes.select_index(pane, i)) {
+            let i = crate::tabwidth::tab_at(self.pane_widths(pane), (col - r.x) as usize);
+            if !i.is_some_and(|i| i < n && self.panes.select_index(pane, i)) {
                 self.panes.set_focus(pane);
             }
         } else if pane == self.panes.focus() {

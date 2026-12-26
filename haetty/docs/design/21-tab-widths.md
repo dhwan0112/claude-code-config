@@ -118,8 +118,8 @@ Ctrl+Shift chords are scarce (§3.11) and the mouse is the main way.
 
 ## 21.8 Code
 
-`crates/haetty-gui/src/tabwidth.rs` (pure, unit-tested): `cells`, `marks`, `natural`, `needs`, `layout`, `starts`,
-`tab_at`, `boundary_at`, `clamp_max`, `Shape`, `Memo`. `ui::Bar { tabs, widths, active }` is what `ui::tab_bar`,
+`crates/haetty-gui/src/tabwidth.rs` (pure, unit-tested): `cells`, `marks`, `natural`, `needs`, `layout`, `tab_at`,
+`boundary_at` (built under `cfg(test)` until feature 3 calls it), `clamp_max`, `Shape`, `Memo`. `ui::Bar { tabs, widths, active }` is what `ui::tab_bar`,
 `ui::tab_bar_dim` and `titlebar::row` draw; `titlebar::hit` and `app_panes::pane_press` take the same widths.
 `ui::tab_share` is gone. Usage: `docs/code/haetty-gui.md`, sections `tabwidth.rs`, `app_tabs.rs`, `ui.rs`,
 `titlebar.rs`, `app_panes.rs`.
