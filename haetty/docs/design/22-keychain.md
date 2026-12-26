@@ -120,14 +120,54 @@ Rules:
   `more`), a package installer (`apt install`, `apt-get install`, `dnf install`, `pacman -S`, `pip install`, `npm -g`),
   `systemctl edit`, and any word with a shell wildcard or redirection. These give a full root shell, or can.
 - Claude cannot change the list. It is edited only in the settings panel, from the person's keys, and every change
-  needs the YubiKey (D3). A program of the same login can still write any file haetty keeps, so the list needs an
-  anchor that program cannot forge; how, is D9.
+  needs the YubiKey (D3). A program of the same login can still write any file haetty keeps, so the list carries a
+  check value that program cannot forge: the day's check below (D9, decided).
 - The operating system's own way does the same and is stronger: a sudoers rule `NOPASSWD:` for that exact command,
   written by the person as root, which no program of the user can change. The settings panel can show the line to
   paste, for a person who prefers it; haetty's own list is what D3 decided.
 
 This list is an explicit exception to answer 1's "sudo는 매번 직접 확인" (confirmed each time): a listed command runs
 unconfirmed. The person chose it (D3).
+
+**The day's check** (D9, decided: "네, 하루 한 번 터치"). The details below are this document's **proposal**.
+
+- **The check value.** The list file is stored with a check value: an HMAC-SHA-256 over the file's bytes. Its key, the
+  list key, comes from the YubiKey's `hmac-secret` for a salt of its own, apart from the store's key. The check value is
+  not secret and sits next to the list. Without the YubiKey's touch, no program can make a value that verifies.
+- **Once a day.** At the first listed request of the day, the line of §22.8 shows `check today's command list · touch
+  the key`. After the touch, the window derives the list key, verifies the file and keeps two things: the list as it
+  verified (parsed, in the window's memory) and the list key. If the value does not verify, the list is not used, and
+  every request asks as in §22.4.
+- **Where they live.** Both live only in the window process's memory, in a type without `Debug` or `Display`. They are
+  never written to a file, the event log, a crash text, the clipboard or the screen snapshot; tests check this with a
+  fake key (§22.10). An event says only `list_check` with the outcome (`verified`, `not_verified`, `ended`) and
+  `ran_listed` with the entry's name the person gave it, never its words.
+- **What ends the day** (recommended). Any of the following ends it, and the list key is cleared:
+  - 04:00 local time. A fixed hour outside a working evening, so a night's work started before midnight is not cut
+    off; a 24-hour clock from the touch would move later each day;
+  - the end of the window process: a restart, an update or a crash. A restart of the daemon alone does not end it,
+    because the window holds the key;
+  - sleep or hibernation, and signing out;
+  - the person's own `forget the list check` in the palette or the settings panel.
+  Locking the screen (Win+L) does **not** end it. The list exists so that its commands run while the person is away,
+  and Claude works on while the screen is locked. A locked screen also cannot show the touch line, so ending the day at
+  lock would refuse the list exactly when it is meant to serve. The person may choose "lock ends it" in the settings
+  instead (D10).
+- **A changed file.** Requests are judged only against the list as it verified in memory, never against the file as it
+  is now. At each request, the window compares the file's current bytes with the verified ones. If they differ, the
+  file was changed outside the settings panel, so the day's check ends at once. That request and the next ones ask as
+  in §22.4, until the next touch. The line says `the command list changed outside the settings · touch to check it`.
+- **A change by the person.** Every change in the settings panel needs the YubiKey's touch (and PIN, by D8). The
+  window writes the new list and its new check value and keeps the new list as verified. The day goes on.
+- **What a program of the same login can still do** while the day's check holds:
+  - prevented: running any command not on the list without the line and a touch; adding to the list or changing it
+    (its value would not verify and would end the day); getting the password, the store's key or the list key (no
+    message returns them); running a listed command on another host or as another user (the entry names both).
+  - not prevented: having a listed command run, as often as it likes, without the person seeing it at the time. Each
+    such run leaves a dim line on the tab that asked, `ran listed: NAME`, and the event above. A per-entry limit
+    (for example, three runs an hour) is a choice for KC2. A program reading the window's memory while the check
+    holds could take the list key (R5, out of scope); with it, the program could make a verifying list for the rest
+    of the day, until 04:00 or a restart.
 
 ## 22.5 ssh: logins and keys
 
@@ -238,9 +278,11 @@ a fake `ssh` and a test store with a test gesture. Never a real sudo, host, Hell
   - a request through every role and through a bridge only asks;
   - no reply type carries a value;
   - the half-second rule and `y` against Enter;
-  - with the proposed list, the refused registrations.
-- **The path test:** a fake secret reaches only the fake sudo. It appears in no log, event, crash message, frame,
-  environment or file of the run folder.
+  - the list's refused registrations;
+  - the day's check: a list that verifies and one that does not, a file changed after the check, the 04:00 end, the
+    end at a restart, sleep and sign-out, and no end at a lock (unless D10 says otherwise).
+- **The path test:** a fake secret reaches only the fake sudo, and a fake list key stays in the window's memory.
+  Neither appears in a log, event, crash message, frame, environment or file of the run folder.
 - **The window test per platform:** a request, the line, a test gesture, the run, on a desktop of its own (Windows
   `HAETTY_E2E_QUIET=1`), and frames for the lines.
 - **Later, by the person:** the real store on the Windows PC with one test item and a test host account, removed
@@ -298,8 +340,8 @@ The YubiKey the person has replaces "until a YubiKey" in point 2.
   Touch alone means fewer steps, but a person at the desk cannot tell a program's request from haetty's without the
   line of §22.8. Recommended: PIN and touch for the store and the list, touch alone for a confirmed sudo, if KC0 shows
   that a touch-only assertion still gives the value only after the touch.
-- **D9, open (new): what anchors the list of D3.** A file of the login can be rewritten by any program of the login, its
-  check value included, unless the check needs something that program cannot get. Choices:
+- **D9, decided: (b), one touch a day** ("네, 하루 한 번 터치"); the details are in §22.4 "The day's check". The
+  choices were:
   - (a) the list signed by a YubiKey PIV slot with touch policy "Always" [L2]. haetty reads the public key from the
     key itself at each check, with no touch; a change needs a touch. It takes one PIV slot, which changes the key's
     setup.
@@ -307,7 +349,7 @@ The YubiKey the person has replaces "until a YubiKey" in point 2.
     day's first touch and keeps that key in the window's memory for the day (R5), so listed commands then run without
     a gesture.
   - (c) sudoers `NOPASSWD` lines on each host, root-owned, written by the person.
-  Recommended: (b). It leaves the key's setup as it is and needs one touch a day.
+- **D10, open (new): does locking the screen end the day's check?** Recommended: no (§22.4, "What ends the day").
 
 ## 22.13 Remaining risks
 
@@ -326,6 +368,8 @@ The YubiKey the person has replaces "until a YubiKey" in point 2.
   window itself and, if the person touches and types the PIN there, get the data key. Mitigation: haetty's line comes
   first, and a security-key window without it is not haetty's. KC0's step B5 checks that no value comes without the
   touch.
+- **R7. The list key stays in the window's memory for the day** (§22.4). A program that reads that memory can forge a
+  list until the day ends. This is the price of one touch a day, which the person chose (D9).
 
 ## 22.14 KC0, the check, and the stages
 
