@@ -72,6 +72,8 @@ mod app_sessions;
 mod app_settings;
 #[path = "app_sidebar.rs"]
 mod app_sidebar;
+#[path = "app_sysbar.rs"]
+mod app_sysbar;
 
 const CONFIRM: Duration = Duration::from_secs(3);
 const PROFILE_WAIT: Duration = Duration::from_millis(1500);
@@ -119,6 +121,7 @@ pub enum UserEvent {
     Answer(Option<String>, Box<haetty_proto::query::Answer>),
     HostSessions(String, Option<Vec<SessionInfo>>),
     Git(crate::gitscreen::Event),
+    Sysbar(crate::sysusage::Sample),
 }
 
 #[derive(Debug)]
@@ -509,6 +512,7 @@ struct Win {
     gear_press: bool,
     previewing: bool,
     pending_relayout: Option<Instant>,
+    sysbar: app_sysbar::Sysbar,
     updater: crate::updater::Updater,
     restart_req: Option<Option<String>>,
     quit: Option<i32>,
@@ -562,7 +566,8 @@ impl App {
         };
         #[cfg(not(all(unix, not(target_os = "macos"))))]
         let buttons = titlebar::ButtonLayout::none();
-        let requested_grid = GridSize::new(self.opts.cols, self.opts.rows + u16::from(integrated));
+        let foot = crate::sysbar_place::reserved(self.opts.config.sysbar);
+        let requested_grid = GridSize::new(self.opts.cols, self.opts.rows + u16::from(integrated) + foot);
         let (w, h) = Layout { cell: painter.cell_metrics(), padding: pad0.min, balance: pad0.balance }
             .window_size(requested_grid.cols, requested_grid.rows);
         log::info!(
@@ -752,6 +757,7 @@ impl App {
             gear_press: false,
             previewing: false,
             pending_relayout: None,
+            sysbar: app_sysbar::Sysbar::start(&self.opts.config, &self.proxy),
             updater: {
                 let proxy = self.proxy.clone();
                 crate::updater::Updater::start(
@@ -1076,7 +1082,7 @@ impl Win {
         }
         let (col, row) = self.layout.cell_at(self.origin(), self.mouse.x, self.mouse.y, self.grid);
         let x1 = self.grid.cols.saturating_sub(self.panel_cols());
-        row >= self.top() && col >= x1.saturating_sub(self.dock_cols()) && col < x1
+        row >= self.top() && !self.sysbar_place().owns(row) && col >= x1.saturating_sub(self.dock_cols()) && col < x1
     }
 
     fn overlay_cols(&self) -> u16 {
@@ -1092,7 +1098,7 @@ impl Win {
             !self.panes.is_split()
                 && self.tabs.get(self.active).is_some_and(|t| t.integrated)
                 && self.panel_cols() == 0,
-        )
+        ) + self.sysbar_place().foot()
     }
 
     fn tab(&self) -> &Tab {
@@ -2207,6 +2213,8 @@ impl Win {
             }
             Action::StatusPanel => {
                 self.sidebar_focus = false;
+                let foot = self.sysbar_place().foot();
+                self.sysbar.freeze();
                 if self.sidebar_wide() {
                     self.sidebar_shown = !self.sidebar_shown;
                     self.save_ui();
@@ -2215,6 +2223,9 @@ impl Win {
                     self.sidebar_overlay = !self.sidebar_overlay;
                     self.sidebar_sel = None;
                     self.full = true;
+                    if self.sysbar_place().foot() != foot {
+                        self.relayout();
+                    }
                     self.recompose();
                 }
             }
@@ -2538,6 +2549,8 @@ impl Win {
             .map_or((self.theme.foreground, self.theme.background), |s| (s.default_fg, s.default_bg));
         let settings = self.draw_settings(ui::Greys::new(fg0, bg0, &self.theme.palette));
         let gear_at = self.gear_place();
+        let place = self.sysbar_place();
+        let sysbar = self.sysbar_bar();
         let (fg, bg) = (self.theme.foreground, self.theme.background);
         let empty = Snapshot { default_fg: fg, default_bg: bg, ..Default::default() };
         self.inline_update();
@@ -2585,10 +2598,10 @@ impl Win {
             )
         });
         let pc = docked.max(self.overlay_cols() as usize);
-        let area = (self.grid.rows as usize).saturating_sub(self.top() as usize + usize::from(status.is_some()));
+        let area = (place.body() as usize).saturating_sub(self.top() as usize + usize::from(status.is_some()));
         let mut new_hits = vec![];
         let panel = (pc > 0).then(|| {
-            let (rows, hits) = self.sidebar_rows(pc, area, g);
+            let (rows, hits) = self.sidebar_rows(pc, place.panel_rows(area), g);
             new_hits = hits;
             rows
         });
@@ -2625,8 +2638,9 @@ impl Win {
         };
         let settings = settings.or(agent_rows);
         let remote_line = self.remote_line();
-        let (pane_areas, sep) = self.pane_areas(g, &names, &empty, gear_at, &diff_key);
-        let mut next = Compose {
+        let pane_gear = gear_at.map(|(row, col)| (place.above(row), col));
+        let (pane_areas, sep) = self.pane_areas(g, &names, &empty, pane_gear, &diff_key);
+        let next = Compose {
             dock: self.dock_cols() as usize,
             screen,
             accents: &self.theme.palette,
@@ -2643,7 +2657,7 @@ impl Win {
                 .map(|(h, _)| h.as_str())
                 .or(remote_line.as_deref())
                 .or(self.tab().dropped().then_some(crate::hosts::LOST_LINE)),
-            link: self.link_hover.as_deref().map(|l| (l, self.link_row(), self.link_note.as_deref())),
+            link: self.link_hover.as_deref().map(|l| (l, self.link_row(sysbar.as_ref(), l), self.link_note.as_deref())),
             settings,
             gear: gear_at.map(|(row, col)| ui::Gear {
                 row,
@@ -2653,8 +2667,8 @@ impl Win {
             }),
             panes: pane_areas,
             sep,
-        }
-        .build();
+        };
+        let mut next = place.compose(sysbar.as_ref(), next);
         self.inline_paint(&mut next);
         self.mark_selection(&mut next);
         self.sidebar_hits = new_hits;
@@ -2693,14 +2707,9 @@ impl Win {
         snap.cell(col, row)?.link.clone()
     }
 
-    fn link_row(&self) -> usize {
-        let bottom = (self.grid.rows as usize).saturating_sub(1);
+    fn link_row(&self, bar: Option<&crate::sysbar::Bar>, uri: &str) -> usize {
         let (_, row) = self.layout.cell_at(self.origin(), self.mouse.x, self.mouse.y, self.grid);
-        if row as usize >= bottom {
-            self.top() as usize
-        } else {
-            bottom
-        }
+        self.sysbar_place().link_row(row, self.top(), bar, uri)
     }
 
     fn update_link_hover(&mut self) {
@@ -3263,6 +3272,7 @@ impl Win {
         self.size = size;
         self.full = true;
         self.ime_at = None;
+        self.sysbar_visibility();
         if size.width == 0 || size.height == 0 {
             return;
         }
@@ -3270,6 +3280,7 @@ impl Win {
         if grid != self.grid {
             log::debug!("resize {}x{} px -> grid {}x{}", size.width, size.height, grid.cols, grid.rows);
             self.grid = grid;
+            self.sysbar.freeze();
             self.relayout();
         }
         self.redraw();
@@ -3471,6 +3482,10 @@ impl ApplicationHandler<UserEvent> for App {
                 win.sidebar_event(e);
                 return;
             }
+            UserEvent::Sysbar(s) => {
+                win.sysbar_sample(s);
+                return;
+            }
             UserEvent::Copied { to, text, cut } => {
                 win.put(to, text.0, cut);
                 return;
@@ -3618,7 +3633,8 @@ impl ApplicationHandler<UserEvent> for App {
                 win.title_hover();
                 win.update_link_hover();
                 win.gear_pointer();
-                if !win.select_motion() && win.mouse_tracking() {
+                if !win.select_motion() && win.mouse_tracking() && (!win.held.is_empty() || !win.sysbar_owns_pointer())
+                {
                     win.mouse_event(MouseAction::Motion, win.held.first().copied());
                 }
             }
@@ -3632,6 +3648,9 @@ impl ApplicationHandler<UserEvent> for App {
                         }
                         if b == MouseButton::Left && win.gear_click() {
                             win.gear_press = true;
+                            return;
+                        }
+                        if win.sysbar_owns_pointer() {
                             return;
                         }
                         if win.settings_panel.is_some() {
@@ -3713,6 +3732,7 @@ impl ApplicationHandler<UserEvent> for App {
                                 win.held.retain(|x| *x != b);
                                 return;
                             }
+                            Release::Program if !win.held.contains(&b) && win.sysbar_owns_pointer() => return,
                             Release::Program => {}
                         }
                         win.held.retain(|x| *x != b);
@@ -3726,7 +3746,7 @@ impl ApplicationHandler<UserEvent> for App {
             WindowEvent::MouseWheel { delta, .. } => {
                 let n = win.wheel.notches(delta, win.layout.cell.height);
                 if n != 0 {
-                    if win.pointer().1 < win.top() {
+                    if win.pointer().1 < win.top() || win.sysbar_owns_pointer() {
                         return;
                     }
                     if win.settings_panel.is_some() {
@@ -3752,6 +3772,7 @@ impl ApplicationHandler<UserEvent> for App {
             WindowEvent::Focused(f) => {
                 log::debug!("focused {f}");
                 win.focused = f;
+                win.sysbar_visibility();
                 if !f {
                     win.forget_eaten();
                 }
@@ -3766,9 +3787,12 @@ impl ApplicationHandler<UserEvent> for App {
                 win.full = true;
                 win.redraw();
             }
-            WindowEvent::Occluded(false) => {
-                win.full = true;
-                win.redraw();
+            WindowEvent::Occluded(hidden) => {
+                win.sysbar_occluded(hidden);
+                if !hidden {
+                    win.full = true;
+                    win.redraw();
+                }
             }
             _ => {}
         }

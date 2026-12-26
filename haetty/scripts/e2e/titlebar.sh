@@ -13,7 +13,8 @@ eval "$(xdotool getwindowgeometry --shell $GW)"
 grep -q "decorations: Integrated on X11 -> Integrated" $W/gui.log && ok "integrated on request (X11)" || bad "decorations" "$(grep decorations: $W/gui.log)"
 grep -m1 "title buttons from" $W/gui.log | sed 's/^/  /'
 s=$(sizes); [ "$s" = "sh=60x10" ] && ok "the program keeps its 60x10 (the title row is extra)" || bad "size" "$s"
-CW=$(( (WIDTH - 20) / 60 )); CH=$(( (HEIGHT - 12) / 11 )); OX=$(( (WIDTH - 60*CW) / 2 )); OY=$(( (HEIGHT - 11*CH) / 2 ))
+TR=$(( 11 + SYSBAR_ROWS ))
+CW=$(( (WIDTH - 20) / 60 )); CH=$(( (HEIGHT - 12) / TR )); OX=$(( (WIDTH - 60*CW) / 2 )); OY=$(( (HEIGHT - TR*CH) / 2 ))
 ty=$(( OY + CH/2 )); btn() { echo $(( OX + (60 - 9 + 3*$1 + 1) * CW + CW/2 )); }
 echo "  window ${WIDTH}x${HEIGHT}, cell ${CW}x${CH}, origin $OX,$OY"
 [ -n "$OUT" ] && pnmtopng $W/f.ppm > "$OUT/linux-x11-integrated-one-tab.png"

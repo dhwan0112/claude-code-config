@@ -49,7 +49,48 @@ pub enum Side {
 pub enum Form {
     One,
     Two,
+    #[cfg(test)]
     Stack,
+}
+
+impl Form {
+    fn two(self) -> bool {
+        self == Form::Two
+    }
+
+    #[cfg(test)]
+    fn stack(self) -> bool {
+        self == Form::Stack
+    }
+
+    #[cfg(not(test))]
+    fn stack(self) -> bool {
+        false
+    }
+
+    fn per_band(self) -> usize {
+        if self.two() {
+            2
+        } else {
+            1
+        }
+    }
+
+    fn rungs(self) -> &'static [Rung] {
+        if self.two() {
+            &NAMED_RUNGS
+        } else {
+            &RUNGS
+        }
+    }
+
+    fn wrap_rung(self) -> Rung {
+        if self.two() {
+            Rung::Wide
+        } else {
+            Rung::Bare
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -61,6 +102,7 @@ pub enum Rung {
 }
 
 pub const RUNGS: [Rung; 4] = [Rung::Wide, Rung::Tight, Rung::Short, Rung::Bare];
+const NAMED_RUNGS: [Rung; 2] = [Rung::Wide, Rung::Tight];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Room {
@@ -74,6 +116,7 @@ impl Room {
         Room { cols, keep: HINT_MIN, tail: GEAR_TAIL }
     }
 
+    #[cfg(test)]
     pub fn alone(cols: usize) -> Room {
         Room { cols, keep: 0, tail: 0 }
     }
@@ -101,7 +144,9 @@ pub struct Run {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Bar {
+    #[cfg(test)]
     pub form: Form,
+    #[cfg(test)]
     pub rung: Rung,
     pub side: Side,
     pub x0: usize,
@@ -109,6 +154,7 @@ pub struct Bar {
     pub rows: usize,
     pub runs: Vec<Run>,
     pub yielded: bool,
+    #[cfg(test)]
     pub clipped: bool,
     pub room: Room,
 }
@@ -148,6 +194,7 @@ impl Slots {
         self.settled
     }
 
+    #[cfg(test)]
     pub fn names(&self) -> Vec<&str> {
         self.gpus.iter().map(|s| s.name.as_str()).collect()
     }
@@ -215,10 +262,10 @@ fn gap(rung: Rung) -> usize {
 }
 
 fn cell_cols(form: Form, rung: Rung, label: usize) -> usize {
-    match (form, rung) {
-        (_, Rung::Bare) => VALUE_COLS,
-        (Form::Two, _) => label.max(VALUE_COLS),
-        (Form::One | Form::Stack, _) => label + 1 + VALUE_COLS,
+    match rung {
+        Rung::Bare => VALUE_COLS,
+        _ if form.two() => label.max(VALUE_COLS),
+        _ => label + 1 + VALUE_COLS,
     }
 }
 
@@ -227,9 +274,10 @@ fn widths(form: Form, rung: Rung, its: &[Item]) -> Vec<usize> {
 }
 
 fn total(form: Form, rung: Rung, cols: &[usize]) -> usize {
-    match form {
-        Form::Stack => cols.iter().copied().max().unwrap_or(0),
-        Form::One | Form::Two => LEAD + cols.iter().sum::<usize>() + gap(rung) * cols.len().saturating_sub(1),
+    if form.stack() {
+        cols.iter().copied().max().unwrap_or(0)
+    } else {
+        band_width(cols, rung)
     }
 }
 
@@ -244,68 +292,112 @@ fn fits(width: usize, room: Room) -> bool {
 }
 
 pub fn rung_for(form: Form, slots: &Slots, room: Room) -> Option<Rung> {
-    RUNGS.into_iter().find(|&r| fits(width_of(form, r, slots), room))
+    form.rungs().iter().copied().find(|&r| fits(width_of(form, r, slots), room))
 }
 
-pub fn rows_of(form: Form, slots: &Slots) -> usize {
-    match form {
-        Form::One => 1,
-        Form::Two => 2,
-        Form::Stack => slots.cells(),
+struct Plan {
+    rung: Rung,
+    fitting: bool,
+    cols: Vec<usize>,
+    bands: Vec<(usize, usize)>,
+    clipped: bool,
+}
+
+fn band_width(cols: &[usize], rung: Rung) -> usize {
+    LEAD + cols.iter().sum::<usize>() + gap(rung) * cols.len().saturating_sub(1)
+}
+
+fn pack(cols: &[usize], rung: Rung, free: usize) -> Vec<(usize, usize)> {
+    let mut bands = vec![];
+    let mut start = 0;
+    for end in 1..=cols.len() {
+        if end - start > 1 && band_width(&cols[start..end], rung) > free {
+            bands.push((start, end - 1));
+            start = end - 1;
+        }
     }
+    bands.push((start, cols.len()));
+    bands
+}
+
+fn plan(form: Form, slots: &Slots, room: Room) -> Plan {
+    let fitting = rung_for(form, slots, room);
+    let rung = fitting.unwrap_or(form.wrap_rung());
+    let cols = widths(form, rung, &items(&BarInput::default(), slots));
+    let free = room.free();
+    let whole = total(form, rung, &cols);
+    let widest = cols.iter().copied().max().unwrap_or(0);
+    let one = fitting.is_some() || form.stack() || whole <= free || LEAD + widest > free;
+    let bands = if one { vec![(0, cols.len())] } else { pack(&cols, rung, free) };
+    Plan { rung, fitting: fitting.is_some(), clipped: one && whole > free, cols, bands }
+}
+
+pub fn rows_for(form: Form, slots: &Slots, room: Room) -> usize {
+    if form.stack() {
+        return slots.cells();
+    }
+    plan(form, slots, room).bands.len() * form.per_band()
 }
 
 fn value_run(row: usize, x: usize, v: Option<u8>) -> Run {
     Run { row, x, text: value_text(v), tone: if v.is_some() { Tone::Value } else { Tone::Missing } }
 }
 
-fn runs_of(its: &[Item], cols: &[usize], form: Form, rung: Rung, width: usize) -> Vec<Run> {
+fn stack_runs(its: &[Item], rung: Rung, width: usize) -> Vec<Run> {
     let mut runs = vec![];
-    let value_row = usize::from(form == Form::Two);
-    let mut x = if form == Form::Stack { 0 } else { LEAD };
+    for (i, it) in its.iter().enumerate() {
+        let label = label_of(rung, it);
+        if !label.is_empty() {
+            runs.push(Run { row: i, x: 0, text: label.into(), tone: Tone::Label });
+        }
+        runs.push(value_run(i, width - VALUE_COLS, it.value));
+    }
+    runs
+}
+
+fn band_runs(its: &[Item], cols: &[usize], form: Form, rung: Rung, row0: usize, x0: usize, runs: &mut Vec<Run>) {
+    let value_row = row0 + usize::from(form.two());
+    let mut x = x0 + LEAD;
     for (i, (it, &w)) in its.iter().zip(cols).enumerate() {
         let label = label_of(rung, it);
         let lw = ui::width(label);
-        if form == Form::Stack {
-            if !label.is_empty() {
-                runs.push(Run { row: i, x: 0, text: label.into(), tone: Tone::Label });
-            }
-            runs.push(value_run(i, width - VALUE_COLS, it.value));
-            continue;
-        }
         if i > 0 {
             if rung == Rung::Bare {
                 runs.push(Run { row: value_row, x, text: BARE_SEP.into(), tone: Tone::Sep });
             }
             x += gap(rung);
         }
-        if form == Form::Two {
-            if !label.is_empty() {
-                runs.push(Run { row: 0, x: x + w - lw, text: label.into(), tone: Tone::Label });
-            }
-            runs.push(value_run(1, x + w - VALUE_COLS, it.value));
-        } else {
-            if !label.is_empty() {
-                runs.push(Run { row: 0, x, text: label.into(), tone: Tone::Label });
-            }
-            runs.push(value_run(0, x + w - VALUE_COLS, it.value));
+        if !label.is_empty() {
+            let lx = if form.two() { x + w - lw } else { x };
+            runs.push(Run { row: row0, x: lx, text: label.into(), tone: Tone::Label });
         }
+        runs.push(value_run(value_row, x + w - VALUE_COLS, it.value));
         x += w;
     }
-    runs
 }
 
 pub fn lay(input: &BarInput, slots: &Slots, room: Room, form: Form, side: Side) -> Bar {
-    let fitting = rung_for(form, slots, room);
-    let rung = fitting.unwrap_or(Rung::Bare);
+    let p = plan(form, slots, room);
+    let rung = p.rung;
     let its = items(input, slots);
-    let cols = widths(form, rung, &its);
-    let mut width = total(form, rung, &cols);
-    let rows = rows_of(form, slots);
-    let mut runs = runs_of(&its, &cols, form, rung, width);
+    let mut runs = vec![];
+    let (mut width, rows) = if form.stack() {
+        let width = total(form, rung, &p.cols);
+        runs = stack_runs(&its, rung, width);
+        (width, slots.cells())
+    } else {
+        let width = p.bands.iter().map(|&(a, z)| band_width(&p.cols[a..z], rung)).max().unwrap_or(LEAD);
+        for (b, &(a, z)) in p.bands.iter().enumerate() {
+            let x0 = match side {
+                Side::Right => width - band_width(&p.cols[a..z], rung),
+                Side::Left => 0,
+            };
+            band_runs(&its[a..z], &p.cols[a..z], form, rung, b * form.per_band(), x0, &mut runs);
+        }
+        (width, p.bands.len() * form.per_band())
+    };
     let free = room.free();
-    let clipped = width > free;
-    if clipped {
+    if p.clipped {
         let edge = free.saturating_sub(1);
         runs.retain(|r| r.x + ui::width(&r.text) <= edge);
         if free > 0 {
@@ -319,7 +411,21 @@ pub fn lay(input: &BarInput, slots: &Slots, room: Room, form: Form, side: Side) 
         Side::Right => free - width,
         Side::Left => 0,
     };
-    Bar { form, rung, side, x0, width, rows, runs, yielded: fitting.is_none() && room.keep > 0, clipped, room }
+    Bar {
+        #[cfg(test)]
+        form,
+        #[cfg(test)]
+        rung,
+        side,
+        x0,
+        width,
+        rows,
+        runs,
+        yielded: !p.fitting && room.keep > 0,
+        #[cfg(test)]
+        clipped: p.clipped,
+        room,
+    }
 }
 
 pub fn tone_colour(tone: Tone, g: Greys) -> Rgb {
@@ -340,6 +446,7 @@ impl Bar {
         })
     }
 
+    #[cfg(test)]
     pub fn span(&self) -> (usize, usize) {
         (self.x0, self.x0 + self.width)
     }
@@ -356,6 +463,7 @@ impl Bar {
         cells.into_iter().collect()
     }
 
+    #[cfg(test)]
     pub fn values(&self) -> usize {
         self.runs.iter().filter(|r| matches!(r.tone, Tone::Value | Tone::Missing)).count()
     }
@@ -550,9 +658,74 @@ mod tests {
             assert_eq!(at(72).row_text(0), " C  12% R  48% 780   3% 580  71% 7800   --");
             assert_eq!(at(60).row_text(0), "  12%│ 48%│  3%│ 71%│  --");
             let tiny = at(26);
-            assert!(tiny.clipped && tiny.yielded);
-            assert_eq!((tiny.x0, tiny.width), (0, 24));
-            assert!(tiny.row_text(0).ends_with(CLIP_MARK));
+            assert!(!tiny.clipped && tiny.yielded);
+            assert_eq!((tiny.rows, tiny.width, tiny.values()), (2, 20, 5), "{side:?}: a second row, no card cut");
+            assert_eq!(tiny.row_text(0), "  12%│ 48%│  3%│ 71%");
+            let last = if side == Side::Right {
+                format!("{}  --", " ".repeat(16))
+            } else {
+                format!("   --{}", " ".repeat(15))
+            };
+            assert_eq!(tiny.row_text(1), last);
+            let cut = at(6);
+            assert!(cut.clipped && cut.rows == 1, "{side:?}: only a row narrower than one cell cuts");
+        }
+    }
+
+    fn six() -> BarInput {
+        BarInput {
+            gpus: vec![
+                Card::new(IGPU, "780M", Some(3)),
+                Card::new(ARC, "B580", Some(71)),
+                Card::new(RADEON, "7800", None),
+                Card::new("0000:09:00.0", "A770", Some(5)),
+                Card::new("0000:0a:00.0", "4090", Some(88)),
+                Card::new("0000:00:02.0", "620", Some(2)),
+            ],
+            ..sample()
+        }
+    }
+
+    #[test]
+    fn the_sidebar_block_wraps_into_more_lines_instead_of_dropping_a_card() {
+        let input = six();
+        let slots = Slots::freeze(&input);
+        let room = Room { cols: 41, keep: 0, tail: GEAR_TAIL };
+        let right = lay(&input, &slots, room, Form::Two, Side::Right);
+        assert_eq!((right.rung, right.rows, right.values(), right.clipped), (Rung::Wide, 4, 8, false));
+        assert_eq!(rows_for(Form::Two, &slots, room), 4);
+        assert_eq!(right.row_text(0), "  CPU   RAM  780M  B580  7800  A770");
+        assert_eq!(right.row_text(1), "  12%   48%    3%   71%    --    5%");
+        assert_eq!(right.row_text(2), format!("{}4090   620", " ".repeat(25)));
+        assert_eq!(right.row_text(3), format!("{} 88%    2%", " ".repeat(25)));
+        assert_eq!(right.x0 + right.width, 39, "the block keeps the ⚙'s 2 columns");
+        let left = lay(&input, &slots, room, Form::Two, Side::Left);
+        assert_eq!(left.row_text(2), format!(" 4090   620{}", " ".repeat(24)));
+        let three = lay(&sample(), &Slots::freeze(&sample()), room, Form::Two, Side::Right);
+        assert_eq!((three.rows, three.width, three.span()), (2, 29, (10, 39)));
+    }
+
+    #[test]
+    fn no_width_drops_a_card() {
+        for input in [sample(), six(), BarInput { gpus: vec![], ..sample() }] {
+            let slots = Slots::freeze(&input);
+            for side in SIDES {
+                for form in [Form::One, Form::Two] {
+                    for cols in 8..260 {
+                        let room =
+                            if form == Form::Two { Room { cols, keep: 0, tail: GEAR_TAIL } } else { Room::row(cols) };
+                        let b = lay(&input, &slots, room, form, side);
+                        let what = format!("{side:?} {form:?} {cols}");
+                        assert_eq!(b.rows, rows_for(form, &slots, room), "{what}");
+                        assert!(!b.clipped, "{what}: a card cut");
+                        assert_eq!(b.values(), slots.cells(), "{what}: every card has its cell");
+                        assert!(b.x0 + b.width <= room.free(), "{what}");
+                        for y in 0..b.rows {
+                            assert_eq!(ui::width(&b.row_text(y)), b.width, "{what}");
+                        }
+                    }
+                }
+            }
         }
     }
 

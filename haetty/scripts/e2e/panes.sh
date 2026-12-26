@@ -48,8 +48,8 @@ start() {
 stop_gui() { kill $GP 2> /dev/null; haetty_reap 20 $GP; }
 stop() { stop_gui; haetty_stop_daemon "$BIN"; sleep 0.6; }
 click() {
-  local cw ch ox oy
-  cw=$(( (WIDTH - 20) / CC )); ch=$(( (HEIGHT - 12) / RR )); ox=$(( (WIDTH - CC*cw) / 2 )); oy=$(( (HEIGHT - RR*ch) / 2 ))
+  local cw ch ox oy r=$(( RR + SYSBAR_ROWS ))
+  cw=$(( (WIDTH - 20) / CC )); ch=$(( (HEIGHT - 12) / r )); ox=$(( (WIDTH - CC*cw) / 2 )); oy=$(( (HEIGHT - r*ch) / 2 ))
   xdotool mousemove --window $GW $(( ox + $1*cw + cw/2 )) $(( oy + $2*ch + ch/2 )); sleep 0.3; xdotool click 1; sleep 1
 }
 sizes_are() {

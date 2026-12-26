@@ -41,7 +41,8 @@ A=$(sid 0)
 sl $A '{"session_id":"s1","context_window":{"used_percentage":12,"context_window_size":200000},"rate_limits":{"five_hour":{"used_percentage":20}},"cost":{"total_cost_usd":0.42}}'
 shot c-one-tab; R=$(an c-one-tab); echo "  one tab: $R"
 nb=$(echo "$R" | grep -o 'bands=.*' | grep -o '\[[0-9]*, [0-9]*\]' | wc -l)
-[ "$nb" = "${E2E_BANDS:-1}" ] && ok "one tab: ${E2E_BANDS:-1} band(s) besides the background (status row; with integrated also the title row)" || bad "one tab" "$R"
+nw=$(( ${E2E_BANDS:-1} + SYSBAR_ROWS ))
+[ "$nb" = "$nw" ] && ok "one tab: $nw band(s) besides the background (status row and the system bar's row; with integrated also the title row)" || bad "one tab" "$R"
 echo "$R" | grep -q "nongrey=0 " && ok "idle, one tab: no accent colour" || bad "accent, one tab" "$R"
 
 xdotool windowfocus --sync $WW; sleep 0.3; xdotool key ctrl+shift+t; sleep 2

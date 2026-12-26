@@ -51,14 +51,15 @@ struct Frame {
     integrated: bool,
     status_ok: bool,
     min: u16,
+    foot: u16,
 }
 
 fn geo_with(p: &Panes, f: Frame) -> Geo {
     let split = p.is_split();
     let title = u16::from(split && f.integrated);
     let side = if split { f.side_split } else { f.side_one };
-    let area =
-        Rect { x: 0, y: title, cols: f.grid.cols.saturating_sub(side).max(1), rows: f.grid.rows.saturating_sub(title) };
+    let rows = f.grid.rows.saturating_sub(title + f.foot);
+    let area = Rect { x: 0, y: title, cols: f.grid.cols.saturating_sub(side).max(1), rows };
     let shown = p.place(area, f.min);
     let bars = p
         .panes()
@@ -198,6 +199,7 @@ impl Win {
             integrated: self.integrated,
             status_ok: panel == 0,
             min: self.min_cols(),
+            foot: self.sysbar_place().foot(),
         }
     }
 
@@ -656,6 +658,7 @@ mod tests {
             integrated: false,
             status_ok: true,
             min: 80,
+            foot: 0,
         }
     }
 
@@ -679,6 +682,118 @@ mod tests {
         assert_eq!((first[0].cols, first[0].rows), (99, 29));
         assert_eq!((first[4].cols, first[4].rows), (100, 30));
         assert_eq!(p.focused_tab(), Some(5));
+    }
+
+    fn kdh02(values: Option<u8>) -> crate::sysbar::BarInput {
+        crate::sysbar::BarInput {
+            cpu: values,
+            ram: values,
+            gpus: vec![
+                crate::sysbar::Card::new("0000:c5:00.0", "780M", values),
+                crate::sysbar::Card::new("0000:03:00.0", "B580", values),
+                crate::sysbar::Card::new("0000:07:00.0", "7800", values),
+            ],
+        }
+    }
+
+    fn sysbar_frame_of(cols: u16, rows: u16, side: u16, on: bool, slots: &crate::sysbar::Slots) -> Frame {
+        let ask = crate::sysbar_place::Ask { cols, rows, on, side: crate::sysbar::Side::Right, sidebar: side };
+        let foot = crate::sysbar_place::place(ask, slots).foot();
+        Frame { side_split: side, side_one: side, status_ok: side == 0, foot, ..frame(cols, rows) }
+    }
+
+    fn sysbar_frame(cols: u16, rows: u16, side: u16, on: bool) -> Frame {
+        sysbar_frame_of(cols, rows, side, on, &crate::sysbar::Slots::freeze(&kdh02(None)))
+    }
+
+    fn sizes_in(f: Frame, tabs: &[bool]) -> Vec<(u16, u16)> {
+        let mut p = Panes::default();
+        for k in 0..tabs.len() {
+            p.add(k as TabId + 1);
+        }
+        tabs.iter()
+            .enumerate()
+            .map(|(k, &cc)| grid_shown(&p, f, p.pane_of(k as TabId + 1).unwrap_or(0), cc))
+            .map(|g| (g.cols, g.rows))
+            .collect()
+    }
+
+    fn sysbar_sizes(cols: u16, rows: u16, side: u16, tabs: &[bool], on: bool) -> Vec<(u16, u16)> {
+        sizes_in(sysbar_frame(cols, rows, side, on), tabs)
+    }
+
+    fn sysbar_panes(cols: u16, rows: u16, side: u16, on: bool) -> Vec<(u16, u16)> {
+        let f = sysbar_frame(cols, rows, side, on);
+        let p = planned(Some(COLS), &[(placeholder(0), 0, true), (placeholder(1), 1, true)]).expect("split");
+        [(0, true), (1, false)]
+            .into_iter()
+            .map(|(pane, cc)| grid_shown(&p, f, pane, cc))
+            .map(|g| (g.cols, g.rows))
+            .collect()
+    }
+
+    #[test]
+    fn the_system_bar_gives_design_23s_session_sizes_for_the_chosen_layout() {
+        for on in [true, false] {
+            let k = u16::from(on);
+            assert_eq!(sysbar_sizes(160, 40, 42, &[true], on), [(118, 40)], "cc-sidebar: the block, no row taken");
+            assert_eq!(sysbar_sizes(160, 40, 0, &[true], on), [(160, 39 - k)], "cc-hidden");
+            assert_eq!(sysbar_sizes(160, 40, 42, &[false, true], on)[0], (118, 39), "shell-sidebar");
+            assert_eq!(sysbar_sizes(120, 36, 0, &[false, true], on)[0], (120, 35 - k), "shell-narrow");
+            assert_eq!(sysbar_sizes(120, 36, 0, &[true], on), [(120, 35 - k)], "narrow");
+            assert_eq!(sysbar_panes(250, 50, 42, on), [(103, 50), (104, 50)], "panes-sidebar");
+            assert_eq!(sysbar_panes(180, 40, 0, on), [(89, 39 - k), (90, 40 - k)], "panes-undocked");
+            assert_eq!(sysbar_sizes(121, 36, 42, &[true], on), [(79, 36)], "w121");
+        }
+    }
+
+    #[test]
+    fn turning_the_system_bar_off_and_on_gives_back_the_same_sizes() {
+        for (cols, rows) in [(80, 24), (120, 36), (121, 36), (160, 40), (250, 50), (70, 24), (48, 24)] {
+            for side in [0, 42] {
+                let on = sysbar_sizes(cols, rows, side, &[true, false], true);
+                let off = sysbar_sizes(cols, rows, side, &[true, false], false);
+                let k = sysbar_frame(cols, rows, side, true).foot;
+                assert_eq!(k, u16::from(side == 0), "{cols}x{rows} {side}: a row only without the docked sidebar");
+                assert_eq!(on.iter().map(|s| (s.0, s.1 + k)).collect::<Vec<_>>(), off, "{cols}x{rows}");
+                assert_eq!(sysbar_sizes(cols, rows, side, &[true, false], true), on);
+                assert_eq!(sysbar_panes(cols, rows, side, true), sysbar_panes(cols, rows, side, true));
+            }
+        }
+    }
+
+    #[test]
+    fn a_sidebar_collapsed_by_another_feature_gives_the_sizes_of_ctrl_shift_s() {
+        for (cols, rows) in [(121, 36), (160, 40), (250, 50)] {
+            for tabs in [&[true][..], &[false, true][..]] {
+                let docked = sysbar_sizes(cols, rows, 42, tabs, true);
+                let collapsed = sysbar_sizes(cols, rows, 0, tabs, true);
+                let hidden = sizes_in(sysbar_frame(cols, rows, 0, true), tabs);
+                assert_eq!(collapsed, hidden, "{cols}x{rows}: the collapse is Ctrl+Shift+S's frame");
+                assert_eq!(sysbar_sizes(cols, rows, 42, tabs, true), docked, "{cols}x{rows}: docked again");
+                assert_eq!(collapsed[0].1 + 1 + u16::from(tabs[0]), docked[0].1, "{cols}x{rows}: the bar's row");
+            }
+        }
+    }
+
+    #[test]
+    fn samples_hotplug_and_unreadable_values_never_change_a_session_size() {
+        let first = kdh02(None);
+        let mut slots = crate::sysbar::Slots::freeze(&first);
+        let mut plugged = kdh02(Some(40));
+        plugged.gpus.push(crate::sysbar::Card::new("0000:09:00.0", "A770", Some(1)));
+        let mut removed = kdh02(Some(7));
+        removed.gpus.remove(2);
+        for (cols, rows) in [(80, 24), (120, 36), (121, 36), (160, 40), (250, 50), (70, 24), (48, 24), (40, 24)] {
+            for side in [0, 42] {
+                let before = sizes_in(sysbar_frame_of(cols, rows, side, true, &slots), &[true, false]);
+                for s in [kdh02(Some(100)), kdh02(None), kdh02(Some(0)), plugged.clone(), removed.clone()] {
+                    assert!(!slots.settle(&s));
+                    let now = sizes_in(sysbar_frame_of(cols, rows, side, true, &slots), &[true, false]);
+                    assert_eq!(now, before, "{cols}x{rows} {side}: a sample moved a session");
+                }
+            }
+        }
     }
 
     #[test]

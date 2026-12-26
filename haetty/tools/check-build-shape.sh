@@ -9,7 +9,7 @@ denied='^(wgpu|wgpu-core|egui|eframe|iced|iced_winit|gpui|wry|tao|tauri|webkit2g
 found=$(awk -F'"' '/^name = /{print $2}' "$lock" | grep -E "$denied" | sort -u | paste -sd' ')
 [ -z "$found" ] || { echo "a web view, GPU renderer or UI framework is in $lock: $found (the terminal stays light: CLAUDE.md)"; fail=1; }
 elf_ok='^(libc\.so\.6|libm\.so\.6|libgcc_s\.so\.1|ld-linux-x86-64\.so\.2|libdl\.so\.2|libpthread\.so\.0|librt\.so\.1)$'
-dll_ok='^(advapi32|api-ms-win-[a-z0-9-]+|bcrypt|bcryptprimitives|comctl32|comdlg32|crypt32|dwmapi|gdi32|imm32|kernel32|msvcrt|ncrypt|ntdll|ole32|oleaut32|secur32|shell32|shlwapi|user32|userenv|uxtheme|version|winmm|ws2_32|dbghelp|propsys|wtsapi32|setupapi|powrprof|iphlpapi|winhttp)\.dll$'
+dll_ok='^(advapi32|api-ms-win-[a-z0-9-]+|bcrypt|bcryptprimitives|comctl32|comdlg32|crypt32|dwmapi|gdi32|imm32|kernel32|msvcrt|ncrypt|ntdll|ole32|oleaut32|secur32|shell32|shlwapi|user32|userenv|uxtheme|version|winmm|ws2_32|dbghelp|propsys|wtsapi32|setupapi|powrprof|iphlpapi|winhttp|pdh)\.dll$'
 elfs=${HAETTY_SHAPE_ELF:-$T/release/haetty $T/release/haetty-headless}
 [ "$elfs" = none ] && elfs=
 exes=${HAETTY_SHAPE_EXE:-$T/x86_64-pc-windows-gnu/release/haetty.exe $T/x86_64-pc-windows-gnu/release/haetty-headless.exe}

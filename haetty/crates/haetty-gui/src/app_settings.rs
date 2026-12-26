@@ -334,8 +334,10 @@ impl Win {
     }
 
     pub(super) fn apply_config(&mut self, next: Config, fonts: Option<Fonts>) -> bool {
+        let before = self.sysbar_place();
         let old = std::mem::replace(&mut self.cfg, next);
         let c = self.cfg.clone();
+        let sysbar = self.sysbar_config(&old, before);
         let (theme0, look0) = (self.theme.clone(), self.look);
         self.show_theme(&c);
         let mut changed = self.theme != theme0 || self.look != look0;
@@ -374,7 +376,8 @@ impl Win {
         self.clear_hint = c.clear_hint;
         self.context_window = c.context_window;
         self.notifications = c.notifications;
-        changed |= old.settings_button != c.settings_button
+        changed |= sysbar
+            || old.settings_button != c.settings_button
             || old.token_status != c.token_status
             || old.clear_hint != c.clear_hint
             || old.context_window != c.context_window

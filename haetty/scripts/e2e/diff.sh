@@ -63,17 +63,18 @@ start() {
 stop() { kill $GP 2>/dev/null; sleep 0.5; haetty_stop_daemon "$BIN"; sleep 0.6; }
 cd $R || exit 2
 cells() {
-  CW=$(( (WIDTH - 20) / $1 )); CH=$(( (HEIGHT - 12) / $2 )); OX=$(( (WIDTH - $1*CW) / 2 )); OY=$(( (HEIGHT - $2*CH) / 2 ))
+  local r=$(( $2 + SYSBAR_ROWS )); CW=$(( (WIDTH - 20) / $1 )); CH=$(( (HEIGHT - 12) / r )); OX=$(( (WIDTH - $1*CW) / 2 )); OY=$(( (HEIGHT - r*CH) / 2 ))
 }
 cx() { echo $(( OX + $1*CW + CW/2 )); }; cy() { echo $(( OY + $1*CH + CH/2 )); }
 click() { xdotool mousemove --window $GW "$(cx $1)" "$(cy $2)"; sleep 0.3; xdotool click 1; sleep 1; }
 same() {
-  python3 -I - $W/$1.ppm $W/$2.ppm $(( OX + TC*CW )) <<'EOP'
+  python3 -I - $W/$1.ppm $W/$2.ppm $(( OX + TC*CW )) ${3:-0} <<'EOP'
 import sys
-def rows(f, w0):
+def rows(f, w0, y1):
     d = open(f, "rb").read(); p = d.split(maxsplit=4); w, h = int(p[1]), int(p[2]); px = p[4]
-    return [px[y*w*3:(y*w + w0)*3] for y in range(h)]
-sys.exit(0 if rows(sys.argv[1], int(sys.argv[3])) == rows(sys.argv[2], int(sys.argv[3])) else 1)
+    return [px[y*w*3:(y*w + w0)*3] for y in range(min(h, y1 or h))]
+a = [int(v) for v in sys.argv[3:5]]
+sys.exit(0 if rows(sys.argv[1], *a) == rows(sys.argv[2], *a) else 1)
 EOP
 }
 grid() { echo "$(sess cols)x$(sess rows)"; }
@@ -141,7 +142,7 @@ n=$(ng); [ "$n" -gt 0 ] && ok "narrow: the sidebar over the terminal, Enter on a
 [ "$(grid)" = "$g1" ] && ok "narrow: the grid unchanged" || bad "narrow grid open" "$(grid)"
 shot narrow
 key Escape; frame nafter
-same nbefore nafter && ok "narrow: Esc leaves the frame as before" || bad "narrow close" "frames differ"
+same nbefore nafter $(( OY + 30*CH )) && ok "narrow: Esc leaves the frame as before (above the system bar's row)" || bad "narrow close" "frames differ"
 stop
 $G checkout -q -- .; rm -f $W/step2 $W/state/tabs/last.tsv; printf 'restore-tabs = false\n' > $W/cfg/config
 start --cols 170 --rows 34 --restore-tabs false --start-folder launch; cells 170 34

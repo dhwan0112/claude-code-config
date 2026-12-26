@@ -839,16 +839,19 @@ pub struct WorkerLine {
     pub held: Option<(String, String)>,
 }
 
+fn link_head(uri: &str) -> usize {
+    match uri.find("//") {
+        Some(i) => uri[i + 2..].find(['/', '?', '#']).map_or(uri.len(), |j| i + 2 + j),
+        None => uri.find(':').map_or(0, |i| i + 1),
+    }
+}
+
 pub fn fit_link(uri: &str, w: usize) -> String {
     let uri: String = uri.chars().map(|c| if c.is_control() { '\u{fffd}' } else { c }).collect();
     if width(&uri) <= w {
         return uri;
     }
-    let auth_end = match uri.find("//") {
-        Some(i) => uri[i + 2..].find(['/', '?', '#']).map_or(uri.len(), |j| i + 2 + j),
-        None => uri.find(':').map_or(0, |i| i + 1),
-    };
-    let (head, rest) = uri.split_at(auth_end);
+    let (head, rest) = uri.split_at(link_head(&uri));
     let hw = width(head);
     if hw + 2 > w {
         return fit(head, w);
@@ -856,7 +859,18 @@ pub fn fit_link(uri: &str, w: usize) -> String {
     format!("{head}{}", fit_left(rest, w - hw))
 }
 
+pub fn link_need(uri: &str) -> usize {
+    2 + width(uri).min(width(&uri[..link_head(uri)]) + 2)
+}
+
 pub fn link_row(row: &mut [Cell], uri: &str, note: Option<&str>, g: Greys) {
+    let n = row.len();
+    link_in(row, (0, n), uri, note, g);
+}
+
+pub fn link_in(row: &mut [Cell], span: (usize, usize), uri: &str, note: Option<&str>, g: Greys) {
+    let to = span.1.min(row.len());
+    let row = &mut row[span.0.min(to)..to];
     for c in row.iter_mut() {
         *c = blank(g.dim, g.bar);
     }
@@ -871,13 +885,19 @@ pub fn link_row(row: &mut [Cell], uri: &str, note: Option<&str>, g: Greys) {
 pub fn hint(grid: &mut [Vec<Cell>], text: &str, g: Greys) {
     let Some(row) = grid.last_mut() else { return };
     let cols = row.len();
-    let t = fit(text, cols.saturating_sub(2));
+    hint_in(row, (0, cols), text, g);
+}
+
+pub fn hint_in(row: &mut [Cell], span: (usize, usize), text: &str, g: Greys) {
+    let to = span.1.min(row.len());
+    let room = to.saturating_sub(span.0);
+    let t = fit(text, room.saturating_sub(2));
     let w = width(&t) + 2;
-    let x0 = cols.saturating_sub(w);
-    for c in &mut row[x0..] {
+    let x0 = to.saturating_sub(w).max(span.0.min(to));
+    for c in &mut row[x0..to] {
         *c = blank(g.normal, g.bar);
     }
-    put(row, x0 + 1, &t, g.normal, g.bar, false);
+    put(&mut row[..to], x0 + 1, &t, g.normal, g.bar, false);
 }
 
 pub struct Compose<'a> {

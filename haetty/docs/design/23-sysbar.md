@@ -1,14 +1,18 @@
 # 23. A system bar: CPU, RAM and every graphics card at the window's bottom
 
-**Status: proposed 2026-12-26, not approved.** A new screen element is a DESIGN §2 change: nothing here is on screen
-yet. Built so far, screen-independent: the bar's text layout (`crates/haetty-gui/src/sysbar.rs`) and the candidate
-pictures (`crates/haetty-gui/src/sysbarlook.rs`, an ignored dump test), both behind `#[cfg(test)] mod` lines in
-`main.rs`; the measurement module (`sysusage.rs`, also `#[cfg(test)]`) and the settings are on `haetty/sysbar` with
-them since 2026-12-27 (record `docs/history/2026-12-26-sysbar.md`), and `BarInput::from(&sysusage::Sample)` joins
-the two. The commit that puts the bar on screen, its DESIGN §2 text (§23.14) and its reference frames (§23.15) come
-only after the person approves a picture, in the person's own "DESIGN §2 change, approved" commit. Written on
-kramers, branch `haetty/sysbar-look` from `haetty/sysbar` = `main` `bec3449d` (protocol 34); facts about the code were
-read there.
+**Status: proposed 2026-12-26; layout chosen by the person 2026-12-27: (나); not approved as a DESIGN §2 change.** A
+new screen element is a DESIGN §2 change. On 2026-12-27 the person asked for the screen work to start without waiting
+for the approval of a picture, then chose candidate (나) (§23.4): on the right (default) beside the docked sidebar
+the bar is a block at the sidebar's bottom, elsewhere (가1)'s last row. Stage SB1 with that choice was built on branch
+`haetty/sysbar-ui` and landed on `haetty/sysbar` (§23.16 says which steps, §23.19 where the choice lives, §23.20 what
+the sidebar's other branches must call), not on `main`; the §2 text (§23.14), the reference frames (§23.15) and the
+main merge still wait for the approval of the real-window pictures, in the person's own "DESIGN §2 change, approved"
+commit. Before SB1 the bar's text layout (`crates/haetty-gui/src/sysbar.rs`), the candidate pictures
+(`crates/haetty-gui/src/sysbarlook.rs`, an ignored dump test) and the measurement module (`sysusage.rs`, joined with
+the settings on `haetty/sysbar` on 2026-12-27, record `docs/history/2026-12-26-sysbar.md`, with
+`BarInput::from(&sysusage::Sample)` between the two) were behind `#[cfg(test)] mod` lines in `main.rs`; since SB1
+`sysbar.rs`, `sysusage.rs` and `sysbar_place.rs` are in the binary. Written on kramers, branch `haetty/sysbar-look`
+from `haetty/sysbar` = `main` `bec3449d` (protocol 34); facts about the code were read there.
 
 ## 23.1 The person's words
 
@@ -22,6 +26,15 @@ read there.
   the settings button ⚙, the narrow-window mark ▐, the right sidebar and its footer; values changing never change
   widths or the layout. The bottom right easily collides with those elements, so this document says how each
   collision is handled (§23.5).
+- 2026-12-27: start the screen work now without waiting for a picture's approval, in parallel with other work; the
+  layout seam easy to change; the real-window pictures with the push. Then the layout decision (§23.4): (나), the
+  picture `sb-na-right-cc-sidebar`; right: with the sidebar, two lines at its bottom with the folder line moved up and
+  no terminal row lost, without it (가1)'s last row; left: the git strip's bottom rows once it exists, (가1) until then;
+  "터미널 크기는 사용자가 사이드바를 열고 닫거나 창 크기를 바꿀 때만 달라지고, 값이 바뀌거나 이벤트가 와서 달라지면
+  안 됩니다" (the terminal size changes only when the person opens or closes the sidebar or resizes the window, never
+  because a value changed or an event came); "그래픽카드가 많아 두 줄에 다 들어가지 않으면 카드를 빼지 말고 줄을
+  늘려 모두 보여 줍니다" (when many cards do not fit in two lines, add lines rather than drop a card); the sidebar
+  collapsed by `haetty/programs` and the device list of `haetty/devices` in the tests and the records (§23.20).
 
 ## 23.2 What taskbar-usage shows
 
@@ -57,6 +70,10 @@ instead of pixels (§23.3).
   accent on an idle screen, which §2.2 forbids ("accent only for state", "idle screen shows no accent colour").
 - `Bar` gives `span()` (the columns it paints, `x0` by the side), `place()` (the neighbour's columns, `None` when the
   neighbour yields), `yielded`, `rows`, `row_text(row)` and `paint(row, cells, greys, bg)`.
+- Bands (2026-12-27, no card dropped): when no rung fits one row and the cells are wider than the free columns, the
+  cells are packed in order into bands of at most the free width (`Form::One` at `Bare`, `Form::Two` at `Wide`, two
+  rows per band), each band right-aligned on the right side and left-aligned on the left. `rows_for(form, slots, room)`
+  is the rows `lay` gives, from the slots and the room only; the placement reserves them (§23.19).
 
 ## 23.4 The candidates
 
@@ -87,6 +104,23 @@ sidebar docked; **w70** a 70-column window (the ladder, §23.8).
   higher. The strip then needs a width floor of 10 (9 usable columns; design/21 allows a drag down to 8): proposed
   `strip_narrow_width` 10–19. Without the strip (the default `git-strip = off`, a window under 134 columns, the
   sidebar undocked), (가1).
+
+**The person's choice, 2026-12-27: (나).** Verbatim: "바의 배치는 (나)로 정했습니다. 설계 23 §23.4의 (나)이고, 그림은
+sb-na-right-cc-sidebar입니다. 권고안 (가1) 대신 이것으로 그려 주세요." (the layout is (나), §23.4's (나), the picture
+`sb-na-right-cc-sidebar`; draw this instead of the recommended (가1)). As built on `haetty/sysbar-ui`:
+
+- Right (default), sidebar docked and shown: a block at the sidebar's bottom in the two-line form (labels over values,
+  right-aligned before the ⚙'s 2 columns); the sidebar's footer moves up by the block's rows; no session loses a row.
+  When the cards do not fit in one two-line band at the sidebar's width, the block takes more bands (4, 6, ... rows)
+  until every card is shown (`sb-real-right-six-sidebar`: six cards, four rows).
+- Right without a docked sidebar (hidden by Ctrl+Shift+S, undocked by the window's width or by two panes, or collapsed
+  by another feature): (가1), the window's last row, unchanged from the (가1) code.
+- Left (`sysbar-position = left`): (가1) for now. The git strip (design/21, branch `haetty/layout`) is not on `main`;
+  moving the left bar into the strip's bottom rows is a task for after `haetty/layout` is merged (§23.20).
+- The terminal size changes only at the person's acts (opening or closing the sidebar, resizing the window, a sysbar
+  setting), never because a value changed or an event came (§23.9, tested in §23.20).
+
+The recommendation (가1) of §23.18 stays below as the record of what was proposed.
 
 Session sizes (columns × rows of each terminal; the pictures' scenes; "today" is `main` without a bar):
 
@@ -127,6 +161,23 @@ the cells; the pictures show it):
 | Split panes' status rows | each Claude Code pane's last row (sidebar undocked) | unchanged; the bar row is window-wide under both panes, the separator stops above it (`panes-undocked`, `panes-sidebar`) | the same |
 | `esc to interrupt` | the status row's right end | unchanged (status row) | unchanged |
 | Mouse on the bottom row | the program's row, a selection, the hover zone of the ⚙ | the bar row is haetty's: no click, wheel or selection reaches the program from it (routed like the status row); the ⚙'s hover zone stays the last 6 columns of the bottom 2 rows | the same |
+
+The chosen (나), as built (`sysbarshot.rs` checks every cell of the docked scenes: `check_block`):
+
+| Element | (나) right, sidebar docked: the block | Without the docked sidebar, or on the left: (가1) |
+|---|---|---|
+| Terminal content | untouched: every session keeps the height it has today (`cc-sidebar` 118 × 40) | one row shorter, as the (가1) table above |
+| The sidebar's footer (folder:branch, `updated N ago`) | the last rows of the sidebar above the block: `sidebar::draw` gets `Place::panel_rows(area)` rows (the sidebar's height minus the block), so the footer and every section end above the block | the sidebar ends a row higher, as above |
+| The sidebar's `│` line | runs through the block's rows to the window's bottom | stops above the bar row |
+| ⚙ | the window's last cell = the block's last row's last column, in the bar's 2 tail columns (`gear_place` unchanged) | as above |
+| ▐ narrow mark | not drawn (it shows only without the docked sidebar) | as above |
+| Hints | the window's last row as today, bounded to the columns left of the sidebar (over the terminal's last row, as today); never over the sidebar's footer or the block | the hint place on the bar row |
+| Link target | the window's last row as today (the top row while the pointer is on it), bounded to the columns left of the sidebar | the hint place, or the row above |
+| Diff dock | full height, left of the sidebar | ends above the bar row |
+| Overlays (settings panel, palette, Git screen, Fleet, ...) | the chat column as today (`status_rows()` adds nothing) | above the bar row |
+| Mouse | the block is part of the sidebar: no click, wheel or selection reaches the program from it; it has no sidebar hit | the bar row is haetty's |
+| Many cards | the block takes more two-line bands, never drops a card | the ladder; below `Bare` a second row, never a cut card (§23.8) |
+| A card plugged in or removed | nothing moves until the person's next act; at the act the block may gain or lose a band (the sidebar's rows change, no session's) | nothing moves until the act (the rows change only below `Bare`) |
 
 For the other candidates, briefly: (가2) right keeps the sidebar's full height and its ⚙ cell, puts the bar one blank
 left of the sidebar's line, and in a status row puts the bar before ▐ and ⚙ (both keep their columns, the items end
@@ -177,7 +228,17 @@ The recommended candidate `ga1` also:
 | `single-620` | 160 × 40 | this machine's one card (620) |
 | `ladder-78`, `ladder-72`, `ladder-60`, `ladder-48` | 78, 72, 60, 48 × 24 | the rungs `Tight`, `Short`, `Bare`, and the last step (the hint yields to the row above) |
 
-`ga2` also has `long-status` and `hint` (the merged status row). 276 files in all (92 per theme).
+`ga2` also has `long-status` and `hint` (the merged status row). 276 files in all (92 per theme). The `na-right`
+scenes with the docked sidebar are drawn by the window's own path since the person chose (나) (`sysbarshot::real`).
+
+The real-window pictures (`sysbarshot::update_sysbar_real_dumps`, same switches, same folder): `sb-real-<right|left>-<scene>-<theme>.png`
+for the scenes `cc-sidebar`, `cc-hidden`, `shell-sidebar`, `shell-narrow`, `narrow`, `panes-sidebar`, `panes-undocked`,
+`w121`, `w70`, `hint`, `hint-sidebar`, `link`, `dock`, `hover-gear`, `single-620`, `ladder-48` (as above), and
+`collapsed` (160 × 40, a shell tab whose sidebar another feature collapsed: the last row), `devices` (160 × 40, the
+sidebar filled to its last row by a stand-in list through the Log section), `devices-short` (160 × 14, the same in a
+short window), `six-sidebar` (160 × 40, six cards 780M, B580, 7800, A770, 4090, 620: a four-row block), `six-narrow`
+(120 × 36, six cards on the last row), `six-w40` (40 × 24, six cards: the last row takes a second row). 132 files
+(44 per theme). Composed with `sysbar_place::place` and `Place::compose` as `recompose` does.
 
 ## 23.7 One line or two lines
 
@@ -190,7 +251,9 @@ The recommended candidate `ga1` also:
 | Where it fits | any row ≥ 79 columns at the first rung | (나)'s sidebar block (41 columns) |
 
 Recommendation: one line in (가1) and (가2); the two-line form only where the room is narrow and tall, which is (나)'s
-sidebar block. A two-line (가1) costs a second row in every tab for 23 columns that the row has anyway.
+sidebar block. A two-line (가1) costs a second row in every tab for 23 columns that the row has anyway. Decided by the
+person's choice of (나): two lines in the sidebar block (more when the cards need them), one line in the (가1)
+fallback (a second row only when one row cannot hold every card at `Bare`).
 
 ## 23.8 Narrow windows: the ladder
 
@@ -204,10 +267,11 @@ KDH02 machine's five cells, in (가1) (the hint place keeps 24 columns, the ⚙ 
 | `Short` | labels `C`, `R`, card names cut to their digits (`780`, `580`, `7800`; `#2` marks kept) | 42 | 69–74 |
 | `Bare` | values only, a dim `│` between them, in slot order | 25 | 52–68 |
 | last step | the hint place yields: a hint is drawn over the row above while it shows, as today over the bottom row | 25 | 27–51 |
-| cut | below the bar's own width the bar is cut at the right with a dim `…` | 24 or less | < 27 |
+| wrap | below the bar's own width the cells take a second row (more if needed), never cut (the person 2026-12-27: no card dropped); the reserved rows follow the frozen slots and the width only | 20 per row | < 27 |
 
 With one card (this machine): `Wide` from 56, `Tight` 54–55, `Short` 50–53, `Bare` 42–49, the last step below.
-Every card keeps its cell on every rung; nothing is merged or dropped (`the_ladder_steps_down_by_window_width_only`).
+Every card keeps its cell on every rung; nothing is merged or dropped (`the_ladder_steps_down_by_window_width_only`,
+`no_width_drops_a_card`). Only a row narrower than one cell (under 7 columns) still cuts with a dim `…`.
 Proposed for the last step: the hint place yields, not the bar, because a hint shows for seconds and the bar is the
 person's permanent element; drawing the hint one row up is today's behaviour one row higher. Alternatives: the bar
 yields while a hint shows (the values vanish for seconds), or the bar wraps into a second reserved row (a row more in
@@ -225,14 +289,23 @@ meanwhile is not shown until the next act, then it takes its place in the card o
   two, so a plug or an unplug renames the card that stays; matched by key it keeps its value under its frozen label
   until the next act takes the new name (`a_card_renamed_by_a_plug_or_an_unplug_keeps_its_value`). Two cards are never
   merged into one cell, even with the same name (`two_cards_of_one_model_keep_their_own_cells`).
-- The first freeze is part of the window's start, not an act and not an event. Recommended: the window takes one
-  `Sampler::sample` on the main thread before its first frame and settles the slots from it (`Slots::settle`), then
-  hands the sampler to `Runner::start`; the first sample already lists every card on both systems (Linux reads the DRM
-  nodes in `sample`, Windows enumerates the adapters on its first read), with values `--` until the second reading,
-  so the first frame has every card's cell. Fallback, if that sample proves too slow on Windows (unmeasured): the
-  slots stay unsettled (`Slots::default()`, CPU and RAM only) until the first `UserEvent::Sysbar`, which settles them
-  once (`settle` returns `true` and the window relays out that one time); every later Sample only waits for an act.
-  `the_first_sample_settles_the_slots_and_later_ones_wait_for_an_act` tests both.
+- The first freeze is part of the window's start, not an act and not an event. Chosen (2026-12-27, after the Windows
+  measurement of §23.13: a first `Sampler::sample` takes 0.6–0.8 s there, so the window must not take one before its
+  first frame): the window takes only the card list on the main thread, `Sampler::list()`, which reads no value and
+  opens no PDH query (Linux: the DRM nodes and NVIDIA folders that `sample` probes, kept for the thread's first
+  sample; Windows: `D3DKMTEnumAdapters2` and the adapter queries alone, `win::listed`), freezes the slots from it
+  (`app_sysbar::from_list`) and hands the sampler to `Runner::start`. The first frame has every card's cell, every
+  value `--`; the values come from the thread's first sample, and since the slots are settled they change no width,
+  row or size. The cards decide the slots and so the bar's rows ((나)'s band count, a second (가1) row), so the list
+  must be known before the first frame. Fallback, when the list fails (`None`: the adapter enumeration failed) or
+  proves slow somewhere: the slots stay unsettled (`Slots::default()`, CPU and RAM only) until the first
+  `UserEvent::Sysbar`, which settles them once (`settle` returns `true` and the window relays out that one time,
+  counted as part of the window's start; an act before it freezes nothing); every later Sample only waits for an act.
+  Its cost is one relayout shortly after the first frame, and a session one row shorter at that moment where the
+  cards need a second row or a longer block. `the_first_sample_settles_the_slots_and_later_ones_wait_for_an_act`,
+  `app_sysbar::tests` (the listed cards settle the slots before the first value; without a list the first sample
+  settles them once) and `the_list_names_every_card_without_a_value` test both. The log line
+  `sysbar: measuring every N ms, K cards listed in T ms` gives the list's time on each machine.
 - No change counter is needed: the window keeps the latest Sample, and at an act freezes from it; the new `Slots`
   differ from the old ones exactly when a card came or went, so an act with an unchanged list relays out nothing new.
   `Slots::unshown(&input)` counts the cards waiting for an act (for the log's count, never a name).
@@ -257,7 +330,16 @@ without a haetty daemon on the other side has no way to give the values at all.
   sample per interval (estimated under 0.5 ms, survey of the measurement module), but it is not zero.
 - Drawing: a new sample changes at most the bar's row; the window recomposes only when the formatted text changes,
   and the damage tracking repaints that one row (`damage::dirty_rows`, row granularity).
-- `sysbar = off` stops the sampler thread and frees the row (one relayout, the person's act).
+- `sysbar = off` stops the sampler thread and frees the row (one relayout, the person's act). Stopping never waits
+  for a sample: the `Runner` joins its thread only when the thread is not inside a sample; otherwise the thread
+  finishes that sample on its own, sends nothing (its state says stopped) and ends. It owns no window state, and a
+  send to a closed event loop is ignored, so closing the window during Windows' slow first sample (§23.13) does not
+  wait for it either (`stopping_never_waits_for_a_slow_sample`: an 800 ms fake sample, `sysbar = off` and a drop
+  return within 100 ms). The window ignores a Sample that arrives while no `Runner` runs.
+- Windows timings (measured by the Windows session on KDH02, Radeon 780M and RX 7800 XT, debug build, a busy PC,
+  2026-12-27): the first `Sampler::sample` in a fresh process takes 0.61–0.81 s (8 processes); later samples
+  2.3–12.7 ms, median 3.6 ms. Its values agree with `Get-Counter` within 1 point (low GPU load only). Hence the card
+  list before the first frame and the values on the thread (§23.9), and the stop that does not wait.
 - The idle-CPU measurement with the bar on and off belongs to the measurement helper (it needs both heavy slots and a
   quiet machine); not measured here.
 
@@ -271,37 +353,60 @@ tests run every case for both sides. Turning the bar on or off, or moving it, is
 
 ## 23.13 Windows
 
-Unverified here: the Windows measurement (taskbar-usage's way: `GetSystemTimes`, `GlobalMemoryStatusEx`, PDH "GPU
-Engine" counters per adapter LUID; windows-sys features to add), the minimise test (0 × 0 resize), and every picture's
-look on Windows' font rasteriser. The layout function and the pictures are platform-independent.
+Measured by the Windows session on KDH02 (780M and 7800 XT, debug build, busy PC, 2026-12-27; branch
+`windows/2026-12-27-sb`, to be cherry-picked onto `haetty/sysbar` after this stage lands): the first
+`Sampler::sample` takes 0.61–0.81 s in 8 fresh processes, later ones 2.3–12.7 ms (median 3.6); the values agree
+with `Get-Counter` within 1 point at low GPU load; the adapter flags are 0x231b (7800 XT), 0x2323 (780M) and 0x105
+(Microsoft Basic Render Driver, left out by `eligible`). The design that follows: no full sample on the main
+thread; the card list (`Sampler::list`, the D3DKMT enumeration alone, no PDH query) before the first frame, the
+values from the `Runner` thread (§23.9); `Runner`'s drop never waits for a sample in progress (§23.11).
 
-## 23.14 Proposed DESIGN §2 text (for the recommended candidate)
+Still to measure there, to confirm the choice: how the first sample's 0.6–0.8 s splits between the D3DKMT adapter
+listing (`win::listed`, what the main thread now does) and opening the PDH query with its first collection
+(`Query::open`, now on the thread). If the listing alone takes more than a few milliseconds, the fallback of §23.9
+(no list on the main thread, the slots settled once at the first `UserEvent::Sysbar`) is the better trade; the log
+line `sysbar: … K cards listed in T ms` shows it in a release build. Also unverified on Windows: the minimise gate
+(0 × 0 resize), closing the window during the first sample, and every picture's look on Windows' font rasteriser.
+The layout function and the pictures are platform-independent.
 
-To be added to §2.1 only in the person's own "DESIGN §2 change, approved" commit, with the frames of §23.15:
+## 23.14 Proposed DESIGN §2 text (for the chosen (나))
 
-- The system bar (stage SB1, design/23): with `sysbar = on` (default) the window's last row is the bar's in every
-  tab and layout, reserved from the first frame: CPU, RAM and every graphics card the machine has (virtual adapters
-  excluded), each a short name and a value 4 columns wide, right-aligned (`100%`, `  3%`, `  --` when it cannot be
-  read), at the row's right end (`sysbar-position = right`, default) or left end (`left`); labels dim, values in the
-  normal grey, never an accent colour. Every session is one row shorter; a Claude Code tab's status row stays its own
-  row above it. The rest of the row is where hints and link targets show; the ⚙ stays the window's last cell, and the
-  docked sidebar, the diff dock and overlays end above the row. A narrower window steps the bar down by its width and
-  its card count only (gap 1, then short names, then values only); a card plugged in or removed changes the bar only
-  at the person's next act, a removed card showing `--` until then. It shows the machine the window runs on, and
-  measures only while the window is visible. Reference frames `sysbar-*`.
+To be added to §2.1 only in the person's own "DESIGN §2 change, approved" commit, with the frames of §23.15 (proposed
+here only; `docs/design/01-principles-and-outer.md` is not edited on this branch):
+
+- The system bar (stage SB1, design/23): with `sysbar = on` (default) the machine's CPU, RAM and every graphics card
+  it has (virtual adapters excluded), each a short name and a value 4 columns wide, right-aligned (`100%`, `  3%`,
+  `  --` when it cannot be read); labels dim, values in the normal grey, never an accent colour. With
+  `sysbar-position = right` (default) and the sidebar docked and shown, it is a block at the sidebar's bottom, names
+  over values, as many two-line bands as the cards need at the sidebar's width; the sidebar's footer and sections end
+  above it and no session loses a row. Otherwise (the sidebar hidden, undocked or collapsed, or
+  `sysbar-position = left`) it is the window's last row, reserved in every tab and layout: every session is one row
+  shorter, a Claude Code tab's status row stays its own row above it, the rest of the row is where hints and link
+  targets show, the docked sidebar, the diff dock and overlays end above it. The ⚙ stays the window's last cell. A
+  narrower row steps the bar down by its width and its card count only (gap 1, then short names, then values only,
+  then a second row); no card is ever dropped. A card plugged in or removed changes the bar only at the person's next
+  act, a removed card showing `--` until then. A session's size changes only at the person's acts (the sidebar
+  opened or closed, the window resized, a sysbar setting), never because a value changed or an event came. It shows
+  the machine the window runs on, and measures only while the window is visible. Reference frames `sysbar-*`.
 - §2.3: "With one tab: no element besides the terminal and the status line (or the sidebar)" gains "and the system
-  bar's row while `sysbar = on`". §2.1's "a shell tab has no status line and gets the whole height" gains "but the
-  system bar's row"; the console-host bullet's "a shell tab has no status row and none may be reserved for it" stays
-  true of the status row.
+  bar (in the sidebar's block, or its own last row while the sidebar is not docked)". §2.1's "a shell tab has no status
+  line and gets the whole height" gains "but the system bar's row while the sidebar is not docked"; the console-host
+  bullet's "a shell tab has no status row and none may be reserved for it" stays true of the status row.
+
+The (가1) text proposed before 2026-12-27 is replaced by this one; its substance is in the second sentence above.
 
 ## 23.15 Reference frames
 
-The approved commit adds, each in the three themes: `sysbar-claude-sidebar` (160 × 40), `sysbar-claude-hidden`,
-`sysbar-shell`, `sysbar-narrow` (120 × 36), `sysbar-panes` (250 × 50), `sysbar-121`, `sysbar-left` (the narrow
-window with `sysbar-position = left`), `sysbar-hint`. The existing frames are composed from `Compose` by hand, not by
-`recompose`, and the bar is painted after `build()`, so no existing frame changes pixels (survey of the screen). The
-e2e checks that assert session sizes (§3.10's "a shell tab 70x11 beside a Claude Code tab 70x10") change by one row;
-the same commit updates them.
+Proposed for the approved commit, each in the three themes, composed from the real pictures' scenes (`sb-real-*`):
+`sysbar-claude-sidebar` (160 × 40, the block), `sysbar-shell-sidebar` (160 × 40, a shell tab, the block),
+`sysbar-panes` (250 × 50, the block under two panes' sidebar), `sysbar-six` (160 × 40, six cards: a four-row block),
+`sysbar-121` (the narrowest docked window), `sysbar-claude-hidden` (160 × 40, Ctrl+Shift+S: the last row),
+`sysbar-narrow` (120 × 36, the last row under the status row), `sysbar-left` (the narrow window with
+`sysbar-position = left`), `sysbar-hint` (the hint place). The existing frames are composed from `Compose` by hand, not
+by `recompose`, and the bar is painted by `Place::compose` after or around `build()`, so no existing frame changes
+pixels (`reftest::reference_frames` passes unchanged on `haetty/sysbar-ui`). The e2e checks that assert session sizes
+of a window without the docked sidebar change by one row (`SYSBAR_ROWS`, §23.16); with the docked sidebar they do not
+change.
 
 ## 23.16 The implementation stage after approval (SB1)
 
@@ -309,9 +414,10 @@ the same commit updates them.
    `--rows`), `status_rows()` counts it so every overlay stays off it.
 2. The bar painted after `Compose::build()` in `recompose`; hints and link targets drawn into `Bar::place()` (a left or
    right bound in `ui::hint` and `ui::link_row`); `gear_place` unchanged.
-3. The first sample on the main thread before the first frame and `Slots::settle` from it (§23.9), then the sampler
-   thread with `UserEvent::Sysbar(Sample)` (a Sample that finds the slots unsettled settles them once), the visibility
-   gate, `Slots::freeze` from the latest Sample at the acts of §23.9, `recompose` only when the text changed.
+3. The card list on the main thread before the first frame (`Sampler::list`; changed on 2026-12-27 from "the first
+   sample", §23.13) and the slots frozen from it (§23.9), then the sampler thread with `UserEvent::Sysbar(Sample)` (a
+   Sample that finds the slots unsettled settles them once), the visibility gate, `Slots::freeze` from the latest
+   Sample at the acts of §23.9, `recompose` only when the text changed, a stop that never waits for a sample.
 4. Mouse routing of the bar row like the status row.
 5. Settings applied live; the README table regenerated; the reference frames of §23.15; the e2e size checks.
 6. Merge order: after the measurement module and the new-window key (`haetty/sysbar`); MW1 (several windows, branch
@@ -320,14 +426,43 @@ the same commit updates them.
    The three helper branches were cherry-picked onto `haetty/sysbar` in the order measurement, new window, look; the
    only conflicts were `main.rs`'s `#[cfg(test)] mod` lines and the `docs/code` sections, kept in name order.
 
+Done on `haetty/sysbar-ui` ahead of the approval, at the person's requests of 2026-12-27 ("start putting the bar into
+the real screen now, without waiting for the picture approval", then the layout decision (나)):
+
+- Step 1: `Frame.foot` (0 beside the docked sidebar on the right, the bar's rows otherwise), `requested_grid`,
+  `status_rows()`, the sidebar's rows (`Place::panel_rows`), all through `sysbar_place.rs`.
+- Step 2: the bar, hints and link targets painted by `Place::compose`: (나)'s block appended to the sidebar's rows, the
+  hint and link target bounded to the columns left of the sidebar; (가1)'s rows after the body's `Compose::build()`,
+  `ui::hint` and `ui::link_row` taking their columns from `Bar::place()` (`hint_in`, `link_in`); `gear_place`
+  unchanged.
+- Step 3: the card list on the main thread and the slots frozen from it (the fallback `Slots::settle` at the first
+  sample when there is no list), the `Runner` thread with `UserEvent::Sysbar` and a stop that never waits for a
+  sample, the visibility gate, `Slots::freeze` at a resize, Ctrl+Shift+S and a setting change, a recompose only when the text
+  changed, a relayout only when the reserved rows changed at an act.
+- Step 4: the bar row's mouse routing (the block is the sidebar's).
+- Step 5, in part: the settings applied live and the README table regenerated; the real-window pictures
+  (`sysbarshot.rs`, `sb-real-*`).
+
+Still waiting for the person's approval of the real-window pictures: the DESIGN §2 text (§23.14), the reference
+frames of §23.15 (none was added; the existing frames are composed by hand and do not change) and the merge into
+`main`. The e2e scripts whose cell geometry, window grid or band count the (가1) row changes add `SYSBAR_ROWS`
+(`scripts/e2e/lib.sh`); they run windows without the docked sidebar. After `haetty/layout`: the left side in the git
+strip (§23.20).
+
 ## 23.17 Questions for the person
 
-In `docs/waiting-for-person.md`, items 62 to 71: the candidate (recommended (가1), right and left), one or two lines
-(one), the default on (as asked), the default side right (as asked), the hotplug rule (frozen until the next act),
-the remote source (this machine), the ladder's last step (the hint yields), the Wayland gap (keep sampling), display-only
-adapters (excluded), the card order (PCI address order).
+In `docs/waiting-for-person.md`, items 62 to 71: the candidate (answered 2026-12-27: (나)), one or two lines (decided
+by (나): two lines in the block, more when the cards need them; one in the (가1) fallback), the default on (as asked),
+the default side right (as asked), the hotplug rule (frozen until the next act), the remote source (this machine), the
+ladder's last step (the hint yields; below it a second row, never a cut card), the Wayland gap (keep sampling),
+display-only adapters (excluded), the card order (PCI address order). New with (나): a sidebar that another feature
+collapses by itself (§23.20, `haetty/programs`) moves the bar to the window's last row and takes a row from the
+terminal without the person's act; proposed: that feature decides the collapse only at the person's acts.
 
-## 23.18 Recommendation
+## 23.18 Recommendation (history) and the person's choice
+
+**The person's choice, 2026-12-27: (나)** (§23.4). What follows is the recommendation made before that choice, kept as
+the record.
 
 **(가1), on the right by default and the same on the left.** Reasons:
 
@@ -346,3 +481,59 @@ adapters (excluded), the card order (PCI address order).
 
 On the left the same holds; the left side moves the hint place to the right of the bar, nearer the ⚙, which is where
 today's right-aligned hints already are.
+
+## 23.19 Switching the candidate
+
+The layout choice lives in one module, `crates/haetty-gui/src/sysbar_place.rs`, and its input is filled in one method,
+`Win::sysbar_place()` (`app_sysbar.rs`). `place(Ask { cols, rows, on, side, sidebar }, &slots)` chooses: (나)'s block
+(`At::Block`) when `side` is right, `sidebar` (the docked and shown sidebar's columns, `Win::panel_cols()`; 0 when it is
+hidden, undocked or collapsed) is non-zero and the window has the block's rows and 2 more; otherwise (가1)'s row
+(`At::Row`, as many rows as `sysbar::rows_for(Form::One, ..)` needs, normally 1); `At::Off` while off. The rows come
+only from the frozen slots and the widths. Every consumer asks the `Place` it returns: `Frame.foot` (`geo_with`, so
+every session size), `requested_grid` (`reserved`), `status_rows()` (every overlay), `recompose` (`body()` for the
+overlays' rows, `panel_rows(area)` for the sidebar's rows, `above()` for the status rows' ⚙ columns, `compose()` for
+the frame, `link_row()`), the mouse routing (`owns()`), `dock_hit`; `sysbarshot.rs` draws the pictures through the
+same calls, and `sysbarlook.rs`'s `na-right` docked scenes use `sysbarshot::real`, so the candidate picture the person
+chose and the window cannot drift. Nothing else knows where the bar is. What a switch touches:
+
+- Back to (가1) everywhere: `place` stops choosing `At::Block` (one condition); `compose_block` and `panel_rows`'s
+  block arm go; `Form::Two` returns to `#[cfg(test)]`. The consumers keep their calls.
+- To (가2) (the chat column's last row, merged into a Claude Code status row): `Ask` gains the dock's columns and
+  whether a window-wide status row is shown; a third `At` arm with the bar's columns and, for the merged case, the
+  status row's item columns; `foot()` 0 for a Claude Code tab with a status row; its `compose` arm paints into the
+  chat column (or the status row). `recompose` passes the status row's cells to `compose()` instead of the `Compose`.
+- (나) on the left (after `haetty/layout`, §23.20): `Ask` gains the strip's columns; an `At::Strip` arm with
+  `Form::Stack` (out of `#[cfg(test)]`); `foot()` 0 while the strip is shown.
+- In every case: `sysbar_place.rs`'s tests and `sysbarshot.rs`'s checks change with the rule; `app_panes.rs`'s size
+  test takes §23.4's column of the new candidate.
+
+## 23.20 What the sidebar's other branches call when they merge, and the merge order
+
+Two branches change the right sidebar while this one waits: `haetty/programs` (worktree PROGRAMS; it collapses the
+sidebar when there is nothing to fill it) and `haetty/devices` (design/24 at `2eed4263`: a Devices section under Log
+and above the footer, through `sidebar::draw_with(m, devices, w, h, g)`). Neither is on `main`; this branch touched
+neither.
+
+- `haetty/programs`: the collapse must reach the placement as the one fact `Ask.sidebar = 0`. If the collapse is a
+  state of its own, `Win::panel_cols()` (which fills `Ask.sidebar` in `Win::sysbar_place()`, and `Frame`'s sidebar
+  columns) must return 0 while collapsed; then the bar moves from the block to the window's last row and back with no
+  other change. The sizes are exactly those of Ctrl+Shift+S (`app::app_panes::tests::a_sidebar_collapsed_by_another_feature_gives_the_sizes_of_ctrl_shift_s`,
+  `sysbar_place::tests::a_sidebar_collapsed_by_another_feature_moves_the_bar_like_ctrl_shift_s`, the picture
+  `sb-real-right-collapsed`). The collapse is a change of a session's size, so it must call `relayout()` and freeze the
+  slots (`self.sysbar.freeze()`) like Ctrl+Shift+S, and only at the person's acts (the question in §23.17).
+- `haetty/devices`: `sidebar_rows(w, h, g)` gets `h = place.panel_rows(area)` from `recompose` (the sidebar's height
+  minus the block); `draw_with` must lay Devices inside that `h`, above the footer, as `sidebar::draw` lays Log. Then
+  the list can never reach the block (`sysbarshot::a_filled_sidebar_ends_above_the_footer_and_the_footer_above_the_block`
+  fills every row given with a stand-in list through the Log section, on every height from the smallest docked
+  window, 4 rows, to 50, at 121 and 160 columns, three and six cards; `the_sidebar_rows_come_from_the_placement`; the
+  picture `sb-real-right-devices`). design/24's Devices rows come out of Log's room, which is already the room the
+  placement leaves.
+- Merge order: `haetty/sysbar` (measurement, settings), then `haetty/sysbar-ui` (this stage, after the approval), then
+  `haetty/devices` and `haetty/programs` in either order, each rebased onto it and running the two tests named above
+  (`sysbarshot::` and `app::app_panes::`). If one of them merges first, this branch takes its call instead: `panel_rows`
+  goes into the `h` it passes to `draw_with`, and its collapse into `panel_cols()`.
+- After `haetty/layout` (design/21's git strip) is merged: with `sysbar-position = left` and the strip shown, the bar
+  moves into the strip's bottom rows, one cell per row (`Form::Stack`, `CPU   12%`, 9 columns; a card's name cut to
+  its digits below that), the strip's commit rows ending that many rows higher; the strip needs a width floor of 10
+  (9 usable columns; design/21 allows a drag down to 8): proposed `strip_narrow_width` 10–19. Without the strip,
+  (가1). That is an `At::Strip` arm in `sysbar_place.rs` (§23.19), with `Ask` gaining the strip's columns.

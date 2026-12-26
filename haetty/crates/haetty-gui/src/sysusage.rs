@@ -1,7 +1,9 @@
 use std::collections::HashMap;
 #[cfg(not(windows))]
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -49,6 +51,7 @@ pub fn percent_used(total: u64, available: u64) -> Option<u8> {
     (total > 0).then(|| percent(total.saturating_sub(available) as f64 * 100.0 / total as f64))
 }
 
+#[cfg(any(not(windows), test))]
 pub fn busy_from_idle(idle_ms: u64, wall_ms: u64) -> Option<u8> {
     (wall_ms > 0).then(|| percent(100.0 - idle_ms as f64 * 100.0 / wall_ms as f64))
 }
@@ -401,6 +404,11 @@ impl Sampler {
         Sample { cpu, ram, gpus }
     }
 
+    pub fn list(&mut self) -> Option<Vec<Gpu>> {
+        self.refresh();
+        Some(self.cards.iter().map(|c| Gpu { key: c.slot.clone(), name: c.name.clone(), percent: None }).collect())
+    }
+
     pub fn pause(&mut self) {
         self.cpu = None;
         self.cards.iter_mut().for_each(Card::forget);
@@ -699,6 +707,10 @@ mod win {
         }
     }
 
+    pub fn listed() -> Option<Vec<Gpu>> {
+        adapters().map(|a| adapter_gpus(&a, None))
+    }
+
     struct Query {
         query: isize,
         counter: isize,
@@ -918,6 +930,10 @@ impl Sampler {
         Sample { cpu, ram: win::ram(), gpus: self.gpus.read() }
     }
 
+    pub fn list(&mut self) -> Option<Vec<Gpu>> {
+        win::listed()
+    }
+
     pub fn pause(&mut self) {
         self.cpu = None;
         self.gpus.pause();
@@ -977,9 +993,14 @@ enum Msg {
     Interval(Duration),
 }
 
+const IDLE: u8 = 0;
+const SAMPLING: u8 = 1;
+const STOPPED: u8 = 2;
+
 pub struct Runner {
     tx: Option<Sender<Msg>>,
     thread: Option<JoinHandle<()>>,
+    state: Arc<AtomicU8>,
     interval: Duration,
 }
 
@@ -990,10 +1011,12 @@ impl Runner {
         F: Fn(Sample) + Send + 'static,
     {
         let (tx, rx) = mpsc::channel();
+        let state = Arc::new(AtomicU8::new(IDLE));
+        let shared = Arc::clone(&state);
         let thread = std::thread::Builder::new()
             .name("haetty-sysusage".into())
-            .spawn(move || run(source, interval, visible, &rx, &send))?;
-        Ok(Runner { tx: Some(tx), thread: Some(thread), interval })
+            .spawn(move || run(source, interval, visible, &rx, &shared, &send))?;
+        Ok(Runner { tx: Some(tx), thread: Some(thread), state, interval })
     }
 
     pub fn set_visible(&self, visible: bool) {
@@ -1019,13 +1042,27 @@ impl Runner {
 impl Drop for Runner {
     fn drop(&mut self) {
         drop(self.tx.take());
+        let was = self.state.swap(STOPPED, Ordering::SeqCst);
         if let Some(t) = self.thread.take() {
-            let _ = t.join();
+            if was != SAMPLING {
+                let _ = t.join();
+            }
         }
     }
 }
 
-fn run<S: Source>(mut source: S, mut interval: Duration, mut visible: bool, rx: &Receiver<Msg>, send: &dyn Fn(Sample)) {
+fn shift(state: &AtomicU8, from: u8, to: u8) -> bool {
+    state.compare_exchange(from, to, Ordering::SeqCst, Ordering::SeqCst).is_ok()
+}
+
+fn run<S: Source>(
+    mut source: S,
+    mut interval: Duration,
+    mut visible: bool,
+    rx: &Receiver<Msg>,
+    state: &AtomicU8,
+    send: &dyn Fn(Sample),
+) {
     let mut last: Option<Sample> = None;
     let mut last_at: Option<Instant> = None;
     let mut baseline = true;
@@ -1034,7 +1071,13 @@ fn run<S: Source>(mut source: S, mut interval: Duration, mut visible: bool, rx: 
         let msg = if visible {
             let now = Instant::now();
             if now >= next {
+                if !shift(state, IDLE, SAMPLING) {
+                    return;
+                }
                 let s = source.sample(now);
+                if !shift(state, SAMPLING, IDLE) {
+                    return;
+                }
                 if !(baseline && last.is_some()) && last.as_ref() != Some(&s) {
                     send(s.clone());
                     last = Some(s);
@@ -1318,13 +1361,65 @@ mod tests {
     }
 
     #[test]
-    fn dropping_the_runner_joins_its_thread() {
-        let r = rig(Duration::from_millis(1), true, usize::MAX);
-        haetty_testkit::wait_until("a read", LIMIT, || count(&r.reads) >= 1);
+    fn dropping_a_waiting_runner_joins_its_thread() {
+        let r = rig(Duration::from_secs(3600), true, usize::MAX);
+        haetty_testkit::wait_until("the first two reads", LIMIT, || count(&r.reads) >= 2);
+        std::thread::sleep(Duration::from_millis(20));
         let Rig { token, runner, sent, .. } = r;
         drop(runner);
         assert_eq!(Arc::strong_count(&token), 1, "the thread has ended and dropped its source");
         assert_eq!(Arc::strong_count(&sent), 1, "and its send closure");
+    }
+
+    struct Slow {
+        entered: Arc<AtomicUsize>,
+        _token: Arc<()>,
+    }
+
+    const SLOW: Duration = Duration::from_millis(800);
+
+    impl Source for Slow {
+        fn sample(&mut self, _now: Instant) -> Sample {
+            self.entered.fetch_add(1, Ordering::SeqCst);
+            std::thread::sleep(SLOW);
+            Sample { cpu: Some(1), ram: Some(2), gpus: vec![gpu("k", "780M", Some(3))] }
+        }
+
+        fn pause(&mut self) {}
+    }
+
+    #[test]
+    fn stopping_never_waits_for_a_slow_sample() {
+        let on = Some(Plan { position: crate::config::SysbarPosition::Right, interval: Duration::from_secs(1) });
+        let (entered, token) = (Arc::new(AtomicUsize::new(0)), Arc::new(()));
+        let sent: Arc<Mutex<Vec<Sample>>> = Arc::default();
+        let start = |interval| {
+            let into = Arc::clone(&sent);
+            let slow = Slow { entered: Arc::clone(&entered), _token: Arc::clone(&token) };
+            Runner::start(slow, interval, true, move |s| into.lock().expect("sent list").push(s))
+        };
+        let mut runner = None;
+        steer(&mut runner, on, start);
+        haetty_testkit::wait_until("inside the first sample", LIMIT, || count(&entered) == 1);
+        let t = Instant::now();
+        steer(&mut runner, None, |_| Err(std::io::Error::other("off")));
+        let off = t.elapsed();
+        assert!(runner.is_none());
+        assert!(off < Duration::from_millis(100), "sysbar = off waited {off:?} for a sample of {SLOW:?}");
+        haetty_testkit::wait_until("the slow sample ends on its own", LIMIT, || Arc::strong_count(&token) == 1);
+        assert!(sent.lock().expect("sent list").is_empty(), "a sample that ends after the stop is never sent");
+        assert_eq!(count(&entered), 1, "and the thread reads no more");
+        let into = Arc::clone(&sent);
+        let slow = Slow { entered: Arc::clone(&entered), _token: Arc::clone(&token) };
+        let r = Runner::start(slow, Duration::from_secs(1), true, move |s| into.lock().expect("sent list").push(s))
+            .expect("the sampling thread starts");
+        haetty_testkit::wait_until("inside a sample again", LIMIT, || count(&entered) == 2);
+        let t = Instant::now();
+        drop(r);
+        let closed = t.elapsed();
+        assert!(closed < Duration::from_millis(100), "closing the window waited {closed:?}");
+        haetty_testkit::wait_until("that sample ends on its own too", LIMIT, || Arc::strong_count(&token) == 1);
+        assert!(sent.lock().expect("sent list").is_empty());
     }
 
     #[test]
@@ -1368,7 +1463,9 @@ mod tests {
         haetty_testkit::wait_until("reads at the new interval", LIMIT, || count(&reads) >= 6);
         steer(&mut runner, None, &mut start);
         assert!(runner.is_none());
-        assert_eq!(Arc::strong_count(&token), 1, "turned off: the thread is joined and its source dropped");
+        haetty_testkit::wait_until("turned off: the thread ends and drops its source", LIMIT, || {
+            Arc::strong_count(&token) == 1
+        });
         let at = count(&reads);
         std::thread::sleep(Duration::from_millis(50));
         assert_eq!(count(&reads), at, "off: no reads");
@@ -1445,6 +1542,28 @@ mod tests {
 
         fn row(key: &str, name: &str, percent: Option<u8>) -> (String, String, Option<u8>) {
             (key.into(), name.into(), percent)
+        }
+
+        #[test]
+        fn the_list_names_every_card_without_a_value() {
+            let root = base("sysusage-list");
+            amd(&root, "card0", "0000:03:00.0", "747e", "c8", "37");
+            intel(&root, 1000);
+            let mut s = Sampler::with_root(root.clone());
+            let listed: Vec<_> = s
+                .list()
+                .expect("Linux always lists")
+                .iter()
+                .map(|g| (g.key.clone(), g.name.clone(), g.percent))
+                .collect();
+            assert_eq!(listed, [row("0000:00:02.0", "620", None), row("0000:03:00.0", "7800", None)]);
+            let first = s.sample(Instant::now());
+            assert_eq!((first.cpu, first.ram), (None, Some(48)), "the list read no CPU baseline");
+            let keys =
+                |v: &[(String, String, Option<u8>)]| v.iter().map(|r| (r.0.clone(), r.1.clone())).collect::<Vec<_>>();
+            assert_eq!(keys(&short(&first)), keys(&listed), "the first sample has the listed cards, in order");
+            assert_eq!(short(&first)[1].2, Some(37));
+            haetty_testkit::remove_dir_all(&root);
         }
 
         #[test]

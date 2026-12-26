@@ -10,6 +10,7 @@ _t=${CARGO_TARGET_DIR:-$REPO/target}
 BIN=${HAETTY_BIN:-$_t/release/haetty}
 HL=${HAETTY_HEADLESS_BIN:-$_t/release/haetty-headless}
 PROBE=$REPO/crates/haetty-core/tests/helpers/probe.py
+export SYSBAR_ROWS=1
 [ -x "$BIN" ] || { echo "lib.sh: no $BIN (cargo build --release first)" >&2; exit 3; }
 for _v in $(env | grep -oE '^(CLAUDE_CODE_[A-Z_]*|CLAUDECODE|CLAUDE_[A-Z_]*SESSION[A-Z_]*)='); do unset "${_v%=}"; done
 unset HAETTY_PROXIED HAETTY_PROXY_DIR HAETTY_CLAUDE_SETTINGS HAETTY_SESSION_ID HAETTY_IDE_PORT

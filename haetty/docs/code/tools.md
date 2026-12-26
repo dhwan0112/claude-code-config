@@ -47,6 +47,7 @@ tools/check-build-shape.sh [TARGET_DIR]       (the gate runs it after its builds
 - `HAETTY_SHAPE_LOCK`, `HAETTY_SHAPE_ELF`, `HAETTY_SHAPE_EXE` override the files read (the self-test's fixtures).
 - `HAETTY_SHAPE_GLIBC`: the glibc floor of the Linux binaries (default 2.35, design/16 item 29). The highest `GLIBC_` version a binary needs must not be above it. `tools/zig-cc-glibc.sh`, the Linux linker, builds for it.
 - `HAETTY_SHAPE_ELF=none`: no Linux binary is looked at (`tools\gate.ps1` in Git Bash: Windows builds none).
+- The DLL list is Windows' own system DLLs; `pdh.dll` (the Performance Data Helper, which the system bar's graphics-card load reads, `sysusage.rs`) joined it with stage SB1.
 - `HAETTY_SHAPE_OBJDUMP`: the objdump that reads the executables (default `x86_64-w64-mingw32-objdump`; on Windows MinGW-w64's `objdump.exe`). An executable it reads no DLL list from fails: nothing was checked.
 
 ### `tools/check-e2e-counters.ps1`

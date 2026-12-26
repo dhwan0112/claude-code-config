@@ -10,10 +10,11 @@ for s in 1 1.25 1.5 2; do
     > /dev/null 2>&1 < /dev/null & GP=$!
   GW=$(timeout 10 xdotool search --sync --onlyvisible --pid $GP | head -1); sleep 2
   eval "$(xdotool getwindowgeometry --shell $GW)"
-  asked=$(grep -m1 -oE 'window: [0-9]+x[0-9]+ px asked for a 80x24 grid' $W/gui.log | grep -oE '[0-9]+x[0-9]+' | head -1)
+  WG=80x$(( 24 + SYSBAR_ROWS ))
+  asked=$(grep -m1 -oE "window: [0-9]+x[0-9]+ px asked for a $WG grid" $W/gui.log | grep -oE '[0-9]+x[0-9]+' | head -1)
   [ "$(cat $W/stty 2>/dev/null)" = "24 80" ] && ok "$s: the program sees 80x24" || bad "$s: stty" "$(cat $W/stty 2>/dev/null)"
   grep -q "grid 80x24" $W/gui.log && ok "$s: the session is 80x24" || bad "$s: session grid" "$(grep -m1 -o 'grid [0-9]*x[0-9]*' $W/gui.log)"
-  [ "${WIDTH}x${HEIGHT}" = "$asked" ] && ok "$s: window ${WIDTH}x${HEIGHT} px = asked for 80x24" || bad "$s: window" "${WIDTH}x${HEIGHT}, asked $asked"
+  [ "${WIDTH}x${HEIGHT}" = "$asked" ] && ok "$s: window ${WIDTH}x${HEIGHT} px = asked for $WG" || bad "$s: window" "${WIDTH}x${HEIGHT}, asked $asked"
   [ "$s" = 1 ] && W1=$WIDTH
   [ "$s" = 2 ] && { [ $WIDTH -gt $(( W1 * 19 / 10 )) ] && ok "2: the window is about twice as wide as at 1 ($W1 -> $WIDTH)" || bad "2: width" "$W1 -> $WIDTH"; }
   kill $GP 2> /dev/null; sleep 0.5

@@ -62,7 +62,7 @@ The diff overlay (stage PM, P3b; `DESIGN.md §13.4`). A Claude Code tab (a fake 
 
 - a click on a file of the sidebar's Files opens the overlay over the terminal (side by side from `diff-split-cols`); the keys `n`/`p`, `]`/`[`, `v`, `m`, `j`/`k` move and switch; Esc closes and the frame is the one before; the grid never changes;
 - `diff-after-edit` opens it on an edit by itself;
-- a narrow window: the sidebar over the terminal, Enter on a file, top and bottom;
+- a narrow window: the sidebar over the terminal, Enter on a file, top and bottom; Esc gives back the frame above the system bar's row (`same A B Y`: only the pixel rows above `Y`, since the bar's live values may change between the two frames);
 - the side-by-side view in the two other bundled themes.
 
 Frame dumps go to `docs/look/p3b-*`. The fake claude changes the files between PreToolUse and PostToolUse, as Claude Code's Edit does. The docked sidebar's ages tick, so frames are compared on the terminal area only.
@@ -155,7 +155,7 @@ From hand corrections to checks (stage PL). A GUI whose tab runs a fake `claude`
 
 ### `scripts/e2e/lib.sh`
 
-Sourced by the end-to-end scripts in this folder. Sets `E2E` (this folder), `REPO` (the haetty folder), `BIN` and `HL` (the release `haetty` and `haetty-headless`, or `$HAETTY_BIN` / `$HAETTY_HEADLESS_BIN`), `PROBE`, and test isolation (`scripts/test-guard.sh`: everything is written only in `$HAETTY_RUN` under `$HAETTY_TEST_TMP`). Runs in a heavy-job slot (at most two heavy jobs, `tools/heavy.sh`). Claude Code's own markers are unset so they do not reach programs started here (they would count as child sessions).
+Sourced by the end-to-end scripts in this folder. Sets `E2E` (this folder), `REPO` (the haetty folder), `BIN` and `HL` (the release `haetty` and `haetty-headless`, or `$HAETTY_BIN` / `$HAETTY_HEADLESS_BIN`), `PROBE`, `SYSBAR_ROWS` (1: the system bar's row the window adds to `--rows` with `sysbar = on`, the default, stage SB1, so the window's grid is `--rows` + 1 even where the docked sidebar takes the bar into its bottom block and the session keeps that row (design/23 (나)); the cell geometry of `diff.sh`, `diff-dock.sh`, `inline-diff.sh`, `select.sh`, `panes.sh`, `links.sh`, `titlebar.sh`, the window grid of `scale.sh` and the band count of `design-2-3.sh` add it), and test isolation (`scripts/test-guard.sh`: everything is written only in `$HAETTY_RUN` under `$HAETTY_TEST_TMP`). Runs in a heavy-job slot (at most two heavy jobs, `tools/heavy.sh`). Claude Code's own markers are unset so they do not reach programs started here (they would count as child sessions).
 
 ### `scripts/e2e/links.sh`
 
@@ -163,7 +163,7 @@ Sourced by the end-to-end scripts in this folder. Sets `E2E` (this folder), `REP
 links.sh [PNG-DIR]
 ```
 
-Underline kinds and hyperlinks (OSC 8) in the GUI (`DESIGN.md §2.2`, E5b). A link has no mark of its own; under the pointer it is underlined and its target shows on the bottom row. Ctrl+click opens `http`, `https` and `file` targets only (`HAETTY_LINK_OPENER` stands in for the default program); Ctrl+click on `ssh` is not opened and a hint says why; a plain click opens nothing; the log has the schemes and never a target. Cell geometry: `WIDTH`/`HEIGHT` from `xdotool getwindowgeometry`, padding 10 / 6.
+Underline kinds and hyperlinks (OSC 8) in the GUI (`DESIGN.md §2.2`, E5b). A link has no mark of its own; under the pointer it is underlined and its target shows on the bottom row: the system bar row's hint place when the scheme and host fit there, else the row above (stage SB1; the check reads the first 6 columns of both rows, which the bar never takes). Ctrl+click opens `http`, `https` and `file` targets only (`HAETTY_LINK_OPENER` stands in for the default program); Ctrl+click on `ssh` is not opened and a hint says why; a plain click opens nothing; the log has the schemes and never a target. Cell geometry: `WIDTH`/`HEIGHT` from `xdotool getwindowgeometry`, padding 10 / 6.
 
 ### `scripts/e2e/look.sh`
 
@@ -376,7 +376,7 @@ Prints each check's FAIL lines and TOTAL; exits with the number of scripts that 
 
 ### `scripts/e2e/scale.sh`
 
-The first window at 100, 125, 150 and 200 % (`WINIT_X11_SCALE_FACTOR`; A7). For each scale, with `--cols 80 --rows 24`: the program in the tab sees 80x24 (`stty`), the daemon has the session at 80x24, and the window's pixel size is the one the log says was asked for that grid at that scale. Wayland's late scale event (a fractional scale arriving after the surface is shown, the kramers case) cannot be made here (no compositor with fractional scaling): `docs/person-checks.md` item 32.
+The first window at 100, 125, 150 and 200 % (`WINIT_X11_SCALE_FACTOR`; A7). For each scale, with `--cols 80 --rows 24`: the program in the tab sees 80x24 (`stty`), the daemon has the session at 80x24, and the window's pixel size is the one the log says was asked for the window's grid at that scale (80 x (24 + `SYSBAR_ROWS`): the system bar's row is the window's, stage SB1). Wayland's late scale event (a fractional scale arriving after the surface is shown, the kramers case) cannot be made here (no compositor with fractional scaling): `docs/person-checks.md` item 32.
 
 ### `scripts/e2e/select.sh`
 

@@ -18,7 +18,7 @@ key() { xdotool key --clearmodifiers "$@"; sleep 0.4; }
 typ() { xdotool type --delay 15 "$1"; sleep 0.2; key Return; }
 shot() { [ -n "$OUT" ] && sleep 0.8 && pnmtopng $W/f.ppm > "$OUT/pd-real-$1.png" 2> /dev/null; }
 clip() { xclip -o -selection clipboard 2>/dev/null; }
-cells() { CW=$(( (WIDTH - 20) / $1 )); CH=$(( (HEIGHT - 12) / $2 )); OX=$(( (WIDTH - $1*CW) / 2 )); OY=$(( (HEIGHT - $2*CH) / 2 )); }
+cells() { local r=$(( $2 + SYSBAR_ROWS )); CW=$(( (WIDTH - 20) / $1 )); CH=$(( (HEIGHT - 12) / r )); OX=$(( (WIDTH - $1*CW) / 2 )); OY=$(( (HEIGHT - r*CH) / 2 )); }
 cx() { echo $(( OX + $1*CW + CW/2 )); }; cy() { echo $(( OY + $1*CH + CH/2 )); }
 to() { xdotool mousemove --window $GW "$(cx $1)" "$(cy $2)"; sleep 0.15; }
 resizes() { grep -c "resize session" $W/gui.log; }

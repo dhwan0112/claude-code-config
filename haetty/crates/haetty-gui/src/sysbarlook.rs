@@ -3,7 +3,9 @@ use std::path::PathBuf;
 use haetty_core::theme::Theme;
 use haetty_core::{Cell, CellFlags, Cursor, CursorShape, Rgb, Snapshot};
 use haetty_proto::query::GitSummary;
-use haetty_proto::wire::{Attention, ClaudeInfo, EditMeta, EditView, FileStat, Limit, Secret, SnapStatus, Worker};
+use haetty_proto::wire::{
+    Attention, ClaudeInfo, EditMeta, EditView, FileStat, Limit, LogEvent, Secret, SnapStatus, Worker,
+};
 
 use crate::diffview::{DiffLayoutPref, DiffView};
 use crate::font::Fonts;
@@ -15,16 +17,16 @@ use crate::render::{PaddingStyle, Scene};
 use crate::sysbar::{self, Bar, BarInput, Card, Form, Room, Side, Slots};
 use crate::ui::{self, Compose, Greys, PaneArea, TabView};
 
-const PX: f32 = 13.0 * 96.0 / 72.0;
-const NOW_MS: u64 = 1_793_880_000_000;
-const FONT: &str = "IBM Plex Mono";
-const SIDEBAR: u16 = 42;
-const SIDEBAR_MIN_COLS: u16 = 121;
-const PANE_MIN: u16 = 80;
+pub(crate) const PX: f32 = 13.0 * 96.0 / 72.0;
+pub(crate) const NOW_MS: u64 = 1_793_880_000_000;
+pub(crate) const FONT: &str = "IBM Plex Mono";
+pub(crate) const SIDEBAR: u16 = 42;
+pub(crate) const SIDEBAR_MIN_COLS: u16 = 121;
+pub(crate) const PANE_MIN: u16 = 80;
 const STRIP: u16 = 12;
-const DIFF_SPLIT: u16 = 100;
-const DIFF_KEY: &str = "Ctrl+Shift+D";
-const LINK: &str = "https://example.com/docs/sysbar/candidates.html";
+pub(crate) const DIFF_SPLIT: u16 = 100;
+pub(crate) const DIFF_KEY: &str = "Ctrl+Shift+D";
+pub(crate) const LINK: &str = "https://example.com/docs/sysbar/candidates.html";
 const PROMPT: Rgb = Rgb { r: 120, g: 190, b: 120 };
 const GAP_PX: u32 = 24;
 
@@ -65,7 +67,7 @@ const DIFF_BEFORE: &str = "fn main() {\n    let n = 3;\n    println!(\"{n}\");\n
 const DIFF_AFTER: &str = "fn main() {\n    let n = 4;\n    println!(\"n = {n}\");\n    run(n);\n}\n";
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Cand {
+pub(crate) enum Cand {
     Ga1,
     Ga2,
     Na,
@@ -89,30 +91,31 @@ fn side_slug(side: Side) -> &'static str {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Kind {
+pub(crate) enum Kind {
     Claude,
     Shell,
     Panes,
 }
 
 #[derive(Clone, Debug)]
-struct Shot {
-    cand: Cand,
-    side: Side,
-    scene: &'static str,
-    cols: u16,
-    rows: u16,
-    kind: Kind,
-    tabs: usize,
-    input: BarInput,
-    slots: Slots,
-    form: Form,
-    hint: Option<&'static str>,
-    link: bool,
-    long: bool,
-    hidden: bool,
-    hover: bool,
-    dock: bool,
+pub(crate) struct Shot {
+    pub cand: Cand,
+    pub side: Side,
+    pub scene: &'static str,
+    pub cols: u16,
+    pub rows: u16,
+    pub kind: Kind,
+    pub tabs: usize,
+    pub input: BarInput,
+    pub slots: Slots,
+    pub form: Form,
+    pub hint: Option<&'static str>,
+    pub link: bool,
+    pub long: bool,
+    pub hidden: bool,
+    pub hover: bool,
+    pub dock: bool,
+    pub filled: bool,
 }
 
 impl Shot {
@@ -141,9 +144,9 @@ struct Drawn {
     used: Used,
 }
 
-type Parts = (Snapshot, Bar, (usize, usize), Vec<(u16, u16)>, Option<(usize, usize, usize)>);
+pub(crate) type Parts = (Snapshot, Bar, (usize, usize), Vec<(u16, u16)>, Option<(usize, usize, usize)>);
 
-fn kdh02() -> BarInput {
+pub(crate) fn kdh02() -> BarInput {
     BarInput {
         cpu: Some(12),
         ram: Some(48),
@@ -155,11 +158,11 @@ fn kdh02() -> BarInput {
     }
 }
 
-fn kramers() -> BarInput {
+pub(crate) fn kramers() -> BarInput {
     BarInput { cpu: Some(7), ram: Some(41), gpus: vec![Card::new("0000:00:02.0", "620", Some(2))] }
 }
 
-fn shot(cand: Cand, side: Side, scene: &'static str, cols: u16, rows: u16, kind: Kind) -> Shot {
+pub(crate) fn shot(cand: Cand, side: Side, scene: &'static str, cols: u16, rows: u16, kind: Kind) -> Shot {
     let input = kdh02();
     Shot {
         cand,
@@ -178,6 +181,7 @@ fn shot(cand: Cand, side: Side, scene: &'static str, cols: u16, rows: u16, kind:
         hidden: false,
         hover: false,
         dock: false,
+        filled: false,
     }
 }
 
@@ -242,7 +246,7 @@ fn shots() -> Vec<Shot> {
     out
 }
 
-fn claude_info(long: bool) -> ClaudeInfo {
+pub(crate) fn claude_info(long: bool) -> ClaudeInfo {
     let mut limits = vec![Limit { name: "five_hour".into(), used_pct: 12.0, resets_at: Some(1_793_890_800) }];
     if long {
         limits.push(Limit { name: "seven_day".into(), used_pct: 34.0, resets_at: Some(1_794_200_000) });
@@ -302,7 +306,7 @@ fn claude_info(long: bool) -> ClaudeInfo {
     }
 }
 
-fn diff_view() -> DiffView {
+pub(crate) fn diff_view() -> DiffView {
     let e = EditView {
         meta: EditMeta {
             path: "/work/haetty/src/main.rs".into(),
@@ -344,7 +348,7 @@ fn screen(t: &Theme, cols: u16, rows: u16, lines: &[String], cursor: Option<(u16
     }
 }
 
-fn claude_screen(t: &Theme, cols: u16, rows: u16) -> Snapshot {
+pub(crate) fn claude_screen(t: &Theme, cols: u16, rows: u16) -> Snapshot {
     let rule = "─".repeat(cols as usize);
     let tail = [rule.clone(), "> ".to_string(), rule, "  ⏵⏵ accept edits on (shift+tab to cycle)".to_string()];
     let room = (rows as usize).saturating_sub(tail.len());
@@ -355,7 +359,7 @@ fn claude_screen(t: &Theme, cols: u16, rows: u16) -> Snapshot {
     screen(t, cols, rows, &lines, Some((2, at)))
 }
 
-fn shell_screen(t: &Theme, cols: u16, rows: u16) -> Snapshot {
+pub(crate) fn shell_screen(t: &Theme, cols: u16, rows: u16) -> Snapshot {
     let n = rows as usize;
     let mut lines = vec![
         "$ cargo test -p haetty-gui --bin haetty sysbar::".to_string(),
@@ -377,7 +381,11 @@ fn shell_screen(t: &Theme, cols: u16, rows: u16) -> Snapshot {
     screen(t, cols, rows, &lines, Some((2, at)))
 }
 
-fn sidebar(t: &Theme, kind: Kind, info: &ClaudeInfo, rows: u16) -> Vec<Vec<Cell>> {
+pub(crate) fn sidebar(t: &Theme, kind: Kind, info: &ClaudeInfo, rows: u16) -> Vec<Vec<Cell>> {
+    sidebar_with(t, kind, info, rows, &[])
+}
+
+pub(crate) fn sidebar_with(t: &Theme, kind: Kind, info: &ClaudeInfo, rows: u16, log: &[LogEvent]) -> Vec<Vec<Cell>> {
     let g = Greys::new(t.foreground, t.background, &t.palette);
     let git = GitSummary {
         top: "/work/haetty".into(),
@@ -391,7 +399,7 @@ fn sidebar(t: &Theme, kind: Kind, info: &ClaudeInfo, rows: u16) -> Vec<Vec<Cell>
         branch: Some("haetty/sysbar".into()),
         git: (kind == Kind::Shell).then_some(&git),
         workers: &[],
-        log: &[],
+        log,
         unintegrated: false,
         proxy_missing: false,
         folded: &[],
@@ -411,8 +419,12 @@ fn sidebar(t: &Theme, kind: Kind, info: &ClaudeInfo, rows: u16) -> Vec<Vec<Cell>
     crate::sidebar::draw(&m, SIDEBAR as usize, rows as usize, g).0
 }
 
-fn tab_bar(kind: Kind, cols: u16, g: Greys) -> Vec<Cell> {
+pub(crate) fn tab_bar(kind: Kind, cols: u16, g: Greys) -> Vec<Cell> {
     let names: &[&str] = if kind == Kind::Shell { &["bash", "claude"] } else { &["claude", "bash"] };
+    tab_bar_of(names, cols, g)
+}
+
+pub(crate) fn tab_bar_of(names: &[&str], cols: u16, g: Greys) -> Vec<Cell> {
     let tabs: Vec<TabView> = names
         .iter()
         .map(|name| TabView {
@@ -429,7 +441,7 @@ fn tab_bar(kind: Kind, cols: u16, g: Greys) -> Vec<Cell> {
     ui::tab_bar(&tabs, 0, cols as usize, g)
 }
 
-fn docked(s: &Shot) -> bool {
+pub(crate) fn docked(s: &Shot) -> bool {
     if s.hidden {
         return false;
     }
@@ -610,7 +622,7 @@ fn gear_at(snap: &mut Snapshot, x: usize, y: usize, g: Greys, hover: bool) {
     snap.cells[y * cols + x] = c;
 }
 
-fn find_text(snap: &Snapshot, text: &str) -> Option<(usize, usize)> {
+pub(crate) fn find_text(snap: &Snapshot, text: &str) -> Option<(usize, usize)> {
     let cols = snap.cols as usize;
     snap.cells.iter().position(|c| c.text == text).map(|i| (i % cols, i / cols))
 }
@@ -709,36 +721,6 @@ fn draw_merged(t: &Theme, s: &Shot, info: &ClaudeInfo, f: Facts) -> Parts {
     (snap, bar, at, terms, hint)
 }
 
-fn draw_block(t: &Theme, s: &Shot, info: &ClaudeInfo, f: Facts, diff: Option<&DiffView>) -> Parts {
-    let g = Greys::new(t.foreground, t.background, &t.palette);
-    let (cols, rows) = (s.cols as usize, s.rows as usize);
-    let inner = SIDEBAR as usize - 1;
-    let room = Room { cols: inner, keep: 0, tail: sysbar::GEAR_TAIL };
-    let bar = sysbar::lay(&s.input, &s.slots, room, Form::Two, s.side);
-    let h = s.rows - f.top;
-    let mut panel = sidebar(t, s.kind, info, h - bar.rows as u16);
-    let line = panel.first().and_then(|r| r.first()).cloned().unwrap_or_else(|| ui::blank(g.dim, g.bg));
-    for y in 0..bar.rows {
-        let mut row = vec![ui::blank(g.dim, g.bg); SIDEBAR as usize];
-        row[0] = line.clone();
-        bar.paint(y, &mut row[1..], g, g.bg);
-        panel.push(row);
-    }
-    let body = Body {
-        rows: s.rows,
-        area: Rect { x: 0, y: f.top, cols: f.chat, rows: h },
-        status: None,
-        mark: f.mark,
-        panel: Some(panel),
-        gear: true,
-        dock: f.dock,
-    };
-    let (mut snap, terms) = compose(t, s, info, body, diff);
-    let hint = s.hint.map(|h| overlay_hint(&mut snap, rows - 1, (0, f.chat as usize), h, g));
-    let at = (cols - inner + bar.x0, rows - bar.rows);
-    (snap, bar, at, terms, hint)
-}
-
 fn draw_strip(t: &Theme, s: &Shot, info: &ClaudeInfo, f: Facts, diff: Option<&DiffView>) -> Parts {
     let g = Greys::new(t.foreground, t.background, &t.palette);
     let (cols, rows) = (s.cols as usize, s.rows as usize);
@@ -809,11 +791,13 @@ fn draw(t: &Theme, s: &Shot) -> Drawn {
         (Cand::Na, Side::Left) if strip_shown(s, side, dock) => Used::Strip,
         _ => Used::Row,
     };
+    let real_row = s.form == Form::One && (side == 0 || s.side == Side::Left);
     let (snap, bar, at, terms, hint) = match used {
+        Used::Row if real_row => crate::sysbarshot::real(t, s).parts(),
+        Used::Block => crate::sysbarshot::real(t, s).parts(),
         Used::Row => draw_row(t, s, &info, f, diff.as_ref()),
         Used::Chat => draw_chat(t, s, &info, f, diff.as_ref()),
         Used::Merged => draw_merged(t, s, &info, f),
-        Used::Block => draw_block(t, s, &info, f, diff.as_ref()),
         Used::Strip => draw_strip(t, s, &info, f, diff.as_ref()),
     };
     let gear = find_text(&snap, ui::GEAR);
@@ -821,12 +805,12 @@ fn draw(t: &Theme, s: &Shot) -> Drawn {
     Drawn { snap, bar, at, terms, hint, gear, mark, used }
 }
 
-fn text_at(snap: &Snapshot, y: usize, x: usize, w: usize) -> String {
+pub(crate) fn text_at(snap: &Snapshot, y: usize, x: usize, w: usize) -> String {
     let cols = snap.cols as usize;
     (x..x + w).map(|i| snap.cells[y * cols + i].text.as_str()).map(|t| if t.is_empty() { " " } else { t }).collect()
 }
 
-fn render(painter: &mut Painter, snap: &Snapshot) -> Canvas {
+pub(crate) fn render(painter: &mut Painter, snap: &Snapshot) -> Canvas {
     let pad = PaddingStyle { min: (10, 6), balance: false, ..Default::default() };
     let layout = Layout { cell: painter.cell_metrics(), padding: pad.min, balance: pad.balance };
     let (w, h) = layout.window_size(snap.cols, snap.rows);
@@ -947,7 +931,7 @@ fn deflate(data: &[u8]) -> Vec<u8> {
     b.out
 }
 
-fn png(w: u32, h: u32, pixels: &[u32]) -> Vec<u8> {
+pub(crate) fn png(w: u32, h: u32, pixels: &[u32]) -> Vec<u8> {
     let rgba: Vec<u8> = pixels.iter().flat_map(|&p| (p | 0xff00_0000).rotate_left(8).to_be_bytes()).collect();
     let mut raw = Vec::with_capacity(rgba.len() + h as usize);
     for row in rgba.chunks(w as usize * 4) {
@@ -975,11 +959,11 @@ fn png(w: u32, h: u32, pixels: &[u32]) -> Vec<u8> {
     out
 }
 
-fn themes() -> Vec<(Theme, &'static str)> {
+pub(crate) fn themes() -> Vec<(Theme, &'static str)> {
     THEMES.iter().map(|(name, slug)| (Theme::builtin(name).expect("built-in theme"), *slug)).collect()
 }
 
-fn find(cand: Cand, side: Side, scene: &str) -> Shot {
+pub(crate) fn find(cand: Cand, side: Side, scene: &str) -> Shot {
     shots().into_iter().find(|s| s.cand == cand && s.side == side && s.scene == scene).expect("scene")
 }
 

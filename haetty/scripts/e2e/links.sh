@@ -18,7 +18,8 @@ setsid $BIN --cols 60 --rows 10 --restore-tabs false --start-folder launch sh $W
 GW=$(timeout 10 xdotool search --sync --onlyvisible --pid $GP | head -1); sleep 2
 for i in 1 2 3 4 5 6 7 8 9 10; do xdotool windowfocus --sync $GW 2>/dev/null; [ "$(xdotool getwindowfocus 2>/dev/null)" = "$GW" ] && break; sleep 0.3; done
 eval "$(xdotool getwindowgeometry --shell $GW)"
-CW=$(( (WIDTH - 20) / 60 )); CH=$(( (HEIGHT - 12) / 10 )); OX=$(( (WIDTH - 60*CW) / 2 )); OY=$(( (HEIGHT - 10*CH) / 2 ))
+LR=$(( 10 + SYSBAR_ROWS ))
+CW=$(( (WIDTH - 20) / 60 )); CH=$(( (HEIGHT - 12) / LR )); OX=$(( (WIDTH - 60*CW) / 2 )); OY=$(( (HEIGHT - LR*CH) / 2 ))
 echo "  window ${WIDTH}x${HEIGHT}, cell ${CW}x${CH}, origin $OX,$OY"
 cx() { echo $(( OX + $1*CW + CW/2 )); }; cy() { echo $(( OY + $1*CH + CH/2 )); }
 inked() {
@@ -31,13 +32,14 @@ PY
 }
 xdotool mousemove --window $GW "$(cx 50)" "$(cy 6)"; sleep 0.6
 [ -n "$OUT" ] && pnmtopng $W/f.ppm > "$OUT/links-plain.png"
-a0=$(inked 0 0 10); b0=$(inked 0 9 60)
-[ "$b0" = 0 ] && ok "no link shown away from links (bottom row empty)" || bad "bottom row" "$b0 px"
+foot() { echo $(( $(inked 0 9 6) + $(inked 0 10 6) )); }
+a0=$(inked 0 0 10); b0=$(foot)
+[ "$b0" = 0 ] && ok "no link shown away from links (the hint place and the row above it empty)" || bad "bottom row" "$b0 px"
 xdotool mousemove --window $GW "$(cx 3)" "$(cy 0)"; sleep 0.6
 [ -n "$OUT" ] && pnmtopng $W/f.ppm > "$OUT/links-hover.png"
-a1=$(inked 0 0 10); b1=$(inked 0 9 60)
+a1=$(inked 0 0 10); b1=$(foot)
 [ "$a1" -gt "$a0" ] && ok "hover underlines the link ($a0 -> $a1 px)" || bad "hover underline" "$a0 -> $a1"
-[ "$b1" -gt 0 ] && ok "hover shows the target on the bottom row ($b1 px)" || bad "hover target" "$b1 px"
+[ "$b1" -gt 0 ] && ok "hover shows the target in the bar row's hint place, or the row above when it does not fit ($b1 px)" || bad "hover target" "$b1 px"
 xdotool click 1; sleep 0.6
 [ ! -e $W/opened ] && ok "a plain click opens nothing" || bad "plain click" "$(cat $W/opened)"
 xdotool keydown ctrl click 1 keyup ctrl; sleep 0.8

@@ -63,7 +63,7 @@ start() {
 stop() { kill $GP 2>/dev/null; sleep 0.5; haetty_stop_daemon "$BIN"; sleep 0.6; }
 cd $R || exit 2
 cells() {
-  CW=$(( (WIDTH - 20) / $1 )); CH=$(( (HEIGHT - 12) / $2 )); OX=$(( (WIDTH - $1*CW) / 2 )); OY=$(( (HEIGHT - $2*CH) / 2 ))
+  local r=$(( $2 + SYSBAR_ROWS )); CW=$(( (WIDTH - 20) / $1 )); CH=$(( (HEIGHT - 12) / r )); OX=$(( (WIDTH - $1*CW) / 2 )); OY=$(( (HEIGHT - r*CH) / 2 ))
 }
 cx() { echo $(( OX + $1*CW + CW/2 )); }; cy() { echo $(( OY + $1*CH + CH/2 )); }
 click() { xdotool mousemove --window $GW "$(cx $1)" "$(cy $2)"; sleep 0.3; xdotool click 1; sleep 1; }
