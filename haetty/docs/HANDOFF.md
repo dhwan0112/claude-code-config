@@ -76,6 +76,7 @@ Stages:
   - Home (`d60d57e`): a Windows twin of `start-folder.sh`; the nine `.ps1` edits only parsed.
   - G1–G5: frames `git-list`, `git-log`, `git-commit`, `git-narrow`, `git-changes`, `git-hunk`, `git-branches`, `git-conflicts`, `git-conflict`, `git-hub`, `git-remote`, `git-remote-down`; `git.sh`'s twin (`git.exe`: staging, CRLF, worktrees, push/pull tabs, a CRLF conflict, hubs).
   - MV1 (new): `panes-two`, `panes-two-haetty-classic`, `panes-two-ibm-5153-cga-black`, `panes-rows`, `panes-rows-haetty-classic`, `panes-rows-ibm-5153-cga-black`, `panes-narrow`, `panes-narrow-haetty-classic`, `panes-narrow-ibm-5153-cga-black`, `panes-empty`, `panes-empty-haetty-classic`, `panes-empty-ibm-5153-cga-black`; a twin of `panes.sh`; pane chords with Korean IME.
+  - TABW: grips, cursor, Hangul widths, frames (history/2026-12-26-tabwidth.md).
   - Open: `integration off` on Windows (branch `windows/2026-12-19-intoff`, pushed, not merged); `windows/2026-12-20-shell` never (profiles merged); R7 to a Windows remote; J1–J3 by `ssh.exe`.
   - 2026-12-22 ([record](history/2026-12-22-windows-check.md)): restore, check, DF4, profiles, updrestart merged; Windows gate `-Light` (dev-commands); 0.12.0's Windows check: [record](history/2026-12-23-windows-check.md).
   - DF1: reference frames `diff-syntax-haetty-classic`, `diff-syntax-ibm-5153-cga`, `diff-syntax-ibm-5153-cga-black`

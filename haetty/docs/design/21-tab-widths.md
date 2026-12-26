@@ -182,3 +182,7 @@ scarce (§3.11) and the mouse is the main way.
 4. The stability rule of §21.5 (recommended) or a grow-only width that follows titles at once.
 5. A few free cells kept for the window drag when the integrated title bar is full of tabs (§21.6, overflow): today
    only the one-cell gap before the window buttons stays free, as before this stage.
+6. The palette's `Tab wider`, `Tab narrower` and `Tab width: automatic` (§21.6, "The keyboard"): palette-only,
+   4 cells a step, no default chord.
+
+The questions are items 56 to 60 of [waiting-for-person.md](../waiting-for-person.md).

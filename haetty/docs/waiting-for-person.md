@@ -124,3 +124,42 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
    - 2026-12-26 (stage REL123): the 0.12.3 candidate is `main` `2bde57b` without this branch, as its request named, so
      the first answer now means a later 0.12.x; the branch also holds the first-tabs start fix and the dispatch lock fix
      for Windows (CHANGELOG 0.12.3, "Known problems").
+56. **Tab widths: approve the tab row's scenes** (2026-12-26, stage TABW, `design/21-tab-widths.md` §21.9 item 1, record
+   `history/2026-12-26-tabwidth.md`; branch `haetty/tabwidth`, not on `main`).
+   - Needed: the look of the tab row is a DESIGN §2 change. The scene candidates beside today's rows are in
+     `/var/tmp/haetty-tabwidth/look-algo/sheet/` (`overview.png` and one sheet per scene, after the scene-review fixes;
+     the first round is in `/var/tmp/haetty-tabwidth/look/sheet/`). `reftest::reference_frames` fails on the 20 scenes
+     with a tab row until then (tabs, integrated-tabs, ssh-tab-lost, six remote-tab-*, processes-list,
+     processes-sidebar, panes-two/rows/narrow in three themes).
+   - Follows: yes: the 20 frames are recorded in one commit "DESIGN §2 change, approved" with the §2 entry, then the
+     branch can merge (after the gate, check-range and run-all). Changes asked: the scenes are made again first. No:
+     the branch stays unmerged.
+57. **Tab widths: the default of `tab-max-width`, 60 or 40** (2026-12-26, stage TABW, design/21 §21.4, §21.9 item 2).
+   - Built: 12–120, default 60 (raised from the first proposal's 40 after the scene review: at 40 long titles were cut
+     with 17 cells of the row free; a short row still shrinks them). Scene `e-long-names-max-40` shows 40.
+   - Follows: 60 changes nothing. 40: `tabwidth::DEFAULT_MAX` becomes 40 and README's generated table is made again;
+     the setting's default text follows the constant.
+58. **Tab widths: when widths are measured again** (2026-12-26, stage TABW, design/21 §21.5, §21.9 item 4).
+   - Built (recommended): a row is measured again only on your acts (a tab opened, closed or moved, a split, a resize,
+     a new maximum, a rename, the observe toggle, a width set by hand); switching tabs only widens; a program's title
+     and the marks never move a tab (the name is cut with `…` until your next act). The alternative: a grow-only
+     width that follows titles at once (a new title shows at once, but the tabs to its right move on an event).
+   - Follows: the rule built changes nothing. The alternative: `Memo` widens on every title change, and DESIGN §2's
+     "events never change the layout" gets an exception that the §2 entry must name.
+59. **Tab widths: save widths set by hand in tab sets (a 13th column)** (2026-12-26, stage TABW, design/21 §21.7,
+   §21.9 item 3; commit "Tab sets: save manual tab widths as a 13th column (TABW)").
+   - Built (recommended): the column is appended, so 0.12.3 reads such a file and ignores it, and the new reader takes
+     an older file as automatic; an older haetty that saves the set again drops the widths. Note: `haetty/mw1`'s
+     per-window tab files use the same 13th column (index 12) for the session; whichever merges second moves its
+     column to the 14th.
+   - Follows: yes: the commit stays (and the column order is settled with MW1 at its merge). No: that one commit is
+     dropped; widths set by hand then last only while the window runs.
+60. **Tab widths: the palette's "Tab wider", "Tab narrower" and "Tab width: automatic"** (2026-12-26, stage TABW,
+   design/21 §21.6, "The keyboard").
+   - Built (recommended): palette-only, no default chord (like "Sidebar wider"), 4 columns a step from the width the
+     tab shows, for the active tab of the focused pane; keymap names `tab_wider`, `tab_narrower`, `tab_width_auto`.
+     Also open (§21.9 item 5): a few free cells kept for the window drag when the integrated title bar is full of tabs
+     (today only the one-cell gap before the window buttons stays free, as before this stage).
+   - Follows: yes changes nothing. Other names, another step or a default chord: one change in `keymap.rs` and the
+     docs. Leaving them out: the three actions go and the mouse is the only way. Free cells: `titlebar::layout` keeps
+     them and the integrated scenes are made again.
