@@ -80,6 +80,20 @@ Inline diff (stage PD, `inline-diff = split`): redraws the active tab's matched 
 - A press on the `⇄` mark turns a block back to Claude Code's own shape (`off` holds the blocks turned back); a press on the file's name opens the diff overlay on that file.
 - `inline_copy`: a selection crossing a redrawn block copies, on the block's rows, the side the drag is on, as whole lines (no line numbers, no dim line, an empty side row gives nothing); other rows as usual.
 
+### `crates/haetty-gui/src/app_keychain.rs`
+
+The window's side of the password store (design/22, stage KC1). It turns the panel's `KcCmd` into a `keychain::Job`
+and runs it on a `keychain::Worker` with the window's own top-level `HWND` (never a console window) and a wait of 2
+minutes (D7). The result comes back as `UserEvent::Keychain`.
+
+- `kc_refresh` reads the store file's labels (no key needed) and gives the panel a `KcView`. It runs when the panel
+  opens and after every request.
+- One request at a time. Enter on the store's row while it waits cancels it.
+- `KcCmd::Delete` removes the file without the key, which is the path for a lost YubiKey. The panel asks for a second
+  Enter first.
+- The log says only that a request started and whether it ended done or not. It never logs a label, value, length or
+  error text with a user name.
+
 ### `crates/haetty-gui/src/app_last.rs`
 
 The last answers by machine and folder (stage R4, the person's condition of 2026-12-07). A tab with no answer of its own yet shows the last one given for its folder; its own answer replaces it (decision 5's way, for the sidebar sections R3 moved to the daemons: Tools, the git line, Lessons).
@@ -638,6 +652,38 @@ winit input to haetty-core input.
 - The executable path is the path haetty was started by when that is an absolute path to this very executable, such as the `~/.local/bin/haetty` link of a stable install, so the entry keeps following the link after an update or rollback; otherwise the executable's own path. The path is quoted for the `Exec` key.
 - Windows needs nothing: the executable carries its icon (`build.rs`).
 
+### `crates/haetty-gui/src/keychain/`
+
+The password store of design/22 (stage KC1): sudo and ssh passwords and key passphrases in one file, opened only by
+the YubiKey's PIN and touch. Nothing is filled yet: KC2 and KC4 do that.
+
+- `store.rs`, the file `state_dir()/keychain.txt` (instance-aware), line based:
+  - the lines are `haetty-keychain 1`, `cred`, `salt`, `wrap`, one `item` per entry, then `mac`;
+  - the data key is random and wrapped with AES-256-GCM under HKDF-SHA256(the key's `hmac-secret` output);
+  - item secrets are sealed with an item key derived from the data key, padded to 64-byte blocks, with the label as
+    AAD;
+  - the HMAC covers every byte before the `mac` line.
+  - Labels are readable without the key so the panel can list them. Any edit is found at unlock: `Changed`, or
+    `WrongKey` for the key lines. Writes go to a temporary file and a rename (mode 0600 on unix).
+  - A label is `sudo USER@HOST`, `ssh USER@HOST` or `passphrase KEYFILE`; its `Debug` shows only the kind.
+- `secret.rs`: `Secret` and the typed buffer `Typed` keep their bytes in `Zeroizing` and have no `Debug`, `Display` or
+  `Clone`. A typed password goes from the panel to the worker only through `SettingsPanel::take_secret`.
+- `auth.rs`: the `Authenticator` trait (make a credential, derive the 32-byte value for a salt) and `Cancel`.
+  `platform()` gives the Windows backend, or `Unavailable` elsewhere, which the panel shows as "not on this system
+  yet". The `Fake` exists only in tests.
+- `webauthn.rs` (Windows): `webauthn.dll` through `windows-sys`.
+  - MakeCredential: non-discoverable, user verification required, the `hmac-secret` extension.
+  - GetAssertion: options version 6, because version 5 drops the salt (KC0). The salt goes in
+    `pHmacSecretSaltValues.pGlobalHmacSalt` and Windows hashes it as a PRF input, as in KC0's proven runs. The
+    `WEBAUTHN_AUTHENTICATOR_HMAC_SECRET_VALUES_FLAG` is not set.
+  - Every call gets a cancellation id, and a cancel ends it. `0x800706FF` is retried once after 3 s. Windows asks for
+    the PIN at every use of a key with a PIN (KC0's B6 and B7), so the store needs PIN and touch each time (D8).
+- `worker.rs`: one `Job` (`Make`, `Add`, `Remove`) on its own thread, with a timer that cancels it. `done` runs
+  exactly once. Dropping a running worker cancels it.
+- Limits: ring's key objects are not zeroized, and the typed text passes through winit's key events before it reaches
+  `Typed`. The value is never logged, put on the clipboard, written to a state file or set in an environment
+  variable.
+
 ### `crates/haetty-gui/src/keymap.rs`
 
 Application shortcuts (DESIGN.md §3.11): actions, key chords, the default bindings and `keybind = CHORD=ACTION` lines from the config file.
@@ -1027,6 +1073,14 @@ Keys: ↑/↓ move, Tab / Shift+Tab change the group, Space or ←/→ change an
 - The release notes are read-only: arrows scroll, anything else leaves.
 - Layout: two columns when the width is at least `TWO_COLUMNS` (64); a narrower panel has a one-line group list (`group_line`). An open list shows below its item, or above it when there is no room (`list_place`).
 - `label` turns `window-padding-x` into "Window padding x". A font or theme name not in the list is offered as the typed name. `commit` takes an IME commit (Hangul in a font name, a search). `draw` returns the text cursor while typing.
+
+- The password store's rows (design/22, KC1) sit in the Advanced group. They are the store's state, "Make the
+  store", one row per item, "Add a password" and "Delete the store", and they follow `KcView` from
+  `app_keychain`. Removing an item and deleting the store take a second Enter.
+  - Adding is two steps: the label (`Mode::KcLabel`), then the password in `Typed` (`Mode::KcSecret`). The password
+    is drawn as "typed, not shown", without its length.
+  - Esc, a click or closing the panel drops the typed text. `KcCmd`'s `Debug` shows only the command, never the
+    label.
 
 ### `crates/haetty-gui/src/sidebar.rs`
 

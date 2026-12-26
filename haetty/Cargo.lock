@@ -782,12 +782,14 @@ dependencies = [
  "haetty-update",
  "libc",
  "log",
+ "ring",
  "smithay-clipboard",
  "softbuffer",
  "swash",
  "unicode-width",
  "windows-sys 0.59.0",
  "winit",
+ "zeroize",
 ]
 
 [[package]]

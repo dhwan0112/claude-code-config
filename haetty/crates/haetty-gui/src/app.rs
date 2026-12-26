@@ -50,6 +50,8 @@ mod app_git;
 mod app_hosts;
 #[path = "app_inline.rs"]
 mod app_inline;
+#[path = "app_keychain.rs"]
+mod app_keychain;
 #[path = "app_last.rs"]
 mod app_last;
 #[path = "app_lessons.rs"]
@@ -117,6 +119,7 @@ pub enum UserEvent {
     Answer(Option<String>, Box<haetty_proto::query::Answer>),
     HostSessions(String, Option<Vec<SessionInfo>>),
     Git(crate::gitscreen::Event),
+    Keychain(app_keychain::KcDone),
 }
 
 #[derive(Debug)]
@@ -498,6 +501,7 @@ struct Win {
     requested_grid: GridSize,
     cfg: crate::config::Config,
     settings_panel: Option<crate::settings::SettingsPanel>,
+    kc: app_keychain::KcState,
     cfg_file: crate::config_edit::ConfigFile,
     font_list: Option<Vec<String>>,
     finder: crate::shells::Finder,
@@ -741,6 +745,7 @@ impl App {
             last_slow_draw: None,
             cfg: self.opts.config.clone(),
             settings_panel: None,
+            kc: Default::default(),
             cfg_file: crate::config_edit::ConfigFile::new(crate::config::file_path()),
             font_list: None,
             finder: crate::shells::Finder::start(),
@@ -3478,6 +3483,10 @@ impl ApplicationHandler<UserEvent> for App {
             }
             UserEvent::Git(ev) => {
                 win.git_event(ev);
+                return;
+            }
+            UserEvent::Keychain(d) => {
+                win.kc_done(d);
                 return;
             }
         };

@@ -27,6 +27,46 @@ pub enum Effect {
     OpenConfigFile,
     ReloadConfig,
     Update(UpdateCmd),
+    Keychain(KcCmd),
+}
+
+#[derive(Clone, PartialEq)]
+pub enum KcCmd {
+    Make,
+    Add(String),
+    Remove(String),
+    Delete,
+    Cancel,
+}
+
+impl std::fmt::Debug for KcCmd {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            KcCmd::Make => "Make",
+            KcCmd::Add(_) => "Add",
+            KcCmd::Remove(_) => "Remove",
+            KcCmd::Delete => "Delete",
+            KcCmd::Cancel => "Cancel",
+        })
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct KcView {
+    pub available: bool,
+    pub made: bool,
+    pub labels: Vec<String>,
+    pub busy: Option<String>,
+    pub broken: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kc {
+    State,
+    Make,
+    Entry(usize),
+    Add,
+    Delete,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -77,6 +117,7 @@ pub enum Item {
     OpenFile,
     Reload,
     Update(Up),
+    Kc(Kc),
 }
 
 impl PartialEq for Item {
@@ -85,6 +126,7 @@ impl PartialEq for Item {
             (Item::Setting(a), Item::Setting(b)) => a.key == b.key,
             (Item::OpenFile, Item::OpenFile) | (Item::Reload, Item::Reload) => true,
             (Item::Update(a), Item::Update(b)) => a == b,
+            (Item::Kc(a), Item::Kc(b)) => a == b,
             _ => false,
         }
     }
@@ -97,6 +139,7 @@ impl std::fmt::Debug for Item {
             Item::OpenFile => f.write_str("OpenFile"),
             Item::Reload => f.write_str("Reload"),
             Item::Update(u) => write!(f, "Update({u:?})"),
+            Item::Kc(k) => write!(f, "Kc({k:?})"),
         }
     }
 }
@@ -107,6 +150,8 @@ enum Mode {
     Edit { buf: String },
     List { entries: Vec<String>, filter: String, sel: usize },
     Search,
+    KcLabel { buf: String },
+    KcSecret { label: String },
 }
 
 pub struct SettingsPanel {
@@ -120,6 +165,9 @@ pub struct SettingsPanel {
     order: [Group; 8],
     update: UpdateView,
     confirm: Option<Up>,
+    kc: KcView,
+    kc_confirm: Option<Kc>,
+    typed: Option<crate::keychain::Typed>,
 }
 
 struct Layout {
@@ -176,6 +224,9 @@ impl Default for SettingsPanel {
             order: Group::ALL,
             update: UpdateView::default(),
             confirm: None,
+            kc: KcView::default(),
+            kc_confirm: None,
+            typed: None,
         }
     }
 }
@@ -205,6 +256,142 @@ impl SettingsPanel {
 
     pub fn set_update(&mut self, v: UpdateView) {
         self.update = v;
+    }
+
+    pub fn set_keychain(&mut self, v: KcView) {
+        self.kc = v;
+    }
+
+    pub fn take_secret(&mut self) -> Option<crate::keychain::Secret> {
+        self.typed.take().map(|t| t.into_secret())
+    }
+
+    fn kc_rows(&self) -> Vec<Item> {
+        let k = &self.kc;
+        let mut v = vec![Kc::State];
+        if k.available && k.busy.is_none() {
+            if k.made {
+                v.extend((0..k.labels.len()).map(Kc::Entry));
+                v.push(Kc::Add);
+            } else if k.broken.is_none() {
+                v.push(Kc::Make);
+            }
+            if k.made || k.broken.is_some() {
+                v.push(Kc::Delete);
+            }
+        }
+        v.into_iter().map(Item::Kc).collect()
+    }
+
+    fn kc_action(&mut self, k: Kc) -> Effect {
+        if self.kc.busy.is_some() {
+            return Effect::Keychain(KcCmd::Cancel);
+        }
+        match k {
+            Kc::State => Effect::None,
+            Kc::Make => Effect::Keychain(KcCmd::Make),
+            Kc::Add => {
+                self.mode = Mode::KcLabel { buf: String::new() };
+                self.note = Some("Type what it is for: sudo USER@HOST, ssh USER@HOST or passphrase KEYFILE; Enter goes on, Esc stops.".into());
+                Effect::None
+            }
+            Kc::Entry(_) | Kc::Delete if self.kc_confirm != Some(k) => {
+                self.kc_confirm = Some(k);
+                self.note = Some(match k {
+                    Kc::Entry(i) => format!(
+                        "Remove {}: the YubiKey asks for its PIN and a touch. Enter again to go on.",
+                        self.kc.labels.get(i).cloned().unwrap_or_default()
+                    ),
+                    _ => {
+                        "Delete the store: every stored password is lost (for a lost key). Enter again to go on.".into()
+                    }
+                });
+                Effect::None
+            }
+            Kc::Entry(i) => {
+                self.kc_confirm = None;
+                self.note = None;
+                match self.kc.labels.get(i) {
+                    Some(l) => Effect::Keychain(KcCmd::Remove(l.clone())),
+                    None => Effect::None,
+                }
+            }
+            Kc::Delete => {
+                self.kc_confirm = None;
+                self.note = None;
+                Effect::Keychain(KcCmd::Delete)
+            }
+        }
+    }
+
+    fn kc_key(&mut self, mode: Mode, key: &str, text: Option<&str>) -> Effect {
+        match mode {
+            Mode::KcLabel { mut buf } => match key {
+                "escape" => {
+                    self.note = None;
+                    Effect::None
+                }
+                "enter" => match crate::keychain::Label::parse(buf.trim()) {
+                    Ok(l) => {
+                        self.typed = Some(crate::keychain::Typed::default());
+                        self.mode = Mode::KcSecret { label: l.to_string() };
+                        self.note = Some("Type the password; it is not shown. Enter saves with the YubiKey's PIN and touch, Esc stops.".into());
+                        Effect::None
+                    }
+                    Err(e) => {
+                        self.note = Some(e.to_string());
+                        self.mode = Mode::KcLabel { buf };
+                        Effect::None
+                    }
+                },
+                "backspace" => {
+                    buf.pop();
+                    self.mode = Mode::KcLabel { buf };
+                    Effect::None
+                }
+                _ => {
+                    if let Some(t) = text {
+                        buf.push_str(t);
+                    }
+                    self.mode = Mode::KcLabel { buf };
+                    Effect::None
+                }
+            },
+            Mode::KcSecret { label } => match key {
+                "escape" => {
+                    self.typed = None;
+                    self.note = None;
+                    Effect::None
+                }
+                "enter" if self.typed.as_ref().is_some_and(|t| !t.is_empty()) => {
+                    self.note = None;
+                    Effect::Keychain(KcCmd::Add(label))
+                }
+                "enter" => {
+                    self.note = Some("Nothing typed: type the password, or Esc stops.".into());
+                    self.mode = Mode::KcSecret { label };
+                    Effect::None
+                }
+                "backspace" => {
+                    if let Some(t) = self.typed.as_mut() {
+                        t.pop();
+                    }
+                    self.mode = Mode::KcSecret { label };
+                    Effect::None
+                }
+                _ => {
+                    if let (Some(t), Some(x)) = (self.typed.as_mut(), text) {
+                        t.push_str(x);
+                    }
+                    self.mode = Mode::KcSecret { label };
+                    Effect::None
+                }
+            },
+            other => {
+                self.mode = other;
+                Effect::None
+            }
+        }
     }
 
     pub fn group(&self) -> Group {
@@ -260,6 +447,9 @@ impl SettingsPanel {
             return self.update_rows();
         }
         let mut v: Vec<Item> = shown.filter(|s| s.group == g).map(Item::Setting).collect();
+        if g == Group::Advanced {
+            v.extend(self.kc_rows());
+        }
         v.extend([Item::OpenFile, Item::Reload]);
         v
     }
@@ -303,11 +493,13 @@ impl SettingsPanel {
         }
         self.sel = (self.sel as isize + d).clamp(0, n as isize - 1) as usize;
         self.note = None;
+        self.kc_confirm = None;
     }
 
     fn set_group(&mut self, i: usize) {
         self.group = i % self.order.len();
         self.confirm = None;
+        self.kc_confirm = None;
         self.sel = 0;
         self.scroll = 0;
         self.search.clear();
@@ -417,6 +609,7 @@ impl SettingsPanel {
             Item::OpenFile => return Effect::OpenConfigFile,
             Item::Reload => return Effect::ReloadConfig,
             Item::Update(u) => return self.update_action(u),
+            Item::Kc(k) => return self.kc_action(k),
             Item::Setting(s) => s,
         };
         if src.on_command_line(s.key) {
@@ -447,6 +640,7 @@ impl SettingsPanel {
             _ => None,
         };
         match std::mem::replace(&mut self.mode, Mode::Browse) {
+            m @ (Mode::KcLabel { .. } | Mode::KcSecret { .. }) => self.kc_key(m, key, text),
             Mode::Edit { mut buf } => {
                 let s = setting.expect("an edit has a setting");
                 match key {
@@ -629,7 +823,12 @@ impl SettingsPanel {
 
     pub fn commit(&mut self, text: &str) {
         match &mut self.mode {
-            Mode::Edit { buf } => buf.push_str(text),
+            Mode::Edit { buf } | Mode::KcLabel { buf } => buf.push_str(text),
+            Mode::KcSecret { .. } => {
+                if let Some(t) = self.typed.as_mut() {
+                    t.push_str(text);
+                }
+            }
             Mode::List { filter, sel, .. } => {
                 filter.push_str(text);
                 *sel = 0;
@@ -660,8 +859,9 @@ impl SettingsPanel {
             }
             return self.leave_list();
         }
-        if matches!(self.mode, Mode::Edit { .. } | Mode::Search) {
+        if matches!(self.mode, Mode::Edit { .. } | Mode::Search | Mode::KcLabel { .. } | Mode::KcSecret { .. }) {
             self.mode = Mode::Browse;
+            self.typed = None;
         }
         if l.two && col < l.gw {
             if row >= 2 && row - 2 < self.order.len() {
@@ -814,6 +1014,49 @@ impl SettingsPanel {
                 }
                 Item::Reload => {
                     put(&mut grid[y], l.x0, "Reload config", fg, rbg, on);
+                }
+                Item::Kc(k) => {
+                    let kv = &self.kc;
+                    let n = kv.labels.len();
+                    let (label, value): (String, String) = match k {
+                        Kc::State => (
+                            "Password store".into(),
+                            if !kv.available {
+                                "not on this system yet (design/22)".into()
+                            } else if let Some(b) = &kv.busy {
+                                format!("{b} · Enter cancels")
+                            } else if let Some(b) = &kv.broken {
+                                b.clone()
+                            } else if kv.made {
+                                format!("{n} item{} · opened by the YubiKey", if n == 1 { "" } else { "s" })
+                            } else {
+                                "not made".into()
+                            },
+                        ),
+                        Kc::Make => ("Make the store".into(), "with the YubiKey: PIN and touch, twice".into()),
+                        Kc::Entry(i) => (kv.labels.get(*i).cloned().unwrap_or_default(), "stored".into()),
+                        Kc::Add => ("Add a password".into(), String::new()),
+                        Kc::Delete => ("Delete the store".into(), "if the YubiKey is lost".into()),
+                    };
+                    let typing_label = on && *k == Kc::Add && matches!(self.mode, Mode::KcLabel { .. });
+                    let typing_secret = on && *k == Kc::Add && matches!(self.mode, Mode::KcSecret { .. });
+                    let x = put(&mut grid[y], l.x0, &fit(&label, l.lw - 1), fg, rbg, on);
+                    let vx = (l.x0 + l.lw).max(x + 2);
+                    let room = right.saturating_sub(vx + 1);
+                    if let (true, Mode::KcLabel { buf }) = (typing_label, &self.mode) {
+                        let end = put(&mut grid[y], vx, &crate::ui::fit_left(buf, room), fg, rbg, false);
+                        cursor = Some((end as u16, y as u16));
+                    } else if let (true, Mode::KcSecret { label }) = (typing_secret, &self.mode) {
+                        let end =
+                            put(&mut grid[y], vx, &fit(&format!("{label}: typed, not shown"), room), g.dim, rbg, false);
+                        cursor = Some((end as u16, y as u16));
+                    } else {
+                        let mut end = put(&mut grid[y], vx, &fit(&value, room), g.dim, rbg, false);
+                        if self.kc_confirm == Some(*k) && end + 2 < right {
+                            end = put(&mut grid[y], end + 2, &fit("press again", right - end - 2), g.dim, rbg, false);
+                        }
+                        let _ = end;
+                    }
                 }
                 Item::Update(u) => {
                     let v = &self.update;
@@ -981,6 +1224,13 @@ impl SettingsPanel {
             (None, Some(Item::Setting(s))) => s.line.to_string(),
             (None, Some(Item::OpenFile)) => "Opens the file in a new tab with $EDITOR (none: only the path).".into(),
             (None, Some(Item::Reload)) => "Reads the config file again.".into(),
+            (None, Some(Item::Kc(k))) => match k {
+                Kc::State => "sudo and ssh passwords, opened only by the YubiKey's PIN and touch (design/22); nothing is filled yet.".into(),
+                Kc::Make => "Makes a key on the YubiKey for haetty alone; Windows' window asks for the PIN and a touch.".into(),
+                Kc::Entry(_) => "Enter removes it (press again); the YubiKey asks for its PIN and a touch.".into(),
+                Kc::Add => "Enter: what it is for, then the password (not shown); saved after the YubiKey's PIN and touch.".into(),
+                Kc::Delete => "Deletes the store file without the key (press again); the passwords in it are lost.".into(),
+            },
             (None, Some(Item::Update(u))) => match u {
                 Up::Download => {
                     "Downloads the release, checks its signature and sha256, installs it beside this one.".into()
@@ -1347,5 +1597,145 @@ mod tests {
         select_up(&mut p, Up::RollBack);
         p.key("enter", false, None, &mut src);
         assert!(!p.note.as_deref().unwrap().contains("other windows"), "a rollback is not named for the new version");
+    }
+}
+
+#[cfg(test)]
+mod kc_tests {
+    use super::*;
+
+    struct Src;
+
+    impl Source for Src {
+        fn value(&self, _: &str) -> String {
+            String::new()
+        }
+        fn on_command_line(&self, _: &str) -> bool {
+            false
+        }
+        fn themes(&self) -> Vec<String> {
+            vec![]
+        }
+        fn fonts(&mut self) -> Vec<String> {
+            vec![]
+        }
+        fn path(&self) -> String {
+            String::new()
+        }
+    }
+
+    fn made() -> KcView {
+        KcView { available: true, made: true, labels: vec!["sudo alice@build-box".into()], ..Default::default() }
+    }
+
+    fn at(view: KcView, k: Kc) -> SettingsPanel {
+        let mut p = SettingsPanel::default();
+        p.set_group(Group::ALL.iter().position(|g| *g == Group::Advanced).unwrap());
+        p.set_keychain(view);
+        p.sel = p.items().iter().position(|i| *i == Item::Kc(k)).expect("the row is shown");
+        p
+    }
+
+    fn typed(p: &mut SettingsPanel, text: &str) -> Effect {
+        let mut e = Effect::None;
+        for ch in text.chars() {
+            let t = ch.to_string();
+            e = p.key(&t, false, Some(&t), &mut Src);
+        }
+        e
+    }
+
+    fn shown(p: &mut SettingsPanel) -> String {
+        let g = Greys::from(Rgb { r: 200, g: 200, b: 200 }, Rgb { r: 20, g: 20, b: 20 });
+        let mut grid = vec![vec![Cell::default(); 120]; 30];
+        p.draw(&mut grid, g, &mut Src);
+        grid.iter().map(|r| r.iter().map(|c| c.text.to_string()).collect::<String>() + "\n").collect()
+    }
+
+    #[test]
+    fn keychain_rows_follow_the_store_and_only_the_state_shows_where_it_is_not_available() {
+        let rows =
+            |v: KcView| at(v, Kc::State).items().into_iter().filter(|i| matches!(i, Item::Kc(_))).collect::<Vec<_>>();
+        assert_eq!(rows(KcView::default()), vec![Item::Kc(Kc::State)]);
+        assert_eq!(
+            rows(KcView { available: true, ..Default::default() }),
+            vec![Item::Kc(Kc::State), Item::Kc(Kc::Make)]
+        );
+        assert_eq!(
+            rows(made()),
+            vec![Item::Kc(Kc::State), Item::Kc(Kc::Entry(0)), Item::Kc(Kc::Add), Item::Kc(Kc::Delete)]
+        );
+        assert_eq!(rows(KcView { busy: Some("waiting".into()), ..made() }), vec![Item::Kc(Kc::State)]);
+        assert_eq!(
+            rows(KcView { available: true, broken: Some("can't be read".into()), ..Default::default() }),
+            vec![Item::Kc(Kc::State), Item::Kc(Kc::Delete)]
+        );
+        let mut p = at(KcView::default(), Kc::State);
+        assert!(shown(&mut p).contains("not on this system yet"));
+    }
+
+    #[test]
+    fn a_typed_password_is_never_drawn_and_goes_out_only_through_take_secret() {
+        let mut p = at(made(), Kc::Add);
+        assert_eq!(p.key("enter", false, None, &mut Src), Effect::None);
+        typed(&mut p, "sudo bob@lab");
+        assert_eq!(p.key("enter", false, None, &mut Src), Effect::None);
+        typed(&mut p, "hunter2-secret");
+        p.commit("-more");
+        let screen = shown(&mut p);
+        assert!(!screen.contains("hunter2") && !screen.contains("more"), "{screen}");
+        assert!(screen.contains("typed, not shown"));
+        assert!(!screen.contains("••"), "no length shown");
+        let e = p.key("enter", false, None, &mut Src);
+        assert_eq!(e, Effect::Keychain(KcCmd::Add("sudo bob@lab".into())));
+        assert_eq!(format!("{e:?}"), "Keychain(Add)");
+        let s = p.take_secret().expect("the typed password");
+        assert_eq!(s.expose(), b"hunter2-secret-more");
+        assert!(p.take_secret().is_none());
+    }
+
+    #[test]
+    fn escape_or_a_click_drops_the_typed_password_and_a_bad_label_stays_for_correction() {
+        let mut p = at(made(), Kc::Add);
+        p.key("enter", false, None, &mut Src);
+        typed(&mut p, "sudo nohost");
+        p.key("enter", false, None, &mut Src);
+        assert!(matches!(p.mode, Mode::KcLabel { .. }), "a bad label stays");
+        for _ in 0.."nohost".len() {
+            p.key("backspace", false, None, &mut Src);
+        }
+        typed(&mut p, "bob@lab");
+        p.key("enter", false, None, &mut Src);
+        typed(&mut p, "pw");
+        p.key("escape", false, None, &mut Src);
+        assert!(p.take_secret().is_none());
+        assert_eq!(p.mode, Mode::Browse);
+        let mut p = at(made(), Kc::Add);
+        p.key("enter", false, None, &mut Src);
+        typed(&mut p, "ssh bob@lab");
+        p.key("enter", false, None, &mut Src);
+        typed(&mut p, "pw");
+        p.click(1, 29, 120, 30, &mut Src);
+        assert!(p.take_secret().is_none());
+    }
+
+    #[test]
+    fn removing_an_item_and_deleting_the_store_need_a_second_enter_and_a_wait_can_be_cancelled() {
+        let mut p = at(made(), Kc::Entry(0));
+        assert_eq!(p.key("enter", false, None, &mut Src), Effect::None);
+        assert_eq!(
+            p.key("enter", false, None, &mut Src),
+            Effect::Keychain(KcCmd::Remove("sudo alice@build-box".into()))
+        );
+        let mut p = at(made(), Kc::Delete);
+        assert_eq!(p.key("enter", false, None, &mut Src), Effect::None);
+        p.key("down", false, None, &mut Src);
+        p.key("up", false, None, &mut Src);
+        assert_eq!(p.key("enter", false, None, &mut Src), Effect::None, "moving away asks again");
+        assert_eq!(p.key("enter", false, None, &mut Src), Effect::Keychain(KcCmd::Delete));
+        let mut p = at(KcView { available: true, ..Default::default() }, Kc::Make);
+        assert_eq!(p.key("enter", false, None, &mut Src), Effect::Keychain(KcCmd::Make));
+        let mut p = at(KcView { busy: Some("waiting".into()), ..made() }, Kc::State);
+        assert_eq!(p.key("enter", false, None, &mut Src), Effect::Keychain(KcCmd::Cancel));
     }
 }

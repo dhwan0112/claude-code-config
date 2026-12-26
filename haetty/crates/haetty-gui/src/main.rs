@@ -40,6 +40,7 @@ mod icon;
 mod inline_diff;
 mod input;
 mod install;
+mod keychain;
 mod keymap;
 mod lessoncli;
 mod lessonview;

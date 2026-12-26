@@ -2702,3 +2702,83 @@ fn a_scene_without_a_windows_frame_needs_its_name_in_pw() {
     assert_eq!(without_windows_frame(["connections"], framed, &pw), ["connections"], "a whole name only");
     assert_eq!(pw_list("no list here"), "");
 }
+
+fn keychain_panel(view: crate::settings::KcView, down: usize, typed: &[&str]) -> crate::settings::SettingsPanel {
+    let mut src = Defaults(crate::config::Config::default());
+    let mut panel = crate::settings::SettingsPanel::default();
+    while panel.group() != crate::config::Group::Advanced {
+        panel.key("tab", false, None, &mut src);
+    }
+    panel.set_keychain(view);
+    let first = panel
+        .items()
+        .iter()
+        .position(|i| *i == crate::settings::Item::Kc(crate::settings::Kc::State))
+        .expect("the store's row");
+    for _ in 0..first + down {
+        panel.key("down", false, None, &mut src);
+    }
+    for t in typed {
+        match *t {
+            "enter" => panel.key("enter", false, None, &mut src),
+            t => panel.key(t, false, Some(t), &mut src),
+        };
+    }
+    panel
+}
+
+#[test]
+#[ignore]
+fn update_keychain_dumps() {
+    use crate::settings::KcView;
+    let Some(dir) = std::env::var_os("HAETTY_LOOK_DIR").map(PathBuf::from) else { return };
+    let Ok(fonts) = Fonts::load(Some("IBM Plex Mono")) else { return };
+    let mut painter = Painter::new(fonts, PX);
+    let labels = vec!["sudo alice@build-box".to_string(), "ssh alice@build-box".to_string()];
+    let made = KcView { available: true, made: true, labels: labels.clone(), ..Default::default() };
+    for (theme_name, slug) in [
+        ("haetty classic", "haetty-classic"),
+        ("IBM 5153 CGA", "ibm-5153-cga"),
+        ("IBM 5153 CGA (Black)", "ibm-5153-cga-black"),
+    ] {
+        let t = Theme::builtin(theme_name).expect("built in");
+        let g = Greys::new(t.foreground, t.background, &t.palette);
+        painter.set_look(Look::of(&t));
+        let scenes: Vec<(&str, crate::settings::SettingsPanel)> = vec![
+            ("not-made", keychain_panel(KcView { available: true, ..Default::default() }, 1, &[])),
+            ("items", keychain_panel(made.clone(), 1, &[])),
+            ("remove", keychain_panel(made.clone(), 1, &["enter"])),
+            (
+                "label",
+                keychain_panel(made.clone(), 3, &["enter", "s", "u", "d", "o", " ", "b", "o", "b", "@", "l", "a", "b"]),
+            ),
+            (
+                "secret",
+                keychain_panel(
+                    made.clone(),
+                    3,
+                    &["enter", "s", "s", "h", " ", "b", "o", "b", "@", "l", "a", "b", "enter", "x", "y"],
+                ),
+            ),
+            (
+                "waiting",
+                keychain_panel(
+                    KcView { busy: Some("waiting for the YubiKey in Windows' window".into()), ..made.clone() },
+                    0,
+                    &[],
+                ),
+            ),
+            ("delete", keychain_panel(made.clone(), 4, &["enter"])),
+            ("not-here", keychain_panel(KcView::default(), 0, &[])),
+        ];
+        let s = screen_in(&t, COLS, ROWS, &["$ "], Some((2, 0)));
+        for (name, mut panel) in scenes {
+            let mut grid = vec![vec![Cell::default(); COLS as usize]; ROWS as usize];
+            let at = panel.draw(&mut grid, g, &mut Defaults(crate::config::Config::default()));
+            let c = Compose { settings: Some((grid, at)), ..compose(&s, &t.palette) };
+            let cv = render(&mut painter, &c.build(), None, None);
+            std::fs::write(dir.join(format!("kc1-{name}-{slug}.png")), png_wh(cv.width, cv.height, &rgba(&cv.pixels)))
+                .unwrap();
+        }
+    }
+}

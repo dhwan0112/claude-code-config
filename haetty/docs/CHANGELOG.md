@@ -6,6 +6,14 @@ Protocol 34 (`VERSION` in `crates/haetty-proto/src/wire.rs`): G5 changes the pro
 is 0.13.0 (33 stays reserved for TV2's unreleased branch and is never released). Neither G4 nor G5 is in the 0.12.3
 candidate (`dfe581e`), which was cut from `main` `2bde57b` before they were merged.
 
+**New, on the Windows branch `windows/2026-12-26-keychain-kc1` only: the password store** (design/22, stage KC1,
+the person 2026-12-26).
+- Settings → Advanced: "Make the store", "Add a password" and "Delete the store". sudo and ssh passwords and key
+  passphrases are kept in one encrypted file. It opens only with the YubiKey's PIN and touch, through Windows' own
+  security window.
+- Nothing is filled into sudo or ssh yet; that comes in KC2 and KC4.
+- On Linux and the Mac the row says "not on this system yet".
+
 **New: pull requests, merge requests and issues on the Git screen** (stage G4, the person 2026-12-25, the later waiting item 33).
 - `H` in the repository list opens the Hubs column: the open pull requests of the repository's GitHub remote (through
   your `gh`) or merge requests of its GitLab remote (through your `glab`), at most 30, drafts marked; `i` switches to
