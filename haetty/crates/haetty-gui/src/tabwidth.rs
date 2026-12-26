@@ -13,7 +13,7 @@ pub const HOST_CUT: usize = 5;
 pub const STEP: usize = 4;
 
 pub fn cells(s: &str) -> usize {
-    s.chars().map(|c| crate::text_width(c).max(1)).sum()
+    crate::ui::width(s)
 }
 
 pub fn attention_shown(attention: Attention, active: bool) -> bool {
@@ -69,7 +69,7 @@ pub fn layout(needs: &[usize], cols: usize, max: usize, fixed: &[Option<u16>]) -
     let mut out = want;
     let held_sum: usize = held.iter().map(|&i| out[i]).sum();
     let room = cols.saturating_sub(held_sum);
-    if free.len() * MIN <= room {
+    if held_sum <= cols && free.len() * MIN <= room {
         fill(&mut out, &free, room);
         return out;
     }
@@ -378,6 +378,56 @@ mod tests {
         assert_eq!(layout(&[10], 50, DEFAULT_MAX, &[Some(2)]), vec![MIN], "nor go below the minimum");
         let both = [Some(40), Some(20), None];
         assert_eq!(layout(&[10, 10, 10], 36, DEFAULT_MAX, &both), vec![15, 15, MIN]);
+    }
+
+    #[test]
+    fn a_row_of_manual_widths_only_is_water_filled_into_the_row() {
+        assert_eq!(layout(&[10, 10], 60, DEFAULT_MAX, &[Some(40), Some(40)]), vec![30, 30]);
+        assert_eq!(layout(&[10, 10, 10], 80, DEFAULT_MAX, &[Some(40); 3]), vec![27, 27, 26]);
+        assert_eq!(layout(&[10, 10], 100, DEFAULT_MAX, &[Some(50), Some(70)]), vec![50, 50]);
+        assert_eq!(
+            layout(&[10, 10], 60, DEFAULT_MAX, &[Some(20), Some(70)]),
+            vec![20, 40],
+            "the narrow one keeps its width"
+        );
+        assert_eq!(layout(&[10, 10], 100, DEFAULT_MAX, &[Some(40), Some(40)]), vec![40, 40], "they fit: held");
+        assert_eq!(layout(&[10; 12], 50, DEFAULT_MAX, &[Some(40); 12]), vec![MIN; 12], "overflow at six, as before");
+    }
+
+    #[test]
+    fn any_mix_of_manual_and_automatic_tabs_fills_the_row_exactly() {
+        let mut seed: u64 = 0x2545_f491_4f6c_dd1d;
+        let mut next = |n: u64| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed % n) as usize
+        };
+        for _ in 0..4000 {
+            let n = 1 + next(8);
+            let cols = next(240);
+            let needs: Vec<usize> = (0..n).map(|_| MIN + next(80)).collect();
+            let fixed: Vec<Option<u16>> =
+                (0..n).map(|_| if next(2) == 0 { None } else { Some(next(150) as u16) }).collect();
+            let w = layout(&needs, cols, DEFAULT_MAX, &fixed);
+            let want: usize = needs
+                .iter()
+                .zip(&fixed)
+                .map(|(&d, f)| match f {
+                    Some(m) => (*m as usize).clamp(MIN, cols.max(MIN)),
+                    None => d.clamp(MIN, DEFAULT_MAX),
+                })
+                .sum();
+            let sum: usize = w.iter().sum();
+            assert!(w.iter().all(|&x| x >= MIN), "{cols} {needs:?} {fixed:?}: {w:?}");
+            if n * MIN > cols {
+                assert!(w.iter().all(|&x| x == MIN), "{cols} {needs:?} {fixed:?}: {w:?}");
+            } else if want > cols {
+                assert_eq!(sum, cols, "{cols} {needs:?} {fixed:?}: {w:?}");
+            } else {
+                assert_eq!(sum, want, "{cols} {needs:?} {fixed:?}: {w:?}");
+            }
+        }
     }
 
     #[test]

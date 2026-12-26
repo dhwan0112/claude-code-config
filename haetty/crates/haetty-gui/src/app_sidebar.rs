@@ -310,7 +310,7 @@ impl Win {
         self.recompose();
     }
 
-    fn sidebar_cols(&self) -> Option<(u16, u16)> {
+    pub(super) fn sidebar_cols(&self) -> Option<(u16, u16)> {
         let w = self.panel_cols().max(self.overlay_cols());
         (w > 0).then(|| (self.grid.cols - w, self.grid.cols))
     }

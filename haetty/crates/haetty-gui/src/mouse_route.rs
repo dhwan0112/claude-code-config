@@ -47,6 +47,7 @@ pub struct Armed {
     pub sidebar: bool,
     pub dragging: bool,
     pub middle_selection: bool,
+    pub program_held: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -68,7 +69,7 @@ pub fn release(b: MouseButton, armed: Armed, open: Overlay) -> Release {
     match () {
         _ if left && armed.title_button => Release::TitleButton,
         _ if left && armed.tab_resize => Release::TabResize,
-        _ if armed.tab_resize => Release::DuringResize,
+        _ if armed.tab_resize && !armed.program_held => Release::DuringResize,
         _ if left && armed.link => Release::Link,
         _ if left && armed.gear => Release::Gear,
         _ if left && armed.sidebar => Release::Sidebar,
@@ -116,6 +117,7 @@ mod tests {
             sidebar: true,
             dragging: true,
             middle_selection: true,
+            program_held: true,
         };
         for open in Overlay::ALL {
             for armed in [Armed { title_button: true, ..Armed::default() }, all] {
@@ -149,6 +151,16 @@ mod tests {
         assert_eq!(release(MouseButton::Middle, grip, Overlay::Settings), Release::DuringResize);
         let both = Armed { title_button: true, tab_resize: true, ..none };
         assert_eq!(release(MouseButton::Left, both, Overlay::None), Release::TitleButton);
+    }
+
+    #[test]
+    fn a_button_the_program_holds_since_before_the_resize_is_released_to_the_program() {
+        let grip = Armed { tab_resize: true, ..Armed::default() };
+        let held = Armed { program_held: true, ..grip };
+        assert_eq!(release(MouseButton::Right, grip, Overlay::None), Release::DuringResize);
+        assert_eq!(release(MouseButton::Right, held, Overlay::None), Release::Program);
+        assert_eq!(release(MouseButton::Middle, held, Overlay::None), Release::Program);
+        assert_eq!(release(MouseButton::Left, held, Overlay::None), Release::TabResize, "the grip's own button");
     }
 
     #[test]

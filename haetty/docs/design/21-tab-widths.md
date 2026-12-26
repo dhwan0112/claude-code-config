@@ -116,13 +116,16 @@ as the gap before the window buttons, is never a grip). Both cells are blank, so
   `Spot::Empty` or `Spot::Boundary(tab)`): a grip and then free space within 400 ms is not a maximize, and free space
   then a grip does not clear a width.
 - **Not while an overlay is open** (the palette, the settings panel, the session browser and the other screens over the
-  terminal: `Win::overlay` other than `None`): there the row selects as before and has no grip.
+  terminal: `Win::overlay` other than `None`): there the row selects as before and has no grip. Nor under the sidebar:
+  a pane's row reaches under the overlaid sidebar in a split, and the sidebar takes the press there.
 - **Cursor**: the column-resize cursor (`CursorIcon::ColResize`) over a grip and for the whole resize; over the
   integrated title bar's window edges their resize cursors, else the default (`Win::update_cursor`, one
   `set_cursor` per change).
 - **Rows**: the window's row (the plain tab bar from two tabs, or the integrated title bar from two tabs, starting at
-  its tab range) and each pane's row (`Win::pane_widths`, over that pane's columns minus the folded `N/2` mark).
-- **Other buttons** pressed during a resize are ignored, their releases too (`mouse_route::Release::DuringResize`).
+  its tab range) and each pane's row (`Win::pane_widths`, over that pane's columns minus the folded `N/2` mark). Two
+  side-by-side panes' rows share a line; the pointer's column says which row it is on.
+- **Other buttons** pressed during a resize are ignored, their releases too (`mouse_route::Release::DuringResize`). A
+  button the program already holds from before the resize (a right drag in vim) is released to the program as usual.
 - **Mouse tab reordering** does not exist (tabs move by the keyboard and palette actions only), so nothing else uses a
   drag on the row.
 - **Overflow**: when the integrated title bar is full of tabs (the widths fill its tab range exactly, or tabs are cut
