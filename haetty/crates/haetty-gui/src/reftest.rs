@@ -2720,3 +2720,70 @@ fn a_scene_without_a_windows_frame_needs_its_name_in_pw() {
     assert_eq!(without_windows_frame(["connections"], framed, &pw), ["connections"], "a whole name only");
     assert_eq!(pw_list("no list here"), "");
 }
+
+const GLYPH_LINES: [&str; 13] = [
+    "● a1a1  Parse the new header",
+    "○─┐ b2b2  Merge branch 'task-6'",
+    "● │ c3c3  Keep the old reader",
+    "│ ● d4d4  Count retries per host",
+    "●─┘ e5e5  First commit",
+    "│ ○─┐ merge on lane 2",
+    "├─○ │ merge from the left",
+    "○ ◌  ○◌ ◌○ ●○◌ merge, background",
+    "▸ folded  ▾ open  ⚙ settings  □ max",
+    "✓ done  ✓✓ x✓x ✓│ task ✓",
+    "Hxg ○ Hxg ◌ Hxg ● Hxg □ Hxg ▸▾⚙✓",
+    "●○◌□▸▾⚙✓ ●○◌□▸▾⚙✓",
+    "─○─ ─●─ ─◌─ ─□─",
+];
+
+const GLYPHS: [char; 8] = ['○', '◌', '●', '□', '▸', '▾', '⚙', '✓'];
+
+fn glyph_scene() -> Snapshot {
+    screen(40, GLYPH_LINES.len() as u16, &GLYPH_LINES, None)
+}
+
+fn zoomed(cv: &Canvas, k: u32) -> (u32, u32, Vec<u32>) {
+    let (w, h) = (cv.width * k, cv.height * k);
+    let px =
+        (0..h).flat_map(|y| (0..w).map(move |x| (x, y))).map(|(x, y)| cv.pixels[((y / k) * cv.width + x / k) as usize]);
+    (w, h, px.collect())
+}
+
+fn png_file(dir: &Path, name: &str, w: u32, h: u32, pixels: &[u32]) {
+    write(&dir.join(format!("{name}.png")), &png_wh(w, h, &rgba(pixels)));
+}
+
+fn glyph_dumps(painter: &mut Painter, dir: &Path) {
+    std::fs::create_dir_all(dir).expect("create glyph dump dir");
+    painter.set_look(Look::of(&theme()));
+    let scene = glyph_scene();
+    for pt in [11.0f64, 13.0, 14.0] {
+        for scale in [1.0f64, 1.25, 1.5, 2.0] {
+            painter.set_px((pt * 96.0 / 72.0 * scale) as f32);
+            let cv = render(painter, &scene, None, None);
+            let name = format!("glyphs-{pt}pt-x{scale}");
+            png_file(dir, &name, cv.width, cv.height, &cv.pixels);
+            let (w, h, z) = zoomed(&cv, 4);
+            png_file(dir, &format!("{name}-zoom"), w, h, &z);
+        }
+    }
+    painter.set_px(PX);
+    for (name, snap, preedit, hover) in scenes() {
+        if !(0..snap.rows).any(|y| snap.row_text(y).contains(GLYPHS)) {
+            continue;
+        }
+        let cv = render(painter, &snap, preedit.as_ref(), hover);
+        png_file(dir, &format!("scene-{name}"), cv.width, cv.height, &cv.pixels);
+    }
+}
+
+#[test]
+#[ignore]
+fn update_glyph_dumps() {
+    let Some(dir) = haetty_proto::product::env_os("GLYPH_DIR").map(PathBuf::from) else { return };
+    let Ok(fonts) = Fonts::load(None) else { return };
+    let mut painter = Painter::new(fonts, PX);
+    glyph_dumps(&mut painter, &dir);
+    println!("reftest: glyph dumps in {}", dir.display());
+}

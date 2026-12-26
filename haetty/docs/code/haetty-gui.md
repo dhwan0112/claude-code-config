@@ -780,6 +780,12 @@ HAETTY_LOOK_DIR=docs/look cargo test -p haetty-gui update_lessons_dumps -- --ign
 HAETTY_GRID_DIR=/tmp/grids-a cargo test -p haetty-gui dump_scene_grids -- --ignored
 ```
 
+- `update_glyph_dumps` (ignored, FP's glyph work) renders the symbols IBM Plex Mono lacks or clips (`GLYPHS`: ○ ◌ ● □ ▸ ▾ ⚙ ✓) into `HAETTY_GLYPH_DIR` (nothing without it): `glyph_scene()` (`GLYPH_LINES`, a git graph with merge rings and connectors, ◌ beside ○, the others among text) at 11, 13 and 14 pt times scales 1, 1.25, 1.5 and 2 (`glyphs-<pt>pt-x<scale>.png` and a 4× `-zoom.png`), and every entry of `scenes()` whose text holds one of them at the reftest's 13 pt (`scene-<name>.png`). It uses only what the reftest has, so its commit can be cherry-picked onto an older checkout to render the same scene there:
+
+```text
+HAETTY_GLYPH_DIR=/var/tmp/glyphs/a cargo test -p haetty-gui --bin haetty update_glyph_dumps -- --ignored
+```
+
 - The PNG writer `png_wh` makes uncompressed RGBA PNGs (stored deflate blocks) for people to look at, so size does not matter.
 
 ### `crates/haetty-gui/src/relay.rs`
