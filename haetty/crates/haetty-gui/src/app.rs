@@ -398,6 +398,7 @@ struct Win {
     asked_redraw: bool,
     focused: bool,
     preedit: Option<Preedit>,
+    ime_off: bool,
     mods: ModifiersState,
     mouse: PhysicalPosition<f64>,
     held: Vec<MouseButton>,
@@ -652,6 +653,7 @@ impl App {
             asked_redraw: false,
             focused: true,
             preedit: None,
+            ime_off: false,
             mods: ModifiersState::empty(),
             mouse: PhysicalPosition::new(0.0, 0.0),
             held: vec![],
@@ -2513,6 +2515,14 @@ impl Win {
     }
 
     fn recompose(&mut self) {
+        let off = self.settings_panel.as_ref().is_some_and(|p| p.typing_secret());
+        if off != self.ime_off {
+            self.ime_off = off;
+            self.window.set_ime_allowed(!off);
+            if off {
+                self.preedit = None;
+            }
+        }
         if self.tabs.is_empty() {
             return;
         }

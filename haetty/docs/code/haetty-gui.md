@@ -91,8 +91,11 @@ minutes (D7). The result comes back as `UserEvent::Keychain`.
 - One request at a time. Enter on the store's row while it waits cancels it.
 - `KcCmd::Delete` removes the file without the key, which is the path for a lost YubiKey. The panel asks for a second
   Enter first.
-- The log says only that a request started and whether it ended done or not. It never logs a label, value, length or
-  error text with a user name.
+- The log names only the request's kind (`make`, `add`, `remove`) and how it ended (`made`, `saved`, `removed` or
+  `not done`). It never logs a label, value, length or error text with a user name.
+- While the panel's password field is open (`SettingsPanel::typing_secret`), `recompose` turns the window's IME off
+  and drops a composition, so no composed text is drawn and the keys arrive as plain text; it turns the IME back on
+  when the field closes.
 
 ### `crates/haetty-gui/src/app_last.rs`
 

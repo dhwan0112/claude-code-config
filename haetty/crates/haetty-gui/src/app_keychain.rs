@@ -72,19 +72,25 @@ impl Win {
                 Job::Remove { label }
             }
         };
+        let kind = match &job {
+            Job::Make => "make",
+            Job::Add { .. } => "add",
+            Job::Remove { .. } => "remove",
+        };
         let hwnd = window_handle(&self.window);
         let proxy = self.proxy.clone();
         let worker = Worker::start(job, keychain::platform(), hwnd, Store::path(), WAIT, move |o| {
             let _ = proxy.send_event(UserEvent::Keychain(KcDone(o)));
         });
         self.kc.worker = Some(worker);
-        log::info!("keychain: a request to the security key started");
+        log::info!("keychain: a request to the security key started ({kind})");
         self.kc_refresh();
     }
 
     pub(super) fn kc_done(&mut self, d: KcDone) {
         self.kc.worker = None;
         let ok = d.0.result.is_ok();
+        let word = d.0.result.as_ref().map_or("not done", |w| w);
         let labels: Vec<String> = d.0.labels.iter().map(|l| l.to_string()).collect();
         let note = match d.0.result {
             Ok("made") => "the store is made".to_string(),
@@ -92,7 +98,7 @@ impl Win {
             Ok(_) => "saved in the store".to_string(),
             Err(e) => e,
         };
-        log::info!("keychain: the request ended ({})", if ok { "done" } else { "not done" });
+        log::info!("keychain: the request ended ({word})");
         self.kc_refresh();
         if ok && self.kc.view.labels != labels {
             log::warn!("keychain: the store file changed while a request ran");

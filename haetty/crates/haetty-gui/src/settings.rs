@@ -458,6 +458,10 @@ impl SettingsPanel {
         self.items().get(self.sel).copied()
     }
 
+    pub fn typing_secret(&self) -> bool {
+        matches!(self.mode, Mode::KcSecret { .. })
+    }
+
     #[cfg(test)]
     pub fn typing(&self) -> bool {
         !matches!(self.mode, Mode::Browse)
@@ -1679,7 +1683,9 @@ mod kc_tests {
         let mut p = at(made(), Kc::Add);
         assert_eq!(p.key("enter", false, None, &mut Src), Effect::None);
         typed(&mut p, "sudo bob@lab");
+        assert!(!p.typing_secret(), "the label is typed with the IME");
         assert_eq!(p.key("enter", false, None, &mut Src), Effect::None);
+        assert!(p.typing_secret(), "the window turns the IME off for the password");
         typed(&mut p, "hunter2-secret");
         p.commit("-more");
         let screen = shown(&mut p);
@@ -1689,6 +1695,7 @@ mod kc_tests {
         let e = p.key("enter", false, None, &mut Src);
         assert_eq!(e, Effect::Keychain(KcCmd::Add("sudo bob@lab".into())));
         assert_eq!(format!("{e:?}"), "Keychain(Add)");
+        assert!(!p.typing_secret());
         let s = p.take_secret().expect("the typed password");
         assert_eq!(s.expose(), b"hunter2-secret-more");
         assert!(p.take_secret().is_none());
