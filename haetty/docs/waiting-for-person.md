@@ -2,7 +2,7 @@
 
 What a session needs from the person, one question each: what is needed, and what follows from each answer. Work
 that is not blocked goes on meanwhile. An answered question moves, with the answer verbatim, into the record of its
-stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-12-21-decisions.md`; 24 and 25 in `history/2026-12-21-decisions-24-25.md`; 28 in `history/2026-12-23-rel121.md`; 30 in `history/2026-12-24-windows-termfolder.md`; the earlier 33 (design 20) in `history/2026-12-24-design20-decisions.md`; 32 in `history/2026-12-24-g3.md`; the later 33 (G4) in `history/2026-12-25-g4.md`; 34 in `history/2026-12-25-g5.md`; 35 (MV1) in `history/2026-12-24-mv1.md`; TV1's 33 in `history/2026-12-24-tv1.md`; TV2's 35, 39 and 61 in `history/2026-12-24-tv2.md`; 42 in `history/2026-12-24-mw1.md`; 56–60 (tab widths) in `history/2026-12-26-tabwidth.md`.
+stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-12-21-decisions.md`; 24 and 25 in `history/2026-12-21-decisions-24-25.md`; 28 in `history/2026-12-23-rel121.md`; 30 in `history/2026-12-24-windows-termfolder.md`; the earlier 33 (design 20) in `history/2026-12-24-design20-decisions.md`; 32 in `history/2026-12-24-g3.md`; the later 33 (G4) in `history/2026-12-25-g4.md`; 34 in `history/2026-12-25-g5.md`; 35 (MV1) in `history/2026-12-24-mv1.md`; TV1's 33 in `history/2026-12-24-tv1.md`; TV2's 35, 39 and 61 in `history/2026-12-24-tv2.md`; 42 in `history/2026-12-24-mw1.md`; 56–60 (tab widths) in `history/2026-12-26-tabwidth.md`; stage LY's answered items (numbered 35 to 41, then 36 to 42 on its branch) in `history/2026-12-25-ly.md`.
 
 ## Open
 
@@ -243,4 +243,28 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
    - Needed: when and where they are re-recorded (the Windows PC, under FP's font-only procedure), or that they stay.
    - Follows: until then `reftest::reference_frames` on Windows fails in those scenes once FP is on `main`; the
      CHANGELOG says "Windows: unverified".
+54. **design/26: more views for the free panel, how they are configured, latency and memory work** (2026-12-26, stage
+   LY, `design/26-panel-views-latency-memory.md`, proposed; nothing built).
+   - Needed: the answers to §26.5's Q1 to Q11. In short, recommended: (Q1) add the kinds `usage`, `notes` and `tail`,
+     reject Git status, Processes, MCP servers and Agent tree; (Q2) `usage` draws block glyphs in the normal grey and
+     the existing 80 % / 95 % accent only where a value reaches it; (Q3) one key table per kind, a key of another kind
+     refused, file only; (Q4) an error is one dim line in the panel plus a palette list; (Q5) the usage history is
+     kept in memory only; (Q6) the 8-hour memory soak on a lab machine you name; (Q7) after measuring, pause the
+     sidebar's repeating timers while the window is unfocused or occluded (LY5 found they keep running); (Q8) LY7
+     (measure) and LY8 (the key table) first; (Q9) any absolute or `~/` path, regular files only; (Q10) the tail view
+     shows only the last lines; (Q11) a small markdown subset, links as plain text.
+   - Follows: each answer changes only its part; an approval of Q1 and Q2 is also the DESIGN §2 change for the new
+     kinds' frames (candidates named in §26.4: `panel-view-error`, `panel-notes`, `panel-notes-wrapped`,
+     `panel-tail`, `panel-tail-empty`, `panel-file-missing`, `panel-usage`, `panel-usage-80`, `panel-usage-none`),
+     none of which exists yet; they would be drawn as candidates first. Until answered, LY7 (measurement only, no
+     behaviour or screen change) may be built on the branch.
+55. **LY5's latency rule needs a quiet machine** (2026-12-26, `history/2026-12-25-ly.md`, "LY5 latency").
+   - Needed: a time when kramers is quiet (no other session building; load under 2), or another machine. The panel
+     at 30 fps passed design/25's rule on five-round medians (key-to-present p95 26.95 ms against 28.83 ms without a
+     panel), but the runs were made at load 3 to 8, where two runs that are equal by construction differ by more than
+     1 ms. The command waits for the load by itself: `HAETTY_MEASURE_LOAD=2 scripts/e2e/xvfb.sh bash
+     scripts/e2e/measure-panel.sh 300 60 5` (about 15 minutes, light: one GUI under Xvfb).
+   - Follows: "run it when quiet", and a session runs it then and records the numbers; a failure means column-span
+     damage (§25.5.6's optional step, design/26 C4) before the branch merges. "Accept the medians": the record stays
+     as it is.
 

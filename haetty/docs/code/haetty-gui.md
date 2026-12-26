@@ -575,7 +575,7 @@ The commit graph of the log column (std only). `graph(commits)` returns one stri
 
 ### `crates/haetty-gui/src/gitstrip.rs`
 
-The git strip (stage LY1, `design/21` §21.4): the narrow graph on the left of the window, or the graph with the short
+The git strip (stage LY1, `design/25` §25.4): the narrow graph on the left of the window, or the graph with the short
 id, subject and refs when the strip is 20 columns or wider. `git-strip = auto` turns it on (`off` by default: then
 nothing in the window changes); the person's state is in the `ui` state file next to `sidebar` (`git-strip = hidden`,
 `git-strip-width` = the narrow width 8..19, `git-strip-wide-width` = 20..60, `git-strip-select = wide`; only values that
@@ -642,7 +642,7 @@ button's press in the strip is swallowed together with its release). A change of
 
 ### `crates/haetty-gui/src/app_panel.rs`
 
-The window's side of the sidebar panel (stage LY2; design 21 §21.5). `Win.panel` is a `PanelState`: the view `Registry`
+The window's side of the sidebar panel (stage LY2; design 25 §25.5). `Win.panel` is a `PanelState`: the view `Registry`
 read from the person's config file (`load_registry`, again on every `apply_config`), the person's `panelview::Panel`
 (view, height, fold; loaded from and saved to the `ui` file as `sidebar-panel-view`, `-rows` and `-fold`, written only
 where they differ from the defaults), one `TabPanel` per tab (its `TabFold`, its `paneltail::Tail`, the signature of the
@@ -749,7 +749,7 @@ scrolling.
 
 ### `crates/haetty-gui/src/workflowgraph.rs`
 
-The big workflow graph (stage LY3, design 21 §21.5.2), pure. `plan(&Workflow, width)` puts every step in the column of its
+The big workflow graph (stage LY3, design 25 §25.5.2), pure. `plan(&Workflow, width)` puts every step in the column of its
 dependency depth (a dependency that is not a step of the workflow is ignored; a cycle or a self-dependency never loops:
 depths are capped and an edge that does not go forward is not drawn), gives every column the rows its items need (a step
 sits next to its topmost parent, otherwise below the previous item; an edge that skips columns gets one dummy item per
@@ -1867,7 +1867,7 @@ Windows: the worker `worker-command` names, started by `haetty task new` and `ha
 
 ### `crates/haetty-gui/src/outer_layout.rs`
 
-The outer layout in cells (design 21: a git strip on the left, the terminal panes, the sidebar on the right with the
+The outer layout in cells (design 25: a git strip on the left, the terminal panes, the sidebar on the right with the
 free panel, "sidebar 2", at its bottom). Pure: no window, no I/O; the same input always gives the same output. Since
 stage LY1 the module is a plain `mod` in `main.rs` and holds two parts. The part the window uses (compiled in the
 binary, nothing in it unused): `StripWidths` and `StripIn`, the clamps, `pane_need`, `strip_need`, `StripArgs` and
@@ -1939,7 +1939,7 @@ strip as an x offset: `Frame.strip` moves `geo_with`'s area right and narrows it
   widened until the terminal would drop under 80; the person's narrow width (16 shows at 138 and hides at 137, also as
   the wide width's fallback); the strip width clamps and selections; the panel folded, resized, clamped and in short
   sidebars, and compared with `panelview::Panel::placed_rows` for every sidebar height; two panes as columns with each
-  focus, two rows with the strip and the sidebar; both sides of every edge of the §21.3 table (one pane, two columns,
+  focus, two rows with the strip and the sidebar; both sides of every edge of the §25.3 table (one pane, two columns,
   sidebar hidden) and of the dock's threshold; `pane-min-cols` clamped and 80 columns per pane in split view; the tab
   bar with one and two tabs; and a seeded sweep over 0..340 and up to 65535 columns, 0 to 65535 rows and random
   sidebar, strip, panel, pane, tab and dock inputs: same output twice, the regions tile the window and the panes tile
@@ -1948,7 +1948,7 @@ strip as an x offset: `Frame.strip` moves `geo_with`'s area right and narrows it
 
 ### `crates/haetty-gui/src/panelview.rs`
 
-The free panel ("sidebar 2", design 21 draft) without a screen or a process: its views from the settings, its
+The free panel ("sidebar 2", design 25 draft) without a screen or a process: its views from the settings, its
 state, its redraw gate and what happens to a program view's program. No PTY; its only I/O is `UserFile::read`
 (one read of the config file). Since stage LY2 a plain `mod` in `main.rs`, used by `app_panel.rs`, `paneldraw.rs`, `config.rs` and `outer_layout.rs`. What the
 window does not use (`Registry::views`, `Panel::standing`, `Panel::placed_rows`, `Panel::program`, `UserFile::of`,
@@ -2014,7 +2014,7 @@ window does not use (`Registry::views`, `Panel::standing`, `Panel::placed_rows`,
   beats events. A later view switch (the person's act) keeps the tab's recorded answer.
 - `Panel::placed_rows(&TabFold, &Registry, sidebar_rows)`: the panel's rows with its title row; 1 when folded (or
   before the first frame under `Auto`) or when the sidebar cannot give it `MIN_ROWS` and keep `TOP_MIN_ROWS` (8,
-  design/21 §21.1.2) for the top; 0 when even the top does not fit. The person's height is never changed by it.
+  design/25 §25.1.2) for the top; 0 when even the top does not fit. The person's height is never changed by it.
 - Saved state for the `ui` file: `Panel::saved()` gives `sidebar-panel-view`, `sidebar-panel-rows`,
   `sidebar-panel-fold` (`auto` | `open` | `folded`); `Panel::from_saved(&Registry, pairs)` reads them and ignores
   unknown keys and values; a saved view not in the registry falls back to the default. The `sidebar-panel-*` names
@@ -2056,7 +2056,7 @@ window does not use (`Registry::views`, `Panel::standing`, `Panel::placed_rows`,
 
 ### `crates/haetty-gui/src/panelprog.rs`
 
-The program view's process (stage LY5; design 21 §21.5.5 and §21.5.6). The program is a PTY owned by this window with
+The program view's process (stage LY5; design 25 §25.5.5 and §25.5.6). The program is a PTY owned by this window with
 its own engine: `session_config` makes the `haetty_core::SessionConfig` (`terminal_env = true`, so `Session::spawn`
 removes `CHILD_MARKERS`; `HAETTY_SESSION`, `HAETTY_SESSION_ID` and the proxy variables `HAETTY_PROXY_DIR`,
 `HAETTY_CLAUDE_SETTINGS`, `HAETTY_PROXIED`, `HAETTY_PROXY_DIR_POSIX` removed in the command's own list; the home folder
@@ -2072,7 +2072,7 @@ and wakes the thread with; the engine keeps reading the PTY while hidden, so the
 
 `Facts` is what the window knows (panel on, sidebar shown, the running view against the chosen one, unfolded, docked,
 placed, covered, minimised, occluded); `Facts::situation` is the pure map to `panelview::Situation` in the order
-of the §21.5.5 table (the person's choices first, then the stop-drawing ones), `Facts::visibility` the byte for the
+of the §25.5.5 table (the person's choices first, then the stop-drawing ones), `Facts::visibility` the byte for the
 thread, `Facts::wanted` when a stopped program may start (shown, docked and given room), and `step` the one decision
 (`program_step`). The ending is `Drop` of the `Program` (blocking, joins the thread) or `Program::end` (detaches the
 thread): the thread drops the `Session` (closing the master hangs the program up), waits up to 2 s for it, sends

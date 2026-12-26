@@ -327,7 +327,7 @@ person's text: a caller that sends them anywhere wraps them in `Secret`.
      its result comes and did not fail, it replaces the older phases with just a name, the result's `workflowName`,
      else `scriptPath`'s file stem. A failed call changes nothing. An inline meta without `name` takes `workflowName`.
   With none of the three the workflow is empty (no steps, no source), however many agents the session launched:
-  agents are the sidebar's Agents section, never steps (design/21 §21.5.2).
+  agents are the sidebar's Agents section, never steps (design/25 §25.5.2).
 - Phase status (stage LY2, from a real recorded run, `tests/data/workflow-real-*.jsonl`): the `Workflow` call's input
   is only `{script}`; its result line carries `toolUseResult` `{status: "async_launched", taskType: "local_workflow",
   workflowName, taskId, runId, summary, transcriptDir, scriptPath}`, and the run's progress is not in the transcript but

@@ -1,36 +1,36 @@
-# 22. More views for the free panel, a scheme for configuring them, and input-latency and memory work (design only)
+# 26. More views for the free panel, a scheme for configuring them, and input-latency and memory work (design only)
 
 **Status: proposed, not approved.** Nothing here is built; no setting, protocol, reference frame or protected file
 changes. First written read-only against `haetty/layout` at `7d49a4c` (stage LY1), brought up to date on 2026-12-26
 after LY2 to LY5 landed on the branch: the panel region, the Workflow, To-do and Diagram views, the graph overlay
 and the program view exist; LY6 (remote tabs) is not built. Facts about the code were read in the files and
-functions named below; numbers are quoted from design/21, from the history it cites, from LY5's measurement
+functions named below; numbers are quoted from design/25, from the history it cites, from LY5's measurement
 (`docs/history/2026-12-25-ly.md`, "LY5 latency") or marked "inferred".
 
-This document does not reopen design/21: the panel's place, the fold rule, the three built-in
+This document does not reopen design/25: the panel's place, the fold rule, the three built-in
 views and the program view stay as decided on 2026-12-25. This proposes (1) which further built-in view kinds are
 worth adding, (2) one way to configure them, (3) how to measure and then reduce input latency and memory, (4) stages,
 (5) questions.
 
-## 22.1 Further built-in views, judged against DESIGN §2
+## 26.1 Further built-in views, judged against DESIGN §2
 
-The tests every candidate must pass (DESIGN §1 principle 4, §2.1, §2.2, design/21 §21.5):
+The tests every candidate must pass (DESIGN §1 principle 4, §2.1, §2.2, design/25 §25.5):
 
 | Test | Meaning here |
 |---|---|
 | T1 Grey only | cells in the five greys; the one accent use that exists is usage at 80 % / 95 % (§2.2) |
-| T2 No event changes layout | content may change on an event, the panel's size and fold never (design/21 §21.5.1) |
+| T2 No event changes layout | content may change on an event, the panel's size and fold never (design/25 §25.5.1) |
 | T3 Person-only actions | the view never writes, runs, sends a key or a message, opens a link or answers anything |
 | T4 No idle polling | refresh only on an event of the person (view switch, window focus, Enter) or a turn end; no timer of its own |
 | T5 Data already present | haetty's own state, `ClaudeInfo`, Claude Code's files haetty already reads, or a file the person names |
-| T6 No duplicate | it must not repeat what the sidebar's top or the strip already shows (design/21 states this for Agents) |
+| T6 No duplicate | it must not repeat what the sidebar's top or the strip already shows (design/25 states this for Agents) |
 
 Refresh events are the same four for every file-backed view: the view being switched to, window focus (the
-`reload_config` precedent, design/21 §21.5.4), the person's Enter on the view, and, where it concerns the active tab's
+`reload_config` precedent, design/25 §25.5.4), the person's Enter on the view, and, where it concerns the active tab's
 work, that tab's turn end (`turn_ended` in `Win::refresh`, `app.rs:2382`, which already calls `strip_event()`). A
 read runs on a thread and answers with a `UserEvent`, like `strip_read` (`app_strip.rs:55`).
 
-### 22.1.1 Candidates, with the verdict
+### 26.1.1 Candidates, with the verdict
 
 | Candidate | Verdict | Reason |
 |---|---|---|
@@ -41,9 +41,9 @@ read runs on a thread and answers with a `UserEvent`, like `strip_read` (`app_st
 | Git status of the active tab's folder | Reject | duplicates the Files section and the strip; `git` is the Git screen's job (design/19); the sidebar already queries `GitSummary` for shell tabs every `GIT_EVERY` = 10 s (`app_sidebar.rs:13`), another reader would add a second one (T6) |
 | Processes of the active tab | Reject | the Processes screen exists (`procview.rs`, `app_procs.rs`) and reads only while open (`ProcView::due_now`); a panel view would need a repeating `Query::ListProcesses`, which is polling (T4). The sidebar keeps the one dim count (`procs_line`) |
 | MCP servers state | Reject | the only source is `Toolset.servers` (name, scope, transport: what is configured, `haetty-proto/src/query.rs:162`), refreshed by a 15 s timer (`TOOLS_EVERY`, `app_conn.rs:10`); haetty has no live state (connected, failed) of an MCP server from any file it reads, so the view would show configuration, which the Connections screen (`connview.rs`) already shows. A view of live state needs a source Claude Code does not give |
-| Agent tree of the active tab | Reject | design/21 §21.5.2 forbids repeating the agent list; Agents (sidebar top) and the Workflow view's links already cover it (T6) |
+| Agent tree of the active tab | Reject | design/25 §25.5.2 forbids repeating the agent list; Agents (sidebar top) and the Workflow view's links already cover it (T6) |
 
-### 22.1.2 `usage`: limits and context as a short history
+### 26.1.2 `usage`: limits and context as a short history
 
 - **What it shows:** the active tab's `ClaudeInfo.limits` (each `Limit`: name, `used_pct`, `resets_at`), `context_pct`
   and `cost_usd`, as one line per series: the name, a sparkline of the last N samples in the block glyphs U+2581 to
@@ -61,7 +61,7 @@ read runs on a thread and answers with a `UserEvent`, like `strip_read` (`app_st
   itself, no history across sessions, no per-minute extrapolation ("you will run out at ..."): only what Claude Code
   reported. A remote tab shows what its `ClaudeInfo` carries; with none it shows `no usage yet`.
 
-### 22.1.3 `notes`: a person's markdown file, read-only
+### 26.1.3 `notes`: a person's markdown file, read-only
 
 - **What it shows:** the file the person names (`panel-view.NAME.file`), at most 1 MiB (the Diagram cap) cut to the
   panel, wrapped at the panel's width (`wrap = true`, the default) or cut (`wrap = false`), scrolled with the wheel
@@ -75,7 +75,7 @@ read runs on a thread and answers with a `UserEvent`, like `strip_read` (`app_st
 - **Never:** writes the file; follows a link; runs a code block; shows the file to Claude or any other program;
   logs a line of it (only "notes: N bytes read").
 
-### 22.1.4 `tail`: the last lines of a log file the person names
+### 26.1.4 `tail`: the last lines of a log file the person names
 
 - **What it shows:** the last `lines` lines (default 40, 1 to 200) of one file, the newest at the bottom, read from
   the end (at most the last 64 KiB), cut to the panel width, greys only. A dim last row `read 14:02 · Enter to read
@@ -87,16 +87,16 @@ read runs on a thread and answers with a `UserEvent`, like `strip_read` (`app_st
 - **Never:** runs the tests or any program; watches the file; keeps a handle open; reads a file that is not a regular
   file (a FIFO or device would block the thread; refused with `not a regular file`); sends its text anywhere.
 
-### 22.1.5 Changed files of the turn (not now)
+### 26.1.5 Changed files of the turn (not now)
 
 `ClaudeInfo.files` (`FileStat`: path, added, removed, edits, `at_ms`) is per session and drives the Files section
 today. "Of the turn" needs a baseline taken when `busy` goes false to true and a diff at the end: a small, pure
 function, but it adds a third view of the same list and a rule for resumed tabs (no baseline). Recommended later, if
 the person finds Files too long on a long session; the data would not change.
 
-## 22.2 How views are configured
+## 26.2 How views are configured
 
-### 22.2.1 Today (read in `panelview.rs`)
+### 26.2.1 Today (read in `panelview.rs`)
 
 `panel-view.NAME.kind | command | file | fps | title | hidden` and `panel-view-order`. Names pass
 `shells::valid_name` and are lower-cased (`view_name`). Every key is read by `panelview::parse` from the person's
@@ -105,7 +105,7 @@ not recognise as `UnknownKey`, `not_from_file` refuses every `panel-view.*` and 
 source). The per-kind rules are the ifs of `build` (`NotForKind` for `command`/`fps`/`file`) and `Kind::folds_when_empty`.
 Errors are values (`PanelViewError`, `Display`), collected as a list; how the screen shows them is not built yet.
 
-### 22.2.2 The scheme
+### 26.2.2 The scheme
 
 1. **One table, not ifs.** A `KEYS` table: for each `Kind`, the keys it takes, whether each is required, its type and
    range. `build` and the unknown-key and not-for-kind errors derive from it, so a new kind is one table row, and a
@@ -142,15 +142,15 @@ Errors are values (`PanelViewError`, `Display`), collected as a list; how the sc
 7. **No new source.** No IPC, MCP, OSC, message, environment variable or repository file adds, changes or reorders a
    view; `panel-view-order` and every new key are `panel: false, cli: false` like `profile.NAME.command`. The reloads
    stay the existing ones (window focus, `reload_config(false)`); a changed `command` still needs the person's Enter
-   (design/21 §21.5.5).
+   (design/25 §25.5.5).
 8. **Compatibility.** Every key above is new except the six that exist, so no existing config line changes meaning.
    An older haetty that meets `kind = usage` says `UnknownKind` for that one view and shows the rest.
 
-## 22.3 Input latency and memory
+## 26.3 Input latency and memory
 
-### 22.3.1 What exists, and what it leaves out
+### 26.3.1 What exists, and what it leaves out
 
-On record (design/21 §21.5.6, `docs/history/2026-11-22-pd.md` lines 44 to 48, kramers, `dist`): key to frame through
+On record (design/25 §25.5.6, `docs/history/2026-11-22-pd.md` lines 44 to 48, kramers, `dist`): key to frame through
 the daemon median 1.76 ms, p95 6.26; GUI "frame drawn in" while typing median 0.80 ms, p95 1.09.
 
 LY5 confirmed that "frame drawn in" times only `renderer.render`, so `Win::refresh` and `Win::recompose` are in
@@ -161,7 +161,7 @@ baseline and folded runs (equal by construction) as far apart as panel and basel
 waiting for a quiet run. What M1 adds is the split of that path, so each candidate below can be judged by its own
 share.
 
-### 22.3.2 The measurement plan
+### 26.3.2 The measurement plan
 
 | ID | Measures | Method | Where |
 |---|---|---|---|
@@ -172,10 +172,10 @@ share.
 
 Budgets (proposed, to be set from M1 and M4's baseline, not before): a built-in view builds in at most 0.2 ms at
 42 by 14; a refresh reads one file once, at most 1 MiB (`tail`: 64 KiB); redraws at most `BUILT_IN_FPS`; a folded or
-hidden panel costs 0 builds and 0 reads; idle wakeups attributable to the panel: 0. Key-to-present: design/21's rule
+hidden panel costs 0 builds and 0 reads; idle wakeups attributable to the panel: 0. Key-to-present: design/25's rule
 stands (p95 up by at most 1 ms over the baseline, no sample above 16 ms).
 
-### 22.3.3 Candidate improvements to investigate
+### 26.3.3 Candidate improvements to investigate
 
 What I read: `ui.rs` `Compose::build` (1010), `damage.rs` `dirty_rows`/`merge`, `app.rs` `refresh` (2363),
 `recompose` (2476), `draw` (3175), `tick` (3270), `app_sidebar.rs` `sidebar_rows` (53) and `sidebar_tick` (569),
@@ -188,7 +188,7 @@ verify by running or by reading every caller.
 | C1 | Compose copies each cell several times per frame | `Compose::build` allocates `rows` vectors of `cols` `Cell::default()`, clones each snapshot cell into them (`ui.rs:1030-1038`), then `grid.into_iter().flatten().collect()` into a second `Vec` for the `Snapshot`; `dirty_rows` then compares every row of the old and new snapshot cell by cell (`damage.rs:14`), and `Cell` holds a `String` and an `Option<Arc<str>>` (`types.rs:97`) | at 120 by 36 that is about 4 300 cells cloned two or three times per frame, each non-empty `text` an allocation; likely well under a millisecond, but it grows with the window (a 400 by 100 grid is 40 000 cells) and is paid on every keystroke | compose duration (M1 split) at 120x36 and 400x100 |
 | C2 | The snapshot of an inactive tab is cloned on every `Wakeup` | `refresh` calls `handle.snapshot()` and stores it in `tabs[i].snap` for any tab `i`, active or not (`app.rs:2365-2367`); `Tab::name` reads `snap.title` | an output-heavy background tab (a build, a firehose) clones a full snapshot per wakeup although only its title is used until it is shown; also holds one full `Snapshot` per tab in memory (about 64 bytes per cell inferred from the field list: 4 300 cells is about 270 KB per tab at 120x36) | RssAnon with 1 vs 8 tabs (M2), CPU of the GUI with a firehose in a background tab |
 | C3 | `sidebar_rows` rebuilds its model on every recompose | `recompose` calls it whenever the sidebar is docked (`app.rs:2521-2524`); it reads `HOME` from the environment, builds `worker_rows`, `token_line_of`, `lessons_model`, `procs_line`, hidden-section vectors (`app_sidebar.rs:53-93`) | every keystroke while Claude Code echoes causes a rebuild of the whole sidebar although it changed only when `ClaudeInfo` or a person's act did | sidebar rows build time (M3-style loop on the real function) per key |
-| C4 | Damage is per row, so a panel frame repaints the chat half of its rows | `dirty_rows` returns `Vec<bool>` per row (`damage.rs:3`); `paint_row` paints a whole row; design/21 already lists "column spans" as optional | measured in LY5: a panel at 30 fps costs about 4.6 % of one core more (382 against 290 ticks over the typing) after LY5's patch-in-place fix (0.1 to 0.3 ms per program frame on the GUI thread); most of the rest is the chat half being repainted | ticks and render time with `measure-panel.sh` before and after |
+| C4 | Damage is per row, so a panel frame repaints the chat half of its rows | `dirty_rows` returns `Vec<bool>` per row (`damage.rs:3`); `paint_row` paints a whole row; design/25 already lists "column spans" as optional | measured in LY5: a panel at 30 fps costs about 4.6 % of one core more (382 against 290 ticks over the typing) after LY5's patch-in-place fix (0.1 to 0.3 ms per program frame on the GUI thread); most of the rest is the chat half being repainted | ticks and render time with `measure-panel.sh` before and after |
 | C5 | Idle timers while the sidebar shows | `sidebar_tick` arms `WORKERS_EVERY` 3 s, `LESSONS_EVERY` 1 s, `TOKENS_EVERY` 2 s, `GIT_EVERY` 10 s, `FG_EVERY` 2 s, `TOOLS_EVERY` 15 s (`app_sidebar.rs:13-17`, `app_query.rs:10`, `app_conn.rs:10`); `tick` returns the minimum as the next wakeup (`app.rs:3283`) | the idle CPU is small, but DESIGN §1 principle 4 reads "no timers while idle except cursor blink", so the sidebar is already an exception; LY5 checked: they do not stop while the window is unfocused, occluded or minimised (`sidebar_tick` checks only that the sidebar is docked or shown as an overlay) | wakeups per minute (M4) with the window focused, unfocused, minimised |
 | C6 | Glyph cache and canvas growth | `Renderer::memory` reports glyph-cache entries and raster sizes and the canvas size and damage history (`render/paint.rs:104`, `render/soft.rs`) | the canvas is the window's pixels (about 33 MB at 3840x2160 with 4 bytes a pixel) plus softbuffer's own buffers; a long session with many scripts (CJK, emoji) grows the cache; whether it is bounded I did not read | M2's slope and the `memory()` line over time |
 | C7 | Per-view reads | new views: `UserFile`-style one read per trigger on a thread | by construction, 0 idle cost | M3 |
@@ -198,9 +198,9 @@ C3 stay unchanged), then M4 for C5, then M2 for C2 and C6. An improvement is acc
 the same measurement and every existing reference frame pixel-identical (the frames are the proof that no
 look changed).
 
-## 22.4 Stages
+## 26.4 Stages
 
-Numbers continue design/21's (LY0 to LY6). LY2 to LY5 are on the branch, so only LY8's ordering and the numbers
+Numbers continue design/25's (LY0 to LY6). LY2 to LY5 are on the branch, so only LY8's ordering and the numbers
 constrain the order. Sizes are estimated lines of Rust with tests.
 
 | Stage | Scope | Size | Depends on | Reference frames (candidates) |
@@ -212,14 +212,14 @@ constrain the order. Sizes are estimated lines of Rust with tests.
 | **LY11** chosen improvements | only those of C1 to C6 that M1, M2 and M4 show to matter; each its own commit with before and after | ~100 to 400 | LY7 numbers; LY5 for C4 | none: all existing frames pixel-identical |
 | **LY12** the soak | M2's 8-hour run and M3's budget table recorded; budgets fixed from the numbers | ~150 plus a record | LY9, LY10 | none |
 
-Frames a stage must not change: every frame of design/21 (`lo-*.png`, `claude-sidebar`, `workers`, `layout-graph`)
+Frames a stage must not change: every frame of design/25 (`lo-*.png`, `claude-sidebar`, `workers`, `layout-graph`)
 with the new kinds unconfigured. The new kinds appear only when the person's config names them, so with no `panel-view`
 line the window is byte-identical, as the panel's own off default already makes it.
 
 Parallel work: LY7 and LY8 are independent and small; LY9 and LY10 do not share a file except `panelview.rs`, which
 LY8 changes first, so they are built after LY8 and may run side by side.
 
-## 22.5 For the person to decide
+## 26.5 For the person to decide
 
 1. **Q1 Which kinds.** (a) Add `usage`, `notes` and `tail`; reject Git status, Processes, MCP servers and Agent tree,
    keep Changed-files-of-the-turn for later (recommended). (b) Add only `notes` and `tail` (nothing needs new state).

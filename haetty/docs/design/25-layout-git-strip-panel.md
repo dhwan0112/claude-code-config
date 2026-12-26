@@ -1,9 +1,9 @@
-# 21. The window layout: a git strip, the chat, and a split sidebar with a free panel
+# 25. The window layout: a git strip, the chat, and a split sidebar with a free panel
 
 **Status: proposed 2026-12-24; decided 2026-12-25: the person approved the fifteen scenes, the DESIGN §2 text of
-§21.5.8 and every question of §21.11 (waiting items 36 to 42) with its recommended answer, with the strip and the
-panel `off` by default (record `history/2026-12-25-ly.md`). Built stage by stage as §21.9 orders.**
-The person's layout in English (their Korean words are quoted in §21.12):
+§25.5.8 and every question of §25.11 (waiting items 36 to 42) with its recommended answer, with the strip and the
+panel `off` by default (record `history/2026-12-25-ly.md`). Built stage by stage as §25.9 orders.**
+The person's layout in English (their Korean words are quoted in §25.12):
 
 - Top: the tab bar, exactly as today's rule.
 - Left: a tall, narrow git graph strip running down the window; it can be widened left and right.
@@ -21,18 +21,18 @@ chat keeps 80 columns, shows only the graph when narrow and the subjects too whe
 Git screen (design/19); with panes the two sides follow the focused pane and the narrow-window order follows
 design/20.
 
-This is a document only. Pure, screen-independent modules have been started beside it (§21.9, stage LY0: four new
+This is a document only. Pure, screen-independent modules have been started beside it (§25.9, stage LY0: four new
 files, `#[cfg(test)] mod` lines in `crates/haetty-gui/src/main.rs`, a `mod` line in `crates/haetty-cc/src/lib.rs`,
 `first_prompt` and `one_line` made `pub(crate)` in `crates/haetty-cc/src/convo.rs`, and their sections in
 `docs/code/haetty-gui.md` and `docs/code/haetty-cc.md`); no screen element, setting, protocol, reference frame or
 protected file changed. Every new screen element is a DESIGN §2
-change (§21.5.8), so nothing visible is built before the person approves the scenes of §21.8. Written on kramers,
+change (§25.5.8), so nothing visible is built before the person approves the scenes of §25.8. Written on kramers,
 branch `haetty/layout` from `main` `2790182` (protocol 32), MV1 not merged into it; facts about the code were read
 there (paths and lines below; other branches only through `git show`), nothing was run.
 
-## 21.1 The layout
+## 25.1 The layout
 
-### 21.1.1 Regions
+### 25.1.1 Regions
 
 ```
  ┌ tab bar (row 0, only from two tabs or with decorations = integrated; §2.1, unchanged) ─────────────────────┐
@@ -50,9 +50,9 @@ Schematic, not to scale. Left to right: the **git strip** (with its 1-cell line 
 terminal, or the panes of design/20 §20.4), the **diff dock** when the person docked it (DF2, unchanged, left of the
 sidebar), the **sidebar** (its 1-cell line on its left). The sidebar is split by one dim `─` row into the **top**
 (today's sections) and the **panel** (sidebar 2). The chat area always runs from below the tab bar to the last row,
-except where §2.1's status row applies (§21.2, C3).
+except where §2.1's status row applies (§25.2, C3).
 
-### 21.1.2 Sizes and defaults
+### 25.1.2 Sizes and defaults
 
 All widths include the region's own separator line; all are columns of the window grid.
 
@@ -65,15 +65,15 @@ All widths include the region's own separator line; all are columns of the windo
 | Sidebar docks from | `sidebar-min-cols` (unchanged) | 121 | — | as today |
 | Panel on or off | `sidebar-panel = off \| on` | `off` (C12) | — | the config |
 | Panel height | `sidebar-panel-rows` (ui state) | 14 rows, title row included (`DEFAULT_ROWS`) | 5 to min(60, sidebar rows − 8) | drag of the split row; `+`/`-` with the sidebar focused |
-| Panel fold | `sidebar-panel-fold = auto \| open \| folded` (ui state, for the whole window; §21.5.1) | `auto` | — | Ctrl+Shift+H; a click on the panel's title; the palette's "fold when empty" (→ `auto`) |
+| Panel fold | `sidebar-panel-fold = auto \| open \| folded` (ui state, for the whole window; §25.5.1) | `auto` | — | Ctrl+Shift+H; a click on the panel's title; the palette's "fold when empty" (→ `auto`) |
 | Panel view | `sidebar-panel-view = NAME` (ui state) | `workflow` (else the first view shown) | the registered views | Ctrl+Shift+J (next view); the palette |
-| Accepted program commands | `sidebar-panel-confirmed` (ui state: hashes of the command texts the person accepted, §21.5.5) | none | at most 16 | the person's Enter on `run: CMD` |
+| Accepted program commands | `sidebar-panel-confirmed` (ui state: hashes of the command texts the person accepted, §25.5.5) | none | at most 16 | the person's Enter on `run: CMD` |
 | Program view rate | `panel-view.NAME.fps` | 10 | 1–30 | the config file |
 
 Two stored strip widths (`outer_layout::StripWidths`): a drag that ends below 20 columns sets the narrow width and
 selects it, one that ends at 20 or more sets the wide width and selects it; the keys select one of the two, so a
 dragged width is kept across key presses. When the selected wide width does not fit, the strip falls back to the
-stored narrow width (§21.2).
+stored narrow width (§25.2).
 
 Minimums: the chat keeps 80 columns whenever the strip shows (that is the strip's rule, below); the sidebar top keeps
 8 rows (`TOP_MIN_ROWS`: the Lead's lines and the Agents title); a folded panel is its title row alone; an unfolded
@@ -86,16 +86,16 @@ nothing else; lanes past the width are cut with a dim `…`. That cut is new cod
 `…` only past `MAX_LANES = 8` lanes (16 columns, lines 110–118), so a 5-lane cut at 11 graph columns needs its own
 cut at the strip's width.
 
-## 21.2 The rules
+## 25.2 The rules
 
 - **Events never change the layout** (§2.1, kept unchanged). Every region above changes size or appears only by the
   person's act: a window resize, Ctrl+Shift+S (sidebar), Ctrl+Shift+B (strip), Ctrl+Shift+[ / ] and a drag of the
   strip's line, a drag of the panel's split row or `+`/`-`, Ctrl+Shift+H (fold), Ctrl+Shift+J (view), the diff key
   with `diff-dock = auto`, a split or close of a pane, the tab count changing the tab bar (as today), and, under
   `sidebar-panel-fold = auto` with a built-in view, a tab switch or pane focus change showing that tab's first-frame
-  fold (§21.5.1). A commit, a new branch, a workflow appearing or ending, an agent starting or ending changes what a
+  fold (§25.5.1). A commit, a new branch, a workflow appearing or ending, an agent starting or ending changes what a
   region shows, never its size.
-  The single place that decides is one pure function (`outer_layout.rs`, §21.9) whose inputs are the window size, the
+  The single place that decides is one pure function (`outer_layout.rs`, §25.9) whose inputs are the window size, the
   settings and the person's state; it takes no session data, which is how the rule is checked (a unit test walks the
   inputs; the existing check "Layout changes without user input: 0" of §2.3 keeps its meaning).
 - **Who changes what.**
@@ -103,9 +103,9 @@ cut at the strip's width.
 | Region | Its size changes on | Its content changes on |
 |---|---|---|
 | Chat area | window resize; any person's act in the row above that changes a side region | the program (drawn as sent, §2.5) |
-| Strip | window resize; Ctrl+Shift+B, [, ], drag; the person opening the diff dock (C4) | the tab's repository (folder change, turn end, window focus; §21.4.4) |
+| Strip | window resize; Ctrl+Shift+B, [, ], drag; the person opening the diff dock (C4) | the tab's repository (folder change, turn end, window focus; §25.4.4) |
 | Sidebar | window resize; Ctrl+Shift+S; sidebar wider/narrower | as today |
-| Sidebar top / panel split | panel drag or `+`/`-`; Ctrl+Shift+H; a tab's first frame, and a tab switch or pane focus change to a tab decided otherwise (only under `auto` with a built-in view, §21.5.1) | as today / the view's data |
+| Sidebar top / panel split | panel drag or `+`/`-`; Ctrl+Shift+H; a tab's first frame, and a tab switch or pane focus change to a tab decided otherwise (only under `auto` with a built-in view, §25.5.1) | as today / the view's data |
 | Diff dock | the person's diff key, tab switch, settings panel (DF2, unchanged) | the diff |
 
 - **The 80-column chat rule.** The strip shows only while every chat pane keeps at least 80 columns after it:
@@ -132,7 +132,7 @@ cut at the strip's width.
   strip to graph only or hide it for as long as the dock is open, inside the same single resize the person's key
   makes, and the strip comes back on close. Alternative (a): count the strip first and let the dock fall back to its
   overlay; simpler, but turning the strip on raises the dock threshold (to 234 with the narrow strip).
-- **Overlays** (the diff overlay, agent records, the Git screen, Fleet, Processes, the big workflow graph of §21.5.2)
+- **Overlays** (the diff overlay, agent records, the Git screen, Fleet, Processes, the big workflow graph of §25.5.2)
   cover the chat area only, as today they cover `cols - docked` (`recompose`, `app.rs:2413`): the strip and the
   sidebar stay beside them. The sidebar's narrow-window overlay (Ctrl+Shift+S) is drawn over the right edge as today;
   it hides nothing of the strip because the strip is not shown in a narrow window.
@@ -141,7 +141,7 @@ cut at the strip's width.
 - **Selection** (§2.1 PX): a drag over the strip, its line, the panel or the split row is not a selection; inside the
   big graph overlay it selects its drawn text, like the diff overlay.
 
-## 21.3 The narrow-window hide order
+## 25.3 The narrow-window hide order
 
 design/20 decides that side areas go before program areas:
 
@@ -164,7 +164,7 @@ One extra rule keeps the order: the strip shows only while the sidebar is docked
 the sidebar is undocked by width; otherwise a 100-column window would keep the strip and lose the sidebar, which
 inverts steps 2 and 4.
 
-With S = 42 (0 when the person hid the sidebar), G = the person's strip width, `need` as in §21.2, D = the dock's width
+With S = 42 (0 when the person hid the sidebar), G = the person's strip width, `need` as in §25.2, D = the dock's width
 when open (0 when closed): the strip has width G if `W ≥ G + S + D + need`, else width 12 (graph only) if
 `W ≥ 12 + S + D + need`, else it is hidden (`outer_layout::plan`). The table is for G = 40:
 
@@ -178,9 +178,9 @@ when open (0 when closed): the strip has width G if `W ≥ G + S + D + need`, el
 
 With the sidebar hidden by the person (S = 0): wide from 120, narrow from 92, hidden below.
 
-## 21.4 The git strip
+## 25.4 The git strip
 
-### 21.4.1 What it shows
+### 25.4.1 What it shows
 
 - One row per commit, newest at the top, from the row below the tab bar to the last row; the lanes of
   `gitgraph::graph` (`gitgraph.rs:123`) in the dim grey (§2.1 G2: the graph is dim grey), `●` for a commit and `○` for
@@ -195,7 +195,7 @@ With the sidebar hidden by the person (S = 0): wide from 120, narrow from 92, hi
 - Look: the terminal's background, a 1-cell `│` line on its right (the glyph and grey of the sidebar's separator,
   `sidebar.rs:190-193`), nothing else.
 
-### 21.4.2 Keys and drag
+### 25.4.2 Keys and drag
 
 | Key | Action |
 |---|---|
@@ -209,13 +209,13 @@ in that state (`StripWidths::drag_to`). Every key is rebindable with `keybind` a
 and ] are Ctrl+`{` and Ctrl+`}` on a US layout: the chord parser's handling and the Korean layout on Windows are
 unverified; the palette always works.
 
-### 21.4.3 Hand-off to the Git screen
+### 25.4.3 Hand-off to the Git screen
 
 A click on a commit row opens the Git screen (design/19, `open_git`, `app_git.rs:59`) on that repository with the
 commit selected in its graph (G2). Everything else (staging, branches, fetch, diffs) is the Git screen's; the strip
 has no keyboard focus in v1 and no command of its own.
 
-### 21.4.4 What it reads, and when
+### 25.4.4 What it reads, and when
 
 - Only `git log` through the existing runner: `gitrepos::log(top)` (`gitrepos.rs:213`, `-n 200` with `LOG_FORMAT`,
   line 12) on a thread, as `app_git.rs` already reads the log; the repository found with `gitview::find_top`
@@ -224,14 +224,14 @@ has no keyboard focus in v1 and no command of its own.
   or repository changes, when a turn of that tab ends (its `ClaudeInfo` changes from busy to idle), on window focus,
   and at most once every 10 s while shown (design/13 §13.3 item 7's limit for the shell tab summary). Never while
   hidden, never for a tab that is not shown, never on a timer while idle.
-- Content changes redraw only the strip's cells; the width never changes (§21.1.2).
+- Content changes redraw only the strip's cells; the width never changes (§25.1.2).
 
-## 21.5 Sidebar 2: the free panel
+## 25.5 Sidebar 2: the free panel
 
-### 21.5.1 The model
+### 25.5.1 The model
 
 - **Views.** The panel shows one **view** at a time. A view has a name, a kind and its settings. Three built-in views
-  exist without any setting, like found profiles: `workflow` (§21.5.2), `todo` (§21.5.3), `diagram` (§21.5.4; it is
+  exist without any setting, like found profiles: `workflow` (§25.5.2), `todo` (§25.5.3), `diagram` (§25.5.4; it is
   empty, and says so on one dim line, until `panel-view.diagram.file` names a file). The person registers more in the
   config file, file only (never from the settings panel, a flag, IPC, MCP, OSC, the environment or a repository file;
   `panelview::Builder::set` refuses every other `SettingsSource`):
@@ -260,7 +260,7 @@ panel-view-order = workflow, todo, video
   window-wide state, `sidebar-panel-fold`, like the view and the height; only its `auto` value consults a per-tab
   decision:
   - `folded`: the person folded it (Ctrl+Shift+H or a click on the title while it is open); it is folded in every
-    tab, now and later, until the person unfolds it. A running program view ends (§21.5.5).
+    tab, now and later, until the person unfolds it. A running program view ends (§25.5.5).
   - `open`: the person unfolded it (the same key or click while it is folded); it is open in every tab, also when its
     view has nothing (it then shows one dim line, e.g. `no workflow in this tab`).
   - `auto` (the default, and the state after the person's "fold when empty" palette entry): at each tab's first frame
@@ -271,7 +271,7 @@ panel-view-order = workflow, todo, video
     applies only while the chosen view is a built-in one: with a program view chosen the panel is open in every tab
     under `auto`, so a tab switch never folds a program view and never starts or stops its program.
   - **Under `auto`, a tab switch or a pane focus change can fold or unfold the panel**: the sidebar follows the
-    focused tab (§21.7), and that tab's first-frame decision is shown. This is accepted because the switch is the
+    focused tab (§25.7), and that tab's first-frame decision is shown. This is accepted because the switch is the
     person's act, each tab looks the same every time the person returns to it, and no event folds or unfolds
     anything; the person who wants a steady panel presses Ctrl+Shift+H once, which sets `folded` or `open` for every
     tab. The alternative, one `auto` decision for the whole window at its first frame (Q7), never moves the split on
@@ -297,24 +297,24 @@ panel-view-order = workflow, todo, video
 
 | | (A) Proposed: built-in views + a program view + a registry (P1–P5) | (B) A program view only; built-ins as bundled programs (`haetty panel workflow` in the PTY) | (C) The panel as a pane of design/20's multiview | (D) A plugin or script API (Lua, WASM) |
 |---|---|---|---|---|
-| Safety | the only command comes from the person's file, confirmed by Enter (§21.5.5); built-ins are haetty's own cells | each built-in needs the session data through IPC (an Observe client per window), a larger surface; the same command rule | a pane is a daemon session: observable, in tab sets, Fleet, MCP `screen`, messages can target it | a sandbox to design and keep; scripts from the internet are the usual way such APIs are used |
+| Safety | the only command comes from the person's file, confirmed by Enter (§25.5.5); built-ins are haetty's own cells | each built-in needs the session data through IPC (an Observe client per window), a larger surface; the same command rule | a pane is a daemon session: observable, in tab sets, Fleet, MCP `screen`, messages can target it | a sandbox to design and keep; scripts from the internet are the usual way such APIs are used |
 | Weight (Rust only at run time, stripped size) | no new dependency: haetty-gui already links `haetty-core` (`Cargo.toml:14`); no size change expected, measured in LY5 | same binary, but every view is a process, a PTY, an engine and 3 threads | none | a runtime: a Lua C library breaks "Rust only"; wasmtime is many MB |
-| Windows parity | ConPTY in the GUI with a job object (§21.5.5), to verify on a `windows/*` branch | the same ConPTY question for every view | as tabs today | per runtime |
-| Protocol | none (local data first; remote data later, §21.6) | a new query for the bundled programs (a bump) | none, but a pane resizes the chat, against the person's fixed layout | none |
-| Idle and animation | built-ins are still until data changes; only a program view's cells move (§21.5.7) | every view streams frames; idle CPU and the no-animation rule suffer everywhere | a pane follows the tab rules | per plugin |
+| Windows parity | ConPTY in the GUI with a job object (§25.5.5), to verify on a `windows/*` branch | the same ConPTY question for every view | as tabs today | per runtime |
+| Protocol | none (local data first; remote data later, §25.6) | a new query for the bundled programs (a bump) | none, but a pane resizes the chat, against the person's fixed layout | none |
+| Idle and animation | built-ins are still until data changes; only a program view's cells move (§25.5.7) | every view streams frames; idle CPU and the no-animation rule suffer everywhere | a pane follows the tab rules | per plugin |
 | Effort | ~2500 lines over LY0–LY5 | more (IPC client, three programs) | small after MV2, but it does not give the layout asked for | large |
 
 Recommended: (A). (B) costs more and weakens the idle and IPC boundaries for no gain; (C) contradicts the person's
-layout (the panel is a fixed part of the sidebar, and the sidebar follows the focused pane, §21.7); (D) breaks
+layout (the panel is a fixed part of the sidebar, and the sidebar follows the focused pane, §25.7); (D) breaks
 "Rust only at run time" or the size budget.
 
-### 21.5.2 The Workflow view
+### 25.5.2 The Workflow view
 
 ```
  Workflow  3 of 5
  Ship the layout design
  ✓ Read the layout code
- ● Write design/21
+ ● Write design/25
  └ ○ Check the docs
  ○ Answer the questions       after 2
  – Build LY1                  blocked by 4
@@ -322,7 +322,7 @@ layout (the panel is a fixed part of the sidebar, and the sidebar follows the fo
 
 - **Goal line:** one line, the first of these that exists: the haetty task title when the tab is a task worker; the
   conversation's custom title; a running Workflow's `meta.description` (else `meta.name`); the status line's
-  `session_name`; the AI title; the first prompt cut to 80 characters (§21.6). Normal grey, cut to the width, never
+  `session_name`; the AI title; the first prompt cut to 80 characters (§25.6). Normal grey, cut to the width, never
   logged.
 - **Steps:** a vertical tree in order, one line each: a state glyph (`✓` done dim, `●` running normal, `✗` failed
   normal, as the Agents section draws them, `sidebar.rs:548-558`; `○` waiting dim, `–` blocked dim), the
@@ -330,10 +330,10 @@ layout (the panel is a fixed part of the sidebar, and the sidebar follows the fo
   are; a child is a step that depends on the step above it (`workflow::tree`), not an agent. The current step is the
   running one (several when parallel); what waits next are the waiting steps in order.
 - **No duplication of the agent list.** Agents are never steps: steps come only from TaskCreate/TaskUpdate, TodoWrite
-  or a Workflow's phases (§21.6). An agent appears in this view only as the link of a step that came from one of
+  or a Workflow's phases (§25.6). An agent appears in this view only as the link of a step that came from one of
   those (`agent_ref`), and then only as the mirrored mark below, never as a line of its own. A step line never shows
   a model, tool, call count or elapsed time; those stay in Agents. The view carries order and dependencies only.
-- **Mirrored selection.** With the sidebar focused, selecting a step whose source names an agent (§21.6:
+- **Mirrored selection.** With the sidebar focused, selecting a step whose source names an agent (§25.6:
   `agent_ref`) draws that agent's line in Agents in the strong grey, and selecting an agent marks its step the same
   way. The selected line keeps the only selection mark, `›` (frame `sidebar-focus`); the linked line gets no glyph and
   no accent. A link that is inferred (a step title equal to the Agent call's description) is drawn only when exact
@@ -351,11 +351,11 @@ layout (the panel is a fixed part of the sidebar, and the sidebar follows the fo
   gives no steps and no source (`workflow::tests::agent_calls_and_workers_alone_give_no_steps`). `attach_workers` sets
   only the inferred link of steps from the three sources (`Step::inferred`).
 
-### 21.5.3 The To-do view
+### 25.5.3 The To-do view
 
 - **Source:** Claude Code's own to-do list of the active tab: the latest `TodoWrite` call's list of the main agent
   (each call replaces the whole list), or the items made and updated by `TaskCreate` / `TaskUpdate`, read from the
-  tab's transcript (§21.6). With `panel-view.NAME.file` it shows the person's own file instead: plain text, lines
+  tab's transcript (§25.6). With `panel-view.NAME.file` it shows the person's own file instead: plain text, lines
   `- [ ] text` and `- [x] text`, others shown as they are.
 - **What it shows:** a flat checklist in the list's own order: `[x]` dim, `[ ]` normal, the item in progress with `●`
   in the normal grey (`›` stays the selection mark only). No tree, no goal line, no dependencies, no agents. A dim
@@ -364,7 +364,7 @@ layout (the panel is a fixed part of the sidebar, and the sidebar follows the fo
   and links to agents; To-do shows exactly one list as it was written, flat, and is the place for the person's own
   list. Display only in v1: haetty never writes the person's file or Claude Code's list.
 
-### 21.5.4 The Diagram view
+### 25.5.4 The Diagram view
 
 - **Source:** a file the person names (`panel-view.NAME.file`, an absolute or `~` path from the config file only).
   Read on a thread, at most 1 MiB (the `open_text_file` cap, `app_lessons.rs`), when the view is switched to, on
@@ -379,7 +379,7 @@ layout (the panel is a fixed part of the sidebar, and the sidebar follows the fo
   pixels go against "everything is a cell grid" (§1 principle 3). Pictures can be shown as text through a program view
   (for example `chafa`).
 
-### 21.5.5 The Program view
+### 25.5.5 The Program view
 
 **How it runs** (the options read in the code):
 
@@ -426,18 +426,18 @@ layout (the panel is a fixed part of the sidebar, and the sidebar follows the fo
 **Keys and mouse:** none in v1. The panel engine sends no mouse reports, the panel draws no cursor, the wheel over the
 panel is taken before the chat's wheel handling (`app.rs:3601`) and does nothing; it never reaches Claude Code. A later
 "panel keys" mode (the `dock_keys` rule: focus given by the person, Esc to leave, never while Claude Code asks a
-permission question) touches the reading of attention, so the person decides it (§21.5.8); it is not proposed for v1.
+permission question) touches the reading of attention, so the person decides it (§25.5.8); it is not proposed for v1.
 
 **Lifecycle.** The program runs only while its view is the chosen view, the panel is unfolded (`sidebar-panel-fold`
 is not `folded`) and the sidebar is on: all three are the person's choices, and all three are window-wide. No per-tab
-state can end it: under `auto` a program view is open in every tab (§21.5.1, `Panel::program`).
+state can end it: under `auto` a program view is open in every tab (§25.5.1, `Panel::program`).
 
 | Situation | What happens |
 |---|---|
 | The person switches the view away | the program ends (PTY closed: hang-up); switching back starts a new run |
 | The person folds the panel (`sidebar-panel-fold = folded`, every tab) | ends, as above |
 | The person hides the sidebar (Ctrl+Shift+S) | ends, as above |
-| The sidebar is undocked by a narrow window, an overlay covers the chat, the window is minimised or occluded | keeps running, drawing stops (§21.5.6) |
+| The sidebar is undocked by a narrow window, an overlay covers the chat, the window is minimised or occluded | keeps running, drawing stops (§25.5.6) |
 | A tab switch or a pane focus change | no effect: the view, the fold and the program are the window's |
 | A tab closes, a pane closes | no effect: the program belongs to the window |
 | The window closes, haetty quits | ends |
@@ -454,14 +454,14 @@ pid N`; never the command line (CLAUDE.md "Not logged").
 `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` (`crates/haetty-pty/src/win/mod.rs:245`), so a GUI crash ends the program.
 Windows unverified: checked on a `windows/*` branch before LY5 merges (CLAUDE.md Judgement).
 
-### 21.5.6 The drawing budget
+### 25.5.6 The drawing budget
 
 - **Visible** means: the last compose placed panel rows, the window is not occluded, its size is not 0×0 and
   `is_minimized()` is not `Some(true)` (checked when a frame is due, not polled). winit 0.30 sends `Occluded` on X11
   and macOS, not on Windows (minimising gives a 0×0 resize there, which counts as hidden) nor on Wayland (no minimise
   state either). **The Wayland gap:** a minimised or fully covered window on Wayland is not seen as hidden, so a
   program view keeps drawing at its capped rate there (at most its fps, no more). P4's "window minimised → drawing
-  stops" is therefore met on X11, macOS and Windows, not on Wayland; the §2 text of §21.5.8 says so, and it is an
+  stops" is therefore met on X11, macOS and Windows, not on Wayland; the §2 text of §25.5.8 says so, and it is an
   approval item there (Q11).
 - **Hidden** (folded, covered by an overlay, sidebar undocked or hidden, window minimised or occluded where reported):
   no snapshot is taken and no
@@ -470,7 +470,7 @@ Windows unverified: checked on a `windows/*` branch before LY5 merges (CLAUDE.md
 - **Rate cap:** `panel-view.NAME.fps`, default 10, at most 30. A panel thread holds the session: on `Wakeup`, if
   visible and at least 1/fps since the last frame, it takes the snapshot (a synchronous call into the engine) off the
   GUI thread and sends the cells as one `UserEvent`; the GUI copies them into the panel rect at the next compose, merged
-  with a pending chat frame. The pacing is one pure function (`panelview.rs`, §21.9): `(now, last, fps, visible) →
+  with a pending chat frame. The pacing is one pure function (`panelview.rs`, §25.9): `(now, last, fps, visible) →
   take | wait until T | skip`.
 - **Built-in views** redraw only when their data changes (a `ClaudeInfo` change of the active tab, a file read): no
   timer; a burst of changes is capped at 4 redraws a second (`BUILT_IN_FPS`, the same gate).
@@ -497,20 +497,20 @@ Windows unverified: checked on a `windows/*` branch before LY5 merges (CLAUDE.md
 - Optional, after measuring: column spans in the damage so a panel frame does not repaint the chat half of its rows
   (today damage is per row, `damage.rs`).
 
-### 21.5.7 The animation rule
+### 25.5.7 The animation rule
 
 §2.2 says: "No sounds, pop-ups or animations." and of the sidebar: "Nothing in it blinks or animates; running agents'
 elapsed times change once a second." Both stay for haetty's own cells. The exception is only the content of a program
 the person chose; haetty never starts one by default (there is no program view without a config line, and none runs
-before the person's Enter). The proposed wording is in §21.5.8's §2.2 bullet.
+before the person's Enter). The proposed wording is in §25.5.8's §2.2 bullet.
 
-### 21.5.8 What needs the person's approval (written here, not implemented)
+### 25.5.8 What needs the person's approval (written here, not implemented)
 
 | What | Why it needs approval | Where |
 |---|---|---|
 | The strip, the split sidebar, the panel, its views, the big graph overlay, cross-marking, the keys | new screen elements: DESIGN §2 (protected) | `docs/design/01-principles-and-outer.md` §2.1, frames in `crates/haetty-gui/tests/reference/` (protected) |
 | The animation exception for a program view's cells | §2.2 "no animations", "nothing in the sidebar animates", §1 principle 4 (no timers while idle) | §2.2, §2.3 |
-| The Wayland gap in "not drawn while minimised" | Wayland reports neither occlusion nor minimising to winit 0.30, so a program view keeps its capped rate there while minimised or covered by another window (§21.5.6) | §2.2, §2.3 (the text below says so); Q11 |
+| The Wayland gap in "not drawn while minimised" | Wayland reports neither occlusion nor minimising to winit 0.30, so a program view keeps its capped rate there while minimised or covered by another window (§25.5.6) | §2.2, §2.3 (the text below says so); Q11 |
 | The fold at a tab's first frame, and that under `auto` a tab switch can show another tab's fold | wording next to "events never change the layout" | §2.1 |
 | The one-tab check sentence | §2.3 "With one tab: no element besides the terminal and the status line (or, from `sidebar-min-cols`, the sidebar)" becomes wrong with the strip on | §2.3 |
 | Existing frames | unchanged only while `git-strip` and `sidebar-panel` default to `off` (C12); on by default changes every sidebar frame (before/after approval) | reference frames |
@@ -520,17 +520,17 @@ before the person's Enter). The proposed wording is in §21.5.8's §2.2 bullet.
 | A release number | new settings and ui-state keys (RULES #177) | the person's |
 
 Proposed DESIGN §2 text, to be added only in the person's own "DESIGN §2 change, approved" commit with the frames of
-§21.8:
+§25.8:
 
 - **§2.1, one new bullet after the sidebar bullet:**
-  > The git strip and the sidebar's panel (stage LY, design/21; both `off` until the person turns them on): with
+  > The git strip and the sidebar's panel (stage LY, design/25; both `off` until the person turns them on): with
   > `git-strip = auto` a strip at the window's left shows the active tab's commit graph in the dim grey,
   > `git-strip-width` (12) columns with its line, graph only, or `git-strip-wide-width` (40) with short ids and
   > subjects; the person chooses narrow or wide (Ctrl+Shift+[ / ], or a drag of its line, one resize on release) and
   > hides it (Ctrl+Shift+B, kept per user). It shows only while the chat keeps 80 columns (two column panes: 80 each,
   > 161) and the
   > sidebar is docked or hidden by the person; as the window narrows it loses its subjects, then hides, before the
-  > diff dock, the sidebar and the panes (design/21 §21.3); its width never follows the graph. A click on a commit
+  > diff dock, the sidebar and the panes (design/25 §25.3); its width never follows the graph. A click on a commit
   > opens the Git screen there. With `sidebar-panel = on` the sidebar's bottom `sidebar-panel-rows` (14) rows, under a
   > dim line, are a panel showing one view the person chooses for the window (Ctrl+Shift+J): Workflow (default: a
   > goal line and the steps as a tree; Enter opens its graph over the terminal), To-do, Diagram, or a program view
@@ -541,8 +541,8 @@ Proposed DESIGN §2 text, to be added only in the person's own "DESIGN §2 chang
   > its agent mark each other in
   > the strong grey; the selected line keeps the only `›`. Reference frames `layout-*`.
 - **§2.2, added to the "No sounds, pop-ups or animations" bullet:**
-  > No sounds, pop-ups or animations in haetty's own cells. One exception the person chooses (stage LY5, design/21
-  > §21.5.5): a program view of the sidebar's panel exists only when the person's own config file names its command
+  > No sounds, pop-ups or animations in haetty's own cells. One exception the person chooses (stage LY5, design/25
+  > §25.5.5): a program view of the sidebar's panel exists only when the person's own config file names its command
   > (`panel-view.NAME.command`, file only) and runs only after the person's Enter on a line showing that command. Its
   > cells are that program's, drawn as it sends them like a tab's terminal (§2.5), so they may move; the panel's title
   > row, its line and every other cell stay haetty's. The program cannot sound (BEL ignored), notify (OSC 9/777/99
@@ -560,7 +560,7 @@ Proposed DESIGN §2 text, to be added only in the person's own "DESIGN §2 chang
   > change on an idle screen; with one, only its cells, at most its fps, and 0 while hidden (a minimised window on
   > Wayland is not seen as hidden: there at most its fps).
 
-## 21.6 Data: where a goal and steps come from
+## 25.6 Data: where a goal and steps come from
 
 Claude Code's behaviour is not changed: no new hook, no settings write, no change to how `claude` is run. Everything
 below is read from data haetty already receives (hooks it already injects) or already reads (transcripts). The shapes
@@ -629,14 +629,14 @@ removed, goes into `crates/haetty-cc/tests/data` (Q8).
   protocol bump, LY6.
 - An exact link between a to-do or Task item and an agent: exact only for a subagent's own TodoWrite list (its owner
   is that agent); otherwise none (TaskUpdate's owner is a name), so a step's title equal to an Agent call's
-  `description` is an inferred link, marked as such (§21.5.2).
+  `description` is an inferred link, marked as such (§25.5.2).
 - The Workflow's current phase: not visible in hooks or the transcript (unverified); the view shows phases as
   waiting until the call ends.
 - TaskCreated / TaskCompleted hooks: not injected; adding them would change `settings.rs` (protected) and how Claude
   Code is observed: not proposed.
 - Data of remote tabs: the transcript path is on the other machine. Local tabs only until a query
   (`Query::GetPlan { session }` → goal and steps in `Secret`, answered by the daemon from the transcript like
-  `tokens_of`): a protocol bump, the person's approval (§21.5.8). Remote tabs meanwhile show `remote: not shown`.
+  `tokens_of`): a protocol bump, the person's approval (§25.5.8). Remote tabs meanwhile show `remote: not shown`.
 
 **Recommended model** (the LY0 module): `Goal { text, source }` and `Step { id, title, status: Pending | Running |
 Done | Failed | Blocked, depends_on, agent_ref, order, source }`, text kept as `Secret` and never logged. Steps from the
@@ -648,21 +648,21 @@ give only the goal of a task worker's tab. LY0b's tests: Agent calls alone give 
 steps; workers with a to-do list set only `agent_ref`. The GUI tails the active tab's main transcript
 (`ClaudeInfo.transcript`) on a thread when that tab's `ClaudeInfo` changes, never on a timer.
 
-## 21.7 Multiview
+## 25.7 Multiview
 
 - The strip and the sidebar follow the focused pane (design/20 §20.4.9: "The sidebar follows the focused pane's tab;
   its width does not change with the focus"): the strip shows the repository of the focused pane's active tab, the
   sidebar and its built-in panel views that tab's data. A focus change changes their content, never their widths.
-- The panel's view, height and person's fold are the window's (§21.5.1). Under `sidebar-panel-fold = auto` with a
+- The panel's view, height and person's fold are the window's (§25.5.1). Under `sidebar-panel-fold = auto` with a
   built-in view, a focus change shows the newly focused tab's first-frame fold, so the top/panel split may move (the
-  person's act, §21.5.1); a program view is never folded that way, so a focus change never starts or stops a program
+  person's act, §25.5.1); a program view is never folded that way, so a focus change never starts or stops a program
   view.
 - Cross-marking works within the focused pane's tab only.
-- The narrow-window order is §21.3: strip subjects, strip, diff dock, sidebar, panes.
-- The 80-column rule is `strip_need(split, pane-min-cols)` (§21.2): MV1's formula with 80 columns per pane as the
+- The narrow-window order is §25.3: strip subjects, strip, diff dock, sidebar, panes.
+- The 80-column rule is `strip_need(split, pane-min-cols)` (§25.2): MV1's formula with 80 columns per pane as the
   floor, and 80 for one pane; two column panes need 161 columns for the chat area before the strip shows.
 
-## 21.8 The prototype scenes
+## 25.8 The prototype scenes
 
 Rendered by the ignored dump test of `crates/haetty-gui/src/layoutlook.rs` (stage LY0) in IBM Plex Mono at 13 pt,
 theme IBM 5153 CGA, into `/home/kim/m4/layout-look/`. They are prototypes for the person to look at, **not**
@@ -681,7 +681,7 @@ dump test before the person looks at them for Q1.
 | `lo-4-strip-wide.png` | 170 × 44 | strip widened to 40: graph, short ids, subjects; chat 88 columns |
 | `lo-5-no-workflow.png` | 170 × 44 | a tab without a workflow: panel folded at its first frame (`▸ Workflow  none ── Ctrl+Shift+H`), Files and Log take the rows |
 | `lo-6-multiview.png` | 250 × 50 | two panes as columns, the focused one the left (a shell tab in `~/notes`, outside a repository): the strip says `not a repository`, the sidebar shows that tab, and its panel is folded at that tab's first frame (`auto`, nothing to show) |
-| `lo-6b-multiview-right.png` | 250 × 50 | the same window with the focus moved to the right pane (a Claude Code tab): the strip shows its graph, the sidebar its agents, and the panel is open because that tab's first frame had a workflow (§21.5.1: a focus change shows the tab's own fold) |
+| `lo-6b-multiview-right.png` | 250 × 50 | the same window with the focus moved to the right pane (a Claude Code tab): the strip shows its graph, the sidebar its agents, and the panel is open because that tab's first frame had a workflow (§25.5.1: a focus change shows the tab's own fold) |
 | `lo-7-graph-overlay.png` | 170 × 44 | the big workflow graph over the chat area, strip and sidebar beside it, a step selected and its agent marked |
 | `lo-8-todo.png` | 170 × 44 | the To-do view (`To-do  2 of 6`) |
 | `lo-9-diagram.png` | 170 × 44 | the Diagram view with a box-drawing file (`flow.txt`) |
@@ -689,28 +689,28 @@ dump test before the person looks at them for Q1.
 | `lo-11-panel-folded.png` | 170 × 44 | the panel folded by the person while a workflow exists: `▸ Workflow  7 steps ── Ctrl+Shift+H` (the folded title row names the unfold key; an open one names the view key) |
 
 In the Workflow panel of these scenes, step 4's child "Render the git strip" carries a link to the running agent of
-the same description: it stands for a to-do or task item linked to that agent (§21.6, an inferred link), not for the
+the same description: it stands for a to-do or task item linked to that agent (§25.6, an inferred link), not for the
 agent as a step.
 
-## 21.9 Implementation stages
+## 25.9 Implementation stages
 
 Stage bundle **LY** (the name is free in STAGES). Sizes are estimates in lines of Rust and tests. Screen-independent
 pieces need no DESIGN §2 approval and may merge before it, unused by the screen.
 
 | Stage | Scope | Files | Tests | Parallel with | Depends on | Screen-independent |
 |---|---|---|---|---|---|---|
-| **LY0a** (started) | the pure layout: `plan(input) → regions` (strip, chat area, dock, sidebar top and panel, overlay rects, marks), the hide order and thresholds of §21.3 | new `crates/haetty-gui/src/outer_layout.rs`, a `#[cfg(test)] mod` line in `main.rs` | unit tests: the §21.3 table, no input from session data, the 121 and 222 thresholds unchanged, the chat never under `need` | LY0b–d (`main.rs`: one line each, LY0c and LY0d too) | — | yes |
-| **LY0b** (started) | the workflow and to-do model read from transcripts (§21.6), goal fallback, inferred links marked; agents never steps | new `crates/haetty-cc/src/workflow.rs`, a `mod` line in `crates/haetty-cc/src/lib.rs`, `first_prompt` and `one_line` made `pub(crate)` in `crates/haetty-cc/src/convo.rs`, `docs/code/haetty-cc.md` | unit tests on synthetic lines, among them "Agent calls and workers alone give no steps" (§21.6); a recorded fixture before LY2 merges (Q8) | LY0a, c, d | — | yes |
-| **LY0c** (started) | the panel view registry from settings pairs, switching and the window-wide fold state (`auto`/`open`/`folded`, §21.5.1), the pacer and visibility gate (pure, no PTY) | new `crates/haetty-gui/src/panelview.rs`, a `#[cfg(test)] mod` line in `main.rs` | unit tests: parser refuses non-file sources, order and hidden views, the fold rules of §21.5.1 (a tab switch never folds a program view), hidden → 0 takes | LY0a, b, d | — | yes |
-| **LY0d** (started) | the prototype scenes of §21.8 as an ignored dump test | new `crates/haetty-gui/src/layoutlook.rs`, a `#[cfg(test)] mod` line in `main.rs` (`reftest.rs` is not touched) | `#[ignore]` dump with `HAETTY_LOOK_DIR` | LY0a–c | uses LY0a | yes (writes PNGs only) |
-| **LY1** (done 2026-12-25; the clicked commit is selected in the Git screen's log since the rebase onto G3, 2026-12-26) | wire `outer_layout` into relayout, recompose, `Compose` and every hit-test (x offsets), with MV1's `need_cols` under `strip_need`'s 80 floor (§21.2); the strip (`gitstrip.rs`: reads, draw, keys, drag, click to the Git screen at a commit); settings and ui-state keys | `app.rs`, `ui.rs`, `app_select.rs`, `app_inline.rs`, `app_sidebar.rs`, `mouse_route.rs`, `config.rs`, `keymap.rs`, `help.rs`, `app_git.rs` (`open_git` takes a commit, today it takes none, `app_git.rs:59`), `gitscreen.rs` (select that commit), `README.md` (the generated settings table), new `gitstrip.rs`; an e2e script `scripts/e2e/strip.sh` with its entries in `scripts/e2e/run-all.sh`, `scripts/e2e/README.md` and `docs/code/scripts-e2e.md` | Xvfb e2e: one `Resize` per person's act, none on a commit or a new branch; mouse reports with the strip's offset; frames `layout-strip-*` | — | MV1 merged; G3 merged (gitscreen, app_git); §2 approval | no |
-| **LY2** (done 2026-12-25: everything in this row, plus the cross-marking of a step and its agent in the sidebar (LY3 keeps the graph overlay's part) and the Workflow phases' status from a run's journal (§21.6); not done: the Diagram view and the person's own to-do file (LY4), the program view (LY5), remote tabs, which say `remote: not shown` (LY6), and Enter on a step, which shows a hint until the graph overlay exists (LY3); new files `app_panel.rs`, `paneldraw.rs`, `paneltail.rs`, frames `layout-panel-*`, `scripts/e2e/panel.sh`) | the split sidebar, the panel region, fold rules, the Workflow view, To-do view, the panel keys | `sidebar.rs`, `app_sidebar.rs`, `panelview.rs`, `config.rs` (the `panel-view.` prefix, `panel-view-order`, `sidebar-panel`), `keymap.rs` (Ctrl+Shift+J, Ctrl+Shift+H), `help.rs`, `README.md` (settings table), the GUI transcript tail (new `app_panel.rs`) | unit: the first-frame fold, no event changes the fold, a tab switch under each `sidebar-panel-fold` value; frames `layout-panel-*` | — | LY0b, LY0c, LY1 | no |
+| **LY0a** (started) | the pure layout: `plan(input) → regions` (strip, chat area, dock, sidebar top and panel, overlay rects, marks), the hide order and thresholds of §25.3 | new `crates/haetty-gui/src/outer_layout.rs`, a `#[cfg(test)] mod` line in `main.rs` | unit tests: the §25.3 table, no input from session data, the 121 and 222 thresholds unchanged, the chat never under `need` | LY0b–d (`main.rs`: one line each, LY0c and LY0d too) | — | yes |
+| **LY0b** (started) | the workflow and to-do model read from transcripts (§25.6), goal fallback, inferred links marked; agents never steps | new `crates/haetty-cc/src/workflow.rs`, a `mod` line in `crates/haetty-cc/src/lib.rs`, `first_prompt` and `one_line` made `pub(crate)` in `crates/haetty-cc/src/convo.rs`, `docs/code/haetty-cc.md` | unit tests on synthetic lines, among them "Agent calls and workers alone give no steps" (§25.6); a recorded fixture before LY2 merges (Q8) | LY0a, c, d | — | yes |
+| **LY0c** (started) | the panel view registry from settings pairs, switching and the window-wide fold state (`auto`/`open`/`folded`, §25.5.1), the pacer and visibility gate (pure, no PTY) | new `crates/haetty-gui/src/panelview.rs`, a `#[cfg(test)] mod` line in `main.rs` | unit tests: parser refuses non-file sources, order and hidden views, the fold rules of §25.5.1 (a tab switch never folds a program view), hidden → 0 takes | LY0a, b, d | — | yes |
+| **LY0d** (started) | the prototype scenes of §25.8 as an ignored dump test | new `crates/haetty-gui/src/layoutlook.rs`, a `#[cfg(test)] mod` line in `main.rs` (`reftest.rs` is not touched) | `#[ignore]` dump with `HAETTY_LOOK_DIR` | LY0a–c | uses LY0a | yes (writes PNGs only) |
+| **LY1** (done 2026-12-25; the clicked commit is selected in the Git screen's log since the rebase onto G3, 2026-12-26) | wire `outer_layout` into relayout, recompose, `Compose` and every hit-test (x offsets), with MV1's `need_cols` under `strip_need`'s 80 floor (§25.2); the strip (`gitstrip.rs`: reads, draw, keys, drag, click to the Git screen at a commit); settings and ui-state keys | `app.rs`, `ui.rs`, `app_select.rs`, `app_inline.rs`, `app_sidebar.rs`, `mouse_route.rs`, `config.rs`, `keymap.rs`, `help.rs`, `app_git.rs` (`open_git` takes a commit, today it takes none, `app_git.rs:59`), `gitscreen.rs` (select that commit), `README.md` (the generated settings table), new `gitstrip.rs`; an e2e script `scripts/e2e/strip.sh` with its entries in `scripts/e2e/run-all.sh`, `scripts/e2e/README.md` and `docs/code/scripts-e2e.md` | Xvfb e2e: one `Resize` per person's act, none on a commit or a new branch; mouse reports with the strip's offset; frames `layout-strip-*` | — | MV1 merged; G3 merged (gitscreen, app_git); §2 approval | no |
+| **LY2** (done 2026-12-25: everything in this row, plus the cross-marking of a step and its agent in the sidebar (LY3 keeps the graph overlay's part) and the Workflow phases' status from a run's journal (§25.6); not done: the Diagram view and the person's own to-do file (LY4), the program view (LY5), remote tabs, which say `remote: not shown` (LY6), and Enter on a step, which shows a hint until the graph overlay exists (LY3); new files `app_panel.rs`, `paneldraw.rs`, `paneltail.rs`, frames `layout-panel-*`, `scripts/e2e/panel.sh`) | the split sidebar, the panel region, fold rules, the Workflow view, To-do view, the panel keys | `sidebar.rs`, `app_sidebar.rs`, `panelview.rs`, `config.rs` (the `panel-view.` prefix, `panel-view-order`, `sidebar-panel`), `keymap.rs` (Ctrl+Shift+J, Ctrl+Shift+H), `help.rs`, `README.md` (settings table), the GUI transcript tail (new `app_panel.rs`) | unit: the first-frame fold, no event changes the fold, a tab switch under each `sidebar-panel-fold` value; frames `layout-panel-*` | — | LY0b, LY0c, LY1 | no |
 | **LY3** (done 2026-12-25: everything in this row; not checked end to end: a real Claude Code run, the mouse selection inside the graph, a step with an exact agent link opening its record; the graph is not wired for remote tabs (LY6) and has no horizontal scroll, a graph wider than the chat area is cut) | the big graph overlay, cross-marking | new `workflowgraph.rs`, `app.rs` (overlay registration: `over_terminal`, `overlay()`, `recompose`), `mouse_route.rs` | unit: layout of nodes by depth; frame `layout-graph` | LY4 (no shared file: LY3 has `app.rs` and `mouse_route.rs`, LY4 `panelview.rs`, `app_panel.rs` and its reader) | LY2 | no |
 | **LY4** (done 2026-12-25: everything in this row; a file is reread by the three triggers only and never watched; not checked end to end: a real file edited by Claude Code, the wheel over the panel in a real window; Enter on the title of a file view rereads instead of folding, a click or Ctrl+Shift+H still folds) | the Diagram view (file, sanitising, scrolling) and the person's own to-do file | `panelview.rs`, a small reader (new `paneltext.rs`), LY2's `app_panel.rs` (the read on view switch and window focus) | unit: control characters, 1 MiB cap, no polling | LY3 | LY2 | partly (the reader) |
-| **LY5** (done 2026-12-25: everything in this row; gaps: Windows (ConPTY with `conpty_dir`, the job object) is written and compiles for `x86_64-pc-windows-gnu` but is unverified, the visibility of a minimised window is read at the `Occluded`, `Resized` and `Focused` events and at each compose, not per frame, and a program view starts only while the panel is docked and has room; numbers: `docs/history/2026-12-25-ly.md` "LY5 latency") | the program view: `panelprog.rs` (spawn, forwarding thread, pacer use, lifecycle, PID escalation, Windows `conpty_dir`), confirm-before-run, wheel interception, the key-to-present sample and the measure.sh case, `scripts/e2e/panel.sh` | new `panelprog.rs`, `app.rs` hooks, `panelview.rs` (the pacer's use), `crates/haetty-testkit` test picture, `scripts/e2e/measure.sh`, new `scripts/e2e/panel.sh` with its entries in `scripts/e2e/run-all.sh`, `scripts/e2e/README.md` and `docs/code/scripts-e2e.md` | e2e: the PID ends on view switch, fold, sidebar hide and window close (`haetty_reap`); latency pass of §21.5.6; Windows on a `windows/*` branch | — (shares `app.rs` with LY3 and `panelview.rs` with LY4: built after both merge) | LY3, LY4; the §2.2 exception approved | the spawn and lifecycle part, yes |
+| **LY5** (done 2026-12-25: everything in this row; gaps: Windows (ConPTY with `conpty_dir`, the job object) is written and compiles for `x86_64-pc-windows-gnu` but is unverified, the visibility of a minimised window is read at the `Occluded`, `Resized` and `Focused` events and at each compose, not per frame, and a program view starts only while the panel is docked and has room; numbers: `docs/history/2026-12-25-ly.md` "LY5 latency") | the program view: `panelprog.rs` (spawn, forwarding thread, pacer use, lifecycle, PID escalation, Windows `conpty_dir`), confirm-before-run, wheel interception, the key-to-present sample and the measure.sh case, `scripts/e2e/panel.sh` | new `panelprog.rs`, `app.rs` hooks, `panelview.rs` (the pacer's use), `crates/haetty-testkit` test picture, `scripts/e2e/measure.sh`, new `scripts/e2e/panel.sh` with its entries in `scripts/e2e/run-all.sh`, `scripts/e2e/README.md` and `docs/code/scripts-e2e.md` | e2e: the PID ends on view switch, fold, sidebar hide and window close (`haetty_reap`); latency pass of §25.5.6; Windows on a `windows/*` branch | — (shares `app.rs` with LY3 and `panelview.rs` with LY4: built after both merge) | LY3, LY4; the §2.2 exception approved | the spawn and lifecycle part, yes |
 | **LY6** (optional) | remote tabs' workflow and strip: `Query::GetPlan`, G5's `GetGit` | `wire.rs`, `query.rs`, `queries.rs` | protocol tests | — | TV2 and G5 merged; a protocol number from the person | no |
 
-## 21.10 Files overlapping other sessions' branches
+## 25.10 Files overlapping other sessions' branches
 
 From the list of files other sessions touch (committed on `haetty/mv1`, `haetty/tv1`, uncommitted in the MV2, MW1,
 TV2, TV2S, G3, G4 and G5 worktrees):
@@ -749,19 +749,19 @@ Not on the list (LY only): `sidebar.rs`, `app_sidebar.rs`, `geom.rs`, `mouse_rou
 
 **Merge order recommended:** the LY0 pieces at any time (new files and `mod` lines; a conflict there is one line).
 Then MV1, then G3 (G4 and G5 after it, as their items say), then LY1 rebuilt on MV1's `panes.rs` (`Rect`, `Sep` and
-`need_cols` under the 80-column floor of §21.2) so there is one rect model. MV1's `Frame` is not a shared model: it is a
+`need_cols` under the 80-column floor of §25.2) so there is one rect model. MV1's `Frame` is not a shared model: it is a
 private struct of `app_panes.rs` (line 47 on `haetty/mv1`), the input of `geo_with`; LY1 either builds
 `outer_layout::Input` from it or makes `geo_with` call `outer_layout::plan`, chosen when LY1 starts. Then LY2, then
 LY3 and LY4 side by side (no shared file), then LY5 (after both: it shares `app.rs` with LY3 and `panelview.rs` with
 LY4). TV1, TV2 and MW1 merge before LY1 where they are ready, because they touch `app.rs` more than LY1 does. LY6
 takes its protocol number only after TV2 and G5 have taken theirs.
 
-## 21.11 For the person to decide
+## 25.11 For the person to decide
 
 The same questions are waiting items 36 to 42.
 
 1. **Q1 The layout as a DESIGN §2 change** (item 36 (a)): approve the strip, the split sidebar and the panel with the
-   frames of the scenes of §21.8 and the §2 text of §21.5.8 (recommended, after looking at the `lo-*.png`), or change
+   frames of the scenes of §25.8 and the §2 text of §25.5.8 (recommended, after looking at the `lo-*.png`), or change
    them first.
 2. **Q2 Defaults** (item 36 (b)): `git-strip = off` and `sidebar-panel = off` by default, turned on in your config
    (recommended: no existing frame changes), or on by default (every sidebar frame changes, before/after approval).
@@ -784,12 +784,12 @@ The same questions are waiting items 36 to 42.
    `remote: not shown` (recommended); remote data later with `Query::GetPlan` and a protocol number you give.
 10. **Q10 The To-do view's source** (item 38 (c)): Claude Code's list of the tab, and your own file when a view names
     one (recommended), or only one of them.
-11. **Q11 The animation exception** (item 39 (a)): approve the §2.2 wording of §21.5.8 (recommended) or keep "no
+11. **Q11 The animation exception** (item 39 (a)): approve the §2.2 wording of §25.5.8 (recommended) or keep "no
     animations" without exception (no program view); and accept the Wayland gap (a minimised window on Wayland keeps
-    the program view's capped rate, §21.5.6; recommended: accept, the rate is capped and nothing else moves), or no
+    the program view's capped rate, §25.5.6; recommended: accept, the rate is capped and nothing else moves), or no
     program view on Wayland.
 12. **Q12 The program view** (item 39 (b)–(d)): a PTY owned by the window (recommended), display only in v1
-    (recommended), Enter before a new or changed command runs (recommended), and the lifecycle of §21.5.5.
+    (recommended), Enter before a new or changed command runs (recommended), and the lifecycle of §25.5.5.
 13. **Q13 The Diagram view's scope** (item 40): plain text and box drawing (recommended), the flowchart subset later or
     never.
 14. **Q14 Stage order and keys** (item 41): LY after MV1 and G3 with LY0 at once (recommended); the keys
@@ -803,7 +803,7 @@ The same questions are waiting items 36 to 42.
     row shows its title with a dim count only, never an empty title (a `sidebar.rs` change, LY2); (c) both: (a) for
     the height and (b) for what is still cut. Recommended: (c).
 
-## 21.12 The person's words
+## 25.12 The person's words
 
 The layout brief, 2026-12-24 (the parts about the screen):
 

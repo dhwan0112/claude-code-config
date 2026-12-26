@@ -1,5 +1,40 @@
 # Changelog
 
+## After 0.13.0, on `main`, not released: the window layout's git strip and sidebar panel (stage LY)
+
+No protocol change; both new settings are off by default, so no existing frame changes. Records
+`docs/history/2026-12-25-ly.md`, design/25 and design/26 (proposed).
+
+**New: a Workflow and To-do panel at the bottom of the sidebar** (stage LY2, the person's approval of design/25 and
+DESIGN §2.1 of 2026-12-25; off by default; waiting item 42, answer (c)).
+- New setting **`sidebar-panel`** (`off` / `on`, default `off`; with `off` every frame is as before). With `on` the
+  bottom of the docked sidebar is a panel under a dim split row (`sidebar-panel-rows`, 14 rows by default, 5 at least):
+  **Workflow** (the active tab's goal and steps, from its task list, to-do list or Workflow phases) or **To-do** (Claude
+  Code's own list). A running Workflow's phases show `●`, `✓` and `✗` from the run's journal while the view is open.
+  Ctrl+Shift+J goes to the next view, Ctrl+Shift+H folds or opens the panel in every tab, `+`/`-` with the sidebar focused
+  or a drag of the split row change its height; a click on its title folds it. Under `auto` a tab's first frame decides
+  once whether its panel is folded (nothing to show) or open; nothing else folds, opens or resizes it, and it never
+  resizes a terminal. Views are registered with `panel-view.NAME.*` and `panel-view-order` in your own config file only.
+- It reads the tab's transcript on a thread, only the new bytes, when the tab's Claude Code state changes, on a tab
+  switch and on window focus; never on a timer; remote tabs say `remote: not shown`. Nothing of it is logged.
+- A window too short for the sidebar and the panel makes the panel give up rows first (down to 5, then its title row
+  alone). With the panel off too, a sidebar section that has a title but no room for a row keeps its title with a dim
+  count, and Workers and Log keep their title while one fits.
+
+**New: a git strip on the left of the window** (stage LY1, the person's approval of design/25 and DESIGN §2.1 of 2026-12-25;
+off by default). Record `docs/history/2026-12-25-ly.md`.
+- New setting **`git-strip`** (`off` / `auto`, default `off`; with `off` nothing changes). With `auto` a strip of the
+  git log's graph of the active tab's repository runs down the left edge: 12 columns of graph, or 20 to 60 with the short
+  id, subject and refs. Ctrl+Shift+B shows or hides it, Ctrl+Shift+[ selects the narrow width and Ctrl+Shift+] the wide
+  one, a drag of its line sets the width (the outline moves, one resize on release); all are in the palette and
+  rebindable, and while `git-strip = off` they only say so. Your choice is kept in the `ui` state file.
+- It shows only while the chat keeps 80 columns (two panes side by side: 161) and the sidebar is docked or hidden by you,
+  never while a narrow window undocked the sidebar; the diff dock has the room first. A commit, a new branch or tab
+  output never resizes anything: the programs get one resize for each act of yours.
+- It reads `git log` (read only, no network) when it appears, on a tab switch or pane focus change, when the tab's folder
+  changes, when a Claude Code turn ends, on window focus, and at most once in 10 seconds; never while hidden, never on a
+  timer. A click on a commit row opens the Git screen on that repository (the commit is not selected there yet).
+
 ## After 0.13.0, on `main`, not released: IBM Plex as the default font, drawn marks (stage FP)
 
 No protocol change. A changed default that you see, so under SELF-HOSTING "How often, and which number" the release
@@ -269,36 +304,6 @@ so it installs while 0.12.2 runs. This is `main` after `haetty-v0.12.2` up to `2
 0.12.2 by the person's choice "MV1 없이 지금 (권장)"), G3 and TV1's closing part. Records
 `docs/history/2026-12-26-rel123.md`, `docs/history/2026-12-24-mv1.md`, `docs/history/2026-12-24-g3.md`,
 `docs/history/2026-12-25-tv1-close.md`.
-
-**New: a Workflow and To-do panel at the bottom of the sidebar** (stage LY2, the person's approval of design/21 and
-DESIGN §2.1 of 2026-12-25; off by default; waiting item 42, answer (c)).
-- New setting **`sidebar-panel`** (`off` / `on`, default `off`; with `off` every frame is as before). With `on` the
-  bottom of the docked sidebar is a panel under a dim split row (`sidebar-panel-rows`, 14 rows by default, 5 at least):
-  **Workflow** (the active tab's goal and steps, from its task list, to-do list or Workflow phases) or **To-do** (Claude
-  Code's own list). A running Workflow's phases show `●`, `✓` and `✗` from the run's journal while the view is open.
-  Ctrl+Shift+J goes to the next view, Ctrl+Shift+H folds or opens the panel in every tab, `+`/`-` with the sidebar focused
-  or a drag of the split row change its height; a click on its title folds it. Under `auto` a tab's first frame decides
-  once whether its panel is folded (nothing to show) or open; nothing else folds, opens or resizes it, and it never
-  resizes a terminal. Views are registered with `panel-view.NAME.*` and `panel-view-order` in your own config file only.
-- It reads the tab's transcript on a thread, only the new bytes, when the tab's Claude Code state changes, on a tab
-  switch and on window focus; never on a timer; remote tabs say `remote: not shown`. Nothing of it is logged.
-- A window too short for the sidebar and the panel makes the panel give up rows first (down to 5, then its title row
-  alone). With the panel off too, a sidebar section that has a title but no room for a row keeps its title with a dim
-  count, and Workers and Log keep their title while one fits.
-
-**New: a git strip on the left of the window** (stage LY1, the person's approval of design/21 and DESIGN §2.1 of 2026-12-25;
-off by default). Record `docs/history/2026-12-25-ly.md`.
-- New setting **`git-strip`** (`off` / `auto`, default `off`; with `off` nothing changes). With `auto` a strip of the
-  git log's graph of the active tab's repository runs down the left edge: 12 columns of graph, or 20 to 60 with the short
-  id, subject and refs. Ctrl+Shift+B shows or hides it, Ctrl+Shift+[ selects the narrow width and Ctrl+Shift+] the wide
-  one, a drag of its line sets the width (the outline moves, one resize on release); all are in the palette and
-  rebindable, and while `git-strip = off` they only say so. Your choice is kept in the `ui` state file.
-- It shows only while the chat keeps 80 columns (two panes side by side: 161) and the sidebar is docked or hidden by you,
-  never while a narrow window undocked the sidebar; the diff dock has the room first. A commit, a new branch or tab
-  output never resizes anything: the programs get one resize for each act of yours.
-- It reads `git log` (read only, no network) when it appears, on a tab switch or pane focus change, when the tab's folder
-  changes, when a Claude Code turn ends, on window focus, and at most once in 10 seconds; never while hidden, never on a
-  timer. A click on a commit row opens the Git screen on that repository (the commit is not selected there yet).
 
 **New: two panes in one window** (stage MV1, the person's Q6–Q8 and Q15 of 2026-12-24; design/20 §20.4; DESIGN §2
 change approved within Q15). Record `docs/history/2026-12-24-mv1.md`.
