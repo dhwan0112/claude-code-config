@@ -66,7 +66,7 @@ The crate's tests, all on synthetic pictures made from a seeded hash (text-like,
 
 ### `crates/haetty-desktop/src/input.rs`
 
-The payloads of keyboard and mouse input to a shown desktop (stage RD2, design/23 section 23.10). They are plain structs; the wire messages that carry them (`ClientMsg::DesktopInput`, `DesktopKey`, `DesktopPointer`, `DesktopButton`, `DesktopWheel` and `DaemonMsg::DesktopInputState`) come with the protocol change.
+The payloads of keyboard and mouse input to a shown desktop (stage RD2, design/29 section 29.10). They are plain structs; the wire messages that carry them (`ClientMsg::DesktopInput`, `DesktopKey`, `DesktopPointer`, `DesktopButton`, `DesktopWheel` and `DaemonMsg::DesktopInputState`) come with the protocol change.
 
 - `Arm { desk, on }`, `Key { desk, keysym, code, down }`, `Pointer { desk, x, y, w, h }`, `Button { desk, button, down }`, `Wheel { desk, dx, dy }`. `keysym` is an X11 keysym (a character without a named keysym is `0x01000000 | code point`, `unicode_keysym`); `code` is the evdev scancode of the physical key, 0 when unknown. `x`, `y` are in the picture the sender saw and `w`, `h` its size (the receiver drops a position computed for another size). `button` is 1 left, 2 middle, 3 right, 8 back, 9 forward. `dx`, `dy` are in 1/120 of a notch, positive up and right (the Windows convention).
 - Committed text and a release of everything held have no message of their own: a committed character is a `Key` down and up with its Unicode keysym and code 0, and a release is a `Key` or `Button` with `down` false for each key and button held.
