@@ -433,7 +433,7 @@ pub const SETTINGS: &[Setting] = &[
         default: "right",
         default_note: None,
         doc: "`right` / `left` — `right`: the docked sidebar's bottom block, or without the docked sidebar the right end of the window's last row; `left`: the left end of the window's last row (design/21's git strip later); on the last row the rest of the row is where hints and link targets show; the bar covers none of the terminal, the status row, the hints, the ⚙ button, the narrow-window mark or the sidebar and its footer (design/23); beside the docked sidebar a switch moves the bar between the block and the last row (one relayout)",
-        line: "Where the load bar goes: right (under the docked sidebar, else the bottom row's right end) or left.",
+        line: "Where the load bar goes: right (under the docked sidebar, else the last row) or left.",
         group: Group::Window,
         when: When::Live,
         panel: true,
