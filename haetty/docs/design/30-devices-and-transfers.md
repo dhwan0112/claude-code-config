@@ -207,12 +207,12 @@ the stable instance, the user's ssh config or packages.
 
 ## 30.5 The pictures
 
-Rendered from the real drawing functions (`sidebar::draw`, the transfer form's `draw`, `ui::tab_bar`, `Compose::build`)
-in IBM Plex Mono 13 pt, three themes, wide (160×40, sidebar 42) and narrow (100×30, overlay sidebar), plus a short window
-(the space steps of §30.2) and the form's states (typing, the overwrite question, running, failed). They are candidates
-for the person, not reference frames. The command is in the record and in `docs/code/haetty-gui.md` (`deviceslook.rs`).
-The transfer form's states are not rendered on the DV2 branch yet (`transferview::draw` gives the rows; the renders
-come with DV1's `deviceslook.rs` at the merge).
+Rendered from the real drawing functions (`sidebar::draw_with`, `TransferView::draw_at`, `HostView::draw`,
+`Compose::build`) in IBM Plex Mono 13 pt and the three themes, each Devices picture in both colour tables (`color`,
+`grey`): the sidebar at 124 columns (sidebar 42) and 30, 20 and 15 rows (the space steps of §30.2), the transfer form's
+states (choosing a device, typing, the overwrite question, running with a done and a failed row, the list alone; the
+running form also at 64 columns) and the Hosts screen's keys line at 110 and 64 columns. They are candidates for the
+person, not reference frames. The module is `deviceslook.rs`; the command is in the record.
 
 ## 30.6 How the code is laid out (so the layout can change easily)
 
