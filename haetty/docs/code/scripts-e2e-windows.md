@@ -757,18 +757,21 @@ Renders the Hangul, CJK, box-drawing, symbol, and emoji font-sample window at `-
 desktop (`Start-Quiet` from `quiet.ps1`); no key or pointer input is sent.
 
 ```text
-$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"
-pwsh -File dump-sample.ps1 -Exe C:\...\haetty.exe [-Out C:\...\sample] [-Pt 12]
+$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; $env:HAETTY_KEEP_RUN = "1"
+pwsh -File dump-sample.ps1 -Exe C:\...\haetty.exe [-Pt 12]
 ```
 
-- Copies `-Exe` (and `haetty-headless.exe` if beside it) into `$W\bin\` before running, guards `-Out` inside
-  `HAETTY_TEST_TMP`, holds `[Diagnostics.Process]` handles (`$script:OwnedByPid`, opening `.Handle` before checking
-  `HasExited`, `StartTime`, path, or `ParentProcessId`) for every owned GUI, daemon, and live child process captured
-  before teardown, and verifies zero owned processes and no live daemon remain at the end (stopping the dev daemon as
-  well as the window, where `dump-sample.sh` only reaps the window).
-- Waits until the three sample lines (`한글 입력 테스트 ok`, `A한B 水一。，「」ㄱㅏ 뷁`, `─│┌┐ ⏸ ⏸️ ⚠ ✔ 😀`) reach the session
-  screen and a complete `P6` `HAETTY_DUMP_FRAME` PPM is written, converts it to `$Out.png` (`1x`) and `$Out-x3.png`
-  (`3x` nearest-neighbor), removes `$Out.ppm`, and checks that `$Out.log` logged `font: primary`.
+- Copies `-Exe` (and `haetty-headless.exe` if beside it) into `$W\bin\` before running, writes `$W\out\sample.png`,
+  `$W\out\sample-x3.png`, and `$W\out\sample.log` by default (kept after a passing run when `HAETTY_KEEP_RUN=1` or when
+  `HAETTY_RUN` was pre-created by the caller; an explicit `-Out` is checked with `Assert-HaettyPath`, which requires a
+  path inside `$env:HAETTY_RUN`), holds `[Diagnostics.Process]` handles (`$script:OwnedByPid`, opening `.Handle` before
+  checking `HasExited`, `StartTime`, path, or `ParentProcessId`) for every owned GUI, daemon, and live child process
+  captured before teardown, and verifies zero owned processes and no live daemon remain at the end (stopping the dev
+  daemon as well as the window, where `dump-sample.sh` only reaps the window).
+- Waits until all three sample lines (`한글 입력 테스트 ok`, `A한B 水一。，「」ㄱㅏ 뷁`, and `─│┌┐`, `⏸`, `⚠`, `✔`, `😀`, read
+  from `haetty screen` in UTF-8) reach the session screen and a complete multi-colour `P6` `HAETTY_DUMP_FRAME` PPM is
+  written, converts it to `$Out.png` (`1x`) and `$Out-x3.png` (`3x` nearest-neighbor), removes `$Out.ppm`, and checks
+  that `$Out.log` logged `font: primary`.
 
 Quiet mode (`lib.ps1`): with `HAETTY_E2E_QUIET=1`, `Start-Gui` and `kit.ps1`'s `Open-Gui` start the window on the
 desktop `haetty-e2e-quiet-PID` (`Start-Quiet` of `quiet.ps1`), `Require-Idle` does not wait for an idle desktop,

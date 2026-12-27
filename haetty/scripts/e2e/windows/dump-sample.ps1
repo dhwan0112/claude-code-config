@@ -63,6 +63,7 @@ function Write-Lf([string]$Path, [string]$Text) {
 if (-not ('SamplePpmPng' -as [type])) {
     Add-Type -TypeDefinition @'
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using System.Text;
@@ -124,6 +125,33 @@ public static class SamplePpmPng {
     int w, h;
     if (tok[0] != "P6" || !int.TryParse(tok[1], out w) || !int.TryParse(tok[2], out h) || w <= 0 || h <= 0) return false;
     return b.Length == o + 3 * w * h;
+  }
+  public static int DistinctColors(string ppmPath) {
+    if (!File.Exists(ppmPath)) return 0;
+    byte[] b;
+    try {
+      using (FileStream fs = new FileStream(ppmPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)) {
+        using (MemoryStream ms = new MemoryStream()) { fs.CopyTo(ms); b = ms.ToArray(); }
+      }
+    } catch (IOException) { return 0; }
+    int i = 0;
+    string[] tok = new string[4];
+    for (int t = 0; t < 4; t++) {
+      while (i < b.Length && b[i] <= 32) i++;
+      int st = i;
+      while (i < b.Length && b[i] > 32) i++;
+      if (i >= b.Length) return 0;
+      tok[t] = Encoding.ASCII.GetString(b, st, i - st);
+    }
+    int o = i + 1;
+    int w, h;
+    if (tok[0] != "P6" || !int.TryParse(tok[1], out w) || !int.TryParse(tok[2], out h) || w <= 0 || h <= 0) return 0;
+    if (b.Length != o + 3 * w * h) return 0;
+    HashSet<int> seen = new HashSet<int>();
+    for (int k = o; k + 2 < b.Length; k += 3) {
+      seen.Add((b[k] << 16) | (b[k + 1] << 8) | b[k + 2]);
+    }
+    return seen.Count;
   }
   public static string Convert(string ppmPath, string pngPath, int scale) {
     if (scale < 1 || !File.Exists(ppmPath)) return "";
@@ -349,13 +377,42 @@ function Log-Lines {
         try { @((New-Object IO.StreamReader $fs, ([Text.Encoding]::UTF8)).ReadToEnd() -split "`r?`n") } finally { $fs.Dispose() }
     } catch [IO.IOException] { @() }
 }
+function Read-ScreenUtf8([string]$SessionId) {
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName = $Exe
+    [void]$psi.ArgumentList.Add("screen")
+    [void]$psi.ArgumentList.Add($SessionId)
+    $psi.UseShellExecute = $false
+    $psi.CreateNoWindow = $true
+    $psi.RedirectStandardOutput = $true
+    $psi.StandardOutputEncoding = [Text.Encoding]::UTF8
+    $psi.Environment["HAETTY_LOG"] = "warn"
+    $cli = [System.Diagnostics.Process]::Start($psi)
+    try {
+        $txt = $cli.StandardOutput.ReadToEnd()
+        [void]$cli.WaitForExit(10000)
+        [string]$txt
+    } finally {
+        $cli.Dispose()
+    }
+}
+$script:SampleLine1 = "$([char]0xD55C)$([char]0xAE00) $([char]0xC785)$([char]0xB825) $([char]0xD14C)$([char]0xC2A4)$([char]0xD2B8) ok"
+$script:SampleLine2 = "A$([char]0xD55C)B $([char]0x6C34)$([char]0x4E00)$([char]0x3002)$([char]0xFF0C)$([char]0x300C)$([char]0x300D)$([char]0x3131)$([char]0x314F) $([char]0xBDC1)"
+$script:SampleBoxes = "$([char]0x2500)$([char]0x2502)$([char]0x250C)$([char]0x2510)"
+$script:SamplePause = [string][char]0x23F8
+$script:SampleWarn = [string][char]0x26A0
+$script:SampleCheck = [string][char]0x2714
+$script:SampleSmile = [char]::ConvertFromUtf32(0x1F600)
 function Session-ScreenReady {
     $st = Status-Obj
     if (-not $st -or -not $st.sessions -or -not @($st.sessions).Count) { return $false }
     $sid = [string]@($st.sessions)[0].id
     if (-not $sid) { return $false }
-    $scr = [string](Run-Haetty @("screen", $sid) $null @{ HAETTY_LOG = "warn" })
-    $scr.Contains("ok") -and $scr.Contains("A" + [char]0xD55C + "B") -and $scr.Contains([string][char]0x2500)
+    $scr = Read-ScreenUtf8 $sid
+    $scr.Contains($script:SampleLine1) -and $scr.Contains($script:SampleLine2) -and
+        $scr.Contains($script:SampleBoxes) -and $scr.Contains($script:SamplePause) -and
+        $scr.Contains($script:SampleWarn) -and $scr.Contains($script:SampleCheck) -and
+        $scr.Contains($script:SampleSmile)
 }
 
 try {
@@ -364,11 +421,16 @@ try {
     $guiProc = Start-Quiet $words $W
     Track-Proc $guiProc $Exe
 
-    $ready = Wait-For 20 { ((Daemon-Pid) -gt 0) -and (Session-ScreenReady) -and ([SamplePpmPng]::IsCompletePpm($dumpPpm)) }
+    $ready = Wait-For 20 { ((Daemon-Pid) -gt 0) -and (Session-ScreenReady) -and ([SamplePpmPng]::DistinctColors($dumpPpm) -gt 1) }
     Track-RunProcs
     Capture-Children
     Start-Sleep -Milliseconds 1200
-    if ($ready) { Ok "rendered Hangul, CJK, box-drawing and emoji sample frame at ${ptArg}pt" } else { Bad "sample frame" "screen or $dumpPpm not ready" }
+    $colors = [SamplePpmPng]::DistinctColors($dumpPpm)
+    if ($ready -and ($colors -gt 1)) {
+        Ok "rendered Hangul, CJK, box-drawing and emoji sample frame at ${ptArg}pt ($colors colours)"
+    } else {
+        Bad "sample frame" "ready=$ready colours=$colors file=$dumpPpm"
+    }
 
     Copy-Item -LiteralPath $dumpPpm "$Out.ppm" -Force -ErrorAction Stop
     $dim1 = [SamplePpmPng]::Convert("$Out.ppm", $outPng, 1)
@@ -394,7 +456,7 @@ try {
     $fontLines = @(Log-Lines | Where-Object { $_.Contains("font: primary") })
     foreach ($fl in $fontLines) { Write-Host "  $fl" }
     if ($fontLines.Count -ge 1) { Ok "logged primary font selection ($($fontLines.Count) line(s))" } else { Bad "font: primary" "not found in $outLog" }
-    Write-Host "  -> $outPng"
+    Write-Host "  -> $outPng$(if (-not $env:HAETTY_KEEP_RUN) { ' (set HAETTY_KEEP_RUN=1 to keep the run folder after a passing run)' })"
 } catch {
     Bad "script error" "$($_.InvocationInfo.ScriptName):$($_.InvocationInfo.ScriptLineNumber): $($_.Exception.Message)"
 } finally {
