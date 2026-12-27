@@ -50,12 +50,17 @@ function Take-Function([string[]]$Names) {
     }
 }
 if ($Hang) {
-    . ([scriptblock]::Create((Take-Function "Read-Process", "Run-Haetty") -join "`n"))
+    . ([scriptblock]::Create((Take-Function "Read-Process", "Run-Haetty", "Stop-Gui") -join "`n"))
     $Exe = $ps
     $good = Run-Haetty @("-NoProfile", "-NonInteractive", "-Command", "[Console]::Out.Write([Console]::In.ReadToEnd().Length)") "12345"
     $before = Get-HaettyFailed
     $hung = Run-Haetty @("-NoProfile", "-NonInteractive", "-Command", "'part'; Start-Sleep 60") $null @{} 3000
     Write-Host "GOOD [$good] failed $before HUNG [$hung] failed $(Get-HaettyFailed)"
+    function Test-Pipe { $true }
+    function Status { }
+    $script:Gui = $null
+    Stop-Gui
+    Write-Host "UNREAD failed $(Get-HaettyFailed)"
     exit 0
 }
 function Check([bool]$c, [string]$m) { if ($c) { Ok $m } else { Bad $m "" } }
@@ -122,5 +127,6 @@ $r = Read-Process (Start-Piped (Join-Path $env:SystemRoot "System32\cmd.exe") "/
 Check ($r.Out -eq "" -and $r.Why -like "it ended, but its output stayed open*") "Read-Process: a pipe that a program's own child keeps open does not hold the script"
 $said = @(& (Get-Process -Id $PID).Path -NoProfile -File $PSCommandPath -Hang 6>&1 | ForEach-Object { "$_" })
 if ($said -contains "GOOD [5] failed 0 HUNG [] failed 1") { Ok "Run-Haetty gives a good call's output, and counts one failure and gives nothing for a call that hangs" } else { Bad "Run-Haetty" "$($said -join ' / ')" }
+if ($said -contains "UNREAD failed 2") { Ok "Stop-Gui counts a failure when the status of the run's daemon could not be read" } else { Bad "Stop-Gui unread" "$($said -join ' / ')" }
 Write-Host "TOTAL kit.ps1: $(Get-HaettyPassed) passed, $(Get-HaettyFailed) failed"
 exit (Get-HaettyFailed)

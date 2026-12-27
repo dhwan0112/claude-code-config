@@ -55,7 +55,7 @@ function Log-Lines {
 }
 function Count([string]$What) { @(Log-Lines | Where-Object { $_.Contains($What) }).Count }
 function Wait-Log([string]$What, [int]$N = 1) { for ($i = 0; $i -lt 80; $i++) { if ((Count $What) -ge $N) { return $true }; Start-Sleep -Milliseconds 250 }; $false }
-function Wait-Until([scriptblock]$Is) { for ($i = 0; $i -lt 60; $i++) { if (& $Is) { return $true }; Start-Sleep -Milliseconds 250 }; $false }
+function Wait-Until([scriptblock]$Is) { $end = (Get-Date).AddSeconds(20); while ((Get-Date) -lt $end) { if (& $Is) { return $true }; Start-Sleep -Milliseconds 250 }; [bool](& $Is) }
 function Git-Lines([int]$Last = 3) { (@(Log-Lines | Where-Object { $_.Contains("git screen:") }) | Select-Object -Last $Last | ForEach-Object { $_ -replace '^\S+ \S+ ', '' }) -join " | " }
 function Check([bool]$Is, [string]$Good, [string]$Name, [string]$Why = "") { if ($Is) { Ok $Good } else { Bad $Name $(if ($Why) { $Why } else { Git-Lines }) } }
 function Send-Quiet([scriptblock]$Do) {

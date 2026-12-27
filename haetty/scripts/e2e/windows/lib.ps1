@@ -284,7 +284,11 @@ function Own-Process($ProcessId) {
 }
 function Test-Pipe { $env:HAETTY_INSTANCE -ceq "dev" -and $env:HAETTY_SOCKET -match '^\\\\\.\\pipe\\haetty-(e2e|test)-.*\d' }
 function Stop-Gui {
-    $d = $null; if (Test-Pipe) { try { $d = Own-Process (Status).daemon_pid } catch {} }
+    $d = $null
+    if (Test-Pipe) {
+        $st = try { Status } catch {}
+        if ($null -eq $st) { Bad "Stop-Gui" "haetty status could not be read: a daemon of this run, if there is one, was not ended" } else { $d = Own-Process $st.daemon_pid }
+    }
     if ($script:Gui) { try { if (-not $script:Gui.HasExited) { $script:Gui.Kill() } } catch {} }
     Start-Sleep 1
     if ($d) { try { if (-not $d.HasExited) { $d.Kill() } } catch {} }

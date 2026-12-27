@@ -289,6 +289,7 @@ function Capture-Children {
 }
 function Daemon-Pid {
     $st = Status-Obj
+    if ($null -eq $st) { return -1 }
     if ($st -and $st.daemon_pid) {
         $dp = [int]$st.daemon_pid
         Track-Pid $dp $script:RunStart "$W\"
@@ -590,7 +591,7 @@ try {
     if (-not $script:Aborted) {
         $remProcs = @(Owned-Alive)
         $liveDaemon = Daemon-Pid
-        if ($remProcs.Count -eq 0 -and $liveDaemon -eq 0) { Ok "no process of this run is left" } else { Bad "leftovers" "$($remProcs.Count) process(es), daemon=$liveDaemon" }
+        if ($remProcs.Count -eq 0 -and $liveDaemon -eq 0) { Ok "no process of this run is left" } else { Bad "leftovers" "$($remProcs.Count) process(es), daemon $(if ($liveDaemon -lt 0) { 'unknown: haetty status could not be read' } else { $liveDaemon })" }
     }
     foreach ($pr in @($script:OwnedByPid.Values)) {
         try { $pr.Dispose() } catch {}

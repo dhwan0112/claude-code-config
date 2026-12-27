@@ -35,8 +35,15 @@ not read is not one it may accept.
 - The limit now covers the whole call, which no number did before. `Run-Haetty` got 30 s, `Run-Exe` 120 s (it copies
   and hashes a 128 MB program). The old 10 s of `Run-Haetty` began after the output had closed and never limited a
   call; 30 s is meant for the whole call on a loaded PC. A loop that polls a hanging haetty now ends, but takes up to
-  30 s and adds one failure per try. `Wait-Until` reads the clock only between calls and asks once more at its end, so
-  a hanging haetty can take it two calls (60 s) past its own limit.
+  30 s and adds one failure per try. The waits of `kit.ps1`, `panes.ps1`, `regression.ps1` and `windows.ps1` go by
+  the clock, read it only between two rounds of their condition and ask once more at the end: a hanging haetty can take
+  them two rounds past their limit, 30 s for each `status` in a round. `git.ps1` had a `Wait-Until` of its own with 60
+  rounds, up to 30 minutes; it goes by the clock now (20 s). A search over the syntax trees that follows helpers and
+  script blocks finds no other wait by count that reaches `Run-Haetty`; the first search did not follow script blocks
+  and missed this one.
+- A status that could not be read is not "no daemon": `haetty status --json` says `"daemon_pid":null` for that.
+  `Stop-Gui` and the leftover checks of `regression`, `panes`, `windows` and `firehose` now say so and count a failure.
+  They do not look for the daemon in another way.
 - Past the limit the output is empty, not partial: half a `status --json` must not look like an answer. Callers
   already meet an empty output when no daemon answers.
 - The input is written with the same limit, since a child that never reads blocks a write larger than the pipe.
