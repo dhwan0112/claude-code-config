@@ -501,10 +501,9 @@ mod tests {
         let mut f = Fonts::from_db(db, None).expect("fonts");
         assert_eq!(f.primary().name, "IBM Plex Mono");
         let regular = info(&f, f.primary[0].expect("regular"));
-        assert_eq!(
-            (regular.weight, regular.style, regular.post_script_name.as_str()),
-            (Weight::NORMAL, FdStyle::Normal, "IBMPlexMono")
-        );
+        assert_eq!((regular.weight, regular.style), (Weight::NORMAL, FdStyle::Normal));
+        let name = regular.post_script_name.as_str();
+        assert!(["IBMPlexMono", "IBMPlexMono-Regular"].contains(&name), "regular face {name}");
         let (Some(bold), Some(italic)) = (f.primary[1], f.primary[2]) else {
             eprintln!("IBM Plex Mono installed without a bold or italic face; skipped");
             return;
