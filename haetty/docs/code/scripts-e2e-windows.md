@@ -67,7 +67,7 @@ The pass and fail counts of the Windows e2e scripts, dot-sourced by `lib.ps1` (a
 
 ### `scripts/e2e/windows/daemon-crash.ps1`
 
-The daemon dies (`Stop-Process` by its own PID, never by name); its sessions' programs must not stay behind, and the GUI keeps its window and tab set. Takes `-Exe`. The window opens on a desktop of its own (`quiet.ps1`), never the one in use; the script sends no key or pointer input. Isolation: `test-guard.ps1` run directory, dev instance. Counts as a heavy job (`Enter-HaettyHeavy`): at most two heavy jobs, Linux and Windows together (`tools/heavy.ps1`). Each session's program and everything under it (powershell, conhost/OpenConsole) must be gone.
+The daemon dies (ended through a held handle, `own.ps1`, after its path and start time were checked); its sessions' programs must not stay behind, and the GUI keeps its window and tab set. Takes `-Exe`. The window opens on a desktop of its own (`quiet.ps1`), never the one in use; the script sends no key or pointer input. Isolation: `test-guard.ps1` run directory, dev instance. Counts as a heavy job (`Enter-HaettyHeavy`): at most two heavy jobs, Linux and Windows together (`tools/heavy.ps1`). Each session's program and everything under it (powershell, conhost/OpenConsole) must be gone.
 
 ### `scripts/e2e/windows/daemon-kill-shells.ps1`
 
@@ -81,7 +81,7 @@ $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"
 pwsh -NoProfile -File scripts\e2e\windows\daemon-kill-shells.ps1 -Exe <release haetty.exe, haetty-headless.exe beside it>
 ```
 
-- The tabs' PATH is the run directory's fake, Windows' own folders and Git's. Isolation: `test-guard.ps1` run directory, dev instance, a pipe of its own; every process stopped by PID.
+- The tabs' PATH is the run directory's fake, Windows' own folders and Git's. Isolation: `test-guard.ps1` run directory, dev instance, a pipe of its own. Processes are ended through held handles (`own.ps1`); the background programs carry the script's PID (the 127.x.y.z address of `ping`, the decimals of `sleep`), so a second run at the same time is not touched.
 - Exit code: the number of failed checks (2: refused before running).
 
 ### `scripts/e2e/windows/design-2-3.ps1`
@@ -325,6 +325,15 @@ pwsh -NoProfile -File scripts\e2e\windows\proxy-tab.ps1 -Exe <release haetty.exe
 ### `scripts/e2e/windows/proxy.ps1`
 
 The claude proxy (stage PH, H1; written, not run on Windows yet per its header). Takes `-Exe`. A proxy folder with `claude.cmd` as the daemon writes it (`"<haetty.exe>" claude-proxy %*`), a fake real `claude.cmd` that records its arguments, and the environment a shell tab gets. Checks what needs no terminal: the real claude runs with the same arguments and its exit code comes back; `-p` passes unchanged; a missing real claude gives exit 127 and one line; cmd and PowerShell both find `claude.cmd` first. The injected `--settings` needs a terminal (stdout): a person check (§6.1, "Windows proxy"). Isolation: `test-guard.ps1` run directory. PATH is only the proxy folder, the fake real claude and Windows' own folders: with the person's PATH behind them, "no real claude" found the installed Claude Code and started it (stage W1, 2026-11-17).
+
+### `scripts/e2e/windows/own.ps1`
+
+Finds, holds and ends processes that the calling script started. Dot-sourced by `bridge-measure.ps1`, `daemon-crash.ps1`, `daemon-kill-shells.ps1`, `git.ps1`, `start-folder.ps1`, `test-quiet.ps1` and `tools/test-heavy.ps1`. A number alone never ends anything: Windows gives numbers out again, and a parent number stays in a process after its parent is gone, so an older process of somebody else can look like a child.
+
+- `Hold-Process ID [SINCE] [-Path EXE]`: opens the process, keeps its handle (its number cannot be given out again while it is held), then checks on that object that it runs, started no earlier than SINCE (default: the calling script's own start) and is EXE. Windows gives no path for a process that has only just started, so with `-Path` it waits up to about 2 s for one. Nothing when a check fails or something cannot be read.
+- `Hold-Listed ROW`: the same for a `Win32_Process` row, and the start time has to be the row's.
+- `Hold-Children PROCESS ROWS`: the processes of ROWS whose parent number is PROCESS's and that started no earlier than it. PROCESS's handle has to be held since before ROWS were read.
+- `Stop-Held PROCESSES`, `Stop-HeldTree PROCESS`: end the held objects; the second also everything below, and looks a second time for what was starting meanwhile.
 
 ### `scripts/e2e/windows/quiet.ps1`
 
@@ -680,6 +689,14 @@ Without `-Window` (no window, no key, no daemon; about half a minute), in `tails
 A release haetty.exe without `hosts::without_console_window` (PW5 lane b, item E12) starts `tailscale.exe` with a console window of its own: the window half then sees a console window at each status read, which can take the foreground and stop the run. The windowless half refuses a haetty.exe of the Windows GUI subsystem (a release build) for that reason, whether or not it has that fix: give it the debug haetty.exe (a console program: its children share its console, which has no window here).
 
 Isolation: `test-guard.ps1`'s run folder; a dev instance with a pipe of its own; `USERPROFILE`, `HOME`, `LOCALAPPDATA`, `APPDATA`, `ProgramFiles`, `ProgramW6432` and `ProgramFiles(x86)` in the run folder (the script asks a cmd.exe started with each call's environment what it got); PATH made of the run folder's bin and Windows' own folders; `HAETTY_SSH_CONFIG` an empty file of the run. Every haetty call is refused unless every `tailscale.exe` it could find (each PATH entry, a relative one taken from the call's folder, and ProgramFiles as that cmd.exe saw it, which must be the run folder's) lies in the run folder; a PATH with an entry in quotes is refused too. `-WithoutIsolation inherit|remove` is the refusal's own check: no fake is built, and the three ProgramFiles variables are not set by the script (inherit) or removed (remove); the script must stop with exit 3 before it calls haetty. Exit code: the number of failed checks (3: refused before running; with `-Window` also 77 and 2).
+
+### `scripts/e2e/windows/test-own.ps1`
+
+Self-test of `own.ps1` with `cmd.exe` and `ping.exe`; no haetty, no window, no input. An older process whose row carries the parent number of a held one is refused.
+
+```text
+pwsh -NoProfile -File scripts\e2e\windows\test-own.ps1
+```
 
 ### `scripts/e2e/windows/test-idle.ps1`
 
