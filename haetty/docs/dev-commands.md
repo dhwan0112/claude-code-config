@@ -350,7 +350,7 @@ reads the known list from that commit. Contract: `docs/code/tools.md`, RULES #17
 |---|---|---|---|
 | 1, pre-commit | a commit that stages files under `haetty/` | `tools/check-comments.sh`; shellcheck (`-S warning -x`) on the staged `*.sh`; with a staged Rust or Cargo file, `cargo fmt --all -- --check` and `cargo clippy --all-targets` on this platform, where any warning fails | `tools/hooks/pre-commit.sh`, `tools/hooks/cargo-checks.sh` |
 | 1, commit-msg | every commit | `tools/stage/msg-check.sh`: no Co-Authored-By, Claude-Session or generator line; author and committer are the configured user | `tools/hooks/commit-msg` |
-| 2, pre-push | a push whose commits change `haetty/` outside documents (the hook still runs for a documents-only push: `history/2026-12-24-check-rules.md`) | `cargo build --workspace --all-targets`, then the unit tests: `cargo test --workspace --lib --bins` | `tools/hooks/pre-push.sh`, `tools/hooks/cargo-checks.sh` |
+| 2, pre-push | a push whose commits change `haetty/` in a Rust source, a Cargo file or a file that the build or a unit test reads. Any other push: the static checks and a run of each changed script instead; documents alone: layer 1 (RULES #160) | `cargo build --workspace --all-targets`, then the unit tests: `cargo test --workspace --lib --bins` | `tools/hooks/pre-push.sh`, `tools/hooks/cargo-checks.sh` |
 | 3 | once before the merge into `main` (`stage.sh gate`, which `finish` requires); before a tag | the gate, check-range `--tip-only` and run-all; the candidate check | `scripts/gate.sh`, `tools/check-range.sh`, `tools/candidate-check.sh` |
 
 - Turn them on once per clone with `tools/install-hooks.sh`, which sets `core.hooksPath` to `haetty/tools/hooks` for

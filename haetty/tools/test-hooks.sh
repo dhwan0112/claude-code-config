@@ -211,5 +211,90 @@ case "$(uname -s)" in
     ;;
   *) echo "SKIP the Windows cases (Git Bash only): $(uname -s)" ;;
 esac
+git -C "$r" worktree add -q -b scope "$HAETTY_RUN/scope" main
+s=$HAETTY_RUN/scope/haetty b=scope
+quiet() { git -C "$s" -c core.hooksPath=/dev/null "$@"; }
+settle() { git -C "$s" -c core.autocrlf=false add -A; quiet commit -q -m "$1"; quiet push -q origin "$b"; }
+scope() {
+  local want=$1 desc=$2 from=$s before got f
+  shift 2
+  for f in "$@"; do mkdir -p "$(dirname "$s/$f")"; echo "echo $RANDOM$RANDOM" >> "$s/$f"; done
+  git -C "$s" add -A
+  quiet commit -q -m "Scope"
+  [ -z "${elsewhere:-}" ] || from=$elsewhere
+  before=$(git -C "$remote" rev-parse -q --verify "refs/heads/$b")
+  (cd "$from" && FAKE_FAIL=build git push -q origin "$b" ${also:-}) > "$HAETTY_RUN/out.txt" 2>&1
+  got=unclear
+  if [ "$(git -C "$remote" rev-parse -q --verify "refs/heads/$b")" != "$before" ]; then
+    grep -q 'no build for it (RULES 160)' "$HAETTY_RUN/out.txt" && got=exempt
+  else
+    grep -qF 'error[E0425]' "$HAETTY_RUN/out.txt" && got=built
+  fi
+  if [ "$got" = "$want" ]; then ok "$desc ($got)"; else bad "$desc: $got, wanted $want"; fi
+  [ "$got" = exempt ] || git -C "$s" reset -q --hard HEAD~1
+}
+quiet push -q origin scope
+scope exempt "a script alone" scripts/e2e/one.sh
+scope exempt "a tool and a document" tools/two.ps1 docs/two.md
+scope exempt "a document alone" docs/three.md
+scope exempt "a script with a space and a Korean name" "scripts/한 글.sh"
+git -C "$s" rm -q scripts/e2e/one.sh
+scope exempt "a script deleted"
+scope built "a Rust file" crates/x/src/lib.rs
+scope built "a script beside a Rust file" scripts/e2e/one.sh crates/x/src/lib.rs
+scope built "build.rs" crates/x/build.rs
+scope built "Cargo.lock" Cargo.lock
+scope built "a crate's Cargo.toml" crates/x/Cargo.toml
+scope built "a crate's test data" crates/x/tests/data/a.md
+scope built "a Rust file under tools" tools/x.rs
+scope built "an asset" assets/a.svg
+scope built "a file of no known kind" new.conf
+while IFS= read -r f; do scope built "a script that a crate reads: $f" "$f"; done < "$here/hooks/build-reads"
+mkdir -p "$s/crates/x/src" "$s/scripts/e2e"
+for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do echo "fn f$i() {}"; done > "$s/crates/x/src/moved.rs"
+settle "Move from"
+git -C "$s" mv crates/x/src/moved.rs scripts/moved.sh
+scope built "a Rust file moved to a script" scripts/moved.sh
+git -C "$s" rm -q crates/x/src/moved.rs
+scope built "a Rust file deleted"
+scope built "the list itself changed" tools/hooks/build-reads
+grep -v link-sshd "$s/tools/hooks/build-reads" > "$HAETTY_RUN/shorter"
+cp "$HAETTY_RUN/shorter" "$s/tools/hooks/build-reads"
+scope built "a line taken from the list together with its script" scripts/e2e/windows/link-sshd.ps1
+sed 's/$/\r/' "$here/hooks/build-reads" > "$s/tools/hooks/build-reads"
+settle "CRLF list"
+scope built "a script on a list with CRLF line ends" scripts/e2e/windows/link-sshd.ps1
+: > "$s/tools/hooks/build-reads"
+settle "Empty list"
+scope built "a script with an empty list" scripts/e2e/two.sh
+git -C "$s" rm -q tools/hooks/build-reads
+settle "No list"
+scope built "a script without a list" scripts/e2e/two.sh
+scope exempt "a document without a list" docs/four.md
+b=first; git -C "$s" checkout -q -b first origin/main
+scope exempt "the first push of a branch with a script" scripts/new.sh
+b=second; git -C "$s" checkout -q -b second origin/main
+scope built "the first push of a branch with a Rust file" crates/x/src/lib.rs
+git -C "$r" remote set-head origin -d
+scope built "a first push with nothing to compare with" scripts/new.sh
+git -C "$r" remote set-head origin main
+b=third; git -C "$s" checkout -q -b third origin/main
+elsewhere=$r
+scope exempt "a branch with a script, not checked out" scripts/new.sh
+git -C "$r" worktree add -q --detach "$HAETTY_RUN/nolist" scope
+elsewhere=$HAETTY_RUN/nolist/haetty
+scope exempt "the list is read from the pushed commit, not from the checkout" scripts/new.sh
+elsewhere=
+b=fourth; git -C "$s" checkout -q -b fourth origin/main
+mkdir -p "$s/scripts"; echo x > "$s/scripts/new.sh"; git -C "$s" add -A; quiet commit -q -m "Fourth"
+b=fifth; git -C "$s" checkout -q -b fifth origin/main
+also=fourth
+scope built "a Rust branch and a script branch in one push" crates/x/src/lib.rs
+also=
+if git -C "$remote" rev-parse -q --verify refs/heads/fourth > /dev/null; then bad "the script branch of that push went out alone"; else ok "the script branch of that push stayed back too"; fi
+found=$(grep -rhE 'include_(str|bytes)!|CARGO_MANIFEST_DIR' "$here/../crates" --include='*.rs' | tr '\\' '/' | grep -oE '(tools|scripts)/[A-Za-z0-9_./-]+' | LC_ALL=C sort -u | while IFS= read -r f; do [ ! -f "$here/../$f" ] || echo "$f"; done)
+listed=$(tr -d '\r' < "$here/hooks/build-reads" | LC_ALL=C sort -u)
+printf 'read by crates/:\n%s\nbuild-reads:\n%s\n' "$found" "$listed" > "$HAETTY_RUN/out.txt"
+if [ -n "$found" ] && [ "$found" = "$listed" ]; then ok "build-reads is the list of the scripts that crates/ reads"; else bad "build-reads differs from what crates/ reads"; fi
 echo "TOTAL hooks: $pass passed, $fail failed"
 [ "$fail" = 0 ]
