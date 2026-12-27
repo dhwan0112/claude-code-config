@@ -1,12 +1,39 @@
 # Changelog
 
-## Unreleased
+## After 0.13.0, on `main`, not released: tab widths (stage TABW)
 
-**Tab widths** (stage TABW, design/21, record `docs/history/2026-12-26-tabwidth.md`; not on `main` yet).
+**New: tab widths** (stage TABW, the person 2026-12-26: "세 가지 다 만들어줘", build all three; design/21). Record
+`docs/history/2026-12-26-tabwidth.md`. Not in 0.13.0 (the person, 2026-12-27: tab widths go to 0.14.0); the look of the tab row is a DESIGN §2 change, approved by the person on 2026-12-26 (waiting items
+56–60), with its reference frames recorded.
+- Automatic width: each tab is as wide as its number, marks, name, host and `/clear` need (a wide character such as
+  Hangul counts two cells), and the rest of the row stays empty. When the row is short the widest tabs give way
+  first, so short names stay whole; below 6 cells a tab, the tabs past the row's end are cut off as before. Two panes
+  lay out each pane's row over its own width. A host that does not fit whole shows at least three letters and `…`,
+  or gives its room to the name. A name with combining marks or other zero-width characters (a decomposed Hangul or
+  accented path) is cut with `…` before the tab's edge like any other; before, such characters counted no cell when
+  a text was cut, so it ran over the tab's last cell, here and in the other cut texts (settings, git screen, lists).
+- Widths change only on your acts: opening, closing or moving a tab, a split, a resize, a rename, the observe toggle,
+  a new maximum, a width you set; switching tabs only widens. A program's new title or a mark never moves a tab (the
+  name is cut with `…` until your next act).
+- New setting **`tab-max-width`**: the widest an automatic tab grows, 12–120 columns, default 60. In the settings
+  panel (Window), the config file and on the command line (`--tab-max-width 80`), applied at once. A value outside
+  12–120 is refused: the settings panel names the range, the file skips the line and the command line ends, both with
+  `invalid value "200" for tab-max-width`. "Reload config" reports a changed `tab-max-width` as a change.
+- Mouse: drag a tab's right edge (its last blank cell and the next tab's first; the pointer becomes a column-resize
+  arrow) to give the tab a width of its own, live while you drag, from 6 columns to the whole row; double-click the
+  edge to make it automatic again. In the integrated title bar, in each pane's tab row, for local and remote tabs
+  alike; not while the palette, the settings panel or another screen over the terminal is open. A press on the edge
+  does not select the tab or move the window; the window's edges and the free title space keep their resize, drag and
+  double-click. A width of your own may pass the maximum and gives way last when the row is short.
+- Palette: "Tab wider", "Tab narrower" (4 columns a step) and "Tab width: automatic" for the active tab (`tab_wider`,
+  `tab_narrower`, `tab_width_auto`; no default key, like "Sidebar wider").
+- A width set by a drag, a double click or a palette step is saved at once (found by the Windows live check).
 - Tab sets keep a tab's width set by hand (empty: automatic) as a 14th column, restored with the set; the 13th is the
   window file's `session` column (MW1), empty in the other files. A tab without a manual width writes the same
   columns as before. 0.12.3 and older read such a file as before and ignore both; an older haetty that saves the set
   again drops the widths.
+
+**Windows: unverified:** the whole feature; the tab row, the title bar's hit test and the mouse resize on Windows.
 
 ## 0.13.0 (2026-12-27, candidate): several windows, the Git screen's G4 and G5, TV1's discovery, TV2's View role
 

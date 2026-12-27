@@ -62,10 +62,10 @@ Stages:
     real Linux remote from a Windows window, and `-Runs 3`
   - R4·R5, R7, TS: their frames are recorded (PW6); still to check from a Windows window against a real Linux
     remote: `haetty remote install`, R7's `task new --host`, `handoff --host`, `wait worker --host` and "New task on
-    host…" (they use `ssh.exe` and a POSIX shell on the remote only), TS's tailnet way with `tailnet-listen = on`
+    host…" (`ssh.exe` and a POSIX shell on the remote), TS's tailnet way with `tailnet-listen = on`
     (Enter on a device row: the tab, its `ts` mark, the refusal line, the ssh bridge after a refusal, a reopened tab
-    set, sleep and wake). The remote side's listener, its LocalAPI named pipe, the Wintun address, the firewall
-    prompt and the Task Scheduler entry are kramers' items ([history/2026-12-13-ts.md](history/2026-12-13-ts.md)).
+    set, sleep and wake). The remote side's listener, LocalAPI pipe, Wintun address, firewall prompt
+    and Task Scheduler entry are kramers' items ([history/2026-12-13-ts.md](history/2026-12-13-ts.md)).
   - TM: checked by `processes.ps1` in a window (PW6), and since `windows/2026-12-17-wc` the rows carry command
     lines as on Linux. By hand still: in a cmd tab, `x` on a child, the `top` row, Esc.
   - R8, AD, P9: frames, Windows load and memory, `dispatch.ps1`, R8's tests on Windows: `windows/2026-12-18-parity`
@@ -74,14 +74,14 @@ Stages:
   - D1: frame `workers-held`; unverified: `tests/mcp.rs` task tests (unix only), `held.sh`, `Role::Task` on pipes.
   - Real devices: a Linux remote from a Windows window (R6), Windows' own OpenSSH server, a host that asks a password
     or OTP, the real Tailscale, a real Claude Code with `HOME` ≠ `USERPROFILE`.
-  - F1: a silent console under heavy load (3 of 320 loaded runs) is open; the inheritance race in item 14's
-    console (and the bridges tests' 1 of 20 loaded) waits for a decision.
+  - F1: a silent console under heavy load (3 of 320 loaded runs) is open; item 14's inheritance race waits for a
+    decision.
   - Home (`d60d57e`): a Windows twin of `start-folder.sh`; the nine `.ps1` edits only parsed.
   - G1–G5: frames `git-list`, `git-log`, `git-commit`, `git-narrow`, `git-changes`, `git-hunk`, `git-branches`, `git-conflicts`, `git-conflict`, `git-hub`, `git-remote`, `git-remote-down`; `git.sh`'s twin (`git.exe`: staging, CRLF, worktrees, push/pull tabs, a CRLF conflict, hubs).
   - MV1 (new): `panes-two`, `panes-two-haetty-classic`, `panes-two-ibm-5153-cga-black`, `panes-rows`, `panes-rows-haetty-classic`, `panes-rows-ibm-5153-cga-black`, `panes-narrow`, `panes-narrow-haetty-classic`, `panes-narrow-ibm-5153-cga-black`, `panes-empty`, `panes-empty-haetty-classic`, `panes-empty-ibm-5153-cga-black`; a twin of `panes.sh`; pane chords with Korean IME.
   - TABW: grips, cursor, Hangul widths, and the Windows reference frames of the 20 approved tab-row scenes (history/2026-12-26-tabwidth.md).
-  - Open: `integration off` on Windows (branch `windows/2026-12-19-intoff`, pushed, not merged); `windows/2026-12-20-shell` never (profiles merged); R7 to a Windows remote; J1–J3 by `ssh.exe`.
-  - 2026-12-22 ([record](history/2026-12-22-windows-check.md)): restore, check, DF4, profiles, updrestart merged; Windows gate `-Light` (dev-commands); 0.12.0's Windows check: [record](history/2026-12-23-windows-check.md).
+  - Open: `integration off` on Windows (branch `windows/2026-12-19-intoff`, pushed, not merged); R7 to a Windows remote; J1–J3 by `ssh.exe`.
+  - 2026-12-22 ([record](history/2026-12-22-windows-check.md)): Windows gate `-Light` (dev-commands); 0.12.0's Windows check: [record](history/2026-12-23-windows-check.md).
   - DF1: reference frames `diff-syntax-haetty-classic`, `diff-syntax-ibm-5153-cga`, `diff-syntax-ibm-5153-cga-black`
     (new); `diff.ps1` with a coloured file.
   - DF2: reference frames `diff-dock`, `diff-dock-stacked`, `diff-dock-narrow`, `diff-dock-haetty-classic`,
