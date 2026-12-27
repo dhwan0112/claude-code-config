@@ -1701,12 +1701,13 @@ mod tests {
         assert_eq!(r.workflow(), Workflow::default());
     }
 
-    const ROOT: &str = "/home/u/.claude/projects/p";
+    const ROOT: &str = if cfg!(windows) { r"C:\Users\u\.claude\projects\p" } else { "/home/u/.claude/projects/p" };
 
     fn real_transcript(dir: &str) -> Vec<String> {
         let path = format!("{}/tests/data/workflow-real-transcript.jsonl", env!("CARGO_MANIFEST_DIR"));
         let text = std::fs::read_to_string(path).unwrap();
-        text.replace("JOURNAL_DIR", dir).replace("SCRIPT_FILE", "/x/flow.js").lines().map(String::from).collect()
+        let escaped = dir.replace('\\', "\\\\");
+        text.replace("JOURNAL_DIR", &escaped).replace("SCRIPT_FILE", "/x/flow.js").lines().map(String::from).collect()
     }
 
     fn real_journal() -> Vec<String> {
@@ -1800,12 +1801,17 @@ mod tests {
 
     #[test]
     fn only_a_run_folder_under_the_transcripts_folder_is_followed() {
+        let elsewhere = if cfg!(windows) {
+            r"C:\elsewhere\s1\subagents\workflows\wf_fixture-001"
+        } else {
+            "/elsewhere/s1/subagents/workflows/wf_fixture-001"
+        };
         let bad = [
             "subagents/workflows/wf_fixture-001".to_string(),
             format!("{ROOT}/s1/subagents/workflows/other"),
             format!("{ROOT}/s1/subagents/workflows/wf_fixture-001/.."),
             format!("{ROOT}/s1/subagents/../subagents/workflows/wf_fixture-001"),
-            "/elsewhere/s1/subagents/workflows/wf_fixture-001".to_string(),
+            elsewhere.to_string(),
             format!("{ROOT}/s1/subagents/wf_fixture-001"),
             format!("{ROOT}-x/s1/subagents/workflows/wf_fixture-001"),
         ];
