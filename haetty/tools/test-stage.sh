@@ -20,6 +20,7 @@ h=$r/haetty
 mkdir -p "$h/tools/stage" "$h/tools/hooks" "$h/scripts" "$h/docs" "$h/crates/haetty-daemon/src" "$h/crates/haetty-cc/src"
 cp "$here/stage/c.sh" "$here/stage/e.sh" "$here/stage/gatemark.sh" "$here/stage/msg-check.sh" "$here/stage/stage.sh" "$here/stage/doc-tests.tsv" "$h/tools/stage/"
 cp "$here/machine.sh" "$here/check-protected.sh" "$here/protected-paths" "$h/tools/"
+cp "$here/hooks/protected.sh" "$h/tools/hooks/"
 printf '#!/usr/bin/env bash\necho push >> "$FAKE_LOG"\n' > "$h/tools/stage/push.sh"
 printf '#!/usr/bin/env bash\necho pre-commit >> "$FAKE_LOG"\n' > "$h/tools/hooks/pre-commit.sh"
 printf '#!/usr/bin/env bash\necho check-exec >> "$FAKE_LOG"\n' > "$h/tools/check-exec.sh"
@@ -131,6 +132,23 @@ grep -q "NOT COMMITTED" "$HAETTY_RUN/out.txt" && ok "the message check still com
 nolog "...before any test" "^cargo"
 is "start leaves no message file in the shared /tmp" "$(find "$TMPDIR" -maxdepth 1 -name 'stage-msg.*' | wc -l)" 0
 git -C "$r" reset -q --hard HEAD
+
+guarded=crates/haetty-cc/src/report.rs
+git -C "$r" checkout -q -b guarded-side main
+mkdir -p "$h/crates/haetty-cc/src"; printf 'fn r() {}\n' > "$h/$guarded"
+git -C "$r" add -A; git -C "$r" commit -q -m $'Guarded\n\nprotected area, approved (the person, a test).'
+git -C "$r" checkout -q main
+change "$h" docs/notes.md "beside the guarded side"
+git -C "$r" commit -qam "Beside"
+printf 'fn t() {}\n' > "$h/$guarded"
+cc "Guarded here" "$h"
+grep -q "protected area: $guarded" "$HAETTY_RUN/out.txt" && ok "c.sh refuses a protected file without the approval phrase" || bad "c.sh refuses a protected file without the approval phrase"
+rm -f "$h/$guarded"
+git -C "$r" merge -q --no-ff --no-commit guarded-side > /dev/null 2>&1
+cc "Merge guarded-side" "$h"
+grep -q "a merge, judged through its own commits" "$HAETTY_RUN/out.txt" && ok "c.sh lets a merge that brings an approved protected commit through" || bad "c.sh lets a merge that brings an approved protected commit through"
+is "...and the merge is committed" "$(git -C "$r" rev-list --parents -n 1 HEAD | wc -w)" 3
+git -C "$r" merge --abort > /dev/null 2>&1; git -C "$r" reset -q --hard HEAD
 
 echo "TOTAL stage: $pass passed, $fail failed"
 [ "$fail" = 0 ]

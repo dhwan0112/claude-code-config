@@ -5,7 +5,9 @@ D="$(dirname "$0")"
 export HAETTY_TEST_TMP=${HAETTY_TEST_TMP:-$HAETTY_TEST_BASE}
 mkdir -p "$HAETTY_TEST_TMP" || exit 1
 bash "$D/msg-check.sh" "$1" || exit 1
-[ ! -f "$D/../check-protected.sh" ] || bash "$D/../check-protected.sh" --message "$1" || exit 1
+if [ -f "$D/../hooks/protected.sh" ]; then bash "$D/../hooks/protected.sh" "$1" || exit 1
+elif [ -f "$D/../check-protected.sh" ]; then bash "$D/../check-protected.sh" --message "$1" || exit 1
+fi
 git add -A . || exit 1
 index=$(git write-tree) || exit 1
 if git rev-parse -q --verify HEAD > /dev/null; then head=HEAD; else head=$(git hash-object -t tree /dev/null); fi
