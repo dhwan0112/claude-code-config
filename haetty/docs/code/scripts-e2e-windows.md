@@ -750,6 +750,26 @@ $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File start-folder.ps1 -E
   in System32 opens at home; `start-folder = home` in the file wins over a terminal start; `--start-folder launch`
   wins over a shortcut-like start; a restored tab opens in its own folder.
 
+### `scripts/e2e/windows/dump-sample.ps1`
+
+Renders the Hangul, CJK, box-drawing, symbol, and emoji font-sample window at `--font-size` (`40x6`) and writes `1x` and
+`3x` PNG dumps from `HAETTY_DUMP_FRAME` on Windows (Linux `dump-sample.sh`). Runs while the PC is in use on a quiet
+desktop (`Start-Quiet` from `quiet.ps1`); no key or pointer input is sent.
+
+```text
+$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"
+pwsh -File dump-sample.ps1 -Exe C:\...\haetty.exe [-Out C:\...\sample] [-Pt 12]
+```
+
+- Copies `-Exe` (and `haetty-headless.exe` if beside it) into `$W\bin\` before running, guards `-Out` inside
+  `HAETTY_TEST_TMP`, holds `[Diagnostics.Process]` handles (`$script:OwnedByPid`, opening `.Handle` before checking
+  `HasExited`, `StartTime`, path, or `ParentProcessId`) for every owned GUI, daemon, and live child process captured
+  before teardown, and verifies zero owned processes and no live daemon remain at the end (stopping the dev daemon as
+  well as the window, where `dump-sample.sh` only reaps the window).
+- Waits until the three sample lines (`한글 입력 테스트 ok`, `A한B 水一。，「」ㄱㅏ 뷁`, `─│┌┐ ⏸ ⏸️ ⚠ ✔ 😀`) reach the session
+  screen and a complete `P6` `HAETTY_DUMP_FRAME` PPM is written, converts it to `$Out.png` (`1x`) and `$Out-x3.png`
+  (`3x` nearest-neighbor), removes `$Out.ppm`, and checks that `$Out.log` logged `font: primary`.
+
 Quiet mode (`lib.ps1`): with `HAETTY_E2E_QUIET=1`, `Start-Gui` and `kit.ps1`'s `Open-Gui` start the window on the
 desktop `haetty-e2e-quiet-PID` (`Start-Quiet` of `quiet.ps1`), `Require-Idle` does not wait for an idle desktop,
 input of the person does not stop the script, and `Keys` and `Palette` post their keys to that window (`Quiet-Keys`).
