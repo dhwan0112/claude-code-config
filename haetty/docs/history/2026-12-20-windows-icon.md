@@ -43,7 +43,7 @@ and `events.log`, the user PATH); no haetty process of the person's was signalle
 Not reproduced: at the time of the check the haetty button showed the haetty icon. Best fit, not established: the
 button seen was the 0.10.0 window started from the build copy, with the 0.10.0 drawing (a `>_` on a nearly black
 background) and a file name for its label, because no shortcut carries the window's id and the exe had no version
-resource; or the pinned Windows Terminal next to it. The question is waiting-for-person 75.
+resource; or the pinned Windows Terminal next to it. The question is waiting-for-person 91.
 
 What haetty lacked, shown on the taskbar: with no shortcut carrying the window's AppUserModelID (the installed 0.10.0
 shortcut, every dev instance, every build copy), the shell names the button after the exe's `FileDescription`, and
@@ -85,7 +85,7 @@ warns when `windres` is missing, and nothing checked that the built exe has its 
 
 ## Not verified
 
-- What the person saw: which button, when, and which logo they expected (waiting-for-person 75).
+- What the person saw: which button, when, and which logo they expected (waiting-for-person 91).
 - The taskbar after a reinstall from this branch or main: the shortcut with the id, the button named from the
   shortcut, the black icon on the Start menu entry. Nothing was installed here.
 - The Windows icon cache after the junction moves to a version with a different icon (the shell drew 0.10.0's for
@@ -108,7 +108,8 @@ warns when `windres` is missing, and nothing checked that the built exe has its 
 ## 2026-12-27: `main` merged in
 
 The branch was 146 commits behind and never merged. `origin/main` (`bec3449`) was merged into it, not rebased. Conflicts:
-`docs/pitfalls.md` (both sides kept) and `docs/waiting-for-person.md`. The question is now item 75: `main` had used 16
+`docs/pitfalls.md` (both sides kept) and `docs/waiting-for-person.md`. The question is now item 91 (75 until 2026-12-27,
+a number the merges of `haetty/fp` use): `main` had used 16
 for another decision, and the open branches use numbers up to 74. `main` still wrote the icon without a version resource,
 so the fix was still missing there. The CHANGELOG line that "Choices made" left out is now under 0.13.0.
 

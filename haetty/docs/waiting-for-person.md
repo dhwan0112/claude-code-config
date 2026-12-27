@@ -124,7 +124,7 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
    - 2026-12-26 (stage REL123): the 0.12.3 candidate is `main` `2bde57b` without this branch, as its request named, so
      the first answer now means a later 0.12.x; the branch also holds the first-tabs start fix and the dispatch lock fix
      for Windows (CHANGELOG 0.12.3, "Known problems").
-75. **Windows: which taskbar icon looked generic** (2026-12-20, `history/2026-12-20-windows-icon.md`).
+91. **Windows: which taskbar icon looked generic** (2026-12-20, `history/2026-12-20-windows-icon.md`).
    - Seen at 13:42: the haetty window's button showed the 0.10.0 haetty icon (an orange bar and `>`, a grey `_` on the
      nearly black `#23140E`) and was named `haetty-1221ca881bb7652d.exe`; the one grey `>_` was the pinned Windows
      Terminal ("터미널"). A window of main shows the black haetty icon. The button's name is `haetty` from this branch on.
@@ -133,4 +133,6 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
    - Follows: "the haetty button, and yes": reinstall from main (the record's "For the person") and look again;
      "another logo": the drawing changes in `assets/icon/` with your approval (DESIGN §2).
    - 2026-12-27, read only: the installed 0.12.2 window's button has the AppId `io.github.dhwan0112.haetty`, is pinned and
-     is named `haetty`. If its icon looks right to you now, say so and this item closes.
+     is named `haetty`.
+   - Answered 2026-12-27: "아이콘 사이즈 조금키워 윈도우용만", then drawing B (`windows/2026-12-27-icon-size`).
+   - Needed now: after a version with the larger icon is installed, whether it looks right in the taskbar. Yes closes this.
