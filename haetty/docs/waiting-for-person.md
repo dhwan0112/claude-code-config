@@ -114,18 +114,6 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
      record after G2.
    - Follows: (c) G4's GitLab part was checked on pauli, where glab 1.141.0 was installed on the person's request of
      2026-12-24 (`history/2026-12-25-g4.md`, "Real checks").
-36. **`windows/2026-12-24-wincheck` after 0.12.2** (2026-12-25, stage REL122, record `history/2026-12-25-rel122.md`).
-   - The branch (`0fdaeb9`, the Windows PC, 2026-12-24) fixes a Windows defect of the Git screen that 0.12.2 ships (a
-     repository found through a worktree shows as `\\?\C:\...`), moves two daemon scripts to the quiet desktop and holds
-     the Windows check of `728a741`; Linux binaries unchanged. Its waiting item is numbered 34, which `main` gave to G5.
-     Not in the person's list for 0.12.2, so not merged.
-   - Needed: merge it after the 0.12.2 tag and make 0.12.3 of it (recommended: the fix is Windows only and the candidate
-     check of 0.12.2 stays valid), or merge it now and check a new 0.12.2 candidate (about 2 h more), or leave it.
-   - Follows: the first, a merge stage (gate, `check-range --tip-only`, run-all) and a 0.12.3 candidate; the second, the
-     same before the tag, replacing this candidate; the third, nothing.
-   - 2026-12-26 (stage REL123): the 0.12.3 candidate is `main` `2bde57b` without this branch, as its request named, so
-     the first answer now means a later 0.12.x; the branch also holds the first-tabs start fix and the dispatch lock fix
-     for Windows (CHANGELOG 0.12.3, "Known problems").
 37. **TV4 (Linux works the Windows PC's sessions): six choices** (2026-12-25, numbered 36 on `haetty/tv2`, chosen overnight from your list,
    `design/21-tv4-linux-works-windows-sessions.md` §21.7, record `history/2026-12-25-tv4-prep.md`). Not started.
    - Needed, each with the recommendation: (1) TS-W and TV4 as two stages (two); (2) a Windows host without an
@@ -236,7 +224,7 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
      are re-recorded again under the same font-only checks.
    - 2026-12-26: the person chose (가), the drawn marks (`e1abb4b`, record `history/2026-12-26-fp-draw.md`), for ○ ◌ ● □ ▸ ▾ ⚙
      and ✓; the other details listed here (Hangul size, plain text in Plex) have no answer yet.
-81. **FP: the Windows frames the drawn marks change (34, not 33)** (2026-12-27, the merge of FP onto MW1, record
+81. **FP and tab widths: the Windows frames to re-record (42 with FP, 12 with tab widths alone)** (2026-12-27, the merge of FP onto MW1, record
    `history/2026-12-26-fp-draw.md`, "Windows items").
    - Seen: the drawn marks change Windows reference frames; Windows frames are recorded on the Windows PC. The person
      said on 2026-12-26 not to re-record them in this merge and to keep them as a waiting item. The Windows PC's check
@@ -247,6 +235,11 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
      does not see it, because the test environment redirects `LOCALAPPDATA`; frames recorded in Plex would then be
      skipped there unless Plex is installed for all users or `HAETTY_FONT_DIR` is given, and frames kept in Cascadia
      Mono need the 34 re-recorded. Which font the Windows frames use goes with this question.
+   - 2026-12-27, the first batch (FP on tab widths): the Windows PC counts 42 recorded Windows frames that differ on
+     `haetty/fp-r2` (item 81's 34 and tab widths' 12, four in both; 28 stay equal; `hangul-fp-r` changes none), and on the
+     batch's first step (tab widths, no FP) 12: `tabs`, `tabs-console-host`, `integrated-tabs`, `ssh-tab-lost`,
+     `remote-tab-lost`, `remote-tab-asks`, `remote-tab-ts`, `remote-tab-refused`, `remote-tab-update`,
+     `remote-tab-sidebar`, `processes-list`, `processes-sidebar`, all in the tab row. Nothing was recorded.
    - Needed: when and where they are re-recorded (the Windows PC, under FP's font-only procedure), or that they stay.
    - Follows: until then `reftest::reference_frames` on Windows fails in those scenes once FP is on `main`; the
      CHANGELOG says "Windows: unverified".
