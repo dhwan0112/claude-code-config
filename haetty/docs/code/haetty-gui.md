@@ -257,7 +257,8 @@ The window's side of the tab widths (design/21; the rules are `tabwidth.rs`).
 - `step_tab_width`: the palette's `TabWider` / `TabNarrower` / `TabWidthAuto` on the active tab, through
   `width_after(action, shown, span)` (4 cells a step from the width shown, within 6 and the row; `None` for automatic).
 - Log lines (no names): `tab width: grip tab N at W`, `tab width: tab N manual W (mouse|palette)`, `tab width: tab N
-  automatic (double click|palette)`; `pointer: ColResize` and the like at debug.
+  automatic (double click|palette)`; `pointer: ColResize` and the like at debug. Each chosen width (the release after a
+  drag, a double click, a palette step) is saved to `last` at once (`width_chosen`, which logs and calls `save_last`).
 
 ### `crates/haetty-gui/src/app_sidebar.rs`
 

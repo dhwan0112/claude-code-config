@@ -208,11 +208,12 @@ impl Win {
         Some(i)
     }
 
-    fn log_width(&self, i: usize, via: &str) {
+    fn width_chosen(&self, i: usize, via: &str) {
         match self.tabs.get(i).and_then(|t| t.width) {
             Some(w) => log::info!("tab width: tab {} manual {w} ({via})", i + 1),
             None => log::info!("tab width: tab {} automatic ({via})", i + 1),
         }
+        self.save_last();
     }
 
     pub(super) fn tab_resizing(&self) -> bool {
@@ -226,7 +227,7 @@ impl Win {
         if self.clicks.press(Instant::now(), at, Spot::Boundary(grip.uid), slop) {
             self.tab_widths.resize = Resize::Held;
             if let Some(i) = self.set_tab_width(grip.uid, None) {
-                self.log_width(i, "double click");
+                self.width_chosen(i, "double click");
             }
         } else {
             self.tab_widths.resize = Resize::Drag { grip, from_x: self.mouse.x, moved: false };
@@ -251,7 +252,7 @@ impl Win {
     pub(super) fn tab_resize_end(&mut self) {
         if let Resize::Drag { grip, moved: true, .. } = self.tab_widths.resize {
             if let Some(i) = self.index_of(grip.uid) {
-                self.log_width(i, "mouse");
+                self.width_chosen(i, "mouse");
             }
         }
         self.tab_widths.resize = Resize::Idle;
@@ -276,7 +277,7 @@ impl Win {
         let Some((shown, span)) = self.shown_width(uid) else { return };
         let Some(w) = width_after(a, shown, span) else { return };
         if let Some(i) = self.set_tab_width(uid, w) {
-            self.log_width(i, "palette");
+            self.width_chosen(i, "palette");
         }
     }
 }

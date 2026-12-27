@@ -38,6 +38,7 @@ drag() {
   xdotool mousemove --window $GW "$(cx $(( from + by )))" $(( OY + 6*CH )); sleep 0.4
   xdotool mouseup 1; sleep 0.8
 }
+col14() { grep -v '^#' $W/state/tabs/last.tsv 2> /dev/null | awk -F'\t' -v n="$1" '$1 == n { print $14 }'; }
 grip_base() { grep -o "tab width: grip tab $1 at [0-9]*" $W/gui.log | tail -1 | awk '{print $NF}'; }
 stop() { kill $GP 2> /dev/null; haetty_reap 20 $GP; haetty_stop_daemon "$BIN"; sleep 0.6; }
 
@@ -60,6 +61,7 @@ base=$(grip_base 1)
 [ "$base" = "$W1" ] && ok "(A) the press on the edge grips tab 1 at its automatic width $W1" || bad "(A) grip" "$(grep 'tab width:' $W/gui.log | tail -3)"
 [ "$H0" != "$H1" ] && ok "(A) the row is drawn again while the button is held (live)" || bad "(A) live" "the frame did not change during the drag"
 [ "$(logged "tab width: tab 1 manual $(( W1 + 6 )) (mouse)")" = 1 ] && ok "(A) dragged 6 cells right, ending below the row: tab 1 manual $(( W1 + 6 ))" || bad "(A) drag" "$(grep 'tab width:' $W/gui.log | tail -3)"
+[ "$(col14 alpha)" = "$(( W1 + 6 ))" ] && ok "(A) last.tsv saves alpha's width $(( W1 + 6 )) (column 14) after the release" || bad "(A) saved width" "column 14 of alpha: '$(col14 alpha)'"
 [ "$(logged 'title bar: drag_window')" = "$dw0" ] && ok "(A) the press on the edge did not start the window drag" || bad "(A) window drag" "$(grep 'title bar' $W/gui.log | tail -2)"
 grep 'pointer:' $W/gui.log | tail -1 | grep -q Default && ok "(A) after the release below the row: the default cursor again" || bad "(A) cursor after" "$(grep 'pointer:' $W/gui.log | tail -2)"
 typ M3; scr "$S3" | grep -q M3 && ! scr "$S1" | grep -q M3 && ok "(A) the press on tab 1's edge did not select tab 1 (keys still reach tab 3)" || bad "(A) selected" "$(scr "$S1" | tail -2)"
@@ -68,11 +70,13 @@ press_at 14
 typ M1; scr "$S1" | grep -q M1 && ok "(A) column 14, bravo's body before, now selects the wider tab 1" || bad "(A) wider select" "$(scr "$S2" | tail -2)"
 at $(( W1 + 6 - 1 )); xdotool click --repeat 2 --delay 120 1; sleep 0.8
 [ "$(logged 'tab width: tab 1 automatic (double click)')" = 1 ] && ok "(A) a double click on the edge: tab 1 automatic again" || bad "(A) double click" "$(grep 'tab width:' $W/gui.log | tail -3)"
+grep -v '^#' $W/state/tabs/last.tsv | awk -F'\t' '$1 == "alpha"' | grep -q . && [ -z "$(col14 alpha)" ] && ok "(A) after the double click last.tsv saves alpha automatic (column 14 empty)" || bad "(A) saved automatic" "column 14 of alpha: '$(col14 alpha)'"
 [ "$(logged 'double click -> maximized')" = "$mx0" ] && [ "$(logged 'title bar: drag_window')" = "$dw0" ] && ok "(A) the double click on the edge neither maximized nor moved the window" || bad "(A) double maximize" "$(grep 'title bar' $W/gui.log | tail -2)"
 press_at 14
 typ M2; scr "$S2" | grep -q M2 && ! scr "$S1" | grep -q M2 && ok "(A) column 14 is bravo's again and a press on its body selects it" || bad "(A) body select" "$(scr "$S1" | tail -2)"
 pal "tab wider"
 [ "$(logged "tab width: tab 2 manual $(( W1 + 4 )) (palette)")" = 1 ] && ok "(A) palette Tab wider: the active tab 2 is 4 cells wider" || bad "(A) wider" "$(grep 'tab width:' $W/gui.log | tail -2)"
+[ "$(col14 bravo)" = "$(( W1 + 4 ))" ] && ok "(A) last.tsv saves bravo's width $(( W1 + 4 )) after the palette step" || bad "(A) saved palette width" "column 14 of bravo: '$(col14 bravo)'"
 pal "tab narrower"; pal "tab narrower"
 [ "$(logged "tab width: tab 2 manual $(( W1 - 4 )) (palette)")" = 1 ] && ok "(A) palette Tab narrower twice: $(( W1 - 4 ))" || bad "(A) narrower" "$(grep 'tab width:' $W/gui.log | tail -2)"
 pal "width: automatic"
