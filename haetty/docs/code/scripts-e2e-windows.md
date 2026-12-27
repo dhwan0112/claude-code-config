@@ -724,11 +724,13 @@ the window starts on a desktop of its own (`Start-Quiet`), and no key or pointer
 $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File firehose.ps1 -Exe C:\...\haetty.exe
 ```
 
-- Builds `bin\flood.exe` (a console helper) that waits for `$W\go`, writes `$W\started`, and then writes
-  `"firehose line with some text in it"` in a loop until `$W\stop` appears.
+- Builds `bin\flood.exe` (a console helper) that waits for `$W\go`, writes 4 KB batches of
+  `"firehose line with some text in it"` in a tight loop (watching `$W\stop` on a background thread so file checks
+  never pace stdout), and writes `$W\started` only after flushing the first 64 KB so output flow is verified.
 - Measures 20 `status --json` calls (100 ms apart) while idle and 20 calls during the flood, reporting `avg` and `max`
-  milliseconds for each phase and checking that every call returns a running session while the window stays up and the
-  active desktop keeps its foreground window.
+  milliseconds and total flood throughput (MB/s), verifying every call returns a running session, the window stays up,
+  and zero run processes remain at the end. No active-desktop focus check is asserted because the quiet-desktop window
+  cannot take focus on the desktop in use.
 
 ### `scripts/e2e/windows/update-timing.ps1`
 

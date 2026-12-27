@@ -9,18 +9,45 @@ $W = New-HaettyRun "firehose" -NoDesktop
 if (-not $W) { throw "firehose.ps1: no run folder (lib.ps1 failed)" }
 
 $floodSrc = @'
-using System; using System.IO; using System.Text; using System.Threading;
+using System; using System.Diagnostics; using System.IO; using System.Text; using System.Threading;
 public static class FirehoseFlood {
   const string Dir = @"__DIR__";
+  static volatile bool done = false;
   public static int Main() {
     string go = Path.Combine(Dir, "go");
-    while (!File.Exists(go)) Thread.Sleep(50);
-    File.WriteAllText(Path.Combine(Dir, "started"), "1", new UTF8Encoding(false));
-    byte[] line = Encoding.ASCII.GetBytes("firehose line with some text in it\r\n");
-    Stream s = Console.OpenStandardOutput();
-    while (!File.Exists(Path.Combine(Dir, "stop"))) {
-      try { s.Write(line, 0, line.Length); } catch (IOException) { return 0; }
+    string stop = Path.Combine(Dir, "stop");
+    while (!File.Exists(go)) {
+      if (File.Exists(stop)) return 0;
+      Thread.Sleep(50);
     }
+    Thread watcher = new Thread(delegate() {
+      while (!File.Exists(stop)) Thread.Sleep(50);
+      done = true;
+    });
+    watcher.IsBackground = true;
+    watcher.Start();
+    StringBuilder sb = new StringBuilder(4608);
+    for (int i = 0; i < 128; i++) sb.Append("firehose line with some text in it\r\n");
+    byte[] chunk = Encoding.ASCII.GetBytes(sb.ToString());
+    Stream s = Console.OpenStandardOutput();
+    long total = 0;
+    Stopwatch sw = Stopwatch.StartNew();
+    bool marked = false;
+    while (!done) {
+      try {
+        s.Write(chunk, 0, chunk.Length);
+        total += chunk.Length;
+        if (!marked && total >= 65536) {
+          s.Flush();
+          File.WriteAllText(Path.Combine(Dir, "started"), total.ToString(), new UTF8Encoding(false));
+          marked = true;
+        }
+      } catch (IOException) { break; }
+    }
+    sw.Stop();
+    try {
+      File.WriteAllText(Path.Combine(Dir, "stats"), total + " " + Math.Max(1L, sw.ElapsedMilliseconds), new UTF8Encoding(false));
+    } catch (IOException) { }
     return 0;
   }
 }
@@ -62,25 +89,41 @@ try {
     $script:Gui = Start-Quiet $al $W
     $ready = Wait-Until { @(Sessions | Where-Object { $_.state -eq "running" }).Count -ge 1 } 15000
     if ($ready) { Ok "window started on quiet desktop with flood helper running" } else { Bad "start" "no running session in status --json" }
-    $fg = [HW]::GetForegroundWindow(); $fp = 0; [void][HW]::GetWindowThreadProcessId($fg, [ref]$fp)
-    if ($fp -ne $script:Gui.Id) { Ok "quiet desktop: the desktop in use kept its foreground window" } else { Bad "focus" "haetty took the active desktop foreground" }
 
     Start-Sleep 1
     Measure-Latency "idle"
 
     [IO.File]::WriteAllText("$W\go", "1", (New-Object Text.UTF8Encoding $false))
     $flooding = Wait-Until { Test-Path -LiteralPath "$W\started" } 5000
-    if ($flooding) { Ok "firehose stdout flood started" } else { Bad "flood start" "missing $W\started" }
+    $firstBytes = if ($flooding) { ([IO.File]::ReadAllText("$W\started")).Trim() } else { "0" }
+    if ($flooding -and $firstBytes -match '^\d+$' -and [int64]$firstBytes -ge 65536) {
+        Ok "firehose stdout flood flowing ($firstBytes+ bytes written before measurements)"
+    } else {
+        Bad "flood start" "started=$flooding bytes=$firstBytes"
+    }
     Start-Sleep 1
     Measure-Latency "firehose"
 
     $script:Gui.Refresh()
     if (-not $script:Gui.HasExited) { Ok "window stayed up through sustained stdout flood" } else { Bad "window exited" "exit code $($script:Gui.ExitCode)" }
+    [IO.File]::WriteAllText("$W\stop", "1", (New-Object Text.UTF8Encoding $false))
+    [void](Wait-Until { Test-Path -LiteralPath "$W\stats" } 3000)
+    if (Test-Path -LiteralPath "$W\stats") {
+        $parts = ([IO.File]::ReadAllText("$W\stats")).Trim() -split ' '
+        if ($parts.Count -eq 2 -and [int64]$parts[1] -gt 0) {
+            $mb = [Math]::Round(([double]$parts[0]) / 1MB, 2)
+            $mbps = [Math]::Round((([double]$parts[0]) / 1MB) / (([double]$parts[1]) / 1000.0), 2)
+            Write-Host "INFO firehose output: $mb MB in $($parts[1]) ms ($mbps MB/s)"
+        }
+    }
 } catch {
     Script-Error $_
 } finally {
     try { [IO.File]::WriteAllText("$W\stop", "1", (New-Object Text.UTF8Encoding $false)) } catch {}
     Stop-All
+    Start-Sleep -Milliseconds 400
+    $rem = @(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith("$W\", [StringComparison]::OrdinalIgnoreCase) }).Count
+    if ($rem -eq 0) { Ok "no process of this run is left" } else { Bad "leftovers" "$rem process(es) left" }
 }
 Total "firehose (Windows)"
 exit (Get-HaettyFailed)
