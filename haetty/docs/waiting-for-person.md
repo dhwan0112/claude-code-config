@@ -124,3 +124,40 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
    - 2026-12-26 (stage REL123): the 0.12.3 candidate is `main` `2bde57b` without this branch, as its request named, so
      the first answer now means a later 0.12.x; the branch also holds the first-tabs start fix and the dispatch lock fix
      for Windows (CHANGELOG 0.12.3, "Known problems").
+100. **OpenCode's event stream needs its password** (2026-12-27, stage programs, `history/2026-12-27-programs.md`).
+   - Current OpenCode servers ask Basic auth on `/api/event`; haetty sends none, so `opencode-events = on` stops at a
+     401. OSC 7501 (idle, working, asks) works without it.
+   - Follows: "leave it" changes nothing. "Let haetty use a password I give it" needs a stored-secret design (item 23)
+     and is a protected area. "Run `opencode serve` without a password for haetty" is your configuration, not haetty's.
+101. **DESIGN §2 sentences P1 to P4** (2026-12-27, stage programs; text in the record, "Proposed DESIGN §2 text").
+   - P1/P2: the colour mark is the one colour an idle screen may show when `program-colour = dot | line`. Pictures:
+     `program-colour-window-{off,dot,line}-ibm-5153-cga.png` and `program-colour-window-compare.png`.
+   - P3/P4: `sidebar-fold-empty = on` folds a tab's sidebar only at your acts (tab activation, window open).
+   - Follows: yes adds the sentences to `docs/design/01-principles-and-outer.md` (protected); no keeps both settings off
+     by default as now, and they stay outside §2 until answered.
+102. **The colour mark's pictures and OpenCode's colour** (2026-12-27, stage programs).
+   - Needed: dot or line (or neither); OpenCode A violet #8b5cf6 or B magenta #d946ef; the light-theme Grok/Cursor
+     dark grey #4a4a4a instead of white (recommended). Pictures: `program-marks-*`, `program-sidebar-*`.
+   - Also: Codex green and the Devices screen's green dots may read alike; the pictures show both.
+   - Follows: the table in `programcolour.rs` changes in one place; reference frames are recorded only after you say so.
+103. **Hook lines added automatically** (2026-12-27, stage programs; proposal in the record).
+   - Needed: whether haetty may append and remove its own named block in `~/.gemini/config/hooks.json` and
+     `~/.codex/hooks.json` when you run a command for it.
+   - Follows: no keeps the README's hand-added lines; yes is a protected-area change and a stage of its own.
+104. **agy: asks from the status line** (2026-12-27).
+   - agy has no hook for a permission question. Its status line input has `tool_confirmation_pending` but also your
+     account email, quota and plan tier. This branch does not use it; the Windows agy branch first did, now does not.
+   - Follows: yes lets agy tabs show "asks" (with the status-line switch on), no keeps "asks" Claude/Codex/OpenCode only.
+105. **agy: `{}` on hook stdout** (2026-12-27).
+   - The Windows agy branch prints `{}` on its hook's stdout; this branch prints nothing. agy's docs do not say what an
+     empty output does. Needs one real agy run by you with `/hooks` open and a tool call.
+106. **agy merge: the seven questions** (2026-12-27, `history/2026-12-27-agy-compare.md` §7.4).
+   - Transcripts at all; merge order (this branch first is recommended); agy notifications; the proxy with the switch
+     off; `{}` after a real run; sidebar data to Control clients only; how long `hook --agy` stays as an alias.
+107. **agy: may an MCP task start agy with its prompt without asking you?** (2026-12-27).
+   - The Windows branch now holds every agy worker until you answer; if yes, an allow-list (`--model`, `--effort`,
+     `--sandbox`, `--mode plan`) decides which start at once.
+108. **Stale program marks** (2026-12-27).
+   - A tab keeps the last state when agy or Codex exits but the tab stays open, or when the OpenCode stream drops.
+   - Follows: a process watcher on the tab's own process tree (no environment reads) would clear it; a stage of its
+     own if you want it.
