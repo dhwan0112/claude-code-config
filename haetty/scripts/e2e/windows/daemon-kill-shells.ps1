@@ -19,7 +19,7 @@ foreach ($d in $w, "$homeDir\.local\bin", "$homeDir\AppData\Roaming", "$homeDir\
 . (Join-Path $PSScriptRoot "count.ps1")
 
 $begin = [Diagnostics.Process]::GetCurrentProcess().StartTime
-$addr = "127.$(($PID -shr 16) -band 255).$(($PID -shr 8) -band 255).$($PID -band 255)"
+$addr = "127.$(($PID -shr 16) -band 255).$(($PID -shr 8) -band 255).$(($PID -band 255) -bor 1)"
 $src = @'
 using System; using System.IO; using System.Diagnostics; using System.Threading;
 public static class FakeClaude {
@@ -87,7 +87,7 @@ function Open-Round([string]$tag, [object[]]$tabs) {
     [pscustomobject]@{ Gui = $gui; Held = $held; Daemon = $(if ($held) { $held.Id } else { 0 }); Sessions = @($(if ($st) { $st.sessions } else { @() })) }
 }
 function Close-Round($round, $left) {
-    Stop-Held $round.Gui
+    Stop-HeldTree $round.Gui
     foreach ($p in @($left)) { Stop-Held (Hold-Listed $p) }
     Stop-Held $round.Held
 }
@@ -98,7 +98,7 @@ $quiet = @(
     @{ name = "gitbash"; program = $bash; args = @("-c", "sleep 611.0$PID & claude") }
 )
 $r = Open-Round "quiet" $quiet
-if (-not $r.Daemon -or $r.Sessions.Count -lt 3) { Bad "three tabs" "daemon $($r.Daemon), $($r.Sessions.Count) sessions (see $w\gui-quiet.log)" }
+if (-not $r.Daemon -or $r.Sessions.Count -lt 3) { Bad "three tabs" "daemon $($r.Daemon), $($r.Sessions.Count) sessions (see $w\gui-quiet.log)"; Close-Round $r @() }
 else {
     $starts = @()
     for ($i = 0; $i -lt 160; $i++) {
@@ -138,7 +138,7 @@ $storm = @(
     @{ name = "gitbash"; program = $bash; args = @("-c", "for i in `$(seq 300); do sleep 612.0$PID & done; wait") }
 )
 $r = Open-Round "storm" $storm
-if (-not $r.Daemon -or $r.Sessions.Count -lt 3) { Bad "three tabs (second round)" "daemon $($r.Daemon), $($r.Sessions.Count) sessions (see $w\gui-storm.log)" }
+if (-not $r.Daemon -or $r.Sessions.Count -lt 3) { Bad "three tabs (second round)" "daemon $($r.Daemon), $($r.Sessions.Count) sessions (see $w\gui-storm.log)"; Close-Round $r @() }
 else {
     $jobs = @()
     for ($i = 0; $i -lt 120; $i++) { $jobs = @(Marked "612" (Processes)); if ($jobs.Count -ge 60) { break }; Start-Sleep -Milliseconds 250 }
