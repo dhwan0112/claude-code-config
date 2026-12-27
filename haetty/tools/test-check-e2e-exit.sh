@@ -18,6 +18,11 @@ check '[ -x /x ] || { echo "TOTAL t: 0 passed, 0 failed"; exit 0; }\nP=0 F=0\nec
 check '[ -x /x ] || { echo "TOTAL t: 0 passed, 1 failed"; exit 0; }\nP=0 F=0\necho "TOTAL t: $P passed, $F failed"\nexit $((F > 0))\n' && bad "1 failed with exit 0 passes" || ok "1 failed with exit 0 fails"
 check '[ -x /x ] || { echo "TOTAL t: 0 passed, 1 failed"; exit 1; }\nP=0 F=0\necho "TOTAL t: $P passed, $F failed"\nexit $((F > 0))\n' && ok "1 failed with exit 1 passes" || bad "1 failed with exit 1 fails"
 check 'here=$(pwd)\necho "$out" | grep -E "^FAIL|^TOTAL|^SKIP"\nexit $bad\n' && ok "a script that only reads TOTAL lines (run-all.sh) passes" || bad "a script that only reads TOTAL lines fails"
+check '. lib.sh\nP=0 F=0\nend() { echo "TOTAL t: $P passed, $F failed"; exit $((F > 0)); }\necho work\nend\n' && ok "ending on a call of a function that prints the TOTAL line and exits on the count passes" || bad "ending on a call of a function that prints the TOTAL line and exits on the count fails"
+check '. lib.sh\nP=0 F=0\nend() { echo "TOTAL t: $P passed, $F failed"; }\necho work\nend\n' && bad "ending on a call of a function without the exit passes" || ok "ending on a call of a function without the exit fails"
+check '. lib.sh\nP=0 F=0\nend() { echo "TOTAL t: $P passed, $F failed"; exit $((P > 0)); }\necho work\nend\n' && bad "a function that exits on the passed count passes" || ok "a function that exits on the passed count fails"
+check '. lib.sh\nP=0 F=0\nend() { echo "TOTAL t: $P passed, $F failed"; exit $((F > 0)); }\nend\necho after\n' && bad "a step after the call of the function as the end passes" || ok "a step after the call of the function as the end fails"
+check '. lib.sh\nP=0 F=0\necho work\necho "TOTAL t: $P passed, $F failed"; exit $((F > 0))\n' && ok "the TOTAL line and the exit on one last line pass" || bad "the TOTAL line and the exit on one last line fail"
 bash tools/check-e2e-exit.sh > /dev/null && ok "the repository's scripts pass" || bad "the repository's scripts fail"
 kept() {
   local b=$d/base-$1; rm -rf "$b"; mkdir -p "$b"

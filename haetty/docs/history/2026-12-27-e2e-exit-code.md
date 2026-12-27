@@ -40,3 +40,15 @@ so the EXIT trap removed their folders.
   78 old folders of `/tmp/haetty-test` (older than 24 h with no live owner), as every guarded run there does.
 - No xvfb run of a real e2e script: no new heavy job on kramers while batch 1's gate run uses pauli. The two
   test-guard cases run the same keep and remove code that the e2e scripts use.
+
+## Second commit: a function that prints the TOTAL line and exits
+
+The devices session's new `scripts/e2e/remote-start-refused.sh` (`haetty/remote-start-refusal-test`, not pushed yet)
+defines `end() { echo "TOTAL remotestart: $P passed, $F failed"; exit $((F > 0)); }` and ends on `end`: it exits
+non-zero on a failure, and the first check refused it. The check now also takes, as the last line, the name of a
+function whose definition line prints the TOTAL line and then runs `exit $((VAR > 0))`, and a last line that is
+itself the TOTAL line followed by `; exit $((VAR > 0))`. Five new self-test cases (21 in all): the function ending
+and the one-line ending pass; a function without the exit, a function exiting on the passed count, and a step after
+the call fail. With the first commit's check, the two new passing cases fail (19 passed, 2 failed, and the self-test
+kept its own run folder); with this one, 21 passed. `remote-start-refused.sh` passes; the batch tip's
+`scripts/e2e` (without this branch) still shows the same 27 scripts.
