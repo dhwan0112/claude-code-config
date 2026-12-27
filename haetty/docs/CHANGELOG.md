@@ -1,11 +1,35 @@
 # Changelog
 
-## 0.13.0 from G5 on (protocol 34), on `main`, not released: the Git screen's G4 and G5, TV1's discovery, TV2's View role
+## After 0.13.0, not released (branch `haetty/rd1`)
 
-Protocol 34 (`VERSION` in `crates/haetty-proto/src/wire.rs`): G5 changes the protocol, so the next version on `main`
-is 0.13.0 (33 stays the number of TV2's unreleased branch and is never released; TV2 joined 34 when it was rebased onto
-G5, record `docs/history/2026-12-24-tv2.md`). Neither G4 nor G5 is in the 0.12.3
-candidate (`dfe581e`), which was cut from `main` `2bde57b` before they were merged.
+**Fixed: `claude remote-control` stopped in a haetty tab** with "--settings before remote-control is not carried over" (the person's report from KDH02, 2026-12-26, branch `haetty/rcproxy`): haetty no longer puts its `--settings` before `remote-control` and its aliases `rc`, `remote`, `bridge`, nor before `accept-program`, `daemon`, `sandbox`, `project`, in a shell tab (the proxy) or in a tab started as `claude remote-control`; `claude --remote-control NAME` is a conversation and keeps haetty's settings.
+
+## 0.13.0 (2026-12-27, candidate): several windows, the Git screen's G4 and G5, TV1's discovery, TV2's View role
+
+**Protocol 34** (`VERSION` in `crates/haetty-proto/src/wire.rs`; 0.12.3 speaks 32). **The number is the rule's**
+(SELF-HOSTING "How often, and which number"): a protocol change ends the `0.12` line, so this is `0.13.0`; the
+person's 0.12.x exception of 2026-12-25 (0.13.0 once G1 to G5 of the Git screen are all on `main`) ends here too,
+since G4 and G5 are on `main`. 33 stays the number of TV2's unreleased branch and is never released (TV2 joined 34
+when it was rebased onto G5, record `docs/history/2026-12-24-tv2.md`). This is `main` after `haetty-v0.12.3`: G4, G5,
+the rest of TV1, TV2 and MW1. Record `docs/history/2026-12-27-rel130.md`.
+
+**New: several windows that come back as they were** (stage MW1, design/20 §20.5, the person's Q1 to Q15 of
+2026-12-24). Record `docs/history/2026-12-24-mw1.md`.
+- Each window ("Move tab to new window", `haetty handoff --to new-window` while a window is open, or `haetty` started
+  while a window is open) has an id (`w1`, `w2`, ...) and keeps its own tabs, split and place in the tab set. The first
+  `haetty` started while none of its windows runs brings back every window with its tabs; one started while windows
+  run opens one more window, or takes back a window that crashed, lost its daemon or was restarted by an update.
+- A window you close while others stay open is not brought back (its tabs go to "Reopen a closed tab"); windows closed
+  within 5 s of each other (closing them all, logging out) all come back. Closing a window only detaches a session
+  that another window still shows.
+- Position, monitor and maximized state come back on X11 and Windows, clamped onto a monitor that is still there; on a
+  monitor of another scale the window gets its grid in cells. `--cols`/`--rows` win over the saved size. On Wayland
+  only the size in cells and the maximized state come back.
+- "Save tabs" saves every open window; opening such a set opens its first window here and each other one as a new
+  window. No protocol change, no new setting.
+- Tab set files: `tabs/SET.tsv` stays the first window's tabs plus a `#windows w1,w2` line, each window has
+  `tabs/SET/wN.tsv` (a 13th column `session`) and `tabs/SET/windows.tsv` holds the windows' places; files written
+  before read as one window `w1`, and an older haetty opens the first window of a new set.
 
 **New: pull requests, merge requests and issues on the Git screen** (stage G4, the person 2026-12-25, the later waiting item 33).
 - `H` in the repository list opens the Hubs column: the open pull requests of the repository's GitHub remote (through
@@ -79,7 +103,49 @@ windows reach together with the windows.
   30 s and closes what the new list no longer admits, also a Control or Observe connection of a device whose entry
   became `/view`); a View connection of such a device stays. Local and bridge connections are never touched.
 
-**Fixed: `claude remote-control` stopped in a haetty tab** with "--settings before remote-control is not carried over" (the person's report from KDH02, 2026-12-26, branch `haetty/rcproxy`): haetty no longer puts its `--settings` before `remote-control` and its aliases `rc`, `remote`, `bridge`, nor before `accept-program`, `daemon`, `sandbox`, `project`, in a shell tab (the proxy) or in a tab started as `claude remote-control`; `claude --remote-control NAME` is a conversation and keeps haetty's settings.
+**Fixed (Windows): an MCP task is made again.** `task_new` (MCP) failed at `git worktree add` on Windows every time:
+the repository path kept the `\\?\` prefix of a canonical Windows path (`windows/2026-12-27-d1-mcp`, merged
+2026-12-27 as `acd11a9`; `tests/mcp.rs`'s task tests now run on Windows too; Linux 14 passed).
+
+**Not in this version** (the person, 2026-12-27: tab widths, the fonts, the layout and orchestration go to 0.14.0).
+Manual tab widths (`haetty/tabwidth-r`), IBM Plex as the default font and the drawn marks (`haetty/fp-r2`), the new
+layout (`haetty/layout-r`), orchestration (`haetty/orch-r`), program state (`haetty/programs`), the reconnecting proxy,
+the remote desktop in a tab (`haetty/rd1`), four panes (`haetty/mv2-r`), the system bar (`haetty/sysbar`), a window
+close without resizes (`haetty/close-noresize`), G6A; TV2's follow-up (waiting item 38) and TV4 (waiting item 37). Fixes
+approved on 2026-12-27 that land with the first batch after this candidate: a window start that cannot take the tab-set
+lock (waiting item 92), the Windows tab-set and task locks, the updater's detached starts on Windows, the larger
+Windows icon, the commit hooks' protected-area check, and Windows ports of tests. Windows branches not merged:
+`windows/2026-12-27-git-r` (wincheck and the Git screen's Windows fixes, at wincheck's turn), the keychain branches and
+the older ones 0.12.3 named.
+
+**Linux: verified** (kramers): each stage's checks in its record (G4, G5, TV1, TV2, MW1: the gate, check-range and
+run-all on each merged tip); the candidate check follows (record `docs/history/2026-12-27-rel130.md`). **No one-hour
+soak** for this `0.n.0` candidate: the person skipped it for 0.13.0 only (2026-12-27; OPERATING asks for one); the
+10-minute soaks of the candidate check run.
+
+**Windows: partly verified** (the Windows PC, relayed 2026-12-27): `main` at `9b7a872` (TV2 and MW1) builds, clippy
+passes, the unit and integration tests pass but for three known failures (`dispatchrun`, `gitrepos`, `gitscreen`), and
+the 70 Windows reference frames are equal; MW1's window checks pass (a second window by "Move tab to new window",
+maximised and restored positions across a restart, about 27 MB working set per further window); the MCP fix passed on
+Windows on its branch. Not checked on Windows: a build of the candidate commit itself, G4's hubs column with `gh.exe` and
+`glab.exe`, G5 and TV1/TV2 with a Windows machine on either side, several monitors and a scale change, the in-app update
+from 0.12.3. The list: `docs/history/2026-12-27-rel130.md`, "Windows".
+
+**Known problems:**
+- *Windows, carried from 0.12.3:* the first tabs' two resizes right after the window opens, the dispatch lock, the
+  reference frame test (27 scenes without a Windows frame: TV2's three, twelve `git-*`, twelve `panes-*`): recorded on
+  the Windows branches above, not in this version.
+- *Several windows:* a window start that cannot take the tab-set lock within 15 s (another process stalled inside a
+  save) goes on without it, and can remove the saved set or give two windows one id (found on Windows; not seen in
+  use). Fixed after this candidate (waiting item 92).
+- *Updating:* protocol 34: a 0.13.0 window or command and a 0.12.x daemon refuse each other both ways (decision 18).
+  Update every machine whose daemon your windows reach, G5's remote repositories and TV1's devices included.
+- *Rolling back to 0.12.3:* the daemon must exit too (protocol 32 there). `tailnet-discover`, `git-github-hosts` and
+  `git-gitlab-hosts`, once written, are reported as unknown and skipped. A pinned (`NAME=STABLEID`) or `/view`
+  `tailnet-allow` entry is compared there as a whole name and admits nobody (`tailnet/admit.rs` at
+  `haetty-v0.12.3`): such a device is refused until the entry is a bare name again. A tab set of several windows opens
+  only its first window.
+- *Carried from 0.12.3:* every known problem listed there that is not fixed above stands.
 
 ## 0.12.3 (2026-12-26, candidate): two panes, the Git screen's G3, detached remote tabs; a 0.12.x by the person's decision
 
