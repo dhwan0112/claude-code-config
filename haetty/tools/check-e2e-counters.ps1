@@ -118,13 +118,22 @@ function Test-Ending($Ast, $Block, [int]$Depth = 0) {
 }
 
 function Get-OpenTries($Ast) {
-    $stop = @($Ast.EndBlock.Statements | Where-Object { (Is $_ "AssignmentStatementAst") -and $_.Left.Extent.Text -eq '$ErrorActionPreference' -and $_.Right.Extent.Text.Trim("'", '"') -eq "Stop" })
+    $sets = @(foreach ($n in @($Ast.FindAll({ param($n) (Is $n "AssignmentStatementAst") -or (Is $n "CommandAst") }, $true))) {
+        $in = $n.Parent; while ($in -and -not (Is $in "FunctionDefinitionAst")) { $in = $in.Parent }
+        if ($in) { continue }
+        if (Is $n "CommandAst") {
+            if ("$($n.InvocationOperator)" -eq "Dot" -and $n.Extent.Text -match '\blib\.ps1\b') { [pscustomobject]@{ At = $n.Extent.StartOffset; Stop = $false } }
+        } elseif ($n.Left.Extent.Text -match '^\$(\w+:)?ErrorActionPreference$') {
+            [pscustomobject]@{ At = $n.Extent.StartOffset; Stop = ((Is $n.Parent "NamedBlockAst") -and $n.Right.Extent.Text.Trim("'", '"') -eq "Stop") }
+        }
+    })
     foreach ($t in @($Ast.FindAll({ param($n) Is $n "TryStatementAst" }, $true))) {
         if (@($t.CatchClauses | Where-Object { $_.Body.Statements.Count }).Count) { continue }
         $inner = $false
         for ($n = $t.Parent; $n; $n = $n.Parent) { if ((Is $n "TryStatementAst") -or (Is $n "FunctionDefinitionAst")) { $inner = $true; break } }
         if ($inner) { continue }
-        if (@($stop | Where-Object { $_.Extent.StartOffset -lt $t.Extent.StartOffset }).Count) { continue }
+        $set = $sets | Where-Object { $_.At -lt $t.Extent.StartOffset } | Sort-Object At | Select-Object -Last 1
+        if ($set -and $set.Stop) { continue }
         $checks = @($t.Body.FindAll({ param($n) (Is $n "CommandAst") -and $n.GetCommandName() -in "Ok", "Bad", "Check" }, $true)).Count
         if ($checks -or (Is $t.Parent "NamedBlockAst")) { $t }
     }
@@ -180,7 +189,7 @@ foreach ($file in @($parsed.Keys | Sort-Object)) {
         if ($ends) { Add-Finding $file $lastOne "listed in `$NoEnding, but it ends on its failure count: take it out of the list" }
     } elseif (-not $ends) { Add-Finding $file $lastOne "the script does not end on its failure count, so a failed check can end with 0: make the last statement exit (Get-HaettyFailed)" }
     if (-not $NoEnding.Contains((Show-Path $file))) {
-        foreach ($t in @(Get-OpenTries $ast)) { Add-Finding $file $t "a try around checks without a catch: an error of a .NET method skips the rest of it and the script goes on to 0 failed; add catch { Bad ... } or set `$ErrorActionPreference = `"Stop`"" }
+        foreach ($t in @(Get-OpenTries $ast)) { Add-Finding $file $t "a try around checks without a catch: an error of a .NET method skips the rest of it and the script goes on to 0 failed; add catch { Bad ... } or set `$ErrorActionPreference = `"Stop`" after lib.ps1" }
     }
     $vars = @($ast.FindAll({ param($n) Is $n "VariableExpressionAst" }, $true))
     foreach ($v in $vars) {

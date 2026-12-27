@@ -112,7 +112,11 @@ Test-Refused "a try with an empty catch" @($lib, 'try { Ok "x" } catch { } final
 Test-Refused "a second try without a catch after a right one" @($lib, 'try { Ok "x" } catch { Bad "x" "$_" }', 'try { Ok "y" } finally { Stop-All }') 3
 Test-Refused "Stop set only after the try" @($lib, 'try { Ok "x" } finally { Stop-All }', '$ErrorActionPreference = "Stop"') 2
 Test-Passed "a top-level try with a catch that counts" @($lib, 'try { Ok "x" } catch { Bad "script error" "$_" } finally { Stop-All }')
-Test-Passed "a try without a catch where every error stops the script (test-quiet.ps1)" @('$ErrorActionPreference = "Stop"', $lib, 'try { Ok "x" } finally { Stop-All }')
+Test-Passed "a try without a catch where every error stops the script (test-quiet.ps1)" @('$ErrorActionPreference = "Stop"', '. (Join-Path $PSScriptRoot "count.ps1")', 'try { Ok "x" } finally { Stop-All }')
+Test-Passed "Stop set again after lib.ps1" @($lib, '$ErrorActionPreference = "Stop"', 'try { Ok "x" } finally { Stop-All }')
+Test-Refused "Stop set before lib.ps1, which sets Continue" @('$ErrorActionPreference = "Stop"', $lib, 'try { Ok "x" } finally { Stop-All }') 3
+Test-Refused "Stop, then Continue" @($lib, '$ErrorActionPreference = "Stop"', '$ErrorActionPreference = "Continue"', 'try { Ok "x" } finally { Stop-All }') 4
+Test-Refused "Stop set in an if only" @($lib, 'if ($env:X) { $ErrorActionPreference = "Stop" }', 'try { Ok "x" } finally { Stop-All }') 3
 Test-Passed "a try without a catch inside one that has it, or in a function" @($lib, 'function One { try { Ok "x" } finally { } }', 'try { try { Ok "y" } finally { } } catch { Bad "script error" "$_" }')
 Test-Passed "a try in a loop that only lets go of a handle (proxy-tab.ps1)" @($lib, 'foreach ($one in 1..2) { try { Stop-Held $one } finally { $one.Dispose() } }')
 Test-Passed "a last exit on the count" @($lib, 'exit (Get-HaettyFailed)') -AsIs
