@@ -381,9 +381,14 @@ function Read-ScreenUtf8([string]$SessionId) {
     $psi.Environment["HAETTY_LOG"] = "warn"
     $cli = [System.Diagnostics.Process]::Start($psi)
     try {
-        $txt = $cli.StandardOutput.ReadToEnd()
-        [void]$cli.WaitForExit(10000)
-        [string]$txt
+        $text = $cli.StandardOutput.ReadToEndAsync()
+        if (-not $cli.WaitForExit(10000)) {
+            $cli.Kill()
+            Bad "haetty screen" "not done in 10 s; stopped (gone: $($cli.WaitForExit(5000)))"
+            return ""
+        }
+        if (-not $text.Wait(5000)) { Bad "haetty screen" "its output did not end 5 s after it"; return "" }
+        [string]$text.Result
     } finally {
         $cli.Dispose()
     }
