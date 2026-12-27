@@ -53,6 +53,7 @@ public static class QuietKeys {
   [DllImport("user32.dll", SetLastError = true)] static extern bool SetKeyboardState(byte[] s);
   [DllImport("user32.dll", SetLastError = true)] static extern bool PostMessageW(IntPtr w, uint m, IntPtr wp, IntPtr lp);
   [DllImport("user32.dll", SetLastError = true)] static extern IntPtr SendMessageTimeoutW(IntPtr w, uint m, IntPtr wp, IntPtr lp, uint flags, uint ms, out IntPtr r);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern short VkKeyScanW(char c);
   [DllImport("user32.dll")] static extern uint MapVirtualKeyW(uint c, uint t);
   static bool Extended(int vk) { return vk >= 0x21 && vk <= 0x28 || vk == 0x2D || vk == 0x2E; }
   [DllImport("user32.dll")] static extern bool IsWindow(IntPtr w);
@@ -73,7 +74,8 @@ public static class QuietKeys {
   }
   static IntPtr desk = IntPtr.Zero;
   static string deskName = "";
-  static string Post(string desktop, int pid, int[] mods, int[] keys, int limitMs) {
+  static string Find(string desktop, int pid, out IntPtr win) {
+    win = IntPtr.Zero;
     if (deskName != desktop) {
       IntPtr d = OpenDesktopW(desktop, 0, false, 0x10000000);
       if (d == IntPtr.Zero) return "OpenDesktop error " + Marshal.GetLastWin32Error();
@@ -84,20 +86,33 @@ public static class QuietKeys {
     List<IntPtr> found = new List<IntPtr>();
     EnumDesktopWindows(desk, delegate(IntPtr w, IntPtr l) { uint p; GetWindowThreadProcessId(w, out p); if (p == (uint)pid && Drawn(w)) found.Add(w); return true; }, IntPtr.Zero);
     if (found.Count != 1) return found.Count + " drawn windows of process " + pid + " on the quiet desktop";
-    IntPtr win = found[0];
+    win = found[0];
+    return "";
+  }
+  public static int[] Size(string desktop, int pid) {
+    int[] size = new int[] { 0, 0 };
+    Thread t = new Thread(delegate() { IntPtr w; RC r; if (Find(desktop, pid, out w) == "" && GetClientRect(w, out r)) size = new int[] { r.r, r.b }; });
+    t.IsBackground = true; t.Start(); t.Join();
+    return size;
+  }
+  static string Post(string desktop, int pid, int[] mods, int[] keys, int limitMs) {
+    IntPtr win; string none = Find(desktop, pid, out win);
+    if (none != "") return none;
     uint owner; uint tid = GetWindowThreadProcessId(win, out owner);
     uint me = GetCurrentThreadId();
     if (!AttachThreadInput(me, tid, true)) return "AttachThreadInput error " + Marshal.GetLastWin32Error();
+    long alt = Array.IndexOf(mods, 0x12) >= 0 ? 1L << 29 : 0L;
+    uint down = alt != 0 ? 0x104u : 0x100u, up = alt != 0 ? 0x105u : 0x101u;
     try {
       foreach (int vk in keys) {
         byte[] s = new byte[256];
-        foreach (int m in mods) { s[m] = 0x80; if (m == 0x10) s[0xA0] = 0x80; if (m == 0x11) s[0xA2] = 0x80; }
+        foreach (int m in mods) { s[m] = 0x80; if (m == 0x10) s[0xA0] = 0x80; if (m == 0x11) s[0xA2] = 0x80; if (m == 0x12) s[0xA4] = 0x80; }
         if (!SetKeyboardState(s)) return "SetKeyboardState error " + Marshal.GetLastWin32Error();
         long sc = ((long)MapVirtualKeyW((uint)vk, 0) << 16) | (Extended(vk) ? 1L << 24 : 0L);
-        string e = Taken(win, 0x100, vk, 1L | sc, limitMs);
+        string e = Taken(win, down, vk, 1L | sc | alt, limitMs);
         if (e != "") return e;
         SetKeyboardState(new byte[256]);
-        e = Taken(win, 0x101, vk, 1L | sc | (1L << 30) | (1L << 31), limitMs);
+        e = Taken(win, up, vk, 1L | sc | alt | (1L << 30) | (1L << 31), limitMs);
         if (e != "") return e;
       }
     } finally { SetKeyboardState(new byte[256]); AttachThreadInput(me, tid, false); }
@@ -112,7 +127,8 @@ public static class QuietKeys {
 }
 "@
 $script:QuietLimitMs = 10000
-$script:QuietVk = @{ enter = 0x0D; esc = 0x1B; space = 0x20; left = 0x25; up = 0x26; right = 0x27; down = 0x28; tab = 0x09; backspace = 0x08; "]" = 0xDD; "[" = 0xDB; "/" = 0xBF; "-" = 0xBD; "." = 0xBE }
+$script:QuietVk = @{ bs = 0x08; enter = 0x0D; esc = 0x1B; space = 0x20; left = 0x25; up = 0x26; right = 0x27; down = 0x28; end = 0x23; tab = 0x09; backspace = 0x08; "]" = 0xDD; "[" = 0xDB; "/" = 0xBF; "-" = 0xBD; "." = 0xBE }
+$script:QuietVk["home"] = 0x24
 function Quiet-Vk([string]$Name) {
     if ($script:QuietVk.ContainsKey($Name)) { return $script:QuietVk[$Name] }
     if ($Name -match '^[a-zA-Z0-9]$') { return [int][char]$Name.ToUpperInvariant() }
@@ -120,7 +136,7 @@ function Quiet-Vk([string]$Name) {
 }
 function Quiet-Chord([int]$ProcessId, [string]$Chord, [int]$WaitMs = 400) {
     $parts = $Chord -split '\+'
-    $mods = @($parts | Select-Object -SkipLast 1 | ForEach-Object { switch ($_) { "ctrl" { 0x11 } "shift" { 0x10 } default { throw "quiet.ps1: no modifier '$_'" } } })
+    $mods = @($parts | Select-Object -SkipLast 1 | ForEach-Object { switch ($_) { "ctrl" { 0x11 } "shift" { 0x10 } "alt" { 0x12 } default { throw "quiet.ps1: no modifier '$_'" } } })
     $r = [QuietKeys]::Send((Quiet-Desktop), $ProcessId, [int[]]$mods, [int[]]@(Quiet-Vk $parts[-1]), $script:QuietLimitMs)
     if ($r) { throw "quiet.ps1: ${Chord}: $r" }
     Start-Sleep -Milliseconds $WaitMs
@@ -129,6 +145,43 @@ function Quiet-Type([int]$ProcessId, [string]$Text, [int]$WaitMs = 300) {
     foreach ($c in $Text.ToCharArray()) {
         $k = if ($c -eq ' ') { "space" } else { "$c" }
         Quiet-Chord $ProcessId $(if ([char]::IsUpper($c)) { "shift+$k" } else { $k }) 0
+    }
+    Start-Sleep -Milliseconds $WaitMs
+}
+function Quiet-Size([int]$ProcessId) { [QuietKeys]::Size((Quiet-Desktop), $ProcessId) }
+function Quiet-Up([int]$ProcessId) {
+    for ($i = 0; $i -lt 60; $i++) { if ((Quiet-Size $ProcessId)[0]) { return }; Start-Sleep -Milliseconds 250 }
+}
+function Quiet-Read([string]$Keys) {
+    $at = 0
+    while ($at -lt $Keys.Length) {
+        $held = @()
+        while ($at -lt $Keys.Length -and "^+%".Contains($Keys[$at])) { $held += @{ "^" = 0x11; "+" = 0x10; "%" = 0x12 }["$($Keys[$at])"]; $at++ }
+        if ($at -ge $Keys.Length) { throw "quiet.ps1: '$Keys' ends with a modifier" }
+        $one = "$($Keys[$at])"; $at++
+        if ("()}~".Contains($one)) { throw "quiet.ps1: '$one' in '$Keys' is not read here" }
+        if ($one -eq "{") {
+            $end = $Keys.IndexOf("}", $at + 1)
+            if ($end -lt 0) { throw "quiet.ps1: '{' without '}' in '$Keys'" }
+            $one = $Keys.Substring($at, $end - $at); $at = $end + 1
+        }
+        if ($one.Length -gt 1) {
+            if (-not $script:QuietVk.ContainsKey($one)) { throw "quiet.ps1: no key named '{$one}'" }
+            [pscustomobject]@{ Held = [int[]]$held; Vk = [int](Quiet-Vk $one) }
+            continue
+        }
+        $scan = [int][QuietKeys]::VkKeyScanW([char]$one)
+        if ($scan -eq -1) { throw "quiet.ps1: '$one' is no key of this keyboard" }
+        if ($scan -band 0x100 -and $held -notcontains 0x10) { $held += 0x10 }
+        if ($scan -band 0x200 -and $held -notcontains 0x11) { $held += 0x11 }
+        if ($scan -band 0x400 -and $held -notcontains 0x12) { $held += 0x12 }
+        [pscustomobject]@{ Held = [int[]]$held; Vk = $scan -band 0xFF }
+    }
+}
+function Quiet-Keys([int]$ProcessId, [string]$Keys, [int]$WaitMs = 600) {
+    foreach ($key in @(Quiet-Read $Keys)) {
+        $r = [QuietKeys]::Send((Quiet-Desktop), $ProcessId, $key.Held, [int[]]@($key.Vk), $script:QuietLimitMs)
+        if ($r) { throw "quiet.ps1: $r" }
     }
     Start-Sleep -Milliseconds $WaitMs
 }

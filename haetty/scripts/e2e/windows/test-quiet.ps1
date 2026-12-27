@@ -8,8 +8,9 @@ public class KeyForm : Form {
   [DllImport("user32.dll")] static extern bool ReplyMessage(IntPtr r);
   public string Log; public int StallMs;
   protected override void WndProc(ref Message m) {
-    if (m.Msg == 0x100) {
-      File.AppendAllText(Log, (GetKeyState(0x11) < 0 ? "ctrl+" : "") + (GetKeyState(0x10) < 0 ? "shift+" : "") + (char)m.WParam.ToInt32() + "\n");
+    if (m.Msg == 0x102) File.AppendAllText(Log + ".text", ((char)m.WParam.ToInt32()).ToString());
+    if (m.Msg == 0x100 || m.Msg == 0x104) {
+      File.AppendAllText(Log, (GetKeyState(0x11) < 0 ? "ctrl+" : "") + (GetKeyState(0x10) < 0 ? "shift+" : "") + (GetKeyState(0x12) < 0 ? "alt+" : "") + m.WParam.ToInt32() + "\n");
     }
     if (m.Msg == 0x129 && StallMs > 0) { int ms = StallMs; StallMs = 0; ReplyMessage(IntPtr.Zero); Thread.Sleep(ms); return; }
     base.WndProc(ref m);
@@ -40,7 +41,7 @@ if ($BlockMs -lt 0) {
         [void]$one.Handle; [pscustomobject]@{ Ms = $ms; Process = $one }
     }
     foreach ($one in $parts) {
-        $done = $one.Process.WaitForExit(80000)
+        $done = $one.Process.WaitForExit(150000)
         if (-not $done) { & taskkill.exe /T /F /PID $one.Process.Id 2>&1 | Out-Null }
         Get-Content -LiteralPath "$W\$($one.Ms).txt", "$W\$($one.Ms).err" | ForEach-Object { Write-Host $_ }
         if ($done -and $one.Process.ExitCode -eq 0) { Ok "blocked $($one.Ms) ms" } else { Bad "blocked $($one.Ms) ms" "failed or not done in time" }
@@ -64,10 +65,20 @@ try {
     for ($i = 0; $i -lt 20; $i++) { Quiet-Chord $form.Process.Id "ctrl+shift+p" 0; Quiet-Chord $form.Process.Id "p" 0 }
     $more = (Handles) - $before
     $got = Lines $form.Log
-    $right = @($got | Where-Object { $_ -ceq "ctrl+shift+P" }).Count; $plain = @($got | Where-Object { $_ -ceq "P" }).Count
+    $right = @($got | Where-Object { $_ -ceq "ctrl+shift+80" }).Count; $plain = @($got | Where-Object { $_ -ceq "80" }).Count
     if ($got.Count -eq 41 -and $right -eq 20 -and $plain -eq 20) { Ok "blocked $BlockMs ms: 20 of 20 ctrl+shift+p and 20 of 20 p arrived as sent" } else { Bad "keys at $BlockMs ms" "$right ctrl+shift+p, $plain p, $($got.Count) keys of 41" }
     if ($more -lt 20) { Ok "40 keys left $more more handles open" } else { Bad "handles" "$more more after 40 keys" }
     if ($BlockMs -eq 0) {
+        $n = @(Lines $form.Log).Count
+        Quiet-Keys $form.Process.Id "%2^+t{DOWN}{BS}+{TAB}{HOME}" 0
+        $got = @(Lines $form.Log | Select-Object -Skip $n) -join " "
+        if ($got -ceq "alt+50 ctrl+shift+84 40 8 shift+9 36") { Ok "chords and named keys as SendKeys writes them" } else { Bad "SendKeys words" $got }
+        [IO.File]::Delete("$($form.Log).text")
+        $text = "Fix: `"a_B`" 1/2 <x> 50% {+}"
+        Quiet-Keys $form.Process.Id ($text.Replace("{+}", "#").Replace("%", "{%}").Replace("#", "{+}")) 0
+        $got = [IO.File]::ReadAllText("$($form.Log).text")
+        if ($got -ceq $text.Replace("{+}", "+")) { Ok "text with capitals, and signs" } else { Bad "text" $got }
+        foreach ($bad in "(ab)", "{NOKEY}", "^", "$([char]0xD55C)") { $said = ""; try { Quiet-Keys $form.Process.Id $bad 0 } catch { $said = "$_" }; if ($said) { Ok "refused: $bad" } else { Bad "refusal" "'$bad' was sent" } }
         $stalled = Open-Form "stall" 5000
         $script:QuietLimitMs = 2000; $said = ""
         try { Quiet-Chord $stalled.Process.Id "ctrl+shift+p" 0 } catch { $said = "$_" }
