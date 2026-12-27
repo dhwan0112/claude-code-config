@@ -759,15 +759,23 @@ sent to the desktop in use.
 $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File windows.ps1 -Exe C:\...\haetty.exe
 ```
 
+- Copies `-Exe` (and `haetty-headless.exe` if beside it) into `$W\bin\` before running so every GUI window, daemon, and
+  headless process is uniquely scoped to this run; process checks fail closed on unreadable processes and verify both
+  executable path under `$W\` and start time after script launch, and the final leftover check inspects all processes
+  under `$W\`, child processes of tracked PIDs, and the run's daemon pipe.
 - Covers all ten sections of `windows.sh` in order: (1) Move tab to new window, `w1.tsv`/`w2.tsv`/`windows.tsv`/
-  `last.tsv` mirror, (1a) GUIs killed with daemon alive, (1b) GUIs and daemon stopped; (2) `HAETTY_ATTACH` shared
-  session and `WM_CLOSE` per-window vs last-window close; (3) saved on missing monitor `HDMI-9` clamped inside the real
-  monitor; (4) moved and resized window saved and restored to position and inner size; (5) working set and private bytes
-  across three windows (`w3`); (6) saved at a different scale restored in cells (`100x30`, width < 3000 px); (7) old
-  MV1 `last.tsv` with `#layout` split restored; (8) second start joins as `w2` without rotating `previous.tsv`;
-  (9) two windows closed within 1 s reopen together while a 6 s gap reopens only `w1` and puts `w2`'s tab in
-  `closed.tsv`; (10) maximized state (`ShowWindow` / `IsZoomed`) saved and restored across `WM_CLOSE`, plus leftover
-  process check.
+  `last.tsv` mirror, (1a) GUIs killed with daemon alive, (1b) GUIs and daemon stopped (verifying a new daemon PID);
+  (2) `HAETTY_ATTACH` shared session and `WM_CLOSE` per-window vs last-window close; (3) saved on missing monitor
+  `HDMI-9` clamped inside the real monitor and monitor name matched against `GetMonitorInfoW`; (4) moved and resized
+  window saved and restored to position and inner size; (5) working set and private bytes across three windows (`w3`);
+  (6) saved at a different scale restored in cells (`100x30`, width < 3000 px); (7) old MV1 `last.tsv` with `#layout`
+  split restored; (8) second start joins as `w2` without rotating `previous.tsv`; (9) two windows closed within 1 s
+  reopen together while a 6 s gap reopens only `w1` and puts `w2`'s tab in `closed.tsv`; (10) maximized state
+  (`ShowWindow` / `IsZoomed`) saved and restored across `WM_CLOSE`. No active-desktop focus check is asserted because
+  the quiet-desktop window cannot take focus on the desktop in use.
+- Three unchecked waits in Linux `windows.sh` are tightened here (left untouched in `windows.sh`): verifying the daemon
+  exited and restarted with a new PID in (1b), verifying `$S2` is non-empty before `(2)` close checks, and verifying
+  both windows exited before `(9)` reopen checks.
 
 Quiet mode (`lib.ps1`): with `HAETTY_E2E_QUIET=1`, `Start-Gui` and `kit.ps1`'s `Open-Gui` start the window on the
 desktop `haetty-e2e-quiet-PID` (`Start-Quiet` of `quiet.ps1`), `Require-Idle` does not wait for an idle desktop,

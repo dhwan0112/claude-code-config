@@ -1,12 +1,23 @@
 param([Parameter(Mandatory = $true)][string]$Exe)
 $ErrorActionPreference = "Continue"
 $env:HAETTY_E2E_QUIET = "1"
-$Exe = (Resolve-Path -LiteralPath $Exe).ProviderPath
+$origExe = (Resolve-Path -LiteralPath $Exe).ProviderPath
 . (Join-Path $PSScriptRoot "lib.ps1")
+
+$script:RunStart = (Get-Date).AddSeconds(-2)
+$script:Aborted = $false
+$script:TrackedParents = New-Object System.Collections.Generic.HashSet[int]
 
 $W = New-HaettyRun "windowsrun" -NoDesktop
 if (-not $W) { throw "windows.ps1: no run folder (lib.ps1 failed)" }
 $W = (Get-Item -LiteralPath $W).FullName
+Copy-Item -LiteralPath $origExe "$W\bin\haetty.exe" -Force
+$origHeadless = Join-Path (Split-Path $origExe) "haetty-headless.exe"
+if (Test-Path -LiteralPath $origHeadless -PathType Leaf) {
+    Copy-Item -LiteralPath $origHeadless "$W\bin\haetty-headless.exe" -Force
+}
+$Exe = "$W\bin\haetty.exe"
+
 $R = "$W\work"
 $R2 = "$W\work2"
 $T = "$W\state\tabs"
@@ -30,6 +41,8 @@ public static class QuietWin {
     public int cb; public RC mon; public RC work; public uint flags;
     [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dev;
   }
+  [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+  [DllImport("user32.dll")] static extern IntPtr GetThreadDesktop(uint tid);
   [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Unicode)] static extern IntPtr OpenDesktopW(string name, uint flags, bool inherit, uint access);
   [DllImport("user32.dll", SetLastError = true)] static extern bool SetThreadDesktop(IntPtr desk);
   [DllImport("user32.dll")] static extern bool CloseDesktop(IntPtr desk);
@@ -50,12 +63,16 @@ public static class QuietWin {
   static T OnDesk<T>(string desktop, Func<IntPtr, T> fn, T fallback) {
     T res = fallback;
     Thread t = new Thread(delegate() {
+      IntPtr orig = GetThreadDesktop(GetCurrentThreadId());
       IntPtr d = OpenDesktopW(desktop, 0, false, 0x10000000);
       if (d == IntPtr.Zero) return;
       try {
         if (!SetThreadDesktop(d)) return;
         res = fn(d);
-      } finally { CloseDesktop(d); }
+      } finally {
+        if (orig != IntPtr.Zero) SetThreadDesktop(orig);
+        CloseDesktop(d);
+      }
     });
     t.IsBackground = true; t.Start(); t.Join();
     return res;
@@ -102,6 +119,17 @@ public static class QuietWin {
         wr.r - wr.l, wr.b - wr.t, mx, my, mw, mh
       };
     }, null);
+  }
+
+  public static string MonitorName(string desktop, int pid) {
+    return OnDesk<string>(desktop, delegate(IntPtr d) {
+      IntPtr w = FindOf(d, pid);
+      if (w == IntPtr.Zero) return "";
+      MI mi = new MI(); mi.cb = Marshal.SizeOf(typeof(MI));
+      IntPtr mon = MonitorFromWindow(w, 2);
+      if (mon != IntPtr.Zero && GetMonitorInfoW(mon, ref mi)) return mi.dev ?? "";
+      return "";
+    }, "");
   }
 
   public static bool MoveSize(string desktop, int pid, int x, int y, int innerW, int innerH) {
@@ -192,7 +220,11 @@ function All-One {
 }
 function Daemon-Pid {
     $st = Status-Obj
-    if ($st -and $st.daemon_pid) { [int]$st.daemon_pid } else { 0 }
+    if ($st -and $st.daemon_pid) {
+        $dp = [int]$st.daemon_pid
+        [void]$script:TrackedParents.Add($dp)
+        $dp
+    } else { 0 }
 }
 
 function Body-Lines([string]$File) {
@@ -258,20 +290,35 @@ function Closed-In([string]$Folder) {
     @(Body-Lines "$T\closed.tsv" | Where-Object { $c = $_ -split "`t"; $c.Count -ge 2 -and ($c[1] -ieq $want -or $c[1] -ieq $Folder) }).Count
 }
 
+function Is-OurProcess([int]$PidVal) {
+    if ($PidVal -le 0) { return $false }
+    try {
+        $pr = Get-Process -Id $PidVal -ErrorAction Stop
+        if ($pr.HasExited) { return $false }
+        if ($pr.StartTime -lt $script:RunStart) { return $false }
+        $path = $pr.MainModule.FileName
+        $path -and $path.StartsWith("$W\", [StringComparison]::OrdinalIgnoreCase)
+    } catch { $false }
+}
 function Is-OurGui([int]$PidVal) {
     if ($PidVal -le 0) { return $false }
-    $pr = Get-Process -Id $PidVal -ErrorAction SilentlyContinue
-    if (-not $pr -or $pr.HasExited) { return $false }
-    try { $pr.MainModule.FileName -ieq $Exe } catch { $true }
+    try {
+        $pr = Get-Process -Id $PidVal -ErrorAction Stop
+        if ($pr.HasExited) { return $false }
+        if ($pr.StartTime -lt $script:RunStart) { return $false }
+        $pr.MainModule.FileName -ieq $Exe
+    } catch { $false }
 }
 function Gui-Pids {
-    @([QuietWin]::ListPids((Quiet-Desktop)) | Where-Object { Is-OurGui $_ } | Sort-Object -Unique)
+    $pids = @([QuietWin]::ListPids((Quiet-Desktop)) | Where-Object { Is-OurGui $_ } | Sort-Object -Unique)
+    foreach ($id in $pids) { [void]$script:TrackedParents.Add($id) }
+    $pids
 }
-function Tsv-Pids {
-    @(Body-Lines $WTSV | ForEach-Object { $c = $_ -split "`t"; if ($c.Count -ge 2 -and $c[1] -match '^\d+$') { [int]$c[1] } } | Where-Object { $_ -gt 0 })
-}
-function All-Gui-Pids {
-    @((@(Gui-Pids) + @(Tsv-Pids)) | Where-Object { Is-OurGui $_ } | Sort-Object -Unique)
+function Run-Procs {
+    @(Get-CimInstance Win32_Process | Where-Object {
+        ($_.ExecutablePath -and $_.ExecutablePath.StartsWith("$W\", [StringComparison]::OrdinalIgnoreCase)) -or
+        ($script:TrackedParents.Contains([int]$_.ParentProcessId))
+    })
 }
 function Gone([int]$PidVal) {
     if ($PidVal -le 0) { return $true }
@@ -296,23 +343,37 @@ function Close-Win([int]$PidVal) {
 }
 function Stop-Pids([int[]]$Pids) {
     foreach ($id in @($Pids | Sort-Object -Unique)) {
-        if ($id -gt 0 -and -not (Gone $id)) { Stop-Process -Id $id -Force -ErrorAction SilentlyContinue }
+        if ($id -gt 0 -and (Is-OurProcess $id)) { Stop-Process -Id $id -Force -ErrorAction SilentlyContinue }
     }
+    $ok = $true
     foreach ($id in @($Pids | Sort-Object -Unique)) {
-        [void](Wait-For 10 { Gone $id })
+        if ($id -gt 0 -and -not (Wait-For 10 { Gone $id })) { $ok = $false }
     }
+    $ok
 }
 function Stop-Daemon {
     $d = Daemon-Pid
-    if ($d -gt 0) {
+    if ($d -gt 0 -and (Is-OurProcess $d)) {
         Stop-Process -Id $d -Force -ErrorAction SilentlyContinue
-        [void](Wait-For 10 { Gone $d })
+        return (Wait-For 10 { Gone $d })
     }
+    $d -eq 0
 }
 function Teardown {
-    Stop-Pids (All-Gui-Pids)
-    Stop-Daemon
+    $guis = @(Gui-Pids)
+    foreach ($pr in (Run-Procs)) {
+        if ($pr.ExecutablePath -and $pr.ExecutablePath -ieq $Exe -and "$($pr.CommandLine)" -notmatch '\bdaemon\b') {
+            $guis += [int]$pr.ProcessId
+        }
+    }
+    [void](Stop-Pids $guis)
+    $dOk = Stop-Daemon
+    foreach ($pr in (Run-Procs)) {
+        $id = [int]$pr.ProcessId
+        if ($id -ne $PID) { Stop-Process -Id $id -Force -ErrorAction SilentlyContinue }
+    }
     Start-Sleep -Milliseconds 500
+    $dOk
 }
 function Start-Win([string[]]$ArgsList = @(), [string]$Cwd = "", [hashtable]$ExtraEnv = @{}) {
     if (-not $Cwd) { $Cwd = $R }
@@ -327,13 +388,22 @@ function Start-Win([string[]]$ArgsList = @(), [string]$Cwd = "", [hashtable]$Ext
         foreach ($k in $savedEnv.Keys) { [Environment]::SetEnvironmentVariable($k, $savedEnv[$k]) }
     }
     $script:Gui = $pr
-    [void](Wait-For 15 { (Gui-Pids) -contains $pr.Id })
+    [void]$script:TrackedParents.Add([int]$pr.Id)
+    $drawn = Wait-For 15 { (Gui-Pids) -contains $pr.Id }
+    if (-not $drawn) { Write-Host "DIAG Start-Win: pid $($pr.Id) did not appear drawn on $(Quiet-Desktop)" }
     Start-Sleep 2
+    [void](Daemon-Pid)
     [int]$pr.Id
 }
 
 function Send-Quiet([scriptblock]$Do) {
-    try { & $Do } catch { Bad "keys" "$_"; Teardown; Total "windows (Windows)" -Stopped; exit 2 }
+    try { & $Do } catch {
+        $script:Aborted = $true
+        Bad "keys" "$_"
+        [void](Teardown)
+        Total "windows (Windows)" -Stopped
+        exit 2
+    }
 }
 function K([int]$PidVal, [string[]]$Chords) {
     Send-Quiet { foreach ($c in $Chords) { Quiet-Chord $PidVal $c 500 } }
@@ -377,17 +447,15 @@ function Mirror-Is-W1 {
 
 try {
     $g1 = Start-Win @("--cols", "100", "--rows", "26")
-    $fg = [HW]::GetForegroundWindow(); $fp = 0; [void][HW]::GetWindowThreadProcessId($fg, [ref]$fp)
-    if ($fp -ne $g1) { Ok "quiet desktop: the desktop in use kept its foreground window" } else { Bad "focus" "haetty took active desktop foreground" }
-
     K $g1 @("ctrl+shift+1", "ctrl+shift+2")
     [void](Wait-For 10 { (Tabs-Of $W1F) -eq 3 -and (NRun) -eq 3 })
     if ((Tabs-Of $W1F) -eq 3 -and (NRun) -eq 3) { Ok "(1) setup: window w1 with 3 tabs, saved in last/w1.tsv" } else { Bad "(1) setup" "$(Tabs-Of $W1F) rows in w1.tsv, $(NRun) sessions" }
 
     $activeRow = @(Body-Lines $W1F | Where-Object { ($_ -split "`t")[5] -eq "1" } | Select-Object -First 1)
     $moved4 = if ($activeRow.Count) { (($activeRow[0] -split "`t")[0..3] -join "`t") } else { "" }
-    $ms = if ($activeRow.Count -and ($activeRow[0] -split "`t").Count -ge 13) { ($activeRow[0] -split "`t")[12] } else { Sid-At 3 }
-    $g0 = Grid-Of $ms
+    $col13 = if ($activeRow.Count -and ($activeRow[0] -split "`t").Count -ge 13) { ($activeRow[0] -split "`t")[12] } else { "" }
+    $ms = if ($col13) { $col13 } else { Sid-At 3 }
+    $g0 = if ($ms) { Grid-Of $ms } else { "" }
 
     Pal $g1 "move tab to new window"
     [void](Wait-For 15 { (Gui-Pids).Count -eq 2 })
@@ -412,138 +480,162 @@ try {
     if (Mirror-Is-W1) { Ok "(1) last.tsv: #windows w1,w2 and only w1's rows" } else { Bad "(1) mirror" "$(Win-Line $LASTF); $(Tabs-Of $LASTF) rows" }
 
     Start-Sleep 1
-    if ((Grid-Of $ms) -eq $g0) { Ok "(1) the moved session keeps its grid ($g0)" } else { Bad "(1) moved grid" "$g0 -> $(Grid-Of $ms)" }
-    if ((Sess-Of $W2F) -eq $ms) { Ok "(1) w2.tsv's session column names the moved session" } else { Bad "(1) w2 session" "'$(Sess-Of $W2F)' vs '$ms'" }
+    if ($ms -and $g0 -and (Grid-Of $ms) -eq $g0) { Ok "(1) the moved session keeps its grid ($g0)" } else { Bad "(1) moved grid" "ms='$ms' $g0 -> $(Grid-Of $ms)" }
+    if ($ms -and (Sess-Of $W2F) -eq $ms) { Ok "(1) w2.tsv's session column names the moved session" } else { Bad "(1) w2 session" "'$(Sess-Of $W2F)' vs '$ms'" }
 
     K $g2 @("ctrl+shift+3")
     [void](Wait-For 10 { (Tabs-Of $W2F) -eq 2 })
     if ((Tabs-Of $W2F) -eq 2 -and (Tabs-Of $W1F) -eq 2) { Ok "(1) a new tab in w2: w2.tsv 2 rows, w1.tsv still 2" } else { Bad "(1) w2 tab" "w1 $(Tabs-Of $W1F), w2 $(Tabs-Of $W2F)" }
 
-    [void](Wait-For 10 { ((Sess-Of $W2F) -split ' ' | Where-Object { $_ }).Count -eq 2 })
+    $s2Ready = Wait-For 10 { ((Sess-Of $W2F) -split ' ' | Where-Object { $_ }).Count -eq 2 }
     $b1 = Sess-Of $W1F; $b2 = Sess-Of $W2F; $n0 = NRun; $r1Rows = Rows4 $W1F; $r2Rows = Rows4 $W2F
-    Write-Host "INFO before the kill: w1 sessions $b1; w2 sessions $b2; $n0 sessions"
+    Write-Host "INFO before the kill: w1 sessions $b1; w2 sessions $b2; $n0 sessions (w2 ready=$s2Ready)"
 
-    Stop-Pids @($g1, $g2)
+    $d1a = Daemon-Pid
+    $killedGuis = Stop-Pids @($g1, $g2)
     [void](Start-Win)
     [void](Wait-For 20 { (Gui-Pids).Count -eq 2 -and (Rows-Live) })
-    if ((Gui-Pids).Count -eq 2 -and (Win-Ids) -eq "w1 w2" -and (Rows-Live)) {
+    if ($killedGuis -and (Gui-Pids).Count -eq 2 -and (Win-Ids) -eq "w1 w2" -and (Rows-Live)) {
         Ok "(1a) GUIs killed, daemon alive, one start: two windows, windows.tsv w1, w2 with their pids"
     } else {
-        Bad "(1a) restore" "$((Gui-Pids).Count) windows ($((Gui-Pids) -join ' ')), ids '$(Win-Ids)', pids $(Row-Field 'w1' 2)/$(Row-Field 'w2' 2)"
+        Bad "(1a) restore" "killed=$killedGuis $((Gui-Pids).Count) windows ($((Gui-Pids) -join ' ')), ids '$(Win-Ids)', pids $(Row-Field 'w1' 2)/$(Row-Field 'w2' 2)"
     }
-    [void](Wait-For 15 { (Sess-Of $W1F) -eq $b1 -and (Sess-Of $W2F) -eq $b2 })
-    if ((Sess-Of $W1F) -eq $b1 -and (Sess-Of $W2F) -eq $b2) {
+    [void](Wait-For 15 { $b1 -and $b2 -and (Sess-Of $W1F) -eq $b1 -and (Sess-Of $W2F) -eq $b2 })
+    if ($b1 -and $b2 -and (Sess-Of $W1F) -eq $b1 -and (Sess-Of $W2F) -eq $b2) {
         Ok "(1a) each window's session column holds the same sessions as before"
     } else {
-        Bad "(1a) sessions" "w1 '$(Sess-Of $W1F)' w2 '$(Sess-Of $W2F)'"
+        Bad "(1a) sessions" "w1 '$(Sess-Of $W1F)' vs '$b1', w2 '$(Sess-Of $W2F)' vs '$b2'"
     }
     if ((NRun) -eq $n0 -and (All-One)) { Ok "(1a) $n0 sessions, none reopened, each attached once" } else { Bad "(1a) attach" "$(NRun) sessions" }
 
-    Teardown
+    $daemonDown = Teardown
     [void](Start-Win)
     [void](Wait-For 20 { (Gui-Pids).Count -eq 2 -and (Tabs-Of $W1F) -eq 2 -and (Tabs-Of $W2F) -eq 2 -and (NRun) -eq 4 })
-    if ((Gui-Pids).Count -eq 2 -and (Rows4 $W1F) -eq $r1Rows -and (Rows4 $W2F) -eq $r2Rows) {
-        Ok "(1b) GUIs and daemon stopped, one start: two windows, w1.tsv and w2.tsv rows as before"
+    $d1b = Daemon-Pid
+    if ($daemonDown -and $d1b -gt 0 -and $d1b -ne $d1a -and (Gui-Pids).Count -eq 2 -and (Rows4 $W1F) -eq $r1Rows -and (Rows4 $W2F) -eq $r2Rows) {
+        Ok "(1b) GUIs and daemon stopped (daemon $d1a -> $d1b), one start: two windows, w1.tsv and w2.tsv rows as before"
     } else {
-        Bad "(1b) restore" "$((Gui-Pids).Count) windows; w1 $(Tabs-Of $W1F) w2 $(Tabs-Of $W2F)"
+        Bad "(1b) restore" "daemonDown=$daemonDown d=$d1a->$d1b $((Gui-Pids).Count) windows; w1 $(Tabs-Of $W1F) w2 $(Tabs-Of $W2F)"
     }
     [void](Wait-For 10 { ((Sess-Of $W1F) -split ' ' | Where-Object { $_ }).Count -eq 2 -and ((Sess-Of $W2F) -split ' ' | Where-Object { $_ }).Count -eq 2 })
     $both = (@(((Sess-Of $W1F) -split ' ') + ((Sess-Of $W2F) -split ' ') | Where-Object { $_ } | Sort-Object) -join ' ')
-    if ((NRun) -eq 4 -and $both -eq (Running-Ids) -and (All-One)) {
+    if ((NRun) -eq 4 -and $both -and $both -eq (Running-Ids) -and (All-One)) {
         Ok "(1b) sessions = rows: 4 sessions, each reopened once and attached once"
     } else {
         Bad "(1b) sessions" "$(NRun) running; rows '$both' vs '$(Running-Ids)'"
     }
     if ((Win-Line "$T\previous.tsv") -eq "#windows w1,w2") { Ok "(1b) previous.tsv has #windows w1,w2" } else { Bad "(1b) previous" "'$(Win-Line "$T\previous.tsv")'" }
-    Teardown
+    [void](Teardown)
     Remove-Item -Recurse -Force $T -ErrorAction SilentlyContinue
 
     $g1 = Start-Win @("--cols", "100", "--rows", "26")
     K $g1 @("ctrl+shift+1")
-    [void](Wait-For 10 { (NRun) -eq 2 })
+    $twoUp = Wait-For 10 { (NRun) -eq 2 }
     $s1 = Sid-At 1; $s2 = Sid-At 2
     $g2 = Start-Win @("gui") $R @{ HAETTY_ATTACH = $s1 }
     [void](Wait-For 10 { (Row-Field "w2" 2) -eq "$g2" -and (Field-Of $s1 "attached") -eq "2" })
-    if ((Row-Field "w2" 2) -eq "$g2" -and (Field-Of $s1 "attached") -eq "2") {
+    if ($twoUp -and $s1 -and $s2 -and (Row-Field "w2" 2) -eq "$g2" -and (Field-Of $s1 "attached") -eq "2") {
         Ok "(2) a window started with HAETTY_ATTACH=S1 joins as w2 and shows S1 (attached 2)"
     } else {
-        Bad "(2) join" "w2 pid '$(Row-Field 'w2' 2)' vs $g2, S1 attached $(Field-Of $s1 'attached')"
+        Bad "(2) join" "twoUp=$twoUp s1='$s1' s2='$s2' w2 pid '$(Row-Field 'w2' 2)' vs $g2, S1 attached $(Field-Of $s1 'attached')"
     }
     K $g2 @("ctrl+shift+2")
     [void](Wait-For 10 { (NRun) -eq 3 })
     $s3 = Sid-At 3
     if ($s3) { Ok "(2) a new tab in w2 (S3)" } else { Bad "(2) S3" "$(NRun) sessions" }
-    [void](Close-Win $g2)
+    $w2Closed = Close-Win $g2
     [void](Wait-For 10 { (Field-Of $s1 "attached") -eq "1" })
-    if ((Gone $g2) -and (Field-Of $s1 "state") -eq "running" -and (Field-Of $s1 "attached") -eq "1") {
+    if ($w2Closed -and (Gone $g2) -and (Field-Of $s1 "state") -eq "running" -and (Field-Of $s1 "attached") -eq "1") {
         Ok "(2) w2 closed (WM_CLOSE): S1 keeps running, attached 1"
     } else {
-        Bad "(2) shared" "w2 gone=$(Gone $g2); S1 $(Field-Of $s1 'state') attached $(Field-Of $s1 'attached')"
+        Bad "(2) shared" "w2Closed=$w2Closed gone=$(Gone $g2); S1 $(Field-Of $s1 'state') attached $(Field-Of $s1 'attached')"
     }
     [void](Wait-For 10 { (Field-Of $s3 "state") -ne "running" })
-    if ((Field-Of $s3 "state") -ne "running") { Ok "(2) S3, shown only in w2, was closed" } else { Bad "(2) S3 kept" "$(Field-Of $s3 'state')" }
+    if ($s3 -and (Field-Of $s3 "state") -ne "running") { Ok "(2) S3, shown only in w2, was closed" } else { Bad "(2) S3 kept" "$(Field-Of $s3 'state')" }
     if (-not (Gone $g1) -and (Gui-Pids).Count -eq 1) { Ok "(2) w1 still runs" } else { Bad "(2) w1" "$((Gui-Pids).Count) windows" }
     $c2 = Row-Field "w2" 12
     if ($c2 -and $c2 -ne "0") { Ok "(2) windows.tsv: w2 closed ($c2)" } else { Bad "(2) closed column" "'$c2'" }
     $r1Keep = Rows-Cols $W1F (0..3)
-    [void](Close-Win $g1)
+    $w1Closed = Close-Win $g1
     [void](Wait-For 10 { (Field-Of $s1 "state") -ne "running" -and (Field-Of $s2 "state") -ne "running" })
-    if ((Field-Of $s1 "state") -ne "running" -and (Field-Of $s2 "state") -ne "running") {
+    if ($w1Closed -and $s1 -and $s2 -and (Field-Of $s1 "state") -ne "running" -and (Field-Of $s2 "state") -ne "running") {
         Ok "(2) the last window's close ends S1 and S2"
     } else {
-        Bad "(2) last close" "S1 $(Field-Of $s1 'state'), S2 $(Field-Of $s2 'state')"
+        Bad "(2) last close" "w1Closed=$w1Closed S1 $(Field-Of $s1 'state'), S2 $(Field-Of $s2 'state')"
     }
     if ((Rows-Cols $LASTF (0..3)) -eq $r1Keep -and (Tabs-Of $LASTF) -eq 2) {
         Ok "(2) last.tsv still lists w1's 2 tabs"
     } else {
         Bad "(2) set kept" "$(Tabs-Of $LASTF) rows"
     }
-    Teardown
+    [void](Teardown)
 
     Fixture-One (@("w1", "0", "30000", "25000", "0", "0", "800", "600", "HDMI-9", "1", "0", "0", "0") -join "`t")
     $g1 = Start-Win
     $gm = [QuietWin]::Geom((Quiet-Desktop), $g1)
-    Write-Host "INFO (3) window at $($gm[0]),$($gm[1]) inner $($gm[2])x$($gm[3]) outer $($gm[5])x$($gm[6]) mon ($($gm[7]),$($gm[8]) $($gm[9])x$($gm[10]))"
-    if ($gm -and $gm[0] -ge ($gm[7] - 16) -and $gm[1] -ge ($gm[8] - 16) -and ($gm[0] + $gm[5]) -le ($gm[7] + $gm[9] + 16) -and ($gm[1] + $gm[6]) -le ($gm[8] + $gm[10] + 16)) {
-        Ok "(3) saved on missing monitor HDMI-9 at 30000,25000: the window is inside the monitor"
+    $realMon = [QuietWin]::MonitorName((Quiet-Desktop), $g1)
+    if ($gm) {
+        Write-Host "INFO (3) window at $($gm[0]),$($gm[1]) inner $($gm[2])x$($gm[3]) outer $($gm[5])x$($gm[6]) mon '$realMon' ($($gm[7]),$($gm[8]) $($gm[9])x$($gm[10]))"
+        if ($gm[0] -ge ($gm[7] - 8) -and $gm[1] -ge $gm[8] -and ($gm[0] + $gm[2]) -le ($gm[7] + $gm[9]) -and ($gm[1] + $gm[3]) -le ($gm[8] + $gm[10])) {
+            Ok "(3) saved on missing monitor HDMI-9 at 30000,25000: the window is inside the monitor"
+        } else {
+            Bad "(3) placement" "$($gm -join ',')"
+        }
     } else {
-        Bad "(3) placement" "$($gm -join ',')"
+        Bad "(3) placement" "no drawn window for pid $g1"
     }
     [void](Close-Win $g1)
     $mon = Row-Field "w1" 9
-    if ($mon -and $mon -ne "HDMI-9") { Ok "(3) after the save its row names the real monitor ($mon)" } else { Bad "(3) monitor" "'$mon'" }
+    $monWant = Esc-Tsv $realMon
+    if ($mon -and $mon -ne "HDMI-9" -and $realMon -and ($mon -ieq $monWant -or $mon -ieq $realMon)) {
+        Ok "(3) after the save its row names the real monitor ($mon)"
+    } else {
+        Bad "(3) monitor" "'$mon' vs real '$realMon'"
+    }
 
     $g1 = Start-Win
     $gm0 = [QuietWin]::Geom((Quiet-Desktop), $g1)
-    $mx = $gm0[7]; $my = $gm0[8]
-    [void][QuietWin]::MoveSize((Quiet-Desktop), $g1, ($mx + 220), ($my + 140), 900, 600)
-    [void](Wait-For 6 { (Row-Field "w1" 3) -eq "220" -and (Row-Field "w1" 4) -eq "140" })
-    Start-Sleep -Milliseconds 1500
-    $gm1 = [QuietWin]::Geom((Quiet-Desktop), $g1)
-    if ("$(Row-Field 'w1' 3),$(Row-Field 'w1' 4)" -eq "220,140") {
-        Ok "(4) moved to 220,140: windows.tsv x, y = 220, 140"
+    if ($gm0) {
+        $mx = $gm0[7]; $my = $gm0[8]
+        [void][QuietWin]::MoveSize((Quiet-Desktop), $g1, ($mx + 220), ($my + 140), 900, 600)
+        [void](Wait-For 6 { (Row-Field "w1" 3) -eq "220" -and (Row-Field "w1" 4) -eq "140" })
+        Start-Sleep -Milliseconds 1500
+        $gm1 = [QuietWin]::Geom((Quiet-Desktop), $g1)
+        if ("$(Row-Field 'w1' 3),$(Row-Field 'w1' 4)" -eq "220,140") {
+            Ok "(4) moved to 220,140: windows.tsv x, y = 220, 140"
+        } else {
+            Bad "(4) position" "row $(Row-Field 'w1' 3),$(Row-Field 'w1' 4)"
+        }
+        $sw = Row-Field "w1" 7; $sh = Row-Field "w1" 8
+        if ($gm1 -and ("${sw}x$sh" -eq "900x600" -or ("${sw}x$sh" -eq "$($gm1[2])x$($gm1[3])" -and $sw -ne "0"))) {
+            Ok "(4) sized to 900x600: windows.tsv width, height = ${sw}x$sh"
+        } else {
+            Bad "(4) size" "row ${sw}x$sh"
+        }
+        [void](Close-Win $g1)
+        $g1 = Start-Win
+        $gm2 = [QuietWin]::Geom((Quiet-Desktop), $g1)
+        if ($gm2) {
+            $rx = $gm2[0] - $gm2[7]; $ry = $gm2[1] - $gm2[8]
+            Write-Host "INFO (4) after restart: rel $rx,$ry inner $($gm2[2])x$($gm2[3])"
+            if ("$rx,$ry" -eq "220,140") { Ok "(4) restarted (no --cols/--rows): position 220,140 again" } else { Bad "(4) restored position" "$rx,$ry" }
+            if ("$($gm2[2])x$($gm2[3])" -eq "${sw}x$sh") { Ok "(4) restarted: the same size ${sw}x$sh" } else { Bad "(4) restored size" "$($gm2[2])x$($gm2[3]) vs ${sw}x$sh" }
+        } else {
+            Bad "(4) restored position" "no drawn window for pid $g1"
+            Bad "(4) restored size" "no drawn window for pid $g1"
+        }
     } else {
-        Bad "(4) position" "row $(Row-Field 'w1' 3),$(Row-Field 'w1' 4)"
+        Bad "(4) position" "no drawn window for pid $g1"
+        Bad "(4) size" "no drawn window for pid $g1"
+        Bad "(4) restored position" "skipped (no initial window)"
+        Bad "(4) restored size" "skipped (no initial window)"
     }
-    $sw = Row-Field "w1" 7; $sh = Row-Field "w1" 8
-    if ("${sw}x$sh" -eq "900x600" -or ("${sw}x$sh" -eq "$($gm1[2])x$($gm1[3])" -and $sw -ne "0")) {
-        Ok "(4) sized to 900x600: windows.tsv width, height = ${sw}x$sh"
-    } else {
-        Bad "(4) size" "row ${sw}x$sh, window $($gm1[2])x$($gm1[3])"
-    }
-    [void](Close-Win $g1)
-    $g1 = Start-Win
-    $gm2 = [QuietWin]::Geom((Quiet-Desktop), $g1)
-    $rx = $gm2[0] - $gm2[7]; $ry = $gm2[1] - $gm2[8]
-    Write-Host "INFO (4) after restart: rel $rx,$ry inner $($gm2[2])x$($gm2[3])"
-    if ("$rx,$ry" -eq "220,140") { Ok "(4) restarted (no --cols/--rows): position 220,140 again" } else { Bad "(4) restored position" "$rx,$ry" }
-    if ("$($gm2[2])x$($gm2[3])" -eq "${sw}x$sh") { Ok "(4) restarted: the same size ${sw}x$sh" } else { Bad "(4) restored size" "$($gm2[2])x$($gm2[3]) vs ${sw}x$sh" }
-    Teardown
+    [void](Teardown)
     Remove-Item -Recurse -Force $T -ErrorAction SilentlyContinue
 
     $g1 = Start-Win @("--cols", "100", "--rows", "26")
     K $g1 @("ctrl+shift+1", "ctrl+shift+2")
-    [void](Wait-For 10 { (NRun) -eq 3 })
+    $threeUp = Wait-For 10 { (NRun) -eq 3 }
     Start-Sleep 3
     $m1 = Mem-Of $g1
     Pal $g1 "move tab to new window"
@@ -556,15 +648,17 @@ try {
     $g3 = New-GuiPid @($g1, $g2)
     Start-Sleep 3
     $m3 = Mem-Of $g3
-    Write-Host "INFO memory: w1 WS $($m1.ws) MB priv $($m1.priv) MB; w2 WS $($m2.ws) MB priv $($m2.priv) MB; w3 WS $($m3.ws) MB priv $($m3.priv) MB"
-    if ($m1 -and $m2 -and $m3 -and $m1.ws -gt 0 -and $m2.ws -gt 0 -and $m3.ws -gt 0) {
+    if ($m1 -and $m2 -and $m3) {
+        Write-Host "INFO memory: w1 WS $($m1.ws) MB priv $($m1.priv) MB; w2 WS $($m2.ws) MB priv $($m2.priv) MB; w3 WS $($m3.ws) MB priv $($m3.priv) MB"
+    }
+    if ($threeUp -and $m1 -and $m2 -and $m3 -and $m1.ws -gt 0 -and $m1.priv -gt 0 -and $m2.ws -gt 0 -and $m2.priv -gt 0 -and $m3.ws -gt 0 -and $m3.priv -gt 0) {
         Ok "(5) working set and private bytes read for each of the three window processes"
     } else {
-        Bad "(5) memory" "pids $g1 $g2 $g3"
+        Bad "(5) memory" "threeUp=$threeUp pids $g1 $g2 $g3"
     }
     [void](Wait-For 10 { (Row-Field "w3" 2) -eq "$g3" })
-    if ((Row-Field "w3" 2) -eq "$g3") { Ok "(5) the third window takes the id w3" } else { Bad "(5) w3" "ids '$(Win-Ids)'" }
-    Teardown
+    if ($g3 -gt 0 -and (Row-Field "w3" 2) -eq "$g3") { Ok "(5) the third window takes the id w3" } else { Bad "(5) w3" "ids '$(Win-Ids)'" }
+    [void](Teardown)
     Remove-Item -Recurse -Force $T -ErrorAction SilentlyContinue
 
     $curScale = 1.0
@@ -576,17 +670,17 @@ try {
     [void](Wait-For 10 { (NRun) -eq 1 })
     $s1 = Sid-At 1
     $gm6 = [QuietWin]::Geom((Quiet-Desktop), $g1)
-    if ((Grid-Of $s1) -eq "100x30") {
+    if ($s1 -and (Grid-Of $s1) -eq "100x30") {
         Ok "(6) saved at scale $savedScale, restored at scale ${curScale}: the grid in cells (100x30)"
     } else {
         Bad "(6) cells" "$(Grid-Of $s1)"
     }
-    if ($gm6 -and $gm6[2] -lt 3000) {
+    if ($gm6 -and $gm6[2] -gt 0 -and $gm6[2] -lt 3000) {
         Ok "(6) the window is not 3000 px wide ($($gm6[2])x$($gm6[3]))"
     } else {
-        Bad "(6) pixels" "$($gm6[2])x$($gm6[3])"
+        Bad "(6) pixels" $(if ($gm6) { "$($gm6[2])x$($gm6[3])" } else { "no drawn window" })
     }
-    Teardown
+    [void](Teardown)
     Remove-Item -Recurse -Force $T -ErrorAction SilentlyContinue
 
     $layout = "cols=0,0.5,1 rows=0,1 cells=0,0,1,1;1,0,2,1 focus=1"
@@ -637,46 +731,51 @@ try {
 
     [void][QuietWin]::CloseWin((Quiet-Desktop), $g2)
     [void][QuietWin]::CloseWin((Quiet-Desktop), $g1)
-    [void](Wait-For 15 { (Gone $g2) -and (Gone $g1) })
-    Write-Host "INFO (9) closed: w1 at $(Row-Field 'w1' 12), w2 at $(Row-Field 'w2' 12)"
+    $bothGone = Wait-For 15 { (Gone $g2) -and (Gone $g1) }
+    Write-Host "INFO (9) closed: w1 at $(Row-Field 'w1' 12), w2 at $(Row-Field 'w2' 12) (bothGone=$bothGone)"
     [void](Start-Win)
     [void](Wait-For 20 { (Gui-Pids).Count -eq 2 -and (Rows-Live) })
-    if ((Gui-Pids).Count -eq 2 -and (Win-Ids) -eq "w1 w2" -and (Rows-Live)) {
+    if ($bothGone -and (Gui-Pids).Count -eq 2 -and (Win-Ids) -eq "w1 w2" -and (Rows-Live)) {
         Ok "(9) two windows closed within 1 s: both reopened"
     } else {
-        Bad "(9) together" "$((Gui-Pids).Count) windows, ids '$(Win-Ids)'"
+        Bad "(9) together" "bothGone=$bothGone $((Gui-Pids).Count) windows, ids '$(Win-Ids)'"
     }
     $g1 = [int](Row-Field "w1" 2); $g2 = [int](Row-Field "w2" 2)
-    [void](Close-Win $g2)
+    $g2Gone = Close-Win $g2
     Start-Sleep 6
-    [void](Close-Win $g1)
+    $g1Gone = Close-Win $g1
     $cc0 = Closed-In $R2
     $g1 = Start-Win
     Start-Sleep 5
-    if ((Gui-Pids).Count -eq 1 -and (Win-Line $LASTF) -eq "#windows w1") {
+    if ($g2Gone -and $g1Gone -and (Gui-Pids).Count -eq 1 -and (Win-Line $LASTF) -eq "#windows w1") {
         Ok "(9) w2 closed, w1 closed 6 s later: only w1 reopened"
     } else {
-        Bad "(9) alone" "$((Gui-Pids).Count) windows, $(Win-Line $LASTF)"
+        Bad "(9) alone" "g2Gone=$g2Gone g1Gone=$g1Gone $((Gui-Pids).Count) windows, $(Win-Line $LASTF)"
     }
     if ((Closed-In $R2) -gt $cc0) { Ok "(9) w2's tab is in closed.tsv (Reopen a closed tab)" } else { Bad "(9) closed.tsv" "$cc0 -> $(Closed-In $R2)" }
 
     [void][QuietWin]::Maximize((Quiet-Desktop), $g1)
-    [void](Wait-For 5 { $gmM = [QuietWin]::Geom((Quiet-Desktop), $g1); $gmM -and $gmM[4] -eq 1 })
-    [void](Close-Win $g1)
-    if ((Row-Field "w1" 11) -eq "1") { Ok "(10) maximized and closed: windows.tsv maximized = 1" } else { Bad "(10) saved" "maximized '$(Row-Field 'w1' 11)'" }
+    $didMax = Wait-For 5 { $gmM = [QuietWin]::Geom((Quiet-Desktop), $g1); $gmM -and $gmM[4] -eq 1 }
+    $maxClosed = Close-Win $g1
+    if ($didMax -and $maxClosed -and (Row-Field "w1" 11) -eq "1") { Ok "(10) maximized and closed: windows.tsv maximized = 1" } else { Bad "(10) saved" "didMax=$didMax closed=$maxClosed maximized '$(Row-Field 'w1' 11)'" }
     $g1 = Start-Win
     [void](Wait-For 6 { $gmR = [QuietWin]::Geom((Quiet-Desktop), $g1); $gmR -and $gmR[4] -eq 1 })
     $gmMax = [QuietWin]::Geom((Quiet-Desktop), $g1)
-    if ($gmMax -and $gmMax[4] -eq 1) { Ok "(10) restarted: the window is maximized again (IsZoomed)" } else { Bad "(10) restored" "zoomed=$($gmMax[4])" }
+    if ($gmMax -and $gmMax[4] -eq 1) { Ok "(10) restarted: the window is maximized again (IsZoomed)" } else { Bad "(10) restored" $(if ($gmMax) { "zoomed=$($gmMax[4])" } else { "no drawn window" }) }
 } catch {
     Bad "script error" "$($_.InvocationInfo.ScriptName):$($_.InvocationInfo.ScriptLineNumber): $($_.Exception.Message)"
 } finally {
-    Teardown
-    $left = @(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith("$W\", [StringComparison]::OrdinalIgnoreCase) })
-    foreach ($pr in $left) { Stop-Process -Id $pr.ProcessId -Force -ErrorAction SilentlyContinue }
+    [void](Teardown)
     Start-Sleep -Milliseconds 500
-    $rem = @(All-Gui-Pids).Count + @(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith("$W\", [StringComparison]::OrdinalIgnoreCase) }).Count
-    if ($rem -eq 0) { Ok "no process of this run is left" } else { Bad "leftovers" "$rem process(es) left" }
+    if (-not $script:Aborted) {
+        $remProcs = @(Run-Procs | Where-Object { [int]$_.ProcessId -ne $PID })
+        $liveDaemon = Daemon-Pid
+        if ($remProcs.Count -eq 0 -and $liveDaemon -eq 0) {
+            Ok "no process of this run is left"
+        } else {
+            Bad "leftovers" "$($remProcs.Count) process(es), daemon=$liveDaemon"
+        }
+    }
 }
 Total "windows (Windows)"
 exit (Get-HaettyFailed)
