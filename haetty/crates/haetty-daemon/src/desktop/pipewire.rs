@@ -469,6 +469,46 @@ struct Grabbed {
     cursor: Option<CursorPos>,
 }
 
+fn publish_into(st: &mut State, fmt: Negotiated, g: Grabbed, skipped: Option<Vec<Rect>>, stamp: u64) -> bool {
+    match g.data {
+        Some(data) => {
+            let mut damage = merge_damage(skipped, g.damage);
+            if let Some(old) = st.pending.take() {
+                damage = merge_damage(damage, old.damage);
+                st.spare = old.data;
+            }
+            let cursor = g.cursor.or(st.last_cursor.clone());
+            st.last_cursor = cursor.clone();
+            st.cursor_update = None;
+            st.pending = Some(Captured {
+                width: fmt.width,
+                height: fmt.height,
+                stride: fmt.width as usize * 4,
+                data,
+                damage,
+                cursor,
+                stamp_ms: stamp,
+            });
+            true
+        }
+        None => {
+            st.carry = merge_damage(skipped, g.damage);
+            let Some(c) = g.cursor else {
+                return false;
+            };
+            if st.last_cursor.as_ref() == Some(&c) {
+                return false;
+            }
+            st.last_cursor = Some(c.clone());
+            match st.pending.as_mut() {
+                Some(p) => p.cursor = Some(c),
+                None => st.cursor_update = Some(Some(c)),
+            }
+            true
+        }
+    }
+}
+
 impl Shared {
     fn fail(&self, st: &mut State, why: String) {
         if st.error.is_none() {
@@ -580,42 +620,8 @@ impl Shared {
     }
 
     fn publish(&self, st: &mut State, fmt: Negotiated, g: Grabbed, skipped: Option<Vec<Rect>>, stamp: u64) {
-        match g.data {
-            Some(data) => {
-                let mut damage = merge_damage(skipped, g.damage);
-                if let Some(old) = st.pending.take() {
-                    damage = merge_damage(damage, old.damage);
-                    st.spare = old.data;
-                }
-                let cursor = g.cursor.or(st.last_cursor.clone());
-                st.last_cursor = cursor.clone();
-                st.cursor_update = None;
-                st.pending = Some(Captured {
-                    width: fmt.width,
-                    height: fmt.height,
-                    stride: fmt.width as usize * 4,
-                    data,
-                    damage,
-                    cursor,
-                    stamp_ms: stamp,
-                });
-                self.cv.notify_all();
-            }
-            None => {
-                st.carry = merge_damage(skipped, g.damage);
-                let Some(c) = g.cursor else {
-                    return;
-                };
-                if st.last_cursor.as_ref() == Some(&c) {
-                    return;
-                }
-                st.last_cursor = Some(c.clone());
-                match st.pending.as_mut() {
-                    Some(p) => p.cursor = Some(c),
-                    None => st.cursor_update = Some(Some(c)),
-                }
-                self.cv.notify_all();
-            }
+        if publish_into(st, fmt, g, skipped, stamp) {
+            self.cv.notify_all();
         }
     }
 
@@ -907,6 +913,72 @@ impl Source for Stream {
 
 #[cfg(test)]
 mod tests {
+    fn empty_state() -> State {
+        State {
+            pending: None,
+            spare: Vec::new(),
+            format: None,
+            cursor_update: None,
+            last_cursor: None,
+            carry: Some(Vec::new()),
+            error: None,
+            seen_paused: false,
+        }
+    }
+
+    fn r(x: u16) -> Rect {
+        Rect { x, y: 0, w: 4, h: 4 }
+    }
+
+    const FMT: Negotiated = Negotiated { format: FORMAT_BGRX, width: 4, height: 4 };
+
+    #[test]
+    fn the_damage_of_a_buffer_without_pixels_reaches_the_next_picture() {
+        let mut st = empty_state();
+        let nothing = Grabbed { data: None, damage: Some(vec![r(1)]), cursor: None };
+        assert!(!publish_into(&mut st, FMT, nothing, Some(Vec::new()), 1));
+        assert_eq!(st.carry, Some(vec![r(1)]));
+        let skipped = st.carry.replace(Vec::new());
+        let picture = Grabbed { data: Some(vec![0; 64]), damage: Some(vec![r(2)]), cursor: None };
+        assert!(publish_into(&mut st, FMT, picture, skipped, 2));
+        let p = st.pending.as_ref().map(|p| p.damage.clone());
+        assert_eq!(p, Some(Some(vec![r(1), r(2)])));
+    }
+
+    #[test]
+    fn unknown_damage_anywhere_makes_the_next_picture_unknown() {
+        let mut st = empty_state();
+        let nothing = Grabbed { data: None, damage: None, cursor: None };
+        publish_into(&mut st, FMT, nothing, Some(Vec::new()), 1);
+        assert_eq!(st.carry, None);
+        let skipped = st.carry.take();
+        let picture = Grabbed { data: Some(vec![0; 64]), damage: Some(vec![r(2)]), cursor: None };
+        publish_into(&mut st, FMT, picture, skipped, 2);
+        assert_eq!(st.pending.as_ref().map(|p| p.damage.clone()), Some(None));
+    }
+
+    #[test]
+    fn a_picture_not_yet_taken_is_merged_into_the_next_and_its_memory_reused() {
+        let mut st = empty_state();
+        let first = Grabbed { data: Some(vec![1; 64]), damage: Some(vec![r(1)]), cursor: None };
+        publish_into(&mut st, FMT, first, Some(Vec::new()), 1);
+        let second = Grabbed { data: Some(vec![2; 64]), damage: Some(vec![r(2)]), cursor: None };
+        publish_into(&mut st, FMT, second, Some(Vec::new()), 2);
+        let p = st.pending.as_ref().map(|p| (p.damage.clone(), p.data[0], p.stamp_ms));
+        assert_eq!(p, Some((Some(vec![r(2), r(1)]), 2, 2)));
+        assert_eq!(st.spare, vec![1; 64]);
+    }
+
+    #[test]
+    fn a_cursor_move_alone_wakes_once_and_the_same_place_again_does_not() {
+        let mut st = empty_state();
+        let here = CursorPos { x: 3, y: 2, visible: true };
+        let moved = || Grabbed { data: None, damage: Some(Vec::new()), cursor: Some(here.clone()) };
+        assert!(publish_into(&mut st, FMT, moved(), Some(Vec::new()), 1));
+        assert_eq!(st.cursor_update, Some(Some(here.clone())));
+        assert!(!publish_into(&mut st, FMT, moved(), Some(Vec::new()), 2));
+    }
+
     use super::*;
 
     fn u32s(bytes: &[u8]) -> Vec<u32> {
