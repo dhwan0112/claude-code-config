@@ -3,7 +3,15 @@ function Hold-Process([int]$Id, [datetime]$Since = [Diagnostics.Process]::GetCur
     try {
         $p = [Diagnostics.Process]::GetProcessById($Id)
         [void]$p.Handle
-        if (-not $p.HasExited -and $p.StartTime -ge $Since -and (-not $Path -or $p.MainModule.FileName -ieq $Path)) { return $p }
+        if (-not $p.HasExited -and $p.StartTime -ge $Since) {
+            $file = $null
+            for ($i = 0; $Path -and $i -lt 100 -and -not $p.HasExited; $i++) {
+                try { $file = $p.MainModule.FileName } catch {}
+                if ($file) { break }
+                Start-Sleep -Milliseconds 20; $p.Refresh()
+            }
+            if (-not $Path -or $file -ieq $Path) { return $p }
+        }
     } catch {}
     if ($p) { $p.Dispose() }
 }

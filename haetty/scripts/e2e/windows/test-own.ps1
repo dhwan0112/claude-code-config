@@ -16,6 +16,12 @@ try {
     if (-not (Hold-Listed $other)) { Ok "a row with another start time is refused" } else { Bad "start" "held" }
     if (-not (Hold-Process $PID $root.StartTime)) { Ok "a process older than the given time is refused" } else { Bad "since" "held" }
     if (-not (Hold-Process $root.Id -Path "$env:SystemRoot\System32\ping.exe")) { Ok "another program's path is refused" } else { Bad "path" "held" }
+    $late = @()
+    foreach ($i in 1..10) {
+        $fresh = [Diagnostics.Process]::Start($psi)
+        try { if (-not (Hold-Process $fresh.Id -Path $psi.FileName)) { $late += $i } } finally { Stop-HeldTree $fresh }
+    }
+    if ($late.Count -eq 0) { Ok "a process just started is held by its path, 10 of 10" } else { Bad "fresh" "not held: $($late.Count) of 10" }
     if (-not (Hold-Process 0)) { Ok "number 0 is refused" } else { Bad "zero" "held" }
     Stop-HeldTree $root
     if ($root.WaitForExit(5000) -and $ping -and $ping.WaitForExit(5000)) { Ok "the tree is ended" } else { Bad "tree" "something still runs" }
