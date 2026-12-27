@@ -46,6 +46,7 @@ public static class QuietKeys {
   [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr w);
   [StructLayout(LayoutKind.Sequential)] struct RC { public int l; public int t; public int r; public int b; }
   [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr w, out RC r);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowTextW(IntPtr w, StringBuilder s, int max);
   static bool Drawn(IntPtr w) { RC r; return IsWindowVisible(w) && GetClientRect(w, out r) && r.r >= 200 && r.b >= 100; }
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr w, out uint pid);
   [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
@@ -94,6 +95,12 @@ public static class QuietKeys {
     Thread t = new Thread(delegate() { IntPtr w; RC r; if (Find(desktop, pid, out w) == "" && GetClientRect(w, out r)) size = new int[] { r.r, r.b }; });
     t.IsBackground = true; t.Start(); t.Join();
     return size;
+  }
+  public static string Title(string desktop, int pid) {
+    StringBuilder s = new StringBuilder(1024);
+    Thread t = new Thread(delegate() { IntPtr w; if (Find(desktop, pid, out w) == "") GetWindowTextW(w, s, s.Capacity); });
+    t.IsBackground = true; t.Start(); t.Join();
+    return s.ToString();
   }
   static string Post(string desktop, int pid, int[] mods, int[] keys, int limitMs) {
     IntPtr win; string none = Find(desktop, pid, out win);
@@ -149,6 +156,7 @@ function Quiet-Type([int]$ProcessId, [string]$Text, [int]$WaitMs = 300) {
     Start-Sleep -Milliseconds $WaitMs
 }
 function Quiet-Size([int]$ProcessId) { [QuietKeys]::Size((Quiet-Desktop), $ProcessId) }
+function Quiet-Title([int]$ProcessId) { [QuietKeys]::Title((Quiet-Desktop), $ProcessId) }
 function Quiet-Up([int]$ProcessId) {
     for ($i = 0; $i -lt 60; $i++) { if ((Quiet-Size $ProcessId)[0]) { return }; Start-Sleep -Milliseconds 250 }
 }
