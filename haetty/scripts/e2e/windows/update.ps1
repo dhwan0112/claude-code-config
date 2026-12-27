@@ -233,12 +233,15 @@ function Form-B {
     Start-Sleep 2
     if (-not (Test-Path "$W\single\haetty.exe.old")) { Ok "(b) haetty.exe.old is gone at the start after the confirmed one" } else { Bad "(b) old kept" "still there" }
 }
+$whole = $false
 try {
     $script:Exe = $LINK
     Form-A
     Stop-Everything
     Form-B
+    $whole = $true
 }
+catch { Bad "script error" "$($_.InvocationInfo.ScriptName):$($_.InvocationInfo.ScriptLineNumber): $($_.Exception.Message)" }
 finally {
     Stop-Everything
     Stop-Server
@@ -246,6 +249,6 @@ finally {
     if ($srvProc) { try { $srvProc.Dispose() } catch {} }
     if ((Real-State) -eq $real0) { Ok "the real install folder and Start menu are as before" } else { Bad "real" "changed" }
     Get-ChildItem $OPT -Recurse -File -Force -ErrorAction SilentlyContinue | ForEach-Object { $_.IsReadOnly = $false }
-    Total "update.ps1"
+    Total "update.ps1" -Stopped:(-not $whole)
 }
 exit (Get-HaettyFailed)
