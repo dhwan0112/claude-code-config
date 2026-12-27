@@ -407,7 +407,10 @@ impl Painter {
             return Some((res, fit, None));
         }
         let regular_fit = self.fit(regular.face, regular.glyph, span, c, false);
-        if fit.px >= regular_fit.px {
+        if fit.px >= regular_fit.px
+            || self.ink_total(res.face, res.glyph, fit.px)
+                >= self.ink_total(regular.face, regular.glyph, regular_fit.px)
+        {
             return Some((res, fit, None));
         }
         let emboldened = Resolved { synth_bold: true, ..regular };
@@ -439,6 +442,11 @@ impl Painter {
     fn ink(&mut self, face: usize, glyph: u16, px: f32, bold: bool) -> Option<Ink> {
         let key = GlyphKey { face, glyph, px_bits: px.to_bits(), bold, strike: None, italic: false };
         self.raster(key).map(|g| Ink { left: g.left, top: g.top, w: g.width, h: g.height })
+    }
+
+    fn ink_total(&mut self, face: usize, glyph: u16, px: f32) -> u64 {
+        let key = GlyphKey { face, glyph, px_bits: px.to_bits(), bold: false, strike: None, italic: false };
+        self.raster(key).map_or(0, |g| ink_sum(&g.data))
     }
 
     fn fit(&mut self, face: usize, glyph: u16, span: u8, c: char, bold: bool) -> Fit {
@@ -1204,7 +1212,7 @@ mod tests {
     }
 
     #[test]
-    fn real_bold_hangul_gives_way_to_emboldened_regular_only_where_it_would_be_smaller() {
+    fn real_bold_hangul_gives_way_to_emboldened_regular_only_where_it_would_be_smaller_and_lighter() {
         let Ok(fonts) = Fonts::load(None) else { return };
         let mut p = Painter::new(fonts, 16.0);
         let (mut kept, mut replaced) = (0, 0);
@@ -1224,7 +1232,9 @@ mod tests {
                         let regular_px = p.fit(regular.face, regular.glyph, 2, c, false).px;
                         let (key, _, _) = p.place(c, 2, style, Presentation::Text).expect("placed");
                         let same_family = p.fonts.face(bold.face).name == p.fonts.face(regular.face).name;
-                        if same_family && bold_px < regular_px {
+                        let bold_ink = p.ink_total(bold.face, bold.glyph, bold_px);
+                        let regular_ink = p.ink_total(regular.face, regular.glyph, regular_px);
+                        if same_family && bold_px < regular_px && bold_ink < regular_ink {
                             assert_eq!((key.face, key.bold), (regular.face, true), "{c} {pt} pt at scale {scale}");
                             assert_eq!(f32::from_bits(key.px_bits), regular_px, "{c} {pt} pt at scale {scale}");
                             replaced += 1;
