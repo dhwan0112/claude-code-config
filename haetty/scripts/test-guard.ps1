@@ -294,14 +294,14 @@ function Set-HaettyRunEnv {
     Assert-HaettyRunEnv
 }
 
-function Get-HaettyChildEnv([string]$Exe) {
+function Get-HaettyChildEnv([string]$Exe, [int]$PipeMs = 10000) {
     $psi = New-Object System.Diagnostics.ProcessStartInfo $Exe
     $psi.Arguments = "/d /c set"
     $psi.UseShellExecute = $false; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true; $psi.CreateNoWindow = $true
     $p = [System.Diagnostics.Process]::Start($psi)
     $text = $p.StandardOutput.ReadToEndAsync(); [void]$p.StandardError.ReadToEndAsync()
     if (-not $p.WaitForExit(15000)) { try { $p.Kill() } catch {}; throw "test-guard: refusing: $Exe /d /c set did not end within 15 s" }
-    if (-not $text.Wait(10000)) { throw "test-guard: refusing: the output of $Exe /d /c set stayed open for 10 s" }
+    if (-not $text.Wait($PipeMs)) { throw "test-guard: refusing: the output of $Exe /d /c set stayed open for $PipeMs ms" }
     $seen = @{}
     foreach ($l in ($text.Result -split "`r?`n")) { $i = $l.IndexOf('='); if ($i -gt 0) { $seen[$l.Substring(0, $i).ToUpperInvariant()] = $l.Substring($i + 1) } }
     $seen

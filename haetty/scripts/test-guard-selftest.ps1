@@ -91,6 +91,8 @@ Remove-Item env:HAETTY_TEST_TMP_MAX_MB
 $t0 = Get-Date
 $old = [Console]::Error; [Console]::SetError((New-Object System.IO.StringWriter))
 try { $code = Wait-HaettyProcess -Seconds 1 $lp } finally { [Console]::SetError($old) }
+$open = Join-Path $env:GUARD_SELFTEST_BASE 'open.cmd'; [IO.File]::WriteAllText($open, "@start /b %SystemRoot%\System32\ping.exe -n 5 127.0.0.1`r`n")
+try { [void](Get-HaettyChildEnv $open 1000); 'OPEN-PIPE not refused' } catch { "OPEN-PIPE $("$_" -match 'refusing: the output of .* stayed open for 1000 ms')" }
 "WAIT-LIMIT $code $(((Get-Date) - $t0).TotalSeconds -le 8) $($null -eq (Get-Process -Id $lp -ErrorAction SilentlyContinue))"
 '@
 $env:GUARD_SELFTEST_GUARD = $guard
@@ -101,7 +103,7 @@ foreach ($shell in "powershell.exe", "pwsh.exe") {
     $want = @('OUTSIDE-DROPPED True', 'INSIDE-KEPT True', 'MARKERS-GONE True', 'SECOND-GUARD ok', 'KEPT-ON-FAIL True', 'REMOVED-ON-SUCCESS True',
         'OWNER-WRITTEN True', 'WAIT-EXIT-CODE 5', 'SWEEP-LEFT haetty-run.busy haetty-run.fresh haetty-test-DEAD-2 haetty-test-LIVE-1',
         'SWEEP-SAID True', 'SWEEP-LIMIT True', 'LINKS-ONCE 600000', 'LINKS-UNDER-LIMIT True', 'COPY-TWICE 1200000', 'COPY-OVER-LIMIT True',
-        'WAIT-LIMIT 137 True True')
+        'WAIT-LIMIT 137 True True', 'OPEN-PIPE True')
     foreach ($w in $want) {
         if ($out -match "(?m)^$([regex]::Escape($w))\s*$") { Write-Host "PASS $shell $w" } else { Write-Host "FAIL $shell $w"; $fail++ }
     }
