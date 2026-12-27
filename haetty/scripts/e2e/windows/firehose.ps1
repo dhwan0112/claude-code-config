@@ -14,10 +14,10 @@ $script:OwnedByPid = @{}
 $OrigExe = $Exe
 $ExeDir = Split-Path -Parent $OrigExe
 New-Item -ItemType Directory -Force "$W\bin" | Out-Null
-Copy-Item -LiteralPath $OrigExe -Destination "$W\bin\haetty.exe" -Force
+Copy-Item -LiteralPath $OrigExe -Destination "$W\bin\haetty.exe" -Force -ErrorAction Stop
 $HlSrc = Join-Path $ExeDir "haetty-headless.exe"
 if (Test-Path -LiteralPath $HlSrc) {
-    Copy-Item -LiteralPath $HlSrc -Destination "$W\bin\haetty-headless.exe" -Force
+    Copy-Item -LiteralPath $HlSrc -Destination "$W\bin\haetty-headless.exe" -Force -ErrorAction Stop
 }
 $Exe = "$W\bin\haetty.exe"
 
@@ -115,6 +115,7 @@ function Daemon-Pid {
 }
 function Stop-Firehose {
     Track-RunProcs
+    Capture-Children
     if ($script:Gui -and -not $script:Gui.HasExited -and $script:OwnedByPid.ContainsKey($script:Gui.Id)) {
         try { $script:Gui.Kill() } catch {}
         [void](Wait-Until { $script:Gui.HasExited } 10000)
@@ -209,6 +210,7 @@ function Measure-Latency([string]$Label) {
 }
 
 try {
+    Remove-Item -LiteralPath "$W\bin\flood.exe" -Force -ErrorAction SilentlyContinue
     [IO.File]::WriteAllText("$W\flood.cs", $floodSrc.Replace("__DIR__", $W), (New-Object Text.UTF8Encoding $false))
     $ps5 = Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\powershell.exe"
     & $ps5 -NoProfile -NonInteractive -Command "Add-Type -TypeDefinition ([IO.File]::ReadAllText('$W\flood.cs')) -OutputAssembly '$W\bin\flood.exe' -OutputType ConsoleApplication" | Out-Null
