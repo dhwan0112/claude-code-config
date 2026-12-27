@@ -69,6 +69,9 @@ fn observe_only_interface() {
     let b = c.create(marked("shown-b", &b_in)).unwrap();
     c.set_observable(&b, true).unwrap();
     assert!(c.sync(Duration::from_secs(5)));
+    haetty_testkit::wait_until("both programs to open their input files", Duration::from_secs(30), || {
+        a_in.exists() && b_in.exists()
+    });
 
     let mut o = ObserverClient::connect(&ep, "test-observer").unwrap();
     let e = o.screen(&a).unwrap_err();
@@ -118,7 +121,7 @@ fn observe_only_interface() {
     c.send(&ClientMsg::GetScreen { session: b.clone() }).unwrap();
     assert!(matches!(c.next_reply(Duration::from_secs(5)), Some(DaemonMsg::Denied { .. })));
     std::thread::sleep(Duration::from_millis(500));
-    assert_eq!(std::fs::read_to_string(&b_in).unwrap_or_default(), "", "nothing reached the program");
+    assert_eq!(std::fs::read_to_string(&b_in).unwrap(), "", "nothing reached the program");
     assert!(o.screen(&a).is_err(), "A is still not observable");
 
     let (tx, rx) = std::sync::mpsc::channel();

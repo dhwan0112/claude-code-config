@@ -124,6 +124,9 @@ fn every_tool_reads_only_observable_sessions() {
     let b = c.create(marked("shown-b", &b_in)).unwrap();
     c.set_observable(&b, true).unwrap();
     assert!(c.sync(Duration::from_secs(5)));
+    haetty_testkit::wait_until("both programs to open their input files", Duration::from_secs(30), || {
+        a_in.exists() && b_in.exists()
+    });
 
     std::fs::create_dir_all(dir.join("state/tasks")).unwrap();
     std::fs::write(
@@ -275,8 +278,8 @@ fn every_tool_reads_only_observable_sessions() {
 
     drop(s);
     std::thread::sleep(Duration::from_millis(300));
-    assert_eq!(std::fs::read_to_string(&a_in).unwrap_or_default(), "", "nothing reached A");
-    assert_eq!(std::fs::read_to_string(&b_in).unwrap_or_default(), "", "nothing reached B");
+    assert_eq!(std::fs::read_to_string(&a_in).unwrap(), "", "nothing reached A");
+    assert_eq!(std::fs::read_to_string(&b_in).unwrap(), "", "nothing reached B");
     close_sessions(&c);
     let _ = d.kill();
     let _ = d.wait();
