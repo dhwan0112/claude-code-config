@@ -757,20 +757,24 @@ update on Windows (Linux `look.sh`). Runs while the PC is in use on a quiet desk
 from `quiet.ps1`); no key or pointer input is sent to the desktop in use.
 
 ```text
-$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"
-pwsh -File look.ps1 -Exe C:\...\haetty.exe [-Tag win] [-Out C:\...\frames] [-Mode quiet]
+$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; $env:HAETTY_KEEP_RUN = "1"
+pwsh -File look.ps1 -Exe C:\...\haetty.exe [-Tag win] [-Mode quiet|x11|nokeys]
 ```
 
-- Copies `-Exe` (and `haetty-headless.exe` if beside it) into `$W\bin\` before running, guards `-Out` inside
-  `HAETTY_TEST_TMP`, holds `[Diagnostics.Process]` handles (`$script:OwnedByPid`, opening `.Handle` before checking
-  `HasExited`, `StartTime`, path, or `ParentProcessId`) for every owned GUI, daemon, and live child process captured
-  before teardown, and verifies zero owned processes and no live daemon remain at the end.
+- Copies `-Exe` (and `haetty-headless.exe` if beside it) into `$W\bin\` before running, sanitizes `-Tag` for both the
+  run folder and PNG filenames, writes PNGs into `$W\out` by default (kept after a passing run when
+  `HAETTY_KEEP_RUN=1` or when `HAETTY_RUN` was pre-created by the caller; an explicit `-Out` is checked with
+  `Assert-HaettyPath`, which requires a path inside `$env:HAETTY_RUN`), holds `[Diagnostics.Process]` handles
+  (`$script:OwnedByPid`, opening `.Handle` before checking `HasExited`, `StartTime`, path, or `ParentProcessId`) for
+  every owned GUI, daemon, and live child process captured before teardown, and verifies zero owned processes and no
+  live daemon remain at the end.
 - Seeds `state\tabs\last.tsv` with a fake `Claude Code` tab (`fb\claude.exe`) and opens a `70x12` window with a second
   shell-prompt tab (`bin\look-shell.exe`), converts `HAETTY_DUMP_FRAME` (`f.ppm`) to PNG (`shell-tab`,
   `claude-tab-no-status-yet`, `claude-tab-with-status`, `shell-tab-after-switching`), pipes `statusline` JSON for the
-  Claude session, and switches `Alt+1` / `Alt+2` twenty times asserting session grid sizes and `resize` log count stay
-  unchanged (`tab switches resized nothing`). With `-Mode` other than `quiet` or `x11`, dumps `start` and
-  `claude-tab-with-status` without sending keys.
+  Claude session and checks session `s1` reaches `last.tsv`, and switches `Alt+1` / `Alt+2` twenty times asserting
+  `gui.log` is non-empty, the dumped tab frames actually changed across switches, and session grid sizes and `resize`
+  log count stayed unchanged (`tab switches changed the rendered tab and resized nothing`). With `-Mode nokeys`, dumps
+  `start` and `claude-tab-with-status` without sending keys.
 
 Quiet mode (`lib.ps1`): with `HAETTY_E2E_QUIET=1`, `Start-Gui` and `kit.ps1`'s `Open-Gui` start the window on the
 desktop `haetty-e2e-quiet-PID` (`Start-Quiet` of `quiet.ps1`), `Require-Idle` does not wait for an idle desktop,

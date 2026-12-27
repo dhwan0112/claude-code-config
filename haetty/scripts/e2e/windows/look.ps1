@@ -2,7 +2,7 @@ param(
     [Parameter(Mandatory = $true)][string]$Exe,
     [string]$Tag = "win",
     [string]$Out = "",
-    [string]$Mode = "quiet"
+    [ValidateSet("quiet", "x11", "nokeys")][string]$Mode = "quiet"
 )
 $ErrorActionPreference = "Continue"
 $env:HAETTY_E2E_QUIET = "1"
@@ -385,18 +385,35 @@ function K([int]$GuiId, [string]$Chord, [int]$WaitMs = 400) {
     try { Quiet-Chord $GuiId $Chord $WaitMs } catch { Abort-Keys "$Chord -> $($_.Exception.Message)" }
 }
 
+function Has-GuiLog {
+    (Test-Path -LiteralPath "$W\gui.log" -PathType Leaf) -and ((Get-Item -LiteralPath "$W\gui.log").Length -gt 0) -and (@(Log-Lines).Count -gt 0)
+}
+function Frames-Differ([string]$PathA, [string]$PathB) {
+    if (-not $PathA -or -not $PathB) { return $false }
+    if (-not (Test-Path -LiteralPath $PathA -PathType Leaf) -or -not (Test-Path -LiteralPath $PathB -PathType Leaf)) { return $false }
+    $ba = [IO.File]::ReadAllBytes($PathA)
+    $bb = [IO.File]::ReadAllBytes($PathB)
+    if ($ba.Length -le 64 -or $bb.Length -le 64) { return $false }
+    if ($ba.Length -ne $bb.Length) { return $true }
+    for ($idx = 0; $idx -lt $ba.Length; $idx++) {
+        if ($ba[$idx] -ne $bb[$idx]) { return $true }
+    }
+    $false
+}
 $script:DumpSeq = 0
 function Dump-Frame([string]$Label) {
     Start-Sleep -Milliseconds 1300
     $script:DumpSeq++
-    $pngFile = Join-Path $Out "$Tag-$($script:DumpSeq)-$Label.png"
+    $pngName = "$safeTag-$($script:DumpSeq)-$Label.png"
+    $pngFile = Join-Path $Out $pngName
     $dim = [LookPpmPng]::Convert("$W\f.ppm", $pngFile, 1)
     if ($dim) {
-        Write-Host "  dump $Tag-$($script:DumpSeq)-$Label.png ($dim)"
-        Ok "dumped $Tag-$($script:DumpSeq)-$Label.png ($dim)"
-    } else {
-        Bad "dump $Label" "missing or incomplete frame at $W\f.ppm"
+        Write-Host "  dump $pngName ($dim)"
+        Ok "dumped $pngName ($dim)"
+        return $pngFile
     }
+    Bad "dump $Label" "missing or incomplete frame at $W\f.ppm"
+    ""
 }
 
 $useKeys = $Mode -in "quiet", "x11"
@@ -416,13 +433,15 @@ try {
     Write-Host "  sessions: $(Sizes-Text)"
     if ($up) { Ok "started with two 70x12 sessions ($(Sizes-Text))" } else { Bad "start" "window=$(Has-Window $g) sizes='$(Sizes-Text)'" }
 
+    $pngShell = ""
+    $pngClaude = ""
     if ($useKeys) {
         K $g "alt+1" 400
-        Dump-Frame "shell-tab"
+        $pngShell = Dump-Frame "shell-tab"
         K $g "alt+2" 400
-        Dump-Frame "claude-tab-no-status-yet"
+        $pngClaude = Dump-Frame "claude-tab-no-status-yet"
     } else {
-        Dump-Frame "start"
+        [void](Dump-Frame "start")
     }
 
     $cid = Claude-SessionId
@@ -437,7 +456,7 @@ try {
     } else {
         Bad "statusline" "no claude session in status --json"
     }
-    Dump-Frame "claude-tab-with-status"
+    $pngClaudeStatus = Dump-Frame "claude-tab-with-status"
 
     if ($useKeys) {
         $before = Sizes-Text
@@ -447,21 +466,25 @@ try {
             K $g "alt+2" 150
         }
         K $g "alt+1" 300
-        Dump-Frame "shell-tab-after-switching"
+        $pngAfter = Dump-Frame "shell-tab-after-switching"
         $after = Sizes-Text
         $r1 = Count-Resize
+        $logOk = Has-GuiLog
+        $sw12 = Frames-Differ $pngShell $pngClaude
+        $sw34 = Frames-Differ $pngClaudeStatus $pngAfter
         Write-Host "  sizes before 20 switches: $before"
         Write-Host "  sizes after:              $after"
-        Write-Host "  resize log lines: $r0 -> $r1"
-        if ($before -and ($before -ceq $after) -and ($r0 -eq $r1)) {
-            Ok "tab switches resized nothing"
+        Write-Host "  resize log lines: $r0 -> $r1 (gui.log non-empty: $logOk, frames switched: $sw12/$sw34)"
+        if ($logOk -and $sw12 -and $sw34 -and $before -and ($before -ceq $after) -and ($r0 -eq $r1)) {
+            Ok "tab switches changed the rendered tab and resized nothing"
         } else {
-            Bad "tab switches resized" "sizes '$before' -> '$after', resize lines $r0 -> $r1"
+            Bad "tab switches resized" "sizes '$before' -> '$after', resize $r0 -> $r1, logOk=$logOk, switched=$sw12/$sw34"
         }
     }
 
     $scaleLine = @(Log-Lines | Where-Object { $_.Contains("scale") } | Select-Object -First 1)
     if ($scaleLine.Count) { Write-Host "  log: $($scaleLine[0])" }
+    Write-Host "  frames folder: $Out$(if (-not $env:HAETTY_KEEP_RUN) { ' (set HAETTY_KEEP_RUN=1 to keep the run folder after a passing run)' })"
 } catch {
     if (-not $script:Aborted) {
         Bad "script error" "$($_.InvocationInfo.ScriptName):$($_.InvocationInfo.ScriptLineNumber): $($_.Exception.Message)"
