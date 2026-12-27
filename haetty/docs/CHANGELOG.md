@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.13.0 from G5 on (protocol 34, 35 with the programs), on `main`, not released: the Git screen's G4 and G5
+## 0.13.0 from G5 on (protocol 34, 37 with the programs), on `main`, not released: the Git screen's G4 and G5
 
 Protocol 34 (`VERSION` in `crates/haetty-proto/src/wire.rs`): G5 changes the protocol, so the next version on `main`
 is 0.13.0 (33 stays reserved for TV2's unreleased branch and is never released). Neither G4 nor G5 is in the 0.12.3
@@ -32,7 +32,7 @@ candidate (`dfe581e`), which was cut from `main` `2bde57b` before they were merg
 - The daemon answers only for the repositories listed there and runs only git's read subcommands, with `-c
   core.fsmonitor=false` (RULES #179); no setting is new.
 
-**New: the state of agy, OpenCode and Codex tabs** (the person 2026-12-27; protocol 35; setting `programs`, default `off`).
+**New: the state of agy, OpenCode and Codex tabs** (the person 2026-12-27; protocol 37, after 35 and 36 kept for the remote-desktop stages; setting `programs`, default `off`).
 - With `programs = on`, a tab running one of these programs shows its state (`working`, `waits`, `asks`, `done`,
   `error`): the short name (`agy`, `oc`, `cx`) dim before the tab's name in the tab bar, the `●` and `?` marks on the
   tabs not in front, a lead line in the sidebar (`codex · asks · hooks`), a row in `haetty fleet`, its JSON (`program`)

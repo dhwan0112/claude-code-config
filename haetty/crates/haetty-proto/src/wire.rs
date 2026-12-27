@@ -8,7 +8,7 @@ use haetty_core::{
 use serde::{Deserialize, Serialize};
 
 pub const MAGIC: [u8; 4] = *b"CCTM";
-pub const VERSION: u32 = 35;
+pub const VERSION: u32 = 37;
 pub const MAX_FRAME: usize = 32 << 20;
 
 pub type SessionId = String;
@@ -1362,7 +1362,7 @@ mod tests {
         let HelloOf24::Hello { version, .. } = read_msg::<HelloOf24>(&mut &buf[..]).unwrap();
         assert_eq!(version, VERSION, "a daemon of version 24 reads the version of a new Hello and refuses it");
 
-        for older in [25, 26, 27, 28, 29, 30, 31, 32, 33, 34] {
+        for older in [25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36] {
             let mut buf = vec![];
             let hello = ClientMsg::Hello {
                 magic: MAGIC,
@@ -1446,8 +1446,8 @@ mod tests {
     }
 
     #[test]
-    fn the_protocol_of_programs_is_35() {
-        assert_eq!(VERSION, 35);
+    fn the_protocol_of_programs_is_37() {
+        assert_eq!(VERSION, 37);
     }
 
     #[test]

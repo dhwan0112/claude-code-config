@@ -169,7 +169,7 @@ A session's edits in the shape Claude Code draws them, for the inline diff (stag
 
 ### `crates/haetty-cc/src/programs.rs`
 
-The pure tables that turn what agy, OpenCode and Codex report into a `ProgramState` (stage programs; the shared model, `docs/code/haetty-proto.md` protocol 35). No I/O, no Claude state: the daemon feeds it events and applies the `Step`.
+The pure tables that turn what agy, OpenCode and Codex report into a `ProgramState` (stage programs; the shared model, `docs/code/haetty-proto.md` protocol 37). No I/O, no Claude state: the daemon feeds it events and applies the `Step`.
 
 - `Step` is `Set(ProgramState)`, `Clear` or `Keep`. `next(kind, source, prev, event, json)` dispatches: source `Osc` reads `event` as OSC 7501's state name (`json` may carry `kind`) for any program; `Hooks` goes to `agy::step` or `codex::step`; `Events` goes to `opencode::step`; any other pair is `Keep`.
 - `osc_step(ProgramStatus)`: idle is Waiting, working is Working, blocked (any kind) is Asking, done is Done, error is Error, clear is Clear. `OSC_ROWS` prints it.
