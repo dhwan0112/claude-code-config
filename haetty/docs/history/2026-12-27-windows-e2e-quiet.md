@@ -49,3 +49,23 @@ Each script set the variable itself, and no process was left. The haetty under t
   Leaving the Hangul out would weaken the check.
 - Not moved yet: `fleet`, `remote`, `remote-messages`, `ssh`, `tailscale`, `update`. `real-claude-check` waits for a word
   of its own from the person.
+
+## The scripts with a remote side (branch `windows/2026-12-27-e2e-quiet-2`)
+
+Approved by the person, with the condition that the code that ends processes was read first. That reading found
+`Stop-Gui`'s end of a daemon by its id alone; `53cd211` corrects it, and these runs had the correction.
+
+| Script | Result on its own desktop |
+|---|---|
+| `remote-messages.ps1` | 17 passed, 0 failed |
+| `fleet.ps1` | 32 passed, 0 failed |
+| `tailscale.ps1 -Window` | 52 passed, 0 failed |
+| `remote.ps1 -Window` | 53 passed, 0 failed |
+
+One at a time; no process was left. No other machine was reached: the remote side is the test sshd on 127.0.0.1, and
+the tailscale is a fake. The haetty under test is a debug build of `6533345`.
+
+`ssh.ps1 -Window` is not moved yet: 69 passed, 1 failed, in a part without a window. With Git's ssh.exe the check of the
+host's command types `exit` as soon as the command's text is on the screen, before the shell that follows it reads
+keys; the screen shows `exi` before the prompt, and the session did not end in 20 s. With Windows' ssh.exe the same
+check passed in the same run. Waiting for the prompt first should settle it; that is not run yet.
