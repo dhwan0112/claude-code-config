@@ -9,7 +9,7 @@ use super::canvas::{mix, Canvas, Rect};
 use super::shapes::{self, Symbols};
 use super::{CellMetrics, PaddingStyle, Preedit, Scene, DEBUG_PADDING};
 use crate::config::PaddingColor;
-use crate::font::{Fonts, Presentation, Style};
+use crate::font::{Fonts, Presentation, Resolved, Style};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Metrics {
@@ -28,6 +28,7 @@ struct GlyphKey {
     glyph: u16,
     px_bits: u32,
     bold: bool,
+    strike: Option<u32>,
     italic: bool,
 }
 
@@ -372,18 +373,59 @@ impl Painter {
     }
 
     fn place(&mut self, c: char, span: u8, style: Style, pres: Presentation) -> Option<(GlyphKey, i32, i32)> {
-        let res = self.fonts.resolve(c, style, pres)?;
-        let fit = self.fit(res.face, res.glyph, span, c, res.synth_bold);
+        let (res, fit, strike) = self.resolve_fit(c, span, style, pres)?;
         let key = GlyphKey {
             face: res.face,
             glyph: res.glyph,
             px_bits: fit.px.to_bits(),
             bold: res.synth_bold,
+            strike,
             italic: res.synth_italic,
         };
         let baseline = self.m.baseline;
         let g = self.raster(key)?;
         Some((key, fit.dx + g.left, baseline - g.top))
+    }
+
+    fn resolve_fit(
+        &mut self,
+        c: char,
+        span: u8,
+        style: Style,
+        pres: Presentation,
+    ) -> Option<(Resolved, Fit, Option<u32>)> {
+        let res = self.fonts.resolve(c, style, pres)?;
+        let fit = self.fit(res.face, res.glyph, span, c, res.synth_bold);
+        let real_bold = style.bold && !res.synth_bold;
+        if !real_bold || span != 2 || self.fonts.is_primary(res.face) || self.fonts.face(res.face).color {
+            return Some((res, fit, None));
+        }
+        let Some(regular) = self.fonts.resolve(c, Style { bold: false, ..style }, pres) else {
+            return Some((res, fit, None));
+        };
+        if regular.face == res.face || self.fonts.face(regular.face).name != self.fonts.face(res.face).name {
+            return Some((res, fit, None));
+        }
+        let regular_fit = self.fit(regular.face, regular.glyph, span, c, false);
+        if fit.px >= regular_fit.px {
+            return Some((res, fit, None));
+        }
+        let emboldened = Resolved { synth_bold: true, ..regular };
+        let fit = self.fit(regular.face, regular.glyph, span, c, true);
+        if fit.px < regular_fit.px {
+            if let Some((fit, columns)) = self.strike_in_span(regular, regular_fit) {
+                return Some((emboldened, fit, Some(columns)));
+            }
+        }
+        Some((emboldened, fit, None))
+    }
+
+    fn strike_in_span(&mut self, regular: Resolved, fit: Fit) -> Option<(Fit, u32)> {
+        let ink = self.ink(regular.face, regular.glyph, fit.px, false)?;
+        let spare = (self.m.cell_w * 2 - ink.w).max(0);
+        let columns = spare.min(strike_shift(fit.px) as i32);
+        let left = (fit.dx + ink.left - columns / 2).clamp(0, spare - columns);
+        Some((Fit { px: fit.px, dx: left - ink.left }, columns as u32))
     }
 
     fn raster(&mut self, key: GlyphKey) -> Option<&Raster> {
@@ -395,7 +437,7 @@ impl Painter {
     }
 
     fn ink(&mut self, face: usize, glyph: u16, px: f32, bold: bool) -> Option<Ink> {
-        let key = GlyphKey { face, glyph, px_bits: px.to_bits(), bold, italic: false };
+        let key = GlyphKey { face, glyph, px_bits: px.to_bits(), bold, strike: None, italic: false };
         self.raster(key).map(|g| Ink { left: g.left, top: g.top, w: g.width, h: g.height })
     }
 
@@ -532,8 +574,11 @@ impl Painter {
         let mut img = self.image(key, px, key.bold)?;
         if key.bold && img.content == Content::Mask {
             if let Some(plain) = self.image(key, px, false).filter(|p| p.content == Content::Mask) {
-                if embolden_collapsed(&plain, &img) {
-                    img = double_strike(plain, (px / 14.0).round().max(1.0) as u32);
+                let shift = strike_shift(px);
+                if let Some(columns) = key.strike {
+                    img = double_strike(plain, shift, columns);
+                } else if embolden_collapsed(&plain, &img) {
+                    img = double_strike(plain, shift, shift);
                 }
             }
         }
@@ -603,14 +648,18 @@ fn embolden_collapsed(plain: &swash::scale::image::Image, bold: &swash::scale::i
     lost * 20 > plain_sum
 }
 
-fn double_strike(mut img: swash::scale::image::Image, shift: u32) -> swash::scale::image::Image {
+fn strike_shift(px: f32) -> u32 {
+    (px / 14.0).round().max(1.0) as u32
+}
+
+fn double_strike(mut img: swash::scale::image::Image, shift: u32, columns: u32) -> swash::scale::image::Image {
     let (w, h) = (img.placement.width as usize, img.placement.height as usize);
-    let (s, nw) = (shift as usize, w + shift as usize);
+    let (s, nw) = (shift as usize, w + columns as usize);
     let mut out = vec![0u8; nw * h];
     for y in 0..h {
         for x in 0..w {
             let v = img.data[y * w + x];
-            for k in 0..=s {
+            for k in 0..=s.min(nw - 1 - x) {
                 let o = &mut out[y * nw + x + k];
                 *o = (*o).max(v);
             }
@@ -1110,6 +1159,7 @@ mod tests {
                     glyph: reg_res.glyph,
                     px_bits: fit.px.to_bits(),
                     bold: true,
+                    strike: None,
                     italic: false,
                 };
                 let plain_key = GlyphKey { bold: false, ..forced };
@@ -1151,6 +1201,42 @@ mod tests {
             }
         }
         eprintln!("{synthetic} forced synthetic bold glyphs checked");
+    }
+
+    #[test]
+    fn real_bold_hangul_gives_way_to_emboldened_regular_only_where_it_would_be_smaller() {
+        let Ok(fonts) = Fonts::load(None) else { return };
+        let mut p = Painter::new(fonts, 16.0);
+        let (mut kept, mut replaced) = (0, 0);
+        for pt in [9.0f32, 10.0, 11.0, 12.0, 14.0] {
+            for scale in [1.0f32, 1.25, 1.5, 1.75, 2.0] {
+                p.set_px(pt * 96.0 / 72.0 * scale);
+                for c in "드관프걸통좋폴은을붙한글".chars() {
+                    for italic in [false, true] {
+                        let style = Style { bold: true, italic };
+                        let Some(bold) = p.fonts.resolve(c, style, Presentation::Text) else { continue };
+                        let plain = Style { bold: false, italic };
+                        let regular = p.fonts.resolve(c, plain, Presentation::Text).expect("regular");
+                        if bold.synth_bold || p.fonts.is_primary(bold.face) || bold.face == regular.face {
+                            continue;
+                        }
+                        let bold_px = p.fit(bold.face, bold.glyph, 2, c, false).px;
+                        let regular_px = p.fit(regular.face, regular.glyph, 2, c, false).px;
+                        let (key, _, _) = p.place(c, 2, style, Presentation::Text).expect("placed");
+                        let same_family = p.fonts.face(bold.face).name == p.fonts.face(regular.face).name;
+                        if same_family && bold_px < regular_px {
+                            assert_eq!((key.face, key.bold), (regular.face, true), "{c} {pt} pt at scale {scale}");
+                            assert_eq!(f32::from_bits(key.px_bits), regular_px, "{c} {pt} pt at scale {scale}");
+                            replaced += 1;
+                        } else {
+                            assert_eq!((key.face, key.bold), (bold.face, false), "{c} {pt} pt at scale {scale}");
+                            kept += 1;
+                        }
+                    }
+                }
+            }
+        }
+        eprintln!("real Bold kept {kept} times, replaced {replaced} times");
     }
 
     #[test]

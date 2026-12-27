@@ -87,7 +87,7 @@ bold Hangul may differ. Not checked here: this PC draws no Linux frames.
 
 Checked on Windows: `cargo test -p haetty-gui --bins -- font render reftest`, 51 passed, 0 failed, 10 ignored.
 
-## Open defect: a real Bold can be drawn smaller, and then lighter, than Regular
+## Defect: a real Bold could be drawn smaller, and then lighter, than Regular (fixed below)
 
 `synthetic_bold_never_has_less_ink_than_regular` was reported to fail on Linux with NanumGothic Regular and Bold ("드"
 at scale 1: 10393 against 10630, `synthetic false`) and to pass on `main`, which opens no real Bold fallback. Measured
@@ -105,6 +105,34 @@ So the test shows something a person can see: bold Hangul smaller and lighter th
 not changed, and it can fail where such a font pair is installed. The Linux numbers themselves were not reproduced
 here (another primary font or font version); that they have the same cause is an inference.
 
-Not decided: one size for both faces, the smaller of the two, would keep Bold inside the cell but also shrink Regular,
-so reference frames may change; keeping Regular's size lets Bold be cut at the cell's edge; synthetic bold where the
-real Bold would come out smaller keeps the size and gives up the real face there.
+The other ways looked at: one size for both faces, the smaller of the two, would also shrink Regular; keeping Regular's
+size for the real Bold lets it be cut at the cell's edge.
+
+## Fix: emboldened Regular where the real Bold would be smaller
+
+The person's decision of 2026-12-27: where the real Bold would come out smaller than Regular, Regular is emboldened
+instead; everywhere else the real Bold stays. `Painter::resolve_fit` compares, glyph by glyph, the size each face is
+fitted at. It applies to every wide glyph of a fallback family that has both faces, so to ideographs and kana too.
+
+- Emboldening the outline alone did not keep the size: it grows the glyph by about a pixel, which then no longer fits
+  and is shrunk again (down to 0.83 of Regular). Such a glyph is drawn at Regular's size and struck twice.
+- Shrinking a glyph to make room for the second strike made 15 syllables lighter than Regular (IBM Plex Mono with IBM
+  Plex Sans KR, 12 pt, scale 2), so the second strike only takes the columns the two cells still have
+  (`strike_in_span`).
+
+Measured on Windows with temporary tests (not committed), the same 61 syllables, sizes and scales as above:
+
+| Fonts | Combinations | Lighter than Regular, before | After | Smaller than Regular, after | Outside the cells, after |
+|---|---|---|---|---|---|
+| NanumGothic, five primary fonts | 125 | 19 | 0 | 0 | 0 |
+| IBM Plex Sans KR, five primary fonts | 125 | 0 | 0 | 0 | 0 |
+
+**Open: with IBM Plex Sans KR the rule makes bold Hangul look thinner.** Its real Bold was never lighter than Regular,
+but it is 0.3 to 7 % smaller in many combinations, among them the default pair at 11 pt, scale 1. There the rule gives
+up a clearly heavier, even Bold for an emboldened Regular with thinner, less even strokes (seen in a drawn comparison).
+Asking also that the real Bold be lighter than Regular would keep Plex's Bold in all 125 and still cover all 19
+NanumGothic combinations. That is a narrower rule than the one decided, so it waits for the person.
+
+`synthetic_bold_never_has_less_ink_than_regular` keeps its criterion; only its `GlyphKey` literal names the new field.
+New test: `real_bold_hangul_gives_way_to_emboldened_regular_only_where_it_would_be_smaller` (which face is drawn, and at
+Regular's size). No Linux frame was drawn or recorded.

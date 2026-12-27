@@ -36,6 +36,8 @@ cell; such glyphs are now drawn slightly smaller where needed.
   partial-Jamo contour collapse (such as `소`, `느`, `폴`, `줄`, `말`, `만`, `내`, `인`, `키`, `니`, `거` in
   `malgun.ttf`), and `wide_fallback_fit` fits and centres bold glyphs on their drawn ink so bold Hangul stays inside its
   two-cell span.
+- Where the real Bold would come out smaller than Regular (each face is fitted to the cells by itself), the Regular face
+  is emboldened at its own size instead, so bold Hangul is no longer smaller or lighter than the text around it.
 
 ## 0.12.2 (2026-12-25, candidate): a 0.12.x by the person's decision, not the 0.13.0 of the rule
 
