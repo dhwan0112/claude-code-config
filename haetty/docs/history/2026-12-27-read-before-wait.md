@@ -1,0 +1,33 @@
+# 2026-12-27: a child's output read before the bounded wait
+
+Branch `windows/2026-12-27-read-before-wait` on `haetty/batch1` `969e5a1d`; scripts, checks and docs only. Found by
+reading `settings-look.ps1`; the coordinating session asked for the fix and the check.
+
+## Cause
+
+`$p.StandardOutput.ReadToEnd()` returns only when the child closes its output. Written before `WaitForExit(MS)`, it
+makes that limit useless: a child that hangs holds the script for ever. Reading two streams one after the other can
+also block both sides once the second pipe is full. No such hang was seen in a run.
+
+## Where
+
+| Place | What it reads | |
+|---|---|---|
+| `lib.ps1` `Run-Haetty` | a child's output | fixed |
+| `update.ps1` `Run-Exe` | both streams of a child, one after the other | fixed |
+| `tools/windows-catchup.ps1` `Version-Of` | both streams of a child, one after the other | fixed |
+| `proxy-tab.ps1`, C# of `envdump.exe` | a child's output | fixed |
+| `design-2-3`, `git`, `ide`, `regression`, `sshd`, `title-save`, `windows` (3), `tools/heavy.ps1:88` | a file | unchanged |
+| `tools/heavy.ps1:39`, `ReadLine` | the slot line of `heavy.sh` | unchanged: it waits for a free slot on purpose |
+
+## Choices made
+
+- One helper in `lib.ps1`, `Read-Process`, for the two scripts that load it. `windows-catchup.ps1` and the C# have
+  their own lines: neither loads `lib.ps1`.
+- The limit now covers the whole call, which no number did before. `Run-Haetty` got 30 s, `Run-Exe` 120 s (it copies
+  and hashes a 128 MB program). A loop that polls a hanging haetty now ends, but takes up to 30 s and adds one failure
+  per try.
+- Past the limit the output is empty, not partial: half a `status --json` must not look like an answer. Callers
+  already meet an empty output when no daemon answers.
+- The input is written with the same limit, since a child that never reads blocks a write larger than the pipe.
+- The check is a file of its own and reads text, not the syntax tree: one of the four places is C# in a string.

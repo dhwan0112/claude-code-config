@@ -49,6 +49,17 @@ tools/check-build-shape.sh [TARGET_DIR]       (the gate runs it after its builds
 - `HAETTY_SHAPE_ELF=none`: no Linux binary is looked at (`tools\gate.ps1` in Git Bash: Windows builds none).
 - `HAETTY_SHAPE_OBJDUMP`: the objdump that reads the executables (default `x86_64-w64-mingw32-objdump`; on Windows MinGW-w64's `objdump.exe`). An executable it reads no DLL list from fails: nothing was checked.
 
+### `tools/check-child-reads.ps1`
+
+No `.ps1` under `scripts\` or `tools\` reads a child's redirected stream with the synchronous `ReadToEnd` (`StandardOutput` or `StandardError`), in PowerShell or in C# inside a string (RULES #139). Such a read returns only when the child ends, so a limit written after it is never reached for a child that hangs; two streams read one after the other can also block each other on a full pipe. Reading a file to its end is not meant and passes.
+
+```text
+pwsh -NoProfile -File tools\check-child-reads.ps1 [-Root <a haetty folder>]
+```
+
+- It does not see a stream kept in a variable first, `ReadLine`, or `.Result` of a read whose wait ran out.
+- Prints one line per finding (`file:line: what`). Exit code: 0 clean, 1 findings, 2 no script found.
+
 ### `tools/check-e2e-counters.ps1`
 
 The Windows end-to-end scripts count their checks in `scripts\e2e\windows\count.ps1` (a static class: `Ok` and `Bad` raise it, `Get-HaettyPassed` and `Get-HaettyFailed` read it). Until PW5 `lib.ps1` kept the counts in `$script:P` and `$script:F`, which any script statement could set: PowerShell names are case-insensitive and `lib.ps1` is dot-sourced, so `$P = "$W\p\proj"` in `connections.ps1` broke its count.
@@ -232,6 +243,7 @@ Steps:
 - the test guard's self-test;
 - `tools\test-worktree-claim.ps1` (the worktree claim's door in `heavy.ps1`, RULES #21, under Windows PowerShell 5.1 and PowerShell 7);
 - the e2e scripts' counts (`tools\check-e2e-counters.ps1`; its self-test `tools\test-check-e2e-counters.ps1`);
+- children's streams read with a limit (`tools\check-child-reads.ps1`, RULES #139; its self-test `tools\test-check-child-reads.ps1`);
 - the test environments (`tools\check-test-env.ps1`, RULES #150; its self-test `tools\test-check-test-env.ps1`);
 - stripped sizes;
 - the DLLs `haetty.exe` and `haetty-headless.exe` import (each must be in System32).
@@ -710,6 +722,16 @@ HAETTY_TEST_TMP=/tmp/haetty-test tools/test-check-docs.sh [TARGET_DIR]
 ```
 
 - `HAETTY_PYTHON`: the Python 3 to run `check-docs.py` with (default `python3`). `tools\gate.ps1` runs this in Git Bash with the Python it found, `HAETTY_SHAPE_ELF=none` and `HAETTY_SHAPE_OBJDUMP` (`tools/check-build-shape.sh`).
+
+### `tools/test-check-child-reads.ps1`
+
+Self-test of `tools\check-child-reads.ps1`: a made-up tree in the test run folder gets one script per form the check must refuse, one at a time, and the check must name that file and line and exit 1. Then the forms it must let pass, a tree without a script (exit 2), and this checkout itself (exit 0).
+
+```text
+pwsh -NoProfile -File tools\test-check-child-reads.ps1
+```
+
+- Exit code: the number of failed checks.
 
 ### `tools/test-check-e2e-counters.ps1`
 
