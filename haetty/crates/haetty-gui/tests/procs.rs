@@ -1,4 +1,4 @@
-#![cfg(target_os = "linux")]
+#![cfg(any(target_os = "linux", windows))]
 
 mod common;
 
@@ -13,7 +13,36 @@ use haetty_proto::{Client, Role};
 const ASK: Duration = Duration::from_secs(10);
 
 fn tree_with_an_escaped_child(tag: &str) -> haetty_proto::wire::CreateSpec {
-    spec("sh", &["-c", &format!("(setsid sleep 7{tag}1 >/dev/null 2>&1 &); sleep 7{tag}2 & wait")])
+    #[cfg(target_os = "linux")]
+    {
+        spec("sh", &["-c", &format!("(setsid sleep 7{tag}1 >/dev/null 2>&1 &); sleep 7{tag}2 & wait")])
+    }
+    #[cfg(windows)]
+    {
+        spec("cmd.exe", &["/d", "/c", &format!("ping 127.0.0.1 -n 7{tag}2 >nul")])
+    }
+}
+
+fn plain_child(tag: &str) -> haetty_proto::wire::CreateSpec {
+    #[cfg(target_os = "linux")]
+    {
+        spec("sh", &["-c", &format!("sleep {tag} & wait")])
+    }
+    #[cfg(windows)]
+    {
+        spec("cmd.exe", &["/d", "/c", &format!("ping 127.0.0.1 -n {tag} >nul")])
+    }
+}
+
+fn is_sleeper(r: &ProcessRow) -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        r.name == "sleep"
+    }
+    #[cfg(windows)]
+    {
+        r.name.eq_ignore_ascii_case("ping.exe")
+    }
 }
 
 fn answer(c: &Client, session: &str) -> Answer {
@@ -32,7 +61,19 @@ fn rows_until(c: &Client, session: &str, ready: impl Fn(&[ProcessRow]) -> bool) 
 }
 
 fn sleeping(rows: &[ProcessRow], arg: &str) -> Option<ProcessRow> {
-    rows.iter().find(|r| r.name == "sleep" && r.command.as_ref().is_some_and(|c| c.0.ends_with(arg))).cloned()
+    rows.iter().find(|r| is_sleeper(r) && r.command.as_ref().is_some_and(|c| c.0.trim_end().ends_with(arg))).cloned()
+}
+
+fn has_session_children(rows: &[ProcessRow], tag: &str) -> bool {
+    let inside = sleeping(rows, &format!("7{tag}2")).is_some();
+    #[cfg(target_os = "linux")]
+    {
+        inside && sleeping(rows, &format!("7{tag}1")).is_some()
+    }
+    #[cfg(windows)]
+    {
+        inside
+    }
 }
 
 fn bridged(ep: &haetty_proto::paths::Endpoint, role: Role) -> haetty_proto::transport::Stream {
@@ -72,18 +113,21 @@ fn a_child_that_left_the_tree_is_listed_by_the_marker_and_flagged_and_other_sess
     let b = c.create(tree_with_an_escaped_child("2")).unwrap();
     let top_a = c.list_sessions().unwrap().iter().find(|s| s.id == a).and_then(|s| s.pid).unwrap();
 
-    let (top, rows) = rows_until(&c, &a, |r| sleeping(r, "711").is_some() && sleeping(r, "712").is_some());
+    let (top, rows) = rows_until(&c, &a, |r| has_session_children(r, "1"));
     assert_eq!(top, top_a);
     let inside = sleeping(&rows, "712").expect("the child in the tree");
-    let left = sleeping(&rows, "711").expect("the child that left is found by the marker");
     assert!(!inside.left, "{inside:?}");
-    assert!(left.left, "{left:?}");
+    #[cfg(target_os = "linux")]
+    {
+        let left = sleeping(&rows, "711").expect("the child that left is found by the marker");
+        assert!(left.left, "{left:?}");
+    }
     assert!(rows.iter().any(|r| r.pid == top_a && !r.left), "the session's first program is a row");
     assert!(rows.iter().all(|r| r.pid != d.id()), "the daemon is never listed");
     assert!(sleeping(&rows, "721").is_none() && sleeping(&rows, "722").is_none(), "another session's: {rows:?}");
     assert!(inside.start > 0);
 
-    let (_, rows_b) = rows_until(&c, &b, |r| sleeping(r, "721").is_some() && sleeping(r, "722").is_some());
+    let (_, rows_b) = rows_until(&c, &b, |r| has_session_children(r, "2"));
     assert!(sleeping(&rows_b, "711").is_none() && sleeping(&rows_b, "712").is_none(), "{rows_b:?}");
     haetty_testkit::remove_dir_all(&dir);
 }
@@ -99,7 +143,7 @@ fn observe_gets_only_observable_sessions_and_no_command_line_and_a_bridge_change
     c.set_observable(&shown, true).unwrap();
     assert!(c.sync(Duration::from_secs(5)));
     rows_until(&c, &hidden, |r| sleeping(r, "732").is_some());
-    let (_, full) = rows_until(&c, &shown, |r| sleeping(r, "742").is_some() && sleeping(r, "741").is_some());
+    let (_, full) = rows_until(&c, &shown, |r| has_session_children(r, "4"));
     assert!(full.iter().any(|r| r.command.is_some()), "Control reads command lines");
 
     let o = Client::connect(&ep, Role::Observe, "test-observer").unwrap();
@@ -108,7 +152,10 @@ fn observe_gets_only_observable_sessions_and_no_command_line_and_a_bridge_change
         other => panic!("{other:?}"),
     }
     let Answer::Processes { rows, .. } = answer(&o, &shown) else { panic!("an observable session is answered") };
+    #[cfg(target_os = "linux")]
     assert!(rows.iter().any(|r| r.name == "sleep" && r.left), "the escaped child is listed for Observe too");
+    #[cfg(windows)]
+    assert!(rows.iter().any(is_sleeper), "the session's child is listed for Observe too: {rows:?}");
     assert!(rows.iter().all(|r| r.command.is_none()), "Observe gets no command line");
 
     let mut remote_observe = bridged(&ep, Role::Observe);
@@ -130,7 +177,7 @@ fn end_process_is_the_person_s_alone_and_the_daemon_checks_the_process_again() {
     let c = connect(&ep, "test-control");
     let a = c.create(tree_with_an_escaped_child("5")).unwrap();
     let b = c.create(tree_with_an_escaped_child("6")).unwrap();
-    let (top, rows) = rows_until(&c, &a, |r| sleeping(r, "752").is_some() && sleeping(r, "751").is_some());
+    let (top, rows) = rows_until(&c, &a, |r| has_session_children(r, "5"));
     let (_, rows_b) = rows_until(&c, &b, |r| sleeping(r, "762").is_some());
     let own = sleeping(&rows, "752").unwrap();
     let other = sleeping(&rows_b, "762").unwrap();
@@ -184,10 +231,14 @@ fn end_process_is_the_person_s_alone_and_the_daemon_checks_the_process_again() {
     assert!(denied && alive(own.pid));
 
     let log = std::fs::read_to_string(dir.join("state").join("events.log")).unwrap_or_default();
-    assert!(!log.contains("sleep 75") && !log.contains("sh -c"), "no command line in the event log:\n{log}");
+    assert!(
+        !log.contains("sleep 75") && !log.contains("sh -c") && !log.contains("752") && !log.contains("ping 127"),
+        "no command line in the event log:\n{log}"
+    );
     haetty_testkit::remove_dir_all(&dir);
 }
 
+#[cfg(target_os = "linux")]
 fn ignoring_term(flag: &Path) -> haetty_proto::wire::CreateSpec {
     let script = format!("trap '' TERM; : > '{}'; while :; do sleep 1; done", flag.display());
     spec("sh", &["-c", &format!("sh -c \"{}\" & wait", script.replace('"', "\\\""))])
@@ -199,47 +250,53 @@ fn a_second_request_within_five_seconds_kills_what_ignored_the_first_and_a_plain
     let ep = endpoint(&dir, "procs-end");
     let _d = daemon(&dir, &ep);
     let c = connect(&ep, "test-control");
-    let flag = dir.join("trapped");
-    let stubborn = c.create(ignoring_term(&flag)).unwrap();
-    let plain = c.create(spec("sh", &["-c", "sleep 781 & wait"])).unwrap();
+    let plain = c.create(plain_child("781")).unwrap();
 
-    let end = Instant::now() + Duration::from_secs(30);
-    while !flag.exists() && Instant::now() < end {
-        std::thread::sleep(Duration::from_millis(20));
+    #[cfg(target_os = "linux")]
+    {
+        let flag = dir.join("trapped");
+        let stubborn = c.create(ignoring_term(&flag)).unwrap();
+        let end = Instant::now() + Duration::from_secs(30);
+        while !flag.exists() && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(flag.exists(), "the child has set its trap");
+        let (top, rows) = rows_until(&c, &stubborn, |r| r.iter().filter(|r| r.name == "sh").count() >= 2);
+        let inner = rows.iter().find(|r| r.ppid == top && r.name == "sh").expect("the inner shell").clone();
+
+        assert_eq!(c.end_process(&stubborn, Origin::Human, inner.pid, inner.start).unwrap(), Ok(EndSignal::Term));
+        std::thread::sleep(Duration::from_millis(500));
+        assert!(alive(inner.pid), "it ignores SIGTERM");
+        assert_eq!(c.end_process(&stubborn, Origin::Human, inner.pid, inner.start).unwrap(), Ok(EndSignal::Kill));
+        assert!(gone(inner.pid), "SIGKILL ends it");
     }
-    assert!(flag.exists(), "the child has set its trap");
-    let (top, rows) = rows_until(&c, &stubborn, |r| r.iter().filter(|r| r.name == "sh").count() >= 2);
-    let inner = rows.iter().find(|r| r.ppid == top && r.name == "sh").expect("the inner shell").clone();
-
-    assert_eq!(c.end_process(&stubborn, Origin::Human, inner.pid, inner.start).unwrap(), Ok(EndSignal::Term));
-    std::thread::sleep(Duration::from_millis(500));
-    assert!(alive(inner.pid), "it ignores SIGTERM");
-    assert_eq!(c.end_process(&stubborn, Origin::Human, inner.pid, inner.start).unwrap(), Ok(EndSignal::Kill));
-    assert!(gone(inner.pid), "SIGKILL ends it");
 
     let (_, rows) = rows_until(&c, &plain, |r| sleeping(r, "781").is_some());
     let sleeper = sleeping(&rows, "781").unwrap();
-    assert_eq!(c.end_process(&plain, Origin::Human, sleeper.pid, sleeper.start).unwrap(), Ok(EndSignal::Term));
-    assert!(gone(sleeper.pid), "SIGTERM ends a plain child");
+    let want_sig = if cfg!(windows) { EndSignal::Kill } else { EndSignal::Term };
+    assert_eq!(c.end_process(&plain, Origin::Human, sleeper.pid, sleeper.start).unwrap(), Ok(want_sig));
+    assert!(gone(sleeper.pid), "ending a plain child stops it");
     let again = c.end_process(&plain, Origin::Human, sleeper.pid, sleeper.start).unwrap();
     assert!(again.is_err(), "a process that is gone is not signalled: {again:?}");
 
     let log = std::fs::read_to_string(dir.join("state").join("events.log")).unwrap_or_default();
-    assert!(log.contains("process_end") && log.contains("result=term") && log.contains("result=kill"), "{log}");
+    assert!(log.contains("process_end") && log.contains("result=kill"), "{log}");
+    #[cfg(target_os = "linux")]
+    assert!(log.contains("result=term"), "{log}");
     haetty_testkit::remove_dir_all(&dir);
 }
 
 fn ps(dir: &Path, ep: &haetty_proto::paths::Endpoint, args: &[&str]) -> (Option<i32>, String, String) {
-    let o = std::process::Command::new(bin())
-        .arg("ps")
+    let mut cmd = std::process::Command::new(bin());
+    cmd.arg("ps")
         .args(args)
         .env("HAETTY_INSTANCE", "dev")
         .env("HAETTY_SOCKET", &ep.0)
         .env("HAETTY_STATE_DIR", dir.join("state"))
-        .env("XDG_RUNTIME_DIR", dir.join("rt"))
-        .stdin(std::process::Stdio::null())
-        .output()
-        .unwrap();
+        .stdin(std::process::Stdio::null());
+    #[cfg(unix)]
+    cmd.env("XDG_RUNTIME_DIR", dir.join("rt"));
+    let o = cmd.output().unwrap();
     (o.status.code(), String::from_utf8_lossy(&o.stdout).into_owned(), String::from_utf8_lossy(&o.stderr).into_owned())
 }
 
@@ -251,20 +308,31 @@ fn haetty_ps_prints_every_running_session_or_the_named_one_and_marks_what_left()
     let c = connect(&ep, "test-control");
     let a = c.create(tree_with_an_escaped_child("0")).unwrap();
     let b = c.create(tree_with_an_escaped_child("6")).unwrap();
-    rows_until(&c, &a, |r| sleeping(r, "701").is_some() && sleeping(r, "702").is_some());
-    rows_until(&c, &b, |r| sleeping(r, "761").is_some() && sleeping(r, "762").is_some());
+    rows_until(&c, &a, |r| has_session_children(r, "0"));
+    rows_until(&c, &b, |r| has_session_children(r, "6"));
 
     let (code, out, err) = ps(&dir, &ep, &[a.as_str()]);
     assert_eq!((code, err.as_str()), (Some(0), ""), "{out}");
-    assert!(out.contains("* sleep 701") && out.contains("sleep 702") && !out.contains("sleep 76"), "{out}");
-    assert!(out.contains("(the session's program)") && out.contains("left the session's process tree"), "{out}");
+    #[cfg(target_os = "linux")]
+    {
+        assert!(out.contains("* sleep 701") && out.contains("sleep 702") && !out.contains("sleep 76"), "{out}");
+        assert!(out.contains("(the session's program)") && out.contains("left the session's process tree"), "{out}");
+    }
+    #[cfg(windows)]
+    {
+        assert!(out.contains("702") && !out.contains("762"), "{out}");
+        assert!(out.contains("(the session's program)"), "{out}");
+    }
 
     let (code, out, _) = ps(&dir, &ep, &["--json"]);
     assert_eq!(code, Some(0));
     let j = haetty_cc::json::Json::parse(&out).unwrap();
     let sessions = j.get("sessions").and_then(haetty_cc::json::Json::arr).unwrap();
     assert_eq!(sessions.len(), 2, "{out}");
+    #[cfg(target_os = "linux")]
     assert!(out.contains(r#""command":"sleep 761""#) && out.contains(r#""left":true"#), "{out}");
+    #[cfg(windows)]
+    assert!(out.contains("762") && out.contains(r#""left":false"#), "{out}");
 
     let (code, _, err) = ps(&dir, &ep, &["no-such-session"]);
     assert_eq!(code, Some(1));
