@@ -914,6 +914,31 @@ mod tests {
         haetty_testkit::remove_dir_all(&dir);
     }
 
+    #[test]
+    fn an_arm_for_a_desktop_that_is_not_open_is_refused() {
+        let (ep, dir) = start("noarm");
+        let mut raw = haetty_proto::transport::dial(&ep, Duration::from_secs(5));
+        let haetty_proto::transport::Dial::Connected(stream) = &mut raw else { panic!("no connection") };
+        let hello =
+            ClientMsg::Hello { magic: MAGIC, version: VERSION, role: R::Control, name: "ctl".into(), via: Via::Direct };
+        write_msg(stream, &hello).unwrap();
+        assert!(matches!(read_msg::<DaemonMsg>(stream).unwrap(), DaemonMsg::Welcome { .. }));
+        let arm = haetty_desktop::input::Arm { desk: "d9".into(), on: true };
+        write_msg(stream, &ClientMsg::DesktopInput(arm)).unwrap();
+        let state = loop {
+            match read_msg::<DaemonMsg>(stream).unwrap() {
+                DaemonMsg::DesktopInputState { desk, state } => break (desk, state),
+                _ => continue,
+            }
+        };
+        assert_eq!(state.0, "d9");
+        assert!(
+            matches!(&state.1, haetty_desktop::input::InputState::Refused { reason } if reason == "this desktop is not open"),
+            "an arm with no open desktop must be refused"
+        );
+        haetty_testkit::remove_dir_all(&dir);
+    }
+
     #[cfg(not(target_os = "linux"))]
     #[test]
     fn a_machine_without_linux_opens_no_desktop_so_no_input_can_be_armed() {
