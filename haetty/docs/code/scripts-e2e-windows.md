@@ -149,6 +149,23 @@ $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File git.ps1 -Exe C:\...
 - Every part: no Git log line names a repository, branch, remote, host, file or folder, and no panic is in the log.
 - Exit code: of a part, the number of failed checks (2: stopped); of the whole, the number of failed parts.
 
+### `scripts/e2e/windows/ide.ps1`
+
+haetty as Claude Code's editor, end to end (Linux `ide.sh` with `ide-client.py`; stage P3c; DESIGN.md 13.9).
+Runs while the PC is in use: the window is on the script's own desktop (`quiet.ps1`) and gets its keys there.
+
+```text
+$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File ide.ps1 -Exe C:\...\haetty.exe
+```
+
+- `ide-integration = true`, one cmd.exe tab (110x30) in the run's `work` folder, frame dumps on (`HAETTY_DUMP_FRAME`). `haetty-headless.exe` must be beside `haetty.exe`: the proxy folder's `claude.exe` is made from it.
+- The fake `claude` is a console program compiled into `$W\bin\claude.exe` (C#, Windows PowerShell 5.1's `Add-Type`, `System.Web.Extensions` for JSON), put over `lib.ps1`'s fake. It is `ide-client.py` in C#: it reads `CLAUDE_CODE_SSE_PORT` and `<CLAUDE_CONFIG_DIR>\ide\<port>.lock`, connects to 127.0.0.1 with a raw socket (WebSocket upgrade, subprotocol `mcp`, the lock's token in `X-Claude-Code-Ide-Authorization`, masked text frames), sends `initialize`, and for each step N = 1, 2, 3 waits for `$W\stepN`, sends `openDiff` on `$W\work\a.txt` and writes the answer as `$W\answerN`; step 3's answer is its own `close_tab`, sent after `$W\close`. It finds the run folder from its own path (the proxy passes `--settings`, so it takes no arguments), writes `client.log` and `client.pid`, and gives up a wait after 600 s.
+- Checks (15 PASS lines and the fail-only "no answer before a key", the ones of `ide.sh` in its order): `claude` typed in the tab goes through the proxy and the client's `initialize` is answered (`2024-11-05`); one lock file named by the port, whose access list has one entry, this user's, full control, not inherited (the Windows counterpart of mode 0600); a proposal opens the diff overlay by itself (non-grey pixels in the frame; the frame before has none); the grid does not change; no answer before a key; `a` answers `11 FILE_SAVED`, the frame is the one before, the file is not written; `d` answers `12 DIFF_REJECTED`; Esc closes the third proposal, it does not open again and gives no answer; the client's `close_tab` gives `99 TAB_CLOSED`; after the client is stopped (by the PID in `client.pid`) and `exit` is typed, no lock file is left; no file text in `gui.log` or `state\*.log`.
+- Waits are bounded polls: 30 s for the client's `initialize`, 10 s for a proposal's frame and for the lock to go, 6 s for an answer (also the time an answer must stay away).
+- The Enter after `exit` may find the window already gone (the last tab closed it): that is not a key failure when the window's process ends within 5 s.
+- Not ported: the PNG frame dump (`docs/look/p3c-proposal.png`, the `PNG-DIR` argument).
+- Exit code: the number of failed checks; 2 when a key could not be posted (stopped, the run folder kept).
+
 ### `scripts/e2e/windows/idle.ps1`
 
 How long the desktop has had no keyboard or mouse input. Dot-source it:
