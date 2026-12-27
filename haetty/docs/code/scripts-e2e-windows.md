@@ -965,6 +965,29 @@ $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File panes.ps1 -Exe C:\.
 - Not ported: section (3) pointer click focus checks (skipped with an `INFO` line in quiet mode) and the frame PNG
   dumps.
 
+### `scripts/e2e/windows/held.ps1`
+
+MCP-created held tasks and `mcp-task-start = at-once` on Windows (Linux `held.sh`). Runs while the PC is in use on a
+quiet desktop (`Start-Quiet` and `Quiet-Chord` from `quiet.ps1`); no pointer input is sent to the desktop in use.
+
+```text
+$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File held.ps1 -Exe C:\...\haetty.exe
+```
+
+- Copies `-Exe` (and `haetty-headless.exe` if beside it) into `$W\bin\` (`-ErrorAction Stop`), holds
+  `[Diagnostics.Process]` handles (`$script:OwnedByPid`, opening `.Handle` before checking `HasExited`, `StartTime`,
+  path, or re-reading `ParentProcessId`) for every owned GUI, MCP CLI, daemon, and live child process captured before
+  teardown, terminates exclusively through `Process.Kill()`, and verifies zero owned processes and no live daemon remain
+  at the end. Known limit: a child whose daemon exited on its own before capture is neither stopped nor counted.
+- Covers all 14 checks of `held.sh` plus the leftover check (15 checks total): `haetty mcp --tasks bot` `task_new`
+  creates a `held` session with `by=bot`, no `claude` started, 1 tab; activating the held sidebar row opens a 2nd tab,
+  starts fake `claude.exe` in the task worktree, and turns the session `running`; `mcp-task-start = at-once` starts a
+  plain worker without user action; a missing worker binary removes the failed session while keeping window and daemon
+  alive; `at-once` is ignored for `--dangerously-skip-permissions`; the fourth open task is refused (`at most 3`).
+- Quiet-mode difference from `held.sh`: Linux clicks the held sidebar row at `(1100, 65)`; the Windows twin activates
+  the same `sidebar_act(Hit::Worker)` path via keyboard `Ctrl+Shift+E`, `Down`, `Enter` so no pointer input is needed.
+  The two PNG frame dumps are omitted.
+
 Quiet mode (`lib.ps1`): with `HAETTY_E2E_QUIET=1`, `Start-Gui` and `kit.ps1`'s `Open-Gui` start the window on the
 desktop `haetty-e2e-quiet-PID` (`Start-Quiet` of `quiet.ps1`), `Require-Idle` does not wait for an idle desktop,
 input of the person does not stop the script, and `Keys` and `Palette` post their keys to that window (`Quiet-Keys`).
