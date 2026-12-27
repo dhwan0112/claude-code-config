@@ -794,17 +794,19 @@ $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File panes.ps1 -Exe C:\.
   for every owned GUI, daemon, and live child process captured before teardown so PID reuse cannot affect any other
   process, and verifies zero owned processes and no live daemon remain at the end. Known limit: a tab child whose daemon
   exited on its own before capture is neither stopped nor counted.
-- Covers sections (1), (2), and (4)–(10) of `panes.sh` plus restore cases (E) (`Some(Rows)` split restore with 0
-  resize lines) and (F) (folded `Some(Cols)` split restore at 140 columns with 0 resize lines) carried over from
-  `windows/2026-12-25-mv1`'s `db4d9433` (up to 56 checks including the leftover check; the docked-sidebar undock check
-  runs only when the sidebar docks at 175 columns on the build): right/down splits, pane tab-row resize counts, input
-  isolation, moving tabs across panes, closing panes, narrow-window folding and widening without resizing hidden panes,
-  Claude Code permission prompt (`Ask`) in an unfocused pane staying silent until focused, 10 s two-pane idle CPU
-  < 3 %, `#layout` and 12th-column restore in `last.tsv` (verifying the first window exited after hard `Process.Kill()`
-  where Linux `panes.sh` sends `SIGTERM`), docked sidebar undocking on split at 175 columns, and rows/folded restores.
-- Check (10) and cases (E)/(F) (zero resize lines on restore) require `30f18519` ("gui: on Windows the first tabs open
-  after the window's first frame", on `windows/2026-12-27-git-r`); they fail on `origin/main` (`6ac00514` / `efac9f67`)
-  without that commit.
+- Covers sections (1), (2), and (4)–(10) of `panes.sh` plus cold restore cases (A) (unfolded side-by-side split with
+  four tabs, three left and one right, verifying shared left grid, tab-row row count, rewritten `#layout` and pane
+  column, and 0 resize lines), (E) (`Some(Rows)` split restore with 0 resize lines), and (F) (folded `Some(Cols)` split
+  restore at 140 columns with 0 resize lines) carried over from `windows/2026-12-25-mv1`'s `db4d9433` (up to 65 checks
+  including the leftover check; the docked-sidebar undock check runs only when the sidebar docks at 175 columns on the
+  build): right/down splits, pane tab-row resize counts, input isolation, moving tabs across panes, closing panes,
+  narrow-window folding and widening without resizing hidden panes, Claude Code permission prompt (`Ask`) in an
+  unfocused pane staying silent until focused, 10 s two-pane idle CPU < 3 %, `#layout` and 12th-column restore in
+  `last.tsv` (verifying the first window exited after hard `Process.Kill()` where Linux `panes.sh` sends `SIGTERM`),
+  docked sidebar undocking on split at 175 columns, and cold side-by-side/rows/folded restores.
+- Check (10) and cases (A)/(E)/(F) (zero resize lines on restore) require `30f18519` ("gui: on Windows the first tabs
+  open after the window's first frame", on `windows/2026-12-27-git-r`); they fail on `origin/main` (`6ac00514` /
+  `efac9f67`) without that commit.
 - Not ported: section (3) pointer click focus checks (skipped with an `INFO` line in quiet mode) and the frame PNG
   dumps.
 

@@ -174,7 +174,12 @@ function Log-Lines {
     if (-not (Test-Path -LiteralPath "$W\gui.log")) { return @() }
     try {
         $fs = [IO.File]::Open("$W\gui.log", "Open", "Read", "ReadWrite, Delete")
-        try { @((New-Object IO.StreamReader $fs, ([Text.Encoding]::UTF8)).ReadToEnd() -split "`r?`n") } finally { $fs.Dispose() }
+        try {
+            $sr = New-Object IO.StreamReader $fs, ([Text.Encoding]::UTF8)
+            $lines = [System.Collections.Generic.List[string]]::new()
+            while ($null -ne ($line = $sr.ReadLine())) { $lines.Add($line) }
+            return @($lines.ToArray())
+        } finally { $fs.Dispose() }
     } catch { @() }
 }
 function Rz-Count { @(Log-Lines | Where-Object { $_.Contains("resize session") }).Count }
@@ -515,6 +520,32 @@ try {
     } else {
         Write-Host "INFO the sidebar is not docked at 175 columns on this build; undock case skipped"
     }
+    Stop-Both
+
+    Remove-Item -Recurse -Force "$W\state\tabs" -ErrorAction SilentlyContinue
+    New-Item -ItemType Directory -Force "$W\state\tabs" | Out-Null
+    Write-Lf "$W\cfg\config" "restore-tabs = true`nsidebar = hide`nobserve-new-tabs = true`nnew-tab-program = cmd.exe`n"
+    Write-Lf $last ("# panes.ps1`n#layout cols=0,0.5,1 rows=0,1 cells=0,0,1,1;1,0,2,1 focus=1`n" + (Pane-Row "p0a" 0 $true) + "`n" + (Pane-Row "p0b" 0 $false) + "`n" + (Pane-Row "p0c" 0 $false) + "`n" + (Pane-Row "p1a" 1 $true) + "`n")
+    $lA = (Log-Lines).Count
+    Start-PaneGui @("--cols", "200", "--rows", "30", "--start-folder", "launch")
+    [void](Wait-For 15 { (Sess-In "p0a") -and (Sess-In "p0b") -and (Sess-In "p0c") -and (Sess-In "p1a") })
+    Start-Sleep 2
+    $sA0 = Sess-In "p0a"; $sA1 = Sess-In "p0b"; $sA2 = Sess-In "p0c"; $sAR = Sess-In "p1a"
+    $tailA = @(Log-Lines | Select-Object -Skip $lA)
+    if ($sA0 -and $sA1 -and $sA2 -and $sAR) { Ok "(A) the saved side-by-side set came back: four tabs, three of them in the left pane" } else { Bad "(A) restore" "p0a=$([bool]$sA0) p0b=$([bool]$sA1) p0c=$([bool]$sA2) p1a=$([bool]$sAR)" }
+    if ($sA0 -and $sAR -and ([int]$sA0.cols + [int]$sAR.cols -eq ($cc - 1)) -and [Math]::Abs([int]$sA0.cols - [int]$sAR.cols) -le 1) { Ok "(A) the two panes split the columns: $($sA0.cols) + 1 + $($sAR.cols) = $cc" } else { Bad "(A) columns" "left=$(if ($sA0) { "$($sA0.cols)x$($sA0.rows)" } else { 'none' }) right=$(if ($sAR) { "$($sAR.cols)x$($sAR.rows)" } else { 'none' }) base=$cc" }
+    if ($sA0 -and $sA1 -and $sA2 -and "$($sA0.cols)x$($sA0.rows)" -eq "$($sA1.cols)x$($sA1.rows)" -and "$($sA0.cols)x$($sA0.rows)" -eq "$($sA2.cols)x$($sA2.rows)") { Ok "(A) the left pane's tabs share one grid ($($sA0.cols)x$($sA0.rows))" } else { Bad "(A) left tabs" "$(if ($sA0) { "$($sA0.cols)x$($sA0.rows)" } else { 'none' }) $(if ($sA1) { "$($sA1.cols)x$($sA1.rows)" } else { 'none' }) $(if ($sA2) { "$($sA2.cols)x$($sA2.rows)" } else { 'none' })" }
+    if ($sA0 -and $sAR -and [int]$sAR.rows -eq ([int]$sA0.rows + 1)) { Ok "(A) the left pane's tab row takes a row; the right pane with one tab has none" } else { Bad "(A) tab row" "left=$(if ($sA0) { "$($sA0.cols)x$($sA0.rows)" } else { 'none' }) right=$(if ($sAR) { "$($sAR.cols)x$($sAR.rows)" } else { 'none' })" }
+    if ($sAR -and ([int]$sAR.rows -eq $rr -or [int]$sAR.rows -eq ($rr - 1))) { Ok "(A) a pane without a tab row has the window's rows ($($sAR.rows) of $rr)" } else { Bad "(A) rows" "right=$(if ($sAR) { "$($sAR.cols)x$($sAR.rows)" } else { 'none' }) base=$rr" }
+    $rzA = @($tailA | Where-Object { $_.Contains("resize session") }).Count
+    if ($rzA -eq 0) { Ok "(A) the restored sessions started at their pane's size: no resize line" } else { Bad "(A) resizes" "$rzA lines" }
+    if (@($tailA | Where-Object { $_.Contains("panes: restoring a Some(Cols) split, focus 2") }).Count -ge 1) { Ok "(A) the GUI restored the side-by-side split with the focus on pane 2" } else { Bad "(A) log" (($tailA | Where-Object { $_.Contains("panes:") } | Select-Object -Last 2) -join " | ") }
+    $lastA = if (Test-Path -LiteralPath $last) { @([IO.File]::ReadAllText($last) -split "`r?`n" | Where-Object { $_ }) } else { @() }
+    if (@($lastA | Where-Object { $_.StartsWith("#layout cols=0,0.5,1 rows=0,1 ") }).Count -eq 1) { Ok "(A) the tab set is written again with its layout line" } else { Bad "(A) layout line" (($lastA | Where-Object { $_.StartsWith("#") }) -join " | ") }
+    $bodyA = @($lastA | Where-Object { -not $_.StartsWith("#") })
+    $a0 = @($bodyA | Where-Object { ($_ -split "`t")[11] -eq "0" }).Count
+    $a1 = @($bodyA | Where-Object { ($_ -split "`t")[11] -eq "1" }).Count
+    if ($a0 -eq 3 -and $a1 -eq 1 -and ($a0 + $a1) -eq $bodyA.Count) { Ok "(A) every row has the pane column: three tabs in pane 0, one in pane 1" } else { Bad "(A) pane column" "$a0/$a1 of $($bodyA.Count)" }
     Stop-Both
 
     Remove-Item -Recurse -Force "$W\state\tabs" -ErrorAction SilentlyContinue
