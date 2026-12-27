@@ -66,13 +66,13 @@ function Release([string]$Ver, [string]$Commit, [string]$Binary) {
 Release "0.90.1" $B $New
 
 $srvProc = Start-Process $Server -ArgumentList "`"$W\srv`"" -PassThru -WindowStyle Hidden; [void]$srvProc.Handle
-for ($i = 0; $i -lt 100 -and -not (Test-Path "$W\srv\port"); $i++) { Start-Sleep -Milliseconds 100 }
-if (-not (Test-Path "$W\srv\port")) { Bad "release server" "no port file in $W\srv"; Total "update.ps1"; exit 1 }
-$port = (Get-Content "$W\srv\port").Trim()
-[IO.File]::WriteAllText("$W\cfg\config", "update-url = https://localhost:$port/r`n")
 function Stop-Server {
     if ($srvProc) { try { if (-not $srvProc.HasExited) { $srvProc.Kill() } } catch {} }
 }
+for ($i = 0; $i -lt 100 -and -not (Test-Path "$W\srv\port"); $i++) { Start-Sleep -Milliseconds 100 }
+if (-not (Test-Path "$W\srv\port")) { Stop-Server; try { $srvProc.Dispose() } catch {}; Bad "release server" "no port file in $W\srv"; Total "update.ps1"; exit 1 }
+$port = (Get-Content "$W\srv\port").Trim()
+[IO.File]::WriteAllText("$W\cfg\config", "update-url = https://localhost:$port/r`n")
 
 Copy-Item $Old "$W\stage\haetty.exe"
 $r = Run-Exe $Old @("install-layout", "put", "--opt", $OPT, "--name", "0.90.0-aaaaaaaaaaaa", "--commit", $A, "--", "$W\stage\haetty.exe")
