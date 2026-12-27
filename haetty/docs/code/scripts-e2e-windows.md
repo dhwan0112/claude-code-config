@@ -84,6 +84,23 @@ pwsh -NoProfile -File scripts\e2e\windows\daemon-kill-shells.ps1 -Exe <release h
 - The tabs' PATH is the run directory's fake, Windows' own folders and Git's. Isolation: `test-guard.ps1` run directory, dev instance, a pipe of its own; every process stopped by PID.
 - Exit code: the number of failed checks (2: refused before running).
 
+### `scripts/e2e/windows/design-2-3.ps1`
+
+The outer design rules on Windows (Linux `design-2-3.sh`, in the repository since stage T2; `DESIGN.md §2.3`: events never change the layout, no accent colour on an idle screen). Runs while the PC is in use: the window is on the script's own desktop (`quiet.ps1`) and gets its keys there.
+
+```text
+$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File design-2-3.ps1 -Exe C:\...\haetty.exe [-Bands N] [-GuiArgs "--option value"]
+```
+
+- Dot-sources `lib.ps1` and `kit.ps1`. `-Bands` (default `$env:E2E_BANDS`, else 1) and `-GuiArgs` (default `$env:E2E_ARGS`, else none; split at spaces, put before the program) are the Linux script's two knobs. On Windows `decorations = integrated` falls back to the system's title bar (`Decorations::effective`), which is outside the frame, so the Linux second run (`--decorations integrated`, 2 bands) has no counterpart here: 1 band with either setting.
+- The first tab's program is `still\claude.exe`, compiled in the run directory (Windows PowerShell 5.1's `Add-Type`): it hides the cursor (`ESC[?25l`), writes the file `still\ready` and sleeps, so every pixel that is not the background is haetty's own. Its name makes the tab a Claude Code tab (status row). A new tab of a window started with a program runs that program again, so tab 2 is the same fake.
+- Status lines and hooks go through the real `haetty statusline` and `haetty hook EVENT` with `HAETTY_SESSION_ID` (`Report` of `lib.ps1`). Frames are `HAETTY_DUMP_FRAME` copies (`Snap` of `kit.ps1`), analysed by `Design23Frame` (C#, in the script): the background is the most common colour; `nongrey` counts the pixels that differ from it and whose channels differ by more than 12; `bands` are the runs of pixel rows holding a pixel that is not the background. Each analysis is printed (`WxH nongrey=N bands=[[first, last], …]`).
+- Checks, in the Linux order: one tab after a status line: `-Bands` band(s) (the status row: the last grid row down to the window's edge) and no accent colour; a second tab (Ctrl+Shift+T), back to tab 1 (Ctrl+Shift+Tab): no accent colour; after a status line and a permission request on tab 2, PostToolUse and Stop there, a status line at 96 % and SubagentStart and Stop on tab 1: the sessions' grids (`status --json`) and the number of `resize|relayout` log lines are as before; the frame taken after the permission request has coloured pixels (the analysis sees colour).
+- Waits: the fake's `ready` file and the first session; the log line "tab N: Claude Code reported its conversation" after the first status line; two sessions after Ctrl+Shift+T; `tabs\last.tsv` naming tab 1 the active one of two after Ctrl+Shift+Tab; the log line "tab 2 attention … -> Ask" after the permission request (printed: it also says which tab was active and whether the window had the focus). A key that cannot be posted, no second session or no change of tab stops the run (exit 2).
+- At the end the window, the daemon and the sessions' programs (the PIDs `status --json` gave) must be gone; one still running is named in a `DIAG leftover` line and stopped by PID.
+- Not ported: the PNG copies of the frames (`pnmtopng` into the run's `p5` folder); the frames stay as `NAME.ppm` in the run directory, which is removed after a run without failures (`HAETTY_KEEP_RUN=1` keeps it). Alt+1 (the quiet key helper has no Alt): Ctrl+Shift+Tab selects the same tab.
+- Exit code: the number of failed checks (2: stopped).
+
 ### `scripts/e2e/windows/diff.ps1`
 
 The diff overlay end to end (Linux `diff.sh`; stage PM, P3b; DESIGN.md 13.4).
