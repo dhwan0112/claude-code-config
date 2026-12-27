@@ -1,4 +1,5 @@
 param([Parameter(Mandatory = $true)][string]$Exe)
+$env:HAETTY_E2E_QUIET = "1"
 . (Join-Path $PSScriptRoot "lib.ps1")
 $W = New-HaettyRun "orch"
 if (-not $W) { throw "orchestrator.ps1: no run folder (lib.ps1 failed)" }

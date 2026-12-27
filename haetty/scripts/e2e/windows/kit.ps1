@@ -44,7 +44,7 @@ public static class HaettyFrame {
 function Open-Gui([int]$Cols, [int]$Rows, [string]$Program, [string[]]$Arguments, [string]$Cwd, [switch]$Restore) {
     $al = @("--cols", "$Cols", "--rows", "$Rows", "--start-folder", "launch") + $(if ($Restore) { @() } else { @("--restore-tabs", "false") }) + (Engine-Args)
     if ($Program) { $al += @($Program) + $Arguments } else { $al += Cmd-Tab-Args }
-    if ($script:Quiet) { $script:Gui = Start-Quiet (@($Exe) + $al) $Cwd; Start-Sleep 3; return }
+    if ($script:Quiet) { $script:Gui = Start-Quiet (@($Exe) + $al) $Cwd; Quiet-Up $script:Gui.Id; Start-Sleep 2; Set-Cells $Cols $Rows; return }
     $script:Gui = Start-Process -FilePath $Exe -ArgumentList $al -WorkingDirectory $Cwd -PassThru
     for ($i = 0; $i -lt 60; $i++) { Start-Sleep -Milliseconds 250; $script:Gui.Refresh(); if ($script:Gui.MainWindowHandle -ne 0) { break } }
     Start-Sleep 2
@@ -53,9 +53,44 @@ function Open-Gui([int]$Cols, [int]$Rows, [string]$Program, [string[]]$Arguments
     Set-Cells $Cols $Rows
 }
 
+if (-not ('HaettyStops' -as [type])) {
+    Add-Type -TypeDefinition @'
+using System; using System.Collections.Generic; using System.ComponentModel; using System.Diagnostics;
+public static class HaettyStops {
+  static readonly List<Process> held = new List<Process>();
+  static readonly DateTime since = Process.GetCurrentProcess().StartTime;
+  public static int Count { get { return held.Count; } }
+  public static string Add(object id) {
+    if (!(id is int || id is uint || id is long)) return "'" + id + "' is no process id";
+    long n = Convert.ToInt64(id);
+    if (n <= 0 || n > int.MaxValue) return n + " is no process id";
+    try {
+      Process p = Process.GetProcessById((int)n);
+      IntPtr h = p.Handle;
+      if (p.StartTime <= since) return "process " + n + " is older than this run";
+      held.Add(p);
+      return "";
+    } catch (ArgumentException) { return "process " + n + " does not run";
+    } catch (InvalidOperationException) { return "process " + n + " has ended";
+    } catch (Win32Exception e) { return "process " + n + ": " + e.Message; }
+  }
+  public static string StopAll() {
+    List<string> bad = new List<string>();
+    foreach (Process p in held) {
+      try { if (!p.HasExited) p.Kill(); }
+      catch (InvalidOperationException) { }
+      catch (Win32Exception e) { bad.Add("process " + p.Id + ": " + e.Message); }
+    }
+    held.Clear();
+    return string.Join("; ", bad);
+  }
+}
+'@
+}
+function Register-Stop($ProcessId) { $why = [HaettyStops]::Add($ProcessId); if ($why) { Bad "stop list" $why } }
 function Stop-All {
     try { Stop-Gui } catch {}
-    foreach ($p in @($script:Extra)) { if ($p) { Stop-Process -Id $p -Force -ErrorAction SilentlyContinue } }
+    $why = [HaettyStops]::StopAll(); if ($why) { Bad "stop list" $why }
     $left = @(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith("$W\", [StringComparison]::OrdinalIgnoreCase) })
     foreach ($p in $left) { Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue }
 }
@@ -92,10 +127,12 @@ function Cell-X([int]$Col) { $script:OX + $Col * $script:CW + [int]($script:CW /
 function Cell-Y([int]$Row) { $script:OY + $Row * $script:CH + [int]($script:CH / 2) }
 
 function Guard-Pointer([string]$What) {
+    Refuse-Quiet $What
     if (Someone-Active) { Stop-ForInput "$What not done" }
     if (-not (Front)) { Bad "focus" "the haetty window is not in the foreground: $What not done"; Stop-Gui; Total "aborted" -Stopped; exit 2 }
 }
 function Pointer-To([int]$X, [int]$Y) {
+    Refuse-Quiet "a pointer move"
     $p = New-Object HW+PT; $p.x = $X; $p.y = $Y; [void][HW]::ClientToScreen($script:Gui.MainWindowHandle, [ref]$p)
     [void][HW]::SetCursorPos($p.x, $p.y)
     [HW]::mouse_event(0x0001, 0, 0, 0, [UIntPtr]::Zero)

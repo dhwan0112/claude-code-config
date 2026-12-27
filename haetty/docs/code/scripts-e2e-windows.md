@@ -33,7 +33,7 @@ The Connections screen end to end (Linux `connections.sh`; stage P5).
 $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File connections.ps1 -Exe C:\...\haetty.exe [-NoWindow]
 ```
 
-- `-NoWindow` runs only what comes before the window (the made-up configuration, `haetty mcp install --print`): no window, no keys, no daemon, no idle desktop needed. Without it the window must stay in front.
+- `-NoWindow` runs only what comes before the window (the made-up configuration, `haetty mcp install --print`): no window, no keys, no daemon. The window is on the script's own desktop.
 - Checks:
   - a made-up Claude Code configuration in the run folder (`CLAUDE_CONFIG_DIR`: a local, a project and a user MCP server, two skills, a subagent, a hook);
   - the project key in `.claude.json` uses `/` and a lower-case drive letter while the tab's folder uses `\`: the lookup must still find the local server;
@@ -161,7 +161,7 @@ $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File git.ps1 -Exe C:\...
 ```
 
 - The window opens on the script's own desktop (`quiet.ps1`) and gets its keys there, so the PC can be in use.
-- Without `-Part` the five parts run at the same time, each a process with its own run directory, daemon, repositories and window; their output is printed one after the other. The parts share the parent's heavy slot. A part not done in 7 minutes is stopped with its children, by PID.
+- Without `-Part` the five parts run at the same time, each a process with its own run directory, daemon, repositories and window; their output is printed one after the other. The parts share the parent's heavy slot. A part not done in 7 minutes is stopped with its children, by PID. A script stopped in the middle (Ctrl+C, an error) ends its window and daemon, and the parts it started; one that is killed does not.
 - `list`: the repositories and their states, the log, a commit's diff, a new tab, a fetch tab. `stage`: a hunk of a CRLF file is refused and the index left alone, a hunk of an LF file is staged, a file is staged and unstaged, commit and amend. `branches`: switch, create, delete, a refused delete, worktrees. `sync`: push and pull tabs, a branch without an upstream, a merge conflict in a CRLF file, an aborted rebase. `hubs`: a fake `gh` and `glab` (never the real ones), a checkout, a pull request tab, no auth argument.
 - Every part: no Git log line names a repository, branch, remote, host, file or folder, and no panic is in the log.
 - Exit code: of a part, the number of failed checks (2: stopped); of the whole, the number of failed parts.
@@ -215,6 +215,8 @@ Dot-sourced after `lib.ps1` by the Windows ports of `diff.sh`, `sidebar.sh`, `co
 - `Snap NAME`, `Grey-Count NAME`, `Same-Left A B`: frame dumps (`HAETTY_DUMP_FRAME` = `$W\f.ppm`) kept as `$W\NAME.ppm`, their non-grey pixels, two frames equal left of `$script:TermPx`.
 - `Set-Cells COLS ROWS`, `Click-Cell`, `Clicks-Cell`, `Drag-Cells`, `Wheel-At`: the pointer on the cell grid, with `lib.ps1`'s rules (nothing while somebody else uses the computer or the window is not in front; a held button or modifier is let go before a stop).
 - `Run-Cli ARGS [-Env @{}] [-Cwd DIR]`, `Start-Cli`, `Finish-Cli`: haetty's CLI; exit code, stdout, stderr (UTF-8).
+- `Stop-All`: ends the window and its daemon (`Stop-Gui`), the processes given to `Register-Stop PID`, and every process whose program lies in `$W`. A script that makes haetty start another window registers it. `Register-Stop` takes a number only, of a running process younger than the script itself; anything else is a failed check. The process handle is held from then on, so the process that is ended is the one registered, whatever happens to its id.
+- On the quiet desktop the clicks, drags and pointer moves stop the script as `Keys` does (`Refuse-Quiet`), and so does `Front` of `lib.ps1`, which presses Alt.
 - `New-Fakes`: `$W\bin\claude.exe` and `$W\bin\mouseprog.exe`, compiled console programs (C#, Windows PowerShell 5.1's `Add-Type`).
 
 The fake `claude.exe` writes, per process, `$W\fake\in\<pid>.args` (one argument per line), `<pid>.env` (`HAETTY_*`, `CLAUDECODE`, `PATH`) and `<pid>.in` (every key it reads); one line `pid|folder|[arg]...` per start in `$W\fake\starts.log`. It prints "fake claude ready", then every new `$W\fake\out\*.txt` in name order, and ends on Enter while `$W\fake\exit-on-enter` exists.
@@ -328,6 +330,10 @@ The claude proxy (stage PH, H1; written, not run on Windows yet per its header).
 Dot-sourced by `lib.ps1`, `daemon-crash.ps1` and `daemon-kill-shells.ps1`. `Start-Quiet WORDS CWD` starts a program (WORDS: the program, then its arguments) on the desktop `haetty-e2e-quiet-PID` of window station `WinSta0` (`QuietDesk`: `CreateDesktopW` once per script, `CreateProcessW` with `lpDesktop`) and returns its process. A window there never takes the foreground of the desktop in use and gets no input from it; its process has no `MainWindowHandle` for the caller, so callers wait by time or by `status --json`, not for the window handle. `Quiet-Line` quotes each word that is empty or holds a space or a quote.
 
 Keys on that desktop: `Quiet-Chord PID CHORD [WAIT]` (`ctrl+shift+p`, `down`, `]`) and `Quiet-Type PID TEXT` post key messages to the one drawn window of process PID on the script's own desktop. A thread on that desktop joins the window's input queue and sets the modifier state there, since winit reads modifiers from it. Nothing is sent to the desktop in use, and no `SendInput` runs. They throw when the process has no drawn window there, or more than one.
+
+`Quiet-Keys PID KEYS [WAIT]` takes the words of `SendKeys` that the scripts use: `^`, `+` and `%` before a key, `{ENTER}` and the other names in `$script:QuietVk`, `{X}` for a sign, and text. Groups, unknown names and a character that is no key of the keyboard (Hangul) throw before the key is sent. `Quiet-Size PID` gives the client size of the window, 0 and 0 without one.
+
+A key counts as sent only when the window has taken it. Behind each key message a second one is posted (`WM_UPDATEUISTATE`, which only turns the window's hidden focus rectangle on or off), and the modifiers stay down until `WM_QUERYUISTATE` shows that it was handled: posted messages are handled in their order, a sent one (`WM_NULL`) before them. A window that takes no key within `$script:QuietLimitMs` (10 s) makes the call throw. The key may still arrive after that, without its modifiers, so a caller that catches the error ends the window. A window blocked for N ms at a time costs up to 4 N per key.
 
 ### `scripts/e2e/windows/real-claude-check.ps1`
 
@@ -455,8 +461,8 @@ Exit code: the number of failed checks (with `-Window` also 77 and 2, as `lib.ps
 ### `scripts/e2e/windows/restore-cmd.ps1`
 
 A restored `cmd` tab gets its Claude Code conversation back in the folder claude ran in
-(`windows/2026-12-20-restore`, record `docs/history/2026-12-20-windows-restore.md`). Needs the idle desktop of
-`lib.ps1` (no key is sent, but a window opens twice).
+(`windows/2026-12-20-restore`, record `docs/history/2026-12-20-windows-restore.md`). The window opens twice, on
+the script's own desktop; no key is sent.
 
 ```text
 $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File restore-cmd.ps1 -Exe C:\...\haetty.exe
@@ -684,6 +690,27 @@ pwsh -NoProfile -File scripts\e2e\windows\test-idle.ps1
 
 Exit code: the number of failed checks.
 
+### `scripts/e2e/windows/test-quiet.ps1`
+
+Self-test of `quiet.ps1`'s keys, with a small window of its own (no haetty) on the script's own desktop. That window is blocked for 0, 30, 100 and 300 ms at a time, four processes at once, about 40 s.
+
+```text
+$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -NoProfile -File scripts\e2e\windows\test-quiet.ps1
+```
+
+- Each: 20 times `ctrl+shift+p` and `p` in turn, all with the modifiers they were sent with; no handle left open per key. Once: chords, named keys and text in the words of `SendKeys` arrive, four that cannot be sent are refused, and a window that does not take the key within the limit makes the call fail.
+- Exit code: the number of failed parts.
+
+### `scripts/e2e/windows/test-kit.ps1`
+
+Self-test of `kit.ps1`; no haetty, no window, no input. The processes it ends are its own sleeping children. The refusals of the quiet mode run in children of the script, with an `HW` class that only counts what would have been sent.
+
+```text
+pwsh -NoProfile -File scripts\e2e\windows\test-kit.ps1
+```
+
+Exit code: the number of failed checks.
+
 ### `scripts/e2e/windows/test-soak-verdict.ps1`
 
 Runs the Windows soak verdict (`soak-verdict.ps1`) on the synthetic series in `scripts/e2e/soak-cases/windows` and compares each with `expect.txt`. Also checks that sessions are judged in the order they first appear in the series, as `soak-verdict.py` judges them.
@@ -825,7 +852,44 @@ pwsh -File update-timing.ps1 -From C:\...\update-test
   `update check: failed` lines and compares the `hanging` start median directly against `off`. No active-desktop focus
   check is asserted because the quiet-desktop window cannot take focus on the desktop in use.
 
+### `scripts/e2e/windows/regression.ps1`
+
+Core terminal, tab, tab-set, crash-reattach, and late-joiner regression checks on Windows (the portable subset of
+Linux `regression.sh` not already covered by other Windows twins). Runs while the PC is in use on a quiet desktop
+(`Start-Quiet` and `Quiet-Chord`/`Quiet-Type` from `quiet.ps1`); no key or pointer input is sent to the desktop in use,
+and the clipboard is never read or written.
+
+```text
+$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File regression.ps1 -Exe C:\...\haetty.exe
+```
+
+- Requires `haetty-headless.exe` beside `-Exe`, copies both into `$W\bin\` before running, holds
+  `[Diagnostics.Process]` handles (`$script:OwnedByPid`, opening `.Handle` before checking `HasExited`, `StartTime`,
+  path, or `ParentProcessId`) for every owned GUI, daemon, headless, and live child process captured before teardown
+  (disposed only after the final leftover check), and terminates exclusively through `Process.Kill()`. Known limit: a
+  tab child whose daemon exited on its own before capture is neither stopped nor counted.
+- Checks: raw key encoding through a C# VT probe (`a`, `Z`, `Shift+Return` kitty `\e[13;2u`, focus-in `\e[I` received
+  naturally on the quiet desktop without calling any focus API, matched strictly against the probe's `GOT ` lines so
+  the screen header path cannot satisfy them); tab input routing (`x2` to tab 2, `alt+1` `y1` to tab 1), first
+  `ctrl+shift+w` warns only / second closes, palette `new`, config `keybind = ctrl+shift+n=new_tab`, palette `Close tab`
+  first Enter warns / second closes; `last.tsv` 2 rows, restart with restore (+1 requested = 3 sessions) writing
+  `previous.tsv`, `--restore-tabs false` opening 1; fake `claude.exe` with `statusline` conversation IDs (`aaaa-1111`,
+  `bbbb-2222`) across GUI kill + reattach (verifying each killed GUI exited, 0 starts, 0 `--resume`,
+  `reattaching session` log), explicit-program reattach (2 + 1 new), GUI + daemon kill resume (`1xaaaa-1111
+  1xbbbb-2222`), and adopting a killed second GUI's orphan via palette `Attach detached sessions`; late combining mark
+  (`cafe` + U+0301) and VS16 (U+2764 + U+FE0F) split across timed writes under `haetty-headless.exe` and byte-identical
+  `HAETTY_DUMP_FRAME` GUI frames (split vs whole); zero leftover processes. Writes `sidebar = hide` in config so the
+  narrow 80x20 grid stays uncluttered.
+- Skipped (logged as `INFO`): `ctrl+shift+v` and `osc52` (shared Windows clipboard), mouse wheel report `\e[<64;`
+  (not covered on Windows yet; `select.ps1` has no wheel and `settings.ps1` scrolls only the settings panel), window
+  resize (covered by `windows.ps1` and `panes.ps1` on branch `windows/2026-12-27-e2e-twins-keys`), real-Claude `ctrl+c`
+  (covered by `real-runs.ps1`), `ibus` Hangul IME (Linux; not covered on Windows yet), and
+  `WM_CLASS`/`_NET_WM_ICON`/`install-desktop` (X11/XDG).
+
 Quiet mode (`lib.ps1`): with `HAETTY_E2E_QUIET=1`, `Start-Gui` and `kit.ps1`'s `Open-Gui` start the window on the
-desktop `haetty-e2e-quiet-PID` (`Start-Quiet` of `quiet.ps1`), `Require-Idle` does not wait for an idle desktop, and
-`Keys`, `Move-To` (so `Click-At`, `Palette`) stop the script as aborted: only scripts that send no input run that
-way. A window on another desktop has no `MainWindowHandle` for this process, so the quiet path waits 3 s instead.
+desktop `haetty-e2e-quiet-PID` (`Start-Quiet` of `quiet.ps1`), `Require-Idle` does not wait for an idle desktop,
+input of the person does not stop the script, and `Keys` and `Palette` post their keys to that window (`Quiet-Keys`).
+`Move-To`, `Click-At` and the clicks and drags of `kit.ps1` stop the script as aborted. A script that uses no pointer
+sets the variable itself before it loads `lib.ps1`, so it can run while the PC is in use. A window on another desktop
+has no `MainWindowHandle` for this process: the script waits for it, and asks for its size (`Client-Size`, `Set-Cells`),
+through `Quiet-Size`.

@@ -6,24 +6,29 @@ if (-not $Part) {
     $run = Initialize-HaettyGuard -Name HAETTY_TEST_TMP
     $out = Join-Path $run "git-parts"
     New-Item -ItemType Directory -Force $out | Out-Null
-    $runs = foreach ($n in "list", "stage", "branches", "sync", "hubs") {
-        $env:HAETTY_TEST_TMP = Join-Path $run $n
-        New-Item -ItemType Directory -Force $env:HAETTY_TEST_TMP | Out-Null
-        Remove-Item env:HAETTY_RUN -ErrorAction SilentlyContinue
-        $a = @("-NoProfile", "-File", $PSCommandPath, "-Exe", $Exe, "-Part", $n)
-        $child = Start-Process -FilePath (Get-Process -Id $PID).Path -ArgumentList (Quiet-Line $a) -WindowStyle Hidden -PassThru -RedirectStandardOutput "$out\$n.txt" -RedirectStandardError "$out\$n.err"
-        [void]$child.Handle
-        [pscustomobject]@{ Name = $n; Process = $child }
-    }
-    $env:HAETTY_RUN = $run
-    $until = (Get-Date).AddSeconds(420)
-    foreach ($r in $runs) {
-        $left = [int][math]::Max(1000, ($until - (Get-Date)).TotalMilliseconds)
-        $done = $r.Process.WaitForExit($left)
-        if (-not $done) { & taskkill.exe /T /F /PID $r.Process.Id 2>&1 | Out-Null }
-        Write-Host "== $($r.Name)"
-        Get-Content -LiteralPath "$out\$($r.Name).txt", "$out\$($r.Name).err" -Encoding utf8 | ForEach-Object { Write-Host $_ }
-        if ($done -and $r.Process.ExitCode -eq 0) { Ok "part $($r.Name)" } else { Bad "part $($r.Name)" $(if ($done) { "exit $($r.Process.ExitCode)" } else { "not done in time; stopped" }) }
+    $runs = New-Object System.Collections.Generic.List[object]
+    try {
+        foreach ($n in "list", "stage", "branches", "sync", "hubs") {
+            $env:HAETTY_TEST_TMP = Join-Path $run $n
+            New-Item -ItemType Directory -Force $env:HAETTY_TEST_TMP | Out-Null
+            Remove-Item env:HAETTY_RUN -ErrorAction SilentlyContinue
+            $a = @("-NoProfile", "-File", $PSCommandPath, "-Exe", $Exe, "-Part", $n)
+            $child = Start-Process -FilePath (Get-Process -Id $PID).Path -ArgumentList (Quiet-Line $a) -WindowStyle Hidden -PassThru -RedirectStandardOutput "$out\$n.txt" -RedirectStandardError "$out\$n.err"
+            [void]$child.Handle
+            $runs.Add([pscustomobject]@{ Name = $n; Process = $child })
+        }
+        $env:HAETTY_RUN = $run
+        $until = (Get-Date).AddSeconds(420)
+        foreach ($r in $runs) {
+            $left = [int][math]::Max(1000, ($until - (Get-Date)).TotalMilliseconds)
+            $done = $r.Process.WaitForExit($left)
+            if (-not $done) { & taskkill.exe /T /F /PID $r.Process.Id 2>&1 | Out-Null }
+            Write-Host "== $($r.Name)"
+            Get-Content -LiteralPath "$out\$($r.Name).txt", "$out\$($r.Name).err" -Encoding utf8 | ForEach-Object { Write-Host $_ }
+            if ($done -and $r.Process.ExitCode -eq 0) { Ok "part $($r.Name)" } else { Bad "part $($r.Name)" $(if ($done) { "exit $($r.Process.ExitCode)" } else { "not done in time; stopped" }) }
+        }
+    } finally {
+        foreach ($r in $runs) { if (-not $r.Process.HasExited) { & taskkill.exe /T /F /PID $r.Process.Id 2>&1 | Out-Null } }
     }
     Total "git"
     exit (Get-HaettyFailed)
@@ -130,6 +135,7 @@ $env:PATH = "$W\fakebin;$env:PATH"; $env:HAETTY_LINK_OPENER = "$W\fakebin\opener
 $H = "$W\hub.log"
 function Hub-Has([string]$Call, [string]$Repo) { @((Text-Of $H) -split "`n" | Where-Object { $_ -ieq "CALL $Call @ $Repo @ 1 1 0 @ 0 @ 0" }).Count -ge 1 }
 
+try {
 $script:Gui = Start-Quiet (@($Exe, "--cols", "130", "--rows", "30", "--restore-tabs", "false", "--start-folder", "launch") + (Cmd-Tab-Args) + (Engine-Args) + @($cmd, "/d", "/k", "rem")) "$R\alpha"
 [void](Wait-Until { @(Sessions-In "$R\alpha").Count -ge 1 }); Start-Sleep 2
 Check ((Count "git screen:") -eq 0) "closed: no git line before the screen opens" "closed"
@@ -327,7 +333,6 @@ if ($Part -eq "hubs") {
 
 Private "no git line of the whole run names a repository, branch, remote, host, file or folder" 'alpha|beta|gamma|\bside\b|\bother\b|g2-|g3-|origin|example|grp|ghe|hub-pr|github|gitlab|staged from|\.txt|[A-Z]:\\'
 Check ((Count "panicked") -eq 0) "no panic in the log" "panic"
-
-Stop-Gui
+} finally { Stop-Gui }
 Total "git $Part"
 exit (Get-HaettyFailed)
