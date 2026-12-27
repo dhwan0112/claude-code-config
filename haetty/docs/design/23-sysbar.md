@@ -461,6 +461,16 @@ docked the window adds no row (`start_rows`) and the first session keeps `--rows
    sampler would need the daemon (a protocol change). design/21's strip (branch `haetty/layout`) is untouched by (가1).
    The three helper branches were cherry-picked onto `haetty/sysbar` in the order measurement, new window, look; the
    only conflicts were `main.rs`'s `#[cfg(test)] mod` lines and the `docs/code` sections, kept in name order.
+7. With MW1 on `main` (merged into this branch on 2026-12-27, `b3e2ecbd`): the start's size comes from
+   `app_windows::first_place` (the command line, then the saved size in cells or pixels, then the default), which
+   takes the bar's rows as `foot(cols, rows)` (`Sysbar::reserved` for that size, so 0 beside the docked sidebar) and
+   adds them only to a size in cells; a saved pixel size is kept, and the bar takes its row from that window's
+   grid. A window saves its grid without the title row and without `Place::foot()` (`seen_now`), so a session
+   started again gets the rows it had and the window does not grow by the bar's row at every start
+   (`app_windows::tests::the_system_bar_row_is_added_to_a_size_in_cells_and_never_to_a_saved_pixel_size`; e2e
+   `windows.sh` 43 passed). Each window is still its own process with its own `Sysbar` and sampler thread.
+   Ctrl+Shift+Enter goes through `coord::open_window`, which under MW1 gives the new window the next free id in
+   the set `last` while other windows run, so its tab is saved and comes back as Move tab to new window's does.
 
 Done on `haetty/sysbar-ui` (landed on `haetty/sysbar` on 2026-12-27) ahead of the approval, at the person's requests of 2026-12-27 ("start putting the bar into
 the real screen now, without waiting for the picture approval", then the layout decision (나)):
