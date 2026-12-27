@@ -413,7 +413,7 @@ $OffKeys = @(
     @{ Name = "KP_Next";   Vk = 0x22; Scan = 0x51; Want = [byte[]]@($esc, 0x5B, 0x36, 0x7E) }
     @{ Name = "KP_Insert"; Vk = 0x2D; Scan = 0x52; Want = [byte[]]@($esc, 0x5B, 0x32, 0x7E) }
     @{ Name = "KP_Delete"; Vk = 0x2E; Scan = 0x53; Want = [byte[]]@($esc, 0x5B, 0x33, 0x7E) }
-    @{ Name = "KP_Begin";  Vk = 0x0C; Scan = 0x4C; Want = [byte[]]@() }
+    @{ Name = "KP_Begin";  Vk = 0x0C; Scan = 0x4C; Want = [byte[]]@($esc, 0x5B, 0x45) }
 )
 $OnKeys = @(
     @{ Name = "KP_2";       Vk = 0x62; Scan = 0x50; Want = [byte[]]@(0x32) }

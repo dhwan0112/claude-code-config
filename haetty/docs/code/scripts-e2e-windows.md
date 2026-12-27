@@ -769,7 +769,12 @@ $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File keypad.ps1 -Exe C:\
   unchanged before and after the run and the leftover check (48 checks total): compiled C# `keypad-prog.exe` in raw VT
   input mode (`ENABLE_VIRTUAL_TERMINAL_INPUT`) records exact bytes for all 11 numpad keys across `numlock-off normal`,
   `numlock-on normal`, `numlock-on DECKPAM`, and `numlock-off DECKPAM` (requiring the closing `z` sentinel on every key
-  so empty replies such as `KP_Begin` cannot pass on silence).
+  so no check can pass on silence).
+- Windows vs Linux X11 difference on `KP_Begin` (numpad 5 with Num Lock off): `keypad.ps1` expects `ESC [ E`
+  (`1b 5b 45`) in both normal and DECKPAM modes, whereas Linux `keypad.sh` expects nothing. `input.rs` intentionally
+  maps `(KeyCode::Numpad5, NamedKey::Clear)` to `Key::NumpadBegin` (`encode.rs` sends `ESC [ E`, or `ESC O E` in
+  application cursor mode); on Windows `winit` delivers `NamedKey::Clear` for `VK_CLEAR`, while on Linux X11 `winit`
+  delivers `KP_Begin` without `NamedKey::Clear`.
 - Quiet-mode caveat: `QuietKeypad.SendNumpad` posts `WM_KEYDOWN`/`WM_KEYUP` with non-extended numpad scan codes
   (`0x47..0x53`), the corresponding `VK_NUMPAD*` / `VK_DOWN..VK_CLEAR`, and per-thread `SetKeyboardState(VK_NUMLOCK)`
   on the quiet window's attached input queue. This verifies `winit` + `input::keypad_navigation` + ConPTY without
