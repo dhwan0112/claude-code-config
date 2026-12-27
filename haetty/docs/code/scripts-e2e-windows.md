@@ -135,9 +135,78 @@ $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File focus-probe.ps1 -Ex
 - Run it once from a PowerShell window and once from a scheduled task (`tools\windows-catchup.ps1 -TaskFocusProbe` does both) and compare the DIAG lines.
 - Needs a desktop untouched for 120 s (else SKIP, exit 77).
 
+### `scripts/e2e/windows/git-remote.ps1`
+
+Remote repositories on the Git screen (Linux `git-remote.sh`; stage G5, design/19 §19.6), against the test sshd of
+`sshd.ps1`: the "remote machine" is a second dev instance behind it (`test-r`), read through the window's link.
+Runs while the PC is in use: the window is on the script's own desktop (`quiet.ps1`) and gets its keys there.
+
+```text
+$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"
+pwsh -NoProfile -File scripts\e2e\windows\git-remote.ps1 -Exe C:\...\haetty.exe [-GitRoot <Git for Windows>]
+```
+
+- The remote side: `Start-TestSshd -HostAlias test-r` with `HAETTY_LOG=debug`, `HAETTY_LOG_FILE=<fixture>\rdaemon.log`,
+  `GIT_CONFIG_NOSYSTEM=1` and `GIT_CONFIG_GLOBAL` (an empty file of the run folder) added to its logins; `haetty.exe`
+  (and `haetty-headless.exe`) copied into the fixture's `rhome\bin`; its config lists one repository (`git-repos`),
+  which has three commits, a linked worktree with a fourth, one changed file and one untracked file.
+- The logging git: a compiled `git.exe` in `rhome\bin` appends `<folder>|<arguments>` to `git.log` in the run folder and
+  runs Git for Windows' `mingw64\bin\git.exe` with the same command line, standard handles and exit code. `rhome\bin`
+  is first on a login's PATH (bash's `~/bin`) and is the folder of the remote `haetty.exe`, where the daemon's own
+  `git` is looked up first, so both the daemon's calls and a tab's shell are logged. Before the window opens, a login
+  shell's `git` must be that file and its call must be in the log with the repository's folder, else the script
+  refuses. The same file as `tailscale.exe` in the run's `bin` (first on the window's PATH) ends with 2, as the Linux
+  script's fake `tailscale`.
+- The window side: a dev instance of the run folder (`lib.ps1`), `HAETTY_SSH_CONFIG` the fixture's client config,
+  the link's ssh (Windows' own, else Git's) first on PATH, a local repository in `git-repos`,
+  `ssh-host.test-r.daemon = yes`; the first tab is `cmd.exe /d /k rem` in a folder that is no repository.
+- Checks, in `git-remote.sh`'s order (32): the sshd is up and its probe passed; the palette's "SSH: connect", `/`,
+  `test-r`, Enter, Enter: `remote test-r: connected`; before the screen opens no git line and no `GetGit` answered by
+  the remote daemon; the palette's Git: the local repository, then the host with the remote repository and its
+  worktree, all remote reads answered (0 refused), `GetGit` answered; the logs of the three rows (1, 3 and 4 commits),
+  Down walking over the host header, and going back up reads no log again; Enter, Enter: the newest remote commit's
+  diff (1 file); `d`: the remote working-tree diff (2 files); `P`: nothing pushed, the remote repository's HEAD and
+  status as before, and the remote daemon ran no fetch (its own calls are in the log); `f`: `remote fetch in a new
+  tab`, the tab's shell ran `git fetch --all --prune` in the repository's folder (the folder compared after taking
+  off a `\\?\` prefix and turning `/c/...` into `C:\...`, case ignored), and no pull, push, clone, remote,
+  `--upload-pack` or `--exec` ran there; opened again: read again; the listener stopped and the connection's
+  sshd.exe ended (by PID and start time): `connection lost` within 20 s, then `r`: `remote link down`, and no `GetGit`
+  while the link is down; the listener started again on the same port: the link back by itself within 50 s, the host
+  read once more, `GetGit` answered again; Esc closes the screen; the window's git lines name no host, repository,
+  branch or folder (the run folder as `C:\...`, `C:/...` and `/c/...`), the window's log names no remote repository,
+  worktree or branch, the remote daemon's `GetGit` lines name none of them and hold no `\` or `/`, and the remote
+  daemon's log names no repository, worktree or branch.
+- One check more than the Linux script: nothing of the run is left running (the window and its daemon by their
+  process handles, the fixture's job by `Stop-TestSshd`, and no process whose file is in the run folder).
+- After the `connection lost` check the script waits up to 50 s more for that line before it sends `r`, so the
+  checks after it start from a link the window knows is down.
+- Keys: one send each, never a second try. A key the helper could not deliver (`quiet.ps1`'s error) and a
+  `ctrl+shift+p` after which the log has no `action command_palette` in 10 s stop the run: a FAIL `keys` line, the
+  window and everything else of the run ended, the TOTAL, exit 2. So does `shift+p` that arrived as `p` (the log's
+  `remote pull in a new tab`), seen once in nine runs with the key helper as it was before `ac06125`.
+- **Two checks fail on Windows today, and the script is in no list that runs several scripts
+  (`tools/windows-catchup.ps1` and the like) until they pass.** It is kept as the way to reproduce the gap (waiting
+  item 93, `docs/history/2026-12-27-windows-git-remote-twin.md`). Both are counted as failures, not skipped, and
+  their FAIL lines name the cause:
+  - "the remote tab's shell ran git fetch --all --prune in the repository's folder": a remote tab's program is
+    `/bin/sh -c ...` (`app_remote.rs` `remote_spec`, `remote_tab_spec`), which a remote daemon that is a Windows
+    program cannot start (`remote test-r: tab N: cannot start "/bin/sh": /bin/sh not found`; `haetty-pty/src/win/mod.rs`
+    `resolve_program`). The FAIL line quotes that log line.
+  - "the link dropped: connection lost" within 20 s: with no remote tab alive, the window hears of the dropped link
+    only by its 45 s silence rule (inferred from the code and the log's `no answer for 45 s`, not confirmed with a
+    live tab). The FAIL line says after how many seconds the line did come.
+  Result: 31 passed, 2 failed, about 140 to 300 s without the wait for a slot.
+- Not ported: the PNG frames (`g5-e2e-1` to `g5-e2e-7`, PNG-only); the recording `ssh` wrapper (the Linux script
+  writes ssh's arguments to a file that it never reads); the `font-family` line of the window's config (a Linux
+  font for the frames); the `setsid` start and the `xdotool` focus loop (X11; the window is on its own desktop and
+  keys are posted to it); `chmod 700` of the fixture's folders (the fixture sets its own access rules).
+- Exit code: the number of failed checks; 2 when a key could not be sent or lost its modifier (stopped: the output
+  has a FAIL `keys` line, which tells it from two failed checks). Without Git for Windows' sshd.exe: one SKIP line,
+  a TOTAL with 0 passed and 0 failed, exit 0.
+
 ### `scripts/e2e/windows/git.ps1`
 
-The Git screen end to end (Linux `git.sh`; stages G1 to G4). G5's `git-remote.sh` has no twin here yet.
+The Git screen end to end (Linux `git.sh`; stages G1 to G4). G5's `git-remote.sh` has its twin in `git-remote.ps1`.
 
 ```text
 $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File git.ps1 -Exe C:\...\haetty.exe [-Part list|stage|branches|sync|hubs]
