@@ -1,6 +1,7 @@
 param([Parameter(Mandatory = $true)][string]$Exe)
 $env:HAETTY_E2E_QUIET = "1"
 . (Join-Path $PSScriptRoot "lib.ps1")
+. (Join-Path $PSScriptRoot "own.ps1")
 $Exe = (Resolve-Path -LiteralPath $Exe).ProviderPath
 $W = New-HaettyRun "startfolder" -NoDesktop
 if (-not $W) { throw "start-folder.ps1: no run folder (lib.ps1 failed)" }
@@ -49,7 +50,7 @@ function First-Folder([string]$Case, [bool]$Terminal, [string]$Cwd, [string]$Con
     }
     $pidFile = "$W\gui-$($script:N).pid"
     $flags = if ($Terminal) { 0x08000000 } else { 0x8 }
-    $launcher = [QuietDesk]::Start((Quiet-Line @("$W\bin\launch.exe", (Quiet-Desktop), $Cwd, $pidFile, (Quiet-Line $words))), $Cwd, $null, $flags)
+    $launcher = Hold-Process ([QuietDesk]::Start((Quiet-Line @("$W\bin\launch.exe", (Quiet-Desktop), $Cwd, $pidFile, (Quiet-Line $words))), $Cwd, $null, $flags))
     $got = $null
     for ($i = 0; $i -lt 80; $i++) {
         Start-Sleep -Milliseconds 250
@@ -59,7 +60,7 @@ function First-Folder([string]$Case, [bool]$Terminal, [string]$Cwd, [string]$Con
     if (-not $got) { Write-Host "DIAG ${Case}: $(@(Select-String -LiteralPath "$W\gui.log" -Pattern 'tab set|restor|reopen|skip|last\.tsv|previous' -ErrorAction SilentlyContinue | Select-Object -Last 8 | ForEach-Object { $_.Line -replace [regex]::Escape($W), '<run>' }) -join ' | ')" }
     Stop-Gui
     $script:Gui = $null
-    Stop-Process -Id $launcher -ErrorAction SilentlyContinue
+    Stop-Held $launcher
     $got
 }
 function Same([string]$A, [string]$B) { $A -and $B -and ($A.TrimEnd('\') -ieq $B.TrimEnd('\')) }
