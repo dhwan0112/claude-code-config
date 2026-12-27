@@ -766,6 +766,7 @@ $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File start-folder.ps1 -E
 - Cases: `auto` from a terminal in a folder opens there; `auto` like a shortcut opens at home; `auto` from a terminal
   in System32 opens at home; `start-folder = home` in the file wins over a terminal start; `--start-folder launch`
   wins over a shortcut-like start; a restored tab opens in its own folder.
+- Exit code: the number of failed checks; the run folder stays when there is one.
 
 Quiet mode (`lib.ps1`): with `HAETTY_E2E_QUIET=1`, `Start-Gui` and `kit.ps1`'s `Open-Gui` start the window on the
 desktop `haetty-e2e-quiet-PID` (`Start-Quiet` of `quiet.ps1`), `Require-Idle` does not wait for an idle desktop,
