@@ -39,3 +39,11 @@ No files in `tools/protected-paths` and no reference frames under `crates/haetty
 
 - Windowed E2E (`held.sh` Windows twin / live desktop click on a held worker row): no window was opened while the desktop is in use.
 - Running `tests/mcp.rs` natively on Linux (only Linux cross-check `cargo clippy --tests --no-default-features --target x86_64-unknown-linux-gnu` was run from Windows).
+
+## Linux check and merge (2026-12-27)
+
+The person approved the merge if the Linux tests pass. The branch's base was `bec3449`; it was cherry-picked onto
+`9b7a872` (MW1) without conflict as `acd11a9`. Gate 19 steps, 0 failed; `check-range --tip-only` 1 commit, 0 failing;
+`cargo test -p haetty-gui --test mcp` on Linux: 14 passed. run-all with the other kramers sessions quiet, 11:48 to
+12:34: 47 scripts, 0 failures, leftovers 3 passed (load 6.9 falling at the start, the CPU then only the run's own
+release build). `git merge --ff-only` to `acd11a9`.
