@@ -449,6 +449,35 @@ mod tests {
         assert_eq!(tab(true).bar_host(), None);
     }
 
+    fn desktop_tab_as_opened() -> Tab {
+        let size = GridSize { cols: 80, rows: 24, cell_width: 8, cell_height: 16 };
+        let spec = TabSpec { program: "desktop".into(), plain: true, ..TabSpec::default() };
+        let remote = super::super::app_remote::Remote {
+            host: "pauli".into(),
+            live: false,
+            known: false,
+            ts: false,
+            view: false,
+        };
+        let mut t = Tab::new(RemoteSession::unreachable("desktop-1"), spec, size, false, Some(remote));
+        t.desktop = Some(DeskTab::new("pauli"));
+        t
+    }
+
+    #[test]
+    fn a_window_never_saves_its_desktop_tabs() {
+        let tabs = vec![tab(false), desktop_tab_as_opened(), tab(true), tab(false)];
+        assert_eq!(super::super::app_windows::saved_tab_indices(&tabs), vec![0, 3]);
+    }
+
+    #[test]
+    fn closing_a_window_treats_a_desktop_tab_as_remote_and_ends_no_session_of_this_machine() {
+        let t = desktop_tab_as_opened();
+        let tabs = vec![(t.session.id.clone(), t.remote.is_some())];
+        let plan = super::super::app_windows::close_plan(&tabs, Some(&[]));
+        assert_eq!(plan, vec![super::super::app_windows::CloseAct::Remote]);
+    }
+
     #[test]
     fn arriving_frames_merge_their_damage_until_one_is_drawn() {
         let mut d = DeskTab::new("pauli");
