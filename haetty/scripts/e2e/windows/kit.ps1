@@ -27,12 +27,13 @@ public static class HaettyFrame {
     }
     return n;
   }
-  public static bool SameLeft(string a, string c, int x0) {
+  public static bool SameLeft(string a, string c, int x0, int y1) {
     int wa, ha, oa, wc, hc, oc;
     byte[] A = Load(a, out wa, out ha, out oa), C = Load(c, out wc, out hc, out oc);
     if (A == null || C == null || wa != wc || ha != hc) return false;
     int x = Math.Min(x0, wa);
-    for (int y = 0; y < ha; y++)
+    int h = y1 > 0 ? Math.Min(ha, y1) : ha;
+    for (int y = 0; y < h; y++)
       for (int k = 0; k < 3 * x; k++)
         if (A[oa + 3 * y * wa + k] != C[oc + 3 * y * wc + k]) return false;
     return true;
@@ -72,19 +73,23 @@ function Snap([string]$Name, [int]$WaitMs = 800) {
 }
 function Clip-Seq { [HaettyFrame]::GetClipboardSequenceNumber() }
 function Grey-Count([string]$Name) { [HaettyFrame]::NonGrey("$W\$Name.ppm") }
-function Same-Left([string]$A, [string]$B) { [HaettyFrame]::SameLeft("$W\$A.ppm", "$W\$B.ppm", $script:TermPx) }
+function Same-Left([string]$A, [string]$B, [int]$MaxY = 0) { [HaettyFrame]::SameLeft("$W\$A.ppm", "$W\$B.ppm", $script:TermPx, $MaxY) }
+
+$script:SysbarRows = 1
+function Start-Rows([int]$Cols, [int]$Rows) { if ($Cols -ge 121) { $Rows } else { $Rows + $script:SysbarRows } }
 
 function Gui-Scale {
     $s = Select-String -Path "$W\gui.log" -Pattern 'at scale ([0-9.]+)' -ErrorAction SilentlyContinue | Select-Object -Last 1
     if ($s) { [double]$s.Matches[0].Groups[1].Value } else { 1.0 }
 }
-function Set-Cells([int]$Cols, [int]$Rows) {
+function Set-Cells([int]$Cols, [int]$Rows, [switch]$Raw) {
+    $r = if ($Raw) { $Rows } else { Start-Rows $Cols $Rows }
     $cs = Client-Size; $sc = Gui-Scale
     $script:WW = $cs[0]; $script:WH = $cs[1]
     $script:CW = [int][Math]::Floor(($WW - 2 * [Math]::Round(10 * $sc)) / $Cols)
-    $script:CH = [int][Math]::Floor(($WH - 2 * [Math]::Round(6 * $sc)) / $Rows)
+    $script:CH = [int][Math]::Floor(($WH - 2 * [Math]::Round(6 * $sc)) / $r)
     $script:OX = [int][Math]::Floor(($WW - $Cols * $CW) / 2)
-    $script:OY = [int][Math]::Floor(($WH - $Rows * $CH) / 2)
+    $script:OY = [int][Math]::Floor(($WH - $r * $CH) / 2)
     $script:TermPx = $WW
     Write-Host "INFO window client ${WW}x$WH px, scale $sc, cell ${CW}x$CH px, grid origin ($OX, $OY)"
 }

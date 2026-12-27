@@ -1,4 +1,4 @@
-param([Parameter(Mandatory = $true)][string]$Exe)
+﻿param([Parameter(Mandatory = $true)][string]$Exe)
 . (Join-Path $PSScriptRoot "lib.ps1")
 . (Join-Path $PSScriptRoot "kit.ps1")
 $W = New-HaettyRun "select"
@@ -55,13 +55,14 @@ if ($c -eq "10 Primary") { Ok "Shift+click extends the selection to alpha beta (
 $c = Copied { Drag-Cells 0 4 5 5 "alt" }
 if ($c -eq "13 Primary") { Ok "Alt+drag: a rectangle, rect11 and rect21, one line per row (13 bytes)" } else { Bad "rect" $c }
 Write-Host "SKIP output pushing the selected row into the scrollback, then a copy: observed through Ctrl+Shift+C only"
+$barY = $script:OY + 24 * $script:CH
 Keys "{ESC}" 300; Snap plain
 Drag-Cells 0 0 4 0; Snap selected
-if (-not (Same-Left plain selected)) { Ok "a selection is drawn" } else { Bad "drawn" "the frame did not change" }
+if (-not (Same-Left plain selected $barY)) { Ok "a selection is drawn" } else { Bad "drawn" "the frame did not change" }
 Keys "{ESC}"; Snap esc
-if (Same-Left plain esc) { Ok "Esc clears the selection (the frame as before)" } else { Bad "esc" "frames differ" }
+if (Same-Left plain esc $barY) { Ok "Esc clears the selection (the frame as before)" } else { Bad "esc" "frames differ" }
 Drag-Cells 0 0 4 0; Keys "q" 300; Keys "{BS}"; Snap typed
-if (Same-Left plain typed) { Ok "typing clears the selection (the frame as before)" } else { Bad "typing" "frames differ" }
+if (Same-Left plain typed $barY) { Ok "typing clears the selection (the frame as before)" } else { Bad "typing" "frames differ" }
 Write-Host "SKIP Ctrl+Shift+C without a selection: not sent (it may write the person's clipboard)"
 Drag-Cells 0 0 4 0
 $t0 = Screen-Text

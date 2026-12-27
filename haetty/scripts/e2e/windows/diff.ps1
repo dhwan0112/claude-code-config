@@ -110,7 +110,7 @@ Keys "^+s"; Keys "{DOWN}"; Keys "{ENTER}"; Snap narrow
 $n = Grey-Count narrow; if ($n -gt 0) { Ok "narrow: the sidebar over the terminal, Enter on a file opens the overlay ($n px)" } else { Bad "narrow open" "$n" }
 if ((Grid) -eq $g1) { Ok "narrow: the grid unchanged" } else { Bad "narrow grid open" (Grid) }
 Keys "{ESC}"; Snap nafter
-if (Same-Left nbefore nafter) { Ok "narrow: Esc leaves the frame as before" } else { Bad "narrow close" "frames differ" }
+if (Same-Left nbefore nafter ($script:OY + 30 * $script:CH)) { Ok "narrow: Esc leaves the frame as before (above the system bar's row)" } else { Bad "narrow close" "frames differ" }
 Stop-Gui
 
 RepoGit $R checkout -q -- .
