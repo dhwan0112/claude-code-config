@@ -2084,6 +2084,364 @@ fn update_programs_dumps() {
     }
 }
 
+const LOOK_PANEL_COLS: usize = 32;
+
+const MARK_NAMES: [&str; 7] = ["app", "api", "docs", "web", "cli", "lab", "~"];
+
+fn kind_colour(id: Option<crate::programcolour::ProgramId>, variant_b: bool, bg: Rgb) -> Option<Rgb> {
+    let id = id?;
+    if variant_b {
+        let (_, dark, light) = crate::programcolour::OPENCODE_CANDIDATES[1];
+        return Some(if crate::programcolour::light(bg) { light } else { dark });
+    }
+    Some(crate::programcolour::colour(id, bg))
+}
+
+fn marks_tabs(bg: Rgb, grok: Option<Rgb>) -> Vec<TabView<'static>> {
+    use crate::programcolour::ProgramId;
+    use haetty_proto::wire::ProgramKind;
+    let specs: [(Option<ProgramId>, bool, Option<&'static str>, Attention); 7] = [
+        (Some(ProgramId::Claude), false, None, Attention::Wait),
+        (Some(ProgramId::Agy), false, Some(ProgramKind::Agy.short()), Attention::Ask),
+        (Some(ProgramId::Codex), false, Some(ProgramKind::Codex.short()), Attention::None),
+        (Some(ProgramId::OpenCode), false, Some(ProgramKind::OpenCode.short()), Attention::Wait),
+        (Some(ProgramId::OpenCode), true, Some(ProgramKind::OpenCode.short()), Attention::None),
+        (Some(ProgramId::Grok), false, None, Attention::None),
+        (None, false, None, Attention::None),
+    ];
+    specs
+        .into_iter()
+        .zip(MARK_NAMES)
+        .map(|((id, b, program, attention), name)| {
+            let colour = match id {
+                Some(ProgramId::Grok) => grok.or_else(|| kind_colour(id, b, bg)),
+                _ => kind_colour(id, b, bg),
+            };
+            TabView { name, attention, program, program_colour: colour, ..shell_tab() }
+        })
+        .collect()
+}
+
+fn shoot_canvas(painter: &mut Painter, c: Compose) -> Canvas {
+    render(painter, &c.build(), None, None)
+}
+
+fn join_canvases(parts: &[Canvas], across: bool) -> (u32, u32, Vec<u32>) {
+    let gap = 10u32;
+    let fill = parts.first().and_then(|c| c.pixels.first().copied()).unwrap_or(0);
+    let n = parts.len() as u32;
+    if across {
+        let h = parts.iter().map(|c| c.height).max().unwrap_or(0);
+        let w = parts.iter().map(|c| c.width).sum::<u32>() + gap * n.saturating_sub(1);
+        let mut out = vec![fill; (w * h) as usize];
+        let mut x0 = 0;
+        for c in parts {
+            for y in 0..c.height {
+                let from = (y * c.width) as usize;
+                let to = (y * w + x0) as usize;
+                out[to..to + c.width as usize].copy_from_slice(&c.pixels[from..from + c.width as usize]);
+            }
+            x0 += c.width + gap;
+        }
+        (w, h, out)
+    } else {
+        let w = parts.iter().map(|c| c.width).max().unwrap_or(0);
+        let h = parts.iter().map(|c| c.height).sum::<u32>() + gap * n.saturating_sub(1);
+        let mut out = vec![fill; (w * h) as usize];
+        let mut y0 = 0;
+        for c in parts {
+            for y in 0..c.height {
+                let from = (y * c.width) as usize;
+                let to = ((y0 + y) * w) as usize;
+                out[to..to + c.width as usize].copy_from_slice(&c.pixels[from..from + c.width as usize]);
+            }
+            y0 += c.height + gap;
+        }
+        (w, h, out)
+    }
+}
+
+fn write_joined(dir: &Path, name: &str, parts: &[Canvas], across: bool) {
+    let (w, h, pixels) = join_canvases(parts, across);
+    std::fs::write(dir.join(name), png_wh(w, h, &rgba(&pixels))).unwrap();
+}
+
+fn marks_canvas(
+    painter: &mut Painter,
+    t: &Theme,
+    style: crate::config::ProgramColour,
+    cols: u16,
+    grok: Option<Rgb>,
+    note: &str,
+) -> Canvas {
+    let g = Greys::new(t.foreground, t.background, &t.palette).with_colour_mark(style);
+    let tabs = marks_tabs(t.background, grok);
+    let bar = ui::tab_bar(&tabs, 2, cols as usize, g);
+    let lines = [note, "tab 3 active; marks on 1, 2, 4"];
+    let s = screen_in(t, cols, 3, &lines, None);
+    shoot_canvas(painter, Compose { cols, rows: 4, tab_bar: Some(bar), ..compose(&s, &t.palette) })
+}
+
+fn light_theme() -> Theme {
+    Theme::parse("background = #fafafa\nforeground = #202020\npalette = 3=#a16207\npalette = 9=#b91c1c\n").0
+}
+
+fn mark_themes() -> Vec<(String, Theme)> {
+    let mut out: Vec<(String, Theme)> = [
+        ("haetty classic", "haetty-classic"),
+        ("IBM 5153 CGA", "ibm-5153-cga"),
+        ("IBM 5153 CGA (Black)", "ibm-5153-cga-black"),
+    ]
+    .into_iter()
+    .map(|(n, slug)| (slug.to_string(), Theme::builtin(n).expect("built in")))
+    .collect();
+    out.push(("light-fafafa".to_string(), light_theme()));
+    out
+}
+
+struct ProgramCase<'a> {
+    lead: &'a str,
+    fields: crate::sidebar::ProgramFields<'a>,
+    shown_git: bool,
+    folded: bool,
+    label: &'a str,
+}
+
+fn program_case_canvas(
+    painter: &mut Painter,
+    t: &Theme,
+    kind: haetty_proto::wire::ProgramKind,
+    case: &ProgramCase,
+) -> Canvas {
+    use crate::programcolour::ProgramId;
+    let (cols, rows_n) = (76u16, 22u16);
+    let g = Greys::new(t.foreground, t.background, &t.palette).with_colour_mark(crate::config::ProgramColour::Dot);
+    let colour = kind_colour(Some(ProgramId::of_kind(kind)), false, t.background);
+    let mut shell = shell_tab();
+    shell.name = "~";
+    let tabs = [
+        shell,
+        TabView {
+            name: "app",
+            program: Some(kind.short()),
+            program_colour: colour,
+            attention: Attention::None,
+            ..shell_tab()
+        },
+    ];
+    let bar = ui::tab_bar(&tabs, 1, cols as usize, g);
+    let summary = haetty_proto::query::GitSummary {
+        top: "/home/u/src/app".into(),
+        files: vec![("src/report.rs".into(), 12, 3), ("README.md".into(), 4, 0)],
+        untracked: 1,
+    };
+    let m = crate::sidebar::Model {
+        claude: None,
+        folder: "~/src/app".into(),
+        root: "/home/u/src/app".into(),
+        branch: case.shown_git.then(|| "main".to_string()),
+        git: case.shown_git.then_some(&summary),
+        workers: &[],
+        log: &[],
+        unintegrated: false,
+        proxy_missing: false,
+        folded: &[],
+        hidden: &[],
+        tokens: None,
+        lessons: None,
+        tools: None,
+        mark: false,
+        now_ms: NOW_MS,
+        selected: None,
+        keys: false,
+        host: None,
+        bridged: false,
+        status_only: false,
+        program: Some(crate::sidebar::ProgramLead {
+            header: case.lead,
+            attention: Attention::None,
+            fields: case.fields,
+        }),
+        processes: None,
+    };
+    let area = rows_n as usize - 1;
+    let name = format!("$ {}", kind.name());
+    let lines =
+        [name.as_str(), "", "> add a --json flag to the report command", "", "* Editing src/report.rs", "", case.label];
+    if case.folded {
+        let s = screen_in(t, cols, area as u16, &lines, None);
+        return shoot_canvas(painter, Compose { cols, rows: rows_n, tab_bar: Some(bar), ..compose(&s, &t.palette) });
+    }
+    let panel = crate::sidebar::draw(&m, LOOK_PANEL_COLS, area, g).0;
+    let s = screen_in(t, cols - LOOK_PANEL_COLS as u16, area as u16, &lines, None);
+    shoot_canvas(
+        painter,
+        Compose { cols, rows: rows_n, tab_bar: Some(bar), panel: Some(panel), ..compose(&s, &t.palette) },
+    )
+}
+
+fn window_canvas(painter: &mut Painter, t: &Theme, style: crate::config::ProgramColour, cols: u16) -> Canvas {
+    use crate::programcolour::ProgramId;
+    use haetty_proto::wire::ProgramKind;
+    let rows_n = 14u16;
+    let g = Greys::new(t.foreground, t.background, &t.palette).with_colour_mark(style);
+    let bg = t.background;
+    let tab = |name, program, id: Option<ProgramId>| TabView {
+        name,
+        program,
+        program_colour: kind_colour(id, false, bg),
+        attention: Attention::None,
+        ..shell_tab()
+    };
+    let tabs = [
+        tab("app", None, Some(ProgramId::Claude)),
+        tab("api", Some(ProgramKind::Agy.short()), Some(ProgramId::Agy)),
+        tab("docs", Some(ProgramKind::Codex.short()), Some(ProgramId::Codex)),
+        tab("~", None, None),
+    ];
+    let bar = ui::tab_bar(&tabs, 2, cols as usize, g);
+    let commands = vec!["cargo test -p report".to_string(), "git status".to_string()];
+    let files = vec!["/home/u/src/app/src/report.rs".to_string()];
+    let summary = haetty_proto::query::GitSummary {
+        top: "/home/u/src/app".into(),
+        files: vec![("src/report.rs".into(), 12, 3)],
+        untracked: 0,
+    };
+    let m = crate::sidebar::Model {
+        claude: None,
+        folder: "~/src/app".into(),
+        root: "/home/u/src/app".into(),
+        branch: Some("main".into()),
+        git: Some(&summary),
+        workers: &[],
+        log: &[],
+        unintegrated: false,
+        proxy_missing: false,
+        folded: &[],
+        hidden: &[],
+        tokens: None,
+        lessons: None,
+        tools: None,
+        mark: false,
+        now_ms: NOW_MS,
+        selected: None,
+        keys: false,
+        host: None,
+        bridged: false,
+        status_only: false,
+        program: Some(crate::sidebar::ProgramLead {
+            header: "codex · working · 2m 10s",
+            attention: Attention::None,
+            fields: crate::sidebar::ProgramFields {
+                model: Some("gpt-5-codex"),
+                mode: Some("acceptEdits"),
+                commands: &commands,
+                files: &files,
+            },
+        }),
+        processes: None,
+    };
+    let area = rows_n as usize - 1;
+    let panel = crate::sidebar::draw(&m, LOOK_PANEL_COLS, area, g).0;
+    let lines = ["$ codex", "", "> add a --json flag to the report command", "", "* Editing src/report.rs"];
+    let s = screen_in(t, cols - LOOK_PANEL_COLS as u16, area as u16, &lines, None);
+    shoot_canvas(
+        painter,
+        Compose { cols, rows: rows_n, tab_bar: Some(bar), panel: Some(panel), ..compose(&s, &t.palette) },
+    )
+}
+
+#[test]
+#[ignore]
+fn update_program_marks_dumps() {
+    use crate::config::ProgramColour;
+    use haetty_proto::wire::ProgramKind;
+    let Some(dir) = std::env::var_os("HAETTY_LOOK_DIR").map(PathBuf::from) else { return };
+    let Ok(fonts) = Fonts::load(None) else { return };
+    let mut painter = Painter::new(fonts, PX);
+    let white = Rgb { r: 255, g: 255, b: 255 };
+    let styles = [("dot", ProgramColour::Dot), ("line", ProgramColour::Line)];
+    for (slug, t) in mark_themes() {
+        painter.set_look(Look::of(&t));
+        let is_light = slug.starts_with("light");
+        for (variant, style) in styles {
+            for cols in [100u16, 40] {
+                let note = format!("{variant} {cols} {slug}");
+                let mut parts = vec![marks_canvas(&mut painter, &t, style, cols, None, &note)];
+                if is_light {
+                    let note = format!("{variant} {cols}: Grok in white");
+                    parts.push(marks_canvas(&mut painter, &t, style, cols, Some(white), &note));
+                }
+                write_joined(&dir, &format!("program-marks-{variant}-{cols}-{slug}.png"), &parts, false);
+            }
+        }
+        let commands =
+            vec!["cargo test -p haetty-gui".to_string(), "git status".to_string(), "rg --files src".to_string()];
+        let files = vec!["/home/u/src/app/src/report.rs".to_string(), "/home/u/src/app/README.md".to_string()];
+        let empty = crate::sidebar::ProgramFields::default();
+        let full_codex = crate::sidebar::ProgramFields {
+            model: Some("gpt-5-codex"),
+            mode: Some("acceptEdits"),
+            commands: &commands,
+            files: &files,
+        };
+        let few_codex = crate::sidebar::ProgramFields { model: Some("gpt-5-codex"), ..empty };
+        for (kind, full, few) in [
+            (ProgramKind::Agy, empty, empty),
+            (ProgramKind::Codex, full_codex, few_codex),
+            (ProgramKind::OpenCode, empty, empty),
+        ] {
+            let name = kind.name();
+            let cases = [
+                ProgramCase {
+                    lead: &format!("{name} · working · 2m 10s"),
+                    fields: full,
+                    shown_git: true,
+                    folded: false,
+                    label: "full fields",
+                },
+                ProgramCase {
+                    lead: &format!("{name} · waits · 5s"),
+                    fields: few,
+                    shown_git: false,
+                    folded: false,
+                    label: "few fields",
+                },
+                ProgramCase {
+                    lead: &format!("{name} · waits · 5s"),
+                    fields: empty,
+                    shown_git: false,
+                    folded: true,
+                    label: "folded: sidebar-fold-empty on, nothing to show",
+                },
+            ];
+            let parts: Vec<Canvas> = cases.iter().map(|c| program_case_canvas(&mut painter, &t, kind, c)).collect();
+            write_joined(&dir, &format!("program-sidebar-{name}-{slug}.png"), &parts, false);
+        }
+    }
+    for (name, slug) in [
+        ("haetty classic", "haetty-classic"),
+        ("IBM 5153 CGA", "ibm-5153-cga"),
+        ("IBM 5153 CGA (Black)", "ibm-5153-cga-black"),
+    ] {
+        let t = Theme::builtin(name).expect("built in");
+        painter.set_look(Look::of(&t));
+        for (variant, style) in
+            [("off", ProgramColour::Off), ("dot", ProgramColour::Dot), ("line", ProgramColour::Line)]
+        {
+            let cv = window_canvas(&mut painter, &t, style, 100);
+            write_joined(&dir, &format!("program-colour-window-{variant}-{slug}.png"), &[cv], false);
+        }
+    }
+    let t = Theme::builtin("IBM 5153 CGA").expect("built in");
+    painter.set_look(Look::of(&t));
+    let strip: Vec<Canvas> = [ProgramColour::Off, ProgramColour::Dot, ProgramColour::Line]
+        .into_iter()
+        .map(|style| window_canvas(&mut painter, &t, style, 68))
+        .collect();
+    write_joined(&dir, "program-colour-window-compare.png", &strip, true);
+}
+
 #[test]
 #[ignore]
 fn update_hosts_dumps() {
