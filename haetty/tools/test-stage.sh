@@ -8,7 +8,7 @@ unset GIT_AUTHOR_NAME GIT_AUTHOR_EMAIL GIT_COMMITTER_NAME GIT_COMMITTER_EMAIL CA
 r=$HAETTY_RUN/repo
 export HOME=$HAETTY_RUN/home FAKE_LOG=$HAETTY_RUN/fake.log HAETTY_REPO=$r HAETTY_WTROOT=$HAETTY_RUN/wt
 export HAETTY_WORK=$HAETTY_RUN/work HAETTY_TEST_BASE=$HAETTY_RUN/tmp HAETTY_TEST_TMP=$HAETTY_RUN/tmp HAETTY_DROPBOX=
-export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 TMPDIR=$HAETTY_RUN/tmp
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 TMPDIR=$HAETTY_RUN/tmp HAETTY_HEAVY_DIR=$HAETTY_RUN/heavy
 mkdir -p "$HOME" "$HAETTY_RUN/fake" "$HAETTY_TEST_TMP"
 printf '#!/usr/bin/env bash\necho "cargo $*" >> "$FAKE_LOG"\necho "test result: ok. 1 passed; 0 failed; 0 ignored"\n' > "$HAETTY_RUN/fake/cargo"
 chmod +x "$HAETTY_RUN/fake/cargo"
@@ -24,6 +24,7 @@ printf '#!/usr/bin/env bash\necho push >> "$FAKE_LOG"\n' > "$h/tools/stage/push.
 printf '#!/usr/bin/env bash\necho pre-commit >> "$FAKE_LOG"\n' > "$h/tools/hooks/pre-commit.sh"
 printf '#!/usr/bin/env bash\necho check-exec >> "$FAKE_LOG"\n' > "$h/tools/check-exec.sh"
 printf '#!/usr/bin/env bash\necho check-comments >> "$FAKE_LOG"\n' > "$h/tools/check-comments.sh"
+cp "$here/heavy.sh" "$h/tools/"
 printf 'import os\nw = os.path.isdir(os.path.join(os.environ["HAETTY_WTROOT"], os.environ.get("FAKE_STAGE", "-")))\nopen(os.environ["FAKE_LOG"], "a").write("check-docs worktree=%%s\\n" %% ("yes" if w else "no"))\n' > "$h/tools/check-docs.py"
 printf '#!/usr/bin/env bash\necho gate >> "$FAKE_LOG"\necho "GATE fail=${FAKE_GATE:-0}"\n' > "$h/scripts/gate.sh"
 printf '# haetty handoff\n\n## 1. Current state\n\n- start\n' > "$h/docs/HANDOFF.md"
@@ -41,8 +42,9 @@ nolog() { if grep -q -- "$2" "$FAKE_LOG"; then bad "$1"; else ok "$1"; fi; }
 is() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1: '$2', wanted '$3'"; fi; }
 msg=$HAETTY_RUN/msg.txt
 stage() { : > "$FAKE_LOG"; FAKE_STAGE=$2 bash "$h/tools/stage/stage.sh" "$@" > "$HAETTY_RUN/out.txt" 2>&1; }
-cc() { : > "$FAKE_LOG"; printf '%s\n' "$1" > "$msg"; (cd "$2" && bash "$h/tools/stage/c.sh" "$msg") > "$HAETTY_RUN/out.txt" 2>&1; }
+cc() { : > "$FAKE_LOG"; rm -f "$HAETTY_HEAVY_DIR/heavy.log"; printf '%s\n' "$1" > "$msg"; (cd "$2" && bash "$h/tools/stage/c.sh" "$msg") > "$HAETTY_RUN/out.txt" 2>&1; }
 change() { printf '%s\n' "$3" >> "$1/$2"; }
+slots() { if [ -f "$HAETTY_HEAVY_DIR/heavy.log" ]; then grep -cP "\tstart\t.*\t$1" "$HAETTY_HEAVY_DIR/heavy.log"; else echo 0; fi; }
 
 stage start s1 "rest"
 w=$HAETTY_WTROOT/s1
@@ -58,11 +60,13 @@ cc "Notes" "$w/haetty"
 logs "a documents commit runs the document checks" "check-docs"
 nolog "a documents commit runs no gate" "^gate"
 nolog "a documents commit runs no cargo test" "^cargo"
+is "a documents commit takes no heavy slot" "$(slots .)" 0
 is "a documents commit is made" "$(git -C "$w" log -1 --format=%s)" "Notes"
 
 change "$w/haetty" docs/RULES.md "| 2 | y |"
 cc "Rules" "$w/haetty"
 logs "a documents commit that a test reads runs that test" "cargo test --no-fail-fast -p haetty-cc lessons::"
+is "...in a heavy slot of its own" "$(slots 'c.sh cargo test')" 1
 
 change "$w/haetty" crates/haetty-daemon/src/a.rs "fn c() {}"
 cc "Code" "$w/haetty"
@@ -70,6 +74,7 @@ logs "a code commit on a stage branch runs the changed crate's tests" "cargo tes
 nolog "...and not another crate's" "-p haetty-cc"
 nolog "...and no gate" "^gate"
 logs "...and the pre-commit checks" "pre-commit"
+is "...all in one heavy slot: the light step takes one, its cargo test runs inside it" "$(slots 'c.sh light commit') $(slots 'c.sh cargo test')" "1 0"
 is "a light commit is made" "$(git -C "$w" log -1 --format=%s)" "Code"
 
 before=$(git -C "$r" rev-parse main)

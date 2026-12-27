@@ -21,9 +21,12 @@ gm_passed_base() {
 }
 gm_test_ok() { ! grep -qE 'FAILED|panicked|^error(\[|:)' <<< "$1" && grep -q '^test result' <<< "$1"; }
 gm_cargo_test() {
-  local out
+  local out h
+  h=$(dirname "${BASH_SOURCE[0]}")/../heavy.sh
   echo "== cargo test $*"
-  out=$(cargo test --no-fail-fast "$@" 2>&1)
+  if [ -f "$h" ]; then out=$(bash "$h" --label "c.sh cargo test $*" -- cargo test --no-fail-fast "$@" 2>&1)
+  else out=$(cargo test --no-fail-fast "$@" 2>&1)
+  fi
   grep -E '^test result|FAILED|panicked|^error' <<< "$out" | grep -v '^test result: ok. 0 passed' | tail -20
   gm_test_ok "$out"
 }

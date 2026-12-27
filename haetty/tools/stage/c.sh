@@ -18,6 +18,9 @@ elif [[ $branch == haetty/* ]]; then mode=light
 else mode=gate
 fi
 echo "c.sh: $mode commit on ${branch:-a detached HEAD}"
+if [ $mode = light ] && [ -z "${HAETTY_HEAVY_SLOT:-}" ] && [ -f "$D/../heavy.sh" ]; then
+  exec bash "$D/../heavy.sh" --label "c.sh light commit $PWD" -- bash "$0" "$@"
+fi
 ok=1
 case $mode in
   documents) gm_doc_checks "${docs[@]}" || ok=0 ;;
