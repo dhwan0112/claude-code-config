@@ -67,7 +67,7 @@ try {
     Check ($given.WaitForExit(5000) -and $cim.WaitForExit(5000)) "Stop-All ends the two registered processes"
     Check (-not $mine.WaitForExit(1000)) "a caller's own `$extra does not reach Stop-All"
     Check ([HaettyStops]::Count -eq 0) "the list is empty afterwards"
-} finally {
+} catch { Script-Error $_ } finally {
     foreach ($child in $mine, $given, $cim) { if (-not $child.HasExited) { $child.Kill() } }
 }
 $daemon = New-Child
@@ -85,7 +85,7 @@ try {
     $env:HAETTY_INSTANCE = "dev"; $env:HAETTY_SOCKET = "\\.\pipe\haetty-e2e-kit-$PID"
     Stop-Gui
     Check ($daemon.WaitForExit(5000)) "Stop-Gui ends the daemon of the run's own pipe"
-} finally {
+} catch { Script-Error $_ } finally {
     $env:HAETTY_INSTANCE = $kept[0]; $env:HAETTY_SOCKET = $kept[1]
     if (-not $daemon.HasExited) { $daemon.Kill() }
 }
