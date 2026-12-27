@@ -715,6 +715,21 @@ $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File start-folder.ps1 -E
   in System32 opens at home; `start-folder = home` in the file wins over a terminal start; `--start-folder launch`
   wins over a shortcut-like start; a restored tab opens in its own folder.
 
+### `scripts/e2e/windows/firehose.ps1`
+
+CLI responsiveness (`status --json`) under sustained stdout flood (Linux `firehose.sh`). Runs while the PC is in use:
+the window starts on a desktop of its own (`Start-Quiet`), and no key or pointer input is sent.
+
+```text
+$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File firehose.ps1 -Exe C:\...\haetty.exe
+```
+
+- Builds `bin\flood.exe` (a console helper) that waits for `$W\go`, writes `$W\started`, and then writes
+  `"firehose line with some text in it"` in a loop until `$W\stop` appears.
+- Measures 20 `status --json` calls (100 ms apart) while idle and 20 calls during the flood, reporting `avg` and `max`
+  milliseconds for each phase and checking that every call returns a running session while the window stays up and the
+  active desktop keeps its foreground window.
+
 Quiet mode (`lib.ps1`): with `HAETTY_E2E_QUIET=1`, `Start-Gui` and `kit.ps1`'s `Open-Gui` start the window on the
 desktop `haetty-e2e-quiet-PID` (`QuietDesk`, `Start-Quiet`), `Require-Idle` does not wait for an idle desktop, and
 `Keys`, `Move-To` (so `Click-At`, `Palette`) stop the script as aborted: only scripts that send no input run that
