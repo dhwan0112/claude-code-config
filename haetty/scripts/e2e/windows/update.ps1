@@ -249,6 +249,6 @@ finally {
     if ($srvProc) { try { $srvProc.Dispose() } catch {} }
     if ((Real-State) -eq $real0) { Ok "the real install folder and Start menu are as before" } else { Bad "real" "changed" }
     Get-ChildItem $OPT -Recurse -File -Force -ErrorAction SilentlyContinue | ForEach-Object { $_.IsReadOnly = $false }
-    Total "update.ps1" -Stopped:(-not $whole)
+    Total $(if ($whole) { "update.ps1" } else { "update.ps1 (stopped before its end)" }) -Stopped:(-not $whole)
 }
 exit (Get-HaettyFailed)

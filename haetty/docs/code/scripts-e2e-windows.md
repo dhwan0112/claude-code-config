@@ -748,7 +748,7 @@ pwsh -File update.ps1 -Old C:\...\haetty-0.90.0.exe -New C:\...\haetty-0.90.1.ex
 - The windows run without `HAETTY_INSTANCE` (the update needs the stable instance's rules) with every folder inside the run directory: own pipe, state, config, `LOCALAPPDATA` and `APPDATA`. The real install folder and Start menu are compared before and after.
 - `-SetupOnly`: everything up to the first window (no key is sent, so it runs while the desktop is in use), to check the plumbing.
 - The haetty window must stay in the foreground while it runs.
-- Exit code: the number of failed checks; an error of the script counts as one. A run that did not reach its end (an error, or `Keys` leaving with `exit`) keeps its run folder, also when no check had failed.
+- Exit code: the number of failed checks; an error of the script counts as one. A run that did not reach its end (an error, or `Keys` leaving with `exit`) keeps its run folder, also when no check had failed, and its last TOTAL line says `stopped before its end`.
 - The restarted window's PID is read from the log line "restart: ... started (pid N)", never by name. Every window this run started or took over, and every daemon the log names, is held through `Hold-Process` (verifying start time and a path inside this run's folder on the held handle) and stopped through that held handle at the end, whatever way the script ends (`Keys` of `lib.ps1` leaves with `exit` when the focus is lost or somebody types); only processes whose executable lies in this run's folder are stopped.
 - The Start menu shortcut is made as `install-stable.ps1` makes it, in the run's own APPDATA, naming `current\haetty.exe`. `Run-Exe` reads a program's stdout through a pipe of its own (haetty.exe is a GUI-subsystem program).
 
