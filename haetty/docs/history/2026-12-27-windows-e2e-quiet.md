@@ -61,11 +61,12 @@ Approved by the person, with the condition that the code that ends processes was
 | `fleet.ps1` | 32 passed, 0 failed |
 | `tailscale.ps1 -Window` | 52 passed, 0 failed |
 | `remote.ps1 -Window` | 53 passed, 0 failed |
+| `ssh.ps1 -Window` | 70 passed, 0 failed (second run) |
 
 One at a time; no process was left. No other machine was reached: the remote side is the test sshd on 127.0.0.1, and
 the tailscale is a fake. The haetty under test is a debug build of `6533345`.
 
-`ssh.ps1 -Window` is not moved yet: 69 passed, 1 failed, in a part without a window. With Git's ssh.exe the check of the
-host's command types `exit` as soon as the command's text is on the screen, before the shell that follows it reads
-keys; the screen shows `exi` before the prompt, and the session did not end in 20 s. With Windows' ssh.exe the same
-check passed in the same run. Waiting for the prompt first should settle it; that is not run yet.
+`ssh.ps1 -Window` followed: 70 passed, 0 failed, 115 s, no process left. Its first run had 69 passed and 1 failed, in a
+part without a window. With Git's ssh.exe the check of the host's command typed `exit` as soon as the command's text was
+on the screen, before the shell that follows it had shown its prompt, and the session did not end in 20 s. The check now
+waits for the prompt. One run each way; with Windows' ssh.exe it passed both times.

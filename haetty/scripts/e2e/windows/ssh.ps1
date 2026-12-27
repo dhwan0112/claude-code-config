@@ -3,6 +3,7 @@ $ErrorActionPreference = "Continue"
 . (Join-Path $PSScriptRoot "..\..\test-guard.ps1")
 . (Join-Path $PSScriptRoot "sshd.ps1")
 if ($Window) {
+    $env:HAETTY_E2E_QUIET = "1"
     . (Join-Path $PSScriptRoot "lib.ps1")
     . (Join-Path $PSScriptRoot "kit.ps1")
     Require-Idle
@@ -260,8 +261,8 @@ function Invoke-WindowHalf {
         Stop-Gui
         foreach ($set in @(Get-ChildItem -LiteralPath "$W\state\tabs" -File -ErrorAction SilentlyContinue)) { Remove-Item -LiteralPath $set.FullName -Force }
 
-        $script:Gui = Start-Process -FilePath $Exe -ArgumentList @("ssh", "test-a") -WorkingDirectory $W -PassThru
-        [void](Wait-For { $script:Gui.Refresh(); $script:Gui.MainWindowHandle -ne 0 } 15000)
+        $script:Gui = if ($script:Quiet) { Start-Quiet @($Exe, "ssh", "test-a") $W } else { Start-Process -FilePath $Exe -ArgumentList @("ssh", "test-a") -WorkingDirectory $W -PassThru }
+        [void](Wait-For { Has-Window $script:Gui.Id } 15000)
         Start-Sleep 2
         Focus-Diag "window up (haetty ssh test-a)"
         if (& $shows 'remote$' 40000) { Ok "window: haetty ssh test-a: a window whose tab is the connection" } else { Bad "window: haetty ssh" (& $tail) }
@@ -495,7 +496,7 @@ try {
             }
             $n = "command-$($c.Tag)"
             $program = @($c.Path, "-F", $c.Config, "-t", "--", "test-b", "$remoteShell -c 'echo `"ran on b: `$TERM_PROGRAM`"; exec sh'")
-            $t = Invoke-Session $n $program @("wait-text ran on b: haetty 40000", "type exit\n", "wait-exit 20000")
+            $t = Invoke-Session $n $program @("wait-text ran on b: haetty 40000", "wait-text remote`$ 40000", "type exit\n", "wait-exit 20000")
             if ($t.Exit -eq 0 -and -not $t.Failed) { Ok "$($c.Name): the host's command (-l -c '…' with quotes and a `$) ran on test-b with TERM_PROGRAM; ``exit`` gives the exit status 0" } else { Bad "$($c.Name) command" (Why $t) }
             $t = Invoke-Session "exit3-$($c.Tag)" @($c.Path, "-F", $c.Config, "-t", "--", "test-a", $remoteShell) @("wait-text remote`$ 40000", "type exit 3\n", "wait-exit 20000")
             if ($t.Exit -eq 3) { Ok "$($c.Name): ``exit 3`` in the remote shell is the session's exit status 3 (not a lost connection)" } else { Bad "$($c.Name) exit 3" (Why $t) }
