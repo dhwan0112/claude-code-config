@@ -33,6 +33,7 @@ function Start-Quiet([string[]]$Words, [string]$Cwd) {
 Add-Type -TypeDefinition @"
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
@@ -54,10 +55,32 @@ public static class QuietKeys {
   [DllImport("user32.dll", SetLastError = true)] static extern IntPtr SendMessageTimeoutW(IntPtr w, uint m, IntPtr wp, IntPtr lp, uint flags, uint ms, out IntPtr r);
   [DllImport("user32.dll")] static extern uint MapVirtualKeyW(uint c, uint t);
   static bool Extended(int vk) { return vk >= 0x21 && vk <= 0x28 || vk == 0x2D || vk == 0x2E; }
-  static string Post(string desktop, int pid, int[] mods, int[] keys, int holdMs) {
-    IntPtr desk = OpenDesktopW(desktop, 0, false, 0x10000000);
-    if (desk == IntPtr.Zero) return "OpenDesktop error " + Marshal.GetLastWin32Error();
-    if (!SetThreadDesktop(desk)) { string e = "SetThreadDesktop error " + Marshal.GetLastWin32Error(); CloseDesktop(desk); return e; }
+  [DllImport("user32.dll")] static extern bool IsWindow(IntPtr w);
+  static bool Asked(IntPtr win, Stopwatch t, int limitMs, out long state) {
+    IntPtr r; state = 0;
+    long left = limitMs - t.ElapsedMilliseconds;
+    if (left <= 0 || SendMessageTimeoutW(win, 0x129, IntPtr.Zero, IntPtr.Zero, 0, (uint)left, out r) == IntPtr.Zero) return false;
+    state = r.ToInt64(); return true;
+  }
+  static string Taken(IntPtr win, uint m, int vk, long lp, int limitMs) {
+    Stopwatch t = Stopwatch.StartNew(); long state;
+    if (!Asked(win, t, limitMs, out state)) return IsWindow(win) ? "the window does not answer; the key was not sent" : "the window closed before the key";
+    long want = (state & 1) ^ 1;
+    if (!PostMessageW(win, m, new IntPtr(vk), new IntPtr(lp))) return "PostMessage error " + Marshal.GetLastWin32Error();
+    if (!PostMessageW(win, 0x128, new IntPtr((1L << 16) | (want == 1 ? 1L : 2L)), IntPtr.Zero)) return "PostMessage error " + Marshal.GetLastWin32Error();
+    while (Asked(win, t, limitMs, out state)) { if ((state & 1) == want) return ""; Thread.Sleep(2); }
+    return IsWindow(win) ? "the window did not take the key within " + limitMs + " ms" : "the window closed on the key";
+  }
+  static IntPtr desk = IntPtr.Zero;
+  static string deskName = "";
+  static string Post(string desktop, int pid, int[] mods, int[] keys, int limitMs) {
+    if (deskName != desktop) {
+      IntPtr d = OpenDesktopW(desktop, 0, false, 0x10000000);
+      if (d == IntPtr.Zero) return "OpenDesktop error " + Marshal.GetLastWin32Error();
+      if (desk != IntPtr.Zero) CloseDesktop(desk);
+      desk = d; deskName = desktop;
+    }
+    if (!SetThreadDesktop(desk)) return "SetThreadDesktop error " + Marshal.GetLastWin32Error();
     List<IntPtr> found = new List<IntPtr>();
     EnumDesktopWindows(desk, delegate(IntPtr w, IntPtr l) { uint p; GetWindowThreadProcessId(w, out p); if (p == (uint)pid && Drawn(w)) found.Add(w); return true; }, IntPtr.Zero);
     if (found.Count != 1) return found.Count + " drawn windows of process " + pid + " on the quiet desktop";
@@ -71,25 +94,24 @@ public static class QuietKeys {
         foreach (int m in mods) { s[m] = 0x80; if (m == 0x10) s[0xA0] = 0x80; if (m == 0x11) s[0xA2] = 0x80; }
         if (!SetKeyboardState(s)) return "SetKeyboardState error " + Marshal.GetLastWin32Error();
         long sc = ((long)MapVirtualKeyW((uint)vk, 0) << 16) | (Extended(vk) ? 1L << 24 : 0L);
-        if (!PostMessageW(win, 0x100, new IntPtr(vk), new IntPtr(1L | sc))) return "PostMessage error " + Marshal.GetLastWin32Error();
-        Thread.Sleep(holdMs);
-        IntPtr r;
-        if (SendMessageTimeoutW(win, 0, IntPtr.Zero, IntPtr.Zero, 2, 5000, out r) == IntPtr.Zero) return "the window does not answer";
+        string e = Taken(win, 0x100, vk, 1L | sc, limitMs);
+        if (e != "") return e;
         SetKeyboardState(new byte[256]);
-        PostMessageW(win, 0x101, new IntPtr(vk), new IntPtr(1L | sc | (1L << 30) | (1L << 31)));
-        Thread.Sleep(15);
+        e = Taken(win, 0x101, vk, 1L | sc | (1L << 30) | (1L << 31), limitMs);
+        if (e != "") return e;
       }
     } finally { SetKeyboardState(new byte[256]); AttachThreadInput(me, tid, false); }
     return "";
   }
-  public static string Send(string desktop, int pid, int[] mods, int[] keys, int holdMs) {
+  public static string Send(string desktop, int pid, int[] mods, int[] keys, int limitMs) {
     string r = "no answer";
-    Thread t = new Thread(delegate() { try { r = Post(desktop, pid, mods, keys, holdMs); } catch (Exception e) { r = e.GetType().Name + ": " + e.Message; } });
+    Thread t = new Thread(delegate() { try { r = Post(desktop, pid, mods, keys, limitMs); } catch (Exception e) { r = e.GetType().Name + ": " + e.Message; } });
     t.IsBackground = true; t.Start(); t.Join();
     return r;
   }
 }
 "@
+$script:QuietLimitMs = 10000
 $script:QuietVk = @{ enter = 0x0D; esc = 0x1B; space = 0x20; left = 0x25; up = 0x26; right = 0x27; down = 0x28; tab = 0x09; backspace = 0x08; "]" = 0xDD; "[" = 0xDB; "/" = 0xBF; "-" = 0xBD; "." = 0xBE }
 function Quiet-Vk([string]$Name) {
     if ($script:QuietVk.ContainsKey($Name)) { return $script:QuietVk[$Name] }
@@ -99,7 +121,7 @@ function Quiet-Vk([string]$Name) {
 function Quiet-Chord([int]$ProcessId, [string]$Chord, [int]$WaitMs = 400) {
     $parts = $Chord -split '\+'
     $mods = @($parts | Select-Object -SkipLast 1 | ForEach-Object { switch ($_) { "ctrl" { 0x11 } "shift" { 0x10 } default { throw "quiet.ps1: no modifier '$_'" } } })
-    $r = [QuietKeys]::Send((Quiet-Desktop), $ProcessId, [int[]]$mods, [int[]]@(Quiet-Vk $parts[-1]), 40)
+    $r = [QuietKeys]::Send((Quiet-Desktop), $ProcessId, [int[]]$mods, [int[]]@(Quiet-Vk $parts[-1]), $script:QuietLimitMs)
     if ($r) { throw "quiet.ps1: ${Chord}: $r" }
     Start-Sleep -Milliseconds $WaitMs
 }

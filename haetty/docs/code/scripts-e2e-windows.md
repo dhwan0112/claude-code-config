@@ -144,7 +144,7 @@ $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File git.ps1 -Exe C:\...
 ```
 
 - The window opens on the script's own desktop (`quiet.ps1`) and gets its keys there, so the PC can be in use.
-- Without `-Part` the five parts run at the same time, each a process with its own run directory, daemon, repositories and window; their output is printed one after the other. The parts share the parent's heavy slot. A part not done in 7 minutes is stopped with its children, by PID.
+- Without `-Part` the five parts run at the same time, each a process with its own run directory, daemon, repositories and window; their output is printed one after the other. The parts share the parent's heavy slot. A part not done in 7 minutes is stopped with its children, by PID. A script stopped in the middle (Ctrl+C, an error) ends its window and daemon, and the parts it started; one that is killed does not.
 - `list`: the repositories and their states, the log, a commit's diff, a new tab, a fetch tab. `stage`: a hunk of a CRLF file is refused and the index left alone, a hunk of an LF file is staged, a file is staged and unstaged, commit and amend. `branches`: switch, create, delete, a refused delete, worktrees. `sync`: push and pull tabs, a branch without an upstream, a merge conflict in a CRLF file, an aborted rebase. `hubs`: a fake `gh` and `glab` (never the real ones), a checkout, a pull request tab, no auth argument.
 - Every part: no Git log line names a repository, branch, remote, host, file or folder, and no panic is in the log.
 - Exit code: of a part, the number of failed checks (2: stopped); of the whole, the number of failed parts.
@@ -294,6 +294,8 @@ The claude proxy (stage PH, H1; written, not run on Windows yet per its header).
 Dot-sourced by `lib.ps1`, `daemon-crash.ps1` and `daemon-kill-shells.ps1`. `Start-Quiet WORDS CWD` starts a program (WORDS: the program, then its arguments) on the desktop `haetty-e2e-quiet-PID` of window station `WinSta0` (`QuietDesk`: `CreateDesktopW` once per script, `CreateProcessW` with `lpDesktop`) and returns its process. A window there never takes the foreground of the desktop in use and gets no input from it; its process has no `MainWindowHandle` for the caller, so callers wait by time or by `status --json`, not for the window handle. `Quiet-Line` quotes each word that is empty or holds a space or a quote.
 
 Keys on that desktop: `Quiet-Chord PID CHORD [WAIT]` (`ctrl+shift+p`, `down`, `]`) and `Quiet-Type PID TEXT` post key messages to the one drawn window of process PID on the script's own desktop. A thread on that desktop joins the window's input queue and sets the modifier state there, since winit reads modifiers from it. Nothing is sent to the desktop in use, and no `SendInput` runs. They throw when the process has no drawn window there, or more than one.
+
+A key counts as sent only when the window has taken it. Behind each key message a second one is posted (`WM_UPDATEUISTATE`, which only turns the window's hidden focus rectangle on or off), and the modifiers stay down until `WM_QUERYUISTATE` shows that it was handled: posted messages are handled in their order, a sent one (`WM_NULL`) before them. A window that takes no key within `$script:QuietLimitMs` (10 s) makes the call throw. The key may still arrive after that, without its modifiers, so a caller that catches the error ends the window. A window blocked for N ms at a time costs up to 4 N per key.
 
 ### `scripts/e2e/windows/real-claude-check.ps1`
 
@@ -636,6 +638,17 @@ pwsh -NoProfile -File scripts\e2e\windows\test-idle.ps1
 ```
 
 Exit code: the number of failed checks.
+
+### `scripts/e2e/windows/test-quiet.ps1`
+
+Self-test of `quiet.ps1`'s keys, with a small window of its own (no haetty) on the script's own desktop. That window is blocked for 0, 30, 100 and 300 ms at a time, four processes at once, about 40 s.
+
+```text
+$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -NoProfile -File scripts\e2e\windows\test-quiet.ps1
+```
+
+- Each: 20 times `ctrl+shift+p` and `p` in turn, all with the modifiers they were sent with; no handle left open per key. Once: a window that does not take the key within the limit makes the call fail.
+- Exit code: the number of failed parts.
 
 ### `scripts/e2e/windows/test-soak-verdict.ps1`
 
