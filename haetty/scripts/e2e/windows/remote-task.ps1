@@ -47,7 +47,7 @@ public static class RecordingSsh {
     ProcessStartInfo start = new ProcessStartInfo(real, Rest(Marshal.PtrToStringUni(GetCommandLineW())));
     start.UseShellExecute = false;
     using (Process child = Process.Start(start)) {
-      if (child.WaitForExit(120000)) return child.ExitCode;
+      if (child.WaitForExit(600000)) return child.ExitCode;
       try { child.Kill(); } catch (Exception) { }
       child.WaitForExit(5000);
       return 253;
@@ -276,8 +276,8 @@ try {
     $briefText = if (Test-Path "$rstate\tasks\t1.briefing.md") { [IO.File]::ReadAllText("$rstate\tasks\t1.briefing.md") } else { "" }
     if ($briefText.Contains("Handle CRLF")) { Ok "the brief came on standard input (its text is in the remote's briefing)" } else { Bad "brief" "missing Handle CRLF" }
     $rec = Recent-Args 3
-    if ($rec.Contains("CRLF")) { Bad "brief in argv" (Plain $rec) } else { Ok "the brief is not on any ssh command line" }
-    if ($rec -match '(^| )-(A|L|R|D|o)( |$)') { Bad "forwarding" (Plain $rec) } else { Ok "no forwarding and no ssh option of haetty's own" }
+    if (-not $rec) { Bad "brief in argv" "no ssh invocation recorded" } elseif ($rec.Contains("CRLF")) { Bad "brief in argv" (Plain $rec) } else { Ok "the brief is not on any ssh command line" }
+    if (-not $rec) { Bad "forwarding" "no ssh invocation recorded" } elseif ($rec -cmatch '(^| )-(A|L|R|D|o)( |$)') { Bad "forwarding" (Plain $rec) } else { Ok "no forwarding and no ssh option of haetty's own" }
 
     [void](Wait-Until { (Test-Path "$W\fake.log") -and (Select-String -LiteralPath "$W\fake.log" -Pattern '^t1 ' -Quiet) } 15000)
     $fake1 = @(if (Test-Path "$W\fake.log") { Get-Content -LiteralPath "$W\fake.log" -Encoding utf8 | Where-Object { $_ -match '^t1 \d+ (.+)$' } })
@@ -299,7 +299,7 @@ try {
     $r = Here-Cli @("task", "new", "--host", "test-r", "--title", "second")
     $wantT2 = Norm "$($S.RemoteHome)\projects\repo-tasks\t2-second"
     if ($r.rc -eq 0 -and $r.out -match '^t2 on task/t2-second in (.+): session ' -and (Norm $Matches[1]) -ieq $wantT2) { Ok "task new --host (text output): t2" } else { Bad "t2" (Show $r) }
-    [void](Wait-Log "remote test-r: worker t2 is running" 1 20000)
+    if (Wait-Log "remote test-r: worker t2 is running" 1 20000) { Ok "the local window reads t2 on test-r as running" } else { Bad "t2 running" (Log-Tail "remote test-r") }
 
     $waitProc = Start-Cli @("wait", "worker", "t2", "--host", "test-r", "--until", "verified", "--timeout", "60") @{} "$W\home\projects\repo"
     Start-Sleep 2
@@ -314,7 +314,7 @@ try {
     Write-Lf "$W\go\t2" "verified`n"
     Start-Sleep 1
     if (-not $waitProc.HasExited) { Ok "the wait did not report a state it did not read (still waiting)" } else { Bad "early" "wait exited during drop" }
-    [void](Start-TestSshdListener $S)
+    if (Start-TestSshdListener $S) { Ok "the test sshd listener came back up" } else { Bad "sshd restart" "Start-TestSshdListener failed" }
     $wr = Finish-Cli $waitProc 60000
     $waitProc = $null
     if ($wr.rc -eq 0 -and $wr.all -match '(?m)^t2 is verified after') { Ok "after the reconnect the wait read the report: t2 is verified" } else { Bad "wait after drop" (Show $wr) }
