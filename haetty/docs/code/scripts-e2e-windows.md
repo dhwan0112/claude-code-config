@@ -164,8 +164,8 @@ $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File inline-diff.ps1 -Ex
 Dot-sourced after `lib.ps1` by the Windows ports of `diff.sh`, `sidebar.sh`, `coordinator.sh`, `select.sh`, `inline-diff.sh` and `messages.sh`. Adds:
 
 - `Open-Gui COLS ROWS PROGRAM ARGS CWD [-Restore]`: a window of that grid (`Start-Gui` of `lib.ps1` fixes 100x26). With an empty PROGRAM it adds `Cmd-Tab-Args` (`--new-tab-program cmd.exe`, `lib.ps1`) so the default tab stays cmd.exe now that the default is Windows PowerShell; a script that checks the default itself (`newtab-program.ps1`) starts the window on its own.
-- `Snap NAME`, `Grey-Count NAME`, `Same-Left A B`: frame dumps (`HAETTY_DUMP_FRAME` = `$W\f.ppm`) kept as `$W\NAME.ppm`, their non-grey pixels, two frames equal left of `$script:TermPx`.
-- `Set-Cells COLS ROWS`, `Click-Cell`, `Clicks-Cell`, `Drag-Cells`, `Wheel-At`: the pointer on the cell grid, with `lib.ps1`'s rules (nothing while somebody else uses the computer or the window is not in front; a held button or modifier is let go before a stop).
+- `Snap NAME`, `Grey-Count NAME`, `Same-Left A B [MaxY]`: frame dumps (`HAETTY_DUMP_FRAME` = `$W\f.ppm`) kept as `$W\NAME.ppm`, their non-grey pixels, two frames equal left of `$script:TermPx` (optionally above `MaxY` pixels, to stay above the system bar's row).
+- `Start-Rows COLS ROWS`, `Set-Cells COLS ROWS [-Raw]`, `Click-Cell`, `Clicks-Cell`, `Drag-Cells`, `Wheel-At`: the pointer on the cell grid, with `lib.ps1`'s rules (nothing while somebody else uses the computer or the window is not in front; a held button or modifier is let go before a stop). `Start-Rows` adds `$script:SysbarRows` (1) below 121 columns so `Set-Cells` accounts for the system bar's row; `-Raw` uses `ROWS` as given (after a width-only resize, as in `inline-diff.ps1`).
 - `Run-Cli ARGS [-Env @{}] [-Cwd DIR]`, `Start-Cli`, `Finish-Cli`: haetty's CLI; exit code, stdout, stderr (UTF-8).
 - `New-Fakes`: `$W\bin\claude.exe` and `$W\bin\mouseprog.exe`, compiled console programs (C#, Windows PowerShell 5.1's `Add-Type`).
 
@@ -688,8 +688,8 @@ pwsh -File update.ps1 -Old C:\...\haetty-0.90.0.exe -New C:\...\haetty-0.90.1.ex
 
 ### `scripts/e2e/windows/start-folder.ps1`
 
-The first tab's folder on Windows (Linux `start-folder.sh`; record `docs/history/2026-12-24-windows-termfolder.md`).
-Runs while the PC is in use: every window is on a desktop of its own, and no key or pointer input is sent.
+The first tab's folder and `new_window` (`Ctrl+Shift+Enter`) on Windows (Linux `start-folder.sh`; record `docs/history/2026-12-24-windows-termfolder.md`).
+Runs while the PC is in use: every window is on a desktop of its own, and no key or pointer input is sent to the desktop in use.
 
 ```text
 $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File start-folder.ps1 -Exe C:\...\haetty.exe
@@ -698,9 +698,13 @@ $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File start-folder.ps1 -E
 - Builds `bin\launch.exe` (a console program) that starts haetty on the run's own desktop and waits for it. Started
   with `CREATE_NO_WINDOW` it has a console, as a terminal's shell does ("a terminal"); with `DETACHED_PROCESS` it has
   none, as Explorer ("a shortcut"). The first tab runs `cmd.exe /d /k cd > pwd-N.txt`, which writes its folder.
+- Also builds `bin\fsh.exe` (records its working folder to `pwd.log` and sends OSC 7 for `$W\osc7`) and sends chords (`Ctrl+Shift+Enter`, `Ctrl+Shift+\`, `Ctrl+Shift+T`) directly to the window on the quiet desktop via `OpenDesktopW` / `SetThreadDesktop` / `PostMessageW` (`StartFolderKeys`).
 - Cases: `auto` from a terminal in a folder opens there; `auto` like a shortcut opens at home; `auto` from a terminal
   in System32 opens at home; `start-folder = home` in the file wins over a terminal start; `--start-folder launch`
-  wins over a shortcut-like start; a restored tab opens in its own folder.
+  wins over a shortcut-like start; a restored tab opens in its own folder; `Ctrl+Shift+Enter` opens a second window in
+  the active tab's OSC 7 folder without altering `last.tsv` (before or after close); from an empty pane (`Ctrl+Shift+\`)
+  both `Ctrl+Shift+Enter` and `Ctrl+Shift+T` open in the last active tab's folder; with `new-tab-folder = home`,
+  `Ctrl+Shift+Enter` opens at home.
 
 Quiet mode (`lib.ps1`): with `HAETTY_E2E_QUIET=1`, `Start-Gui` and `kit.ps1`'s `Open-Gui` start the window on the
 desktop `haetty-e2e-quiet-PID` (`QuietDesk`, `Start-Quiet`), `Require-Idle` does not wait for an idle desktop, and

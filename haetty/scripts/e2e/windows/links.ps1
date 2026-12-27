@@ -59,12 +59,13 @@ try {
 Open-Gui 60 10 $ps5 @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "$W\prog.ps1") $W
 Start-Sleep 2
 Hover 50 6; Snap links-plain
-$a0 = Ink 0 0 10; $b0 = Ink 0 9 60
-if ($b0 -eq 0) { Ok "no link shown away from links (bottom row empty)" } else { Bad "bottom row" "$b0 px" }
+function Foot { (Ink 0 9 6) + (Ink 0 10 6) }
+$a0 = Ink 0 0 10; $b0 = Foot
+if ($b0 -eq 0) { Ok "no link shown away from links (the hint place and the row above it empty)" } else { Bad "bottom row" "$b0 px" }
 Hover 3 0; Snap links-hover
-$a1 = Ink 0 0 10; $b1 = Ink 0 9 60
+$a1 = Ink 0 0 10; $b1 = Foot
 if ($a1 -gt $a0) { Ok "hover underlines the link ($a0 -> $a1 px)" } else { Bad "hover underline" "$a0 -> $a1" }
-if ($b1 -gt 0) { Ok "hover shows the target on the bottom row ($b1 px)" } else { Bad "hover target" "$b1 px" }
+if ($b1 -gt 0) { Ok "hover shows the target in the bar row's hint place, or the row above when it does not fit ($b1 px)" } else { Bad "hover target" "$b1 px" }
 Click-Cell 3 0 "" 700
 if ((Opened).Count -eq 0) { Ok "a plain click opens nothing" } else { Bad "plain click" ((Opened) -join ", ") }
 Click-Cell 3 0 "ctrl" 1000

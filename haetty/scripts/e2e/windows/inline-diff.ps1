@@ -1,4 +1,4 @@
-param([Parameter(Mandatory = $true)][string]$Exe)
+﻿param([Parameter(Mandatory = $true)][string]$Exe)
 . (Join-Path $PSScriptRoot "lib.ps1")
 . (Join-Path $PSScriptRoot "kit.ps1")
 $W = New-HaettyRun "inline"
@@ -52,6 +52,7 @@ function Until-Redrawn([string]$N) { Wait-Until { (Redrawn) -eq $N } 4000 }
 function Cols { "$(Sess cols)" }
 function Screen-Lines { @(((Run-Cli @("screen", "--json", $script:S)).out | ConvertFrom-Json).lines) }
 function Row-Of([string]$Text) { $l = Screen-Lines; for ($i = 0; $i -lt $l.Count; $i++) { if ($l[$i].Contains($Text)) { return $i } }; -1 }
+$script:WR = Start-Rows 160 40
 function Grid-To([int]$Cols) {
     $h = $script:Gui.MainWindowHandle
     $wr = New-Object HaettyWinPos+RC; $cr = New-Object HaettyWinPos+RC
@@ -59,7 +60,7 @@ function Grid-To([int]$Cols) {
     $extra = ($wr.r - $wr.l) - ($cr.r - $cr.l)
     [void][HaettyWinPos]::SetWindowPos($h, [IntPtr]::Zero, 0, 0, $Cols * $script:CW + 20 + $extra, $wr.b - $wr.t, 0x0002 -bor 0x0004 -bor 0x0010)
     Start-Sleep 1.5
-    Set-Cells $Cols 40
+    Set-Cells $Cols $script:WR -Raw
 }
 $L1 = @(" SCALE = 10", " ", " ", "-def add(a, b):", "+def add_numbers(a, b):", "     # add two numbers", "     return a + b")
 $L2 = @(" def add_numbers(a, b):", "-    # add two numbers", "+    # add two numbers, then return them", "     return a + b")

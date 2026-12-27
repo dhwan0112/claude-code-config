@@ -31,9 +31,10 @@ public static class HaettyGrab {
     for (int i = 0; i < px.Length; i++) px[i] &= 0xFFFFFF;
     return px;
   }
-  public static int Differ(int[] a, int[] c) {
+  public static int Differ(int[] a, int[] c, int count) {
     if (a.Length != c.Length) return -1;
-    int n = 0; for (int i = 0; i < a.Length; i++) if (a[i] != c[i]) n++;
+    int lim = count > 0 ? Math.Min(a.Length, count) : a.Length;
+    int n = 0; for (int i = 0; i < lim; i++) if (a[i] != c[i]) n++;
     return n;
   }
   public static int Ink(int[] a) {
@@ -72,12 +73,13 @@ foreach ($round in 1, 2) {
     if (Someone-Active) { Stop-ForInput "round $round not done" }
     [void][HW]::ShowWindow($script:Gui.MainWindowHandle, 6); Mark-Sent; Start-Sleep -Milliseconds 700
     $gone = [HaettyGrab]::Take($script:Rect[0], $script:Rect[1], $script:Rect[2], $script:Rect[3])
-    $dg = [HaettyGrab]::Differ($before, $gone)
+    $dg = [HaettyGrab]::Differ($before, $gone, 0)
     if ([HW]::IsIconic($script:Gui.MainWindowHandle) -and $dg -gt 100) { Ok "minimized ${round}: the window's place on the screen shows something else ($dg px differ)" } else { Bad "minimized ${round}" "iconic $([HW]::IsIconic($script:Gui.MainWindowHandle)), $dg px differ" }
     [void][HW]::ShowWindow($script:Gui.MainWindowHandle, 9); Mark-Sent; Start-Sleep 1
     $after = Grab
-    $d = [HaettyGrab]::Differ($before, $after)
-    if ($d -eq 0) { Ok "restore ${round}: the whole window painted again" } else { Bad "restore ${round}" "$d px differ from before" }
+    $barPx = $script:Rect[2] * [Math]::Min($script:Rect[3], $script:OY + 8 * $script:CH)
+    $d = [HaettyGrab]::Differ($before, $after, $barPx)
+    if ($d -eq 0) { Ok "restore ${round}: the whole window painted again (above the system bar's row)" } else { Bad "restore ${round}" "$d px differ from before" }
 }
 } catch { Script-Error $_ } finally { Stop-All }
 Total "remap (Windows)"
