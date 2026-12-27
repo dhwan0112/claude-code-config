@@ -1300,5 +1300,34 @@ mod tests {
             assert!(ended, "the program {n} that the tool started is still running");
             let _ = std::fs::remove_dir_all(&dir);
         }
+
+        #[test]
+        fn a_tool_that_ends_in_time_leaves_what_it_started() {
+            let dir = scratch("tree-kept");
+            std::fs::create_dir_all(&dir).unwrap();
+            let pid = dir.join("pid");
+            let helper = dir.join("helper.ps1");
+            haetty_testkit::fake::write_script(&helper, &format!("{}Start-Sleep -Seconds 30\n", writes_its_id(&pid)));
+            let quoted = |p: &Path| p.display().to_string().replace('\'', "''");
+            let script = format!(
+                "Start-Process -WindowStyle Hidden -FilePath '{}' -ArgumentList '-NoProfile', '-ExecutionPolicy', \
+                 'Bypass', '-File', '\"{}\"'\n[Console]::Out.Write('[]')\n",
+                quoted(&haetty_testkit::fake::powershell()),
+                quoted(&helper)
+            );
+            let tools = tools_with(&dir, &script);
+            let got =
+                list_in(&tools, &dir, &hub(Tool::Gh, "github.com", "o/r"), Kind::Pulls, Duration::from_secs(25), 1000);
+            assert_eq!(got, Ok(vec![]));
+            let n: u32 =
+                haetty_testkit::wait_for("the process id of the helper the tool left", Duration::from_secs(20), || {
+                    std::fs::read_to_string(&pid).ok().and_then(|t| t.trim().parse().ok())
+                });
+            std::thread::sleep(Duration::from_millis(500));
+            let kept = matches!(crate::wait::pid_ended(n), Ok(false));
+            let _ = Command::new("taskkill").args(["/PID", &n.to_string(), "/F"]).output();
+            assert!(kept, "the helper {n} that the tool left running was ended with it");
+            let _ = std::fs::remove_dir_all(&dir);
+        }
     }
 }

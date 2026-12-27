@@ -50,5 +50,11 @@ object the tool is put into (`CreateJobObjectW`, `AssignProcessToJobObject`); `t
 - `cargo fmt -p haetty-gui -- --check`: clean. `cargo clippy -p haetty-gui --all-targets --target
   x86_64-pc-windows-gnu -- -D warnings`: clean. The Linux type check, `cargo clippy -p haetty-gui --tests --examples
   --no-default-features --target x86_64-unknown-linux-gnu -- -D warnings`: clean.
+- A third test, added after the fix in a commit of its own, covers the path every ordinary call takes: a fake
+  `gh.exe` starts a helper with `Start-Process`, answers `[]` and ends in time; the list is `Ok` and the helper is
+  still running (it is then stopped by its id). `githubs::` with it: 30 passed, 0 failed, three runs. Not checked:
+  that this test fails with a kill-on-close job.
+- Owed on Linux (kramers): `githubs::`, above all `a_checkout_timeout_names_its_limit_and_kills_the_grandchild` and
+  `a_slow_tool_times_out_and_is_killed`, which run the moved `kill`.
 - Not run: the Unix tests of this file (they need Linux; only the type check covers the moved `kill`), the other
   `haetty-gui` tests, any e2e script, and a real `gh` or `glab` (the tests use fakes only).
