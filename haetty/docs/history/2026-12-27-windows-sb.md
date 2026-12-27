@@ -72,6 +72,20 @@ and other builds ran: 49 to 97 % CPU. All numbers are from a debug build.
 - A release build's cost and first-sample time; `pdh.dll` in the build-shape step (SB1, waiting item 72).
 - `tools\gate.ps1`: the change is tests in one module; what ran is above.
 
+## Pushed with failing unit tests
+
+The pre-push checks (workspace build, unit tests) did not pass on Windows, and the person allowed this one push
+without them (2026-12-27). In the isolated test environment three `haetty-gui` tests fail, the same three on `cee46bb`
+without this change:
+
+- `reftest::reference_frames`: 24 Windows frames (`git-*`, `panes-*`) are not on this branch.
+- `gitrepos::tests::real_repositories_their_worktree_and_a_folder_that_is_not_one` and
+  `gitscreen::tests::a_worktree_is_added_at_the_computed_path_and_removed_after_a_confirmation`; the branch
+  `windows/2026-12-24-wincheck`, not merged, changes both files for worktree paths.
+
+Outside that environment, as the hook runs them, three `gitops` merge and rebase tests fail too; the cause was not
+checked.
+
 ## Choices made
 
 - design/23, HANDOFF, dev-commands and `docs/code/haetty-gui.md` are not edited here: SB1 is changing them on kramers
