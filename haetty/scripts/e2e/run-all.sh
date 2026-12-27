@@ -69,6 +69,7 @@ run bash "$here/fleet.sh"
 run bash "$here/dispatch.sh"
 run bash "$here/panes.sh"
 run bash "$here/windows.sh"
+run bash "$here/desktop.sh"
 bash "$here/leftovers.sh" after "$LEFT" "$bad" || bad=$((bad + 1))
 rm -rf "$LEFT"
 echo "E2E scripts with a failure: $bad"

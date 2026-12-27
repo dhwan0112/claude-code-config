@@ -162,13 +162,6 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
      (Ctrl+Shift+W) still ends the session, as today, also when another window shows it.
    - Needed: detach it, with the hint "still open in another window" (recommended), or keep ending it.
    - Follows: detach: a small follow-up in `close_tab` reusing `app_windows::close_plan`; keep: nothing.
-89. **May a View connection watch a desktop?** (2026-12-27; asked as 68 in the conversation).
-   - Needed: yes or no. RD1 lets only Control open, receive and close desktops (the approved `roles.rs` arms).
-   - Follows: no (recommended) keeps it so; yes needs another `roles.rs` change, approved separately.
-90. **`scripts/e2e/desktop.sh` in `run-all.sh`** (2026-12-27; asked as 69).
-   - Needed: whether the RD1 window test (Xvfb, a fake desktop, latency from the frame's stamp) joins the full window
-     tests; it takes about a minute.
-   - Follows: yes, and you add the line (run-all is yours); no, and it runs by hand before the merge.
 92. **MW1: a window start that cannot take the tab-set lock** (2026-12-27, found on Windows on `main` `9b7a872`, record
    `history/2026-12-24-mw1.md`; number from the Windows board's range).
    - Seen: `start()` (`tabsets.rs:839`) goes on without the lock when `lock()` fails after its 15 s wait. With

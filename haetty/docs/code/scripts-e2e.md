@@ -54,7 +54,7 @@ What a daemon killed with SIGKILL leaves of its shell tabs (PW2: the Windows def
 
 ### `scripts/e2e/desktop.sh`, `scripts/e2e/desktop-frame.py`
 
-Usage: `scripts/e2e/xvfb.sh scripts/e2e/desktop.sh [PNG-DIR]` (a release build, or `HAETTY_BIN=`; stage RD1, design/28). Not in `run-all.sh`: the person adds it. It skips when `python3`, `Xvfb`, `xdotool` or `xterm` is missing.
+Usage: `scripts/e2e/xvfb.sh scripts/e2e/desktop.sh [PNG-DIR]` (a release build, or `HAETTY_BIN=`; stage RD1, design/28). Part of `run-all.sh`, after `windows.sh` (the person, 2026-12-27, waiting item 90). It skips when `python3`, `Xvfb`, `xdotool` or `xterm` is missing.
 
 - `HAETTY_DUMP_DESKTOP_PRIVATE_XVFB=1` lets the window's frame dump include the desktop pictures, which are synthetic here.
 - Two displays: the window's (from `xvfb.sh`) and a second private Xvfb (1280x800, no tcp) that stands for the remote desktop. A daemon with `DISPLAY` set to the second display runs under the run's own socket and state folders; the fake `ssh` in the run's `bin/` answers `-G` with the real ssh and otherwise runs the last argument (`haetty bridge`) locally, with the remote's environment, so the window reaches that daemon through the real bridge code. The bridge strips `DISPLAY`, which is why the daemon is started first and `Source::Auto` finds its display.
