@@ -30,6 +30,7 @@ function Real-State {
 }
 $real0 = Real-State
 Remove-Item env:HAETTY_INSTANCE -ErrorAction SilentlyContinue
+if ($env:HAETTY_SOCKET -cne "\\.\pipe\haetty-e2e-update-$PID") { throw "update.ps1: refusing without its own HAETTY_SOCKET (got '$env:HAETTY_SOCKET')" }
 foreach ($d in "$W\local", "$W\roaming", "$W\srv", "$W\pack", "$W\stage", "$W\single") { New-Item -ItemType Directory -Force $d | Out-Null }
 $env:LOCALAPPDATA = "$W\local"; $env:APPDATA = "$W\roaming"
 $env:HAETTY_UPDATE_TEST = "1"; $env:HAETTY_UPDATE_TEST_FIRST_MS = "1500"; $env:HAETTY_UPDATE_TEST_ROOT = $Ca
