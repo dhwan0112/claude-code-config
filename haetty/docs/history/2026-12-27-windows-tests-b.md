@@ -35,3 +35,24 @@ No product code, no files in `tools/protected-paths`, and no reference frames we
 ## Not verified
 
 - Running the modified test binaries natively on Linux (only Linux cross-check `cargo clippy --tests --no-default-features --target x86_64-unknown-linux-gnu` was run from Windows).
+
+## After the independent read: three assertions that could match by chance
+
+The independent read of `5688405` found that `tests/procs.rs` looked for bare numbers in text that also holds
+times, process ids and session ids, so the result did not depend on the command line alone. A later commit on this
+branch, by another session than the tests' author and than the reviewer, changes the three places (test code only):
+
+- `end_process_is_the_person_s_alone_…`: `!log.contains("752")` over the event log failed when a time stamp, a pid or
+  a session id happened to hold `752` (the reviewer's estimate: about 4.8 % of runs), on Linux as well, where the line
+  is not behind a `cfg`. It is `!log.contains("-n 75")` now: the argument of the Windows fake (`ping 127.0.0.1 -n
+  752`), which no number field can form. A leaked Linux command line is still caught by `sleep 75` and `sh -c`
+  beside it.
+- `haetty_ps_prints_…`, Windows: `out.contains("702") && !out.contains("762")` is `-n 702` and `-n 762` now (the
+  second could fail on a pid holding `762`, the first could pass on one holding `702`); the `--json` check's `762`
+  is `-n 762`, so it passes only on the command line.
+- Checked on the Windows PC: `cargo test --target x86_64-pc-windows-gnu -p haetty-gui --test procs`, 5 passed, three
+  runs (17.9 to 21.7 s). With a temporary change that makes the daemon write the ended process's command line into
+  its `process_end` event, `end_process_is_the_person_s_alone_…` fails on that assertion, 2 of 2; the event log of
+  that run also shows a time stamp holding `762` by chance. The temporary change is not in the tree.
+- Not run: Linux. The Linux-only assertions (`sleep 701`, `sleep 702`, `sleep 76`, `"command":"sleep 761"`) name the
+  program with its argument and were left as they are.

@@ -232,7 +232,7 @@ fn end_process_is_the_person_s_alone_and_the_daemon_checks_the_process_again() {
 
     let log = std::fs::read_to_string(dir.join("state").join("events.log")).unwrap_or_default();
     assert!(
-        !log.contains("sleep 75") && !log.contains("sh -c") && !log.contains("752") && !log.contains("ping 127"),
+        !log.contains("sleep 75") && !log.contains("sh -c") && !log.contains("-n 75") && !log.contains("ping 127"),
         "no command line in the event log:\n{log}"
     );
     haetty_testkit::remove_dir_all(&dir);
@@ -320,7 +320,7 @@ fn haetty_ps_prints_every_running_session_or_the_named_one_and_marks_what_left()
     }
     #[cfg(windows)]
     {
-        assert!(out.contains("702") && !out.contains("762"), "{out}");
+        assert!(out.contains("-n 702") && !out.contains("-n 762"), "{out}");
         assert!(out.contains("(the session's program)"), "{out}");
     }
 
@@ -332,7 +332,7 @@ fn haetty_ps_prints_every_running_session_or_the_named_one_and_marks_what_left()
     #[cfg(target_os = "linux")]
     assert!(out.contains(r#""command":"sleep 761""#) && out.contains(r#""left":true"#), "{out}");
     #[cfg(windows)]
-    assert!(out.contains("762") && out.contains(r#""left":false"#), "{out}");
+    assert!(out.contains("-n 762") && out.contains(r#""left":false"#), "{out}");
 
     let (code, _, err) = ps(&dir, &ep, &["no-such-session"]);
     assert_eq!(code, Some(1));
