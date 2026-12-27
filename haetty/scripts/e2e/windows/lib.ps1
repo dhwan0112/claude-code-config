@@ -219,6 +219,7 @@ function Start-Gui([string]$Program, [string[]]$Arguments, [string]$Cwd, [string
 
 function Ours { $fg = [HW]::GetForegroundWindow(); $fp = 0; [void][HW]::GetWindowThreadProcessId($fg, [ref]$fp); $fp -eq $script:Gui.Id }
 function Front {
+    Refuse-Quiet "bringing the window to the front"
     $tries = @()
     for ($i = 0; $i -lt 10; $i++) {
         if (Ours) { return $true }

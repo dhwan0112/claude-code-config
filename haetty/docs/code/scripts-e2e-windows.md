@@ -167,6 +167,8 @@ Dot-sourced after `lib.ps1` by the Windows ports of `diff.sh`, `sidebar.sh`, `co
 - `Snap NAME`, `Grey-Count NAME`, `Same-Left A B`: frame dumps (`HAETTY_DUMP_FRAME` = `$W\f.ppm`) kept as `$W\NAME.ppm`, their non-grey pixels, two frames equal left of `$script:TermPx`.
 - `Set-Cells COLS ROWS`, `Click-Cell`, `Clicks-Cell`, `Drag-Cells`, `Wheel-At`: the pointer on the cell grid, with `lib.ps1`'s rules (nothing while somebody else uses the computer or the window is not in front; a held button or modifier is let go before a stop).
 - `Run-Cli ARGS [-Env @{}] [-Cwd DIR]`, `Start-Cli`, `Finish-Cli`: haetty's CLI; exit code, stdout, stderr (UTF-8).
+- `Stop-All`: ends the window and its daemon (`Stop-Gui`), the processes given to `Register-Stop PID`, and every process whose program lies in `$W`. A script that makes haetty start another window registers it. `Register-Stop` takes a number only, of a running process younger than the script itself; anything else is a failed check. The process handle is held from then on, so the process that is ended is the one registered, whatever happens to its id.
+- On the quiet desktop the clicks, drags and pointer moves stop the script as `Keys` does (`Refuse-Quiet`), and so does `Front` of `lib.ps1`, which presses Alt.
 - `New-Fakes`: `$W\bin\claude.exe` and `$W\bin\mouseprog.exe`, compiled console programs (C#, Windows PowerShell 5.1's `Add-Type`).
 
 The fake `claude.exe` writes, per process, `$W\fake\in\<pid>.args` (one argument per line), `<pid>.env` (`HAETTY_*`, `CLAUDECODE`, `PATH`) and `<pid>.in` (every key it reads); one line `pid|folder|[arg]...` per start in `$W\fake\starts.log`. It prints "fake claude ready", then every new `$W\fake\out\*.txt` in name order, and ends on Enter while `$W\fake\exit-on-enter` exists.
@@ -613,6 +615,16 @@ Self-test of `idle.ps1`; no input is sent, no window opened.
 
 ```text
 pwsh -NoProfile -File scripts\e2e\windows\test-idle.ps1
+```
+
+Exit code: the number of failed checks.
+
+### `scripts/e2e/windows/test-kit.ps1`
+
+Self-test of `kit.ps1`; no haetty, no window, no input. The processes it ends are its own sleeping children. The refusals of the quiet mode run in children of the script, with an `HW` class that only counts what would have been sent.
+
+```text
+pwsh -NoProfile -File scripts\e2e\windows\test-kit.ps1
 ```
 
 Exit code: the number of failed checks.

@@ -25,6 +25,7 @@ $NoGuard = [ordered]@{
     "scripts\e2e\windows\leftovers.ps1" = "lists processes and run folders at a catch-up's start and end; it starts nothing"
     "scripts\e2e\windows\soak-verdict.ps1" = "reads a soak's samples; it starts nothing"
     "scripts\e2e\windows\test-idle.ps1" = "idle.ps1's self-test; it starts no haetty"
+    "scripts\e2e\windows\test-kit.ps1" = "kit.ps1's self-test; it starts no haetty"
     "scripts\e2e\windows\test-soak-verdict.ps1" = "soak-verdict.ps1's self-test; it starts no haetty"
     "scripts\e2e\windows\real-claude.ps1" = "functions dot-sourced by real-claude-check.ps1 after New-HaettyRun"
     "scripts\e2e\windows\sshd.ps1" = "the test sshd, dot-sourced by scripts that guard; Test-TestSshdLogin refuses a login whose Claude Code folder is outside the fixture"
