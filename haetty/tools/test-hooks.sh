@@ -33,6 +33,10 @@ git -C "$r" config user.email t@example.invalid
 mkdir -p "$r/haetty/tools/stage" "$r/haetty/src" "$r/other"
 cp -r "$here/hooks" "$here/machines" "$here/check-comments.sh" "$here/comments.awk" "$here/heavy.sh" "$here/machine.sh" "$r/haetty/tools/"
 cp "$here/stage/msg-check.sh" "$r/haetty/tools/stage/"
+cp "$here/check-protected.sh" "$r/haetty/tools/"
+mkdir -p "$r/haetty/docs"
+printf 'docs/guarded.md\n' > "$r/haetty/tools/protected-paths"
+printf 'guarded\n' > "$r/haetty/docs/guarded.md"
 printf 'fn main() {}\n' > "$r/haetty/src/main.rs"
 printf '#!/usr/bin/env bash\necho one\n' > "$r/haetty/a.sh"
 printf 'notes\n' > "$r/other/notes.md"
@@ -93,6 +97,33 @@ git -C "$r" checkout -q -- haetty/a.sh
 printf '# not code\n' >> "$r/other/notes.md"; git -C "$r" add -A
 commit committed "a change outside haetty/ only" "Other" FAKE_FAIL=clippy
 nolog "nothing ran for it" "cargo\|shellcheck"
+hand() {
+  local want=$1 desc=$2 rc
+  shift 2
+  (cd "$r/haetty" && bash tools/hooks/pre-commit.sh "$@") > "$HAETTY_RUN/out.txt" 2>&1
+  rc=$?
+  if [ "$rc" = "$want" ]; then ok "$desc (exit $rc)"; else bad "$desc: exit $rc, wanted $want"; fi
+}
+approved=$'Guarded\n\nprotected area, approved (the person, a test).'
+printf 'one\n' >> "$r/haetty/docs/guarded.md"; git -C "$r" add -A
+commit blocked "a protected file without the approval phrase" "Guarded" X=1
+printf 'two\n' >> "$r/haetty/docs/guarded.md"; git -C "$r" add -A
+commit committed "a protected file with the approval phrase" "$approved" X=1
+printf 'three\n' >> "$r/haetty/tools/protected-paths"; git -C "$r" add -A
+commit blocked "a change of the protected list itself without the phrase" "List" X=1
+printf '%s\n' "$approved" > "$HAETTY_RUN/msg-ok"
+printf 'Guarded\n' > "$HAETTY_RUN/msg-no"
+printf 'four\n' >> "$r/haetty/docs/guarded.md"; git -C "$r" add -A
+hand 1 "pre-commit.sh by hand: a protected file staged, no message file"
+grep -q 'pass the message file' "$HAETTY_RUN/out.txt" && ok "it names the message file argument" || bad "no hint for the message file"
+hand 0 "pre-commit.sh by hand with a message that carries the phrase" "$HAETTY_RUN/msg-ok"
+hand 1 "pre-commit.sh by hand with a message without the phrase" "$HAETTY_RUN/msg-no"
+(cd "$r" && bash haetty/tools/hooks/pre-commit.sh ../msg-ok) > "$HAETTY_RUN/out.txt" 2>&1
+[ $? = 0 ] && ok "a relative message file is read from the caller's folder" || bad "a relative message file"
+git -C "$r" reset -q --hard HEAD
+echo ten >> "$r/haetty/a.sh"; git -C "$r" add -A
+hand 0 "pre-commit.sh by hand: no protected file, no message file"
+git -C "$r" reset -q --hard HEAD
 push pushed "a push of HEAD with haetty changes" main X=1
 logs "the build ran" "cargo build --workspace --all-targets"
 logs "the unit tests ran" "cargo test --workspace --lib --bins"
