@@ -135,6 +135,20 @@ $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File focus-probe.ps1 -Ex
 - Run it once from a PowerShell window and once from a scheduled task (`tools\windows-catchup.ps1 -TaskFocusProbe` does both) and compare the DIAG lines.
 - Needs a desktop untouched for 120 s (else SKIP, exit 77).
 
+### `scripts/e2e/windows/git.ps1`
+
+The Git screen end to end (Linux `git.sh`; stages G1 to G4). G5's `git-remote.sh` has no twin here yet.
+
+```text
+$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File git.ps1 -Exe C:\...\haetty.exe [-Part list|stage|branches|sync|hubs]
+```
+
+- The window opens on the script's own desktop (`quiet.ps1`) and gets its keys there, so the PC can be in use.
+- Without `-Part` the five parts run at the same time, each a process with its own run directory, daemon, repositories and window; their output is printed one after the other. The parts share the parent's heavy slot. A part not done in 7 minutes is stopped with its children, by PID.
+- `list`: the repositories and their states, the log, a commit's diff, a new tab, a fetch tab. `stage`: a hunk of a CRLF file is refused and the index left alone, a hunk of an LF file is staged, a file is staged and unstaged, commit and amend. `branches`: switch, create, delete, a refused delete, worktrees. `sync`: push and pull tabs, a branch without an upstream, a merge conflict in a CRLF file, an aborted rebase. `hubs`: a fake `gh` and `glab` (never the real ones), a checkout, a pull request tab, no auth argument.
+- Every part: no Git log line names a repository, branch, remote, host, file or folder, and no panic is in the log.
+- Exit code: of a part, the number of failed checks (2: stopped); of the whole, the number of failed parts.
+
 ### `scripts/e2e/windows/idle.ps1`
 
 How long the desktop has had no keyboard or mouse input. Dot-source it:
@@ -278,6 +292,8 @@ The claude proxy (stage PH, H1; written, not run on Windows yet per its header).
 ### `scripts/e2e/windows/quiet.ps1`
 
 Dot-sourced by `lib.ps1`, `daemon-crash.ps1` and `daemon-kill-shells.ps1`. `Start-Quiet WORDS CWD` starts a program (WORDS: the program, then its arguments) on the desktop `haetty-e2e-quiet-PID` of window station `WinSta0` (`QuietDesk`: `CreateDesktopW` once per script, `CreateProcessW` with `lpDesktop`) and returns its process. A window there never takes the foreground of the desktop in use and gets no input from it; its process has no `MainWindowHandle` for the caller, so callers wait by time or by `status --json`, not for the window handle. `Quiet-Line` quotes each word that is empty or holds a space or a quote.
+
+Keys on that desktop: `Quiet-Chord PID CHORD [WAIT]` (`ctrl+shift+p`, `down`, `]`) and `Quiet-Type PID TEXT` post key messages to the one drawn window of process PID on the script's own desktop. A thread on that desktop joins the window's input queue and sets the modifier state there, since winit reads modifiers from it. Nothing is sent to the desktop in use, and no `SendInput` runs. They throw when the process has no drawn window there, or more than one.
 
 ### `scripts/e2e/windows/real-claude-check.ps1`
 
