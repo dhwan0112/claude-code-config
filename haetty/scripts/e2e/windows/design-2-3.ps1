@@ -101,10 +101,9 @@ function Stop-Mine {
     if ($script:Gui) { $watch += $script:Gui }
     Stop-All
     [void](Wait-Until { @($watch | Where-Object { -not $_.HasExited }).Count -eq 0 } 10000)
-    foreach ($p in @($watch | Where-Object { -not $_.HasExited })) {
-        Write-Host "DIAG leftover: process $($p.Id) of this run was still running; stopped by PID"
-        Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
-    }
+    $still = @($watch | Where-Object { -not $_.HasExited })
+    foreach ($p in $still) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
+    if ($still.Count -eq 0) { Ok "nothing of the run is left running: the window, its daemon and the sessions' programs are gone" } else { Bad "leftovers" "still running after the stop, then stopped by PID: $(($still | ForEach-Object { $_.Id }) -join ' ')" }
 }
 function Stop-Run([string]$What, [string]$Why) { Bad $What $Why; Stop-Mine; Total "design-2-3 (Windows)" -Stopped; exit 2 }
 function Send-Quiet([scriptblock]$Do) { try { & $Do } catch { Stop-Run "keys" "$_" } }
@@ -121,7 +120,7 @@ try {
     Write-Host "INFO $(Log-Last 'decorations: '); $(Log-Last 'window: \d+x\d+ px asked')"
     $A = (Sessions)[0].id
     Report $A "statusline" '{"session_id":"s1","context_window":{"used_percentage":12,"context_window_size":200000},"rate_limits":{"five_hour":{"used_percentage":20}},"cost":{"total_cost_usd":0.42}}'
-    [void](Wait-Log 'tab 1: Claude Code reported its conversation')
+    if (-not (Wait-Log 'tab 1: Claude Code reported its conversation')) { Bad "first status line" "the window did not log that tab 1's Claude Code reported its conversation in 20 s" }
     $one = Shot "c-one-tab"; Write-Host "  one tab: $($one.Text)"
     if ("$($one.Bands)" -eq $Bands) { Ok "one tab: $Bands band(s) besides the background (status row; Windows draws no title row of its own)" } else { Bad "one tab" $one.Text }
     if ($one.NonGrey -eq 0) { Ok "idle, one tab: no accent colour" } else { Bad "accent, one tab" $one.Text }
@@ -139,17 +138,20 @@ try {
     $S0 = Sizes; $L0 = Count 'resize|relayout'
     Report $B "statusline" '{"session_id":"s2","context_window":{"used_percentage":50}}'
     Report $B "hook PermissionRequest" '{"session_id":"s2","tool_name":"Bash"}'
-    [void](Wait-Log 'tab 2 attention \w+ -> Ask ')
+    if (-not (Wait-Log 'tab 2 attention \w+ -> Ask ')) { Bad "permission request" "the window did not log tab 2's attention going to Ask in 20 s" }
     Start-Sleep -Milliseconds 500
     Write-Host "INFO $(Log-Last 'tab 2 attention \w+ -> Ask ')"
     $ask = Shot "a-ask-mark"; Write-Host "  ask on tab 2 (an event, not idle): $($ask.Text)"
     Report $B "hook PostToolUse" '{"session_id":"s2","tool_name":"Bash"}'; Report $B "hook Stop" '{"session_id":"s2"}'
+    $left = Wait-Log 'tab 2 attention Ask -> '
     Report $A "statusline" '{"session_id":"s1","context_window":{"used_percentage":96}}'; Start-Sleep -Milliseconds 500
     $events = Shot "a-events"; Write-Host "  after events (tab 1 at 96 %: red expected): $($events.Text)"
     Report $A "hook SubagentStart" '{"session_id":"s1","agent_id":"x","agent_type":"Explore"}'; Report $A "hook Stop" '{"session_id":"s1"}'; Start-Sleep -Milliseconds 500
     $S1 = Sizes; $L1 = Count 'resize|relayout'
     Write-Host "  session grids before/after events: [$S0] [$S1]; resize log lines $L0 -> $L1"
-    if ($S0 -and $S0 -eq $S1 -and $L0 -eq $L1) { Ok "events changed no layout" } else { Bad "layout" "[$S0] [$S1] $L0 $L1" }
+    Write-Host "  events seen: tab 2 left Ask: $left; coloured pixels $($ask.NonGrey) -> $($events.NonGrey)"
+    if (-not $left -or $events.NonGrey -le $ask.NonGrey) { Bad "events" "they did not all reach the window: tab 2 left Ask: $left; coloured pixels $($ask.NonGrey) -> $($events.NonGrey) (tab 1 at 96 % must add colour)" }
+    elseif ($S0 -and $S0 -eq $S1 -and $L0 -eq $L1) { Ok "events changed no layout" } else { Bad "layout" "[$S0] [$S1] $L0 $L1" }
     if ($ask.NonGrey -gt 0) { Ok "the question mark is coloured (check sees colour)" } else { Bad "check sensitivity" $ask.Text }
 } catch { Script-Error $_ } finally { Stop-Mine }
 Total "design-2-3 (Windows)"
