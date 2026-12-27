@@ -222,7 +222,7 @@ function Daemon-Pid {
     $st = Status-Obj
     if ($st -and $st.daemon_pid) {
         $dp = [int]$st.daemon_pid
-        if (Is-OurProcess $dp) { Track-Pid $dp $script:RunStart }
+        Track-Pid $dp $script:RunStart "$W\"
         $dp
     } else { 0 }
 }
@@ -290,49 +290,75 @@ function Closed-In([string]$Folder) {
     @(Body-Lines "$T\closed.tsv" | Where-Object { $c = $_ -split "`t"; $c.Count -ge 2 -and ($c[1] -ieq $want -or $c[1] -ieq $Folder) }).Count
 }
 
-function Is-OurProcess([int]$PidVal) {
-    if ($PidVal -le 0 -or $PidVal -eq $PID) { return $false }
-    $pr = $null
-    try {
-        $pr = Get-Process -Id $PidVal -ErrorAction Stop
-        if ($pr.HasExited) { return $false }
-        if ($pr.StartTime -lt $script:RunStart) { return $false }
-        $path = $pr.MainModule.FileName
-        $path -and $path.StartsWith("$W\", [StringComparison]::OrdinalIgnoreCase)
-    } catch { $false } finally { if ($pr) { $pr.Dispose() } }
-}
 function Is-OurGui([int]$PidVal) {
     if ($PidVal -le 0 -or $PidVal -eq $PID) { return $false }
     $pr = $null
     try {
         $pr = Get-Process -Id $PidVal -ErrorAction Stop
+        $null = $pr.Handle
         if ($pr.HasExited) { return $false }
         if ($pr.StartTime -lt $script:RunStart) { return $false }
         $pr.MainModule.FileName -ieq $Exe
     } catch { $false } finally { if ($pr) { $pr.Dispose() } }
 }
-function Track-Proc([System.Diagnostics.Process]$Proc) {
+function Read-ProcPath([System.Diagnostics.Process]$Proc) {
+    for ($try = 0; $try -lt 10; $try++) {
+        try {
+            $path = $Proc.MainModule.FileName
+            if ($path) { return $path }
+        } catch {}
+        if ($try -eq 0) {
+            try {
+                $row = Get-CimInstance Win32_Process -Filter "ProcessId = $($Proc.Id)" -ErrorAction SilentlyContinue
+                if ($row -and $row.ExecutablePath) { return [string]$row.ExecutablePath }
+            } catch {}
+        }
+        try { if ($Proc.HasExited) { return "" } } catch { return "" }
+        Start-Sleep -Milliseconds 25
+    }
+    ""
+}
+function Track-Proc([System.Diagnostics.Process]$Proc, [string]$WantPath = $Exe) {
     if (-not $Proc -or $Proc.Id -le 0 -or $Proc.Id -eq $PID) { return }
     if ($script:OwnedByPid.ContainsKey($Proc.Id)) { return }
-    try { $null = $Proc.Handle; $script:OwnedByPid[$Proc.Id] = $Proc } catch {}
+    try {
+        $null = $Proc.Handle
+        if ($Proc.HasExited -or $Proc.StartTime -lt $script:RunStart) { return }
+        $path = Read-ProcPath $Proc
+        if (-not $path -or $path -ine $WantPath) { return }
+        $script:OwnedByPid[$Proc.Id] = $Proc
+    } catch {}
 }
-function Track-Pid([int]$PidVal, [datetime]$NotBefore) {
+function Track-Pid([int]$PidVal, [datetime]$NotBefore, [string]$PathPrefix = "", [int]$WantParent = 0) {
     if ($PidVal -le 0 -or $PidVal -eq $PID -or $script:OwnedByPid.ContainsKey($PidVal)) { return }
     $pr = $null
     try {
         $pr = Get-Process -Id $PidVal -ErrorAction Stop
+        $null = $pr.Handle
         if ($pr.HasExited -or $pr.StartTime -lt $NotBefore -or $pr.StartTime -lt $script:RunStart) {
             $pr.Dispose()
             return
         }
-        $null = $pr.Handle
+        if ($PathPrefix) {
+            $path = $pr.MainModule.FileName
+            if (-not $path -or -not $path.StartsWith($PathPrefix, [StringComparison]::OrdinalIgnoreCase)) {
+                $pr.Dispose()
+                return
+            }
+        }
+        if ($WantParent -gt 0) {
+            $row = Get-CimInstance Win32_Process -Filter "ProcessId = $PidVal" -ErrorAction SilentlyContinue
+            if (-not $row -or [int]$row.ParentProcessId -ne $WantParent) {
+                $pr.Dispose()
+                return
+            }
+        }
         $script:OwnedByPid[$PidVal] = $pr
     } catch { if ($pr) { $pr.Dispose() } }
 }
 function Track-RunProcs {
     foreach ($wp in @(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith("$W\", [StringComparison]::OrdinalIgnoreCase) })) {
-        $wid = [int]$wp.ProcessId
-        if (Is-OurProcess $wid) { Track-Pid $wid $script:RunStart }
+        Track-Pid ([int]$wp.ProcessId) $script:RunStart "$W\"
     }
 }
 function Capture-Children {
@@ -344,7 +370,7 @@ function Capture-Children {
                 $ppid = $parent.Id
                 $pstart = $parent.StartTime
                 foreach ($ch in @(Get-CimInstance Win32_Process -Filter "ParentProcessId = $ppid")) {
-                    Track-Pid ([int]$ch.ProcessId) $pstart
+                    Track-Pid ([int]$ch.ProcessId) $pstart "" $ppid
                 }
             } catch {}
         }
@@ -352,7 +378,7 @@ function Capture-Children {
 }
 function Gui-Pids {
     $pids = @([QuietWin]::ListPids((Quiet-Desktop)) | Where-Object { Is-OurGui $_ } | Sort-Object -Unique)
-    foreach ($id in $pids) { Track-Pid $id $script:RunStart }
+    foreach ($id in $pids) { Track-Pid $id $script:RunStart $Exe }
     $pids
 }
 function Owned-Alive {
@@ -391,7 +417,7 @@ function Close-Win([int]$PidVal) {
 function Stop-Pids([int[]]$Pids) {
     foreach ($id in @($Pids | Sort-Object -Unique)) {
         if ($id -le 0 -or $id -eq $PID) { continue }
-        if (-not $script:OwnedByPid.ContainsKey($id) -and (Is-OurProcess $id)) { Track-Pid $id $script:RunStart }
+        if (-not $script:OwnedByPid.ContainsKey($id)) { Track-Pid $id $script:RunStart "$W\" }
         if ($script:OwnedByPid.ContainsKey($id)) {
             $pr = $script:OwnedByPid[$id]
             try { if (-not $pr.HasExited) { $pr.Kill() } } catch {}
@@ -416,10 +442,8 @@ function Teardown {
     $guis = @(Gui-Pids)
     foreach ($wp in @(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath -ieq $Exe -and "$($_.CommandLine)" -notmatch '\bdaemon\b' })) {
         $wid = [int]$wp.ProcessId
-        if (Is-OurGui $wid) {
-            Track-Pid $wid $script:RunStart
-            $guis += $wid
-        }
+        Track-Pid $wid $script:RunStart $Exe
+        if ($script:OwnedByPid.ContainsKey($wid)) { $guis += $wid }
     }
     [void](Stop-Pids $guis)
     $dOk = Stop-Daemon

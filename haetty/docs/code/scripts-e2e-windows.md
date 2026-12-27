@@ -760,10 +760,11 @@ $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File windows.ps1 -Exe C:
 ```
 
 - Copies `-Exe` (and `haetty-headless.exe` if beside it) into `$W\bin\` before running so every GUI window, daemon, and
-  headless process is uniquely scoped to this run; process checks fail closed on unreadable processes, verify both
-  executable path under `$W\` and start time after script launch, and hold `[Diagnostics.Process]` handles for every
-  owned GUI, daemon, and live child process captured before teardown (disposed only after the final leftover check) so
-  PID reuse cannot affect any other process.
+  headless process is uniquely scoped to this run; process checks fail closed on unreadable processes, open `.Handle`
+  before verifying `HasExited`, `StartTime`, executable path under `$W\` (or `$Exe`), or re-reading `ParentProcessId`,
+  and hold `[Diagnostics.Process]` handles for every owned GUI, daemon, and live child process captured before teardown
+  (disposed only after the final leftover check) so PID reuse cannot affect any other process. Known limit: a tab child
+  whose daemon exited on its own before capture is neither stopped nor counted.
 - Covers all ten sections of `windows.sh` in order: (1) Move tab to new window, `w1.tsv`/`w2.tsv`/`windows.tsv`/
   `last.tsv` mirror, (1a) GUIs killed with daemon alive, (1b) GUIs and daemon stopped (verifying a new daemon PID);
   (2) `HAETTY_ATTACH` shared session and `WM_CLOSE` per-window vs last-window close; (3) saved on missing monitor
@@ -777,6 +778,31 @@ $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File windows.ps1 -Exe C:
 - Three unchecked waits in Linux `windows.sh` are tightened here (left untouched in `windows.sh`): verifying the daemon
   exited and restarted with a new PID in (1b), verifying `$S2` is non-empty before `(2)` close checks, and verifying
   both windows exited before `(9)` reopen checks.
+
+### `scripts/e2e/windows/panes.ps1`
+
+Pane splits, focus routing, folding, sidebar undock, attention routing, and pane layout restore on Windows (Linux
+`panes.sh`, stage MV1). Runs while the PC is in use on a quiet desktop (`Start-Quiet` and `Quiet-Chord`/`Quiet-Keys`/
+`Quiet-Type` from `quiet.ps1`); no key or pointer input is sent to the desktop in use.
+
+```text
+$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File panes.ps1 -Exe C:\...\haetty.exe
+```
+
+- Copies `-Exe` (and `haetty-headless.exe` if beside it) into `$W\bin\` before running, holds `[Diagnostics.Process]`
+  handles (`$script:OwnedByPid`, opening `.Handle` before checking `HasExited`, `StartTime`, path, or `ParentProcessId`)
+  for every owned GUI, daemon, and live child process captured before teardown so PID reuse cannot affect any other
+  process, and verifies zero owned processes and no live daemon remain at the end. Known limit: a tab child whose daemon
+  exited on its own before capture is neither stopped nor counted.
+- Covers sections (1), (2), (4)–(10) of `panes.sh` (47 checks total, including the leftover check): right/down splits,
+  pane tab-row resize counts, input isolation, moving tabs across panes, closing panes, narrow-window folding and
+  widening without resizing hidden panes, Claude Code permission prompt (`Ask`) in an unfocused pane staying silent
+  until focused, 10 s two-pane idle CPU < 3 %, `#layout` and 12th-column restore in `last.tsv`, and docked sidebar
+  undocking on split at 175 columns.
+- Check (10) ("the restored sessions start at their pane's size: no resize line from the restart to the first act")
+  requires `30f18519` ("gui: on Windows the first tabs open after the window's first frame", on `windows/2026-12-27-git-r`);
+  it fails on `origin/main` `6ac00514` without that commit.
+- Not ported: section (3) pointer click focus checks (refused in quiet mode) and the frame PNG dumps.
 
 Quiet mode (`lib.ps1`): with `HAETTY_E2E_QUIET=1`, `Start-Gui` and `kit.ps1`'s `Open-Gui` start the window on the
 desktop `haetty-e2e-quiet-PID` (`Start-Quiet` of `quiet.ps1`), `Require-Idle` does not wait for an idle desktop,
