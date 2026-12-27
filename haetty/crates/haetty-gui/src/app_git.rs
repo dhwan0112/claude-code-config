@@ -916,4 +916,20 @@ mod tests {
         std::os::unix::fs::symlink(base.join("outside.txt"), top.join("link.txt")).unwrap();
         assert!(editor_spec(&top, "link.txt").is_err());
     }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_junction_that_leads_out_of_the_repository_is_refused() {
+        let base = haetty_testkit::run_dir("g3u-editor-junction");
+        let (top, outside) = (base.join("repo"), base.join("outside"));
+        std::fs::create_dir_all(top.join("inside")).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        std::fs::write(outside.join("a.txt"), "x\n").unwrap();
+        std::fs::write(top.join("inside").join("a.txt"), "x\n").unwrap();
+        haetty_update::layout::junction::create(&outside, &top.join("link")).unwrap();
+        assert_eq!(std::fs::read_to_string(top.join("link").join("a.txt")).unwrap(), "x\n", "the junction works");
+        assert!(editor_spec(&top, "inside/a.txt").is_ok());
+        assert_eq!(editor_spec(&top, "link/a.txt").err().as_deref(), Some("the path leaves the repository"));
+        haetty_testkit::remove_dir_all(&base);
+    }
 }
