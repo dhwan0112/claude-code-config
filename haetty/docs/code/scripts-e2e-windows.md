@@ -360,6 +360,19 @@ pwsh -NoProfile -File scripts\e2e\windows\remote-messages.ps1 -Exe C:\...\releas
 - First run 2026-12-23 (`-NoKeys`, build of `windows/2026-12-23-check`): 16 passed, 0 failed, 3 runs of 3; the two
   palette checks and the run with keys not yet.
 
+### `scripts/e2e/windows/remote-task.ps1`
+
+Remote workers (`task new --host`, `wait worker --host`, `handoff --host`) end to end on Windows (Linux `remote-task.sh`; stage R7), against the test sshd of `sshd.ps1` with `HAETTY_E2E_QUIET=1` (no keys or pointer moves on the desktop in use).
+
+```text
+$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"
+pwsh -NoProfile -File scripts\e2e\windows\remote-task.ps1 -Exe C:\...\release\haetty.exe [-GitRoot <Git for Windows>]
+```
+
+- Uses a recording `ssh.exe` first on PATH, a compiled fake remote `claude.exe` worker (`RemoteFakeWorker`) configured via `worker-command`, and an MSYS `haetty` wrapper under the fixture's `RemoteHome\.local\bin` (which can spoof `--version` for version-mismatch checks). Everything on both sides stays inside `HAETTY_TEST_TMP` with `HAETTY_INSTANCE=dev`.
+- Opens the local window on `Quiet-Desktop` via a restored `last.tsv` tab for `test-r` (no keys needed) so the bridge comes up and the local Workers view tracks remote worker states across disconnect and reconnect.
+- Checks: all 37 checks from `remote-task.sh` (host without `daemon = yes` and no ssh run, missing repo / missing base commit refusals, version mismatch refusals on `task new`/`wait worker`/`handoff`, bad CLI usage, `task new --host --json` with shell metacharacters in title, brief on stdin and not in recorded ssh argv, no forwarding or `-o` options, `wait worker --host` verified/timeout 124/unknown 1, `sshd` drop and reconnect while worker keeps running, `handoff --host` `new-tab` and `new-window` refusal, permission-ask message queuing with `0` bytes delivered) plus Windows-only sshd probe, quiet-desktop foreground, listener restart, and leftover-process checks. Without Git for Windows' `sshd.exe`: SKIP, exit 0.
+
 ### `scripts/e2e/windows/remote.ps1`
 
 Remote-daemon tabs on Windows (stage R2, design/14 §14.8-§14.9; counterpart of `scripts/e2e/remote.sh`). The remote is a second haetty instance on this machine (own pipe, state, config and home in the run folder) behind the test sshd of `sshd.ps1` (MSYS sshd.exe on 127.0.0.1, POSIX login shell) with `ssh-host.NAME.daemon = yes`; the local side is a dev instance of the same run folder.
@@ -701,6 +714,51 @@ $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File start-folder.ps1 -E
 - Cases: `auto` from a terminal in a folder opens there; `auto` like a shortcut opens at home; `auto` from a terminal
   in System32 opens at home; `start-folder = home` in the file wins over a terminal start; `--start-folder launch`
   wins over a shortcut-like start; a restored tab opens in its own folder.
+
+### `scripts/e2e/windows/firehose.ps1`
+
+CLI responsiveness (`status --json`) under sustained stdout flood (Linux `firehose.sh`). Runs while the PC is in use:
+the window starts on a desktop of its own (`Start-Quiet`), and no key or pointer input is sent.
+
+```text
+$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File firehose.ps1 -Exe C:\...\haetty.exe
+```
+
+- Builds `bin\flood.exe` (a console helper) that waits for `$W\go`, writes 4 KB batches of
+  `"firehose line with some text in it"` in a tight loop (watching `$W\stop` on a background thread so file checks
+  never pace stdout), and writes `$W\started` only after flushing the first 64 KB so output flow is verified.
+- Measures 20 `status --json` calls (100 ms apart) while idle and 20 calls during the flood, reporting `avg` and `max`
+  milliseconds and total flood throughput (MB/s), verifying every call returns a running session, the window stays up,
+  and zero run processes remain at the end. No active-desktop focus check is asserted because the quiet-desktop window
+  cannot take focus on the desktop in use.
+
+### `scripts/e2e/windows/update-timing.ps1`
+
+Startup and frame-draw timing with the background update check off versus hanging against a local listener that never
+answers (Linux `update-timing.sh`). Runs on a quiet desktop (`Start-Quiet`) with no keyboard or pointer input.
+
+```text
+$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"
+pwsh -File update-timing.ps1 -Exe C:\...\haetty-0.90.0.exe [-Ca C:\...\TEST-ONLY-ca.pem] [-Runs 5]
+pwsh -File update-timing.ps1 -From C:\...\update-test
+```
+
+- Needs a `--features update-test` build (`tools\build.ps1 -UpdateTest` or `-Exe`); if neither `-Exe` nor `-From`
+  points to a file, exits 0 with a `SKIP` line (as `update-timing.sh` does).
+- Copies `-Exe` (and `haetty-headless.exe` if beside it) into `$W\bin\` before running so layout write probes never touch
+  the caller's folder and `Stop-All` sweeps every process of the run.
+- Unsets `HAETTY_INSTANCE` and proxy variables (`HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY`) so the update
+  check runs, redirecting `LOCALAPPDATA`, `APPDATA`, state, config and socket into the run folder, and verifies zero
+  leftover processes plus unchanged real install folder and Start menu shortcut at the end.
+- Starts a local C# loopback listener (listening on both `127.0.0.1` and `::1`) that accepts and holds connections
+  without replying while recording the held connection count, plus a C# ticker helper in the tab (instead of typing a
+  line as Linux does) to trigger ~15 redraw frames without sending keys. Only the window, daemon and ticker are stopped
+  between starts so the listener stays alive across all runs.
+- Metric differences from `update-timing.sh`: `start ms` measures process spawn to the first `frame drawn in N us`
+  trace log line (Linux uses `xdotool search --onlyvisible`), and `draw p95` over ~15 ticker frames is the slowest
+  single frame in run 1. The script checks that `hanging` accepted and held at least one connection per run with zero
+  `update check: failed` lines and compares the `hanging` start median directly against `off`. No active-desktop focus
+  check is asserted because the quiet-desktop window cannot take focus on the desktop in use.
 
 Quiet mode (`lib.ps1`): with `HAETTY_E2E_QUIET=1`, `Start-Gui` and `kit.ps1`'s `Open-Gui` start the window on the
 desktop `haetty-e2e-quiet-PID` (`QuietDesk`, `Start-Quiet`), `Require-Idle` does not wait for an idle desktop, and
