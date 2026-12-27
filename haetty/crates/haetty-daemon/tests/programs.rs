@@ -716,6 +716,118 @@ fn codex_activity_is_dropped_when_another_program_takes_the_mark() {
 }
 
 #[cfg(unix)]
+mod ended_program {
+    use super::*;
+
+    const HOLD: Duration = Duration::from_secs(7);
+
+    fn fake(dir: &Path, name: &str, flag: &Path) -> PathBuf {
+        let bin = dir.join("bin").join(name);
+        std::fs::create_dir_all(bin.parent().unwrap()).unwrap();
+        haetty_testkit::executable_script(
+            &bin,
+            format!("#!/bin/sh\nwhile [ -e '{}' ]; do sleep 0.2; done\n", flag.display()),
+        );
+        bin
+    }
+
+    fn tab_running(bin: &Path) -> CreateSpec {
+        let mut sp = spec("");
+        sp.program = "/bin/sh".into();
+        sp.args = vec!["-c".into(), format!("{}; sleep 60", bin.display())];
+        sp
+    }
+
+    fn still(c: &Client, id: &str, want: Option<(ProgramKind, ProgramState, ProgramSource)>, for_: Duration) {
+        let end = Instant::now() + for_;
+        while Instant::now() < end {
+            assert_eq!(mark_of(c, id), want);
+            std::thread::sleep(Duration::from_millis(250));
+        }
+    }
+
+    #[test]
+    fn a_codex_mark_stays_while_codex_runs_and_clears_when_it_exits_though_the_shell_goes_on() {
+        let dir = tmp("ended-codex");
+        let ep = start(&dir);
+        let gui = Client::connect(&ep, Role::Control, "gui").unwrap();
+        let flag = dir.join("running");
+        std::fs::write(&flag, "").unwrap();
+        let bin = fake(&dir, "codex", &flag);
+        let id = gui.create(tab_running(&bin)).unwrap();
+        let rep = Client::connect(&ep, Role::Report, "hook").unwrap();
+        report(&rep, &id, "codex:SessionStart", &codex_payload("SessionStart", ""));
+        let want = Some((CODEX, ProgramState::Waiting, HOOKS));
+        until_mark(&gui, &id, want);
+        still(&gui, &id, want, HOLD);
+        std::fs::remove_file(&flag).unwrap();
+        until_mark(&gui, &id, None);
+        assert!(matches!(info(&gui, &id).state, SessionState::Running), "the tab's shell keeps running");
+        let lines = program_lines(&dir);
+        assert!(lines.last().is_some_and(|l| l.contains("program=codex") && l.contains("state=clear")), "{lines:?}");
+        gui.close(&id).unwrap();
+        assert!(gui.sync(Duration::from_secs(5)));
+        haetty_testkit::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_agy_mark_with_no_agy_in_the_tab_clears_after_the_grace() {
+        let dir = tmp("ended-agy");
+        let ep = start(&dir);
+        let gui = Client::connect(&ep, Role::Control, "gui").unwrap();
+        let id = gui.create(sleeper()).unwrap();
+        let rep = Client::connect(&ep, Role::Report, "hook").unwrap();
+        report(&rep, &id, "agy:PreToolUse", r#"{"hookEventName":"PreToolUse"}"#);
+        until_mark(&gui, &id, Some((AGY, ProgramState::Working, HOOKS)));
+        until_mark(&gui, &id, None);
+        gui.close(&id).unwrap();
+        assert!(gui.sync(Duration::from_secs(5)));
+        haetty_testkit::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_osc_mark_is_not_touched_though_no_program_of_that_name_runs() {
+        let dir = tmp("ended-osc");
+        let ep = start(&dir);
+        let gui = Client::connect(&ep, Role::Control, "gui").unwrap();
+        let mut sp = spec("printf '\\033]7501;state=working:app=opencode\\007'; sleep 60");
+        sp.program_status = true;
+        let id = gui.create(sp).unwrap();
+        let want = Some((ProgramKind::OpenCode, ProgramState::Working, ProgramSource::Osc));
+        until_mark(&gui, &id, want);
+        still(&gui, &id, want, HOLD);
+        assert_eq!(program_lines(&dir).len(), 1);
+        gui.close(&id).unwrap();
+        assert!(gui.sync(Duration::from_secs(5)));
+        haetty_testkit::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_claude_tab_and_a_tab_with_no_mark_are_left_alone() {
+        let dir = tmp("ended-none");
+        let ep = start(&dir);
+        let gui = Client::connect(&ep, Role::Control, "gui").unwrap();
+        let fake = dir.join("bin/claude");
+        std::fs::create_dir_all(fake.parent().unwrap()).unwrap();
+        haetty_testkit::executable_script(&fake, "#!/bin/sh\nexec sleep 60\n");
+        let mut sp = spec("");
+        sp.program = fake.to_string_lossy().into_owned();
+        sp.args = vec![];
+        sp.claude_integration = true;
+        let claude = gui.create(sp).unwrap();
+        let plain = gui.create(sleeper()).unwrap();
+        still(&gui, &claude, None, HOLD);
+        still(&gui, &plain, None, Duration::from_millis(500));
+        assert!(program_lines(&dir).is_empty());
+        for id in [claude, plain] {
+            gui.close(&id).unwrap();
+        }
+        assert!(gui.sync(Duration::from_secs(5)));
+        haetty_testkit::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(unix)]
 mod opencode_stream {
     use super::*;
     use std::io::{BufRead, BufReader, Write};

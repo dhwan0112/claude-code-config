@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use haetty_cc::programs::activity::codex_note;
 use haetty_cc::programs::codex::codex_step;
 use haetty_cc::programs::{self, Step};
@@ -5,7 +7,37 @@ use haetty_cc::Json;
 use haetty_core::{ProgramStatus, StatusApp};
 use haetty_proto::wire::{DaemonMsg, ProgramKind, ProgramMark, ProgramSource, Role, Secret, SessionState};
 
-use crate::{now_ms, ClientId, Daemon};
+use crate::{now_ms, procs, ClientId, Daemon};
+
+pub(crate) const WATCH_EVERY: Duration = Duration::from_secs(2);
+const MISSES_TO_CLEAR: u8 = 2;
+
+fn program_names(kind: ProgramKind) -> &'static [&'static str] {
+    match kind {
+        ProgramKind::Agy => &["agy", "agy.exe"],
+        ProgramKind::Codex => &["codex", "codex.exe"],
+        ProgramKind::OpenCode => &["opencode", "opencode.exe"],
+    }
+}
+
+fn runs(kind: ProgramKind, procs: &[procs::Proc]) -> bool {
+    procs.iter().any(|p| {
+        let base = p.name.rsplit(['/', '\\']).next().unwrap_or("").to_ascii_lowercase();
+        program_names(kind).contains(&base.as_str())
+    })
+}
+
+fn after_check(misses: u8, found: bool) -> (u8, bool) {
+    if found {
+        return (0, false);
+    }
+    let n = misses.saturating_add(1);
+    (n, n >= MISSES_TO_CLEAR)
+}
+
+fn watched(m: ProgramMark) -> bool {
+    matches!(m.source, ProgramSource::Hooks | ProgramSource::Events)
+}
 
 fn hook_kind(prefix: &str) -> Option<ProgramKind> {
     ProgramKind::from_name(prefix).filter(|k| matches!(k, ProgramKind::Agy | ProgramKind::Codex))
@@ -94,6 +126,31 @@ impl Daemon {
         self.apply_program(sid, m.program, m.source, Step::Clear, now_ms());
     }
 
+    pub(crate) fn watching_programs(&self) -> bool {
+        self.sessions
+            .values()
+            .any(|s| s.info.program_mark.is_some_and(watched) && !matches!(s.info.state, SessionState::Exited { .. }))
+    }
+
+    pub(crate) fn watch_programs(&mut self) {
+        let marked: Vec<(String, ProgramMark, Option<u32>)> = self
+            .sessions
+            .iter()
+            .filter(|(_, s)| !matches!(s.info.state, SessionState::Exited { .. }))
+            .filter_map(|(id, s)| Some((id.clone(), s.info.program_mark.filter(|m| watched(*m))?, s.info.pid)))
+            .collect();
+        for (sid, m, pid) in marked {
+            let Some(root) = pid else { continue };
+            let found = runs(m.program, &procs::tree(root));
+            let Some(s) = self.sessions.get_mut(&sid) else { continue };
+            let (misses, clear) = after_check(s.program_misses, found);
+            s.program_misses = misses;
+            if clear {
+                self.apply_program(&sid, m.program, m.source, Step::Clear, now_ms());
+            }
+        }
+    }
+
     fn mark_of(&self, sid: &str) -> Option<ProgramMark> {
         self.sessions.get(sid).and_then(|s| s.info.program_mark)
     }
@@ -115,6 +172,7 @@ impl Daemon {
         }
         let Some(s) = self.sessions.get_mut(sid) else { return };
         s.info.program_mark = new;
+        s.program_misses = 0;
         let changed = new.map(|m| m.program) != old.map(|m| m.program);
         let dropped = changed && !s.activity.is_empty();
         if changed {
@@ -157,6 +215,37 @@ mod tests {
             osc_target(None, Step::Set(ProgramState::Done), mark(ProgramKind::OpenCode, ProgramSource::Osc)),
             None
         );
+    }
+
+    fn proc(name: &str) -> procs::Proc {
+        procs::Proc { pid: 1, ppid: 0, start: 0, name: name.into(), command: None, cpu_ms: 0, rss_kb: 0, left: false }
+    }
+
+    #[test]
+    fn a_program_is_found_by_its_own_names_only() {
+        let tree = [proc("zsh"), proc("Codex.EXE"), proc("sleep")];
+        assert!(runs(ProgramKind::Codex, &tree));
+        assert!(!runs(ProgramKind::Agy, &tree));
+        assert!(!runs(ProgramKind::OpenCode, &tree));
+        assert!(runs(ProgramKind::Agy, &[proc("C:\\bin\\agy.exe")]));
+        assert!(runs(ProgramKind::OpenCode, &[proc("opencode")]));
+        assert!(!runs(ProgramKind::Codex, &[proc("codex-helper"), proc("mycodex")]));
+        assert!(!runs(ProgramKind::Codex, &[]));
+    }
+
+    #[test]
+    fn a_mark_is_cleared_only_after_two_checks_in_a_row_that_miss_the_program() {
+        assert_eq!(after_check(0, false), (1, false));
+        assert_eq!(after_check(1, false), (2, true));
+        assert_eq!(after_check(1, true), (0, false));
+        assert_eq!(after_check(255, false), (255, true));
+    }
+
+    #[test]
+    fn only_hooks_and_events_marks_are_watched() {
+        assert!(watched(mark(ProgramKind::Codex, ProgramSource::Hooks).unwrap()));
+        assert!(watched(mark(ProgramKind::OpenCode, ProgramSource::Events).unwrap()));
+        assert!(!watched(mark(ProgramKind::OpenCode, ProgramSource::Osc).unwrap()));
     }
 
     #[test]

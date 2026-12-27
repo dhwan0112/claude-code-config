@@ -80,7 +80,8 @@ way round. Details go to `docs/code/` when the code lands.
 - **The hook command** `haetty program-hook PROGRAM [EVENT]`: observe only, no output, exit 0 always, reusing the
   existing report path; with `programs` not `on` it does nothing.
 - **The daemon** keeps the mark per tab, apart from Claude Code's state: it never touches the Claude state, the input
-  hold or an answer; the tab's exit clears it.
+  hold or an answer; the tab's exit clears it, and so does the program's own exit while the tab stays (a check of the
+  tab's process names every 2 s, only while a hooks or events mark exists; no environment is read).
 - **The setting `programs`** (`off` by default); the tab, the sidebar and the fleet show the mark; `haetty wait event`
   accepts a program session. Notifications stay Claude Code's only in this phase.
 - **Phase 2:** Codex's hook table, OpenCode's event stream (a client of `127.0.0.1` only, no password, stops at a 401),

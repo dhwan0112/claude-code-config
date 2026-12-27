@@ -98,6 +98,10 @@ windows reach together with the windows.
 - Codex: `haetty program-hook codex` is the command for Codex's hooks (SessionStart to SessionEnd, 14 events), added
   by you to `~/.codex/hooks.json` (README). A permission request is `asks`; a failed model request in a turn makes that
   turn's Stop `error`, else `done`; Interrupt is `waits`; SessionEnd clears the state.
+- A mark from hooks or from OpenCode's event stream now also ends when the program that set it is no longer running
+  in the tab (agy has no end hook, a killed Codex sends no SessionEnd, OpenCode's stream can drop): while a tab has
+  such a mark the daemon checks every 2 s the process names in that tab's own process tree and clears the mark after
+  two checks in a row without it (the person, 2026-12-27, waiting item 108). No process environment is read.
 - OpenCode: with `opencode-events = on` (file only, default off; `opencode-port`, 49374 or 28894 on Windows) the daemon
   reads OpenCode's event stream on 127.0.0.1 only, sends no password (a 401 stops it until the next start) and marks the
   one tab that runs `opencode` in the folder the event names. OSC 7501 keeps working without it.
@@ -108,7 +112,9 @@ windows reach together with the windows.
   a turn keeps `done` or `error`. A program's hook never changes the bypass judgement of messages (also in a Claude tab)
   and stores no mark in a tab that runs Claude Code. With `programs = off` the daemon stores no mark whichever source
   reports, so Fleet and `haetty wait` agree with the tab bar; `opencode-events` also needs `programs = on`.
-- Notifications for these tabs (the taskbar flash and `notify-send`) stay for Claude Code tabs only.
+- Notifications for these tabs (the taskbar flash and `notify-send`): an agy tab whose turn ends (its mark goes from
+  working to done, waits or error) gives "agy is waiting for you" while the window is not focused (the person, waiting
+  item 106 (3)); Codex and OpenCode tabs give none.
 - Program sidebar (the person 2026-12-27): a tab running agy, OpenCode, Codex or Grok gets one sidebar template: the
   header `codex · working · 2m 10s` (program, state, time in the state; no timer of its own), a `model` line (model and
   mode), the last five `commands` and five `files` (newest first, cut to the width) and the tab's Git branch and changed

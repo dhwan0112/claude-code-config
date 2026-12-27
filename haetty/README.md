@@ -870,7 +870,8 @@ sends a key, a paste or a prompt to it, never relays a model, and never reads or
 lines in the programs' own config files are yours to add by hand; haetty never writes or injects them. A tab that runs
 Claude Code keeps Claude Code's own state, and the input hold (the held keys while Claude Code asks) is Claude Code's
 alone: a program's state never holds, sends or answers anything. Notifications (the taskbar flash, `notify-send`) are
-still for Claude Code tabs only.
+Claude Code's, plus one for agy: when an agy turn ends while the window is not focused, "agy is waiting for you".
+Codex and OpenCode tabs give none.
 
 #### What the sidebar shows per program
 
@@ -906,6 +907,13 @@ happens in the tab you are in: a field that arrives later does not unfold it, an
 The `Tools … connections` section of the sidebar (MCP servers and skills) reads Claude Code's own configuration folders,
 so it is drawn only on Claude Code tabs and plain shells, not on an agy, OpenCode, Codex or Grok tab. On Windows an
 agy that runs inside a PowerShell tab is known only once its state mark has arrived (`programs = on` and the hook).
+
+A mark from hooks or from OpenCode's event stream ends when the program that set it is no longer running in that tab,
+though the tab stays open (agy has no end hook, a killed Codex sends no SessionEnd, and OpenCode's stream may drop).
+The daemon looks every two seconds, only while a tab has such a mark, at the names of the processes in that tab's own
+process tree (`agy`, `codex`, `opencode`, with `.exe` on Windows) and clears the mark after two checks in a row that
+find none. It reads no process environment, no command line and no file of the program. A mark from OSC 7501 has its
+own clear and is not checked this way.
 
 #### agy
 

@@ -2576,8 +2576,13 @@ impl Win {
         }
         let program = if self.programs { self.tabs[i].session.handle.program_mark() } else { None };
         if program != self.tabs[i].program_mark {
+            let before = self.tabs[i].program_mark();
             self.tabs[i].program_mark = program;
             log::debug!("tab {}: program mark {:?}", i + 1, program.map(|m| (m.program.name(), m.state.word())));
+            let after = self.tabs[i].program_mark();
+            if let Some(body) = program_notice(before, after) {
+                self.program_noticed(i, body);
+            }
             self.recompose();
         }
         if i == self.active {
@@ -2639,6 +2644,16 @@ impl Win {
                 };
                 notify(&self.tabs[i].name(), body);
             }
+        }
+    }
+
+    fn program_noticed(&mut self, i: usize, body: &str) {
+        if self.focused {
+            return;
+        }
+        self.window.request_user_attention(Some(winit::window::UserAttentionType::Informational));
+        if self.notifications {
+            notify(&self.tabs[i].name(), body);
         }
     }
 
@@ -3490,6 +3505,17 @@ pub(crate) fn now_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
 
+fn program_notice(
+    before: Option<haetty_proto::wire::ProgramMark>,
+    after: Option<haetty_proto::wire::ProgramMark>,
+) -> Option<&'static str> {
+    use haetty_proto::wire::{ProgramKind, ProgramState};
+    let after = after.filter(|m| m.program == ProgramKind::Agy)?;
+    let was_working = before.is_some_and(|m| m.program == ProgramKind::Agy && m.state == ProgramState::Working);
+    let ended = matches!(after.state, ProgramState::Done | ProgramState::Waiting | ProgramState::Error);
+    (was_working && ended).then_some("agy is waiting for you")
+}
+
 fn notify(tab: &str, body: &str) {
     #[cfg(all(unix, not(target_os = "macos")))]
     {
@@ -4089,6 +4115,25 @@ fn diff_key(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_an_agy_turn_that_ends_gives_the_agy_notice() {
+        use super::program_notice;
+        use haetty_proto::wire::{ProgramKind, ProgramMark, ProgramSource, ProgramState};
+        let mark = |program, state| Some(ProgramMark { program, state, source: ProgramSource::Hooks, since_ms: 1 });
+        let working = mark(ProgramKind::Agy, ProgramState::Working);
+        for end in [ProgramState::Done, ProgramState::Waiting, ProgramState::Error] {
+            assert_eq!(program_notice(working, mark(ProgramKind::Agy, end)), Some("agy is waiting for you"), "{end:?}");
+        }
+        assert_eq!(program_notice(None, mark(ProgramKind::Agy, ProgramState::Waiting)), None, "a start is no turn end");
+        assert_eq!(program_notice(working, mark(ProgramKind::Agy, ProgramState::Working)), None);
+        assert_eq!(program_notice(working, None), None, "a cleared mark gives no notice");
+        let codex = mark(ProgramKind::Codex, ProgramState::Working);
+        assert_eq!(program_notice(codex, mark(ProgramKind::Codex, ProgramState::Done)), None, "Codex: not approved");
+        let oc = mark(ProgramKind::OpenCode, ProgramState::Working);
+        assert_eq!(program_notice(oc, mark(ProgramKind::OpenCode, ProgramState::Done)), None, "OpenCode: not approved");
+        assert_eq!(program_notice(codex, mark(ProgramKind::Agy, ProgramState::Done)), None, "another program's turn");
+    }
+
     #[test]
     fn closing_ends_a_local_session_and_only_detaches_a_remote_one() {
         use super::{close_ends_session, detached_hint};

@@ -139,6 +139,7 @@ struct Sess {
     hook_mode: Option<String>,
     claude_mode: Option<String>,
     opencode_session: Option<String>,
+    program_misses: u8,
     spawn_args: Vec<String>,
     signals: haetty_cc::correct::Signals,
     mark_turns: u32,
@@ -371,6 +372,7 @@ pub fn run_gated(
         health: health::Health::new(now_ms()),
         health_every: cfg.health_every,
         next_health: Instant::now() + cfg.health_every,
+        next_watch: Instant::now() + programs::WATCH_EVERY,
         book: messages::Book::default(),
         queries: queries::Pool::new(cfg.state_dir.clone()),
         git_folders: gitq::Folders::default(),
@@ -555,6 +557,7 @@ struct Daemon {
     health: health::Health,
     health_every: Duration,
     next_health: Instant,
+    next_watch: Instant,
     book: messages::Book,
     queries: queries::Pool,
     git_folders: gitq::Folders,
@@ -576,6 +579,12 @@ impl Daemon {
         loop {
             let busy = self.occupied();
             let mut wait = self.next_health.saturating_duration_since(Instant::now());
+            let watching = self.watching_programs();
+            if watching {
+                wait = wait.min(self.next_watch.saturating_duration_since(Instant::now()));
+            } else {
+                self.next_watch = Instant::now() + programs::WATCH_EVERY;
+            }
             if let (false, Some(d)) = (busy, idle_exit) {
                 wait = wait.min(d.saturating_sub(idle_since.elapsed()));
             }
@@ -588,6 +597,10 @@ impl Daemon {
                 }
                 Err(crossbeam_channel::RecvTimeoutError::Timeout) => {}
                 Err(_) => return,
+            }
+            if watching && Instant::now() >= self.next_watch {
+                self.watch_programs();
+                self.next_watch = Instant::now() + programs::WATCH_EVERY;
             }
             if Instant::now() >= self.next_health {
                 self.health_line();
@@ -1706,6 +1719,7 @@ impl Daemon {
             hook_mode: None,
             claude_mode: None,
             opencode_session: None,
+            program_misses: 0,
             codex_turn: haetty_cc::programs::codex::CodexTurn::default(),
             activity: Default::default(),
             spawn_args: spec.args.clone(),
