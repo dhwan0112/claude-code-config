@@ -6,6 +6,8 @@ if ($Refuse) {
 using System;
 public static class HW {
   public static int Sent;
+  public static IntPtr GetForegroundWindow() { return IntPtr.Zero; }
+  public static uint GetWindowThreadProcessId(IntPtr h, out uint p) { p = 0; return 0; }
   public struct PT { public int x; public int y; }
   public static bool ClientToScreen(IntPtr h, ref PT p) { return true; }
   public static bool SetCursorPos(int x, int y) { Sent++; return true; }
@@ -15,8 +17,9 @@ public static class HW {
   public static void keybd_event(byte v, byte s, uint f, UIntPtr e) { Sent++; }
 }
 '@
-    $tree = [Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot "lib.ps1"), [ref]$null, [ref]$null)
-    foreach ($name in "Refuse-Quiet", "Front") {
+    foreach ($from in @("Refuse-Quiet", "lib.ps1"), @("Front", "lib.ps1"), @("Front-Other", "themes.ps1")) {
+        $name = $from[0]
+        $tree = [Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot $from[1]), [ref]$null, [ref]$null)
         $def = $tree.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name }, $true)
         . ([scriptblock]::Create($def.Extent.Text))
     }
@@ -34,6 +37,7 @@ public static class HW {
         "a drag" { Drag-Cells 1 1 5 1 }
         "a pointer move" { Pointer-To 1 1 }
         "bringing the window to the front" { [void](Front) }
+        "bringing the other window to the front" { [void](Front-Other) }
     }
     Write-Host "NOT STOPPED sent $([HW]::Sent)"
     exit 0
@@ -61,7 +65,7 @@ try {
 } finally {
     foreach ($child in $mine, $given, $cim) { if (-not $child.HasExited) { $child.Kill() } }
 }
-foreach ($what in "a click", "a click with Shift", "a drag", "a pointer move", "bringing the window to the front") {
+foreach ($what in "a click", "a click with Shift", "a drag", "a pointer move", "bringing the window to the front", "bringing the other window to the front") {
     $said = @(& (Get-Process -Id $PID).Path -NoProfile -File $PSCommandPath -Refuse $what 6>&1 | ForEach-Object { "$_" }); $rc = $LASTEXITCODE
     if ($rc -eq 2 -and $said -contains "STOPPED sent 0") { Ok "quiet mode refuses $what before any input" } else { Bad "quiet: $what" "exit ${rc}: $($said -join ' / ')" }
 }
