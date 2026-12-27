@@ -743,14 +743,20 @@ pwsh -File update-timing.ps1 -From C:\...\update-test
 
 - Needs a `--features update-test` build (`tools\build.ps1 -UpdateTest` or `-Exe`); if neither `-Exe` nor `-From`
   points to a file, exits 0 with a `SKIP` line (as `update-timing.sh` does).
-- Unsets `HAETTY_INSTANCE` so the update check runs, redirecting `LOCALAPPDATA`, `APPDATA`, state, config and socket
-  into the run folder, and verifies the real install folder and Start menu shortcut are unchanged at the end.
+- Copies `-Exe` (and `haetty-headless.exe` if beside it) into `$W\bin\` before running so layout write probes never touch
+  the caller's folder and `Stop-All` sweeps every process of the run.
+- Unsets `HAETTY_INSTANCE` and proxy variables (`HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY`) so the update
+  check runs, redirecting `LOCALAPPDATA`, `APPDATA`, state, config and socket into the run folder, and verifies zero
+  leftover processes plus unchanged real install folder and Start menu shortcut at the end.
 - Starts a local C# loopback listener (listening on both `127.0.0.1` and `::1`) that accepts and holds connections
   without replying while recording the held connection count, plus a C# ticker helper in the tab (instead of typing a
-  line as Linux does) to trigger redraw frames without sending keys. Only the window, daemon and ticker are stopped
-  between starts so the listener stays alive across all runs; compares `update-check = false` against the hanging URL
-  over `-Runs` starts each, verifying the listener accepted and held at least one connection per hanging start with
-  zero `update check: failed` log lines.
+  line as Linux does) to trigger ~15 redraw frames without sending keys. Only the window, daemon and ticker are stopped
+  between starts so the listener stays alive across all runs.
+- Metric differences from `update-timing.sh`: `start ms` measures process spawn to the first `frame drawn in N us`
+  trace log line (Linux uses `xdotool search --onlyvisible`), and `draw p95` over ~15 ticker frames is the slowest
+  single frame in run 1. The script checks that `hanging` accepted and held at least one connection per run with zero
+  `update check: failed` lines and compares the `hanging` start median directly against `off`. No active-desktop focus
+  check is asserted because the quiet-desktop window cannot take focus on the desktop in use.
 
 Quiet mode (`lib.ps1`): with `HAETTY_E2E_QUIET=1`, `Start-Gui` and `kit.ps1`'s `Open-Gui` start the window on the
 desktop `haetty-e2e-quiet-PID` (`QuietDesk`, `Start-Quiet`), `Require-Idle` does not wait for an idle desktop, and

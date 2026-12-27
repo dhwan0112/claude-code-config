@@ -17,11 +17,18 @@ if (-not $Exe -or -not (Test-Path -LiteralPath $Exe -PathType Leaf)) {
     exit 0
 }
 if (-not (Test-Path -LiteralPath $Ca -PathType Leaf)) { throw "update-timing.ps1: missing test CA '$Ca'" }
-$Exe = (Resolve-Path -LiteralPath $Exe).ProviderPath
+$origExe = (Resolve-Path -LiteralPath $Exe).ProviderPath
 $Ca = (Resolve-Path -LiteralPath $Ca).ProviderPath
 
 $W = New-HaettyRun "updtiming" -NoDesktop
 if (-not $W) { throw "update-timing.ps1: no run folder (lib.ps1 failed)" }
+
+Copy-Item -LiteralPath $origExe "$W\bin\haetty.exe" -Force
+$origHeadless = Join-Path (Split-Path $origExe) "haetty-headless.exe"
+if (Test-Path -LiteralPath $origHeadless -PathType Leaf) {
+    Copy-Item -LiteralPath $origHeadless "$W\bin\haetty-headless.exe" -Force
+}
+$Exe = "$W\bin\haetty.exe"
 
 $realRoot = Join-Path $env:HAETTY_REAL_LOCALAPPDATA "Programs\haetty"
 $realLnk = Join-Path $env:HAETTY_REAL_APPDATA "Microsoft\Windows\Start Menu\Programs\haetty.lnk"
@@ -40,7 +47,7 @@ $env:HAETTY_LOG = "trace"
 $env:HAETTY_UPDATE_TEST = "1"
 $env:HAETTY_UPDATE_TEST_FIRST_MS = "0"
 $env:HAETTY_UPDATE_TEST_ROOT = $Ca
-foreach ($k in "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY") { Remove-Item "env:$k" -ErrorAction SilentlyContinue }
+foreach ($k in "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY") { Remove-Item "env:$k" -ErrorAction SilentlyContinue }
 
 $hangSrc = @'
 using System; using System.Collections.Generic; using System.IO; using System.Net; using System.Net.Sockets; using System.Text; using System.Threading;
@@ -164,6 +171,7 @@ try {
         $aliveAfter = -not $hangProc.HasExited
         $accDelta = (Accepted-Count) - $accBefore
         $log1 = "$W\$Tag-1.log"
+        $log1HasStart = (Test-Path -LiteralPath $log1) -and (Select-String -LiteralPath $log1 -Pattern 'frame drawn in \d+ us' -Quiet -ErrorAction SilentlyContinue)
         $draws = @(if (Test-Path -LiteralPath $log1) {
             Select-String -LiteralPath $log1 -Pattern 'frame drawn in (\d+) us' -ErrorAction SilentlyContinue |
                 ForEach-Object { [int]$_.Matches[0].Groups[1].Value }
@@ -175,10 +183,10 @@ try {
         $drawMed = Median-Of $draws
         $drawP95 = Pct95-Of $draws
         Write-Host ("{0,-28} start ms: {1} (median {2})  draw us: median {3} p95 {4} ({5} frames)  check lines in log: {6}  accepted: {7}" -f $Label, ($starts -join ' '), $startMed, $drawMed, $drawP95, $draws.Count, $checking, $accDelta)
-        if ($starts.Count -eq $Runs -and $draws.Count -ge 1) {
-            Ok "$Label drew frames on all $Runs/$Runs runs (median start $startMed ms, draw median $drawMed us p95 $drawP95 us)"
+        if ($starts.Count -eq $Runs -and $startMed -gt 0 -and $draws.Count -ge 5) {
+            Ok "$Label drew frames on all $Runs/$Runs runs (median start $startMed ms, draw median $drawMed us p95 $drawP95 us, $($draws.Count) frames)"
         } else {
-            Bad "$Tag runs" "$($starts.Count)/$Runs started, $($draws.Count) frames"
+            Bad "$Tag runs" "$($starts.Count)/$Runs started (median $startMed ms), $($draws.Count) frames (want >=5)"
         }
         if ($ExpectCheck) {
             if ($aliveBefore -and $aliveAfter) {
@@ -186,22 +194,29 @@ try {
             } else {
                 Bad "$Tag listener" "aliveBefore=$aliveBefore aliveAfter=$aliveAfter"
             }
-            if ($accDelta -ge $Runs -and $failedLines -eq 0 -and $checking -ge 1 -and $startMed -lt 5000) {
-                Ok "${Label}: listener accepted and held $accDelta connection(s) across $Runs runs (0 failed checks, median start $startMed ms)"
+            if ($starts.Count -eq $Runs -and $startMed -gt 0 -and $accDelta -ge $Runs -and $failedLines -eq 0 -and $checking -ge 1) {
+                Ok "${Label}: listener accepted and held $accDelta connection(s) across $Runs runs (0 failed checks)"
             } else {
-                Bad "$Tag check" "accepted=$accDelta (want >=$Runs), failedLines=$failedLines, checkLines=$checking, medianStart=${startMed} ms"
+                Bad "$Tag check" "starts=$($starts.Count)/$Runs, medianStart=${startMed} ms, accepted=$accDelta (want >=$Runs), failedLines=$failedLines, checkLines=$checking"
             }
         } else {
-            if ($checking -eq 0 -and $accDelta -eq 0) {
-                Ok "${Label}: update check stayed off (0 log lines, 0 connections)"
+            if ($log1HasStart -and $checking -eq 0 -and $accDelta -eq 0) {
+                Ok "${Label}: update check stayed off (log recorded start, 0 check lines, 0 connections)"
             } else {
-                Bad "$Tag off" "checkLines=$checking, accepted=$accDelta"
+                Bad "$Tag off" "logHasStart=$log1HasStart, checkLines=$checking, accepted=$accDelta"
             }
         }
+        [pscustomobject]@{ startMed = $startMed; drawMed = $drawMed; drawP95 = $drawP95; runs = $starts.Count; draws = $draws.Count }
     }
 
-    Run-Mode "off" "update-check off" "update-check = false" $false
-    Run-Mode "hanging" "check hanging (no answer)" "update-url = https://localhost:$port/r" $true
+    $offRes = Run-Mode "off" "update-check off" "update-check = false" $false
+    $hangRes = Run-Mode "hanging" "check hanging (no answer)" "update-url = https://localhost:$port/r" $true
+    $startLimit = [Math]::Max($offRes.startMed * 3, $offRes.startMed + 1000)
+    if ($offRes.startMed -gt 0 -and $hangRes.startMed -gt 0 -and $hangRes.startMed -le $startLimit) {
+        Ok "hanging start median ($($hangRes.startMed) ms) did not block against off ($($offRes.startMed) ms, limit $startLimit ms)"
+    } else {
+        Bad "start comparison" "off=$($offRes.startMed) ms, hanging=$($hangRes.startMed) ms (limit $startLimit ms)"
+    }
 } catch {
     Script-Error $_
 } finally {
@@ -211,6 +226,9 @@ try {
         [void]$hangProc.WaitForExit(5000)
     }
     Stop-All
+    Start-Sleep -Milliseconds 400
+    $rem = @(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith("$W\", [StringComparison]::OrdinalIgnoreCase) }).Count
+    if ($rem -eq 0) { Ok "no process of this run is left" } else { Bad "leftovers" "$rem process(es) left" }
     if ((Real-State) -eq $real0) { Ok "the real install folder and Start menu are as before" } else { Bad "real" "changed" }
 }
 Total "update-timing (Windows)"
