@@ -306,7 +306,7 @@ pub fn relaunch(launcher: &std::path::Path) -> ! {
     }
     #[cfg(not(unix))]
     {
-        let _ = std::process::Command::new(launcher).args(&args).spawn();
+        let _ = std::process::Command::new(launcher).args(&args).process_group_if_unix().spawn();
         std::process::exit(0)
     }
 }
@@ -335,12 +335,7 @@ pub fn restart_after_close(form: &Form, previous: Option<String>, daemon_pid: u3
         .unwrap_or_default();
     let _ = state::take_up(&dir(), "");
     let mut cmd = std::process::Command::new(&exe);
-    cmd.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::CommandExt;
-        cmd.process_group(0);
-    }
+    cmd.process_group_if_unix();
     let started = Instant::now();
     let mut child = match cmd.spawn() {
         Ok(c) => c,
@@ -404,11 +399,14 @@ trait Detach {
 
 impl Detach for std::process::Command {
     fn process_group_if_unix(&mut self) -> &mut Self {
+        self.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
         #[cfg(unix)]
         {
             use std::os::unix::process::CommandExt;
             self.process_group(0);
         }
+        #[cfg(windows)]
+        haetty_proto::client::keep_standard_handles();
         self
     }
 }
@@ -483,5 +481,115 @@ mod tests {
         let live = vec![session("ended", 0, SessionState::Exited { code: Some(0) })];
         let t = still_running(next, &[], &live).unwrap();
         assert!(t.starts_with("1 session(s) without a window"), "{t}");
+    }
+
+    #[test]
+    fn rollback_spawn_does_not_inherit_parent_stdio_pipes() {
+        use std::io::Read as _;
+        use std::path::PathBuf;
+        use std::process::{Command, Stdio};
+        use std::time::{Duration, Instant};
+
+        if let Ok(root) = std::env::var("HAETTY_TEST_ROLLBACK_ROOT") {
+            let root = PathBuf::from(root);
+            let form =
+                super::Form::Versioned { opt: root.join("opt"), link: root.join("current"), current: "0.90.1".into() };
+            super::restart_after_close(&form, Some("0.90.0".into()), 0);
+            return;
+        }
+
+        let make_crasher = |path: &std::path::Path| {
+            #[cfg(windows)]
+            {
+                std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+                std::fs::write(path, haetty_testkit::fake::failing_exe("")).unwrap();
+            }
+            #[cfg(unix)]
+            {
+                haetty_testkit::executable_script(path, "#!/bin/sh\nexit 1\n");
+            }
+        };
+        let make_sleeper = |path: &std::path::Path| {
+            #[cfg(windows)]
+            {
+                haetty_testkit::fake::recording(path);
+            }
+            #[cfg(unix)]
+            {
+                haetty_testkit::executable_script(
+                    path,
+                    format!("#!/bin/sh\n: > '{}.started'\nsleep 4\n: > '{}.ended'\n", path.display(), path.display()),
+                );
+            }
+        };
+
+        let dir = haetty_testkit::run_dir("updater-stdio-versioned");
+        let state_dir = dir.join("state");
+        std::fs::create_dir_all(&state_dir).unwrap();
+        let opt = dir.join("opt");
+        let link = dir.join("current");
+        let prev_exe = opt.join("0.90.0").join(super::layout::exe_name());
+        let new_exe = opt.join("0.90.1").join(super::layout::exe_name());
+        make_sleeper(&prev_exe);
+        make_crasher(&new_exe);
+        super::layout::activate(&opt, &link, "0.90.1").unwrap();
+        let launched =
+            super::launcher(&super::Form::Versioned { opt: opt.clone(), link: link.clone(), current: "0.90.1".into() });
+        let started_marker = PathBuf::from(format!("{}.started", launched.display()));
+
+        let mut cmd = Command::new(std::env::current_exe().unwrap());
+        cmd.args(["--exact", "updater::tests::rollback_spawn_does_not_inherit_parent_stdio_pipes", "--nocapture"])
+            .env("HAETTY_TEST_ROLLBACK_ROOT", &dir)
+            .env("HAETTY_STATE_DIR", &state_dir)
+            .env("HAETTY_FAKE_STAY_MS", "4000")
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        let mut child = cmd.spawn().unwrap();
+        let mut out = child.stdout.take().unwrap();
+        let mut err = child.stderr.take().unwrap();
+        let (tx_out, rx_out) = std::sync::mpsc::channel();
+        let (tx_err, rx_err) = std::sync::mpsc::channel();
+        let t_out = std::thread::spawn(move || {
+            let mut buf = Vec::new();
+            let _ = out.read_to_end(&mut buf);
+            let _ = tx_out.send(Instant::now());
+        });
+        let t_err = std::thread::spawn(move || {
+            let mut buf = Vec::new();
+            let _ = err.read_to_end(&mut buf);
+            let _ = tx_err.send(Instant::now());
+        });
+
+        let st = child.wait().unwrap();
+        let exited = Instant::now();
+        assert!(st.success(), "helper child failed: {st}");
+
+        let out_eof = rx_out.recv_timeout(Duration::from_secs(10)).expect("stdout eof");
+        let err_eof = rx_err.recv_timeout(Duration::from_secs(10)).expect("stderr eof");
+        let out_lag = out_eof.saturating_duration_since(exited);
+        let err_lag = err_eof.saturating_duration_since(exited);
+
+        let wait_start = Instant::now();
+        while !started_marker.exists() && wait_start.elapsed() < Duration::from_secs(3) {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert!(started_marker.exists(), "rolled-back binary did not run ({})", started_marker.display());
+
+        let _ = t_out.join();
+        let _ = t_err.join();
+        let ended_marker = PathBuf::from(started_marker.to_string_lossy().replace(".started", ".ended"));
+        let cleanup_wait = Instant::now();
+        while !ended_marker.exists() && cleanup_wait.elapsed() < Duration::from_secs(6) {
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        haetty_testkit::remove_dir_all(&dir);
+
+        assert!(
+            out_lag < Duration::from_secs(1) && err_lag < Duration::from_secs(1),
+            "rolled-back child held parent stdio open after exit (stdout {} ms, stderr {} ms)",
+            out_lag.as_millis(),
+            err_lag.as_millis()
+        );
     }
 }
