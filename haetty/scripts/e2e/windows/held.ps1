@@ -50,7 +50,7 @@ public static class HeldClaude {
     }
     Console.Write("\x1b[?25lHELDCLAUDE\r\n");
     Console.Out.Flush();
-    Thread.Sleep(180000);
+    Thread.Sleep(600000);
     return 0;
   }
 }
@@ -60,7 +60,7 @@ $sleeperSrc = @'
 using System.Threading;
 public static class HeldSleeper {
   public static int Main() {
-    Thread.Sleep(180000);
+    Thread.Sleep(600000);
     return 0;
   }
 }
@@ -348,12 +348,13 @@ try {
     if (-not (Close-GuiOnly $g)) { Bad "close before failing job" "window $g still running" }
     Write-Cfg "$W\missing\claude.exe" "mcp-task-start = at-once"
     $g = Open-HeldGui
-    [void](Call-TaskNew "Failing job")
+    $mcp3 = Call-TaskNew "Failing job"
     $wt3 = "$W\proj-tasks\t3-failing-job"
-    if (Wait-For 20 { (State-Of $wt3) -eq "gone" }) { Ok "a start that fails removes the session" } else { Bad "failed start" (State-Of $wt3) }
+    $t3Made = ($mcp3.Contains('\"id\":\"t3\"') -or $mcp3.Contains('"id":"t3"')) -and (Test-Path -LiteralPath "$W\state\tasks\t3.task")
+    if ($t3Made -and (Wait-For 20 { (State-Of $wt3) -eq "gone" })) { Ok "a start that fails removes the session" } else { Bad "failed start" "made=$t3Made state=$(State-Of $wt3)" }
     $guiAlive = $script:OwnedByPid.ContainsKey($g) -and (-not $script:OwnedByPid[$g].HasExited)
-    $stAlive = $null -ne (Status-Obj)
-    if ($guiAlive -and $stAlive) { Ok "the window and the daemon still run" } else { Bad "alive" "gui=$guiAlive status=$stAlive" }
+    $daemonLive = (Daemon-Pid) -gt 0
+    if ($guiAlive -and $daemonLive) { Ok "the window and the daemon still run" } else { Bad "alive" "gui=$guiAlive daemon=$(Daemon-Pid)" }
     Remove-Item -Recurse -Force $wt3, "$W\state\tasks\t3.task", "$W\state\tasks\t3.briefing.md" -ErrorAction SilentlyContinue
     RepoGit $R worktree prune
 
