@@ -335,6 +335,11 @@ try {
         Bad "installed" ($instLines -join " | ")
     }
 
+    $link1Exists = Test-Path -LiteralPath $LINK
+    $link1Reparse = $link1Exists -and (((Get-Item -LiteralPath $LINK -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0)
+    $link1Size = if ($link1Exists -and (Test-Path -LiteralPath $LINK -PathType Leaf)) { (Get-Item -LiteralPath $LINK -Force).Length } else { -1 }
+    $link1ShaMatch = $link1Exists -and ((File-HashHex $LINK) -eq (File-HashHex "$W\pack\haetty"))
+    Write-Host "INFO first-install link state: exists=$link1Exists reparse=$link1Reparse size=$link1Size shaMatch=$link1ShaMatch"
     Write-Host "INFO skipped check (8/27): readlink on ~/.local/bin/haetty skipped on Windows (MSYS ln -s copies without symlink privilege)"
 
     $parts = @(Copied-Items | Where-Object { $_ -like "*.part*" })
@@ -356,18 +361,26 @@ try {
     Write-Lf $LINK "not a link`n"
     $rExists = Call-Inst @("test-r") "`n"
     $outExists = $rExists.Combined
-    if ($outExists.Contains("exists already: left alone") -and $outExists.Contains("--activate")) {
+    if ($outExists.Contains("exists already: left alone") -and $outExists.Contains("is there already and stays") -and $outExists.Contains("--activate")) {
         Ok "the existing folder is left alone and said so"
     } else {
         Bad "exists" $outExists
     }
-    Write-Host "INFO skipped check (14/27): --activate symlink target readlink check skipped on Windows (NTFS/MSYS symlink caveat)"
     $linkText = if (Test-Path -LiteralPath $LINK -PathType Leaf) { [IO.File]::ReadAllText($LINK) } else { "" }
     $linkIsReparse = (Test-Path -LiteralPath $LINK) -and (((Get-Item -LiteralPath $LINK -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0)
     if ((Test-Path -LiteralPath $LINK -PathType Leaf) -and -not $linkIsReparse -and $linkText -eq "not a link`n") {
         Ok "a plain file where the link goes is left alone too"
     } else {
         Bad "file" "exists=$(Test-Path -LiteralPath $LINK) reparse=$linkIsReparse"
+    }
+    $rAct = Call-Inst @("test-r", "--activate") "`n"
+    $outAct = $rAct.Combined
+    $actSha = File-HashHex $LINK
+    $wantHaettySha = File-HashHex "$W\pack\haetty"
+    if ($outAct.Contains("now points at $NAME") -and $wantHaettySha -and $actSha -eq $wantHaettySha) {
+        Ok "--activate replaced ~/.local/bin/haetty with the release binary (sha256 verified; readlink skipped on NTFS)"
+    } else {
+        Bad "activate" "sha=$actSha/$wantHaettySha out=$outAct"
     }
     Remove-TreeSafe $LINK
     Remove-TreeSafe $OPTD
@@ -417,14 +430,14 @@ try {
     }
 
     $rLetter = Call-Inst @("test-r") "y`n"
-    if ((Copied-Items).Count -eq 0) { Ok "a letter instead of Enter: nothing copied" } else { Bad "letter" ((Copied-Items) -join ",") }
+    if ($rLetter.Combined.Contains("cancelled") -and (Copied-Items).Count -eq 0) { Ok "a letter instead of Enter: nothing copied" } else { Bad "letter" "$($rLetter.Combined) / $((Copied-Items) -join ',')" }
 
     $rSpace = Call-Inst @("test-r") " `n"
-    if ((Copied-Items).Count -eq 0) { Ok "a space and Enter: nothing copied" } else { Bad "space" ((Copied-Items) -join ",") }
+    if ($rSpace.Combined.Contains("cancelled") -and (Copied-Items).Count -eq 0) { Ok "a space and Enter: nothing copied" } else { Bad "space" "$($rSpace.Combined) / $((Copied-Items) -join ',')" }
 
     $nBefore = Args-Count
     $rNoDaemon = Call-Inst @("test-n") "`n"
-    $rUnknown = Call-Inst @("unknown-host") "`n"
+    $rUnknown = Call-Inst @("unknown-host.invalid") "`n"
     $nAfter = Args-Count
     if ($nAfter -eq $nBefore -and $rNoDaemon.Combined.Contains("ssh-host.test-n.daemon = yes") -and $rUnknown.Combined.Contains("daemon = yes")) {
         Ok "a host without daemon = yes is refused before any ssh"
@@ -448,10 +461,13 @@ try {
     Write-Lf "$W\srv\reload" "2`n"
     Start-Sleep -Milliseconds 900
     $rVer = Call-Inst @("test-r") "`n"
-    if ((Copied-Items).Count -eq 0) { Ok "a release whose manifest changed after signing or another version is refused" } else { Bad "version" ((Copied-Items) -join ",") }
+    if ($rVer.Combined.Contains("no release to install") -and (Copied-Items).Count -eq 0) { Ok "a release whose manifest changed after signing or another version is refused" } else { Bad "version" "$($rVer.Combined) / $((Copied-Items) -join ',')" }
 
     $rStateItems = @(Get-ChildItem -LiteralPath "$($sshd.Dir)\rstate" -Force -ErrorAction SilentlyContinue)
-    if ($rStateItems.Count -eq 0) { Ok "no remote daemon: no socket and no state folder content" } else { Bad "daemon touched" (($rStateItems | Select-Object -ExpandProperty Name) -join ", ") }
+    $remotePipe = [string]$sshd.RemoteEnv.HAETTY_SOCKET
+    $pipeList = @([IO.Directory]::GetFiles('\\.\pipe\'))
+    $pipePresent = ($remotePipe -and ($pipeList -contains $remotePipe))
+    if ($rStateItems.Count -eq 0 -and -not $pipePresent) { Ok "no remote daemon: no socket and no state folder content" } else { Bad "daemon touched" "pipePresent=$pipePresent state=$(($rStateItems | Select-Object -ExpandProperty Name) -join ', ')" }
 
     $localPrefix = "$rhome\.local\"
     $localRel = @(Get-ChildItem -LiteralPath "$rhome\.local" -Recurse -Force -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName.Substring($localPrefix.Length) } | Sort-Object)
@@ -459,6 +475,13 @@ try {
         Ok "nothing else appeared under the remote ~/.local (opt was removed by this test)"
     } else {
         Bad "extra" ($localRel -join ", ")
+    }
+
+    $sshdWins = @(Get-TestSshdWindows $sshd)
+    if ($sshdWins.Count -eq 0) {
+        Ok "no visible window was shown by the sshd job"
+    } else {
+        Bad "sshd windows" ($sshdWins -join ", ")
     }
 } catch {
     Bad "script error" "$($_.InvocationInfo.ScriptName):$($_.InvocationInfo.ScriptLineNumber): $($_.Exception.Message)"

@@ -769,15 +769,18 @@ $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File remote-install.ps1 
   wraps the real `ssh.exe` with a compiled `$W\bin\ssh.exe` shim that records every argument list in `$W\in\*.args`,
   holds `fake_release_server.exe` by its `.Handle` and stops it with `Process.Kill()` (zero `Stop-Process` calls), and
   verifies zero leftover processes.
-- Covers 23 of the 27 checks of `remote-install.sh` plus the leftover check (24 checks): loopback `sshd`, glibc and
-  plan text, folder copy, per-file sha256 match, `INSTALLED` fields, no `.part` leftover, no ssh command in output, no
-  forwarding/extra ssh options, existing folder left alone with `--activate` hint, plain file at `~/.local/bin/haetty`
-  left alone, `aarch64` / Windows / old glibc / musl refusals, EOF / letter / space cancellation, refusal before any
-  `ssh` when `daemon = yes` is absent, wrong commit and tampered manifest refusals, untouched remote daemon state, and
-  clean `~/.local`.
-- Skips 4 checks with `INFO` lines on Windows: POSIX `chmod 555` / executable mode bits on NTFS (check 6), and the
-  three `readlink` symlink checks on `~/.local/bin/haetty` (checks 8, 12, 14; MSYS `ln -s` copies without symlink
-  privilege).
+- Covers 24 of the 27 checks of `remote-install.sh` plus the zero-visible-window check (`Get-TestSshdWindows`) and
+  leftover check (26 checks): loopback `sshd`, glibc and plan text, folder copy, per-file sha256 match, `INSTALLED`
+  fields, no `.part` leftover, no ssh command in output, no forwarding/extra ssh options, existing folder left alone
+  with `is there already and stays` / `--activate` hint, plain file at `~/.local/bin/haetty` left alone, `--activate`
+  replacing `~/.local/bin/haetty` (output `now points at` and release sha256 verified), `aarch64` / Windows / old
+  glibc / musl refusals, EOF / letter / space cancellation, refusal before any `ssh` when `daemon = yes` is absent
+  (using `unknown-host.invalid`), wrong commit and tampered manifest refusals, untouched remote daemon pipe
+  (`[IO.Directory]::GetFiles('\\.\pipe\')`) and state folder, clean `~/.local`, and zero visible windows from the
+  `sshd` job.
+- Skips 3 checks with `INFO` lines on Windows: POSIX `chmod 555` / executable mode bits on NTFS (check 6), and the
+  two `readlink` symlink checks on `~/.local/bin/haetty` (checks 8 and 12; MSYS `ln -s` copies without symlink
+  privilege, and the script prints the first-install link state as `INFO`).
 
 Quiet mode (`lib.ps1`): with `HAETTY_E2E_QUIET=1`, `Start-Gui` and `kit.ps1`'s `Open-Gui` start the window on the
 desktop `haetty-e2e-quiet-PID` (`Start-Quiet` of `quiet.ps1`), `Require-Idle` does not wait for an idle desktop,
