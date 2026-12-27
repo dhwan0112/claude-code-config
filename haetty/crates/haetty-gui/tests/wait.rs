@@ -162,8 +162,10 @@ fn fake_claude(dir: &std::path::Path) -> haetty_proto::wire::CreateSpec {
 }
 
 #[cfg(windows)]
-fn fake_claude(_dir: &std::path::Path) -> haetty_proto::wire::CreateSpec {
-    spec("cmd", &["/c", "echo fake-claude-ready& ping -n 120 127.0.0.1 > nul"])
+fn fake_claude(dir: &std::path::Path) -> haetty_proto::wire::CreateSpec {
+    let claude = dir.join(r"bin\claude.exe");
+    haetty_testkit::fake::named(&claude, "Start-Sleep 120\n");
+    spec(claude.to_str().unwrap(), &[])
 }
 
 #[test]
