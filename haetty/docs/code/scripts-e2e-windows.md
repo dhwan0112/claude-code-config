@@ -730,6 +730,25 @@ $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File firehose.ps1 -Exe C
   milliseconds for each phase and checking that every call returns a running session while the window stays up and the
   active desktop keeps its foreground window.
 
+### `scripts/e2e/windows/update-timing.ps1`
+
+Startup and frame-draw timing with the background update check off versus hanging against a local listener that never
+answers (Linux `update-timing.sh`). Runs on a quiet desktop (`Start-Quiet`) with no keyboard or pointer input.
+
+```text
+$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"
+pwsh -File update-timing.ps1 -Exe C:\...\haetty-0.90.0.exe [-Ca C:\...\TEST-ONLY-ca.pem] [-Runs 5]
+pwsh -File update-timing.ps1 -From C:\...\update-test
+```
+
+- Needs a `--features update-test` build (`tools\build.ps1 -UpdateTest` or `-Exe`); if neither `-Exe` nor `-From`
+  points to a file, exits 0 with a `SKIP` line (as `update-timing.sh` does).
+- Unsets `HAETTY_INSTANCE` so the update check runs, redirecting `LOCALAPPDATA`, `APPDATA`, state, config and socket
+  into the run folder, and verifies the real install folder and Start menu shortcut are unchanged at the end.
+- Starts a local C# loopback listener that accepts and holds connections without replying, plus a C# ticker helper in
+  the tab to trigger redraw frames without sending keys. Compares `update-check = false` against the hanging URL over
+  `-Runs` starts each, reporting median start ms, median/p95 `frame drawn in N us`, and `update check` log line count.
+
 Quiet mode (`lib.ps1`): with `HAETTY_E2E_QUIET=1`, `Start-Gui` and `kit.ps1`'s `Open-Gui` start the window on the
 desktop `haetty-e2e-quiet-PID` (`QuietDesk`, `Start-Quiet`), `Require-Idle` does not wait for an idle desktop, and
 `Keys`, `Move-To` (so `Click-At`, `Palette`) stop the script as aborted: only scripts that send no input run that
