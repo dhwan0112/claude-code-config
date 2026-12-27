@@ -298,7 +298,8 @@ pub fn alive(pid: u32) -> bool {
     pid != 0 && matches!(crate::wait::pid_ended(pid), Ok(false))
 }
 
-const LOCK_WAIT: std::time::Duration = std::time::Duration::from_secs(15);
+const LOCK_WAIT: std::time::Duration =
+    if cfg!(test) { std::time::Duration::from_secs(1) } else { std::time::Duration::from_secs(15) };
 const LOCK_STALE: std::time::Duration = std::time::Duration::from_secs(60);
 
 struct SetLock(PathBuf);
@@ -836,8 +837,13 @@ pub struct Ask<'a> {
 }
 
 pub fn start(dir: &Path, ask: &Ask, pid: u32, alive: &dyn Fn(u32) -> bool) -> Start {
-    let _l = lock(dir).ok();
-    start_in(dir, ask, pid, alive)
+    match lock(dir) {
+        Ok(_l) => start_in(dir, ask, pid, alive),
+        Err(e) => {
+            log::warn!("tab sets: {e}; this window opens outside the set and does not save");
+            Start::Join { me: SavedWindow { row: WindowRow { pid, ..Default::default() }, ..Default::default() } }
+        }
+    }
 }
 
 fn claimable(row: &WindowRow, pid: u32, owner: Option<u32>, alive: &dyn Fn(u32) -> bool) -> bool {
@@ -1960,6 +1966,62 @@ mod tests {
         let joins = [&a, &b].iter().filter(|s| matches!(s, Start::Join { .. })).count();
         assert_eq!((restores, joins), (1, 1), "{a:?} {b:?}");
         assert!(!d.join(".lock").exists());
+        haetty_testkit::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_start_that_cannot_take_the_lock_opens_outside_the_set_and_leaves_it_alone() {
+        let d = haetty_testkit::run_dir("winset-busy-lock");
+        let mut saved = win("w1", 10, &["a", "b"]);
+        saved.row.closed_ms = 50;
+        write_window(&d, LAST, &saved).unwrap();
+        let mirrored = mirror(&d, LAST);
+        let rows = read_rows(&d, LAST);
+        let outside =
+            Start::Join { me: SavedWindow { row: WindowRow { pid: 20, ..Default::default() }, ..Default::default() } };
+        let held = lock(&d).unwrap();
+        let t = std::time::Instant::now();
+        assert_eq!(st(&d, None, false, 20, &up(&[20])), outside);
+        assert!(t.elapsed() >= LOCK_WAIT, "{:?}", t.elapsed());
+        assert_eq!(st(&d, Some("w1"), true, 20, &up(&[20])), outside);
+        assert_eq!(mirror(&d, LAST), mirrored);
+        assert_eq!(read_rows(&d, LAST), rows);
+        assert!(window_path(&d, LAST, "w1").is_file());
+        drop(held);
+        assert_eq!(read_set(&d, LAST), [saved]);
+        assert!(matches!(st(&d, None, true, 20, &up(&[20])), Start::Restore { .. }));
+        haetty_testkit::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn two_starts_that_cannot_take_the_lock_both_stay_outside_the_set() {
+        let d = haetty_testkit::run_dir("winset-busy-lock-race");
+        let mut saved = win("w1", 10, &["a", "b"]);
+        saved.row.closed_ms = 50;
+        write_window(&d, LAST, &saved).unwrap();
+        let rows = read_rows(&d, LAST);
+        let held = lock(&d).unwrap();
+        let (a, b) = std::thread::scope(|s| {
+            let a = s.spawn(|| st(&d, None, true, 20, &up(&[20, 30])));
+            let b = s.spawn(|| st(&d, None, true, 30, &up(&[20, 30])));
+            (a.join().unwrap(), b.join().unwrap())
+        });
+        for (s, pid) in [(&a, 20), (&b, 30)] {
+            assert_eq!(
+                *s,
+                Start::Join { me: SavedWindow { row: WindowRow { pid, ..Default::default() }, ..Default::default() } }
+            );
+        }
+        assert_eq!(read_rows(&d, LAST), rows);
+        drop(held);
+        assert_eq!(read_set(&d, LAST), [saved]);
+        let (a, b) = std::thread::scope(|s| {
+            let a = s.spawn(|| st(&d, None, true, 20, &up(&[20, 30])));
+            let b = s.spawn(|| st(&d, None, true, 30, &up(&[20, 30])));
+            (a.join().unwrap(), b.join().unwrap())
+        });
+        let restores = [&a, &b].iter().filter(|s| matches!(s, Start::Restore { .. })).count();
+        assert_eq!(restores, 1, "{a:?} {b:?}");
         haetty_testkit::remove_dir_all(&d);
     }
 
