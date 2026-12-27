@@ -339,12 +339,25 @@ function Bytes-Hex([byte[]]$Data) {
     if (-not $Data -or $Data.Length -eq 0) { return "" }
     (@($Data | ForEach-Object { "{0:x2}" -f $_ }) -join ' ')
 }
+$script:LocksBefore = [QuietKeypad]::LockState()
+$script:LocksChecked = $false
+function Check-Locks {
+    if ($script:LocksChecked) { return }
+    $script:LocksChecked = $true
+    $after = [QuietKeypad]::LockState()
+    if ($after -eq $script:LocksBefore) {
+        Ok "host Num Lock and Caps Lock state unchanged ($($script:LocksBefore) -> $after)"
+    } else {
+        Bad "lock keys changed" "$($script:LocksBefore) -> $after"
+    }
+}
 function Send-NumpadKey([int]$PidVal, [int]$Vk, [int]$Scan, [bool]$NumLock) {
     $err = [QuietKeypad]::SendNumpad((Quiet-Desktop), $PidVal, $Vk, $Scan, $NumLock, $script:QuietLimitMs)
     if ($err) {
         $script:Aborted = $true
         Bad "keys" "quiet keypad: $err"
         Teardown
+        Check-Locks
         Total "keypad (Windows)" -Stopped
         exit 2
     }
@@ -353,6 +366,7 @@ function Send-NumpadKey([int]$PidVal, [int]$Vk, [int]$Scan, [bool]$NumLock) {
         $script:Aborted = $true
         Bad "keys" "$_"
         Teardown
+        Check-Locks
         Total "keypad (Windows)" -Stopped
         exit 2
     }
@@ -417,7 +431,6 @@ $OnKeys = @(
 
 try {
     Write-Host "INFO keypad: posts non-extended numpad scan codes with per-thread VK_NUMLOCK state on the quiet desktop; hardware global Num Lock is never toggled"
-    $locksBefore = [QuietKeypad]::LockState()
     Write-Lf "$W\cfg\config" "sidebar = hide`n"
     $al = @($Exe, "--cols", "60", "--rows", "8", "--restore-tabs", "false", "--start-folder", "launch") + (Engine-Args) + @($ProgExe, $KDir)
     $pr = Start-Quiet $al $W
@@ -438,9 +451,6 @@ try {
     foreach ($k in $OnKeys)  { Check-Key $pr.Id "numlock-on DECKPAM"  $k.Name $k.Vk $k.Scan $true  $k.Want }
     foreach ($k in $OffKeys) { Check-Key $pr.Id "numlock-off DECKPAM" $k.Name $k.Vk $k.Scan $false $k.Want }
 
-    $locksAfter = [QuietKeypad]::LockState()
-    if ($locksAfter -eq $locksBefore) { Ok "host Num Lock and Caps Lock state unchanged ($locksBefore -> $locksAfter)" } else { Bad "lock keys changed" "$locksBefore -> $locksAfter" }
-
     Write-Lf "$KDir\quit" ""
     Start-Sleep -Milliseconds 500
 } catch {
@@ -448,6 +458,7 @@ try {
 } finally {
     Teardown
     Start-Sleep -Milliseconds 400
+    Check-Locks
     if (-not $script:Aborted) {
         $remProcs = @(Owned-Alive)
         $liveDaemon = Daemon-Pid
