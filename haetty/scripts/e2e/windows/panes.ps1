@@ -11,10 +11,10 @@ $script:OwnedByPid = @{}
 $W = New-HaettyRun "panesrun" -NoDesktop
 if (-not $W) { throw "panes.ps1: no run folder (lib.ps1 failed)" }
 $W = (Get-Item -LiteralPath $W).FullName
-Copy-Item -LiteralPath $origExe "$W\bin\haetty.exe" -Force
+Copy-Item -LiteralPath $origExe "$W\bin\haetty.exe" -Force -ErrorAction Stop
 $origHeadless = Join-Path (Split-Path $origExe) "haetty-headless.exe"
 if (Test-Path -LiteralPath $origHeadless -PathType Leaf) {
-    Copy-Item -LiteralPath $origHeadless "$W\bin\haetty-headless.exe" -Force
+    Copy-Item -LiteralPath $origHeadless "$W\bin\haetty-headless.exe" -Force -ErrorAction Stop
 }
 $Exe = "$W\bin\haetty.exe"
 $R = "$W\work"
@@ -141,6 +141,7 @@ function Write-Lf([string]$Path, [string]$Text) {
 }
 
 $ps5 = Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\powershell.exe"
+Remove-Item -LiteralPath "$W\bin\claude.exe" -Force -ErrorAction SilentlyContinue
 Write-Lf "$W\pane-claude.cs" ($claudeSrc.Replace("__HAETTY__", $Exe).Replace("__WORK__", $R).Replace("__RUN__", $W).Replace("__SID__", $SID))
 & $ps5 -NoProfile -NonInteractive -Command "Add-Type -TypeDefinition ([IO.File]::ReadAllText('$W\pane-claude.cs')) -OutputAssembly '$W\bin\claude.exe' -OutputType ConsoleApplication" | Out-Null
 if (-not (Test-Path -LiteralPath "$W\bin\claude.exe")) { throw "panes.ps1: fake claude.exe was not built" }
@@ -287,15 +288,18 @@ function Owned-Alive {
     @($alive)
 }
 function Stop-OnlyGui {
-    if ($script:Gui -and -not $script:Gui.HasExited -and $script:OwnedByPid.ContainsKey($script:Gui.Id)) {
-        try { $script:Gui.Kill() } catch {}
-        [void](Wait-For 10 { $script:Gui.HasExited })
+    $gone = $false
+    if ($script:Gui -and $script:OwnedByPid.ContainsKey($script:Gui.Id)) {
+        try { if (-not $script:Gui.HasExited) { $script:Gui.Kill() } } catch {}
+        $gone = Wait-For 10 { try { $script:Gui.HasExited } catch { $true } }
     }
     Start-Sleep -Milliseconds 500
+    $gone
 }
 function Stop-Both {
     Track-RunProcs
-    Stop-OnlyGui
+    Capture-Children
+    [void](Stop-OnlyGui)
     $d = Daemon-Pid
     Capture-Children
     if ($d -gt 0 -and $script:OwnedByPid.ContainsKey($d)) {
@@ -472,7 +476,8 @@ try {
     $p1 = @($bodyRows | Where-Object { ($_ -split "`t")[11] -eq "1" }).Count
     if ($p0 -eq 4 -and $p1 -eq 1 -and ($p0 + $p1) -eq $bodyRows.Count) { Ok "(10) every row has the 12th column: $p0 tabs in pane 0, $p1 in pane 1" } else { Bad "pane column" "$p0/$p1 of $($bodyRows.Count)" }
     Remove-Item -LiteralPath "$W\ask" -ErrorAction SilentlyContinue
-    Stop-OnlyGui
+    $firstGuiGone = Stop-OnlyGui
+    if (-not $firstGuiGone) { Bad "(10) first window exited before restart" "window handle still running" }
     Write-Lf "$W\cfg\config" "restore-tabs = true`nsidebar = hide`nobserve-new-tabs = true`nnew-tab-program = cmd.exe`n"
     $l0 = (Log-Lines).Count
     Start-PaneGui @("--cols", "200", "--rows", "30", "--start-folder", "launch")
