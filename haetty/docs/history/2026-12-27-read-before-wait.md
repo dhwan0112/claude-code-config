@@ -33,8 +33,10 @@ not read is not one it may accept.
 - One helper in `lib.ps1`, `Read-Process`, for the two scripts that load it. `windows-catchup.ps1` and the C# have
   their own lines: neither loads `lib.ps1`.
 - The limit now covers the whole call, which no number did before. `Run-Haetty` got 30 s, `Run-Exe` 120 s (it copies
-  and hashes a 128 MB program). A loop that polls a hanging haetty now ends, but takes up to 30 s and adds one failure
-  per try.
+  and hashes a 128 MB program). The old 10 s of `Run-Haetty` began after the output had closed and never limited a
+  call; 30 s is meant for the whole call on a loaded PC. A loop that polls a hanging haetty now ends, but takes up to
+  30 s and adds one failure per try. `Wait-Until` reads the clock only between calls and asks once more at its end, so
+  a hanging haetty can take it two calls (60 s) past its own limit.
 - Past the limit the output is empty, not partial: half a `status --json` must not look like an answer. Callers
   already meet an empty output when no daemon answers.
 - The input is written with the same limit, since a child that never reads blocks a write larger than the pipe.
