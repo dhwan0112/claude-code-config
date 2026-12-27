@@ -1,6 +1,7 @@
 param([Parameter(Mandatory = $true)][string]$Exe, [ValidateSet("", "list", "stage", "branches", "sync", "hubs")][string]$Part = "")
 $env:HAETTY_E2E_QUIET = "1"
 . (Join-Path $PSScriptRoot "lib.ps1")
+. (Join-Path $PSScriptRoot "own.ps1")
 $Exe = (Resolve-Path -LiteralPath $Exe).ProviderPath
 if (-not $Part) {
     $run = Initialize-HaettyGuard -Name HAETTY_TEST_TMP
@@ -22,13 +23,13 @@ if (-not $Part) {
         foreach ($r in $runs) {
             $left = [int][math]::Max(1000, ($until - (Get-Date)).TotalMilliseconds)
             $done = $r.Process.WaitForExit($left)
-            if (-not $done) { & taskkill.exe /T /F /PID $r.Process.Id 2>&1 | Out-Null }
+            if (-not $done) { Stop-HeldTree $r.Process }
             Write-Host "== $($r.Name)"
             Get-Content -LiteralPath "$out\$($r.Name).txt", "$out\$($r.Name).err" -Encoding utf8 | ForEach-Object { Write-Host $_ }
             if ($done -and $r.Process.ExitCode -eq 0) { Ok "part $($r.Name)" } else { Bad "part $($r.Name)" $(if ($done) { "exit $($r.Process.ExitCode)" } else { "not done in time; stopped" }) }
         }
     } finally {
-        foreach ($r in $runs) { if (-not $r.Process.HasExited) { & taskkill.exe /T /F /PID $r.Process.Id 2>&1 | Out-Null } }
+        foreach ($r in $runs) { if (-not $r.Process.HasExited) { Stop-HeldTree $r.Process } }
     }
     Total "git"
     exit (Get-HaettyFailed)
