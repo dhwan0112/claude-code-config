@@ -771,10 +771,10 @@ pwsh -File look.ps1 -Exe C:\...\haetty.exe [-Tag win] [-Mode quiet|x11|nokeys]
 - Seeds `state\tabs\last.tsv` with a fake `Claude Code` tab (`fb\claude.exe`) and opens a `70x12` window with a second
   shell-prompt tab (`bin\look-shell.exe`), converts `HAETTY_DUMP_FRAME` (`f.ppm`) to PNG (`shell-tab`,
   `claude-tab-no-status-yet`, `claude-tab-with-status`, `shell-tab-after-switching`), pipes `statusline` JSON for the
-  Claude session and checks session `s1` reaches `last.tsv`, and switches `Alt+1` / `Alt+2` twenty times asserting
-  `gui.log` is non-empty, the dumped tab frames actually changed across switches, and session grid sizes and `resize`
-  log count stayed unchanged (`tab switches changed the rendered tab and resized nothing`). With `-Mode nokeys`, dumps
-  `start` and `claude-tab-with-status` without sending keys.
+  Claude session and checks session `s1` reaches `last.tsv`, and switches `Alt+1` / `Alt+2` twenty times (plus the
+  closing `Alt+1`) asserting `gui.log` is non-empty, `action goto_tab:` grew by 21, the dumped tab frames changed across
+  switches, and session grid sizes and `resize` log count stayed unchanged. With `-Mode nokeys`, dumps `start` and
+  `claude-tab-with-status` without sending keys.
 
 Quiet mode (`lib.ps1`): with `HAETTY_E2E_QUIET=1`, `Start-Gui` and `kit.ps1`'s `Open-Gui` start the window on the
 desktop `haetty-e2e-quiet-PID` (`Start-Quiet` of `quiet.ps1`), `Require-Idle` does not wait for an idle desktop,

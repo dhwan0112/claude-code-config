@@ -349,6 +349,9 @@ function Log-Lines {
 function Count-Resize {
     @(Log-Lines | Where-Object { $_.Contains("resize") }).Count
 }
+function Count-GotoTab {
+    @(Log-Lines | Where-Object { $_.Contains("action goto_tab:") }).Count
+}
 function Last-HasSessionId([string]$WantId) {
     $lastFile = "$W\state\tabs\last.tsv"
     if (-not (Test-Path -LiteralPath $lastFile)) { return $false }
@@ -461,6 +464,7 @@ try {
     if ($useKeys) {
         $before = Sizes-Text
         $r0 = Count-Resize
+        $g0 = Count-GotoTab
         for ($idx = 1; $idx -le 10; $idx++) {
             K $g "alt+1" 150
             K $g "alt+2" 150
@@ -469,16 +473,18 @@ try {
         $pngAfter = Dump-Frame "shell-tab-after-switching"
         $after = Sizes-Text
         $r1 = Count-Resize
+        $g1 = Count-GotoTab
+        $gDelta = $g1 - $g0
         $logOk = Has-GuiLog
         $sw12 = Frames-Differ $pngShell $pngClaude
         $sw34 = Frames-Differ $pngClaudeStatus $pngAfter
         Write-Host "  sizes before 20 switches: $before"
         Write-Host "  sizes after:              $after"
-        Write-Host "  resize log lines: $r0 -> $r1 (gui.log non-empty: $logOk, frames switched: $sw12/$sw34)"
-        if ($logOk -and $sw12 -and $sw34 -and $before -and ($before -ceq $after) -and ($r0 -eq $r1)) {
-            Ok "tab switches changed the rendered tab and resized nothing"
+        Write-Host "  resize log lines: $r0 -> $r1; goto_tab actions: $g0 -> $g1 (+$gDelta); frames switched: $sw12/$sw34"
+        if ($logOk -and ($gDelta -eq 21) -and $sw12 -and $sw34 -and $before -and ($before -ceq $after) -and ($r0 -eq $r1)) {
+            Ok "tab switches ran all 21 goto_tab actions, changed the rendered tab, and resized nothing"
         } else {
-            Bad "tab switches resized" "sizes '$before' -> '$after', resize $r0 -> $r1, logOk=$logOk, switched=$sw12/$sw34"
+            Bad "tab switches" "sizes '$before' -> '$after', resize $r0 -> $r1, goto_tab +$gDelta, logOk=$logOk, switched=$sw12/$sw34"
         }
     }
 
