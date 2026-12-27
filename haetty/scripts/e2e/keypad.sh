@@ -5,7 +5,7 @@ W=$HAETTY_RUN/keypad; haetty_guard $W; rm -rf $W; mkdir -p $W/rt $W/cfg $W/k; ch
 export HAETTY_INSTANCE=dev HAETTY_SOCKET=$W/rt/d.sock HAETTY_STATE_DIR=$W/state HAETTY_CONFIG_DIR=$W/cfg HAETTY_LOG=debug
 export HAETTY_LOG_FILE=$W/gui.log
 P=0 F=0; ok() { P=$((P+1)); echo "PASS $1"; }; bad() { F=$((F+1)); echo "FAIL $1: $2"; }
-command -v xset > /dev/null || { echo "SKIP keypad.sh: no xset"; exit 0; }
+command -v xset > /dev/null || { echo "SKIP keypad.sh: no xset"; echo "TOTAL keypad.sh: 0 passed, 0 failed"; exit 0; }
 numlock() { xset q | grep -o 'Num Lock: *o[nf]*' | grep -o 'o[nf]*$'; }
 set_numlock() { [ "$(numlock)" = "$1" ] || xdotool key Num_Lock; sleep 0.3; [ "$(numlock)" = "$1" ]; }
 setsid $BIN --cols 60 --rows 8 --restore-tabs false --start-folder launch python3 -I "$E2E/keypad-prog.py" $W/k > /dev/null 2>&1 < /dev/null & GP=$!

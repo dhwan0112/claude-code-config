@@ -107,14 +107,16 @@ stop
 
 mkdir -p $W/proj1 $W/proj2
 B=0; B=$(count)
-( cd $W/proj1 || exit 2; gui ts1 sh -c 'exec sleep 600'; sleep 1; focus $GW; sleep 0.3
-  cd $W/proj2 || exit 2; xdotool key ctrl+shift+t; sleep 1.5
-  rows=$(grep -vc '^#' $HAETTY_STATE_DIR/tabs/last.tsv 2>/dev/null)
-  [ "$rows" = 2 ] && echo "PASS tab set last has 2 tabs" || echo "FAIL tab set last :: rows=$rows"
-  wm=$(xprop -id $GW WM_CLASS 2>/dev/null); icon=$(xprop -id $GW _NET_WM_ICON 2>/dev/null | head -c 60)
-  echo "$wm" | grep -q '"io.github.dhwan0112.haetty", "io.github.dhwan0112.haetty"' && echo "PASS WM_CLASS $wm" || echo "FAIL WM_CLASS :: $wm"
-  echo "$icon" | grep -q 'CARDINAL' && echo "PASS _NET_WM_ICON set" || echo "FAIL _NET_WM_ICON :: $icon"
-  stop )
+D0=$PWD
+cd $W/proj1 || exit 2; gui ts1 sh -c 'exec sleep 600'; sleep 1; focus $GW; sleep 0.3
+cd $W/proj2 || exit 2; xdotool key ctrl+shift+t; sleep 1.5
+rows=$(grep -vc '^#' $HAETTY_STATE_DIR/tabs/last.tsv 2>/dev/null)
+[ "$rows" = 2 ] && ok "tab set last has 2 tabs" || bad "tab set last" "rows=$rows"
+wm=$(xprop -id $GW WM_CLASS 2>/dev/null); icon=$(xprop -id $GW _NET_WM_ICON 2>/dev/null | head -c 60)
+echo "$wm" | grep -q '"io.github.dhwan0112.haetty", "io.github.dhwan0112.haetty"' && ok "WM_CLASS $wm" || bad "WM_CLASS" "$wm"
+echo "$icon" | grep -q 'CARDINAL' && ok "_NET_WM_ICON set" || bad "_NET_WM_ICON" "$icon"
+stop
+cd "$D0" || exit 2
 B=0; B=$(count)
 RESTORE=1 gui ts2 sh -c 'exec sleep 600'; sleep 3
 n=$(count); [ "$n" = 3 ] && ok "restart reopened 2 tabs (+1 requested)" || bad "restore" "new sessions=$n"

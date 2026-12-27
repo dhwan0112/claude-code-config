@@ -52,3 +52,34 @@ and the one-line ending pass; a function without the exit, a function exiting on
 the call fail. With the first commit's check, the two new passing cases fail (19 passed, 2 failed, and the self-test
 kept its own run folder); with this one, 21 passed. `remote-start-refused.sh` passes; the batch tip's
 `scripts/e2e` (without this branch) still shows the same 27 scripts.
+
+## Third commit: the independent read's points
+
+The SB session on the Windows PC read `997637b4` (reading only; it ran just the rule script): it passes and nothing
+blocks a merge, with follow-ups. Taken here:
+
+- `regression.sh` printed three FAILs (`tab set last`, `WM_CLASS`, `_NET_WM_ICON`) with `echo` inside a parenthesised
+  subshell without raising `fail`: if only those failed, run-all counted a failure but the script exited 0 and its
+  folder was removed, the very case of this branch. The block now runs in the script's shell with `ok` and `bad`
+  (same PASS and FAIL lines) and goes back to the folder it started in; the subshell's `cd … || exit 2` stays an exit 2.
+- `keypad.sh`, `remap.sh` and `select.sh`: their SKIP ended 0 without a TOTAL line. They now print
+  `TOTAL name: 0 passed, 0 failed` after the SKIP line before `exit 0`, the form `remote-start-refused.sh` uses.
+  run-all still counts such a run as a FAIL ("without a TOTAL line of passed checks") and keeps no folder, which is
+  right for a skip: nothing ran.
+- The check now also refuses a TOTAL line printed in a form it does not read (`${F}`, a digit in the variable,
+  `printf`, single quotes, text after `failed`), a FAIL line printed without counting or a non-zero exit on its line
+  in a script with a counted TOTAL line, and a folder with no `.sh`. Ten new self-test cases, 31 in all; 31 passed
+  with gawk and with mawk. Today only `regression.sh` had one of these forms. Still not seen: an `exit 0` or
+  `return` after a counted FAIL earlier in the file, a TOTAL line printed by a helper of another file.
+- Why 27 of 65: the other 38 were not changed because 18 print no TOTAL line, 19 already ended on an exit on their
+  count, and `run-all.sh` only reads TOTAL lines.
+- Windows ends on the failure count (`exit (Get-HaettyFailed)`, its counters checked by
+  `tools/check-e2e-counters.ps1`); Linux on 0 or 1. RULES row 180 and `docs/code/tools.md` say so.
+- What the non-zero exit changes: `xvfb.sh` and `heavy.sh` pass the code through; run-all reads the FAIL lines first,
+  so its counts and its output are the same and it goes on to the next script; only test-guard keeps the folder.
+  held.sh and messages.sh at the batch tip, run through run-all, are reported the same as in run 2 (12/2, 32/3, three
+  scripts with a failure); with this branch run-all's leftovers line would say "kept (N new)" with their folders.
+  Kept folders live 24 h within `HAETTY_TEST_TMP_MAX_MB` (4096 MB); at the limit every later guarded script is
+  refused. A kept folder's size is not measured yet: the first run with a failure takes `du -sm` once and writes it here.
+- RULES row 180 may meet `windows/2026-12-26-keychain-kc1`'s row 180: whichever lands later takes 181 and recounts
+  the footer.

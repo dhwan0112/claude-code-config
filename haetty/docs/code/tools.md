@@ -69,6 +69,24 @@ pwsh -NoProfile -File tools\check-e2e-counters.ps1 [-Root <a haetty folder>] [-E
 - `-Root` checks another tree (an old revision's export); its own `count.ps1` gives the function names.
 - Prints one line per finding (`file:line: what :: the statement`). Exit code: 0 clean, 1 findings, 2 a file does not parse.
 
+### `tools/check-e2e-exit.sh`
+
+A Linux e2e script that counts a failure exits non-zero (RULES #180), so test-guard keeps its run folder: run-all.sh reads the FAIL lines either way, but test-guard removes the folder of a run that exits 0. On Windows the scripts end on the failure count itself (`exit (Get-HaettyFailed)`; `tools/check-e2e-counters.ps1` checks the counters); on Linux on 0 or 1.
+
+The check reads every `.sh` in the folder (no `.sh` at all is a finding) and fails on:
+
+- a script whose `echo "TOTAL name: $P passed, $F failed"` line counts through a variable but whose last non-blank line is none of `exit $((F > 0))`, `[ $F = 0 ]`, a call of a function whose definition line prints that TOTAL line and then runs `exit $((F > 0))`, or that TOTAL line itself followed by `; exit $((F > 0))` (always with the TOTAL line's own variable);
+- a TOTAL line with literal counts not followed on its line by `exit 0` (for 0 failed) or a non-zero `exit`;
+- a TOTAL line printed in another form (`${F}`, a digit in the name, `printf`, single quotes, text after `failed`), so a form the check would not read cannot pass unseen; run-all.sh's lines that only read TOTAL lines are not printed ones;
+- in a script with a counted TOTAL line, a FAIL line printed without the counting function (no `$((` on its line) and without a non-zero `exit` on its line, such as an `echo "FAIL …"` in a subshell.
+
+```text
+tools/check-e2e-exit.sh [FOLDER]       (the gate runs it on scripts/e2e; self-test tools/test-check-e2e-exit.sh)
+```
+
+- Prints one line per finding (`file:line: what`) and exits 1; clean, it prints nothing and exits 0.
+- Not seen: an `exit 0` or a `return` earlier in the file after a counted FAIL; a TOTAL line printed by a helper of another file; the Windows scripts.
+
 ### `tools/check-exec.sh`
 
 The scripts `README.md` and `docs/SELF-HOSTING.md` tell the person to run (`tools/NAME.sh`) are executable in git (mode 100755): a script run by its path must not fail with "permission denied".
