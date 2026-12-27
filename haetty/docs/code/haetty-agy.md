@@ -53,12 +53,12 @@ tab becomes an integrated agent tab.
 - `panic` hook is empty (nothing written to `stderr`). Never starts a daemon.
 - `SYNC_DEADLINE` (250 ms) bounds `PreToolUse` (with `SNAPSHOT_BUDGET` 150 ms for `translate::snapshot_for` on
   `edit_file` and `write_file`); `DEADLINE` (1000 ms) bounds all other hooks and the status line.
-- `inside_claude_code`: exits immediately (writing `{}\n` for hooks) when any Claude Code child-environment marker
-  (`CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT`, `CLAUDE_CODE_*`, `CLAUDE_PID`) is non-empty, so an `agy -p` run inside a
-  Claude Code tab sends nothing to the daemon (the daemon also refuses `haetty_agy` payloads on `Sess::runs_claude`
-  sessions).
-- On `Kind::StatusLine`, when `tool_confirmation_pending` (or `toolConfirmationPending`) is `true`, emits a synthetic
-  `PermissionRequest` hook marked `haetty_agy` after `ClientMsg::StatusLine` so the session enters `Attention::Ask`.
+- `inside_claude_code`: checks the shared `haetty_proto::CHILD_MARKERS` list (`report::CHILD_MARKERS`, stripped at tab
+  spawn by `haetty-core` and `config::child_env`, including `CLAUDE_CODE_ENTRYPOINT`) and exits immediately (writing
+  `{}\n` for hooks) when any marker is non-empty, so an `agy -p` run inside a Claude Code tab sends nothing to the
+  daemon (the daemon also refuses `haetty_agy` payloads on `Sess::runs_claude` sessions).
+- `Kind::StatusLine` sends `ClientMsg::StatusLine` only and never emits a synthetic `PermissionRequest` ask (a
+  status-line-only tab has no hook to clear `asking`).
 - Keeps no state between two hooks: each event is translated from its own input. The daemon still sweeps
   `<run_dir>/agy-session-*.json` at its start, which builds before 2026-12-27's fix wrote.
 

@@ -2043,7 +2043,7 @@ pub fn reread(settings: &[(String, String)]) -> (Config, Vec<String>) {
     (c, bad)
 }
 
-pub const CHILD_MARKERS: [&str; 8] = haetty_core::CHILD_MARKERS;
+pub const CHILD_MARKERS: [&str; 9] = haetty_core::CHILD_MARKERS;
 
 pub fn child_env(inherited: Vec<(String, String)>, saving: bool) -> Vec<(String, String)> {
     let mut env: Vec<(String, String)> = inherited
@@ -3021,8 +3021,10 @@ mod tests {
 
     #[test]
     fn child_markers_are_not_passed_on_and_saving_mode_applies_on_top() {
+        assert_eq!(CHILD_MARKERS, haetty_proto::CHILD_MARKERS);
         let inherited = vec![
             ("CLAUDE_CODE_CHILD_SESSION".to_string(), "1".to_string()),
+            ("CLAUDE_CODE_ENTRYPOINT".to_string(), "cli".to_string()),
             ("CLAUDE_CODE_MESSAGING_TOKEN".to_string(), "x".to_string()),
             ("HOME".to_string(), "/h".to_string()),
         ];

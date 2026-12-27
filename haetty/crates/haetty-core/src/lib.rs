@@ -134,8 +134,9 @@ pub struct Session {
     engine: Option<thread::JoinHandle<()>>,
 }
 
-pub const CHILD_MARKERS: [&str; 8] = [
+pub const CHILD_MARKERS: [&str; 9] = [
     "CLAUDECODE",
+    "CLAUDE_CODE_ENTRYPOINT",
     "CLAUDE_CODE_CHILD_SESSION",
     "CLAUDE_CODE_MESSAGING_SOCKET",
     "CLAUDE_CODE_MESSAGING_TOKEN",

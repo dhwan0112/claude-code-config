@@ -374,11 +374,20 @@ fn reports_exit_and_strips_tmux_env() {
 #[test]
 fn child_markers_of_a_claude_code_parent_are_not_passed_on() {
     std::env::set_var("CLAUDE_CODE_CHILD_SESSION", "1");
+    std::env::set_var("CLAUDE_CODE_ENTRYPOINT", "cli");
     std::env::set_var("CLAUDE_PID", "1");
-    let windows = r#""M=$(val CLAUDE_CODE_CHILD_SESSION)/$(val CLAUDE_PID)"; Start-Sleep -Milliseconds 200"#;
-    let s = spawn(&sh("echo M=${CLAUDE_CODE_CHILD_SESSION-unset}/${CLAUDE_PID-unset}; sleep 0.2", windows), 60, 4);
-    wait_text(&s, "M=unset/unset", Duration::from_secs(5));
+    let windows = r#""M=$(val CLAUDE_CODE_CHILD_SESSION)/$(val CLAUDE_CODE_ENTRYPOINT)/$(val CLAUDE_PID)"; Start-Sleep -Milliseconds 200"#;
+    let s = spawn(
+        &sh(
+            "echo M=${CLAUDE_CODE_CHILD_SESSION-unset}/${CLAUDE_CODE_ENTRYPOINT-unset}/${CLAUDE_PID-unset}; sleep 0.2",
+            windows,
+        ),
+        60,
+        4,
+    );
+    wait_text(&s, "M=unset/unset/unset", Duration::from_secs(5));
     std::env::remove_var("CLAUDE_CODE_CHILD_SESSION");
+    std::env::remove_var("CLAUDE_CODE_ENTRYPOINT");
     std::env::remove_var("CLAUDE_PID");
     let windows = r#""M=$(val CLAUDE_CODE_CHILD_SESSION)"; Start-Sleep -Milliseconds 200"#;
     let mut cfg = config(

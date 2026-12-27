@@ -91,10 +91,11 @@ queries:
   proxy alike. Hooks work without it; with neither, an `agy` tab shows nothing but its program.
 - **Only the project's `.agents`** goes into the Tools section of `agy` tabs, nothing under `~/.gemini`, nothing when
   a tab is opened directly in the home folder (`~/.agents`), and never on Claude Code tabs.
-- **No cross-reporting into Claude Code tabs**: `haetty-agy::report` exits immediately with `{}` when any Claude Code
-  child marker (`CLAUDECODE`, `CLAUDE_CODE_*`, `CLAUDE_PID`) is present in the environment, and the daemon also drops
-  any `haetty_agy`-marked report arriving for a session that runs Claude Code (`Sess::runs_claude`), so an `agy -p`
-  invoked by Claude Code never alters a Claude tab's `asking` state or releases a queued message.
+- **No cross-reporting into Claude Code tabs**: `haetty-agy::report` exits immediately with `{}` when any marker in the
+  shared `haetty_proto::CHILD_MARKERS` list (stripped at tab spawn by `haetty-core` and `config::child_env`, including
+  `CLAUDE_CODE_ENTRYPOINT`) is present in the environment, and the daemon also drops any `haetty_agy`-marked report
+  arriving for a session that runs Claude Code (`Sess::runs_claude`), so an `agy -p` invoked by Claude Code never
+  alters a Claude tab's `asking` state or releases a queued message.
 - **Subagents and new conversations, without a state file**: `rootConversationId` tells a new top-level conversation
   from a subagent, and the result of `invoke_subagent` links a child to its call, role, model and worktree isolation.
   Child tool calls carry `agent_id` and map `Path` / `CommandLine` / `query`, so the sidebar's **Agents** section shows
@@ -125,21 +126,21 @@ queries:
     tab-set `--resume` restore.
   - Code docs (`docs/code/haetty-agy.md`), design doc, CHANGELOG and Windows history record.
 - **Stage AGY2 (built on `windows/agy-haetty-agy-step3`)**:
-  - Orchestrator `worker-command = agy ...` support in `tasks.rs` and `coord.rs`: `tasks::at_once_allowed` accepts
-    plain `agy` (`--model`, `--effort`, `--approval-mode default|plan`) while holding bypass flags (`--yolo`,
-    `--no-sandbox`, `--bypass-sandbox`, `--approval-mode` other than `default`/`plan`, `--sandbox=false`), and
+  - Orchestrator `agy` worker environment hygiene in `tasks.rs` and `coord.rs`: `tasks::at_once_allowed` returns
+    `false` for every `agy` command so MCP-created `agy` workers are always held for the person, and
     `coord::worker_env` strips `HAETTY_AGY_SETTINGS`, `HAETTY_AGY_PROXIED` and inherited `HAETTY_AGY_STATUS_LINE`
     before applying the config's `agy-status-line`.
   - `haetty_agy::resume::without_resume` strips `--resume`, `-r`, `--conversation`, `-c` and `--continue` when saving
     an `agy` tab's base arguments in `app.rs`.
-  - `haetty-agy::report` forwards `tool_confirmation_pending` (`toolConfirmationPending`) on `statusLine` payloads as a
-    `PermissionRequest` hook so `Attention::Ask` lights up when `agy` reports a pending confirmation.
+  - `haetty-agy::report` sends `ClientMsg::StatusLine` only on `statusline --agy` (never a synthetic
+    `PermissionRequest` ask, which would never clear without hooks).
 - **Stage AGY3 (daemon/proxy E2E built on `windows/agy-haetty-agy-step3`; windowed scripts open)**:
   - End-to-end daemon/CLI integration test `crates/haetty-gui/tests/agy.rs` (fake `agy` exercising `hook --agy-hooks`
     `--print` / `--install` / `--uninstall`, `agy-status-line` default-off and enabled `--settings` injection,
-    `hook --agy` `{}` stdout, `statusline --agy` with `tool_confirmation_pending`, in-memory `edit_file` diff view with
+    `hook --agy` `{}` stdout, `statusline --agy` without setting `Attention::Ask`, in-memory `edit_file` diff view with
     no `agy-session-*.json` state file, `rootConversationId` top-level conversation switch and `invoke_subagent` sidebar
-    tree, project-`.agents`-only `GetToolset`, idle-`agy` message-send refusal, and `bin/agy` shell proxy rules).
+    tree, project-`.agents`-only `GetToolset` isolated from Claude tabs and `~`, idle-`agy` message-send refusal,
+    `agy -p` isolation inside a `claude` tab, and `bin/agy` shell proxy rules).
   - Windowed E2E scripts `scripts/e2e/agy.sh` (registered in `run-all.sh` on `kramers`) and
     `scripts/e2e/windows/agy.ps1` (quiet desktop) remain open.
 - **Stage AGY4 (for Claude Code / `kramers` + person's review)**:

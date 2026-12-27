@@ -203,6 +203,28 @@ fn agy_hooks_statusline_switch_diffs_subagents_toolset_and_message_refusal_work_
     let root_id_2 = "c5d87e54-3006-41f0-9c6e-23e9f12a4380";
     let child_id = "a1b2c3d4-1111-4222-8333-444455556666";
 
+    agy_statusline(
+        &dir,
+        &ep,
+        &sid,
+        &format!(
+            r#"{{"session_id":"{root_id}","cwd":"{}","tool_confirmation_pending":true,"model":{{"id":"Gemini Carbon (High)","display_name":"Gemini Carbon (High)"}},"context_window":{{"used_percentage":37,"total_input_tokens":5000,"context_window_size":524288}},"cost":{{"estimated":0.0425}}}}"#,
+            json_esc(&ws)
+        ),
+    );
+    let end = Instant::now() + Duration::from_secs(5);
+    let st = loop {
+        let s = gui.claude_state(&sid).unwrap();
+        if s.context_pct == Some(37.0) {
+            break s;
+        }
+        assert!(Instant::now() < end, "statusline update did not arrive: {s:?}");
+        std::thread::sleep(Duration::from_millis(30));
+    };
+    assert_eq!(info(&gui, &sid).attention, Attention::None, "a statusLine-only run never sets asks");
+    assert_eq!(st.cost_usd, Some(0.0425));
+    assert_eq!((st.model.as_str(), st.effort.as_str()), ("Gemini Carbon", "high"));
+
     agy_hook(
         &dir,
         &ep,
@@ -227,27 +249,7 @@ fn agy_hooks_statusline_switch_diffs_subagents_toolset_and_message_refusal_work_
     );
     assert!(info(&gui, &sid).busy);
     assert_eq!(info(&gui, &sid).turns, 0);
-
-    agy_statusline(
-        &dir,
-        &ep,
-        &sid,
-        &format!(
-            r#"{{"session_id":"{root_id}","cwd":"{}","tool_confirmation_pending":true,"model":{{"id":"Gemini Carbon (High)","display_name":"Gemini Carbon (High)"}},"context_window":{{"used_percentage":37,"total_input_tokens":5000,"context_window_size":524288}},"cost":{{"estimated":0.0425}}}}"#,
-            json_esc(&ws)
-        ),
-    );
-    let end = Instant::now() + Duration::from_secs(5);
-    let st = loop {
-        let s = gui.claude_state(&sid).unwrap();
-        if s.context_pct == Some(37.0) && info(&gui, &sid).attention == Attention::Ask {
-            break s;
-        }
-        assert!(Instant::now() < end, "statusline update did not arrive: {s:?}");
-        std::thread::sleep(Duration::from_millis(30));
-    };
-    assert_eq!(st.cost_usd, Some(0.0425));
-    assert_eq!((st.model.as_str(), st.effort.as_str()), ("Gemini Carbon", "high"));
+    assert_eq!(info(&gui, &sid).attention, Attention::None);
 
     let src_file = ws.join("src").join("lib.rs");
     std::fs::write(&src_file, "pub fn answer() -> i32 {\n    1\n}\n").unwrap();

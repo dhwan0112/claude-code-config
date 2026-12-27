@@ -14,24 +14,14 @@ const SNAPSHOT_BUDGET: Duration = Duration::from_millis(150);
 const DIAL: Duration = Duration::from_millis(50);
 const MAX_STDIN: u64 = 16 << 20;
 
-const CLAUDE_ENV_MARKERS: &[&str] = &[
-    "CLAUDECODE",
-    "CLAUDE_CODE_ENTRYPOINT",
-    "CLAUDE_CODE_CHILD_SESSION",
-    "CLAUDE_CODE_MESSAGING_SOCKET",
-    "CLAUDE_CODE_MESSAGING_TOKEN",
-    "CLAUDE_CODE_BRIDGE_SESSION_ID",
-    "CLAUDE_CODE_SESSION_ID",
-    "CLAUDE_CODE_SESSION_ATTENDED",
-    "CLAUDE_PID",
-];
+pub const CHILD_MARKERS: &[&str] = &haetty_proto::CHILD_MARKERS;
 
 pub fn inside_claude_code() -> bool {
     inside_claude_env(|k| std::env::var_os(k))
 }
 
 fn inside_claude_env(mut get: impl FnMut(&str) -> Option<std::ffi::OsString>) -> bool {
-    CLAUDE_ENV_MARKERS.iter().any(|k| get(k).is_some_and(|v| !v.is_empty()))
+    CHILD_MARKERS.iter().any(|k| get(k).is_some_and(|v| !v.is_empty()))
 }
 
 pub enum Kind {
@@ -89,29 +79,8 @@ fn run(kind: Kind, session: String, ts_ms: u64, end: Instant) -> Option<()> {
     match kind {
         Kind::StatusLine => {
             let mapped = translate::statusline(&parsed);
-            let msg = ClientMsg::StatusLine { session: Some(session.clone()), json: Secret(mapped.to_string()), ts_ms };
+            let msg = ClientMsg::StatusLine { session: Some(session), json: Secret(mapped.to_string()), ts_ms };
             client.send(&msg).ok()?;
-            let asking = parsed
-                .get("tool_confirmation_pending")
-                .or_else(|| parsed.get("toolConfirmationPending"))
-                .and_then(Json::bool)
-                .unwrap_or(false);
-            if asking {
-                let sid = parsed.get("session_id").and_then(Json::str).unwrap_or_default();
-                let ask_payload = crate::json::obj([
-                    ("haetty_agy", Json::Bool(true)),
-                    ("session_id", crate::json::s(sid)),
-                    ("tool_name", crate::json::s("agy")),
-                ]);
-                let ask_msg = ClientMsg::Hook {
-                    session: Some(session),
-                    event: "PermissionRequest".into(),
-                    json: Secret(ask_payload.to_string()),
-                    ts_ms: ts_ms.saturating_add(1),
-                    snapshot: None,
-                };
-                client.send(&ask_msg).ok()?;
-            }
         }
         Kind::Hook(event) => {
             let snapshot = if event.ends_with("ToolUse") { timed_snapshot(&event, &input) } else { None };
@@ -150,9 +119,11 @@ mod tests {
 
     #[test]
     fn ignores_reports_when_a_claude_code_child_marker_is_set() {
+        assert_eq!(CHILD_MARKERS, &haetty_proto::CHILD_MARKERS);
+        assert!(CHILD_MARKERS.contains(&"CLAUDE_CODE_ENTRYPOINT"));
         assert!(!inside_claude_env(|_| None));
         assert!(!inside_claude_env(|k| (k == "CLAUDECODE").then(|| OsString::from(""))));
-        for key in ["CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SESSION_ID", "CLAUDE_PID"] {
+        for &key in CHILD_MARKERS {
             assert!(inside_claude_env(|k| (k == key).then(|| OsString::from("1"))), "{key}");
         }
     }

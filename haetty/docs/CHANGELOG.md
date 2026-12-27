@@ -46,15 +46,15 @@ candidate (`dfe581e`), which was cut from `main` `2bde57b` before they were merg
   messages between sessions could be typed into an idle `agy`.
 - New setting `agy-status-line` (off by default): only with it do `agy` tabs start with a `--settings` that adds haetty's
   status line. The Tools section reads the project's `.agents` only, nothing under `~/.gemini`.
-- Orchestrator workers and end-to-end tests (`windows/agy-haetty-agy-step3`, record
-  `docs/history/2026-12-27-windows-agy-step3.md`): `worker-command = agy` passes `tasks::at_once_allowed` unless bypass
-  flags (`--yolo`, `--no-sandbox`, `--bypass-sandbox`, `--approval-mode` other than `default`/`plan`, `--sandbox=false`)
-  are present, `coord::worker_env` strips inherited `HAETTY_AGY_*` variables before applying `agy-status-line`, saved
-  `agy` tabs strip `--conversation` as well as `--resume`, `statusline --agy` maps `tool_confirmation_pending` to
-  `Attention::Ask`, an `agy -p` run inside a Claude Code tab never alters the Claude tab's state, `Pick::Message`
-  re-checks `runs_agy` before `orch::send`, `GetToolset` isolates `.agents` counts to `agy` tabs and skips `~/.agents`
-  when a tab opens in the home folder, and `crates/haetty-gui/tests/agy.rs` verifies the full daemon and shell-proxy
-  lifecycle.
+- Orchestrator workers, environment markers and end-to-end tests (`windows/agy-haetty-agy-step3`, record
+  `docs/history/2026-12-27-windows-agy-step3.md`): MCP-created `agy` workers are always held (`tasks::at_once_allowed`
+  is `false` for every `agy` command), `coord::worker_env` strips inherited `HAETTY_AGY_*` variables before applying
+  `agy-status-line`, `CLAUDE_CODE_ENTRYPOINT` joins `haetty_core::CHILD_MARKERS` (`haetty_proto::CHILD_MARKERS`,
+  stripped from every spawned tab's environment as well as checked by `haetty-agy::report`), saved `agy` tabs strip
+  `--conversation` as well as `--resume`, `statusline --agy` never emits a synthetic `PermissionRequest` ask, an
+  `agy -p` run inside a Claude Code tab never alters the Claude tab's state, `Pick::Message` re-checks `runs_agy`
+  before `orch::send`, `GetToolset` isolates `.agents` counts to `agy` tabs and skips `~/.agents` when a tab opens in
+  the home folder, and `crates/haetty-gui/tests/agy.rs` verifies the full daemon and shell-proxy lifecycle.
 - Windows: unit, library and `tests/agy.rs` end-to-end tests verified; Linux gate, windowed E2E scripts and AGY4 remain
   for `kramers` / Claude Code.
 
