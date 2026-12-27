@@ -526,6 +526,18 @@ pub fn end_all(jobs: &[&Job], limit: Duration) {
     }
 }
 
+pub fn join_within(threads: Vec<std::thread::JoinHandle<()>>, limit: Duration) -> usize {
+    let until = Instant::now() + limit;
+    while threads.iter().any(|t| !t.is_finished()) && Instant::now() < until {
+        std::thread::sleep(POLL);
+    }
+    let (done, left): (Vec<_>, Vec<_>) = threads.into_iter().partition(|t| t.is_finished());
+    for t in done {
+        let _ = t.join();
+    }
+    left.len()
+}
+
 static STOP: AtomicBool = AtomicBool::new(false);
 
 #[cfg(unix)]
@@ -916,6 +928,35 @@ mod tests {
             }
         }
         haetty_testkit::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn join_within_waits_for_threads_that_end_and_counts_one_that_does_not() {
+        let stop = Arc::new(AtomicBool::new(false));
+        let quick: Vec<_> = (0..3)
+            .map(|_| {
+                let s = stop.clone();
+                std::thread::spawn(move || {
+                    while !s.load(Ordering::SeqCst) {
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
+                })
+            })
+            .collect();
+        stop.store(true, Ordering::SeqCst);
+        assert_eq!(join_within(quick, Duration::from_secs(5)), 0);
+        let held = Arc::new(AtomicBool::new(false));
+        let h = held.clone();
+        let slow = std::thread::spawn(move || {
+            while !h.load(Ordering::SeqCst) {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        });
+        let t0 = Instant::now();
+        assert_eq!(join_within(vec![slow], Duration::from_millis(100)), 1);
+        assert!(t0.elapsed() >= Duration::from_millis(100) && t0.elapsed() < Duration::from_secs(2));
+        held.store(true, Ordering::SeqCst);
+        assert_eq!(join_within(vec![], Duration::from_secs(1)), 0);
     }
 
     #[test]

@@ -33,6 +33,7 @@ pub(super) struct Transfers {
     recent: Option<Recent>,
     dropped: Vec<PathBuf>,
     drop_gen: u64,
+    counting: Vec<std::thread::JoinHandle<()>>,
 }
 
 impl Transfers {
@@ -577,8 +578,12 @@ impl Win {
             let r = transferrun::dry_count(&plan, &stop);
             let _ = proxy.send_event(UserEvent::Transfer(Event::Counted(id, r)));
         });
-        if spawned.is_err() {
-            p.count = Count::Unknown;
+        match spawned {
+            Ok(h) => {
+                self.transfers.counting.retain(|t| !t.is_finished());
+                self.transfers.counting.push(h);
+            }
+            Err(_) => p.count = Count::Unknown,
         }
     }
 
@@ -623,5 +628,9 @@ impl Win {
             log::info!("transfers: the window closes: {} running transfer(s) cancelled", jobs.len());
         }
         transferrun::end_all(&jobs, transferrun::GRACE + Duration::from_secs(1));
+        let left = transferrun::join_within(std::mem::take(&mut self.transfers.counting), Duration::from_secs(2));
+        if left > 0 {
+            log::warn!("transfers: the window closes: {left} dry run(s) did not end in 2 s");
+        }
     }
 }
