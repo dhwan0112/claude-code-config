@@ -6,6 +6,9 @@ use haetty_testkit::platform::{os, shell};
 #[cfg(unix)]
 const PROBE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/helpers/probe.py");
 
+const QUERIES_DONE: Duration = Duration::from_secs(if cfg!(windows) { 30 } else { 20 });
+const INPUT_READY: Duration = Duration::from_secs(if cfg!(windows) { 30 } else { 10 });
+
 const PS: &str = "$e = [char]27; $a = [char]7; $st = \"$e\" + [char]92; \
      [Console]::OutputEncoding = [Text.Encoding]::UTF8; function w($t) { [Console]::Write($t) }; \
      function val($n) { $x = [Environment]::GetEnvironmentVariable($n); if ($null -eq $x) { 'unset' } else { $x } }; ";
@@ -221,7 +224,7 @@ fn answers_startup_queries() {
     let s = spawn(&["python3", PROBE, "queries"], 100, 30);
     #[cfg(windows)]
     let (s, _dir) = spawn_win_probe("queries", 100, 30);
-    wait_text(&s, "DONE", Duration::from_secs(30));
+    wait_text(&s, "DONE", QUERIES_DONE);
     assert_eq!(line_with(&s, "XTVERSION="), format!("XTVERSION=\\eP>|{XTVERSION}\\e\\"));
     assert_eq!(line_with(&s, "DECRQM_2026="), "DECRQM_2026=\\e[?2026;2$y");
     assert_eq!(line_with(&s, "KITTY_Q="), "KITTY_Q=\\e[?0u");
@@ -335,7 +338,7 @@ fn encodes_keys_mouse_paste_focus() {
     let s = spawn(&["python3", PROBE, "echo-input", "1006", "1003", "2004", "1004", "kitty=1"], 80, 30);
     #[cfg(windows)]
     let (s, _dir) = spawn_win_probe("echo-input", 80, 30);
-    wait_text(&s, "READY", Duration::from_secs(30));
+    wait_text(&s, "READY", INPUT_READY);
     let h = &s.handle;
     let gs = GridSize::new(80, 30);
 
