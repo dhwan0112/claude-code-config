@@ -499,9 +499,9 @@ mod tests {
         }
 
         let make_crasher = |path: &std::path::Path| {
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             #[cfg(windows)]
             {
-                std::fs::create_dir_all(path.parent().unwrap()).unwrap();
                 std::fs::write(path, haetty_testkit::fake::failing_exe("")).unwrap();
             }
             #[cfg(unix)]
@@ -510,6 +510,7 @@ mod tests {
             }
         };
         let make_sleeper = |path: &std::path::Path| {
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             #[cfg(windows)]
             {
                 haetty_testkit::fake::recording(path);
@@ -533,9 +534,8 @@ mod tests {
         make_sleeper(&prev_exe);
         make_crasher(&new_exe);
         super::layout::activate(&opt, &link, "0.90.1").unwrap();
-        let launched =
-            super::launcher(&super::Form::Versioned { opt: opt.clone(), link: link.clone(), current: "0.90.1".into() });
-        let started_marker = PathBuf::from(format!("{}.started", launched.display()));
+        let started_marker = PathBuf::from(format!("{}.started", prev_exe.display()));
+        let ended_marker = PathBuf::from(format!("{}.ended", prev_exe.display()));
 
         let mut cmd = Command::new(std::env::current_exe().unwrap());
         cmd.args(["--exact", "updater::tests::rollback_spawn_does_not_inherit_parent_stdio_pipes", "--nocapture"])
@@ -578,7 +578,6 @@ mod tests {
 
         let _ = t_out.join();
         let _ = t_err.join();
-        let ended_marker = PathBuf::from(started_marker.to_string_lossy().replace(".started", ".ended"));
         let cleanup_wait = Instant::now();
         while !ended_marker.exists() && cleanup_wait.elapsed() < Duration::from_secs(6) {
             std::thread::sleep(Duration::from_millis(100));
