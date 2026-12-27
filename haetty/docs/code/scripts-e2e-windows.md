@@ -749,6 +749,26 @@ $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File start-folder.ps1 -E
   in System32 opens at home; `start-folder = home` in the file wins over a terminal start; `--start-folder launch`
   wins over a shortcut-like start; a restored tab opens in its own folder.
 
+### `scripts/e2e/windows/windows.ps1`
+
+Multi-window lifecycle, geometry, and session restore on Windows (Linux `windows.sh`, stage MW1). Runs while the PC is
+in use on a quiet desktop (`Start-Quiet` and `Quiet-Chord`/`Quiet-Type` from `quiet.ps1`); no key or pointer input is
+sent to the desktop in use.
+
+```text
+$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File windows.ps1 -Exe C:\...\haetty.exe
+```
+
+- Covers all ten sections of `windows.sh` in order: (1) Move tab to new window, `w1.tsv`/`w2.tsv`/`windows.tsv`/
+  `last.tsv` mirror, (1a) GUIs killed with daemon alive, (1b) GUIs and daemon stopped; (2) `HAETTY_ATTACH` shared
+  session and `WM_CLOSE` per-window vs last-window close; (3) saved on missing monitor `HDMI-9` clamped inside the real
+  monitor; (4) moved and resized window saved and restored to position and inner size; (5) working set and private bytes
+  across three windows (`w3`); (6) saved at a different scale restored in cells (`100x30`, width < 3000 px); (7) old
+  MV1 `last.tsv` with `#layout` split restored; (8) second start joins as `w2` without rotating `previous.tsv`;
+  (9) two windows closed within 1 s reopen together while a 6 s gap reopens only `w1` and puts `w2`'s tab in
+  `closed.tsv`; (10) maximized state (`ShowWindow` / `IsZoomed`) saved and restored across `WM_CLOSE`, plus leftover
+  process check.
+
 Quiet mode (`lib.ps1`): with `HAETTY_E2E_QUIET=1`, `Start-Gui` and `kit.ps1`'s `Open-Gui` start the window on the
 desktop `haetty-e2e-quiet-PID` (`Start-Quiet` of `quiet.ps1`), `Require-Idle` does not wait for an idle desktop,
 input of the person does not stop the script, and `Keys` and `Palette` post their keys to that window (`Quiet-Keys`).
