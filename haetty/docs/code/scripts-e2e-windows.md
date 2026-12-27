@@ -360,6 +360,19 @@ pwsh -NoProfile -File scripts\e2e\windows\remote-messages.ps1 -Exe C:\...\releas
 - First run 2026-12-23 (`-NoKeys`, build of `windows/2026-12-23-check`): 16 passed, 0 failed, 3 runs of 3; the two
   palette checks and the run with keys not yet.
 
+### `scripts/e2e/windows/remote-task.ps1`
+
+Remote workers (`task new --host`, `wait worker --host`, `handoff --host`) end to end on Windows (Linux `remote-task.sh`; stage R7), against the test sshd of `sshd.ps1` with `HAETTY_E2E_QUIET=1` (no keys or pointer moves on the desktop in use).
+
+```text
+$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"
+pwsh -NoProfile -File scripts\e2e\windows\remote-task.ps1 -Exe C:\...\release\haetty.exe [-GitRoot <Git for Windows>]
+```
+
+- Uses a recording `ssh.exe` first on PATH, a compiled fake remote `claude.exe` worker (`RemoteFakeWorker`) configured via `worker-command`, and an MSYS `haetty` wrapper under the fixture's `RemoteHome\.local\bin` (which can spoof `--version` for version-mismatch checks). Everything on both sides stays inside `HAETTY_TEST_TMP` with `HAETTY_INSTANCE=dev`.
+- Opens the local window on `Quiet-Desktop` via a restored `last.tsv` tab for `test-r` (no keys needed) so the bridge comes up and the local Workers view tracks remote worker states across disconnect and reconnect.
+- Checks: host without `daemon = yes` (no ssh run), missing repo / missing base commit refusals, version mismatch refusals on `task new`/`wait worker`/`handoff`, bad CLI usage, `task new --host --json` with shell metacharacters in title (no injection), brief on stdin (not in ssh argv, no forwarding options), `wait worker --host` (verified, timeout 124, unknown task 1), `sshd` drop and reconnect while worker keeps running, `handoff --host` (`new-tab` and `new-window` refusal), and permission-ask message queuing (`0` bytes delivered). Without Git for Windows' `sshd.exe`: SKIP, exit 0.
+
 ### `scripts/e2e/windows/remote.ps1`
 
 Remote-daemon tabs on Windows (stage R2, design/14 §14.8-§14.9; counterpart of `scripts/e2e/remote.sh`). The remote is a second haetty instance on this machine (own pipe, state, config and home in the run folder) behind the test sshd of `sshd.ps1` (MSYS sshd.exe on 127.0.0.1, POSIX login shell) with `ssh-host.NAME.daemon = yes`; the local side is a dev instance of the same run folder.
