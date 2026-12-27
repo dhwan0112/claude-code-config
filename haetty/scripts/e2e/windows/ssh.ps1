@@ -541,7 +541,7 @@ $mine = @(foreach ($row in @(Get-CimInstance Win32_Process)) {
         if ($row.ProcessId -eq $PID -or -not ($under -or ($row.CommandLine -and $named.IsMatch($row.CommandLine)))) { continue }
         $proc = Get-Process -Id $row.ProcessId -ErrorAction SilentlyContinue
         $start = $null
-        try { $start = $proc.StartTime } catch {}
+        try { [void]$proc.Handle; if (-not $under -or $proc.Path -ieq $row.ExecutablePath) { $start = $proc.StartTime } } catch {}
         if ($start) { [pscustomobject]@{ Id = [int]$row.ProcessId; Start = $start; Name = $row.Name; Under = $under } }
     })
 if (-not $mine.Count) { Ok "no process of this run is left (none whose program lies in the run's folder, none whose command line names that folder)" } else { Bad "leftovers" (($mine | ForEach-Object { "$($_.Id) $($_.Name)$(if (-not $_.Under) { ' (its command line names the folder; not stopped here)' })" }) -join ', ') }

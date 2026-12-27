@@ -258,11 +258,18 @@ function LastNames { (Last | ForEach-Object { $f = $_ -split "`t"; "$($f[0])|$($
 function Report([string]$Session, [string]$Kind, [string]$Json) {
     [void](Run-Haetty ($Kind -split ' ') $Json @{ HAETTY_SESSION_ID = $Session })
 }
+function Own-Process($ProcessId) {
+    try {
+        $p = [Diagnostics.Process]::GetProcessById([int]$ProcessId); [void]$p.Handle
+        if ($p.StartTime -gt [Diagnostics.Process]::GetCurrentProcess().StartTime) { return $p }
+    } catch {}
+}
+function Test-Pipe { $env:HAETTY_INSTANCE -ceq "dev" -and $env:HAETTY_SOCKET -match '^\\\\\.\\pipe\\haetty-(e2e|test)-.*\d' }
 function Stop-Gui {
-    $d = $null; try { $d = (Status).daemon_pid } catch {}
-    if ($script:Gui -and -not $script:Gui.HasExited) { Stop-Process -Id $script:Gui.Id -ErrorAction SilentlyContinue }
+    $d = $null; if (Test-Pipe) { try { $d = Own-Process (Status).daemon_pid } catch {} }
+    if ($script:Gui) { try { if (-not $script:Gui.HasExited) { $script:Gui.Kill() } } catch {} }
     Start-Sleep 1
-    if ($d) { Stop-Process -Id $d -ErrorAction SilentlyContinue }
+    if ($d) { try { if (-not $d.HasExited) { $d.Kill() } } catch {} }
     Start-Sleep 1
 }
 $script:GitExe = (Get-Command git.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source

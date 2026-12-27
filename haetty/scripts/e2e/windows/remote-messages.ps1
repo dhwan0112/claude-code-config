@@ -178,7 +178,7 @@ try {
     }
 
     $g = $script:Gui
-    Stop-Process -Id $g.Id -ErrorAction SilentlyContinue
+    if (-not $g.HasExited) { $g.Kill() }
     [void]$g.WaitForExit(20000)
     $r = Here-Cli @("send", "test-r:t1", "nobody holds the link")
     if ($r.rc -eq 1 -and $r.all.Contains("test-r: not connected (no window holds its link)")) { Ok "the window closed: the sender gets 'not connected' at once" } else { Bad "closed" (Show $r) }

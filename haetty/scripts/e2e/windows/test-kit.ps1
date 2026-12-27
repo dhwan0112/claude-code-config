@@ -45,6 +45,11 @@ public static class HW {
 function Check([bool]$c, [string]$m) { if ($c) { Ok $m } else { Bad $m "" } }
 $ps = Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\powershell.exe"
 function New-Child { $new = Start-Process -FilePath $ps -ArgumentList "-NoProfile", "-NonInteractive", "-Command", "Start-Sleep 60" -WindowStyle Hidden -PassThru; [void]$new.Handle; $new }
+foreach ($name in "Own-Process", "Test-Pipe", "Stop-Gui") {
+    $tree = [Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot "lib.ps1"), [ref]$null, [ref]$null)
+    $def = $tree.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name }, $true)
+    . ([scriptblock]::Create($def.Extent.Text))
+}
 $W = Join-Path ([IO.Path]::GetTempPath()) "haetty-no-such-folder-$PID"
 $mine = New-Child; $given = New-Child; $cim = New-Child
 try {
@@ -64,6 +69,25 @@ try {
     Check ([HaettyStops]::Count -eq 0) "the list is empty afterwards"
 } finally {
     foreach ($child in $mine, $given, $cim) { if (-not $child.HasExited) { $child.Kill() } }
+}
+$daemon = New-Child
+$kept = $env:HAETTY_INSTANCE, $env:HAETTY_SOCKET
+function Status { [pscustomobject]@{ daemon_pid = $daemon.Id } }
+try {
+    $older = (Get-CimInstance Win32_Process -Filter "ProcessId=$PID").ParentProcessId
+    Check ($null -eq (Own-Process $older) -and $null -eq (Own-Process $PID) -and $null -eq (Own-Process $null)) "a process older than the script is not its own"
+    $script:Gui = $null
+    foreach ($pipe in @("", ""), @("dev", ""), @("", "\\.\pipe\haetty-e2e-kit-$PID"), @("stable", "\\.\pipe\haetty-e2e-kit-$PID"), @("dev", "\\.\pipe\haetty-stable-1")) {
+        $env:HAETTY_INSTANCE = $pipe[0]; $env:HAETTY_SOCKET = $pipe[1]
+        Stop-Gui
+        Check (-not $daemon.HasExited) "Stop-Gui leaves the daemon alone with instance '$($pipe[0])' and pipe '$($pipe[1] -replace '\d+$', 'N')'"
+    }
+    $env:HAETTY_INSTANCE = "dev"; $env:HAETTY_SOCKET = "\\.\pipe\haetty-e2e-kit-$PID"
+    Stop-Gui
+    Check ($daemon.WaitForExit(5000)) "Stop-Gui ends the daemon of the run's own pipe"
+} finally {
+    $env:HAETTY_INSTANCE = $kept[0]; $env:HAETTY_SOCKET = $kept[1]
+    if (-not $daemon.HasExited) { $daemon.Kill() }
 }
 foreach ($what in "a click", "a click with Shift", "a drag", "a pointer move", "bringing the window to the front", "bringing the other window to the front") {
     $said = @(& (Get-Process -Id $PID).Path -NoProfile -File $PSCommandPath -Refuse $what 6>&1 | ForEach-Object { "$_" }); $rc = $LASTEXITCODE
