@@ -14,8 +14,13 @@ fn marked(marker: &str, input: &std::path::Path) -> haetty_proto::wire::CreateSp
     }
     #[cfg(windows)]
     {
-        let _ = input;
-        spec("cmd", &["/c", &format!("echo {marker}& ping -n 120 127.0.0.1 > nul")])
+        let f = input.display().to_string().replace('\'', "''");
+        let s = format!(
+            "[IO.File]::WriteAllText('{f}', ''); Write-Output '{marker}'; \
+             while ($true) {{ $k = [Console]::ReadKey($true); [IO.File]::AppendAllText('{f}', [string]$k.KeyChar) }}"
+        );
+        let ps = haetty_testkit::fake::powershell().to_string_lossy().into_owned();
+        spec(&ps, &["-NoProfile", "-NonInteractive", "-Command", &s])
     }
 }
 
@@ -113,7 +118,6 @@ fn observe_only_interface() {
     c.send(&ClientMsg::GetScreen { session: b.clone() }).unwrap();
     assert!(matches!(c.next_reply(Duration::from_secs(5)), Some(DaemonMsg::Denied { .. })));
     std::thread::sleep(Duration::from_millis(500));
-    #[cfg(unix)]
     assert_eq!(std::fs::read_to_string(&b_in).unwrap_or_default(), "", "nothing reached the program");
     assert!(o.screen(&a).is_err(), "A is still not observable");
 
