@@ -541,11 +541,12 @@ try {
     if ($rzA -eq 0) { Ok "(A) the restored sessions started at their pane's size: no resize line" } else { Bad "(A) resizes" "$rzA lines" }
     if (@($tailA | Where-Object { $_.Contains("panes: restoring a Some(Cols) split, focus 2") }).Count -ge 1) { Ok "(A) the GUI restored the side-by-side split with the focus on pane 2" } else { Bad "(A) log" (($tailA | Where-Object { $_.Contains("panes:") } | Select-Object -Last 2) -join " | ") }
     $lastA = if (Test-Path -LiteralPath $last) { @([IO.File]::ReadAllText($last) -split "`r?`n" | Where-Object { $_ }) } else { @() }
-    if (@($lastA | Where-Object { $_.StartsWith("#layout cols=0,0.5,1 rows=0,1 ") }).Count -eq 1) { Ok "(A) the tab set is written again with its layout line" } else { Bad "(A) layout line" (($lastA | Where-Object { $_.StartsWith("#") }) -join " | ") }
+    $rewrittenA = ($lastA.Count -gt 0 -and $lastA[0] -ne "# panes.ps1")
+    if ($rewrittenA -and @($lastA | Where-Object { $_.StartsWith("#layout cols=0,0.5,1 rows=0,1 ") }).Count -eq 1) { Ok "(A) the tab set is written again with its layout line" } else { Bad "(A) layout line" "rewritten=$rewrittenA $(($lastA | Where-Object { $_.StartsWith('#') }) -join ' | ')" }
     $bodyA = @($lastA | Where-Object { -not $_.StartsWith("#") })
     $a0 = @($bodyA | Where-Object { ($_ -split "`t")[11] -eq "0" }).Count
     $a1 = @($bodyA | Where-Object { ($_ -split "`t")[11] -eq "1" }).Count
-    if ($a0 -eq 3 -and $a1 -eq 1 -and ($a0 + $a1) -eq $bodyA.Count) { Ok "(A) every row has the pane column: three tabs in pane 0, one in pane 1" } else { Bad "(A) pane column" "$a0/$a1 of $($bodyA.Count)" }
+    if ($rewrittenA -and $a0 -eq 3 -and $a1 -eq 1 -and ($a0 + $a1) -eq $bodyA.Count) { Ok "(A) every row has the pane column: three tabs in pane 0, one in pane 1" } else { Bad "(A) pane column" "rewritten=$rewrittenA $a0/$a1 of $($bodyA.Count)" }
     Stop-Both
 
     Remove-Item -Recurse -Force "$W\state\tabs" -ErrorAction SilentlyContinue
