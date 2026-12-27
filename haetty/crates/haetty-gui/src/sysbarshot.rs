@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 use haetty_core::theme::Theme;
-use haetty_core::{CellFlags, Snapshot};
+use haetty_core::{Cell, CellFlags, Snapshot};
 
 use crate::font::Fonts;
 use crate::panes::{Panes, Rect, Split};
@@ -390,6 +390,67 @@ fn grid_shots() -> Vec<Shot> {
         }
     }
     out
+}
+
+#[test]
+fn a_view_only_session_larger_than_the_window_is_clipped_above_the_bar_rows() {
+    let t = Theme::base();
+    let input = look::kdh02();
+    let slots = Slots::freeze(&input);
+    for (cols, rows) in GRIDS {
+        for side in [Side::Right, Side::Left] {
+            let at = place(Ask { cols, rows, on: true, side, sidebar: 0 }, &slots);
+            let bar = at.lay(&input, &slots).expect("a bar while on");
+            let (sc, sr) = (cols + 40, rows + 20);
+            let screen = Snapshot {
+                cols: sc,
+                rows: sr,
+                default_fg: t.foreground,
+                default_bg: t.background,
+                cells: (0..usize::from(sc) * usize::from(sr))
+                    .map(|_| Cell { text: "v".into(), ..Default::default() })
+                    .collect(),
+                ..Default::default()
+            };
+            let c = Compose {
+                screen: &screen,
+                accents: &t.palette,
+                cols,
+                rows,
+                tab_bar: None,
+                status: None,
+                panel: None,
+                diff: None,
+                dock: 0,
+                palette: None,
+                hint: None,
+                link: None,
+                settings: None,
+                gear: None,
+                panes: vec![],
+                sep: None,
+            };
+            let snap = at.compose(Some(&bar), c);
+            let (w, body) = (usize::from(cols), usize::from(at.body()));
+            let name = format!("{cols}x{rows} {side:?}");
+            assert_eq!(usize::from(rows) - body, bar.rows, "{name}: the bar's rows");
+            for y in 0..body {
+                for x in 0..w {
+                    let c = &snap.cells[y * w + x];
+                    assert!(c.text == "v" && !c.flags.has(CellFlags::HAETTY_UI), "{name}: the session at {x},{y}");
+                }
+            }
+            for k in 0..bar.rows {
+                let y = body + k;
+                let row = &snap.cells[y * w..(y + 1) * w];
+                assert!(
+                    row.iter().all(|c| c.flags.has(CellFlags::HAETTY_UI) && c.text != "v"),
+                    "{name}: the session on bar row {k}"
+                );
+                assert_eq!(look::text_at(&snap, y, bar.x0, bar.width), bar.row_text(k), "{name}: bar row {k}");
+            }
+        }
+    }
 }
 
 #[test]

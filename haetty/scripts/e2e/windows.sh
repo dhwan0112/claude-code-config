@@ -107,6 +107,7 @@ gpids() {
   done | sort -un
 }
 ngui() { gpids | grep -c .; }
+samplers() { grep -lsx haetty-sysusage /proc/"$1"/task/*/comm 2> /dev/null | wc -l; }
 ngui_is() { [ "$(ngui)" = "$1" ]; }
 tsvpids() { awk -F'\t' '!/^#/ && NF { print $2 }' "$WTSV" 2> /dev/null; }
 allgui() { { gpids; for _p in $(tsvpids); do guipid "$_p" && echo "$_p"; done; } | sort -un; }
@@ -230,12 +231,15 @@ focus "$W2"; key ctrl+shift+2
 waitfor 10 nrun_is 3
 S3=$(sid 3)
 [ -n "$S3" ] && ok "(2) a new tab in w2 (S3)" || bad "(2) S3" "$(nrun) sessions"
+waitfor 10 eval '[ "$(samplers "$G1")" = 1 ] && [ "$(samplers "$G2")" = 1 ]'
+[ "$(samplers "$G1")" = 1 ] && [ "$(samplers "$G2")" = 1 ] && ok "(2) one system bar sampler thread in each window's process" || bad "(2) samplers" "w1 $(samplers "$G1"), w2 $(samplers "$G2")"
 closewin "$G2"
 waitfor 10 attached_is "$S1" 1
 gone "$G2" && [ "$(field "$S1" state)" = running ] && attached_is "$S1" 1 && ok "(2) w2 closed (WM_DELETE_WINDOW): S1 keeps running, attached 1" || bad "(2) shared" "w2 gone: $(gone "$G2" && echo yes || echo no); S1 $(field "$S1" state) attached $(field "$S1" attached)"
 waitfor 10 not_running "$S3"
 not_running "$S3" && ok "(2) S3, shown only in w2, was closed" || bad "(2) S3 kept" "$(field "$S3" state)"
 ! gone "$G1" && ngui_is 1 && ok "(2) w1 still runs" || bad "(2) w1" "$(ngui) windows"
+[ "$(samplers "$G1")" = 1 ] && ok "(2) w1's system bar sampler keeps running after w2 closed" || bad "(2) w1 sampler" "$(samplers "$G1") threads"
 c2=$(rowf w2 12)
 [ -n "$c2" ] && [ "$c2" != 0 ] && ok "(2) windows.tsv: w2 closed ($c2)" || bad "(2) closed column" "'$c2'"
 R1=$(body "$W1F" | cut -f1-4)

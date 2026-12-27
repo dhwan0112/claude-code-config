@@ -178,6 +178,11 @@ pub(super) fn first_place(
     FirstPlace { grid, px, at }
 }
 
+pub(super) fn saved_grid(grid: GridSize, integrated: bool, foot: u16) -> Option<(u16, u16)> {
+    let below = u16::from(integrated).saturating_add(foot);
+    (grid.cols > 0 && grid.rows > 0).then(|| (grid.cols, grid.rows.saturating_sub(below).max(1)))
+}
+
 pub(super) struct StartPlan {
     pub(super) tabs: Vec<SavedTab>,
     pub(super) layout: Option<String>,
@@ -542,10 +547,7 @@ impl Win {
             outer,
             inner: (inner.width, inner.height),
             scale: self.window.scale_factor(),
-            grid: (self.grid.cols > 0 && self.grid.rows > 0).then(|| {
-                let below = u16::from(self.integrated) + self.sysbar_place().foot();
-                (self.grid.cols, self.grid.rows.saturating_sub(below).max(1))
-            }),
+            grid: saved_grid(self.grid, self.integrated, self.sysbar_place().foot()),
             monitor,
         }
     }
@@ -1024,6 +1026,24 @@ mod tests {
             &|_, _| 0,
         );
         assert_eq!((px.grid.cols, px.grid.rows, px.px, px.at), (89, 29, (905, 604), Some((310, 220))));
+    }
+
+    #[test]
+    fn a_saved_size_in_cells_starts_again_with_the_same_session_rows_whatever_the_bar_takes() {
+        for integrated in [false, true] {
+            for (cols, rows, foot) in [(100, 30, 1), (140, 30, 0), (60, 24, 2), (100, 1, 1)] {
+                let bar = move |_: u16, _: u16| foot;
+                let saved = placed(Some(Size::Cells(cols, rows)), None);
+                let first = first_place(&saved, &screen(), layout(), None, (120, 36), integrated, &bar);
+                let again = saved_grid(first.grid, integrated, foot);
+                assert_eq!(again, Some((cols, rows)), "{cols}x{rows}, bar {foot}, title row {integrated}");
+                let next = placed(again.map(|(c, r)| Size::Cells(c, r)), None);
+                let second = first_place(&next, &screen(), layout(), None, (120, 36), integrated, &bar);
+                assert_eq!(second.grid, first.grid, "{cols}x{rows}, bar {foot}: the window does not grow at a restart");
+            }
+        }
+        assert_eq!(saved_grid(GridSize::new(0, 0), false, 1), None);
+        assert_eq!(saved_grid(GridSize::new(80, 2), true, 1), Some((80, 1)));
     }
 
     #[test]
