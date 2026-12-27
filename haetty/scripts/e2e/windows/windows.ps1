@@ -582,6 +582,7 @@ try {
     Write-Host "INFO before the kill: w1 sessions $b1; w2 sessions $b2; $n0 sessions (w2 ready=$s2Ready)"
 
     $d1a = Daemon-Pid
+    Capture-Children
     $killedGuis = Stop-Pids @($g1, $g2)
     [void](Start-Win)
     [void](Wait-For 20 { (Gui-Pids).Count -eq 2 -and (Rows-Live) })
