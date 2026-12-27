@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.13.0 (candidate in preparation, 2026-12-27; not tagged): several windows, the Git screen's G4 and G5, TV1's discovery, TV2's View role
+## 0.13.0 (2026-12-27, candidate): several windows, the Git screen's G4 and G5, TV1's discovery, TV2's View role
 
 **Protocol 34** (`VERSION` in `crates/haetty-proto/src/wire.rs`; 0.12.3 speaks 32). **The number is the rule's**
 (SELF-HOSTING "How often, and which number"): a protocol change ends the `0.12` line, so this is `0.13.0`; the
