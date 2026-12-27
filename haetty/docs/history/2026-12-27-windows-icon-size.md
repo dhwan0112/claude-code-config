@@ -1,6 +1,6 @@
 # 2026-12-27: a larger Windows icon
 
-The person, asked about the taskbar icon (waiting item 75): "아이콘 사이즈 조금키워 윈도우용만" (make the icon a little
+The person, asked about the taskbar icon (waiting item 91): "아이콘 사이즈 조금키워 윈도우용만" (make the icon a little
 larger, Windows only).
 
 ## What changed
@@ -25,4 +25,4 @@ larger, Windows only).
 - `haetty.ico`: eight entries, 16 to 256 px, each byte-identical to its PNG in `windows/png/`, 8-bit RGBA (a script with
   the same checks as `icon.rs`'s test, which is not built on Windows; that test was not run). `haetty-gui` builds and
   links with it.
-- Not checked: the taskbar itself with a build that holds the new icon. Waiting item 75 stays open until then.
+- Not checked: the taskbar itself with a build that holds the new icon. Waiting item 91 stays open until then.
