@@ -15,6 +15,7 @@ if (-not (Test-Path -LiteralPath $headless)) { Write-Host "proxy-tab.ps1: no hae
 $w = Join-Path $run "proxy"; Assert-HaettyPath $w
 foreach ($d in "$w\real", "$w\realcmd", "$w\home", "$w\lonely") { New-Item -ItemType Directory -Force $d | Out-Null }
 . (Join-Path $PSScriptRoot "count.ps1")
+. (Join-Path $PSScriptRoot "own.ps1")
 function Check([bool]$c, [string]$m, [string]$why = "") { if ($c) { Ok $m } else { Bad $m $why } }
 
 function Start-TestDaemon([string]$exe, [string]$tag) {
@@ -30,7 +31,7 @@ function Start-TestDaemon([string]$exe, [string]$tag) {
     $bin = "$w\state-$tag\run\bin"
     for ($i = 0; $i -lt 40 -and -not (Test-Path "$w\state-$tag\events.log"); $i++) { Start-Sleep -Milliseconds 250 }
     Start-Sleep -Milliseconds 500
-    if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
+    if (-not $p.HasExited) { try { $p.Kill() } catch {} }
     $bin
 }
 
@@ -59,7 +60,7 @@ function Invoke-Piped([string]$program, [string[]]$a) {
     $p = [System.Diagnostics.Process]::Start($psi)
     $p.StandardInput.Close()
     $o = $p.StandardOutput.ReadToEndAsync(); $e = $p.StandardError.ReadToEndAsync()
-    if (-not $p.WaitForExit(30000)) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; return [pscustomobject]@{ Code = $null; Out = ""; Err = "did not end within 30 s" } }
+    if (-not $p.WaitForExit(30000)) { try { $p.Kill() } catch {}; return [pscustomobject]@{ Code = $null; Out = ""; Err = "did not end within 30 s" } }
     if (-not ($o.Wait(10000) -and $e.Wait(10000))) { return [pscustomobject]@{ Code = $null; Out = ""; Err = "its output stayed open for 10 s" } }
     [pscustomobject]@{ Code = $p.ExitCode; Out = $o.Result.Trim(); Err = $e.Result.Trim() }
 }
@@ -198,7 +199,7 @@ foreach ($c in $cases) {
     $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
     Set-Env $psi $vars $c.spelling ($c.own -join ';')
     $proc = [System.Diagnostics.Process]::Start($psi)
-    if (-not $proc.WaitForExit(30000)) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }
+    if (-not $proc.WaitForExit(30000)) { try { $proc.Kill() } catch {} }
     $direct = @(if (Test-Path "$dump-direct") { Get-Content "$dump-direct" | Where-Object { $_ -like 'var=*' } })
     $vars.ENV_DUMP_OUT = $dump
     $psi = New-Object System.Diagnostics.ProcessStartInfo $Exe
@@ -209,7 +210,7 @@ foreach ($c in $cases) {
     $proc = [System.Diagnostics.Process]::Start($psi)
     $proc.StandardInput.Close()
     $o = $proc.StandardOutput.ReadToEndAsync(); $e = $proc.StandardError.ReadToEndAsync()
-    if (-not $proc.WaitForExit(30000)) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }
+    if (-not $proc.WaitForExit(30000)) { try { $proc.Kill() } catch {} }
     [void]$o.Wait(10000); [void]$e.Wait(10000)
     $made = "exit $($proc.ExitCode): $(if ($o.IsCompleted) { $o.Result.Trim() } else { '(output still open)' }) $(if ($e.IsCompleted) { $e.Result.Trim() } else { '(errors still open)' })"
     for ($i = 0; $i -lt 120 -and -not (Test-Path $dump); $i++) { Start-Sleep -Milliseconds 250 }
@@ -325,9 +326,12 @@ if (($Shells -split ',') -contains 'gitbash') {
     Check ($r.Rec -match 'arg=--settings') "gitbash 13: with haetty's hook the proxy is first again after .bashrc" $r.Rec
     Remove-Item "$w\home\.bashrc"
 }
-$left = @(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith($w, [StringComparison]::OrdinalIgnoreCase) })
+$left = @(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith("$w\", [StringComparison]::OrdinalIgnoreCase) })
 Check ($left.Count -eq 0) "no process of this run is left" (($left | ForEach-Object { "$($_.ProcessId) $($_.Name)" }) -join ', ')
-foreach ($leftover in $left) { Stop-Process -Id $leftover.ProcessId -Force -ErrorAction SilentlyContinue }
+foreach ($leftover in $left) {
+    $held = Hold-Listed $leftover
+    if ($held) { try { Stop-Held $held } finally { $held.Dispose() } }
+}
 Write-Host "TOTAL proxy-tab.ps1: $(Get-HaettyPassed) passed, $(Get-HaettyFailed) failed"
 Exit-HaettyHeavy
 Complete-HaettyRun (Get-HaettyFailed)

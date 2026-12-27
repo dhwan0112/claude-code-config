@@ -67,7 +67,7 @@ The pass and fail counts of the Windows e2e scripts, dot-sourced by `lib.ps1` (a
 
 ### `scripts/e2e/windows/daemon-crash.ps1`
 
-The daemon dies (ended through a held handle, `own.ps1`, after its path and start time were checked); its sessions' programs must not stay behind, and the GUI keeps its window and tab set. Takes `-Exe`. The window opens on a desktop of its own (`quiet.ps1`), never the one in use; the script sends no key or pointer input. Isolation: `test-guard.ps1` run directory, dev instance. Counts as a heavy job (`Enter-HaettyHeavy`): at most two heavy jobs, Linux and Windows together (`tools/heavy.ps1`). Each session's program and everything under it (powershell, conhost/OpenConsole) must be gone.
+The daemon dies (ended through a held handle, `own.ps1`, after its path and start time were checked); its sessions' programs must not stay behind, and the GUI keeps its window and tab set. Takes `-Exe`. The window opens on a desktop of its own (`quiet.ps1`), never the one in use; the script sends no key or pointer input. Isolation: `test-guard.ps1` run directory, dev instance. Counts as a heavy job (`Enter-HaettyHeavy`): at most two heavy jobs, Linux and Windows together (`tools/heavy.ps1`). Each session's program and everything under it (powershell, conhost/OpenConsole) must be gone. Counts through `count.ps1`; exit code: the number of failed checks. The run folder is removed after a clean run and stays after a failed one.
 
 ### `scripts/e2e/windows/daemon-kill-shells.ps1`
 
@@ -789,14 +789,15 @@ pwsh -File update.ps1 -Old C:\...\haetty-0.90.0.exe -New C:\...\haetty-0.90.1.ex
      [-Ca C:\...\TEST-ONLY-ca.pem] [-SetupOnly]
 ```
 
-- `-From` is the folder `tools\build.ps1 -UpdateTest` prints: `haetty-0.90.0.exe`, `haetty-0.90.1.exe` (`--features update-test` builds with `HAETTY_BUILD_VERSION` 0.90.0 / 0.90.1 and `HAETTY_BUILD_COMMIT` `aaaaaaaaaaaa0000000000000000000000000000` / `bbbbbbbbbbbb0000000000000000000000000000`, the same as `update.sh`) and `fake_release_server.exe`, the TEST-ONLY HTTPS release server (`crates\haetty-update\examples`), started with this run's folder `$W\srv` as its argument and stopped by its PID.
+- `-From` is the folder `tools\build.ps1 -UpdateTest` prints: `haetty-0.90.0.exe`, `haetty-0.90.1.exe` (`--features update-test` builds with `HAETTY_BUILD_VERSION` 0.90.0 / 0.90.1 and `HAETTY_BUILD_COMMIT` `aaaaaaaaaaaa0000000000000000000000000000` / `bbbbbbbbbbbb0000000000000000000000000000`, the same as `update.sh`) and `fake_release_server.exe`, the TEST-ONLY HTTPS release server (`crates\haetty-update\examples`), started with this run's folder `$W\srv` as its argument and stopped through its held process handle.
 - `-Ca`: the test CA the client trusts (default: the checkout's `crates\haetty-update\tests\TEST-ONLY-ca.pem`).
 - Form (a): 0.90.0 as a version folder and junction, then the panel's Download and install, Restart now, 0.90.1 runs with the tab back, Roll back, 0.90.0 again; a version that ends at once (0.90.2, compiled here with Windows PowerShell 5.1: it answers `--version` correctly and ends otherwise) is rolled back by the restart's watch.
 - Form (b): a single haetty.exe replaced while it runs; `haetty.exe.old` stays through the next start (the watched one: what Roll back and the start guard go back to) and is gone at the start after it.
 - The windows run without `HAETTY_INSTANCE` (the update needs the stable instance's rules) with every folder inside the run directory: own pipe, state, config, `LOCALAPPDATA` and `APPDATA`. The real install folder and Start menu are compared before and after.
 - `-SetupOnly`: everything up to the first window (no key is sent, so it runs while the desktop is in use), to check the plumbing.
 - The haetty window must stay in the foreground while it runs.
-- The restarted window's PID is read from the log line "restart: ... started (pid N)", never by name. Every window this run started or took over, and every daemon the log names, is stopped by PID at the end, whatever way the script ends (`Keys` of `lib.ps1` leaves with `exit` when the focus is lost or somebody types); only processes whose executable lies in this run's folder are stopped.
+- Exit code: the number of failed checks; an error of the script counts as one. A run that did not reach its end (an error, or `Keys` leaving with `exit`) keeps its run folder, also when no check had failed, and its last TOTAL line says `stopped before its end`.
+- The restarted window's PID is read from the log line "restart: ... started (pid N)", never by name. Every window this run started or took over, and every daemon the log names, is held through `Hold-Process` (verifying start time and a path inside this run's folder on the held handle) and stopped through that held handle at the end, whatever way the script ends (`Keys` of `lib.ps1` leaves with `exit` when the focus is lost or somebody types); only processes whose executable lies in this run's folder are stopped.
 - The Start menu shortcut is made as `install-stable.ps1` makes it, in the run's own APPDATA, naming `current\haetty.exe`. `Run-Exe` reads a program's stdout through a pipe of its own (haetty.exe is a GUI-subsystem program); one still running after 120 s is ended and counts as a failed check.
 
 ### `scripts/e2e/windows/start-folder.ps1`
@@ -814,6 +815,7 @@ $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File start-folder.ps1 -E
 - Cases: `auto` from a terminal in a folder opens there; `auto` like a shortcut opens at home; `auto` from a terminal
   in System32 opens at home; `start-folder = home` in the file wins over a terminal start; `--start-folder launch`
   wins over a shortcut-like start; a restored tab opens in its own folder.
+- Exit code: the number of failed checks; the run folder stays when there is one.
 
 ### `scripts/e2e/windows/firehose.ps1`
 

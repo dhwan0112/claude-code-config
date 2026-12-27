@@ -8,6 +8,12 @@ $run = Initialize-HaettyGuard -Name HAETTY_TEST_TMP
 Set-HaettyClaudeGuard
 . (Join-Path $PSScriptRoot "quiet.ps1")
 . (Join-Path $PSScriptRoot "own.ps1")
+. (Join-Path $PSScriptRoot "count.ps1")
+function Finish {
+    Write-Host "TOTAL daemon-crash.ps1: $(Get-HaettyPassed) passed, $(Get-HaettyFailed) failed"
+    Complete-HaettyRun (Get-HaettyFailed)
+    exit (Get-HaettyFailed)
+}
 $Exe = (Resolve-Path -LiteralPath $Exe).ProviderPath
 $w = Join-Path $run "crash"; Assert-HaettyPath $w
 foreach ($d in "$w", "$w\state\tabs", "$w\cfg") { New-Item -ItemType Directory -Force $d | Out-Null }
@@ -22,7 +28,7 @@ Start-Sleep 6
 $st = cmd /c "`"$Exe`" status --json" | Out-String | ConvertFrom-Json
 $dp = $st.daemon_pid; $pids = @($st.sessions | ForEach-Object { $_.pid })
 $daemon = Hold-Process $dp -Path $Exe
-if (-not $daemon) { Write-Host "FAIL daemon: pid '$dp' from status is not a process of $Exe that this run started; only this window and what it started are ended"; Stop-HeldTree $gui; exit 1 }
+if (-not $daemon) { Bad "daemon" "pid '$dp' from status is not a process of $Exe that this run started; only this window and what it started are ended"; Stop-HeldTree $gui; Finish }
 $kids = @(Hold-Children $daemon @(Get-CimInstance Win32_Process)); $all = @($kids | ForEach-Object { $_.Id })
 $watch = @($kids) + @($pids | Where-Object { $all -notcontains $_ } | ForEach-Object { Hold-Process $_ $daemon.StartTime })
 $unheld = @($pids | Where-Object { @($watch | ForEach-Object { $_.Id }) -notcontains $_ })
@@ -31,11 +37,12 @@ $before = Get-Content "$w\state\tabs\last.tsv" -Raw
 $daemon.Kill()
 Start-Sleep 5
 $left = @($watch | Where-Object { -not $_.HasExited })
-if ($pids.Count -eq 0 -or $unheld.Count) { Write-Host "FAIL orphans: not measured, $($pids.Count) sessions, no running program for pid $($unheld -join ',')" }
-elseif ($left.Count -eq 0) { Write-Host "PASS no orphans ($((@($pids + $all) | Sort-Object -Unique) -join ','))" }
-else { Write-Host "FAIL orphans: $(($left | ForEach-Object { $_.ProcessName + ':' + $_.Id }) -join ', ')" }
-if (-not $gui.HasExited) { Write-Host "PASS the window stays" } else { Write-Host "FAIL the window closed" }
-if ((Get-Content "$w\state\tabs\last.tsv" -Raw) -eq $before) { Write-Host "PASS tab set last unchanged" } else { Write-Host "FAIL last changed" }
-if (Select-String -Path "$w\gui.log" -Pattern "the daemon \(pid $dp\) is gone" -Quiet) { Write-Host "PASS logged" } else { Write-Host "FAIL not logged" }
+if ($pids.Count -eq 0 -or $unheld.Count) { Bad "orphans" "not measured, $($pids.Count) sessions, no running program for pid $($unheld -join ',')" }
+elseif ($left.Count -eq 0) { Ok "no orphans ($((@($pids + $all) | Sort-Object -Unique) -join ','))" }
+else { Bad "orphans" "$(($left | ForEach-Object { $_.ProcessName + ':' + $_.Id }) -join ', ')" }
+if (-not $gui.HasExited) { Ok "the window stays" } else { Bad "window" "the window closed with the daemon" }
+if ((Get-Content "$w\state\tabs\last.tsv" -Raw) -eq $before) { Ok "tab set last unchanged" } else { Bad "tab set last" "changed" }
+if (Select-String -Path "$w\gui.log" -Pattern "the daemon \(pid $dp\) is gone" -Quiet) { Ok "the window logged the daemon's end" } else { Bad "log" "no line says that the daemon (pid $dp) is gone" }
 Stop-Held $gui
 Stop-Held $left
+Finish

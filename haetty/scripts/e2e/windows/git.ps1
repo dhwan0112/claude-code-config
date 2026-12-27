@@ -28,7 +28,7 @@ if (-not $Part) {
             Get-Content -LiteralPath "$out\$($r.Name).txt", "$out\$($r.Name).err" -Encoding utf8 | ForEach-Object { Write-Host $_ }
             if ($done -and $r.Process.ExitCode -eq 0) { Ok "part $($r.Name)" } else { Bad "part $($r.Name)" $(if ($done) { "exit $($r.Process.ExitCode)" } else { "not done in time; stopped" }) }
         }
-    } finally {
+    } catch { Bad "script error" "$($_.InvocationInfo.ScriptName):$($_.InvocationInfo.ScriptLineNumber): $($_.Exception.Message)" } finally {
         foreach ($r in $runs) { if (-not $r.Process.HasExited) { Stop-HeldTree $r.Process } }
     }
     Total "git"
@@ -334,6 +334,6 @@ if ($Part -eq "hubs") {
 
 Private "no git line of the whole run names a repository, branch, remote, host, file or folder" 'alpha|beta|gamma|\bside\b|\bother\b|g2-|g3-|origin|example|grp|ghe|hub-pr|github|gitlab|staged from|\.txt|[A-Z]:\\'
 Check ((Count "panicked") -eq 0) "no panic in the log" "panic"
-} finally { Stop-Gui }
+} catch { Bad "script error" "$($_.InvocationInfo.ScriptName):$($_.InvocationInfo.ScriptLineNumber): $($_.Exception.Message)" } finally { Stop-Gui }
 Total "git $Part"
 exit (Get-HaettyFailed)
