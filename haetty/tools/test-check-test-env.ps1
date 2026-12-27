@@ -91,6 +91,9 @@ Test-Refused "#150: a hashtable removing LOCALAPPDATA (`$null) without HAETTY_ST
 Test-Refused "#150: a later assignment setting HAETTY_CONFIG_DIR from HAETTY_REAL_APPDATA after a safe first one" @('Set-HaettyClaudeGuard', '$env:HAETTY_CONFIG_DIR = "C:\run\cfg"', '$env:HAETTY_CONFIG_DIR = "$env:HAETTY_REAL_APPDATA\haetty"') 3 $e2e "cfg.ps1"
 Test-Refused "#150: a child's second Environment[APPDATA] set from HAETTY_REAL_APPDATA after a safe first one" @('Set-HaettyClaudeGuard', '$psi = New-Object System.Diagnostics.ProcessStartInfo "x"', '$psi.Environment["APPDATA"] = "C:\run\roaming"', '$psi.Environment["APPDATA"] = $env:HAETTY_REAL_APPDATA') 4 $e2e "cfg.ps1"
 Test-Refused "#150: Remove-Item env:OTHER, env:APPDATA list without HAETTY_CONFIG_DIR" @('Set-HaettyClaudeGuard', 'Remove-Item env:OTHER, env:APPDATA') 2 $e2e "cfg.ps1"
+Test-Refused "#150: Remove-Item @('env:OTHER', 'env:APPDATA') without HAETTY_CONFIG_DIR" @('Set-HaettyClaudeGuard', 'Remove-Item @("env:OTHER", "env:APPDATA")') 2 $e2e "cfg.ps1"
+Test-Refused "#150: Remove-Item -LiteralPath @('env:OTHER'; 'env:LOCALAPPDATA') without HAETTY_STATE_DIR" @('Set-HaettyClaudeGuard', 'Remove-Item -LiteralPath @("env:OTHER"; "env:LOCALAPPDATA")') 2 $e2e "cfg.ps1"
+Test-Refused "Set-Item -Path @('env:CommonProgramW6432') list alone" @('Set-Item -Path @("env:CommonProgramW6432") -Value "C:\run\c"') 1
 Test-Passed "#150: Remove-Item env:APPDATA when HAETTY_CONFIG_DIR is set in the run folder" @('Set-HaettyClaudeGuard', '$env:HAETTY_CONFIG_DIR = "C:\run\cfg"', 'Remove-Item env:APPDATA') $e2e "cfg.ps1"
 Test-Passed "#150: reading HAETTY_REAL_APPDATA into a local variable (mtime check)" @('Set-HaettyClaudeGuard', '$realCfg = Join-Path $env:HAETTY_REAL_APPDATA "haetty\config"') $e2e "cfg.ps1"
 

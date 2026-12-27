@@ -76,7 +76,16 @@ function Get-Unit($Hash) {
 }
 function Is-ChildEnv($Node) { (Is $Node "MemberExpressionAst") -and $Node.Member.Extent.Text -in "Environment", "EnvironmentVariables" }
 function Is-NullAst($Node) { $null -ne $Node -and $Node.Extent.Text.Trim() -ieq '$null' }
-function Get-ElementConsts($Node) { if (Is $Node "ArrayLiteralAst") { @($Node.Elements | ForEach-Object { Get-Const $_ }) } else { @(Get-Const $Node) } }
+function Get-ElementConsts($Node) {
+    if (Is $Node "ArrayLiteralAst") { return @($Node.Elements | ForEach-Object { Get-ElementConsts $_ }) }
+    if (Is $Node "ArrayExpressionAst") { return @($Node.SubExpression.Statements | ForEach-Object { Get-ElementConsts $_ }) }
+    if (Is $Node "ParenExpressionAst") { return @(Get-ElementConsts $Node.Pipeline) }
+    if ((Is $Node "PipelineAst") -and $Node.PipelineElements.Count -eq 1) { return @(Get-ElementConsts $Node.PipelineElements[0]) }
+    if (Is $Node "CommandExpressionAst") { return @(Get-ElementConsts $Node.Expression) }
+    $c = Get-Const $Node
+    if ($null -ne $c) { return @($c) }
+    @()
+}
 function Add-ChildName($Children, $EnvAst, [string]$Name, $At, $Val = $null, [bool]$Removed = $false) {
     if (-not $Name) { return }
     $f = $EnvAst.Parent

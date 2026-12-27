@@ -58,5 +58,6 @@ guard and static gate:
 
 - `tools/check-test-env.ps1`: inspects every assignment to a name in a script, child environment, or hashtable rather
   than only the first, so a safe first assignment followed by a later assignment from `HAETTY_REAL_*` is refused at the
-  later line, and unpacks `ArrayLiteralAst` arguments (`Remove-Item env:A, env:B` and `Set-Item` lists).
-- `tools/test-check-test-env.ps1`: 51 passed, 0 failed (71 repository `.ps1` files, 0 findings).
+  later line, and recursively unpacks `ArrayLiteralAst`, `ArrayExpressionAst` (`@( )`), and parenthesised array lists in
+  `Remove-Item` and `Set-Item`/`New-Item` arguments.
+- `tools/test-check-test-env.ps1`: 54 passed, 0 failed (71 repository `.ps1` files, 0 findings).
