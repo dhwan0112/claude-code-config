@@ -32,6 +32,6 @@ try {
     if (-not (Hold-Process 0)) { Ok "number 0 is refused" } else { Bad "zero" "held" }
     Stop-HeldTree $root
     if ($root.WaitForExit(5000) -and $ping -and $ping.WaitForExit(5000)) { Ok "the tree is ended" } else { Bad "tree" "something still runs" }
-} finally { Stop-Held $kids; Stop-Held $root }
+} catch { Bad "script error" "$($_.InvocationInfo.ScriptName):$($_.InvocationInfo.ScriptLineNumber): $($_.Exception.Message)" } finally { Stop-Held $kids; Stop-Held $root }
 Write-Host "TOTAL own.ps1: $(Get-HaettyPassed) passed, $(Get-HaettyFailed) failed"
 exit (Get-HaettyFailed)
