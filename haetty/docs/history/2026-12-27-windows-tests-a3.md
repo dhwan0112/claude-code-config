@@ -64,3 +64,15 @@ code or touching any file in `tools/protected-paths`.
 - Policy checks on every commit: `cargo fmt --all -- --check`, `tools/check-comments.sh`,
   `tools/check-protected.sh` (0 protected files), `tools/check-test-portability.py` (0 found), `tools/check-docs.py`
   (0 problems), `tools/stage/msg-check.sh`, 0 UTF-8 BOM, LF line endings.
+
+## After the independent read
+
+The read of `05c0a67e` broke the guarded code in a throwaway checkout, and each new check failed on its own assertion.
+It asked for one fix and named one older weakness; the reader wrote both:
+
+- `4adbd5b6`: the two waits in `session.rs` that had grown for Unix too are 20 s and 10 s there again, 30 s on Windows only.
+- `41136c9f`: the empty-input checks in `observe.rs` and `mcp.rs` first wait until both programs have opened their input
+  files; before, a program that never started passed them. This also applies on Unix.
+
+Windows, three runs: session 15, mcp 14, observe 4, proxy 4, all passed; clippy of both crates with all targets clean,
+also for Linux from Windows. Not run here: Linux tests.
