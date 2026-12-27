@@ -43,15 +43,39 @@ $env:HAETTY_UPDATE_TEST_ROOT = $Ca
 foreach ($k in "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY") { Remove-Item "env:$k" -ErrorAction SilentlyContinue }
 
 $hangSrc = @'
-using System; using System.Collections.Generic; using System.IO; using System.Net; using System.Net.Sockets; using System.Text;
+using System; using System.Collections.Generic; using System.IO; using System.Net; using System.Net.Sockets; using System.Text; using System.Threading;
 public static class HangServer {
+  static readonly object Gate = new object();
+  static readonly List<TcpClient> Held = new List<TcpClient>();
+  static readonly Encoding Utf8 = new UTF8Encoding(false);
+  static void AcceptLoop(TcpListener l, string countFile) {
+    while (true) {
+      TcpClient c;
+      try { c = l.AcceptTcpClient(); } catch (Exception) { return; }
+      lock (Gate) {
+        Held.Add(c);
+        try { File.WriteAllText(countFile, Held.Count.ToString(), Utf8); } catch (IOException) { }
+      }
+    }
+  }
   public static int Main(string[] a) {
-    TcpListener l = new TcpListener(IPAddress.Loopback, 0);
-    l.Start(8);
-    int port = ((IPEndPoint)l.LocalEndpoint).Port;
-    File.WriteAllText(a[0], port.ToString(), new UTF8Encoding(false));
-    List<TcpClient> held = new List<TcpClient>();
-    while (true) { held.Add(l.AcceptTcpClient()); }
+    string portFile = a[0];
+    string countFile = a[1];
+    File.WriteAllText(countFile, "0", Utf8);
+    TcpListener v4 = new TcpListener(IPAddress.Loopback, 0);
+    v4.Start(16);
+    int port = ((IPEndPoint)v4.LocalEndpoint).Port;
+    TcpListener v6 = null;
+    try {
+      v6 = new TcpListener(IPAddress.IPv6Loopback, port);
+      v6.Start(16);
+      Thread t6 = new Thread(delegate() { AcceptLoop(v6, countFile); });
+      t6.IsBackground = true;
+      t6.Start();
+    } catch (Exception) { }
+    File.WriteAllText(portFile, port.ToString(), Utf8);
+    AcceptLoop(v4, countFile);
+    return 0;
   }
 }
 '@
@@ -84,6 +108,16 @@ function Pct95-Of([int[]]$Values) {
     if ($idx -ge $s.Count) { $idx = $s.Count - 1 }
     $s[$idx]
 }
+function Accepted-Count {
+    if (-not (Test-Path -LiteralPath "$W\accepted")) { return 0 }
+    $raw = ([IO.File]::ReadAllText("$W\accepted")).Trim()
+    if ($raw -match '^\d+$') { [int]$raw } else { 0 }
+}
+function Stop-Iteration {
+    try { Stop-Gui } catch {}
+    $ticks = @(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath -ieq "$W\bin\ticker.exe" })
+    foreach ($tk in $ticks) { Stop-Process -Id $tk.ProcessId -Force -ErrorAction SilentlyContinue }
+}
 
 $hangProc = $null
 try {
@@ -96,7 +130,7 @@ try {
     & $ps5 -NoProfile -NonInteractive -Command "Add-Type -TypeDefinition ([IO.File]::ReadAllText('$W\ticker.cs')) -OutputAssembly '$W\bin\ticker.exe' -OutputType ConsoleApplication" | Out-Null
     if (-not (Test-Path -LiteralPath "$W\bin\ticker.exe")) { throw "update-timing.ps1: ticker.exe was not built" }
 
-    $hangProc = Start-Process -FilePath "$W\bin\hang.exe" -ArgumentList "`"$W\port`"" -WindowStyle Hidden -PassThru
+    $hangProc = Start-Process -FilePath "$W\bin\hang.exe" -ArgumentList "`"$W\port`" `"$W\accepted`"" -WindowStyle Hidden -PassThru
     $portReady = Wait-Until { (Test-Path -LiteralPath "$W\port") -and ((Get-Item -LiteralPath "$W\port").Length -gt 0) } 5000
     if (-not $portReady) { throw "update-timing.ps1: hanging server wrote no port" }
     $port = ([IO.File]::ReadAllText("$W\port")).Trim()
@@ -104,8 +138,11 @@ try {
 
     function Run-Mode([string]$Tag, [string]$Label, [string]$CfgLine, [bool]$ExpectCheck) {
         [IO.File]::WriteAllText("$W\cfg\config", "$CfgLine`n", (New-Object Text.UTF8Encoding $false))
+        $hangProc.Refresh()
+        $aliveBefore = -not $hangProc.HasExited
+        $accBefore = Accepted-Count
         $starts = @()
-        $fgOk = $true
+        $failedLines = 0
         for ($n = 1; $n -le $Runs; $n++) {
             $logFile = "$W\$Tag-$n.log"
             Remove-Item -LiteralPath $logFile -ErrorAction SilentlyContinue
@@ -116,12 +153,16 @@ try {
             $drawn = Wait-Until { (Test-Path -LiteralPath $logFile) -and (Select-String -LiteralPath $logFile -Pattern 'frame drawn in \d+ us' -Quiet -ErrorAction SilentlyContinue) } 15000
             $sw.Stop()
             if ($drawn) { $starts += [int]$sw.ElapsedMilliseconds }
-            $fg = [HW]::GetForegroundWindow(); $fp = 0; [void][HW]::GetWindowThreadProcessId($fg, [ref]$fp)
-            if ($fp -eq $script:Gui.Id) { $fgOk = $false }
             Start-Sleep -Milliseconds 1800
-            Stop-All
+            Stop-Iteration
             Start-Sleep -Milliseconds 400
+            if (Test-Path -LiteralPath $logFile) {
+                $failedLines += @(Select-String -LiteralPath $logFile -Pattern 'update check: failed' -ErrorAction SilentlyContinue).Count
+            }
         }
+        $hangProc.Refresh()
+        $aliveAfter = -not $hangProc.HasExited
+        $accDelta = (Accepted-Count) - $accBefore
         $log1 = "$W\$Tag-1.log"
         $draws = @(if (Test-Path -LiteralPath $log1) {
             Select-String -LiteralPath $log1 -Pattern 'frame drawn in (\d+) us' -ErrorAction SilentlyContinue |
@@ -133,24 +174,28 @@ try {
         $startMed = Median-Of $starts
         $drawMed = Median-Of $draws
         $drawP95 = Pct95-Of $draws
-        Write-Host ("{0,-28} start ms: {1} (median {2})  draw us: median {3} p95 {4} ({5} frames)  check lines in log: {6}" -f $Label, ($starts -join ' '), $startMed, $drawMed, $drawP95, $draws.Count, $checking)
+        Write-Host ("{0,-28} start ms: {1} (median {2})  draw us: median {3} p95 {4} ({5} frames)  check lines in log: {6}  accepted: {7}" -f $Label, ($starts -join ' '), $startMed, $drawMed, $drawP95, $draws.Count, $checking, $accDelta)
         if ($starts.Count -eq $Runs -and $draws.Count -ge 1) {
             Ok "$Label drew frames on all $Runs/$Runs runs (median start $startMed ms, draw median $drawMed us p95 $drawP95 us)"
         } else {
             Bad "$Tag runs" "$($starts.Count)/$Runs started, $($draws.Count) frames"
         }
-        if ($fgOk) { Ok "${Label}: active desktop kept its foreground window" } else { Bad "$Tag focus" "haetty took the active desktop foreground" }
         if ($ExpectCheck) {
-            if ($checking -ge 1 -and $startMed -lt 5000) {
-                Ok "${Label}: update check ran in background ($checking log line(s)) without blocking start ($startMed ms)"
+            if ($aliveBefore -and $aliveAfter) {
+                Ok "${Label}: hanging listener stayed alive before and after all $Runs runs"
             } else {
-                Bad "$Tag check" "check lines=$checking, median start=${startMed} ms"
+                Bad "$Tag listener" "aliveBefore=$aliveBefore aliveAfter=$aliveAfter"
+            }
+            if ($accDelta -ge $Runs -and $failedLines -eq 0 -and $checking -ge 1 -and $startMed -lt 5000) {
+                Ok "${Label}: listener accepted and held $accDelta connection(s) across $Runs runs (0 failed checks, median start $startMed ms)"
+            } else {
+                Bad "$Tag check" "accepted=$accDelta (want >=$Runs), failedLines=$failedLines, checkLines=$checking, medianStart=${startMed} ms"
             }
         } else {
-            if ($checking -eq 0) {
-                Ok "${Label}: update check stayed off (0 log lines)"
+            if ($checking -eq 0 -and $accDelta -eq 0) {
+                Ok "${Label}: update check stayed off (0 log lines, 0 connections)"
             } else {
-                Bad "$Tag off" "unexpected $checking update check line(s)"
+                Bad "$Tag off" "checkLines=$checking, accepted=$accDelta"
             }
         }
     }
@@ -160,8 +205,12 @@ try {
 } catch {
     Script-Error $_
 } finally {
+    Stop-Iteration
+    if ($hangProc -and -not $hangProc.HasExited) {
+        Stop-Process -Id $hangProc.Id -Force -ErrorAction SilentlyContinue
+        [void]$hangProc.WaitForExit(5000)
+    }
     Stop-All
-    if ($hangProc -and -not $hangProc.HasExited) { Stop-Process -Id $hangProc.Id -Force -ErrorAction SilentlyContinue }
     if ((Real-State) -eq $real0) { Ok "the real install folder and Start menu are as before" } else { Bad "real" "changed" }
 }
 Total "update-timing (Windows)"

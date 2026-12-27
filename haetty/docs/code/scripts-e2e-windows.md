@@ -745,9 +745,12 @@ pwsh -File update-timing.ps1 -From C:\...\update-test
   points to a file, exits 0 with a `SKIP` line (as `update-timing.sh` does).
 - Unsets `HAETTY_INSTANCE` so the update check runs, redirecting `LOCALAPPDATA`, `APPDATA`, state, config and socket
   into the run folder, and verifies the real install folder and Start menu shortcut are unchanged at the end.
-- Starts a local C# loopback listener that accepts and holds connections without replying, plus a C# ticker helper in
-  the tab to trigger redraw frames without sending keys. Compares `update-check = false` against the hanging URL over
-  `-Runs` starts each, reporting median start ms, median/p95 `frame drawn in N us`, and `update check` log line count.
+- Starts a local C# loopback listener (listening on both `127.0.0.1` and `::1`) that accepts and holds connections
+  without replying while recording the held connection count, plus a C# ticker helper in the tab (instead of typing a
+  line as Linux does) to trigger redraw frames without sending keys. Only the window, daemon and ticker are stopped
+  between starts so the listener stays alive across all runs; compares `update-check = false` against the hanging URL
+  over `-Runs` starts each, verifying the listener accepted and held at least one connection per hanging start with
+  zero `update check: failed` log lines.
 
 Quiet mode (`lib.ps1`): with `HAETTY_E2E_QUIET=1`, `Start-Gui` and `kit.ps1`'s `Open-Gui` start the window on the
 desktop `haetty-e2e-quiet-PID` (`QuietDesk`, `Start-Quiet`), `Require-Idle` does not wait for an idle desktop, and
