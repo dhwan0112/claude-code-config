@@ -27,3 +27,25 @@ went to the desktop in use.
 
 No process was left. The variable was set for the run from outside; each script now sets the same value itself. The haetty
 under test is a debug build of `main` `acd11a9` with the Git branch. The whole gate was not run.
+
+## Six more scripts, one at a time
+
+| Script | Result on its own desktop |
+|---|---|
+| `messages.ps1` | 36 passed, 0 failed |
+| `sessions.ps1` | 47 passed, 0 failed |
+| `lessons.ps1` | 27 passed, 0 failed |
+| `title-save.ps1` | 10 passed, 0 failed |
+| `profiles.ps1` | 9 passed, 0 failed |
+| `newtab-program.ps1` | 11 passed, 0 failed |
+
+Each script set the variable itself, and no process was left. The haetty under test is a debug build of this branch at
+`6533345`.
+
+- `title-save.ps1` failed two checks at first: a window on another desktop gives this process no `MainWindowTitle`.
+  `Quiet-Title` reads it on that desktop; then the script passed, and `test-quiet.ps1` again (4 parts).
+- `messages.ps1` looks for its second window with `Has-Window`, since the window handle is empty there too.
+- `sidebar.ps1` stays on the desktop in use: it types a folder name with Hangul, and stopped there after 11 checks.
+  Leaving the Hangul out would weaken the check.
+- Not moved yet: `fleet`, `remote`, `remote-messages`, `ssh`, `tailscale`, `update`. `real-claude-check` waits for a word
+  of its own from the person.
