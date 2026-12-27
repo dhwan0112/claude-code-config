@@ -6,7 +6,7 @@ $origExe = (Resolve-Path -LiteralPath $Exe).ProviderPath
 
 $script:RunStart = (Get-Date).AddSeconds(-2)
 $script:Aborted = $false
-$script:TrackedParents = New-Object System.Collections.Generic.HashSet[int]
+$script:OwnedByPid = @{}
 
 $W = New-HaettyRun "windowsrun" -NoDesktop
 if (-not $W) { throw "windows.ps1: no run folder (lib.ps1 failed)" }
@@ -222,7 +222,7 @@ function Daemon-Pid {
     $st = Status-Obj
     if ($st -and $st.daemon_pid) {
         $dp = [int]$st.daemon_pid
-        [void]$script:TrackedParents.Add($dp)
+        if (Is-OurProcess $dp) { Track-Pid $dp $script:RunStart }
         $dp
     } else { 0 }
 }
@@ -291,39 +291,86 @@ function Closed-In([string]$Folder) {
 }
 
 function Is-OurProcess([int]$PidVal) {
-    if ($PidVal -le 0) { return $false }
+    if ($PidVal -le 0 -or $PidVal -eq $PID) { return $false }
+    $pr = $null
     try {
         $pr = Get-Process -Id $PidVal -ErrorAction Stop
         if ($pr.HasExited) { return $false }
         if ($pr.StartTime -lt $script:RunStart) { return $false }
         $path = $pr.MainModule.FileName
         $path -and $path.StartsWith("$W\", [StringComparison]::OrdinalIgnoreCase)
-    } catch { $false }
+    } catch { $false } finally { if ($pr) { $pr.Dispose() } }
 }
 function Is-OurGui([int]$PidVal) {
-    if ($PidVal -le 0) { return $false }
+    if ($PidVal -le 0 -or $PidVal -eq $PID) { return $false }
+    $pr = $null
     try {
         $pr = Get-Process -Id $PidVal -ErrorAction Stop
         if ($pr.HasExited) { return $false }
         if ($pr.StartTime -lt $script:RunStart) { return $false }
         $pr.MainModule.FileName -ieq $Exe
-    } catch { $false }
+    } catch { $false } finally { if ($pr) { $pr.Dispose() } }
+}
+function Track-Proc([System.Diagnostics.Process]$Proc) {
+    if (-not $Proc -or $Proc.Id -le 0 -or $Proc.Id -eq $PID) { return }
+    if ($script:OwnedByPid.ContainsKey($Proc.Id)) { return }
+    try { $null = $Proc.Handle; $script:OwnedByPid[$Proc.Id] = $Proc } catch {}
+}
+function Track-Pid([int]$PidVal, [datetime]$NotBefore) {
+    if ($PidVal -le 0 -or $PidVal -eq $PID -or $script:OwnedByPid.ContainsKey($PidVal)) { return }
+    $pr = $null
+    try {
+        $pr = Get-Process -Id $PidVal -ErrorAction Stop
+        if ($pr.HasExited -or $pr.StartTime -lt $NotBefore -or $pr.StartTime -lt $script:RunStart) {
+            $pr.Dispose()
+            return
+        }
+        $null = $pr.Handle
+        $script:OwnedByPid[$PidVal] = $pr
+    } catch { if ($pr) { $pr.Dispose() } }
+}
+function Track-RunProcs {
+    foreach ($wp in @(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith("$W\", [StringComparison]::OrdinalIgnoreCase) })) {
+        $wid = [int]$wp.ProcessId
+        if (Is-OurProcess $wid) { Track-Pid $wid $script:RunStart }
+    }
+}
+function Capture-Children {
+    for ($passIdx = 0; $passIdx -lt 2; $passIdx++) {
+        $snap = @($script:OwnedByPid.Values)
+        foreach ($parent in $snap) {
+            try {
+                if ($parent.HasExited) { continue }
+                $ppid = $parent.Id
+                $pstart = $parent.StartTime
+                foreach ($ch in @(Get-CimInstance Win32_Process -Filter "ParentProcessId = $ppid")) {
+                    Track-Pid ([int]$ch.ProcessId) $pstart
+                }
+            } catch {}
+        }
+    }
 }
 function Gui-Pids {
     $pids = @([QuietWin]::ListPids((Quiet-Desktop)) | Where-Object { Is-OurGui $_ } | Sort-Object -Unique)
-    foreach ($id in $pids) { [void]$script:TrackedParents.Add($id) }
+    foreach ($id in $pids) { Track-Pid $id $script:RunStart }
     $pids
 }
-function Run-Procs {
-    @(Get-CimInstance Win32_Process | Where-Object {
-        ($_.ExecutablePath -and $_.ExecutablePath.StartsWith("$W\", [StringComparison]::OrdinalIgnoreCase)) -or
-        ($script:TrackedParents.Contains([int]$_.ParentProcessId))
-    })
+function Owned-Alive {
+    Track-RunProcs
+    $alive = New-Object System.Collections.Generic.List[int]
+    foreach ($pr in $script:OwnedByPid.Values) {
+        try { if (-not $pr.HasExited) { [void]$alive.Add($pr.Id) } } catch {}
+    }
+    @($alive)
 }
 function Gone([int]$PidVal) {
     if ($PidVal -le 0) { return $true }
+    if ($script:OwnedByPid.ContainsKey($PidVal)) {
+        try { return $script:OwnedByPid[$PidVal].HasExited } catch { return $true }
+    }
     $pr = Get-Process -Id $PidVal -ErrorAction SilentlyContinue
-    (-not $pr) -or $pr.HasExited
+    if (-not $pr) { return $true }
+    try { $pr.HasExited } finally { $pr.Dispose() }
 }
 function Wait-For([int]$Sec, [scriptblock]$Cond) {
     $end = (Get-Date).AddSeconds($Sec)
@@ -343,7 +390,12 @@ function Close-Win([int]$PidVal) {
 }
 function Stop-Pids([int[]]$Pids) {
     foreach ($id in @($Pids | Sort-Object -Unique)) {
-        if ($id -gt 0 -and (Is-OurProcess $id)) { Stop-Process -Id $id -Force -ErrorAction SilentlyContinue }
+        if ($id -le 0 -or $id -eq $PID) { continue }
+        if (-not $script:OwnedByPid.ContainsKey($id) -and (Is-OurProcess $id)) { Track-Pid $id $script:RunStart }
+        if ($script:OwnedByPid.ContainsKey($id)) {
+            $pr = $script:OwnedByPid[$id]
+            try { if (-not $pr.HasExited) { $pr.Kill() } } catch {}
+        }
     }
     $ok = $true
     foreach ($id in @($Pids | Sort-Object -Unique)) {
@@ -353,26 +405,33 @@ function Stop-Pids([int[]]$Pids) {
 }
 function Stop-Daemon {
     $d = Daemon-Pid
-    if ($d -gt 0 -and (Is-OurProcess $d)) {
-        Stop-Process -Id $d -Force -ErrorAction SilentlyContinue
-        return (Wait-For 10 { Gone $d })
+    Capture-Children
+    if ($d -gt 0 -and $script:OwnedByPid.ContainsKey($d)) {
+        return (Stop-Pids @($d))
     }
     $d -eq 0
 }
 function Teardown {
+    Track-RunProcs
     $guis = @(Gui-Pids)
-    foreach ($pr in (Run-Procs)) {
-        if ($pr.ExecutablePath -and $pr.ExecutablePath -ieq $Exe -and "$($pr.CommandLine)" -notmatch '\bdaemon\b') {
-            $guis += [int]$pr.ProcessId
+    foreach ($wp in @(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath -ieq $Exe -and "$($_.CommandLine)" -notmatch '\bdaemon\b' })) {
+        $wid = [int]$wp.ProcessId
+        if (Is-OurGui $wid) {
+            Track-Pid $wid $script:RunStart
+            $guis += $wid
         }
     }
     [void](Stop-Pids $guis)
     $dOk = Stop-Daemon
-    foreach ($pr in (Run-Procs)) {
-        $id = [int]$pr.ProcessId
-        if ($id -ne $PID) { Stop-Process -Id $id -Force -ErrorAction SilentlyContinue }
+    Track-RunProcs
+    Capture-Children
+    foreach ($pr in @($script:OwnedByPid.Values)) {
+        try { if (-not $pr.HasExited) { $pr.Kill() } } catch {}
     }
-    Start-Sleep -Milliseconds 500
+    foreach ($pr in @($script:OwnedByPid.Values)) {
+        [void](Wait-For 5 { try { $pr.HasExited } catch { $true } })
+    }
+    Start-Sleep -Milliseconds 300
     $dOk
 }
 function Start-Win([string[]]$ArgsList = @(), [string]$Cwd = "", [hashtable]$ExtraEnv = @{}) {
@@ -388,11 +447,12 @@ function Start-Win([string[]]$ArgsList = @(), [string]$Cwd = "", [hashtable]$Ext
         foreach ($k in $savedEnv.Keys) { [Environment]::SetEnvironmentVariable($k, $savedEnv[$k]) }
     }
     $script:Gui = $pr
-    [void]$script:TrackedParents.Add([int]$pr.Id)
+    Track-Proc $pr
     $drawn = Wait-For 15 { (Gui-Pids) -contains $pr.Id }
     if (-not $drawn) { Write-Host "DIAG Start-Win: pid $($pr.Id) did not appear drawn on $(Quiet-Desktop)" }
     Start-Sleep 2
     [void](Daemon-Pid)
+    Capture-Children
     [int]$pr.Id
 }
 
@@ -768,13 +828,16 @@ try {
     [void](Teardown)
     Start-Sleep -Milliseconds 500
     if (-not $script:Aborted) {
-        $remProcs = @(Run-Procs | Where-Object { [int]$_.ProcessId -ne $PID })
+        $remProcs = @(Owned-Alive)
         $liveDaemon = Daemon-Pid
         if ($remProcs.Count -eq 0 -and $liveDaemon -eq 0) {
             Ok "no process of this run is left"
         } else {
             Bad "leftovers" "$($remProcs.Count) process(es), daemon=$liveDaemon"
         }
+    }
+    foreach ($pr in @($script:OwnedByPid.Values)) {
+        try { $pr.Dispose() } catch {}
     }
 }
 Total "windows (Windows)"

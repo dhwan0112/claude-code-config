@@ -760,9 +760,10 @@ $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File windows.ps1 -Exe C:
 ```
 
 - Copies `-Exe` (and `haetty-headless.exe` if beside it) into `$W\bin\` before running so every GUI window, daemon, and
-  headless process is uniquely scoped to this run; process checks fail closed on unreadable processes and verify both
-  executable path under `$W\` and start time after script launch, and the final leftover check inspects all processes
-  under `$W\`, child processes of tracked PIDs, and the run's daemon pipe.
+  headless process is uniquely scoped to this run; process checks fail closed on unreadable processes, verify both
+  executable path under `$W\` and start time after script launch, and hold `[Diagnostics.Process]` handles for every
+  owned GUI, daemon, and live child process captured before teardown (disposed only after the final leftover check) so
+  PID reuse cannot affect any other process.
 - Covers all ten sections of `windows.sh` in order: (1) Move tab to new window, `w1.tsv`/`w2.tsv`/`windows.tsv`/
   `last.tsv` mirror, (1a) GUIs killed with daemon alive, (1b) GUIs and daemon stopped (verifying a new daemon PID);
   (2) `HAETTY_ATTACH` shared session and `WM_CLOSE` per-window vs last-window close; (3) saved on missing monitor
