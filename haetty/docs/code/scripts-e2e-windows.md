@@ -67,7 +67,7 @@ The pass and fail counts of the Windows e2e scripts, dot-sourced by `lib.ps1` (a
 
 ### `scripts/e2e/windows/daemon-crash.ps1`
 
-The daemon dies (ended through a held handle, `own.ps1`, after its path and start time were checked); its sessions' programs must not stay behind, and the GUI keeps its window and tab set. Takes `-Exe`. The window opens on a desktop of its own (`quiet.ps1`), never the one in use; the script sends no key or pointer input. Isolation: `test-guard.ps1` run directory, dev instance. Counts as a heavy job (`Enter-HaettyHeavy`): at most two heavy jobs, Linux and Windows together (`tools/heavy.ps1`). Each session's program and everything under it (powershell, conhost/OpenConsole) must be gone.
+The daemon dies (ended through a held handle, `own.ps1`, after its path and start time were checked); its sessions' programs must not stay behind, and the GUI keeps its window and tab set. Takes `-Exe`. The window opens on a desktop of its own (`quiet.ps1`), never the one in use; the script sends no key or pointer input. Isolation: `test-guard.ps1` run directory, dev instance. Counts as a heavy job (`Enter-HaettyHeavy`): at most two heavy jobs, Linux and Windows together (`tools/heavy.ps1`). Each session's program and everything under it (powershell, conhost/OpenConsole) must be gone. Counts through `count.ps1`; exit code: the number of failed checks. The run folder is removed after a clean run and stays after a failed one.
 
 ### `scripts/e2e/windows/daemon-kill-shells.ps1`
 
