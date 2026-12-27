@@ -81,6 +81,16 @@ Test-Passed "#150: a tools script calling Enter-HaettyTestEnv before haetty" @('
 Test-Passed "#150: a tools script that runs no haetty" @('& git status', '$x = "haetty"') $toolsDir "other.ps1"
 Test-Passed "#150: an entry in `$NoGuard honoured" @('param([string]$Exe)', '& $Exe --version') $toolsDir "build.ps1"
 
+Test-Refused "#150: `$env:HAETTY_CONFIG_DIR set from HAETTY_REAL_APPDATA after the guard" @('Set-HaettyClaudeGuard', '$env:HAETTY_CONFIG_DIR = "$env:HAETTY_REAL_APPDATA\haetty"') 2 $e2e "cfg.ps1"
+Test-Refused "#150: `$env:APPDATA restored from HAETTY_REAL_APPDATA after the guard" @('Set-HaettyClaudeGuard', '$env:APPDATA = $env:HAETTY_REAL_APPDATA') 2 $e2e "cfg.ps1"
+Test-Refused "#150: a child's Environment[HAETTY_CONFIG_DIR] set from HAETTY_REAL_APPDATA" @('Set-HaettyClaudeGuard', '$psi = New-Object System.Diagnostics.ProcessStartInfo "x"', '$psi.Environment["HAETTY_CONFIG_DIR"] = "$env:HAETTY_REAL_APPDATA\haetty"') 3 $e2e "cfg.ps1"
+Test-Refused "#150: a hashtable setting APPDATA from HAETTY_REAL_APPDATA" @('Set-HaettyClaudeGuard', 'Invoke-Thing -Environment @{', '    APPDATA = $env:HAETTY_REAL_APPDATA', '}') 3 $e2e "cfg.ps1"
+Test-Refused "#150: Remove-Item env:APPDATA without HAETTY_CONFIG_DIR" @('Set-HaettyClaudeGuard', 'Remove-Item env:APPDATA') 2 $e2e "cfg.ps1"
+Test-Refused "#150: a child's Environment.Remove(APPDATA) without HAETTY_CONFIG_DIR" @('Set-HaettyClaudeGuard', '$psi = New-Object System.Diagnostics.ProcessStartInfo "x"', '[void]$psi.Environment.Remove("APPDATA")') 3 $e2e "cfg.ps1"
+Test-Refused "#150: a hashtable removing LOCALAPPDATA (`$null) without HAETTY_STATE_DIR" @('Set-HaettyClaudeGuard', 'Invoke-Thing -Environment @{ LOCALAPPDATA = $null }') 2 $e2e "cfg.ps1"
+Test-Passed "#150: Remove-Item env:APPDATA when HAETTY_CONFIG_DIR is set in the run folder" @('Set-HaettyClaudeGuard', '$env:HAETTY_CONFIG_DIR = "C:\run\cfg"', 'Remove-Item env:APPDATA') $e2e "cfg.ps1"
+Test-Passed "#150: reading HAETTY_REAL_APPDATA into a local variable (mtime check)" @('Set-HaettyClaudeGuard', '$realCfg = Join-Path $env:HAETTY_REAL_APPDATA "haetty\config"') $e2e "cfg.ps1"
+
 Copy-Item -LiteralPath $check (Join-Path $toolsDir "check-test-env.ps1")
 $out = @(& (Join-Path $toolsDir "check-test-env.ps1") *>&1 | ForEach-Object { "$_" }); $rc = $LASTEXITCODE
 Remove-Item -LiteralPath (Join-Path $toolsDir "check-test-env.ps1")
