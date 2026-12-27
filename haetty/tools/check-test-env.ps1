@@ -76,14 +76,15 @@ function Get-Unit($Hash) {
 }
 function Is-ChildEnv($Node) { (Is $Node "MemberExpressionAst") -and $Node.Member.Extent.Text -in "Environment", "EnvironmentVariables" }
 function Is-NullAst($Node) { $null -ne $Node -and $Node.Extent.Text.Trim() -ieq '$null' }
+function Get-ElementConsts($Node) { if (Is $Node "ArrayLiteralAst") { @($Node.Elements | ForEach-Object { Get-Const $_ }) } else { @(Get-Const $Node) } }
 function Add-ChildName($Children, $EnvAst, [string]$Name, $At, $Val = $null, [bool]$Removed = $false) {
     if (-not $Name) { return }
     $f = $EnvAst.Parent
     while ($f -and -not (Is $f "FunctionDefinitionAst")) { $f = $f.Parent }
     $key = "$(if ($f) { $f.Extent.StartOffset })|$($EnvAst.Expression.Extent.Text)"
-    if (-not $Children.Contains($key)) { $Children[$key] = @{ Name = "$($EnvAst.Expression.Extent.Text)$(if ($f) { " in $($f.Name)" })"; Keys = @{}; Vals = @{}; Removed = @{} } }
+    if (-not $Children.Contains($key)) { $Children[$key] = @{ Name = "$($EnvAst.Expression.Extent.Text)$(if ($f) { " in $($f.Name)" })"; Keys = @{}; Entries = @(); Removed = @{} } }
     if (-not $Children[$key].Keys.ContainsKey($Name)) { $Children[$key].Keys[$Name] = $At }
-    if ($null -ne $Val -and -not $Children[$key].Vals.ContainsKey($Name)) { $Children[$key].Vals[$Name] = $Val }
+    if ($null -ne $Val) { $Children[$key].Entries += @{ Key = $Name; At = $At; Val = $Val } }
     if ($Removed -and -not $Children[$key].Removed.ContainsKey($Name)) { $Children[$key].Removed[$Name] = $At }
 }
 
@@ -109,7 +110,7 @@ foreach ($file in $files) {
         $found++
     }
     $process = @{}
-    $processVals = @{}
+    $processEntries = @()
     $processRemoved = @{}
     $children = [ordered]@{}
     foreach ($a in $ast.FindAll({ param($n) Is $n "AssignmentStatementAst" }, $true)) {
@@ -117,7 +118,7 @@ foreach ($file in $files) {
         if ((Is $l "VariableExpressionAst") -and $l.VariablePath.DriveName -eq "env") {
             $n = $l.VariablePath.UserPath.Substring(4)
             if (-not $process.ContainsKey($n)) { $process[$n] = $a }
-            if (-not $processVals.ContainsKey($n)) { $processVals[$n] = $a.Right }
+            $processEntries += @{ Key = $n; At = $a; Val = $a.Right }
             if ((Is-NullAst $a.Right) -and -not $processRemoved.ContainsKey($n)) { $processRemoved[$n] = $a }
         } elseif ((Is $l "IndexExpressionAst") -and (Is-ChildEnv $l.Target)) {
             Add-ChildName $children $l.Target (Get-Const $l.Index) $a $a.Right (Is-NullAst $a.Right)
@@ -134,38 +135,41 @@ foreach ($file in $files) {
         $n = if ($m.Arguments.Count) { Get-Const $m.Arguments[0] } else { $null }
         if ($n) {
             if (-not $process.ContainsKey($n)) { $process[$n] = $m }
-            if ($m.Arguments.Count -ge 2 -and -not $processVals.ContainsKey($n)) { $processVals[$n] = $m.Arguments[1] }
+            if ($m.Arguments.Count -ge 2) { $processEntries += @{ Key = $n; At = $m; Val = $m.Arguments[1] } }
             if ($m.Arguments.Count -ge 2 -and (Is-NullAst $m.Arguments[1]) -and -not $processRemoved.ContainsKey($n)) { $processRemoved[$n] = $m }
         }
     }
     foreach ($c in $ast.FindAll({ param($n) (Is $n "CommandAst") -and $n.GetCommandName() -in "Set-Item", "si", "New-Item", "ni" }, $true)) {
-        for ($i = 0; $i -lt $c.CommandElements.Count; $i++) {
-            $v = Get-Const $c.CommandElements[$i]
-            if ($v -match '^env:(.+)$') {
-                $n = $Matches[1]
-                if (-not $process.ContainsKey($n)) { $process[$n] = $c }
-                if (-not $processVals.ContainsKey($n)) { $processVals[$n] = $c }
+        foreach ($e in $c.CommandElements) {
+            foreach ($v in (Get-ElementConsts $e)) {
+                if ($v -match '^env:(.+)$') {
+                    $n = $Matches[1]
+                    if (-not $process.ContainsKey($n)) { $process[$n] = $c }
+                    $processEntries += @{ Key = $n; At = $c; Val = $c }
+                }
             }
         }
     }
     foreach ($c in $ast.FindAll({ param($n) (Is $n "CommandAst") -and $n.GetCommandName() -in "Remove-Item", "ri", "del", "erase", "rm" }, $true)) {
         foreach ($e in $c.CommandElements) {
-            $v = Get-Const $e
-            if ($v -match '^env:(.+)$' -and -not $processRemoved.ContainsKey($Matches[1])) { $processRemoved[$Matches[1]] = $c }
-        }
-    }
-    $units = @(@{ Name = ""; Keys = $process; Vals = $processVals; Removed = $processRemoved; Hash = $null })
-    foreach ($c in $children.Values) { $units += @{ Name = $c.Name; Keys = $c.Keys; Vals = $c.Vals; Removed = $c.Removed; Hash = $null; Child = $true } }
-    foreach ($h in $ast.FindAll({ param($n) Is $n "HashtableAst" }, $true)) {
-        $keys = @{}; $vals = @{}; $rems = @{}
-        foreach ($kv in $h.KeyValuePairs) {
-            $k = Get-Const $kv.Item1
-            if ($k -and -not $keys.ContainsKey($k)) {
-                $keys[$k] = $kv.Item1; $vals[$k] = $kv.Item2
-                if (Is-NullAst $kv.Item2) { $rems[$k] = $kv.Item1 }
+            foreach ($v in (Get-ElementConsts $e)) {
+                if ($v -match '^env:(.+)$' -and -not $processRemoved.ContainsKey($Matches[1])) { $processRemoved[$Matches[1]] = $c }
             }
         }
-        if ($keys.Count) { $units += @{ Name = (Get-Unit $h); Keys = $keys; Vals = $vals; Removed = $rems; Hash = $h } }
+    }
+    $units = @(@{ Name = ""; Keys = $process; Entries = $processEntries; Removed = $processRemoved; Hash = $null })
+    foreach ($c in $children.Values) { $units += @{ Name = $c.Name; Keys = $c.Keys; Entries = $c.Entries; Removed = $c.Removed; Hash = $null; Child = $true } }
+    foreach ($h in $ast.FindAll({ param($n) Is $n "HashtableAst" }, $true)) {
+        $keys = @{}; $entries = @(); $rems = @{}
+        foreach ($kv in $h.KeyValuePairs) {
+            $k = Get-Const $kv.Item1
+            if ($k) {
+                if (-not $keys.ContainsKey($k)) { $keys[$k] = $kv.Item1 }
+                $entries += @{ Key = $k; At = $kv.Item1; Val = $kv.Item2 }
+                if ((Is-NullAst $kv.Item2) -and -not $rems.ContainsKey($k)) { $rems[$k] = $kv.Item1 }
+            }
+        }
+        if ($keys.Count) { $units += @{ Name = (Get-Unit $h); Keys = $keys; Entries = $entries; Removed = $rems; Hash = $h } }
     }
     foreach ($u in $units) {
         $names = @($u.Keys.Keys | ForEach-Object { $_.ToUpperInvariant() })
@@ -183,12 +187,13 @@ foreach ($file in $files) {
             }
         }
         if (-not $NoGuard.Contains($rel)) {
-            foreach ($k in $u.Vals.Keys) {
+            foreach ($entry in $u.Entries) {
+                $k = $entry.Key
                 if ($RealCheckKeys -notcontains $k.ToUpperInvariant()) { continue }
-                if ($u.Vals[$k].Extent.Text -notmatch $RealPat) { continue }
+                if ($entry.Val.Extent.Text -notmatch $RealPat) { continue }
                 $rex = if ($u.Hash -and -not $NoExempt) { $RealExempt | Where-Object { $_.File -ieq $rel -and $_.Unit -ieq $u.Name } | Select-Object -First 1 }
                 if ($rex) { $used["real|$($rex.File)|$($rex.Unit)"] = $true; continue }
-                $at = $u.Keys[$k]
+                $at = $entry.At
                 $stmt = ($at.Extent.Text -split "`r?`n")[0]
                 if ($stmt.Length -gt 120) { $stmt = $stmt.Substring(0, 120) + "…" }
                 Write-Host "$($rel):$($at.Extent.StartLineNumber): $where sets $k from HAETTY_REAL_* (haetty would read the real folder; RULES #150) :: $stmt"

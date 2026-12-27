@@ -53,3 +53,10 @@ guard and static gate:
 - `tools/test-check-test-env.ps1`: PASS (0 failed, repository scan 0 findings).
 - `tools/check-comments.sh`, `tools/check-protected.sh`, `tools/check-docs.py`, `tools/hooks/pre-commit.sh`,
   `tools/stage/msg-check.sh`: all PASS; 0 UTF-8 BOM, LF line endings.
+
+## Review follow-up
+
+- `tools/check-test-env.ps1`: inspects every assignment to a name in a script, child environment, or hashtable rather
+  than only the first, so a safe first assignment followed by a later assignment from `HAETTY_REAL_*` is refused at the
+  later line, and unpacks `ArrayLiteralAst` arguments (`Remove-Item env:A, env:B` and `Set-Item` lists).
+- `tools/test-check-test-env.ps1`: 51 passed, 0 failed (71 repository `.ps1` files, 0 findings).
