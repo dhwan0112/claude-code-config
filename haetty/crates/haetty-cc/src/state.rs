@@ -517,10 +517,10 @@ mod tests {
         assert_eq!(c.info.attention, Attention::None);
     }
 
-    #[cfg(unix)]
     #[test]
     fn a_resumed_session_shows_the_report_its_transcript_has() {
-        let d = haetty_testkit::run_dir("state-resume").join("projects").join("-p");
+        let base = haetty_testkit::run_dir("state-resume");
+        let d = base.join("projects").join("-p");
         std::fs::create_dir_all(&d).unwrap();
         let f = d.join("r.jsonl");
         std::fs::write(
@@ -529,7 +529,7 @@ mod tests {
         )
         .unwrap();
         let mut c = Claude::default();
-        let start = format!(r#"{{"session_id":"r-1","source":"resume","transcript_path":"{}"}}"#, f.display());
+        let start = format!(r#"{{"session_id":"r-1","source":"resume","transcript_path":{f:?}}}"#);
         c.hook("SessionStart", &j(&start), 1_000, None);
         assert_eq!(c.info.report.as_ref().map(|r| r.status.as_str()), Some("verified"));
         assert_eq!((c.info.turns, c.info.busy), (0, false), "a restart is not a turn");
@@ -541,6 +541,7 @@ mod tests {
             None,
         );
         assert!(fresh.info.report.is_none());
+        haetty_testkit::remove_dir_all(&base);
     }
 
     #[test]
