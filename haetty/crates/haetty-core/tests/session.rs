@@ -154,7 +154,7 @@ fn osc_7501_through_the_embedded_console_host_is_answered_and_reported_only_when
         let want = if on {
             vec![
                 ProgramStatus { state: StatusState::Blocked, kind: Some(StatusKind::Permission), app: None },
-                ProgramStatus { state: StatusState::Working, kind: None, app: None },
+                ProgramStatus { state: StatusState::Working, kind: None, app: Some(StatusApp::Other) },
                 ProgramStatus { state: StatusState::Done, kind: None, app: None },
                 ProgramStatus { state: StatusState::Clear, kind: None, app: None },
             ]
