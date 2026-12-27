@@ -32,7 +32,7 @@ Stages:
   [G5](history/2026-12-25-g5.md), both merged 2026-12-26). `main` is protocol 34 (G5; 33 kept for TV2's branch, never
   released), so its next version is 0.13.0; 0.12.x fixes go on a branch `rel/0.12` from `haetty-v0.12.3` (or the
   candidate `dfe581e`) by cherry-pick, never merged back (SELF-HOSTING "Releases"). Now PV ([STAGES](STAGES.md) "PV"):
-  TV0, MV1, TV1's closing part done (the rest of TV1 with TV2), TV2, MW1. Open for the person: 2, 3, 10, 11, 23, 26, 27, 29, 31, 36.
+  TV0, MV1, TV1's closing part done (the rest of TV1 with TV2), TV2, MW1. Open for the person: 2, 3, 10, 11, 23, 26, 27, 29, 31, 36, 37, 38.
 - **Done:** every stage up to TS, then D29 (remote install's glibc check, `wait worker --host`'s version
   check; 2026-12-13), B29 (Linux builds for glibc 2.35), TM (protocol 29, 2026-12-14), REL10 (0.10.0, published 2026-12-17), NC (no comments in code, hooks off; 2026-12-16), D1 (2026-12-17; [record](history/2026-12-16-d1.md)), FC (2026-12-18, store; C open: [record](history/2026-12-18-fc.md)), F (timing tests: [record](history/2026-12-18-f-timing-tests.md)).
 - **Order** (stage bundle PQ, the person's text of 2026-11-21: [STAGES.md](STAGES.md), "PQ", its common rules and
@@ -68,6 +68,7 @@ Stages:
     lines as on Linux. By hand still: in a cmd tab, `x` on a child, the `top` row, Esc.
   - R8, AD, P9: frames, Windows load and memory, `dispatch.ps1`, R8's tests on Windows: `windows/2026-12-18-parity`
     ([history/2026-12-18-parity.md](history/2026-12-18-parity.md)). Left: `remote-messages.ps1`'s first window run, the gate on the tip (`tests/relay.rs` needs `windows/2026-12-17-install`).
+  - TV1, TV2 (new): `fleet-tailnet`, `remote-tab-view`, `remote-tab-view-hint`.
   - D1: frame `workers-held`; unverified: `tests/mcp.rs` task tests (unix only), `held.sh`, `Role::Task` on pipes.
   - Real devices: a Linux remote from a Windows window (R6), Windows' own OpenSSH server, a host that asks a password
     or OTP, the real Tailscale, a real Claude Code with `HOME` ≠ `USERPROFILE`.

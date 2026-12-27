@@ -74,14 +74,17 @@ mod tabnames;
 mod tabsets;
 mod tailnet;
 mod tailnet_setup;
+mod tailnetcli;
 mod tasks;
 mod titlebar;
 mod tokens;
+mod tsfind;
 mod tsway;
 mod ui;
 mod updatecli;
 mod updater;
 mod wait;
+mod winplace;
 
 use std::io::Write;
 use std::sync::Mutex;
@@ -93,6 +96,7 @@ use winit::event_loop::{ControlFlow, EventLoop};
 pub struct Options {
     pub cols: u16,
     pub rows: u16,
+    pub size_given: bool,
     pub command: CommandSpec,
     pub explicit_program: bool,
     pub from_terminal: bool,
@@ -190,6 +194,7 @@ pub enum Command {
     RemoteCheck { host: String },
     RemoteInstall { host: String, activate: bool },
     RemoteTailnetSetup,
+    Tailnet(Vec<String>),
     SshList { json: bool },
     Daemon,
     Status { json: bool },
@@ -430,6 +435,7 @@ fn parse_command(args: Vec<String>) -> Result<Command, String> {
         Some("ask") => msgcli::parse_ask(&args[1..]).map(Command::Ask),
         Some("handoff") => msgcli::parse_handoff(&args[1..]).map(Command::Handoff),
         Some("merge") => mergecli::parse_merge(&args[1..]).map(Command::Merge),
+        Some("tailnet") => tailnetcli::parse(&args[1..]).map(|_| Command::Tailnet(args[1..].to_vec())),
         Some("lesson") if args.len() > 1 => Ok(Command::Lesson(args[1..].to_vec())),
         Some("lesson") => Err(lessoncli::LESSON_USAGE.into()),
         Some("install-layout") => Ok(Command::InstallLayout(args[1..].to_vec())),
@@ -456,6 +462,7 @@ fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Options, String>
     let mut o = Options {
         cols: 120,
         rows: 36,
+        size_given: false,
         command,
         default_note,
         explicit_program: false,
@@ -478,8 +485,14 @@ fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Options, String>
                 o.config.set("font-family", &v)?;
                 o.settings.push(("font-family".into(), v));
             }
-            "--cols" => o.cols = val("--cols")?.parse().map_err(|_| "bad --cols")?,
-            "--rows" => o.rows = val("--rows")?.parse().map_err(|_| "bad --rows")?,
+            "--cols" => {
+                o.cols = val("--cols")?.parse().map_err(|_| "bad --cols")?;
+                o.size_given = true;
+            }
+            "--rows" => {
+                o.rows = val("--rows")?.parse().map_err(|_| "bad --rows")?;
+                o.size_given = true;
+            }
             "-h" | "--help" => return Err(help::main_help()),
             "--version" | "-V" => return Err(version_line()),
             "--" => {
@@ -1026,6 +1039,11 @@ fn main() {
             let (text, code) = mergecli::cli(&id);
             exit_with(&text, code)
         }
+        Command::Tailnet(a) => {
+            init_log(None);
+            let stdin = std::io::stdin();
+            std::process::exit(tailnetcli::run(&a, &mut stdin.lock(), &mut std::io::stdout(), &config::file_path()))
+        }
         Command::Lesson(a) => {
             init_log(None);
             let (text, code) = lessoncli::run(&a);
@@ -1135,6 +1153,9 @@ mod tests {
         assert_eq!(o.config.font_size, 13.0);
         assert_eq!(o.settings, [("font-family".into(), "Iosevka".into()), ("font-size".into(), "13".into())]);
         assert_eq!(o.cols, 100);
+        assert!(o.size_given);
+        assert!(args(&["--rows", "20"]).is_ok_and(|o| o.size_given && o.cols == 120));
+        assert!(args(&["claude"]).is_ok_and(|o| !o.size_given));
         assert_eq!(o.command.program, "claude");
         assert_eq!(o.command.args, vec!["--resume"]);
         let o = args(&["--", "--weird-program", "-x"]).unwrap();

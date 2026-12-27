@@ -72,6 +72,7 @@ impl Win {
         self.host_view = None;
         self.sidebar_focus = false;
         self.read_sessions();
+        self.found_scan();
         self.full = true;
         self.recompose();
     }
@@ -141,6 +142,12 @@ impl Win {
         let area = self.grid.rows.saturating_sub(self.top() + self.status_rows()) as usize;
         let Some(v) = self.session_view.as_mut() else { return false };
         v.note = None;
+        if chord.shift && !v.typing && chord.key == "r" && !(chord.ctrl || chord.alt || chord.sup) {
+            self.found_scan();
+            self.full = true;
+            self.recompose();
+            return true;
+        }
         let key = match text {
             Some(t @ ("/" | ".")) if !v.typing => t.to_string(),
             _ => chord.key.clone(),
@@ -202,7 +209,7 @@ impl Win {
                     claude_args: vec![],
                     host: host.to_string(),
                     remote_id: sid.clone(),
-                    ts: String::new(),
+                    ts: if self.cfg.ssh_host(host).daemon { String::new() } else { self.last.found.addr_text(host) },
                     pane: 0,
                 };
                 if self.open_saved_remote(&t) {

@@ -297,6 +297,9 @@ approval** (record the date and their words in `approved`). The reasoning for ea
 `tools/gen-x11-colors.py`.
 `scripts/zig-mode.sh` shows libghostty-vt's Zig mode per profile (all
 optimized); `scripts/e2e/measure.sh` measures the §3.4 budgets.
+Input latency of a Control client (local socket, tailnet TCP on loopback, bridge pipes; p50/p95/p99/max):
+`tools/heavy.sh -- cargo test -p haetty-gui --test tailnet input_latency -- --ignored --nocapture`
+(`docs/history/2026-12-25-input-latency.md`).
 End-to-end checks of the real GUI (Linux, Xvfb): `scripts/e2e/run-all.sh`,
 `E2E_ENGINE=ghostty scripts/e2e/run-all.sh` for every session on libghostty-vt
 (`scripts/e2e/README.md`: what each script checks, Xvfb without root, the

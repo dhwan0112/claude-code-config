@@ -38,6 +38,16 @@ pub const SUBS: &[Sub] = &[
         ],
     },
     Sub {
+        name: "tailnet",
+        usage: "haetty tailnet allow NAME [--view | --input] | deny NAME | list",
+        about: "change or show which Tailscale nodes may connect to this machine's daemon (the `tailnet-allow` line of this instance's config; allow and deny show the new line and act on a bare Enter)",
+        options: &[
+            ("allow NAME", "add a node name; --view lets it watch only, --input (the default) lets it type too"),
+            ("deny NAME", "remove a node name"),
+            ("list", "the names and whether tailnet-listen is on"),
+        ],
+    },
+    Sub {
         name: "events",
         usage: "haetty events [--follow] [--json] [--since CURSOR]",
         about: "the event log of observable tabs, read-only (DESIGN.md §6.1)",
@@ -125,7 +135,7 @@ pub const SUBS: &[Sub] = &[
     Sub {
         name: "remote",
         usage: "haetty remote check HOST | haetty remote install HOST [--activate] | haetty remote tailnet-setup",
-        about: "check: through `ssh HOST haetty bridge --observe`, the remote daemon's protocol and how many sessions it has. install: after you press Enter, copies this haetty's own release (version and commit; signature checked here) to `~/.local/opt/haetty/` on a Linux x86_64 host and links `~/.local/bin/haetty` there when none is linked yet; no sudo, no daemon stopped. Both only for a host with `ssh-host.HOST.daemon = yes` in the config file. tailnet-setup: on this machine, shows a systemd user unit that starts `haetty daemon` at login (for `tailnet-listen`), and after you press Enter writes it under `~/.config/systemd/user/` and runs `systemctl --user daemon-reload` and `systemctl --user enable --now` for it; it prints the steps that are yours (`loginctl enable-linger $USER`, the config lines) and runs none of them; not on Windows yet",
+        about: "check: through `ssh HOST haetty bridge --observe`, the remote daemon's protocol and how many sessions it has. install: after you press Enter, copies this haetty's own release (version and commit; signature checked here) to `~/.local/opt/haetty/` on a Linux x86_64 host and links `~/.local/bin/haetty` there when none is linked yet; no sudo, no daemon stopped. Both only for a host with `ssh-host.HOST.daemon = yes` in the config file. tailnet-setup: on this machine, shows a systemd user unit that starts `haetty daemon` at login (for `tailnet-listen`), and after you press Enter writes it under `~/.config/systemd/user/` and runs `systemctl --user daemon-reload` and `systemctl --user enable --now` for it, then asks which device may connect (empty skips) and what it may do (input on a bare Enter, or view) and shows the `tailnet-allow` line (pinned to its StableID when Tailscale lists it) that a further bare Enter writes; it prints the steps that are yours (`loginctl enable-linger $USER`, `tailnet-listen = on`) and runs none of them; not on Windows yet",
         options: &[("--activate", "install: move `~/.local/bin/haetty` to the copied version even when a haetty is linked")],
     },
     Sub {
