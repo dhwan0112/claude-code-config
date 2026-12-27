@@ -1,5 +1,3 @@
-#![cfg(unix)]
-
 mod common;
 
 use std::collections::BTreeMap;
@@ -16,6 +14,7 @@ use haetty_proto::query::{load_tasks, Task};
 const LIMIT: Duration = Duration::from_secs(180);
 const POLL: Duration = Duration::from_millis(200);
 
+#[cfg(unix)]
 const FAKE: &str = r#"#!/bin/sh
 for last; do :; done
 run='@RUN@'
@@ -70,6 +69,7 @@ report() {
 exec python3 -I '@REC@' "$run/stdin-$name"
 "#;
 
+#[cfg(unix)]
 const RECORDER: &str = "import os, sys, tty\n\
                         tty.setraw(0)\n\
                         out = os.open(sys.argv[1], os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)\n\
@@ -78,6 +78,199 @@ const RECORDER: &str = "import os, sys, tty\n\
                         \x20   if not b:\n\
                         \x20       break\n\
                         \x20   os.write(out, b)\n";
+
+#[cfg(windows)]
+const FAKE_CS: &str = r#"using System;
+using System.Diagnostics;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading;
+public static class FakeOrchClaude {
+    [DllImport("kernel32.dll")] static extern IntPtr GetStdHandle(int n);
+    [DllImport("kernel32.dll")] static extern bool GetConsoleMode(IntPtr h, out uint mode);
+    [DllImport("kernel32.dll")] static extern bool SetConsoleMode(IntPtr h, uint mode);
+    static void AppendLine(string path, string line) {
+        byte[] data = new UTF8Encoding(false).GetBytes(line + "\n");
+        for (int i = 0; i < 40; i++) {
+            try {
+                using (FileStream fs = new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.ReadWrite)) {
+                    fs.Write(data, 0, data.Length);
+                    fs.Flush();
+                }
+                return;
+            } catch (IOException) {
+                Thread.Sleep(25);
+            }
+        }
+    }
+    static void Hk(string bin, string ev, string json) {
+        ProcessStartInfo psi = new ProcessStartInfo(bin, "hook " + ev);
+        psi.UseShellExecute = false;
+        psi.RedirectStandardInput = true;
+        psi.RedirectStandardOutput = true;
+        psi.RedirectStandardError = true;
+        psi.CreateNoWindow = true;
+        using (Process p = Process.Start(psi)) {
+            p.OutputDataReceived += delegate { };
+            p.ErrorDataReceived += delegate { };
+            p.BeginOutputReadLine();
+            p.BeginErrorReadLine();
+            byte[] data = new UTF8Encoding(false).GetBytes(json);
+            p.StandardInput.BaseStream.Write(data, 0, data.Length);
+            p.StandardInput.BaseStream.Flush();
+            p.StandardInput.Close();
+            p.WaitForExit();
+        }
+    }
+    public static int Main(string[] args) {
+        string self = System.Reflection.Assembly.GetEntryAssembly().Location;
+        string[] cfg = File.ReadAllLines(self + ".cfg", Encoding.UTF8);
+        string run = cfg[0].Trim();
+        string bin = cfg[1].Trim();
+        string act = "";
+        string name = "";
+        for (int i = args.Length - 1; i >= 0; i--) {
+            string arg = args[i] ?? "";
+            int nl = arg.IndexOf('\n');
+            string first = nl >= 0 ? arg.Substring(0, nl) : arg;
+            Match m = Regex.Match(first, @"act-([a-z]+)-([a-z0-9]+)");
+            if (m.Success) {
+                act = m.Groups[1].Value;
+                name = m.Groups[2].Value;
+                break;
+            }
+        }
+        int pid = Process.GetCurrentProcess().Id;
+        string item = Environment.GetEnvironmentVariable("HAETTY_ORCH_ITEM");
+        if (String.IsNullOrEmpty(item)) item = "-";
+        AppendLine(Path.Combine(run, "fake-started"), pid + " " + name + " " + act + " " + item);
+        string stdinPath = Path.Combine(run, "stdin-" + name);
+        FileStream stdinLog = new FileStream(stdinPath, FileMode.Append, FileAccess.Write, FileShare.ReadWrite);
+        string sid = "c-" + name + "-" + pid;
+        Thread worker = new Thread(delegate() {
+            Hk(bin, "SessionStart", "{\"session_id\":\"" + sid + "\"}");
+            Hk(bin, "UserPromptSubmit", "{\"session_id\":\"" + sid + "\"}");
+            Thread.Sleep(1000);
+            if (act == "verified") {
+                Hk(bin, "Stop", "{\"session_id\":\"" + sid + "\",\"last_assistant_message\":\"Done.\\nSTATUS: verified\\nEVIDENCE: fake check ran\"}");
+            } else if (act == "quick") {
+                Hk(bin, "Stop", "{\"session_id\":\"" + sid + "\",\"last_assistant_message\":\"Done.\\nSTATUS: verified\\nEVIDENCE: fake check ran\"}");
+                Thread.Sleep(200);
+                AppendLine(Path.Combine(run, "fake-reported"), name);
+                stdinLog.Dispose();
+                Environment.Exit(0);
+            } else if (act == "blocked") {
+                Hk(bin, "Stop", "{\"session_id\":\"" + sid + "\",\"last_assistant_message\":\"Stuck.\\nSTATUS: blocked\\nEVIDENCE: none\\nBLOCKERS: the fake was told to block\"}");
+            } else if (act == "ask") {
+                Hk(bin, "PermissionRequest", "{\"session_id\":\"" + sid + "\",\"tool_name\":\"Bash\"}");
+                int n = 0;
+                string answer = Path.Combine(run, "answer-" + name);
+                while (!File.Exists(answer) && n < 1800) {
+                    Thread.Sleep(100);
+                    n++;
+                }
+                Hk(bin, "PostToolUse", "{\"session_id\":\"" + sid + "\",\"tool_name\":\"Bash\"}");
+                Hk(bin, "Stop", "{\"session_id\":\"" + sid + "\",\"last_assistant_message\":\"Done after the answer.\\nSTATUS: verified\\nEVIDENCE: fake check ran\"}");
+            } else if (act == "background") {
+                Hk(bin, "Stop", "{\"session_id\":\"" + sid + "\",\"last_assistant_message\":\"A build runs in the background.\",\"background_tasks\":[{\"id\":\"b1\",\"command\":\"make\"}]}");
+                Thread.Sleep(5000);
+                Hk(bin, "UserPromptSubmit", "{\"session_id\":\"" + sid + "\"}");
+                Thread.Sleep(1000);
+                Hk(bin, "Stop", "{\"session_id\":\"" + sid + "\",\"last_assistant_message\":\"Done after the build.\\nSTATUS: verified\\nEVIDENCE: fake check ran\"}");
+            }
+            AppendLine(Path.Combine(run, "fake-reported"), name);
+        });
+        worker.IsBackground = true;
+        worker.Start();
+        IntPtr h = GetStdHandle(-10);
+        uint mode;
+        if (h != new IntPtr(-1) && GetConsoleMode(h, out mode)) {
+            SetConsoleMode(h, mode & ~7u);
+        }
+        Stream input = Console.OpenStandardInput();
+        byte[] buf = new byte[4096];
+        try {
+            int n;
+            while ((n = input.Read(buf, 0, buf.Length)) > 0) {
+                stdinLog.Write(buf, 0, n);
+                stdinLog.Flush();
+            }
+        } catch (IOException) { } finally {
+            stdinLog.Dispose();
+        }
+        return 0;
+    }
+}
+"#;
+
+#[cfg(windows)]
+const KILL_PARENT_CS: &str = r#"using System;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+public static class KillParent {
+    [StructLayout(LayoutKind.Sequential)]
+    struct Pbi {
+        public IntPtr Reserved1;
+        public IntPtr PebBaseAddress;
+        public IntPtr Reserved2_0;
+        public IntPtr Reserved2_1;
+        public IntPtr UniqueProcessId;
+        public IntPtr InheritedFromUniqueProcessId;
+    }
+    [DllImport("ntdll.dll")]
+    static extern int NtQueryInformationProcess(IntPtr h, int cls, ref Pbi pbi, int len, out int ret);
+    public static int Main() {
+        Pbi pbi = new Pbi();
+        int ret;
+        int st = NtQueryInformationProcess(Process.GetCurrentProcess().Handle, 0, ref pbi, Marshal.SizeOf(pbi), out ret);
+        if (st != 0) return 2;
+        int ppid = pbi.InheritedFromUniqueProcessId.ToInt32();
+        Process.GetProcessById(ppid).Kill();
+        return 0;
+    }
+}
+"#;
+
+#[cfg(windows)]
+fn compile_cs(name: &str, source: &str) -> Vec<u8> {
+    use std::collections::HashMap;
+    use std::sync::Mutex;
+    static BUILT: Mutex<Option<HashMap<String, Vec<u8>>>> = Mutex::new(None);
+    let mut built = BUILT.lock().unwrap_or_else(|p| p.into_inner());
+    if let Some(b) = built.get_or_insert_with(HashMap::new).get(name) {
+        return b.clone();
+    }
+    let dir = haetty_testkit::root().join(format!("fake-{name}"));
+    std::fs::create_dir_all(haetty_testkit::check(&dir)).unwrap();
+    let (cs, exe) = (dir.join(format!("{name}.cs")), dir.join(format!("{name}.exe")));
+    std::fs::write(haetty_testkit::check(&cs), source).unwrap();
+    let q = |p: &Path| p.display().to_string().replace('\'', "''");
+    let mut compile = Command::new(haetty_testkit::fake::powershell());
+    compile
+        .args(["-NoProfile", "-NonInteractive", "-Command"])
+        .arg(format!(
+            "Add-Type -TypeDefinition ([IO.File]::ReadAllText('{}')) -OutputAssembly '{}' -OutputType ConsoleApplication",
+            q(&cs),
+            q(haetty_testkit::check(&exe))
+        ))
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let out = haetty_testkit::platform::starting(|| compile.spawn())
+        .and_then(|c| c.wait_with_output())
+        .expect("powershell.exe");
+    let bytes = std::fs::read(&exe).unwrap_or_else(|e| {
+        panic!(
+            "the fake program {name} was not built ({e}): {}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        )
+    });
+    built.get_or_insert_with(HashMap::new).insert(name.to_string(), bytes.clone());
+    bytes
+}
 
 fn stripped() -> Vec<String> {
     let mut v: Vec<String> = [
@@ -113,20 +306,37 @@ fn guarded_path(dir: &Path) -> OsString {
 
 fn isolation(dir: &Path) -> Vec<(&'static str, OsString)> {
     let home = dir.join("home");
-    vec![
-        ("HOME", home.clone().into()),
-        ("ZDOTDIR", home.clone().into()),
-        ("SHELL", "/bin/sh".into()),
-        ("XDG_CONFIG_HOME", home.join(".config").into()),
-        ("XDG_STATE_HOME", home.join(".local/state").into()),
-        ("XDG_DATA_HOME", home.join(".local/share").into()),
-        ("XDG_CACHE_HOME", home.join(".cache").into()),
-        ("CLAUDE_CONFIG_DIR", dir.join("claude-config").into()),
-        ("HAETTY_CONFIG_DIR", dir.join("config").into()),
-        ("GIT_CONFIG_NOSYSTEM", "1".into()),
-        ("GIT_CONFIG_GLOBAL", "/dev/null".into()),
-        ("PATH", guarded_path(dir)),
-    ]
+    #[cfg(unix)]
+    {
+        vec![
+            ("HOME", home.clone().into()),
+            ("ZDOTDIR", home.clone().into()),
+            ("SHELL", "/bin/sh".into()),
+            ("XDG_CONFIG_HOME", home.join(".config").into()),
+            ("XDG_STATE_HOME", home.join(".local/state").into()),
+            ("XDG_DATA_HOME", home.join(".local/share").into()),
+            ("XDG_CACHE_HOME", home.join(".cache").into()),
+            ("CLAUDE_CONFIG_DIR", dir.join("claude-config").into()),
+            ("HAETTY_CONFIG_DIR", dir.join("config").into()),
+            ("GIT_CONFIG_NOSYSTEM", "1".into()),
+            ("GIT_CONFIG_GLOBAL", "/dev/null".into()),
+            ("PATH", guarded_path(dir)),
+        ]
+    }
+    #[cfg(windows)]
+    {
+        vec![
+            ("HOME", home.clone().into()),
+            ("USERPROFILE", home.clone().into()),
+            ("APPDATA", home.join("AppData/Roaming").into()),
+            ("LOCALAPPDATA", home.join("AppData/Local").into()),
+            ("CLAUDE_CONFIG_DIR", dir.join("claude-config").into()),
+            ("HAETTY_CONFIG_DIR", dir.join("config").into()),
+            ("GIT_CONFIG_NOSYSTEM", "1".into()),
+            ("GIT_CONFIG_GLOBAL", "NUL".into()),
+            ("PATH", guarded_path(dir)),
+        ]
+    }
 }
 
 fn git(dir: &Path, args: &[&str]) {
@@ -137,7 +347,7 @@ fn git(dir: &Path, args: &[&str]) {
         .args(args)
         .env("HOME", dir)
         .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_GLOBAL", if cfg!(windows) { "NUL" } else { "/dev/null" })
         .stdin(Stdio::null())
         .output()
         .expect("git");
@@ -151,9 +361,10 @@ fn repo(dir: &Path, name: &str) -> PathBuf {
     std::fs::write(r.join("a.txt"), "a\n").unwrap();
     git(&r, &["add", "a.txt"]);
     git(&r, &["commit", "-q", "-m", "first"]);
-    std::fs::canonicalize(&r).unwrap()
+    haetty_cc::winpath::plain_path(&std::fs::canonicalize(&r).unwrap())
 }
 
+#[cfg(unix)]
 fn fake_claude(dir: &Path) -> PathBuf {
     std::fs::create_dir_all(dir.join("bin")).unwrap();
     let rec = dir.join("bin/record.py");
@@ -167,6 +378,16 @@ fn fake_claude(dir: &Path) -> PathBuf {
     fake
 }
 
+#[cfg(windows)]
+fn fake_claude(dir: &Path) -> PathBuf {
+    std::fs::create_dir_all(dir.join("bin")).unwrap();
+    let fake = dir.join("bin").join("claude.exe");
+    std::fs::write(haetty_testkit::check(&fake), compile_cs("orch-claude", FAKE_CS)).unwrap();
+    let cfg = PathBuf::from(format!("{}.cfg", fake.display()));
+    std::fs::write(haetty_testkit::check(&cfg), format!("{}\n{}\n", dir.display(), bin().display())).unwrap();
+    fake
+}
+
 struct Rig {
     dir: PathBuf,
     ep: Endpoint,
@@ -177,10 +398,15 @@ struct Rig {
 fn rig(name: &str, settings: &[&str]) -> Rig {
     let dir = haetty_testkit::run_dir(name);
     std::fs::create_dir_all(dir.join("home")).unwrap();
+    #[cfg(windows)]
+    {
+        std::fs::create_dir_all(dir.join("home/AppData/Roaming")).unwrap();
+        std::fs::create_dir_all(dir.join("home/AppData/Local")).unwrap();
+    }
     let ep = endpoint(&dir, name);
     let fake = fake_claude(&dir);
     let repo = repo(&dir, "repo");
-    let mut lines = vec![format!("worker-command = {}", fake.display())];
+    let mut lines = vec![format!("worker-command = \"{}\"", fake.display())];
     lines.extend(settings.iter().map(|s| s.to_string()));
     std::fs::create_dir_all(dir.join("config")).unwrap();
     std::fs::write(dir.join("config/config"), lines.join("\n") + "\n").unwrap();
@@ -205,9 +431,10 @@ fn haetty(r: &Rig, args: &[&str]) -> Command {
         .env("HAETTY_INSTANCE", "dev")
         .env("HAETTY_SOCKET", &r.ep.0)
         .env("HAETTY_STATE_DIR", r.dir.join("state"))
-        .env("XDG_RUNTIME_DIR", r.dir.join("rt"))
         .current_dir(&r.repo)
         .stdin(Stdio::null());
+    #[cfg(unix)]
+    c.env("XDG_RUNTIME_DIR", r.dir.join("rt"));
     c
 }
 
@@ -361,7 +588,7 @@ fn branches(r: &Rig) -> Vec<String> {
         .arg(&r.repo)
         .args(["branch", "--list", "--format=%(refname:short)", "task/*"])
         .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_GLOBAL", if cfg!(windows) { "NUL" } else { "/dev/null" })
         .output()
         .unwrap();
     String::from_utf8_lossy(&o.stdout).lines().map(str::to_string).collect()
@@ -710,7 +937,11 @@ fn a_runner_killed_while_it_makes_a_task_comes_back_and_finishes_without_a_refus
     let r = rig("orch-queue-kill-in-git", &["orch = on", "orch-active = 1"]);
     let hook = r.repo.join(".git/hooks/post-checkout");
     let marker = r.dir.join("hook-in");
+    #[cfg(unix)]
     haetty_testkit::executable_script(&hook, format!("#!/bin/sh\ntouch '{}'\nsleep 3\n", marker.display()));
+    #[cfg(windows)]
+    std::fs::write(&hook, format!("#!/bin/sh\ntouch '{}'\nsleep 3\n", marker.to_string_lossy().replace('\\', "/")))
+        .unwrap();
     for n in 1..=2 {
         assert_eq!(orch_ok(&r, &["add", "--title", &format!("act-verified-k{n}")]), format!("q{n}"));
     }
@@ -720,8 +951,11 @@ fn a_runner_killed_while_it_makes_a_task_comes_back_and_finishes_without_a_refus
     gone.child.kill().unwrap();
     gone.child.wait().unwrap();
     assert!(!common::alive(pid));
-    std::fs::remove_file(&hook).unwrap();
+    let _ = std::fs::remove_file(&hook);
     waited("the orphaned git to finish its branch", || (!branches(&r).is_empty()).then_some(()));
+    if hook.exists() {
+        std::fs::remove_file(&hook).unwrap();
+    }
     std::thread::sleep(Duration::from_secs(1));
     assert!(r.dir.join("state/tasks/.lock").exists(), "the killed runner left the task lock");
     assert!(tasks(&r).is_empty(), "no task record was written");
@@ -757,10 +991,24 @@ fn a_worker_that_reports_verified_and_exits_is_done_and_its_dependent_runs() {
 #[test]
 fn a_dead_slot_holder_is_reclaimed_by_the_next_slot_run_while_no_runner_runs() {
     let r = rig("orch-queue-slot", &[]);
-    let (code, _, _) = orch(&r, &["slot", "run", "heavy:2", "--", "sh", "-c", "kill -9 $PPID"]);
-    assert_eq!(code, None, "the holder was killed by a signal");
-    let (code, out, err) = orch(&r, &["slot", "run", "heavy:1", "--timeout", "4", "--", "true"]);
-    assert_eq!(code, Some(0), "{out} {err}");
+    #[cfg(unix)]
+    {
+        let (code, _, _) = orch(&r, &["slot", "run", "heavy:2", "--", "sh", "-c", "kill -9 $PPID"]);
+        assert_eq!(code, None, "the holder was killed by a signal");
+        let (code, out, err) = orch(&r, &["slot", "run", "heavy:1", "--timeout", "4", "--", "true"]);
+        assert_eq!(code, Some(0), "{out} {err}");
+    }
+    #[cfg(windows)]
+    {
+        let killer = r.dir.join("bin").join("kill-parent.exe");
+        std::fs::write(haetty_testkit::check(&killer), compile_cs("kill-parent", KILL_PARENT_CS)).unwrap();
+        let killer_str = killer.display().to_string();
+        let (code, _, _) = orch(&r, &["slot", "run", "heavy:2", "--", &killer_str]);
+        assert_ne!(code, Some(0), "the holder was killed");
+        let (code, out, err) =
+            orch(&r, &["slot", "run", "heavy:1", "--timeout", "4", "--", "cmd.exe", "/c", "exit", "0"]);
+        assert_eq!(code, Some(0), "{out} {err}");
+    }
     let st = orch_ok(&r, &["status", "--json"]);
     assert!(st.contains(r#""runner":null,"runner_runs":false"#), "{st}");
     let evs = events(&r);
