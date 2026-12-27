@@ -19,16 +19,43 @@ const CASES: &[(&str, &str)] = &[
     ("haetty gui --font-s", "--font-size"),
 ];
 
-#[cfg(unix)]
+fn bash_program() -> Option<std::path::PathBuf> {
+    #[cfg(unix)]
+    {
+        Some(std::path::PathBuf::from("bash"))
+    }
+    #[cfg(windows)]
+    {
+        haetty_testkit::fake::git_bash()
+    }
+}
+
+fn posix_path(p: &std::path::Path) -> String {
+    let s = p.to_string_lossy().into_owned();
+    if cfg!(windows) {
+        if let Some((drive, rest)) = s.split_once(':') {
+            return format!("/{}{}", drive.to_ascii_lowercase(), rest.replace('\\', "/"));
+        }
+    }
+    s
+}
+
 #[test]
 fn bash_completes() {
-    let dir = haetty_testkit::run_dir("completions");
-    if haetty_testkit::isolated(&mut Command::new("bash"), &dir).arg("-c").arg("true").status().is_err() {
+    let dir = haetty_testkit::run_dir("completions-bash");
+    let Some(bash) = bash_program() else {
         eprintln!("SKIP: no bash");
+        haetty_testkit::remove_dir_all(&dir);
+        return;
+    };
+    if haetty_testkit::isolated(&mut Command::new(&bash), &dir).arg("-c").arg("true").status().is_err() {
+        eprintln!("SKIP: no bash");
+        haetty_testkit::remove_dir_all(&dir);
         return;
     }
     let f = dir.join("haetty.bash");
-    std::fs::write(&f, script("bash")).unwrap();
+    std::fs::write(&f, script("bash").replace("\r\n", "\n")).unwrap();
+    let fp = posix_path(&f);
     for (line, want) in CASES {
         let mut words: Vec<&str> = line.split(' ').collect();
         if line.ends_with(' ') {
@@ -37,12 +64,11 @@ fn bash_completes() {
         }
         let arr: Vec<String> = words.iter().map(|w| format!("'{w}'")).collect();
         let prog = format!(
-            ". '{}'; COMP_WORDS=({}); COMP_CWORD={}; _haetty; echo \"${{COMPREPLY[*]}}\"",
-            f.display(),
+            ". '{fp}'; COMP_WORDS=({}); COMP_CWORD={}; _haetty; echo \"${{COMPREPLY[*]}}\"",
             arr.join(" "),
             words.len() - 1
         );
-        let out = haetty_testkit::isolated(&mut Command::new("bash"), &dir).arg("-c").arg(&prog).output().unwrap();
+        let out = haetty_testkit::isolated(&mut Command::new(&bash), &dir).arg("-c").arg(&prog).output().unwrap();
         assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), *want, "{line:?}: {out:?}");
     }
     haetty_testkit::remove_dir_all(&dir);
@@ -51,7 +77,7 @@ fn bash_completes() {
 #[cfg(windows)]
 #[test]
 fn powershell_completes() {
-    let dir = haetty_testkit::run_dir("completions");
+    let dir = haetty_testkit::run_dir("completions-ps");
     let f = dir.join("haetty.ps1");
     std::fs::write(&f, script("powershell")).unwrap();
     let pwsh = Command::new("pwsh").args(["-NoProfile", "-Command", "exit 0"]).status().is_ok_and(|s| s.success());
