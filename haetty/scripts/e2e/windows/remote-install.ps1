@@ -199,7 +199,7 @@ public static class SshShim {
     psi.Arguments = string.Join(" ", qa);
     psi.UseShellExecute = false;
     using (var pr = Process.Start(psi)) {
-      if (!pr.WaitForExit(90000)) {
+      if (!pr.WaitForExit(60000)) {
         try { pr.Kill(); } catch {}
         pr.WaitForExit(5000);
         return 124;
