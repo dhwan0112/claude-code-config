@@ -20,7 +20,7 @@ All three run with `HAETTY_E2E_QUIET=1` on a separate desktop (`Start-Quiet`), s
 - `firehose.ps1`:
   - Against release `haetty.exe` (`6ac00514`):
     - Initial (`353a71d3`): 6 passed, 0 failed across two consecutive runs.
-    - Hardened (`b8c1fdb0`, 4608-byte batches + background stop watcher + 64 KB flow proof): **6 passed, 0 failed** across two consecutive runs (33–57 MB/s sustained throughput, 262–356 MB written), independent review "may be merged".
+    - Hardened (`b8c1fdb0`, 4608-byte batches + background stop watcher + 64 KB flow proof): **6 passed, 0 failed** across two consecutive runs (33.74 and 43.73 MB/s sustained throughput, 262–287 MB written), independent review "may be merged".
   - Follow-up (`0c4a3e22`: `$W\bin\` copy, handle-based teardown, 120 s `flood.exe` lifetime cap, stale trigger cleanup, and `>= 1 MB` end-output check):
     - Against fixed plain `main` `scratch\rdt\bin-efac9f6\haetty.exe` (`efac9f67`): **7 passed, 0 failed** (idle avg 157 ms max 680 ms 20/20, firehose avg 146 ms max 182 ms 20/20, 338.73 MB in 6275 ms, 53.98 MB/s, 0 leftovers).
     - Against fixed `scratch\rdt\bin-d811edd\haetty.exe` (`d811edd0`): **7 passed, 0 failed** (idle avg 122 ms max 149 ms 20/20, firehose avg 151 ms max 166 ms 20/20, 352.45 MB in 6349 ms, 55.51 MB/s, 0 leftovers).
