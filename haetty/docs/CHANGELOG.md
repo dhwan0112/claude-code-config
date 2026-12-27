@@ -35,8 +35,8 @@ cell; such glyphs are now drawn slightly smaller where needed.
   partial-Jamo contour collapse (such as `소`, `느`, `폴`, `줄`, `말`, `만`, `내`, `인`, `키`, `니`, `거` in
   `malgun.ttf`), and `wide_fallback_fit` fits and centres bold glyphs on their drawn ink so bold Hangul stays inside its
   two-cell span.
-- Where the real Bold would come out smaller than Regular (each face is fitted to the cells by itself), the Regular face
-  is emboldened at its own size instead, so bold Hangul is no longer smaller or lighter than the text around it.
+- Where the real Bold would come out smaller and lighter than Regular (each face is fitted to the cells by itself), the
+  Regular face is emboldened at its own size instead, so bold Hangul is no longer lighter than the text around it.
 
 Linux reference frames: all re-recorded in Plex and then for the drawn marks, under the person's approval of a
 font-only re-record (2026-12-25); the frames `main` gained after FP's base are re-recorded the same way before FP
