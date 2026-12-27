@@ -11,7 +11,7 @@ desktop of kramers or pauli and lets the person work on it, opened from the Host
 
 Numbering: written as 22; renumbered 28 on 2026-12-27 by the person's numbering table (relayed by the coordinating session: "설계 번호표: 22 키체인, 23 시스템 바, 24 탭 폭, 25·26 배치, 27 orch, 28·29 원격 데스크톱과 입력, 30 기기 목록, 31 agy."), because the keychain's approved CLAUDE.md line names design/22.
 
-## 22.1 What the two machines run (read 2026-12-26, read only)
+## 28.1 What the two machines run (read 2026-12-26, read only)
 
 | | kramers | pauli |
 |---|---|---|
@@ -29,7 +29,7 @@ VA-API and a GPU that is not AMD; otherwise every frame is encoded in software a
 On kramers the log shows the Vulkan part starting and VA-API failing, and the client (KDH02) offered AVC444 and AVC420,
 so today's sessions are Progressive, encoded on the i5-8250U.
 
-## 22.2 The path to KDH02
+## 28.2 The path to KDH02
 
 | Measured from kramers | Result |
 |---|---|
@@ -45,7 +45,7 @@ x11vnc's own measurement of the client at connection (its log, 2026-12-26 21:30)
 127.0.0.1, that is through the SSH tunnel to the VNC viewer on KDH02. The network itself adds about 1 ms, so most of
 those 57 ms are spent in the tunnel's ends, the encoder and the viewer.
 
-## 22.3 Why it is slow, by candidate
+## 28.3 Why it is slow, by candidate
 
 | Candidate | kramers (RDP) | pauli (VNC) | Measured or estimated |
 |---|---|---|---|
@@ -62,7 +62,7 @@ Ranking, as estimated: on kramers the software Progressive encoder is the first 
 §28.7's list), then the double scaling; on pauli the `-noxdamage` polling and the JPEG of large rectangles, then the
 viewer. The network is not the cause on either.
 
-## 22.4 The two ways
+## 28.4 The two ways
 
 **(a) A Rust RDP or VNC client in haetty** that attaches to the server already on the machine: IronRDP for RDP
 (GNOME Remote Desktop on kramers), a VNC client crate for x11vnc on pauli. haetty draws the decoded frames in a tab.
@@ -97,7 +97,7 @@ machines shown need haetty's daemon running in the desktop session (both run one
 **Quick wins without haetty** (each needs the person's word, §28.7): a VA-API driver on kramers so GNOME Remote
 Desktop encodes H.264 in hardware; x11vnc on pauli without `-noxdamage`; the Windows viewer at 100 % scale.
 
-## 22.5 Measurements on kramers' CPU (a small program outside the repository)
+## 28.5 Measurements on kramers' CPU (a small program outside the repository)
 
 The program (`rdbench`, in this session's scratch folder, not kept) composes a 1920×1200 desktop from haetty's own
 reference-frame renders (text, the Git screen, the diff dock, two panes), then times, single-threaded, the median of
@@ -133,7 +133,7 @@ What follows:
   JPEG tiles 106 KiB in 9.5 ms; H.264 is far smaller but costs the CPU above unless a hardware encoder is used.
 - Decoding on the viewer is cheap for lz4 and tiles, 13 ms for a full JPEG frame, 4–15 ms for an H.264 frame.
 
-## 22.6 What RD1 (view only) would build, if (b) is approved
+## 28.6 What RD1 (view only) would build, if (b) is approved
 
 - A daemon-side capture source per desktop session: X11 through x11rb (SHM `GetImage` of damaged rectangles); Wayland
   through the ScreenCast portal (`persist_mode = 2`) and PipeWire, cursor as metadata.
@@ -148,7 +148,7 @@ What follows:
 - Tests: a fake X server or a recorded frame sequence through the daemon to a headless window; frame counts, sizes
   and a latency figure from a stamp in the frame.
 
-## 22.7 What only the person can do or run
+## 28.7 What only the person can do or run
 
 Changes on the machines (not done; each is the person's):
 1. kramers: install `intel-media-va-driver-non-free` (or `intel-media-va-driver`) so GNOME Remote Desktop can use
@@ -172,7 +172,7 @@ And, while a remote desktop is open and the person moves a window for 30 s: `Get
 Time' -SampleInterval 1 -MaxSamples 30` for the viewer's CPU, and the viewer's own statistics if it shows them
 (mstsc: the connection bar's signal icon).
 
-## 22.8 Sources
+## 28.8 Sources
 
 - IronRDP: https://github.com/Devolutions/IronRDP (README: codecs, NLA via CredSSP, no I/O in the core),
   https://crates.io/crates/ironrdp (0.19.0, MIT OR Apache-2.0), https://docs.rs/ironrdp-egfx/latest/ironrdp_egfx/
@@ -212,7 +212,7 @@ Time' -SampleInterval 1 -MaxSamples 30` for the viewer's CPU, and the viewer's o
   MS-CSSP https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-cssp/85f57821-40bb-46aa-bfcb-ba9590b8fc30
   ("securely delegate a user's credentials").
 
-## 22.9 What the person decides before RD1
+## 28.9 What the person decides before RD1
 
 1. **The way (recommended: (b))**: the daemon captures the screen and sends it over the existing link, no RDP or
    VNC client and no password in haetty. Or (a), an RDP and a VNC client in haetty, which needs the servers'
