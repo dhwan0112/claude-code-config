@@ -131,6 +131,23 @@ public static class QuietKeys {
     t.IsBackground = true; t.Start(); t.Join();
     return r;
   }
+  static string PostPointer(string desktop, int pid, uint[] msgs, int[] wps, int[] xs, int[] ys, int[] pausesMs, int limitMs) {
+    IntPtr win; string none = Find(desktop, pid, out win);
+    if (none != "") return none;
+    for (int i = 0; i < msgs.Length; i++) {
+      if (pausesMs != null && i < pausesMs.Length && pausesMs[i] > 0) Thread.Sleep(pausesMs[i]);
+      long lp = (long)((uint)(ushort)(short)xs[i] | ((uint)(ushort)(short)ys[i] << 16));
+      string e = Taken(win, msgs[i], wps[i], lp, limitMs);
+      if (e != "") return e;
+    }
+    return "";
+  }
+  public static string Pointer(string desktop, int pid, uint[] msgs, int[] wps, int[] xs, int[] ys, int[] pausesMs, int limitMs) {
+    string r = "no answer";
+    Thread t = new Thread(delegate() { try { r = PostPointer(desktop, pid, msgs, wps, xs, ys, pausesMs, limitMs); } catch (Exception e) { r = e.GetType().Name + ": " + e.Message; } });
+    t.IsBackground = true; t.Start(); t.Join();
+    return r;
+  }
 }
 "@
 $script:QuietLimitMs = 10000
@@ -191,5 +208,51 @@ function Quiet-Keys([int]$ProcessId, [string]$Keys, [int]$WaitMs = 600) {
         $r = [QuietKeys]::Send((Quiet-Desktop), $ProcessId, $key.Held, [int[]]@($key.Vk), $script:QuietLimitMs)
         if ($r) { throw "quiet.ps1: $r" }
     }
+    Start-Sleep -Milliseconds $WaitMs
+}
+function Quiet-Move([int]$ProcessId, [int]$X, [int]$Y, [int]$Buttons = 0, [int]$WaitMs = 200) {
+    $r = [QuietKeys]::Pointer((Quiet-Desktop), $ProcessId, [uint32[]]@(0x0200), [int[]]@($Buttons), [int[]]@($X), [int[]]@($Y), [int[]]@(0), $script:QuietLimitMs)
+    if ($r) { throw "quiet.ps1: move ($X,$Y): $r" }
+    Start-Sleep -Milliseconds $WaitMs
+}
+function Quiet-Click([int]$ProcessId, [int]$X, [int]$Y, [switch]$Double, [int]$WaitMs = 300) {
+    $msgs = if ($Double) { [uint32[]]@(0x0200, 0x0201, 0x0202, 0x0201, 0x0202) } else { [uint32[]]@(0x0200, 0x0201, 0x0202) }
+    $wps = if ($Double) { [int[]]@(0, 1, 0, 1, 0) } else { [int[]]@(0, 1, 0) }
+    $xs = if ($Double) { [int[]]@($X, $X, $X, $X, $X) } else { [int[]]@($X, $X, $X) }
+    $ys = if ($Double) { [int[]]@($Y, $Y, $Y, $Y, $Y) } else { [int[]]@($Y, $Y, $Y) }
+    $pauses = if ($Double) { [int[]]@(0, 0, 0, 60, 0) } else { [int[]]@(0, 0, 0) }
+    $r = [QuietKeys]::Pointer((Quiet-Desktop), $ProcessId, $msgs, $wps, $xs, $ys, $pauses, $script:QuietLimitMs)
+    if ($r) { throw "quiet.ps1: click ($X,$Y): $r" }
+    Start-Sleep -Milliseconds $WaitMs
+}
+function Quiet-Drag([int]$ProcessId, [int]$X0, [int]$Y0, [int]$X1, [int]$Y1, [int]$Steps = 6, [int]$ReleaseY = $Y1, [scriptblock]$AfterPress = $null, [scriptblock]$BeforeRelease = $null, [int]$WaitMs = 300) {
+    if ($Steps -lt 1) { throw "quiet.ps1: drag steps must be at least 1 (got $Steps)" }
+    $desk = Quiet-Desktop
+    $r = [QuietKeys]::Pointer($desk, $ProcessId, [uint32[]]@(0x0200, 0x0201), [int[]]@(0, 1), [int[]]@($X0, $X0), [int[]]@($Y0, $Y0), [int[]]@(0, 0), $script:QuietLimitMs)
+    if ($r) { throw "quiet.ps1: drag press ($X0,$Y0): $r" }
+    if ($AfterPress) { & $AfterPress }
+    $mMsgs = New-Object uint32[] $Steps
+    $mWps = New-Object int[] $Steps
+    $mXs = New-Object int[] $Steps
+    $mYs = New-Object int[] $Steps
+    $mPauses = New-Object int[] $Steps
+    for ($stepIdx = 1; $stepIdx -le $Steps; $stepIdx++) {
+        $idx = $stepIdx - 1
+        $mMsgs[$idx] = 0x0200
+        $mWps[$idx] = 1
+        $mXs[$idx] = [int][Math]::Round($X0 + (($X1 - $X0) * $stepIdx / [double]$Steps))
+        $mYs[$idx] = [int][Math]::Round($Y0 + (($Y1 - $Y0) * $stepIdx / [double]$Steps))
+        $mPauses[$idx] = if ($idx -eq 0) { 0 } else { 30 }
+    }
+    $r = [QuietKeys]::Pointer($desk, $ProcessId, $mMsgs, $mWps, $mXs, $mYs, $mPauses, $script:QuietLimitMs)
+    if ($r) { throw "quiet.ps1: drag move ($X0,$Y0 -> $X1,$Y1): $r" }
+    if ($BeforeRelease) { & $BeforeRelease }
+    $endMsgs = if ($ReleaseY -ne $Y1) { [uint32[]]@(0x0200, 0x0202) } else { [uint32[]]@(0x0202) }
+    $endWps = if ($ReleaseY -ne $Y1) { [int[]]@(1, 0) } else { [int[]]@(0) }
+    $endXs = if ($ReleaseY -ne $Y1) { [int[]]@($X1, $X1) } else { [int[]]@($X1) }
+    $endYs = if ($ReleaseY -ne $Y1) { [int[]]@($ReleaseY, $ReleaseY) } else { [int[]]@($Y1) }
+    $endPauses = if ($ReleaseY -ne $Y1) { [int[]]@(0, 20) } else { [int[]]@(0) }
+    $r = [QuietKeys]::Pointer($desk, $ProcessId, $endMsgs, $endWps, $endXs, $endYs, $endPauses, $script:QuietLimitMs)
+    if ($r) { throw "quiet.ps1: drag release ($X1,$ReleaseY): $r" }
     Start-Sleep -Milliseconds $WaitMs
 }
