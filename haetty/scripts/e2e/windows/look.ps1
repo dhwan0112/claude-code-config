@@ -352,6 +352,12 @@ function Count-Resize {
 function Count-GotoTab {
     @(Log-Lines | Where-Object { $_.Contains("action goto_tab:") }).Count
 }
+function Session-Column([string[]]$Lines) {
+    $head = @($Lines | Where-Object { $_.StartsWith("#") -and $_.Contains("Columns: ") } | Select-Object -First 1)
+    if (-not $head.Count) { return -1 }
+    $names = @($head[0].Substring($head[0].IndexOf("Columns: ") + 9) -split ', ')
+    [Array]::IndexOf($names, "Claude Code session id")
+}
 function Last-HasSessionId([string]$WantId) {
     $lastFile = "$W\state\tabs\last.tsv"
     if (-not (Test-Path -LiteralPath $lastFile)) { return $false }
@@ -359,10 +365,13 @@ function Last-HasSessionId([string]$WantId) {
         $fs = [IO.File]::Open($lastFile, "Open", "Read", "ReadWrite, Delete")
         try {
             $txt = (New-Object IO.StreamReader $fs, ([Text.Encoding]::UTF8)).ReadToEnd()
-            foreach ($ln in @($txt -split "`r?`n")) {
+            $lines = @($txt -split "`r?`n")
+            $at = Session-Column $lines
+            if ($at -lt 0) { return $false }
+            foreach ($ln in $lines) {
                 if (-not $ln -or $ln.StartsWith("#")) { continue }
                 $cols = $ln -split "`t"
-                if ($cols.Count -gt 6 -and $cols[6] -ceq $WantId) { return $true }
+                if ($cols.Count -gt $at -and $cols[$at] -ceq $WantId) { return $true }
             }
             $false
         } finally { $fs.Dispose() }
@@ -420,21 +429,24 @@ function Dump-Frame([string]$Label) {
 }
 
 $useKeys = $Mode -in "quiet", "x11"
+$gridCols = 70; $gridRows = 12; $tabRow = 1; $statusRow = 1
+$shellSize = "look-shell.exe=${gridCols}x$($gridRows - $tabRow)"
+$claudeSize = "claude.exe=${gridCols}x$($gridRows - $tabRow - $statusRow)"
 try {
-    $words = @($Exe, "--cols", "70", "--rows", "12", "--start-folder", "launch") + (Engine-Args) + @($FakeShellExe)
+    $words = @($Exe, "--cols", "$gridCols", "--rows", "$gridRows", "--start-folder", "launch") + (Engine-Args) + @($FakeShellExe)
     $guiProc = Start-Quiet $words $W
     Track-Proc $guiProc $Exe
     $g = $guiProc.Id
 
     $up = Wait-For 20 {
         (Has-Window $g) -and ((Daemon-Pid) -gt 0) -and ((Claude-SessionId) -ne "") -and
-        ((Sizes-Text) -cmatch 'look-shell\.exe=70x12') -and ((Sizes-Text) -cmatch 'claude\.exe=70x12') -and
+        (-not (Compare-Object @((Sizes-Text) -split ' ') @($shellSize, $claudeSize) -CaseSensitive)) -and
         (Test-Path -LiteralPath "$W\f.ppm") -and ((Get-Item -LiteralPath "$W\f.ppm").Length -gt 64)
     }
     Track-RunProcs
     Capture-Children
     Write-Host "  sessions: $(Sizes-Text)"
-    if ($up) { Ok "started with two 70x12 sessions ($(Sizes-Text))" } else { Bad "start" "window=$(Has-Window $g) sizes='$(Sizes-Text)'" }
+    if ($up) { Ok "started with two sessions in a ${gridCols}x$gridRows window ($(Sizes-Text))" } else { Bad "start" "window=$(Has-Window $g) sizes='$(Sizes-Text)', not '$shellSize $claudeSize'" }
 
     $pngShell = ""
     $pngClaude = ""

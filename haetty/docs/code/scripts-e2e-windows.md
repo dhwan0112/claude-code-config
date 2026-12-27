@@ -1039,12 +1039,14 @@ pwsh -File look.ps1 -Exe C:\...\haetty.exe [-Tag win] [-Mode quiet|x11|nokeys]
   every owned GUI, daemon, and live child process captured before teardown, and verifies zero owned processes and no
   live daemon remain at the end.
 - Seeds `state\tabs\last.tsv` with a fake `Claude Code` tab (`fb\claude.exe`) and opens a `70x12` window with a second
-  shell-prompt tab (`bin\look-shell.exe`), converts `HAETTY_DUMP_FRAME` (`f.ppm`) to PNG (`shell-tab`,
-  `claude-tab-no-status-yet`, `claude-tab-with-status`, `shell-tab-after-switching`), pipes `statusline` JSON for the
-  Claude session and checks session `s1` reaches `last.tsv`, and switches `Alt+1` / `Alt+2` twenty times (plus the
-  closing `Alt+1`) asserting `gui.log` is non-empty, `action goto_tab:` grew by 21, the dumped tab frames changed across
-  switches, and session grid sizes and `resize` log count stayed unchanged. With `-Mode nokeys`, dumps `start` and
-  `claude-tab-with-status` without sending keys.
+  shell-prompt tab (`bin\look-shell.exe`). The shell's session must be `70x11` and Claude's `70x10`: with two tabs the
+  tab bar takes one of the window's 12 rows, and a Claude Code tab gives one more to its status line. Converts
+  `HAETTY_DUMP_FRAME` (`f.ppm`) to PNG (`shell-tab`, `claude-tab-no-status-yet`, `claude-tab-with-status`,
+  `shell-tab-after-switching`), pipes `statusline` JSON for the Claude session and checks session `s1` reaches
+  `last.tsv` (in the column its header line calls `Claude Code session id`), and switches `Alt+1` / `Alt+2` twenty
+  times (plus the closing `Alt+1`) asserting `gui.log` is non-empty, `action goto_tab:` grew by 21, the dumped tab
+  frames changed across switches, and session grid sizes and `resize` log count stayed unchanged. With `-Mode nokeys`,
+  dumps `start` and `claude-tab-with-status` without sending keys.
 
 ### `scripts/e2e/windows/dump-sample.ps1`
 
