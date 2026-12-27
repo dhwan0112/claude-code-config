@@ -67,11 +67,11 @@ The pass and fail counts of the Windows e2e scripts, dot-sourced by `lib.ps1` (a
 
 ### `scripts/e2e/windows/daemon-crash.ps1`
 
-The daemon dies (`Stop-Process` by its own PID, never by name); its sessions' programs must not stay behind, and the GUI keeps its window and tab set. Takes `-Exe`. Isolation: `test-guard.ps1` run directory, dev instance. Counts as a heavy job (`Enter-HaettyHeavy`): at most two heavy jobs, Linux and Windows together (`tools/heavy.ps1`). Each session's program and everything under it (powershell, conhost/OpenConsole) must be gone.
+The daemon dies (`Stop-Process` by its own PID, never by name); its sessions' programs must not stay behind, and the GUI keeps its window and tab set. Takes `-Exe`. The window opens on a desktop of its own (`quiet.ps1`), never the one in use; the script sends no key or pointer input. Isolation: `test-guard.ps1` run directory, dev instance. Counts as a heavy job (`Enter-HaettyHeavy`): at most two heavy jobs, Linux and Windows together (`tools/heavy.ps1`). Each session's program and everything under it (powershell, conhost/OpenConsole) must be gone.
 
 ### `scripts/e2e/windows/daemon-kill-shells.ps1`
 
-What a killed daemon leaves of its shell tabs (counterpart of `scripts/e2e/daemon-kill-shells.sh`; defect of 2026-12-02, "a killed daemon leaves a Git Bash tab's bash"). One haetty window with a cmd tab, a Windows PowerShell tab and a Git Bash tab, opened from a saved tab set; no key or pointer input, so the window needs no focus. Two rounds, each with a daemon of its own:
+What a killed daemon leaves of its shell tabs (counterpart of `scripts/e2e/daemon-kill-shells.sh`; defect of 2026-12-02, "a killed daemon leaves a Git Bash tab's bash"). One haetty window with a cmd tab, a Windows PowerShell tab and a Git Bash tab, opened from a saved tab set on a desktop of its own (`quiet.ps1`), never the one in use; no key or pointer input, so the window needs no focus. Two rounds, each with a daemon of its own:
 
 1. Every tab starts a background program and `claude` (the tab's PATH resolves it to the claude proxy); the fake real claude (a console program in the run directory) notes `HAETTY_PROXIED`, starts a child and waits. The daemon is ended by PID; shells, background programs, proxies, fake claudes, their children and console hosts must all be gone within 10 s, and the window stays.
 2. Every tab starts one background program after the other (300 each) and the daemon is ended in the middle: none of those programs and no console host may run 8 s later. A build without the job of haetty-pty's Windows backend fails here: the closing console misses a program that is just starting.
@@ -83,6 +83,23 @@ pwsh -NoProfile -File scripts\e2e\windows\daemon-kill-shells.ps1 -Exe <release h
 
 - The tabs' PATH is the run directory's fake, Windows' own folders and Git's. Isolation: `test-guard.ps1` run directory, dev instance, a pipe of its own; every process stopped by PID.
 - Exit code: the number of failed checks (2: refused before running).
+
+### `scripts/e2e/windows/design-2-3.ps1`
+
+The outer design rules on Windows (Linux `design-2-3.sh`, in the repository since stage T2; `DESIGN.md §2.3`: events never change the layout, no accent colour on an idle screen). Runs while the PC is in use: the window is on the script's own desktop (`quiet.ps1`) and gets its keys there.
+
+```text
+$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File design-2-3.ps1 -Exe C:\...\haetty.exe [-Bands N] [-GuiArgs "--option value"]
+```
+
+- Dot-sources `lib.ps1` and `kit.ps1`. `-Bands` (default `$env:E2E_BANDS`, else 1) and `-GuiArgs` (default `$env:E2E_ARGS`, else none; split at spaces, put before the program) are the Linux script's two knobs. On Windows `decorations = integrated` falls back to the system's title bar (`Decorations::effective`), which is outside the frame, so the Linux second run (`--decorations integrated`, 2 bands) has no counterpart here: 1 band with either setting.
+- The first tab's program is `still\claude.exe`, compiled in the run directory (Windows PowerShell 5.1's `Add-Type`): it hides the cursor (`ESC[?25l`), writes the file `still\ready` and sleeps, so every pixel that is not the background is haetty's own. Its name makes the tab a Claude Code tab (status row). A new tab of a window started with a program runs that program again, so tab 2 is the same fake.
+- Status lines and hooks go through the real `haetty statusline` and `haetty hook EVENT` with `HAETTY_SESSION_ID` (`Report` of `lib.ps1`). Frames are `HAETTY_DUMP_FRAME` copies (`Snap` of `kit.ps1`), analysed by `Design23Frame` (C#, in the script): the background is the most common colour; `nongrey` counts the pixels that differ from it and whose channels differ by more than 12; `bands` are the runs of pixel rows holding a pixel that is not the background. Each analysis is printed (`WxH nongrey=N bands=[[first, last], …]`).
+- Checks, in the Linux order: one tab after a status line: `-Bands` band(s) (the status row: the last grid row down to the window's edge) and no accent colour; a second tab (Ctrl+Shift+T), back to tab 1 (Ctrl+Shift+Tab): no accent colour; after a status line and a permission request on tab 2, PostToolUse and Stop there, a status line at 96 % and SubagentStart and Stop on tab 1: the sessions' grids (`status --json`) and the number of `resize|relayout` log lines are as before, and the events did reach the window: the log has "tab 2 attention Ask -> …" after PostToolUse and Stop, and the frame after the 96 % status line has more coloured pixels than the one after the permission request (51 and 234 in every run so far; without the later events 51 and 51), else the check fails as `events`; the frame taken after the permission request has coloured pixels (the analysis sees colour). SubagentStart and the last Stop on tab 1 leave no trace the script reads, so their arrival is not checked.
+- Waits: the fake's `ready` file and the first session; the log line "tab N: Claude Code reported its conversation" after the first status line; two sessions after Ctrl+Shift+T; `tabs\last.tsv` naming tab 1 the active one of two after Ctrl+Shift+Tab; the log line "tab 2 attention … -> Ask" after the permission request (printed: it also says which tab was active and whether the window had the focus). A first status line or a permission request that the log does not show in 20 s is a failure of its own (`first status line`, `permission request`). A key that cannot be posted, no second session or no change of tab stops the run (exit 2).
+- One check more than the Linux script, at the end: the window, the daemon and the sessions' programs (the PIDs `status --json` gave) are gone; one still running fails the check `leftovers` and is stopped by PID.
+- Not ported: the PNG copies of the frames (`pnmtopng` into the run's `p5` folder); the frames stay as `NAME.ppm` in the run directory, which is removed after a run without failures (`HAETTY_KEEP_RUN=1` keeps it). Alt+1 (the quiet key helper has no Alt): Ctrl+Shift+Tab selects the same tab.
+- Exit code: the number of failed checks (2: stopped).
 
 ### `scripts/e2e/windows/diff.ps1`
 
@@ -134,6 +151,37 @@ $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File focus-probe.ps1 -Ex
 - Starts one dev window with a shell, records whether it came to the front by itself, asks for the foreground the way every e2e script does (`Front`: an Alt key, ShowWindow, SetForegroundWindow, ten tries) and closes it. The only key sent is `Front`'s Alt.
 - Run it once from a PowerShell window and once from a scheduled task (`tools\windows-catchup.ps1 -TaskFocusProbe` does both) and compare the DIAG lines.
 - Needs a desktop untouched for 120 s (else SKIP, exit 77).
+
+### `scripts/e2e/windows/git.ps1`
+
+The Git screen end to end (Linux `git.sh`; stages G1 to G4). G5's `git-remote.sh` has no twin here yet.
+
+```text
+$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File git.ps1 -Exe C:\...\haetty.exe [-Part list|stage|branches|sync|hubs]
+```
+
+- The window opens on the script's own desktop (`quiet.ps1`) and gets its keys there, so the PC can be in use.
+- Without `-Part` the five parts run at the same time, each a process with its own run directory, daemon, repositories and window; their output is printed one after the other. The parts share the parent's heavy slot. A part not done in 7 minutes is stopped with its children, by PID.
+- `list`: the repositories and their states, the log, a commit's diff, a new tab, a fetch tab. `stage`: a hunk of a CRLF file is refused and the index left alone, a hunk of an LF file is staged, a file is staged and unstaged, commit and amend. `branches`: switch, create, delete, a refused delete, worktrees. `sync`: push and pull tabs, a branch without an upstream, a merge conflict in a CRLF file, an aborted rebase. `hubs`: a fake `gh` and `glab` (never the real ones), a checkout, a pull request tab, no auth argument.
+- Every part: no Git log line names a repository, branch, remote, host, file or folder, and no panic is in the log.
+- Exit code: of a part, the number of failed checks (2: stopped); of the whole, the number of failed parts.
+
+### `scripts/e2e/windows/ide.ps1`
+
+haetty as Claude Code's editor, end to end (Linux `ide.sh` with `ide-client.py`; stage P3c; DESIGN.md 13.9).
+Runs while the PC is in use: the window is on the script's own desktop (`quiet.ps1`) and gets its keys there.
+
+```text
+$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File ide.ps1 -Exe C:\...\haetty.exe
+```
+
+- `ide-integration = true`, one cmd.exe tab (110x30) in the run's `work` folder, frame dumps on (`HAETTY_DUMP_FRAME`). `haetty-headless.exe` must be beside `haetty.exe`: the proxy folder's `claude.exe` is made from it.
+- The fake `claude` is a console program compiled into `$W\bin\claude.exe` (C#, Windows PowerShell 5.1's `Add-Type`, `System.Web.Extensions` for JSON), put over `lib.ps1`'s fake. It is `ide-client.py` in C#: it reads `CLAUDE_CODE_SSE_PORT` and `<CLAUDE_CONFIG_DIR>\ide\<port>.lock`, connects to 127.0.0.1 with a raw socket (WebSocket upgrade, subprotocol `mcp`, the lock's token in `X-Claude-Code-Ide-Authorization`, masked text frames), sends `initialize`, and for each step N = 1, 2, 3 waits for `$W\stepN`, sends `openDiff` on `$W\work\a.txt` and writes the answer as `$W\answerN`; step 3's answer is its own `close_tab`, sent after `$W\close`. It finds the run folder from its own path (the proxy passes `--settings`, so it takes no arguments), writes `client.log` and `client.pid`, and gives up a wait after 600 s.
+- Checks (15 PASS lines and the fail-only "no answer before a key", the ones of `ide.sh` in its order): `claude` typed in the tab goes through the proxy and the client's `initialize` is answered (`2024-11-05`); one lock file named by the port, whose access list has one entry, this user's, full control, not inherited (the Windows counterpart of mode 0600); a proposal opens the diff overlay by itself (non-grey pixels in the frame; the frame before has none); the grid does not change; no answer before a key; `a` answers `11 FILE_SAVED`, the frame is the one before, the file is not written; `d` answers `12 DIFF_REJECTED`; Esc closes the third proposal, it does not open again and gives no answer; the client's `close_tab` gives `99 TAB_CLOSED`; after the client is stopped (by the PID in `client.pid`) and `exit` is typed, no lock file is left; no file text in `gui.log` or `state\*.log`.
+- Waits are bounded polls: 30 s for the client's `initialize`, 10 s for a proposal's frame and for the lock to go, 6 s for an answer (also the time an answer must stay away).
+- The Enter after `exit` may find the window already gone (the last tab closed it): that is not a key failure when the window's process ends within 5 s.
+- Not ported: the PNG frame dump (`docs/look/p3c-proposal.png`, the `PNG-DIR` argument).
+- Exit code: the number of failed checks; 2 when a key could not be posted (stopped, the run folder kept).
 
 ### `scripts/e2e/windows/idle.ps1`
 
@@ -274,6 +322,12 @@ pwsh -NoProfile -File scripts\e2e\windows\proxy-tab.ps1 -Exe <release haetty.exe
 ### `scripts/e2e/windows/proxy.ps1`
 
 The claude proxy (stage PH, H1; written, not run on Windows yet per its header). Takes `-Exe`. A proxy folder with `claude.cmd` as the daemon writes it (`"<haetty.exe>" claude-proxy %*`), a fake real `claude.cmd` that records its arguments, and the environment a shell tab gets. Checks what needs no terminal: the real claude runs with the same arguments and its exit code comes back; `-p` passes unchanged; a missing real claude gives exit 127 and one line; cmd and PowerShell both find `claude.cmd` first. The injected `--settings` needs a terminal (stdout): a person check (§6.1, "Windows proxy"). Isolation: `test-guard.ps1` run directory. PATH is only the proxy folder, the fake real claude and Windows' own folders: with the person's PATH behind them, "no real claude" found the installed Claude Code and started it (stage W1, 2026-11-17).
+
+### `scripts/e2e/windows/quiet.ps1`
+
+Dot-sourced by `lib.ps1`, `daemon-crash.ps1` and `daemon-kill-shells.ps1`. `Start-Quiet WORDS CWD` starts a program (WORDS: the program, then its arguments) on the desktop `haetty-e2e-quiet-PID` of window station `WinSta0` (`QuietDesk`: `CreateDesktopW` once per script, `CreateProcessW` with `lpDesktop`) and returns its process. A window there never takes the foreground of the desktop in use and gets no input from it; its process has no `MainWindowHandle` for the caller, so callers wait by time or by `status --json`, not for the window handle. `Quiet-Line` quotes each word that is empty or holds a space or a quote.
+
+Keys on that desktop: `Quiet-Chord PID CHORD [WAIT]` (`ctrl+shift+p`, `down`, `]`) and `Quiet-Type PID TEXT` post key messages to the one drawn window of process PID on the script's own desktop. A thread on that desktop joins the window's input queue and sets the modifier state there, since winit reads modifiers from it. Nothing is sent to the desktop in use, and no `SendInput` runs. They throw when the process has no drawn window there, or more than one.
 
 ### `scripts/e2e/windows/real-claude-check.ps1`
 
@@ -761,6 +815,6 @@ pwsh -File update-timing.ps1 -From C:\...\update-test
   check is asserted because the quiet-desktop window cannot take focus on the desktop in use.
 
 Quiet mode (`lib.ps1`): with `HAETTY_E2E_QUIET=1`, `Start-Gui` and `kit.ps1`'s `Open-Gui` start the window on the
-desktop `haetty-e2e-quiet-PID` (`QuietDesk`, `Start-Quiet`), `Require-Idle` does not wait for an idle desktop, and
+desktop `haetty-e2e-quiet-PID` (`Start-Quiet` of `quiet.ps1`), `Require-Idle` does not wait for an idle desktop, and
 `Keys`, `Move-To` (so `Click-At`, `Palette`) stop the script as aborted: only scripts that send no input run that
 way. A window on another desktop has no `MainWindowHandle` for this process, so the quiet path waits 3 s instead.

@@ -697,8 +697,10 @@ mod tests {
     #[test]
     fn a_runner_that_hangs_is_given_up_through_the_real_limit_and_reads_as_one_reason() {
         let mut run_hang = |h: &str, _c: &str| {
-            let mut c = std::process::Command::new("sh");
-            c.arg("-c").arg("sleep 5").stdin(std::process::Stdio::null());
+            let (program, args) =
+                if cfg!(windows) { ("ping", ["-n", "6", "127.0.0.1"].as_slice()) } else { ("sleep", ["5"].as_slice()) };
+            let mut c = std::process::Command::new(program);
+            c.args(args).stdin(std::process::Stdio::null());
             c.stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
             crate::remote_install::run_limited(c, h, None, std::time::Duration::from_millis(200))
         };
