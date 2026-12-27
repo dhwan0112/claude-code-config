@@ -199,11 +199,11 @@ function Teardown {
     foreach ($wp in @(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath -ieq $Exe -and "$($_.CommandLine)" -notmatch '\bdaemon\b' })) {
         $wid = [int]$wp.ProcessId
         Track-Pid $wid $script:RunStart "$W\"
-        Kill-Handle $wid
+        [void](Kill-Handle $wid)
     }
     $d = Daemon-Pid
     Capture-Children
-    if ($d -gt 0 -and $script:OwnedByPid.ContainsKey($d)) { Kill-Handle $d }
+    if ($d -gt 0 -and $script:OwnedByPid.ContainsKey($d)) { [void](Kill-Handle $d) }
     Track-RunProcs
     Capture-Children
     foreach ($pr in @($script:OwnedByPid.Values)) {
@@ -280,7 +280,7 @@ function Call-TaskNew([string]$Title) {
     $bytes = [Text.Encoding]::UTF8.GetBytes($body + "`n")
     $proc.StandardInput.BaseStream.Write($bytes, 0, $bytes.Length)
     $proc.StandardInput.Close()
-    if (-not $proc.WaitForExit(30000)) { Kill-Handle $proc.Id }
+    if (-not $proc.WaitForExit(30000)) { [void](Kill-Handle $proc.Id) }
     [void][System.Threading.Tasks.Task]::WaitAll(@($outTask, $errTask), 5000)
     $o = if ($outTask.IsCompleted) { $outTask.Result } else { "" }
     $e = if ($errTask.IsCompleted) { $errTask.Result } else { "" }
