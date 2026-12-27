@@ -117,6 +117,19 @@ function Test-Ending($Ast, $Block, [int]$Depth = 0) {
     $false
 }
 
+function Get-OpenTries($Ast) {
+    $stop = @($Ast.EndBlock.Statements | Where-Object { (Is $_ "AssignmentStatementAst") -and $_.Left.Extent.Text -eq '$ErrorActionPreference' -and $_.Right.Extent.Text.Trim("'", '"') -eq "Stop" })
+    foreach ($t in @($Ast.FindAll({ param($n) Is $n "TryStatementAst" }, $true))) {
+        if (@($t.CatchClauses | Where-Object { $_.Body.Statements.Count }).Count) { continue }
+        $inner = $false
+        for ($n = $t.Parent; $n; $n = $n.Parent) { if ((Is $n "TryStatementAst") -or (Is $n "FunctionDefinitionAst")) { $inner = $true; break } }
+        if ($inner) { continue }
+        if (@($stop | Where-Object { $_.Extent.StartOffset -lt $t.Extent.StartOffset }).Count) { continue }
+        $checks = @($t.Body.FindAll({ param($n) (Is $n "CommandAst") -and $n.GetCommandName() -in "Ok", "Bad", "Check" }, $true)).Count
+        if ($checks -or (Is $t.Parent "NamedBlockAst")) { $t }
+    }
+}
+
 $storeFile = Join-Path $e2e "count.ps1"
 $protected = @()
 $accessors = @()
@@ -166,6 +179,9 @@ foreach ($file in @($parsed.Keys | Sort-Object)) {
     if ($NoEnding.Contains((Show-Path $file))) {
         if ($ends) { Add-Finding $file $lastOne "listed in `$NoEnding, but it ends on its failure count: take it out of the list" }
     } elseif (-not $ends) { Add-Finding $file $lastOne "the script does not end on its failure count, so a failed check can end with 0: make the last statement exit (Get-HaettyFailed)" }
+    if (-not $NoEnding.Contains((Show-Path $file))) {
+        foreach ($t in @(Get-OpenTries $ast)) { Add-Finding $file $t "a try around checks without a catch: an error of a .NET method skips the rest of it and the script goes on to 0 failed; add catch { Bad ... } or set `$ErrorActionPreference = `"Stop`"" }
+    }
     $vars = @($ast.FindAll({ param($n) Is $n "VariableExpressionAst" }, $true))
     foreach ($v in $vars) {
         $bare = Get-Bare $v

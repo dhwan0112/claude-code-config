@@ -106,6 +106,15 @@ Test-Refused "a last if on the count that exits 0" @($lib, 'if ((Get-HaettyFaile
 Test-Refused "a last call of a function that does not exit" @($lib, 'function Finish { Total "case" }', 'Finish') 3 -AsIs
 Test-Refused "a script outside scripts\e2e\windows that dot-sources lib.ps1 and ends with Total" @('. (Join-Path $PSScriptRoot "..\scripts\e2e\windows\lib.ps1")', 'Total "case"') 2 $toolsDir "other.ps1" -AsIs
 Test-Refused "a listed helper that ends on the count (the list is stale)" @('exit (Get-HaettyFailed)') 1 $e2e "own.ps1" -AsIs
+Test-Refused "a top-level try without a catch (update.ps1 before)" @($lib, 'try { Form-A } finally { Stop-All }') 2
+Test-Refused "a try without a catch in an if, around checks (git.ps1 before)" @($lib, 'if ($env:X) {', '    try { Ok "x" } finally { Stop-All }', '}') 3
+Test-Refused "a try with an empty catch" @($lib, 'try { Ok "x" } catch { } finally { Stop-All }') 2
+Test-Refused "a second try without a catch after a right one" @($lib, 'try { Ok "x" } catch { Bad "x" "$_" }', 'try { Ok "y" } finally { Stop-All }') 3
+Test-Refused "Stop set only after the try" @($lib, 'try { Ok "x" } finally { Stop-All }', '$ErrorActionPreference = "Stop"') 2
+Test-Passed "a top-level try with a catch that counts" @($lib, 'try { Ok "x" } catch { Bad "script error" "$_" } finally { Stop-All }')
+Test-Passed "a try without a catch where every error stops the script (test-quiet.ps1)" @('$ErrorActionPreference = "Stop"', $lib, 'try { Ok "x" } finally { Stop-All }')
+Test-Passed "a try without a catch inside one that has it, or in a function" @($lib, 'function One { try { Ok "x" } finally { } }', 'try { try { Ok "y" } finally { } } catch { Bad "script error" "$_" }')
+Test-Passed "a try in a loop that only lets go of a handle (proxy-tab.ps1)" @($lib, 'foreach ($one in 1..2) { try { Stop-Held $one } finally { $one.Dispose() } }')
 Test-Passed "a last exit on the count" @($lib, 'exit (Get-HaettyFailed)') -AsIs
 Test-Passed "a last exit of a variable that took the count (tailscale.ps1)" @($lib, '$failed = Get-HaettyFailed', 'exit $failed') -AsIs
 Test-Passed "a last exit of a variable the script raises (test-soak-verdict.ps1)" @('$bad = 0', 'if ($env:X) { $bad++ }', 'exit $bad') -AsIs
