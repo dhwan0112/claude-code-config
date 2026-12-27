@@ -99,33 +99,41 @@ windows reach together with the windows.
   30 s and closes what the new list no longer admits, also a Control or Observe connection of a device whose entry
   became `/view`); a View connection of such a device stays. Local and bridge connections are never touched.
 
-**Not in this version.** Manual tab widths (`haetty/tabwidth-r`: stopped before its merge, two TV2 reference frames
-change; waiting item 72), the drawn marks and IBM Plex as the default font (`haetty/fp`), the new layout
-(`haetty/layout`), orchestration (`haetty/orch`), the reconnecting proxy (`haetty/rcproxy`), the remote desktop in a tab
-(`haetty/rd1`), four panes (`haetty/mv2`), the system bar (`haetty/sysbar`), a window close without resizes
-(`haetty/close-noresize`), G6A; TV2's follow-up (waiting item 38: the retry backoff, a blocked tailnet client, a changed
-`tailnet-listen`) and TV4 (waiting item 37). Windows branches not merged: `windows/2026-12-24-wincheck` (waiting item
-36), `windows/2026-12-25-mv1`, `windows/2026-12-25-layout`, `windows/2026-12-24-keychain`,
-`windows/2026-12-26-keychain-kc1`, and the older ones 0.12.3 named. `haetty/WINREPRO` (the release from the candidate
-check's own files).
+**Fixed (Windows): an MCP task is made again.** `task_new` (MCP) failed at `git worktree add` on Windows every time:
+the repository path kept the `\\?\` prefix of a canonical Windows path (`windows/2026-12-27-d1-mcp`, merged
+2026-12-27 as `acd11a9`; `tests/mcp.rs`'s task tests now run on Windows too; Linux 14 passed).
+
+**Not in this version** (the person, 2026-12-27: tab widths, the fonts, the layout and orchestration go to 0.14.0).
+Manual tab widths (`haetty/tabwidth-r`), IBM Plex as the default font and the drawn marks (`haetty/fp-r2`), the new
+layout (`haetty/layout-r`), orchestration (`haetty/orch-r`), program state (`haetty/programs`), the reconnecting proxy,
+the remote desktop in a tab (`haetty/rd1`), four panes (`haetty/mv2-r`), the system bar (`haetty/sysbar`), a window
+close without resizes (`haetty/close-noresize`), G6A; TV2's follow-up (waiting item 38) and TV4 (waiting item 37). Fixes
+approved on 2026-12-27 that land with the first batch after this candidate: a window start that cannot take the tab-set
+lock (waiting item 92), the Windows tab-set and task locks, the updater's detached starts on Windows, the larger
+Windows icon, the commit hooks' protected-area check, and Windows ports of tests. Windows branches not merged:
+`windows/2026-12-27-git-r` (wincheck and the Git screen's Windows fixes, at wincheck's turn), the keychain branches and
+the older ones 0.12.3 named.
 
 **Linux: verified** (kramers): each stage's checks in its record (G4, G5, TV1, TV2, MW1: the gate, check-range and
 run-all on each merged tip); the candidate check follows (record `docs/history/2026-12-27-rel130.md`). **No one-hour
 soak** for this `0.n.0` candidate: the person skipped it for 0.13.0 only (2026-12-27; OPERATING asks for one); the
 10-minute soaks of the candidate check run.
 
-**Windows: unverified:** no Windows run of this version's code: a Windows build and test run of the candidate commit;
-G4's hubs column with `gh.exe` and `glab.exe`; G5's repositories of another machine from a Windows window; TV1's
-discovery and TV2's View tabs from and to a Windows machine; MW1's window positions, monitors and scales on Windows;
-the in-app update from 0.12.3 (a protocol change: the "Still running" row); everything 0.12.3 listed as unverified. The
-list: `docs/history/2026-12-27-rel130.md`, "Windows".
+**Windows: partly verified** (the Windows PC, relayed 2026-12-27): `main` at `9b7a872` (TV2 and MW1) builds, clippy
+passes, the unit and integration tests pass but for three known failures (`dispatchrun`, `gitrepos`, `gitscreen`), and
+the 70 Windows reference frames are equal; MW1's window checks pass (a second window by "Move tab to new window",
+maximised and restored positions across a restart, about 27 MB working set per further window); the MCP fix passed on
+Windows on its branch. Not checked on Windows: a build of the candidate commit itself, G4's hubs column with `gh.exe` and
+`glab.exe`, G5 and TV1/TV2 with a Windows machine on either side, several monitors and a scale change, the in-app update
+from 0.12.3. The list: `docs/history/2026-12-27-rel130.md`, "Windows".
 
 **Known problems:**
 - *Windows, carried from 0.12.3:* the first tabs' two resizes right after the window opens, the dispatch lock, the
-  reference frame test (0.12.2's seven Git frames, G3's two, MV1's twelve pane frames, and now six frames that exist
-  for Linux only: `git-hub`, `git-remote`, `git-remote-down`, `fleet-tailnet`, `remote-tab-view`,
-  `remote-tab-view-hint`) and the `\\?\C:\...` worktree path: fixed or recorded on the Windows branches above, not in
-  this version.
+  reference frame test (27 scenes without a Windows frame: TV2's three, twelve `git-*`, twelve `panes-*`): recorded on
+  the Windows branches above, not in this version.
+- *Several windows:* a window start that cannot take the tab-set lock within 15 s (another process stalled inside a
+  save) goes on without it, and can remove the saved set or give two windows one id (found on Windows; not seen in
+  use). Fixed after this candidate (waiting item 92).
 - *Updating:* protocol 34: a 0.13.0 window or command and a 0.12.x daemon refuse each other both ways (decision 18).
   Update every machine whose daemon your windows reach, G5's remote repositories and TV1's devices included.
 - *Rolling back to 0.12.3:* the daemon must exit too (protocol 32 there). `tailnet-discover`, `git-github-hosts` and
