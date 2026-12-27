@@ -15,8 +15,8 @@ $script:OwnedByPid = @{}
 $W = New-HaettyRun "regrun" -NoDesktop
 if (-not $W) { throw "regression.ps1: no run folder (lib.ps1 failed)" }
 $W = (Get-Item -LiteralPath $W).FullName
-Copy-Item -LiteralPath $origExe "$W\bin\haetty.exe" -Force
-Copy-Item -LiteralPath $origHeadless "$W\bin\haetty-headless.exe" -Force
+Copy-Item -LiteralPath $origExe "$W\bin\haetty.exe" -Force -ErrorAction Stop
+Copy-Item -LiteralPath $origHeadless "$W\bin\haetty-headless.exe" -Force -ErrorAction Stop
 $Exe = "$W\bin\haetty.exe"
 $HlExe = "$W\bin\haetty-headless.exe"
 
@@ -191,6 +191,7 @@ $FakeClaudeExe = "$W\fakebin\claude.exe"
 $JoinerExe = "$W\bin\joiner.exe"
 $StartsLog = "$W\claude-starts.log"
 
+Remove-Item -LiteralPath $ProbeExe, $SleeperExe, $FakeClaudeExe, $JoinerExe -Force -ErrorAction SilentlyContinue
 Write-Lf "$W\probe.cs" $probeSrc
 Write-Lf "$W\sleeper.cs" $sleeperSrc
 Write-Lf "$W\claude.cs" ($claudeSrc.Replace("__LOG__", $StartsLog))
@@ -306,21 +307,22 @@ function Wait-For([int]$Sec, [scriptblock]$Cond) {
     [bool](& $Cond)
 }
 function Kill-Handle([int]$PidVal) {
-    if ($PidVal -le 0 -or -not $script:OwnedByPid.ContainsKey($PidVal)) { return }
+    if ($PidVal -le 0 -or -not $script:OwnedByPid.ContainsKey($PidVal)) { return $false }
     $pr = $script:OwnedByPid[$PidVal]
     try { if (-not $pr.HasExited) { $pr.Kill() } } catch {}
-    [void](Wait-For 10 { try { $pr.HasExited } catch { $true } })
+    Wait-For 10 { try { $pr.HasExited } catch { $true } }
 }
 function Teardown {
     Track-RunProcs
+    Capture-Children
     foreach ($wp in @(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath -ieq $Exe -and "$($_.CommandLine)" -notmatch '\bdaemon\b' })) {
         $wid = [int]$wp.ProcessId
         Track-Pid $wid $script:RunStart "$W\"
-        Kill-Handle $wid
+        [void](Kill-Handle $wid)
     }
     $d = Daemon-Pid
     Capture-Children
-    if ($d -gt 0 -and $script:OwnedByPid.ContainsKey($d)) { Kill-Handle $d }
+    if ($d -gt 0 -and $script:OwnedByPid.ContainsKey($d)) { [void](Kill-Handle $d) }
     Track-RunProcs
     Capture-Children
     foreach ($pr in @($script:OwnedByPid.Values)) {
@@ -396,12 +398,13 @@ function Crash-Info {
     "$($r.Count) $att $ids"
 }
 function Starts-Count {
-    if (-not (Test-Path -LiteralPath $StartsLog)) { return 0 }
-    @([IO.File]::ReadAllText($StartsLog, [Text.Encoding]::UTF8) -split "`r?`n" | Where-Object { $_.Trim() }).Count
+    $txt = Read-LogText $StartsLog
+    if (-not $txt) { return 0 }
+    @($txt -split "`r?`n" | Where-Object { $_.Trim() }).Count
 }
 function Resumes-Summary {
-    if (-not (Test-Path -LiteralPath $StartsLog)) { return "" }
-    $txt = [IO.File]::ReadAllText($StartsLog, [Text.Encoding]::UTF8)
+    $txt = Read-LogText $StartsLog
+    if (-not $txt) { return "" }
     $counts = @{}
     foreach ($m in [regex]::Matches($txt, '--resume\s+([0-9a-f-]+)')) {
         $cid = $m.Groups[1].Value
@@ -418,17 +421,19 @@ function Read-LogText([string]$Path) {
 }
 
 try {
-    Write-Host "INFO skipped sections covered elsewhere or Unix/shared-clipboard/interactive: osc52 & ctrl+shift+v (shared Windows clipboard), mouse wheel (pointer; covered by select.ps1), resize (covered by windows.ps1 and panes.ps1), real-claude ctrl+c (covered by real-runs.ps1), ibus IME (Linux), WM_CLASS/_NET_WM_ICON/install-desktop (X11/XDG)"
+    Write-Host "INFO skipped sections: osc52 & ctrl+shift+v (shared Windows clipboard), mouse wheel \e[<64; (not covered on Windows yet), resize (covered by windows.ps1 and panes.ps1 on branch windows/2026-12-27-e2e-twins-keys), real-claude ctrl+c (covered by real-runs.ps1), ibus IME (Linux; not covered on Windows yet), WM_CLASS/_NET_WM_ICON/install-desktop (X11/XDG)"
 
     Write-Lf "$W\cfg\config" "sidebar = hide`n"
     $g = Start-RegGui "keys" @($ProbeExe, "1006", "1000", "2004", "1004", "kitty=1")
     $ksid = Last-Sid
     if ($ksid -and (Wait-Screen $ksid "READY" 12)) {
-        Typ $g "aZ" 300
+        Typ $g "a" 200
+        Typ $g "Z" 200
         K $g "shift+enter" 500
         $sc = Screen-Of $ksid
+        $gotLines = (@($sc -split "`r?`n" | Where-Object { $_.TrimStart().StartsWith("GOT ") }) -join "`n")
         foreach ($want in "a", "Z", "\e[13;2u", "\e[I") {
-            if ($sc.Contains($want)) { Ok "keys: $want" } else { Bad "keys: $want" "not in probe output" }
+            if ($gotLines.Contains($want)) { Ok "keys: $want" } else { Bad "keys: $want" "not in probe GOT lines" }
         }
     } else {
         Bad "keys" "probe not READY"
@@ -520,20 +525,22 @@ try {
         Bad "tab set has both conversation ids" "only $($rIds.Count) session(s)"
     }
 
-    Kill-Handle $g
+    $g1Gone = Kill-Handle $g
+    if (-not $g1Gone) { Bad "r1 kill" "window $g still running" }
     Start-Sleep -Milliseconds 500
     $g = Start-RegGui "r2" @() "$W\proj9" -Restore
     [void](Wait-For 10 { (Crash-Info) -eq "2 2 aaaa-1111 bbbb-2222" })
     $ci2 = Crash-Info; $st2 = Starts-Count; $rs2 = Resumes-Summary
-    if ($ci2 -eq "2 2 aaaa-1111 bbbb-2222" -and $st2 -eq 2 -and -not $rs2) { Ok "reattached 2 tabs, no Claude started, no --resume" } else { Bad "reattach" "$ci2 starts=$st2 [$rs2]" }
+    if ($g1Gone -and $ci2 -eq "2 2 aaaa-1111 bbbb-2222" -and $st2 -eq 2 -and -not $rs2) { Ok "reattached 2 tabs, no Claude started, no --resume" } else { Bad "reattach" "gone=$g1Gone $ci2 starts=$st2 [$rs2]" }
     if ((Read-LogText "$W\r2.log").Contains("reattaching session")) { Ok "GUI log: reattaching" } else { Bad "reattach log" "missing reattaching session" }
 
-    Kill-Handle $g
+    $g2Gone = Kill-Handle $g
+    if (-not $g2Gone) { Bad "r2 kill" "window $g still running" }
     Start-Sleep -Milliseconds 500
     $g = Start-RegGui "r3" @($FakeClaudeExe) "$W\proj9" -Restore
     [void](Wait-For 12 { (Running-Sessions).Count -eq 3 -and (Starts-Count) -eq 3 })
     $ci3 = Crash-Info; $parts3 = $ci3 -split ' '; $st3 = Starts-Count; $rs3 = Resumes-Summary
-    if ($parts3.Count -ge 2 -and $parts3[0] -eq "3" -and $parts3[1] -eq "3" -and $st3 -eq 3 -and -not $rs3) { Ok "explicit program: 2 reattached + 1 new, no --resume" } else { Bad "explicit" "$ci3 starts=$st3 [$rs3]" }
+    if ($g2Gone -and $parts3.Count -ge 2 -and $parts3[0] -eq "3" -and $parts3[1] -eq "3" -and $st3 -eq 3 -and -not $rs3) { Ok "explicit program: 2 reattached + 1 new, no --resume" } else { Bad "explicit" "gone=$g2Gone $ci3 starts=$st3 [$rs3]" }
 
     Teardown
     Write-Lf $StartsLog ""
@@ -544,12 +551,13 @@ try {
 
     $g5 = Start-RegGui "r5" @($SleeperExe) "$W\proj9"
     [void](Wait-For 10 { (Running-Sessions).Count -eq 4 })
-    Kill-Handle $g5
+    $g5Gone = Kill-Handle $g5
+    if (-not $g5Gone) { Bad "r5 kill" "window $g5 still running" }
     Start-Sleep -Milliseconds 600
     K $g4 "ctrl+shift+p" 400; Typ $g4 "attach det" 300; K $g4 "enter" 1500
     [void](Wait-For 10 { $c = (Crash-Info) -split ' '; $c.Count -ge 2 -and $c[0] -eq "4" -and $c[1] -eq "4" })
     $ci5 = Crash-Info; $parts5 = $ci5 -split ' '
-    if ($parts5.Count -ge 2 -and $parts5[0] -eq "4" -and $parts5[1] -eq "4") { Ok "palette 'Attach detached sessions' took the orphan" } else { Bad "palette attach" $ci5 }
+    if ($g5Gone -and $parts5.Count -ge 2 -and $parts5[0] -eq "4" -and $parts5[1] -eq "4") { Ok "palette 'Attach detached sessions' took the orphan" } else { Bad "palette attach" "gone=$g5Gone $ci5" }
     Teardown
 
     $heart = [string][char]0x2764

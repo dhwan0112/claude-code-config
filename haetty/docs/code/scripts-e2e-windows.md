@@ -766,18 +766,21 @@ $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File regression.ps1 -Exe
   (disposed only after the final leftover check), and terminates exclusively through `Process.Kill()`. Known limit: a
   tab child whose daemon exited on its own before capture is neither stopped nor counted.
 - Checks: raw key encoding through a C# VT probe (`a`, `Z`, `Shift+Return` kitty `\e[13;2u`, focus-in `\e[I` received
-  naturally on the quiet desktop without calling any focus API); tab input routing (`x2`
-  to tab 2, `alt+1` `y1` to tab 1), first `ctrl+shift+w` warns only / second closes, palette `new`, config
-  `keybind = ctrl+shift+n=new_tab`, palette `Close tab` first Enter warns / second closes; `last.tsv` 2 rows, restart
-  with restore (+1 requested = 3 sessions) writing `previous.tsv`, `--restore-tabs false` opening 1; fake `claude.exe`
-  with `statusline` conversation IDs (`aaaa-1111`, `bbbb-2222`) across GUI kill + reattach (0 starts, 0 `--resume`,
+  naturally on the quiet desktop without calling any focus API, matched strictly against the probe's `GOT ` lines so
+  the screen header path cannot satisfy them); tab input routing (`x2` to tab 2, `alt+1` `y1` to tab 1), first
+  `ctrl+shift+w` warns only / second closes, palette `new`, config `keybind = ctrl+shift+n=new_tab`, palette `Close tab`
+  first Enter warns / second closes; `last.tsv` 2 rows, restart with restore (+1 requested = 3 sessions) writing
+  `previous.tsv`, `--restore-tabs false` opening 1; fake `claude.exe` with `statusline` conversation IDs (`aaaa-1111`,
+  `bbbb-2222`) across GUI kill + reattach (verifying each killed GUI exited, 0 starts, 0 `--resume`,
   `reattaching session` log), explicit-program reattach (2 + 1 new), GUI + daemon kill resume (`1xaaaa-1111
   1xbbbb-2222`), and adopting a killed second GUI's orphan via palette `Attach detached sessions`; late combining mark
   (`cafe` + U+0301) and VS16 (U+2764 + U+FE0F) split across timed writes under `haetty-headless.exe` and byte-identical
-  `HAETTY_DUMP_FRAME` GUI frames (split vs whole); zero leftover processes.
-- Skipped (logged as `INFO`): `ctrl+shift+v` and `osc52` (shared Windows clipboard), mouse wheel (pointer; covered by
-  `select.ps1`), window resize (covered by `windows.ps1` and
-  `panes.ps1`), real-Claude `ctrl+c` (covered by `real-runs.ps1`), `ibus` Hangul IME (Linux), and
+  `HAETTY_DUMP_FRAME` GUI frames (split vs whole); zero leftover processes. Writes `sidebar = hide` in config so the
+  narrow 80x20 grid stays uncluttered.
+- Skipped (logged as `INFO`): `ctrl+shift+v` and `osc52` (shared Windows clipboard), mouse wheel report `\e[<64;`
+  (not covered on Windows yet; `select.ps1` has no wheel and `settings.ps1` scrolls only the settings panel), window
+  resize (covered by `windows.ps1` and `panes.ps1` on branch `windows/2026-12-27-e2e-twins-keys`), real-Claude `ctrl+c`
+  (covered by `real-runs.ps1`), `ibus` Hangul IME (Linux; not covered on Windows yet), and
   `WM_CLASS`/`_NET_WM_ICON`/`install-desktop` (X11/XDG).
 
 Quiet mode (`lib.ps1`): with `HAETTY_E2E_QUIET=1`, `Start-Gui` and `kit.ps1`'s `Open-Gui` start the window on the
