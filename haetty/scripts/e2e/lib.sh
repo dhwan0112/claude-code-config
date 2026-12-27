@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 E2E=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 [ -n "${HAETTY_HEAVY_SLOT:-}" ] || exec "$E2E/../../tools/heavy.sh" --label "$(basename "$0") $*" -- bash "$0" "$@"
+[ -n "${HAETTY_XVFB:-}" ] || [ -z "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] || exec "$E2E/xvfb.sh" bash "$0" "$@"
 REPO=$(cd "$E2E/../.." && pwd)
 . "$REPO/scripts/test-guard.sh"
 haetty_guard_init HAETTY_TEST_TMP || exit 3
