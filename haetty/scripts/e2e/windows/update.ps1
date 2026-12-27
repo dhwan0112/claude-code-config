@@ -17,6 +17,7 @@ foreach ($given in $Old, $New, $Server, $Ca) {
 }
 $Old, $New, $Server, $Ca = $Old, $New, $Server, $Ca | ForEach-Object { (Resolve-Path -LiteralPath $_).ProviderPath }
 . (Join-Path $PSScriptRoot "lib.ps1")
+. (Join-Path $PSScriptRoot "own.ps1")
 $W = New-HaettyRun "update" -NoDesktop:$SetupOnly
 if (-not $W) { throw "update.ps1: no run folder (lib.ps1 failed)" }
 $A = "aaaaaaaaaaaa0000000000000000000000000000"; $B = "bbbbbbbbbbbb0000000000000000000000000000"; $C = "cccccccccccc0000000000000000000000000000"
@@ -64,13 +65,13 @@ function Release([string]$Ver, [string]$Commit, [string]$Binary) {
 }
 Release "0.90.1" $B $New
 
-$srvProc = Start-Process $Server -ArgumentList "`"$W\srv`"" -PassThru -WindowStyle Hidden
+$srvProc = Start-Process $Server -ArgumentList "`"$W\srv`"" -PassThru -WindowStyle Hidden; [void]$srvProc.Handle
 for ($i = 0; $i -lt 100 -and -not (Test-Path "$W\srv\port"); $i++) { Start-Sleep -Milliseconds 100 }
 if (-not (Test-Path "$W\srv\port")) { Bad "release server" "no port file in $W\srv"; Total "update.ps1"; exit 1 }
 $port = (Get-Content "$W\srv\port").Trim()
 [IO.File]::WriteAllText("$W\cfg\config", "update-url = https://localhost:$port/r`n")
 function Stop-Server {
-    if ($srvProc -and -not $srvProc.HasExited) { Stop-Process -Id $srvProc.Id -Force -ErrorAction SilentlyContinue }
+    if ($srvProc) { try { if (-not $srvProc.HasExited) { $srvProc.Kill() } } catch {} }
 }
 
 Copy-Item $Old "$W\stage\haetty.exe"
@@ -99,29 +100,50 @@ function Wait-Log([string]$Pattern, [int]$Tries = 100) {
 function Last-Log([string]$Pattern) { (Select-String -Path "$W\gui.log" -Pattern $Pattern -ErrorAction SilentlyContinue | Select-Object -Last 1).Line }
 function Count-Log([string]$Pattern) { @(Select-String -Path "$W\gui.log" -Pattern $Pattern -ErrorAction SilentlyContinue).Count }
 function Restarted-Pid { $m = Select-String -Path "$W\gui.log" -Pattern 'started \(pid (\d+)\)' -ErrorAction SilentlyContinue | Select-Object -Last 1; if ($m) { [int]$m.Matches[0].Groups[1].Value } else { 0 } }
-$script:Windows = @()
+$script:Held = New-Object System.Collections.Generic.List[Diagnostics.Process]
+$script:Windows = New-Object System.Collections.Generic.List[Diagnostics.Process]
+function Hold-Ours([int]$Id, [switch]$Window) {
+    if ($Id -le 0) { return $null }
+    $kept = $script:Held | Where-Object { $_.Id -eq $Id } | Select-Object -First 1
+    if ($kept) {
+        if ($Window -and -not ($script:Windows | Where-Object { $_.Id -eq $Id })) { $script:Windows.Add($kept) }
+        return $(if ($kept.HasExited) { $null } else { $kept })
+    }
+    $p = Hold-Process $Id
+    if (-not $p) { return $null }
+    $fn = ""; for ($i = 0; $i -lt 100 -and -not $p.HasExited; $i++) { try { $fn = "$($p.MainModule.FileName)" } catch {}; if ($fn) { break }; Start-Sleep -Milliseconds 20; $p.Refresh() }
+    if ($fn.StartsWith("$W\", [StringComparison]::OrdinalIgnoreCase)) {
+        $script:Held.Add($p)
+        if ($Window) { $script:Windows.Add($p) }
+        return $p
+    }
+    $p.Dispose()
+    $null
+}
 function Take-Window([int]$Id) {
-    if ($Id -le 0) { return $false }
-    $script:Gui = Get-Process -Id $Id -ErrorAction SilentlyContinue
-    if (-not $script:Gui) { return $false }
-    $script:Windows += $Id
+    $p = Hold-Ours $Id -Window
+    if (-not $p) { return $false }
+    $script:Gui = $p
     for ($i = 0; $i -lt 60; $i++) { Start-Sleep -Milliseconds 250; $script:Gui.Refresh(); if ($script:Gui.MainWindowHandle -ne 0) { break } }
     Start-Sleep -Milliseconds 1500
     Focus-Diag "window of pid $Id"
     $script:Gui.MainWindowHandle -ne 0
 }
 function Start-Window([string]$File, [string[]]$Program) {
-    $script:Gui = Start-Process -FilePath $File -ArgumentList (@("--cols", "90", "--rows", "20") + $Program) -WorkingDirectory $W -PassThru
-    [void](Take-Window $script:Gui.Id)
+    $win = Start-Process -FilePath $File -ArgumentList (@("--cols", "90", "--rows", "20") + $Program) -WorkingDirectory $W -PassThru
+    [void]$win.Handle
+    $script:Held.Add($win)
+    $script:Windows.Add($win)
+    $script:Gui = $win
+    [void](Take-Window $win.Id)
 }
-function Stop-Ours([int[]]$Ids) {
-    foreach ($id in ($Ids | Sort-Object -Unique)) {
-        $p = Get-Process -Id $id -ErrorAction SilentlyContinue
-        if ($p -and $p.Path -and $p.Path.StartsWith($W, [StringComparison]::OrdinalIgnoreCase)) { Stop-Process -Id $id -ErrorAction SilentlyContinue }
-    }
+function Stop-Ours([int[]]$Ids, [switch]$Window) {
+    $targets = foreach ($id in ($Ids | Sort-Object -Unique)) { Hold-Ours $id -Window:$Window }
+    Stop-Held $targets
 }
 function Stop-Everything {
-    Stop-Ours (@($script:Windows) + @(Select-String -Path "$W\gui.log" -Pattern 'started \(pid (\d+)\)' -ErrorAction SilentlyContinue | ForEach-Object { [int]$_.Matches[0].Groups[1].Value }))
+    Stop-Held $script:Windows
+    Stop-Ours @(Select-String -Path "$W\gui.log" -Pattern 'started \(pid (\d+)\)' -ErrorAction SilentlyContinue | ForEach-Object { [int]$_.Matches[0].Groups[1].Value }) -Window
     Start-Sleep 1
     Stop-Ours @(Select-String -Path "$W\gui.log" -Pattern 'daemon (\d+) listening' -ErrorAction SilentlyContinue | ForEach-Object { [int]$_.Matches[0].Groups[1].Value })
     Start-Sleep 1
@@ -219,6 +241,8 @@ try {
 finally {
     Stop-Everything
     Stop-Server
+    foreach ($h in $script:Held) { try { $h.Dispose() } catch {} }
+    if ($srvProc) { try { $srvProc.Dispose() } catch {} }
     if ((Real-State) -eq $real0) { Ok "the real install folder and Start menu are as before" } else { Bad "real" "changed" }
     Get-ChildItem $OPT -Recurse -File -Force -ErrorAction SilentlyContinue | ForEach-Object { $_.IsReadOnly = $false }
     Total "update.ps1"
