@@ -4288,7 +4288,8 @@ mod tests {
             t.snap = Some(Snapshot { pwd: pwd.into(), ..Default::default() });
             t.place()
         };
-        let far = || Some(Remote { host: "kramers".into(), live: true, known: true, ts: false, view: false });
+        let far =
+            || Some(Remote { host: "kramers".into(), live: true, known: true, ts: false, view: false, refused: None });
         assert_eq!(place(far(), "file://kramers/w/proj").as_deref(), Some("/w/proj"));
         assert_eq!(place(far(), "file://kramers/c").as_deref(), Some("/c"));
         assert_eq!(place(far(), "file://kramers/home/u/my%20dir").as_deref(), Some("/home/u/my dir"));
@@ -4312,7 +4313,7 @@ mod tests {
             Tab::new(RemoteSession::unreachable("s1"), spec, GridSize::new(80, 24), false, remote)
         };
         assert_eq!(tab(None).task_in(&tasks), Some(("t1".to_string(), "fix".to_string())));
-        let far = Some(Remote { host: "pauli".into(), live: true, known: true, ts: false, view: false });
+        let far = Some(Remote { host: "pauli".into(), live: true, known: true, ts: false, view: false, refused: None });
         assert_eq!(tab(far).task_in(&tasks), None);
     }
 }

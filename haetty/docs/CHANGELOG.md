@@ -1,5 +1,14 @@
 # Changelog
 
+## After 0.13.0, on `main`, not released: a refused remote tab says why (waiting item 93)
+
+**Fixed: a remote tab whose program cannot start says so** (waiting item 93, 2026-12-27; record
+`docs/history/2026-12-27-remote-tab-fail.md`). The tab said `HOST: connecting` for good although the host was connected.
+- It now shows the reason the remote daemon gave, `HOST: cannot start … · Enter to retry`, and Enter tries again.
+  Opening another tab on that host no longer tries it again without a word.
+- On the Git screen `f`, `p` and `t` keep the screen open when the tab cannot start, with the reason on the note line.
+- A remote daemon on Windows still cannot run a remote tab's `/bin/sh`: such tabs are not supported for now.
+
 ## After 0.13.0, on `main`, not released: tab widths (stage TABW)
 
 **New: tab widths** (stage TABW, the person 2026-12-26: "세 가지 다 만들어줘", build all three; design/21). Record
