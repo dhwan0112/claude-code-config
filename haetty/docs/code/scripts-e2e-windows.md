@@ -965,6 +965,49 @@ $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File panes.ps1 -Exe C:\.
 - Not ported: section (3) pointer click focus checks (skipped with an `INFO` line in quiet mode) and the frame PNG
   dumps.
 
+### `scripts/e2e/windows/tabwidth.ps1`
+
+Sizing tabs by posted pointer messages and command-palette actions across single-pane and split-pane tab rows on
+Windows (Linux `tabwidth.sh`, `docs/design/21-tab-widths.md` §21.6). Runs while the PC is in use on a quiet desktop
+(`Start-Quiet`, `Quiet-Chord`/`Quiet-Keys`/`Quiet-Type`, and `Quiet-Move`/`Quiet-Click`/`Quiet-Drag` from `quiet.ps1`,
+with process ownership from `own.ps1`); the host cursor and desktop in use are never touched.
+
+```text
+$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"
+pwsh -File tabwidth.ps1 -Exe C:\...\haetty.exe
+```
+
+- Copies `-Exe` (and `haetty-headless.exe` if beside it) into `$W\bin\` before running, compiles a lightweight UTF-8
+  echo program (`$W\bin\echo-tab.exe`) as `new-tab-program`, writes optional PNG snapshots into `$W\out` (kept after a
+  passing run when `HAETTY_KEEP_RUN=1` or when `HAETTY_RUN` was pre-created; an explicit `-Out` is guarded inside
+  `$env:HAETTY_RUN` via `Assert-HaettyPath`), holds `[Diagnostics.Process]` handles (`own.ps1` `Hold-Process` /
+  `Hold-Children`) for every owned window, daemon, and tab child, and ends with `exit (Get-HaettyFailed)`.
+- Derives cell dimensions `(CW, CH)`, balanced origin `(OX, OY)`, and row-0 pixel coordinate `TY` dynamically from the
+  window's own `window: WxH px asked for a CCxRR grid at scale S` log line and `Quiet-Size`, and derives automatic
+  5-letter tab width `W1` (`alpha`, `delta`) from `status --json`'s session `pty` field (`11` on embedded ConPTY, `13`
+  with the system-console-host mark) — never from fixed pixels.
+- Covers 29 of `tabwidth.sh`'s 30 checks in order plus the leftover check (30 checks total):
+  - `(A)` `--decorations integrated` mapping to `Native` on Windows (`config.rs:40`, with row 0 acting as the window tab
+    bar once multi-tab), three named tabs (`alpha`, `bravo`, `charlie`), `haetty`'s logged `pointer: ColResize` and
+    `pointer: Default` cursor decisions after posted moves, gripping `alpha`'s right edge at `W1`, live frame redraw
+    (`H0 != H1`) while the posted button press is held before `WM_LBUTTONUP`, dragging +6 cells and releasing 6 rows
+    below row 0 (`manual W1+6`, saved in `last.tsv` column 14, no `drag_window`, `pointer: Default`, tab 3 still
+    focused), body press at `W1+3` now selecting wider tab 1, posted double-click resetting `alpha` to automatic and
+    clearing column 14 without maximizing, `W1+3` selecting `bravo` again, palette `Tab wider` / `Tab narrower` × 2 /
+    `Tab width: automatic`, and ignoring an edge click while the palette is open.
+  - `(B)` and `(C)` two-pane `--decorations native` rows (`200x12`): dragging `delta`'s edge +5 cells in the right pane
+    while focus stays in the left pane, double-click automatic reset, body press selecting `delta` and focusing the
+    right pane, dragging `delta`'s edge +3 cells when both panes have >= 2 tabs sharing row 0 while focus stays in the
+    left pane, and verifying zero tab names appear in `tab width:` log lines.
+- What posted messages cannot measure (stated in the check names and `INFO` lines):
+  1. The visible OS cursor glyph (`GetCursorInfo`) and OS non-client/z-order hit testing (`WM_NCHITTEST` /
+     `WM_SETCURSOR`); on the quiet desktop Windows follows a posted `WM_MOUSEMOVE` with `WM_MOUSELEAVE`
+     (`TrackMouseEvent(TME_LEAVE)`), which does not reset `haetty`'s `self.cursor` or active `Resize::Drag`.
+  2. Real Win32 mouse capture (`SetCapture`) routing hardware cursor motion outside `hwnd` (the release 6 rows below row
+     0 is posted directly to `hwnd` and tests `haetty`'s drag state machine).
+  3. `(A)`'s integrated-title-bar free-space `drag_window` and double-click maximize check (skipped with `INFO`:
+     `Decorations::Integrated` maps to `Native` on Windows, and Win32 caption dragging uses the non-client modal loop).
+
 Quiet mode (`lib.ps1`): with `HAETTY_E2E_QUIET=1`, `Start-Gui` and `kit.ps1`'s `Open-Gui` start the window on the
 desktop `haetty-e2e-quiet-PID` (`Start-Quiet` of `quiet.ps1`), `Require-Idle` does not wait for an idle desktop,
 input of the person does not stop the script, and `Keys` and `Palette` post their keys to that window (`Quiet-Keys`).
