@@ -139,3 +139,22 @@ syllables emboldened).
 New test: `real_bold_hangul_gives_way_to_emboldened_regular_only_where_it_would_be_smaller_and_lighter` (which face is
 drawn, and at Regular's size). It uses the installed fonts; with this PC's IBM Plex pair it only sees the real Bold
 kept, and the replacement itself was checked by the measurement above. No Linux frame was drawn or recorded.
+
+## Put onto `haetty/fp-r2` (branch `windows/2026-12-27-hangul-fp-r`)
+
+The three commits of `windows/2026-12-27-hangul-fp` (`ed17be2`, `d587b59`, `74d01da`) were cherry-picked onto
+`haetty/fp-r2` (`15ccdb6`), with `0828e3f`, the record of the Windows check of `haetty/fp`. The only conflict was in
+`CHANGELOG.md`, where both texts stay. The change to the two source files is line for line the one of `74d01da`.
+
+Windows, the unit tests of `haetty-gui`: 945 passed, 4 failed. All bold Hangul tests passed. The same four fail on
+`15ccdb6` without this change:
+
+| Test | On `15ccdb6` |
+|---|---|
+| `reftest::reference_frames` | the same frames differ, by the same number of pixels: this change moves no Windows frame drawn with Cascadia Mono and Malgun Gothic |
+| `dispatchrun`, a runner that hangs | "program not found" in place of "no answer in 0 s" |
+| `gitrepos`, real repositories | a path with the `\\?\` prefix against one without |
+| `gitscreen`, a worktree is added and removed | the same assertion, `gitscreen.rs:3242` |
+
+`tools/check-docs.py` reports one problem that `15ccdb6` has too: the always-read files are 24140 bytes, 24000 allowed.
+Not run: the whole gate, and anything on Linux.
