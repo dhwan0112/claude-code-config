@@ -22,7 +22,7 @@ Start-Sleep 6
 $st = cmd /c "`"$Exe`" status --json" | Out-String | ConvertFrom-Json
 $dp = $st.daemon_pid; $pids = @($st.sessions | ForEach-Object { $_.pid })
 $daemon = Hold-Process $dp -Path $Exe
-if (-not $daemon) { Write-Host "FAIL daemon: pid '$dp' from status is not a process of $Exe that this run started; it is not ended"; Stop-Held $gui; exit 1 }
+if (-not $daemon) { Write-Host "FAIL daemon: pid '$dp' from status is not a process of $Exe that this run started; only this window and what it started are ended"; Stop-HeldTree $gui; exit 1 }
 $kids = @(Hold-Children $daemon @(Get-CimInstance Win32_Process)); $all = @($kids | ForEach-Object { $_.Id })
 $watch = @($kids) + @($pids | Where-Object { $all -notcontains $_ } | ForEach-Object { Hold-Process $_ $daemon.StartTime })
 $unheld = @($pids | Where-Object { @($watch | ForEach-Object { $_.Id }) -notcontains $_ })
