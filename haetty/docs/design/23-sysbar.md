@@ -366,6 +366,9 @@ without a haetty daemon on the other side has no way to give the values at all.
   2026-12-27): the first `Sampler::sample` in a fresh process takes 0.61–0.81 s (8 processes); later samples
   2.3–12.7 ms, median 3.6 ms. Its values agree with `Get-Counter` within 1 point (low GPU load only). Hence the card
   list before the first frame and the values on the thread (§23.9), and the stop that does not wait.
+- Windows cost (the Windows PC, release, `cost` alone, 2026-12-27): 1.3–1.6 ms of CPU per steady sample, about
+  0.15 % of one core at 1000 ms (computed from 200 ms runs; `GetProcessTimes` counts in 15.625 ms steps); the first
+  sample about 0.6–0.7 s once per process, on the thread (record `docs/history/2026-12-26-sysbar.md`, "Windows cost").
 - Idle CPU (kramers, 2026-12-27, release build under Xvfb, 160 × 40, a shell tab, 120 s after a 10 s settle, load 8
   falling to 4, so upper bounds): the GUI 0.033 % of one core with `sysbar = off`, 0.233 % at 1000 ms, 1.208 % at
   200 ms; the daemon 0.04–0.06 % in all three (record `docs/history/2026-12-26-sysbar.md`, "Idle CPU").
@@ -384,7 +387,7 @@ tests run every case for both sides. Turning the bar on or off, or moving it, is
 ## 23.13 Windows
 
 Measured on the Windows PC (780M and 7800 XT, debug build, busy PC, 2026-12-27; branch
-`windows/2026-12-27-sb`, to be cherry-picked onto `haetty/sysbar` after this stage lands): the first
+`windows/2026-12-27-sb`, cherry-picked onto `haetty/sysbar` on 2026-12-27): the first
 `Sampler::sample` takes 0.61–0.81 s in 8 fresh processes, later ones 2.3–12.7 ms (median 3.6); the values agree
 with `Get-Counter` within 1 point at low GPU load; the adapter flags are 0x231b (7800 XT), 0x2323 (780M) and 0x105
 (Microsoft Basic Render Driver, left out by `eligible`). The design that follows: no full sample on the main
@@ -396,8 +399,8 @@ thread now does) takes 1.7–2.4 ms the first time and 0.6–0.7 ms after (the s
 processes, 3 adapters) and haetty's own `win::adapters` 0.55–0.71 ms (6 processes), while `PdhAddEnglishCounterW`
 alone takes 0.70–1.02 s of the first full sample's 0.57–0.96 s (15 processes), inside `Query::open`, now on the
 thread. So on Windows the fallback of §23.9 (no list on the main thread, the slots settled once at the first
-`UserEvent::Sysbar`) is not needed; on Linux a cold `pci.ids` can be (§23.11). That record is on branch
-`windows/2026-12-27-sb`, not on this branch yet; the log line `sysbar: … K cards listed in T ms` shows the listing
+`UserEvent::Sysbar`) is not needed; on Linux a cold `pci.ids` can be (§23.11). That record is
+`docs/history/2026-12-27-windows-sb.md`; the log line `sysbar: … K cards listed in T ms` shows the listing
 in a release build. Also unverified on Windows: the minimise gate
 (0 × 0 resize), closing the window during the first sample, and every picture's look on Windows' font rasteriser.
 The layout function and the pictures are platform-independent.

@@ -84,7 +84,7 @@ Stages:
     `diff-dock-ibm-5153-cga`, `diff-dock-ibm-5153-cga-black` (new); `diff-dock.ps1` with DF3's live tree.
   - AR4: the Hosts screen's `f` with `ssh.exe`; frames `hosts-overlay`, `hosts-ts-row` changed (keys line).
   - SB: build, clippy, 128 unit tests, real values and the 70 frames passed on `1afd154b` (record 2026-12-26-sysbar,
-    "Windows check"). Left: the e2e port (`kit.ps1` rows, `start-folder.ps1` new_window), the minimise gate and the look.
+    "Windows check"). Ported e2e: `start-folder.ps1` ran; `diff`, `inline-diff`, `links`, `select`, `remap` not yet live. Left: minimise gate, look.
 
 **On hold** (no point moves): the differences to the newest Ghostty (F2), the default engine, H2, slow memory growth;
 since PH (2026-11-17) the terminal itself — engine, soaks, look polish, release tools — gets defect fixes only.
