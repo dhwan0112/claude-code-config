@@ -48,11 +48,12 @@ hook output rules, the IPC permission checks, and the path of Claude Code permis
 | 8.4 | Safety boundary | What the orchestrator may send, and the one function that sends it (`Origin::Program`) | [06](design/06-milestones-external-orchestrator.md) |
 | 8.5 | Coordinator commands | `haetty task new` (a detached worker), `haetty workers`, `haetty wait worker`, `observe-workers` (P2b) | [06](design/06-milestones-external-orchestrator.md) |
 | 8.6 | Messages between sessions | `haetty send`, `ask`, `handoff`: the daemon's queue, delivered as one program paste after the turn ends (PT) | [06](design/06-milestones-external-orchestrator.md) |
-| 9 | Updating the stable instance without closing the tabs | Design only: options (a), (b), (c) | [07](design/07-stable-update.md) |
+| 9 | Updating the stable instance without closing the tabs | Design only: options (a), (b), (c), and a test-only prototype of (b) in one process (§9.5) | [07](design/07-stable-update.md) |
 | 9.1 | (a) Old and new daemon side by side | Both daemons run; new sessions go to the new one | [07](design/07-stable-update.md) |
 | 9.2 | (b) Hand the sessions to the new daemon | The old daemon passes its sessions to the new one | [07](design/07-stable-update.md) |
 | 9.3 | (c) Close and resume, made smooth | Today's model, with the update as one action | [07](design/07-stable-update.md) |
-| 9.4 | Recommendation | (c) now | [07](design/07-stable-update.md) |
+| 9.4 | Recommendation | (c) now; (b) later, in stages | [07](design/07-stable-update.md) |
+| 9.5 | Stage 1: a hand-over inside one process | Test-only prototype: what it proves, what it does not, what it leaves open | [07](design/07-stable-update.md) |
 | 10 | A terminal engine in Rust | The goal and plan of haetty's own engine beside libghostty-vt | [08](design/08-engine-e0-e2.md) |
 | 10.1 | What haetty uses of libghostty-vt today | Every use in the code: the surface the engine must cover | [08](design/08-engine-e0-e2.md) |
 | 10.2 | Build it, or take a small crate | The choice, with measured sizes | [08](design/08-engine-e0-e2.md) |
