@@ -61,6 +61,8 @@ hk $A SubagentStart '{"session_id":"s1","agent_id":"x","agent_type":"Explore"}';
 S1=$(sizes); L1=$(grep -c "resize\|relayout" $OUT/gui.log)
 echo "  session grids before/after events: [$S0] [$S1]; resize log lines $L0 -> $L1"
 [ "$S0" = "$S1" ] && [ "$L0" = "$L1" ] && ok "events changed no layout" || bad "layout" "[$S0] [$S1] $L0 $L1"
+c1=$(echo "$R" | grep -o 'nongrey=[0-9]*' | cut -d= -f2); c2=$(echo "$R2" | grep -o 'nongrey=[0-9]*' | cut -d= -f2)
+[ -n "$c2" ] && [ "${c2:-0}" -gt "$(( ${c1:-0} * 2 ))" ] && ok "the later events arrived: more than twice the colour of the ask mark alone (tab 1's status line at 96 %), $c1 -> $c2 pixels" || bad "later events not seen" "nongrey $c1 -> $c2"
 echo "$R" | grep -qv "nongrey=0 " && ok "the question mark is coloured (check sees colour)" || bad "check sensitivity" "$R"
 kill $P; haetty_reap 20 $P; sleep 0.3
 haetty_stop_daemon "$BIN"
