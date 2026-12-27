@@ -717,25 +717,32 @@ $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File start-folder.ps1 -E
 
 ### `scripts/e2e/windows/firehose.ps1`
 
-CLI responsiveness (`status --json`) under sustained stdout flood (Linux `firehose.sh`). Runs while the PC is in use:
-the window starts on a desktop of its own (`Start-Quiet`), and no key or pointer input is sent.
+CLI responsiveness (`status --json`) under sustained stdout flood (Linux `firehose.sh`, which counts nothing; all 7
+checks here are additions). Runs while the PC is in use: the window starts on a desktop of its own (`Start-Quiet`), and
+no key or pointer input is sent.
 
 ```text
 $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File firehose.ps1 -Exe C:\...\haetty.exe
 ```
 
-- Builds `bin\flood.exe` (a console helper) that waits for `$W\go`, writes 4 KB batches of
+- Copies `-Exe` (and `haetty-headless.exe` if beside it) into `$W\bin\` before running so the window, daemon, and flood
+  helper all run from `$W\bin\` and are covered by handle-based teardown and the leftover check (`.Handle` opened
+  before checking `HasExited`, `StartTime`, path, or `ParentProcessId`; terminated exclusively via `Process.Kill()`;
+  known limit: a child whose daemon exited on its own before capture is neither stopped nor counted); removes any stale
+  `go`, `started`, `stop`, and `stats` files before launch.
+- Builds `bin\flood.exe` (a console helper with a 120 s max lifetime cap) that waits for `$W\go`, writes 4 KB batches of
   `"firehose line with some text in it"` in a tight loop (watching `$W\stop` on a background thread so file checks
-  never pace stdout), and writes `$W\started` only after flushing the first 64 KB so output flow is verified.
+  never pace stdout), writes `$W\started` only after flushing the first 64 KB, and writes `$W\stats` on stop.
 - Measures 20 `status --json` calls (100 ms apart) while idle and 20 calls during the flood, reporting `avg` and `max`
-  milliseconds and total flood throughput (MB/s), verifying every call returns a running session, the window stays up,
-  and zero run processes remain at the end. No active-desktop focus check is asserted because the quiet-desktop window
-  cannot take focus on the desktop in use.
+  milliseconds, verifying every call returns a running session, the window stays up, total written flood output reaches
+  at least 1 MB (reported in MB/s), and zero run processes remain at the end. No active-desktop focus check is asserted
+  because the quiet-desktop window cannot take focus on the desktop in use.
 
 ### `scripts/e2e/windows/update-timing.ps1`
 
 Startup and frame-draw timing with the background update check off versus hanging against a local listener that never
-answers (Linux `update-timing.sh`). Runs on a quiet desktop (`Start-Quiet`) with no keyboard or pointer input.
+answers (Linux `update-timing.sh`, which counts nothing; all 9 checks here are additions). Runs on a quiet desktop
+(`Start-Quiet`) with no keyboard or pointer input.
 
 ```text
 $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"
