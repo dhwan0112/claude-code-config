@@ -16,6 +16,25 @@ done
 label=$(printf '%s' "$label" | tr '\t\n' '  ' | cut -c1-120)
 mkdir -p "$dir" || exit 2
 log() { printf '%s\t%s\tslot %s\t%s\tpid %s\t%s\n' "$(date +%FT%T)" "$1" "$2" "$3" "$$" "$label" >> "$dir/heavy.log"; }
+q=$dir/queue
+alive() { kill -0 "$1" 2> /dev/null || [ -d "/proc/$1" ]; }
+tickets() { find "$q" -maxdepth 1 -type f -name '[ab]-*-*' -printf '%f\n' 2> /dev/null | LC_ALL=C sort; }
+first_ticket() {
+  local f
+  while IFS= read -r f; do
+    if alive "${f##*-}"; then echo "$f"; return; fi
+    rm -f "$q/$f"
+  done < <(tickets)
+}
+line() {
+  local f ts n=0 now
+  now=$(date +%s)
+  while IFS= read -r f; do
+    alive "${f##*-}" || continue
+    n=$((n + 1)) ts=${f#?-}; ts=${ts%%-*}
+    printf '  %s. %s (pid %s, waiting %s s%s)\n' "$n" "$(head -c 120 "$q/$f" 2> /dev/null)" "${f##*-}" "$((now - ts / 1000000000))" "$([ "${f%%-*}" = a ] && echo ', first in line')"
+  done < <(tickets)
+}
 holders() {
   local i busy=0 who=
   for i in $(seq 1 "$slots"); do
@@ -38,6 +57,8 @@ if [ $mode = status ]; then
   command -v flock > /dev/null 2>&1 || winslot -Status
   h=$(holders); busy=${h%% *}
   echo "heavy slots ($slots, $dir):${h#"$busy"}"
+  w=$(line)
+  if [ -n "$w" ]; then echo "waiting, in order:"; printf '%s\n' "$w"; else echo "waiting: none"; fi
   exit "$busy"
 fi
 if [ $mode = run ]; then
@@ -50,18 +71,30 @@ if ! command -v flock > /dev/null 2>&1; then
   [ $mode = run ] || { echo "heavy: --hold needs flock: nothing held: $label" >&2; exit 2; }
   winslot -Label "$label" -- "$(cygpath -w "$BASH")" "$0" --label "$label" -- "$@"
 fi
+mkdir -p "$q" || exit 2
+rank=b
+[ -z "${HAETTY_HEAVY_FIRST:-}" ] || rank=a
+ticket=$q/$rank-$(date +%s%N)-$$
+printf '%s\n' "$label" > "$ticket" || exit 2
+trap 'rm -f "$ticket"' EXIT
 t0=$(date +%s) said=0 got=
 while :; do
-  for i in $(seq 1 "$slots"); do
-    exec 9>> "$dir/slot$i.lock"
-    if flock -n 9; then got=$i; break 2; fi
-    exec 9>&-
-  done
-  if [ $said = 0 ]; then
-    h=$(holders); echo "heavy: all $slots slots in use (${h#* }); waiting: $label" >&2; said=1
+  if [ "$(first_ticket)" = "${ticket##*/}" ]; then
+    for i in $(seq 1 "$slots"); do
+      exec 9>> "$dir/slot$i.lock"
+      if flock -n 9; then got=$i; break 2; fi
+      exec 9>&-
+    done
   fi
-  sleep 2
+  if [ $said = 0 ]; then
+    h=$(holders)
+    if [ "${h%% *}" -ge "$slots" ]; then echo "heavy: all $slots slots in use (${h#* }); waiting: $label" >&2
+    else echo "heavy: waiting for its turn in line: $label" >&2; fi
+    said=1
+  fi
+  sleep 1
 done
+rm -f "$ticket"
 waited=$(( $(date +%s) - t0 ))
 echo "$$ $(date +%T) $label" > "$dir/slot$got.who"
 log start "$got" "waited $waited s"

@@ -299,11 +299,13 @@ Heavy jobs (builds, the gate, check-range, end-to-end and soak runs, fuzzing, in
 tools/heavy.sh [--label TEXT] [--] CMD [ARGS]   run CMD in a slot; waits while all slots are taken
 tools/heavy.sh --hold TEXT                      take a slot, print "SLOT n WAITED s", keep it until stdin closes
                                                 (tools/heavy.ps1: Windows jobs hold a slot through WSL)
-tools/heavy.sh --status                         the slots and who holds them; exit status = slots in use
+tools/heavy.sh --status                         the slots, who holds them and the waiters in order; exit status = slots in use
 ```
 
 - Inside a slot `$HAETTY_HEAVY_SLOT` is set, and a nested `heavy.sh` (`run-all.sh` to `xvfb.sh`, `c.sh` to `gate.sh`, a Windows job's WSL build through `WSLENV`) runs its command directly: one job, one slot, no deadlock.
 - Every start and end goes to `$HAETTY_HEAVY_DIR/heavy.log` (default `/tmp/haetty-heavy`): time, slot, seconds waited for it, label. A job that has to wait says so on stderr.
+- Waiters are served in the order they arrived. Each run or `--hold` writes a ticket `queue/b-NS-PID` (arrival time in nanoseconds, its PID, the label inside) and only the waiter with the oldest live ticket tries the slot locks; a ticket whose PID is gone is removed by the next waiter that reads the line, so a killed waiter never blocks it. `HAETTY_HEAVY_FIRST=1` writes `queue/a-…` instead: that job goes ahead of every ordinary waiter (for the one job the coordinator names, such as a merge batch), and among such jobs arrival order holds. A `heavy.sh` from before the tickets (a checkout that has not taken this change) still takes any free slot without a ticket, so it can overtake the line until its checkout takes `main`; the lock files and `--hold` are the same for both.
+- `--status` also lists the line: `waiting, in order:` with each waiter's label, PID, seconds waited and `first in line` where it applies, or `waiting: none`. The exit status is still the number of slots in use.
 - The command does not inherit the lock: a daemon it leaves behind cannot keep a slot. If `heavy.sh` itself is killed, its slot is free again at once.
 - In a worktree someone claimed (`tools/worktree-claim.sh`) a job runs only under the holder's name, `HAETTY_CLAIM=NAME`: under another name or none it is refused (exit 3) before it takes or waits for a slot. A nested job was asked at its outer one; `--hold` and `--status` are not asked. A worktree without a claim: nothing changes.
 - Without `flock(1)` (Git Bash on Windows): in Git Bash or MSYS, with `tools/heavy.ps1` beside it and `pwsh` (or `powershell.exe`) on `PATH`, a run takes its slot through `heavy.ps1` (the Windows slots, `%PUBLIC%\haetty-heavy`) and runs the command in a nested `heavy.sh` inside it, whose exit status it returns (a command that cannot start: 127). `--status` shows `heavy.ps1 -Status`. Anywhere else, and for `--hold`, it prints one line and exits 2 without running anything: never a run without a slot.
@@ -806,7 +808,12 @@ Self-test of `tools/heavy.sh` (slots in a private directory of the test run, not
 - a child left running by a job keeps no slot;
 - a killed `heavy.sh` (SIGKILL) frees its slot at once;
 - `--hold` (`heavy.ps1`'s way) holds the slot until stdin closes;
-- `--status` counts.
+- `--status` counts;
+- the line: with both slots held, two waiters are listed by `--status` in arrival order, and when one slot frees
+  the older gets it while the younger still waits; a `HAETTY_HEAVY_FIRST=1` job goes ahead of one that waited
+  longer and is marked `first in line`; a ticket left by a dead waiter is skipped and removed; a waiter of the old
+  `heavy.sh` (no ticket) and a queued one are both served; no ticket is left behind. The holds are `--hold` pipes the
+  test closes, so no case waits on a long sleep.
 
 ```text
 HAETTY_TEST_TMP=/tmp/haetty-test tools/test-heavy.sh

@@ -44,5 +44,51 @@ exec 7> >("$H" --hold holder > "$HAETTY_RUN/hold.out")
 sleep 1; "$H" --status > /dev/null; ok "$(t $? = 1)" "hold: slot in use ($(cat "$HAETTY_RUN/hold.out"))"
 exec 7>&-; sleep 1
 "$H" --status > /dev/null; ok "$(t $? = 0)" "hold: slot free once stdin closed"
+
+started() { grep -cP "\tstart\t.*\t$1\$" "$HAETTY_HEAVY_DIR/heavy.log"; }
+until_started() { local n=0; until [ "$(started "$1")" -ge 1 ] || [ $n -ge 100 ]; do sleep 0.1; n=$((n + 1)); done; }
+exec 5> >("$H" --hold h1 > /dev/null); exec 6> >(exec 5>&-; "$H" --hold h2 > /dev/null)
+sleep 1
+"$H" --label older -- sleep 3 2> /dev/null 5>&- 6>&- & O=$!
+sleep 1.2
+"$H" --label younger -- sleep 3 2> /dev/null 5>&- 6>&- & Y=$!
+sleep 1.2
+st=$("$H" --status)
+printf '%s\n' "$st" | grep -q '^  1\. older (pid' && printf '%s\n' "$st" | grep -q '^  2\. younger (pid'
+ok "$(t $? = 0)" "status lists the waiters in arrival order: $(printf '%s\n' "$st" | grep -E '^  [0-9]\.' | sed -E 's/ \(pid [0-9]+,/ (/' | tr '\n' ';')"
+exec 5>&-
+until_started older; sleep 1.5
+ok "$(t "$(started older)" = 1 -a "$(started younger)" = 0)" "one slot freed with two waiting: the older one got it, the younger still waits"
+exec 6>&-
+haetty_reap 30 $O $Y
+ok "$(t "$(started younger)" = 1)" "the younger one ran once the next slot was free"
+
+exec 5> >("$H" --hold h3 > /dev/null); exec 6> >(exec 5>&-; "$H" --hold h4 > /dev/null)
+sleep 1
+"$H" --label plain -- sleep 3 2> /dev/null 5>&- 6>&- & N=$!
+sleep 1.2
+HAETTY_HEAVY_FIRST=1 "$H" --label urgent -- sleep 3 2> /dev/null 5>&- 6>&- & F=$!
+sleep 1.2
+"$H" --status | grep -q 'urgent (pid [0-9]*, waiting [0-9]* s, first in line)'; ok "$(t $? = 0)" "status marks the job that is first in line"
+exec 5>&-
+until_started urgent; sleep 1.5
+ok "$(t "$(started urgent)" = 1 -a "$(started plain)" = 0)" "HAETTY_HEAVY_FIRST goes ahead of a job that waited longer"
+exec 6>&-
+haetty_reap 30 $N $F
+
+bash -c 'exit 0' & D=$!; wait $D
+mkdir -p "$HAETTY_HEAVY_DIR/queue"; echo ghost > "$HAETTY_HEAVY_DIR/queue/a-1000000000000000000-$D"
+"$H" --label after-ghost -- true
+ok "$(t "$(waited after-ghost)" -le 1 -a ! -e "$HAETTY_HEAVY_DIR/queue/a-1000000000000000000-$D")" "a dead waiter's ticket is skipped and removed (waited $(waited after-ghost) s)"
+
+exec 5> >("$H" --hold h5 > /dev/null); exec 6> >(exec 5>&-; "$H" --hold h6 > /dev/null)
+sleep 1
+bash -c 'd=$1; while :; do for i in 1 2; do exec 9>> "$d/slot$i.lock"; if flock -n 9; then echo old > "$2"; sleep 1; exit 0; fi; exec 9>&-; done; sleep 0.5; done' _ "$HAETTY_HEAVY_DIR" "$HAETTY_RUN/old.out" 5>&- 6>&- & L=$!
+"$H" --label queued -- bash -c "echo new > '$HAETTY_RUN/new.out'" 2> /dev/null 5>&- 6>&- & Q=$!
+sleep 1
+exec 5>&- 6>&-
+haetty_reap 30 $L $Q
+ok "$(t "$(cat "$HAETTY_RUN/old.out" 2> /dev/null)" = old -a "$(cat "$HAETTY_RUN/new.out" 2> /dev/null)" = new)" "a waiter of the old heavy.sh (no ticket) and a queued one are both served"
+ok "$(t -z "$(find "$HAETTY_HEAVY_DIR/queue" -type f)")" "no ticket is left behind"
 echo "TOTAL heavy: $pass passed, $fail failed"
 [ $fail = 0 ]
