@@ -16,12 +16,19 @@ try {
     if (-not (Hold-Listed $other)) { Ok "a row with another start time is refused" } else { Bad "start" "held" }
     if (-not (Hold-Process $PID $root.StartTime)) { Ok "a process older than the given time is refused" } else { Bad "since" "held" }
     if (-not (Hold-Process $root.Id -Path "$env:SystemRoot\System32\ping.exe")) { Ok "another program's path is refused" } else { Bad "path" "held" }
-    $late = @()
+    $late = @(); $taken = 0; $kept = 0
     foreach ($i in 1..10) {
         $fresh = [Diagnostics.Process]::Start($psi)
-        try { if (-not (Hold-Process $fresh.Id -Path $psi.FileName)) { $late += $i } } finally { Stop-HeldTree $fresh }
+        $held = $null; $wrong = $null
+        try {
+            if ($i -le 5) { $held = Hold-Process $fresh.Id -Path $psi.FileName } else { $wrong = Hold-Process $fresh.Id -Path "$env:SystemRoot\System32\ping.exe"; $held = Hold-Process $fresh.Id -Path $psi.FileName }
+            if ($wrong) { $taken++ }
+            if ($held) { $h = $held.SafeHandle; $held.Refresh(); if ([object]::ReferenceEquals($h, $held.SafeHandle) -and -not $h.IsClosed) { $kept++ } } else { $late += $i }
+        } finally { Stop-HeldTree $fresh; foreach ($x in $held, $wrong, $fresh) { if ($x) { $x.Dispose() } } }
     }
     if ($late.Count -eq 0) { Ok "a process just started is held by its path, 10 of 10" } else { Bad "fresh" "not held: $($late.Count) of 10" }
+    if ($taken -eq 0) { Ok "a process just started is refused for another program's path, 5 of 5" } else { Bad "fresh path" "held: $taken of 5" }
+    if ($kept -eq 10) { Ok "Refresh keeps the held handle open" } else { Bad "refresh" "the handle stayed in $kept of 10" }
     if (-not (Hold-Process 0)) { Ok "number 0 is refused" } else { Bad "zero" "held" }
     Stop-HeldTree $root
     if ($root.WaitForExit(5000) -and $ping -and $ping.WaitForExit(5000)) { Ok "the tree is ended" } else { Bad "tree" "something still runs" }

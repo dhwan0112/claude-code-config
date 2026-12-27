@@ -296,7 +296,7 @@ The claude proxy (stage PH, H1; written, not run on Windows yet per its header).
 
 Finds, holds and ends processes that the calling script started. Dot-sourced by `bridge-measure.ps1`, `daemon-crash.ps1`, `daemon-kill-shells.ps1`, `git.ps1`, `start-folder.ps1`, `test-quiet.ps1` and `tools/test-heavy.ps1`. A number alone never ends anything: Windows gives numbers out again, and a parent number stays in a process after its parent is gone, so an older process of somebody else can look like a child.
 
-- `Hold-Process ID [SINCE] [-Path EXE]`: opens the process, keeps its handle (its number cannot be given out again while it is held), then checks on that object that it runs, started no earlier than SINCE (default: the calling script's own start) and is EXE. Nothing when a check fails or something cannot be read.
+- `Hold-Process ID [SINCE] [-Path EXE]`: opens the process, keeps its handle (its number cannot be given out again while it is held), then checks on that object that it runs, started no earlier than SINCE (default: the calling script's own start) and is EXE. Windows gives no path for a process that has only just started, so with `-Path` it waits up to about 2 s for one. Nothing when a check fails or something cannot be read.
 - `Hold-Listed ROW`: the same for a `Win32_Process` row, and the start time has to be the row's.
 - `Hold-Children PROCESS ROWS`: the processes of ROWS whose parent number is PROCESS's and that started no earlier than it. PROCESS's handle has to be held since before ROWS were read.
 - `Stop-Held PROCESSES`, `Stop-HeldTree PROCESS`: end the held objects; the second also everything below, and looks a second time for what was starting meanwhile.
