@@ -386,17 +386,61 @@ fn failure_line(text: &str) -> String {
     flagged.or_else(quiet).map(|l| clean(l.trim())).unwrap_or_default()
 }
 
-fn terminate(child: &mut std::process::Child) {
-    #[cfg(unix)]
-    {
+#[cfg(unix)]
+struct Tree(u32);
+
+#[cfg(unix)]
+impl Tree {
+    fn of(child: &std::process::Child) -> Tree {
+        Tree(child.id())
+    }
+
+    fn end(&self) {
         let _ = Command::new("kill")
             .args(["-s", "KILL", "--"])
-            .arg(format!("-{}", child.id()))
+            .arg(format!("-{}", self.0))
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .status();
     }
+}
+
+#[cfg(windows)]
+struct Tree(Option<std::os::windows::io::OwnedHandle>);
+
+#[cfg(windows)]
+impl Tree {
+    fn of(child: &std::process::Child) -> Tree {
+        use std::os::windows::io::{AsRawHandle as _, FromRawHandle as _, OwnedHandle};
+        use windows_sys::Win32::System::JobObjects::{AssignProcessToJobObject, CreateJobObjectW};
+        // SAFETY: plain Win32 calls; the new job's handle is owned from its creation on and the child's is open while
+        // the child is borrowed.
+        unsafe {
+            let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+            if job.is_null() {
+                return Tree(None);
+            }
+            let job = OwnedHandle::from_raw_handle(job);
+            let joined = AssignProcessToJobObject(job.as_raw_handle(), child.as_raw_handle()) != 0;
+            Tree(joined.then_some(job))
+        }
+    }
+
+    fn end(&self) {
+        use std::os::windows::io::AsRawHandle as _;
+        use windows_sys::Win32::System::JobObjects::TerminateJobObject;
+        if let Some(job) = &self.0 {
+            // SAFETY: the job's handle is open while self is.
+            unsafe {
+                TerminateJobObject(job.as_raw_handle(), 1);
+            }
+        }
+    }
+}
+
+fn terminate(child: &mut std::process::Child, tree: &Tree) {
+    tree.end();
     let _ = child.kill();
     let _ = child.wait();
 }
@@ -422,6 +466,7 @@ fn run(program: &OsStr, args: &[String], top: &Path, limit: Duration, keep: Keep
             RunErr::Start(e.to_string())
         }
     })?;
+    let tree = Tree::of(&child);
     let mut stdout = child.stdout.take().ok_or_else(|| RunErr::Start("no output".into()))?;
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
@@ -454,7 +499,7 @@ fn run(program: &OsStr, args: &[String], top: &Path, limit: Duration, keep: Keep
     let out = match got {
         Ok(Ok(b)) if matches!(keep, Keep::Nothing) || b.len() <= keep_cap(keep) => b,
         _ => {
-            terminate(&mut child);
+            terminate(&mut child, &tree);
             return Err(RunErr::Over);
         }
     };
@@ -462,7 +507,7 @@ fn run(program: &OsStr, args: &[String], top: &Path, limit: Duration, keep: Keep
         match child.try_wait() {
             Ok(Some(s)) => break s,
             Ok(None) if Instant::now() >= end => {
-                terminate(&mut child);
+                terminate(&mut child, &tree);
                 return Err(RunErr::Over);
             }
             Ok(None) => std::thread::sleep(Duration::from_millis(5)),
@@ -1183,6 +1228,76 @@ mod tests {
                 Err(Fail::Refused("error: Your local changes would be overwritten".into()))
             );
             assert!(log.exists());
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+
+    #[cfg(windows)]
+    mod trees {
+        use super::*;
+
+        fn tools_with(dir: &Path, script: &str) -> Tools {
+            let gh = dir.join("bin").join("gh.exe");
+            haetty_testkit::fake::named(&gh, script);
+            Tools { gh: gh.into_os_string(), glab: dir.join("bin").join("glab.exe").into_os_string() }
+        }
+
+        fn writes_its_id(pid: &Path) -> String {
+            format!("Set-Content -LiteralPath '{}' -Value $PID\n", pid.display().to_string().replace('\'', "''"))
+        }
+
+        fn ended(pid: &Path) -> (u32, bool) {
+            let n: u32 = haetty_testkit::wait_for(
+                "the process id of the program the tool started",
+                Duration::from_secs(20),
+                || std::fs::read_to_string(pid).ok().and_then(|t| t.trim().parse().ok()),
+            );
+            let mut ended = false;
+            for _ in 0..60 {
+                ended = matches!(crate::wait::pid_ended(n), Ok(true));
+                if ended {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            if !ended {
+                let _ = Command::new("taskkill").args(["/PID", &n.to_string(), "/F"]).output();
+            }
+            (n, ended)
+        }
+
+        #[test]
+        fn a_checkout_timeout_names_its_limit_and_ends_what_the_tool_started() {
+            let dir = scratch("tree-timeout");
+            std::fs::create_dir_all(&dir).unwrap();
+            let pid = dir.join("pid");
+            let tools = tools_with(&dir, &format!("{}Start-Sleep -Seconds 30\n", writes_its_id(&pid)));
+            let t = Instant::now();
+            let got = checkout_in(&tools, &dir, &hub(Tool::Gh, "github.com", "o/r"), 8, Duration::from_secs(5));
+            assert_eq!(got, Err(Fail::Timeout(Tool::Gh, 5)));
+            assert!(t.elapsed() < Duration::from_secs(15));
+            let (n, ended) = ended(&pid);
+            assert!(ended, "the program {n} that the tool started is still running");
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+
+        #[test]
+        fn a_tool_ended_for_its_output_takes_what_it_started_with_it() {
+            let dir = scratch("tree-cap");
+            std::fs::create_dir_all(&dir).unwrap();
+            let pid = dir.join("pid");
+            let script = format!(
+                "{}[Console]::Out.Write('x' * 5000)\n[Console]::Out.Flush()\nStart-Sleep -Seconds 30\n",
+                writes_its_id(&pid)
+            );
+            let tools = tools_with(&dir, &script);
+            let t = Instant::now();
+            let got =
+                list_in(&tools, &dir, &hub(Tool::Gh, "github.com", "o/r"), Kind::Pulls, Duration::from_secs(25), 1000);
+            assert_eq!(got, Err(Fail::Timeout(Tool::Gh, 25)));
+            assert!(t.elapsed() < Duration::from_secs(20));
+            let (n, ended) = ended(&pid);
+            assert!(ended, "the program {n} that the tool started is still running");
             let _ = std::fs::remove_dir_all(&dir);
         }
     }
