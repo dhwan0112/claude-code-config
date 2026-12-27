@@ -1020,6 +1020,32 @@ $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File remote-install.ps1 
   two `readlink` symlink checks on `~/.local/bin/haetty` (checks 8 and 12; MSYS `ln -s` copies without symlink
   privilege, and the script prints the first-install link state as `INFO`).
 
+### `scripts/e2e/windows/look.ps1`
+
+Tab-switch geometry invariance and `HAETTY_DUMP_FRAME` PNG frame capture with a restored Claude Code tab and statusline
+update on Windows (Linux `look.sh`). Runs while the PC is in use on a quiet desktop (`Start-Quiet` and `Quiet-Chord`
+from `quiet.ps1`); no key or pointer input is sent to the desktop in use.
+
+```text
+$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; $env:HAETTY_KEEP_RUN = "1"
+pwsh -File look.ps1 -Exe C:\...\haetty.exe [-Tag win] [-Mode quiet|x11|nokeys]
+```
+
+- Copies `-Exe` (and `haetty-headless.exe` if beside it) into `$W\bin\` before running, sanitizes `-Tag` for both the
+  run folder and PNG filenames, writes PNGs into `$W\out` by default (kept after a passing run when
+  `HAETTY_KEEP_RUN=1` or when `HAETTY_RUN` was pre-created by the caller; an explicit `-Out` is checked with
+  `Assert-HaettyPath`, which requires a path inside `$env:HAETTY_RUN`), holds `[Diagnostics.Process]` handles
+  (`$script:OwnedByPid`, opening `.Handle` before checking `HasExited`, `StartTime`, path, or `ParentProcessId`) for
+  every owned GUI, daemon, and live child process captured before teardown, and verifies zero owned processes and no
+  live daemon remain at the end.
+- Seeds `state\tabs\last.tsv` with a fake `Claude Code` tab (`fb\claude.exe`) and opens a `70x12` window with a second
+  shell-prompt tab (`bin\look-shell.exe`), converts `HAETTY_DUMP_FRAME` (`f.ppm`) to PNG (`shell-tab`,
+  `claude-tab-no-status-yet`, `claude-tab-with-status`, `shell-tab-after-switching`), pipes `statusline` JSON for the
+  Claude session and checks session `s1` reaches `last.tsv`, and switches `Alt+1` / `Alt+2` twenty times (plus the
+  closing `Alt+1`) asserting `gui.log` is non-empty, `action goto_tab:` grew by 21, the dumped tab frames changed across
+  switches, and session grid sizes and `resize` log count stayed unchanged. With `-Mode nokeys`, dumps `start` and
+  `claude-tab-with-status` without sending keys.
+
 Quiet mode (`lib.ps1`): with `HAETTY_E2E_QUIET=1`, `Start-Gui` and `kit.ps1`'s `Open-Gui` start the window on the
 desktop `haetty-e2e-quiet-PID` (`Start-Quiet` of `quiet.ps1`), `Require-Idle` does not wait for an idle desktop,
 input of the person does not stop the script, and `Keys` and `Palette` post their keys to that window (`Quiet-Keys`).
