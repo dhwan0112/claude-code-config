@@ -18,7 +18,7 @@ function Test-Case([string]$What, [string]$Text, [int]$Line, [string]$Dir = $e2e
     $r = Invoke-Check
     Remove-Item -LiteralPath $file
     $hits = @($r.Out | Where-Object { $_.StartsWith("$($file.Substring($tree.Length + 1)):${Line}: ") })
-    if ($Line) { Ok ($r.Rc -eq 1 -and $hits.Count -eq 1) "refused: $What (line $Line named)" "exit $($r.Rc); $($r.Out -join ' | ')" }
+    if ($Line) { Ok ($r.Rc -eq 1 -and $hits.Count -ge 1) "refused: $What (line $Line named)" "exit $($r.Rc); $($r.Out -join ' | ')" }
     else { Ok ($r.Rc -eq 0) "passed: $What" "exit $($r.Rc); $($r.Out -join ' | ')" }
 }
 $all = "ReadTo" + "End()"
@@ -43,6 +43,15 @@ Test-Case "a result when a longer name was asked" "if (`$job.o.IsCompleted) { o.
 Test-Case "a wait without a limit in the condition" "if (`$o.Wait()) { `$o.$held }`n" 1
 Test-Case "a property's result" "Bad 'x' `$job.OutTask.$held`n" 1
 
+Test-Case "a result taken from the read at once" "`$o = `$p.StandardOutput.ReadToEndAsync().$held`n" 1
+Test-Case "GetAwaiter and its result" "`n`$o.GetAwaiter().Get$held()`n" 2
+Test-Case "a wait with no time" "`$o.Wait()`n" 1
+Test-Case "WaitAll with no time" "[void][Threading.Tasks.Task]::WaitAll(@(`$o, `$e))`n" 1
+Test-Case "a result of an array's task" "[void]`$tasks[0].Wait(1000)`n`$tasks[0].$held`n" 2
+
+Test-Case "a result asked in an elseif" "if (`$x) { 1 } elseif (`$o.IsCompleted) { `$o.$held }`n" 0
+Test-Case "an array's task, asked" "if (`$tasks[0].Wait(1000)) { `$tasks[0].$held }`n" 0
+Test-Case "WaitAll with a time" "[void][Threading.Tasks.Task]::WaitAll(@(`$o, `$e), 1000)`n" 0
 Test-Case "a result asked on its line" "`$t = if (`$o.IsCompleted) { `$o.$held } else { '' }`n" 0
 Test-Case "a result asked by its status" "if (`$Run.Out.Status -eq 'RanToCompletion') { `$Run.Out.$held }`n" 0
 Test-Case "two results after one condition that leaves" "if (-not (`$o.Wait(5000) -and `$e.Wait(5000))) { return }`n`$o.$held + `$e.$held`n" 0

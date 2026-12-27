@@ -2,7 +2,9 @@ param([string]$Root = (Join-Path $PSScriptRoot ".."))
 $ErrorActionPreference = "Stop"
 $Root = (Resolve-Path -LiteralPath $Root).ProviderPath
 $read = '\.\s*Standard(Output|Error)[\s)]*\.\s*ReadToEnd\s*\('
-$result = '(?<name>[$\w][\w.:]*)\.Result\b'
+$result = '(?<name>[$\w][\w.:]*(\[[^\]\n]*\])?)\.Result\b'
+$never = '\)\s*\.\s*Result\b|\.\s*GetResult\s*\(\s*\)|\.\s*Wait\s*\(\s*\)'
+$waitAll = '\bWaitA(ll|ny)\s*\((?<args>(?:[^()]|(?<d>\()|(?<-d>\)))*(?(d)(?!)))\)'
 $skip = "tools\test-check-child-reads.ps1"
 $count = 0; $found = 0
 function Add-Finding([string]$Name, [string]$Text, [int]$At, [string]$What) {
@@ -19,11 +21,19 @@ foreach ($dir in (Join-Path $Root "scripts"), (Join-Path $Root "tools")) {
         foreach ($m in [regex]::Matches($text, $read, 'IgnoreCase')) {
             Add-Finding $name $text $m.Index "a child's stream is read to its end with no time limit: a child that hangs never lets the script reach the limit after it (Read-Process of lib.ps1, or ReadToEndAsync before WaitForExit(MS))"
         }
+        foreach ($m in [regex]::Matches($text, $never, 'IgnoreCase')) {
+            Add-Finding $name $text $m.Index "$($m.Value.Trim()) waits for a task without a limit: keep the task, ask .Wait(MS), then take its .Result"
+        }
+        foreach ($m in [regex]::Matches($text, $waitAll, 'IgnoreCase')) {
+            $given = $m.Groups['args'].Value
+            do { $old = $given; $given = $given -replace '\([^()]*\)|\[[^\[\]]*\]|\{[^{}]*\}', '' } while ($given -ne $old)
+            if (-not $given.Contains(',')) { Add-Finding $name $text $m.Index "WaitA$($m.Groups[1].Value) without a time: give it MS as its last argument" }
+        }
         foreach ($m in [regex]::Matches($text, $result, 'IgnoreCase')) {
             $before = $text.Substring(0, $m.Index).Split("`n")
             $near = ($before | Select-Object -Last 4) -join "`n"
-            $asked = '\bif\b[^\n]*(?<![\w$.:])' + [regex]::Escape($m.Groups['name'].Value) + '\.(Wait\s*\(\s*[^)\s]|IsCompleted|Status\b)'
-            if ($near -notmatch $asked) { Add-Finding $name $text $m.Index "$($m.Groups['name'].Value).Result waits without a limit when the task is not over: ask first, on this line or the three before it (if ($($m.Groups['name'].Value).Wait(MS)), .IsCompleted, .Status)" }
+            $asked = '\b(else)?if\b[^\n]*(?<![\w$.:])' + [regex]::Escape($m.Groups['name'].Value) + '\.(Wait\s*\(\s*[^)\s]|IsCompleted|Status\b)'
+            if ($near -notmatch $asked) { Add-Finding $name $text $m.Index "the result of $($m.Groups['name'].Value) is taken unasked, which waits without a limit while the task is not over: ask first, on this line or the three before it (if ($($m.Groups['name'].Value).Wait(MS)), .IsCompleted, .Status)" }
         }
     }
 }

@@ -53,13 +53,13 @@ tools/check-build-shape.sh [TARGET_DIR]       (the gate runs it after its builds
 
 No `.ps1` under `scripts\` or `tools\` reads a child's redirected stream with the synchronous `ReadToEnd` (`StandardOutput` or `StandardError`), in PowerShell or in C# inside a string (RULES #139). Such a read returns only when the child ends, so a limit written after it is never reached for a child that hangs; two streams read one after the other can also block each other on a full pipe. Reading a file to its end is not meant and passes.
 
-It also refuses a task's `.Result` when no `if` on the same line or the three before it asks that task with `.Wait(MS)`, `.IsCompleted` or `.Status`: `.Result` of a read that is not over waits without a limit, and a read is not over while a child's own child holds the pipe. `[void]$t.Wait(MS)` before it does not help: its answer is dropped.
+It also refuses a task's `.Result` when no `if` on the same line or the three before it asks that task with `.Wait(MS)`, `.IsCompleted` or `.Status`: `.Result` of a read that is not over waits without a limit, and a read is not over while a child's own child holds the pipe. `[void]$t.Wait(MS)` before it does not help: its answer is dropped. `.Result` taken straight from a call, `.GetResult()`, `.Wait()` without a time and `WaitAll` or `WaitAny` with one argument are always refused.
 
 ```text
 pwsh -NoProfile -File tools\check-child-reads.ps1 [-Root <a haetty folder>]
 ```
 
-- It does not see a stream kept in a variable first or `ReadLine`, and does not check what the `if` does with the answer.
+- It does not see a stream kept in a variable first, `ReadLine`, `WaitAll(a, b)` with two tasks and no time, or a program run with `&` or through `cmd /c`; and it does not check what the `if` does with the answer. A property named `Result` that is no task is refused too.
 - Prints one line per finding (`file:line: what`). Exit code: 0 clean, 1 findings, 2 no script found.
 
 ### `tools/check-e2e-counters.ps1`
