@@ -1,4 +1,4 @@
-# 2026-12-27: the push check only for Rust and Cargo changes (the person's decision), documents changed, hook left as it is
+# 2026-12-27: the push check only for Rust and Cargo changes (the person's decision), documents and hook changed
 
 The person, 2026-12-27, about 17:10 KST, to the coordinating session, which passed the words on:
 
@@ -23,19 +23,35 @@ but could not be pushed, because the PC had no memory left for the workspace bui
 The second row is not in the person's words. Such a file can break the build or a test without a changed Rust line, so
 it is treated as not exempt. Examples: `assets/`, `tools/install-stable.ps1` and `tools/test-install-stable.ps1`
 (`haetty-proto/src/product.rs`), `scripts/e2e/windows/link-sshd.ps1` (`haetty-gui/src/bridges.rs`). To find out, search
-`crates/` for the file's name. Two documents are read by tests as well (`docs/RULES.md`, `docs/HANDOFF.md`); they stay
-exempt as documents.
+`crates/` for the file's name. Some documents are read by unit tests as well: `docs/RULES.md`,
+`docs/HANDOFF.md`, `README.md` (`haetty-gui/src/config.rs`) and two lists in `docs/vtdiff/` (`haetty-vtdiff`). They stay
+exempt, because the person named documents as exempt.
 
 A changed script that cannot be run, for example for want of memory, has nothing in the check's place: the push waits.
 
 ## Sentences changed
 
-RULES #160 and the layer 2 row of dev-commands "Layered checks".
+RULES #160, the layer 2 row of dev-commands "Layered checks", and `pre-push.sh` in `docs/code/tools.md`.
 
-## Proposed, not done: the hook
+## The hook
 
-`tools/hooks/pre-push.sh` runs the check for every push that changes `haetty/`, documents included. Proposal: look at
-the names in the pushed range and need the check only when one is in the first two rows of the table; for the second row
-a list beside the hook, kept complete by a check in the gate that compares it with what `crates/` includes. Cases for
-`tools/test-hooks.sh`: a script alone, a document alone, `build.rs`, `Cargo.lock`, a listed file, a script together with
-a Rust file.
+The person approved the change of the hook on 2026-12-27 (item 38), again to the coordinating session, on the condition
+that `tools/test-hooks.sh` and shellcheck pass on kramers and that the change is read independently before the commit.
+
+`tools/hooks/pre-push.sh` now looks at the names in the pushed range. Only `docs/`, `*.md`, `scripts/` and `tools/` are
+exempt, and it says so in one line; `crates/`, Rust and Cargo files, the scripts in `tools/hooks/build-reads` and every
+other path need the build. When git fails or no name can be read, the build runs.
+
+Stricter than the person's words, by our own judgement: the list comes from the pushed commit; a script needs the build
+when that commit has no list or an empty one; and a change of the list itself needs the build. Otherwise one push could
+take a script off the list and change it.
+
+Limits:
+
+- Nothing enforces that the changed scripts of an exempt push were run. The hook only says so; whoever hands a branch to
+  the merge gives the record of the runs with it.
+- The self-test compares the list with what `crates/` names on one line with `include_str!`, `include_bytes!` or
+  `CARGO_MANIFEST_DIR`. It does not see a path put together over several lines or by several `join` calls, a relative path
+  without `CARGO_MANIFEST_DIR`, a folder read as a whole, a name with a space or outside ASCII, or a `path` in a
+  `Cargo.toml`. A search of `crates/` by hand on 2026-12-27 found the same three files.
+- A branch from before the list gets the build for a script, not for a document.

@@ -326,6 +326,12 @@ Git hook entry points (`core.hooksPath = haetty/tools/hooks`, set by `tools/inst
 
 - Reads git's `LOCAL_REF LOCAL_SHA REMOTE_REF REMOTE_SHA` lines. A deleted ref, and a ref whose diff under `haetty/`
   against the remote's commit (or, for a new ref, against its merge base with `origin/HEAD`) is empty, needs nothing.
+- A ref that changes only `docs/`, `*.md`, `scripts/` or `tools/` needs no build either, and one line says so. Under
+  `crates/`, in a Rust or Cargo file, in a file listed in `tools/hooks/build-reads`, or anywhere else, it does.
+- `tools/hooks/build-reads` lists the files of `scripts/` and `tools/` that a crate reads. The hook takes the list from
+  the pushed commit; without a list, or with an empty one, a script needs the build, and so does a change of the list.
+  `tools/test-hooks.sh` fails when the list differs from what `crates/` names on a line with `include_str!`,
+  `include_bytes!` or `CARGO_MANIFEST_DIR`.
 - Otherwise every such ref must be `HEAD` with nothing changed under `haetty/`; then it runs
   `tools/hooks/cargo-checks.sh push` through `tools/heavy.sh` once.
 
