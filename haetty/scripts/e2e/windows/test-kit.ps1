@@ -61,7 +61,7 @@ try {
     foreach ($case in @("$($mine.Id)", "text"), @("--decorations", "a word"), @($null, "nothing"), @(0, "zero"), @(-1, "a negative number"), @(1.5, "a fraction"), @($PID, "a process older than the run's children")) {
         Check ([HaettyStops]::Add($case[0]) -ne "" -and [HaettyStops]::Count -eq 2) "refused: $($case[1])"
     }
-    $gone = New-Child; $gone.Kill(); $gone.WaitForExit(); $goneId = $gone.Id; $gone.Dispose()
+    $gone = New-Child; $gone.Kill(); if (-not $gone.WaitForExit(5000)) { throw "test-kit: the ended child is still running" }; $goneId = $gone.Id; $gone.Dispose()
     Check ([HaettyStops]::Add($goneId) -ne "" -and [HaettyStops]::Count -eq 2) "refused: a process that has ended"
     Stop-All
     Check ($given.WaitForExit(5000) -and $cim.WaitForExit(5000)) "Stop-All ends the two registered processes"
