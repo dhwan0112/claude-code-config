@@ -505,36 +505,46 @@ pub fn run(
 mod tests {
     use super::*;
 
-    #[cfg(unix)]
-    fn sh(script: &str) -> Command {
-        let mut c = Command::new("sh");
-        c.arg("-c").arg(script).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    fn piped(program: &str, args: &[&str]) -> Command {
+        let mut c = Command::new(program);
+        c.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
         c
     }
 
-    #[cfg(unix)]
+    fn sh(unix: &str, windows: &str) -> Command {
+        let (program, args) = haetty_testkit::platform::shell(haetty_testkit::platform::os(unix, windows));
+        piped(&program, &args.iter().map(String::as_str).collect::<Vec<_>>())
+    }
+
     #[test]
     fn a_program_that_hangs_is_killed_at_the_limit_and_nothing_waits_for_its_pipes() {
+        let hanging = if cfg!(windows) {
+            piped("cmd.exe", &["/d", "/c", "start /b ping -n 9 127.0.0.1 & ping -n 9 127.0.0.1"])
+        } else {
+            piped("sh", &["-c", "sleep 5 & sleep 5"])
+        };
         let t0 = Instant::now();
-        let e = run_limited(sh("sleep 5 & sleep 5"), "p", None, Duration::from_millis(300)).unwrap_err();
+        let e = run_limited(hanging, "p", None, Duration::from_millis(300)).unwrap_err();
         assert!(e.starts_with("p: no answer in"), "{e}");
         assert!(t0.elapsed() < Duration::from_secs(5), "returned at the limit, not when the pipes closed");
     }
 
-    #[cfg(unix)]
     #[test]
     fn what_is_read_from_the_remote_is_capped_and_the_rest_is_drained() {
-        let a = run_limited(sh("head -c 3000000 /dev/zero; echo oops >&2; exit 3"), "p", None, Duration::from_secs(20))
-            .unwrap();
+        let c = sh(
+            "head -c 3000000 /dev/zero; echo oops >&2; exit 3",
+            "[Console]::Out.Write('0' * 3000000); [Console]::Error.WriteLine('oops'); exit 3",
+        );
+        let a = run_limited(c, "p", None, Duration::from_secs(20)).unwrap();
         assert_eq!(a.code, 3);
         assert_eq!(a.out.len() as u64, MAX_READ);
         assert_eq!(a.err.trim(), "oops");
     }
 
-    #[cfg(unix)]
     #[test]
     fn an_answer_in_time_is_returned_whole() {
-        let a = run_limited(sh("echo hi; echo bad >&2"), "p", Some(b"x"), Duration::from_secs(10)).unwrap();
+        let c = sh("echo hi; echo bad >&2", "[Console]::Out.Write(\"hi`n\"); [Console]::Error.Write(\"bad`n\")");
+        let a = run_limited(c, "p", Some(b"x"), Duration::from_secs(10)).unwrap();
         assert_eq!((a.code, a.out.as_str(), a.err.as_str()), (0, "hi\n", "bad\n"));
     }
 
