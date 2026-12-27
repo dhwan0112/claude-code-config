@@ -22,7 +22,7 @@ ok=1
 case $mode in
   documents) gm_doc_checks "${docs[@]}" || ok=0 ;;
   light)
-    [ "$(git config core.hooksPath)" = haetty/tools/hooks ] || bash tools/hooks/pre-commit.sh || ok=0
+    [ "$(git config core.hooksPath)" = haetty/tools/hooks ] || bash tools/hooks/pre-commit.sh "$1" || ok=0
     mapfile -t crates < <(printf '%s\n' "${changed[@]}" | sed -n 's|^crates/\([^/]*\)/.*|\1|p' | sort -u)
     if printf '%s\n' "${changed[@]}" | grep -qE '^(Cargo\.toml|Cargo\.lock|\.cargo/|rust-toolchain)'; then gm_cargo_test --workspace || ok=0
     elif [ ${#crates[@]} -gt 0 ]; then

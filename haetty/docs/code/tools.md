@@ -311,7 +311,8 @@ tools/heavy.sh --status                         the slots and who holds them; ex
 ### `tools/hooks/pre-commit`, `tools/hooks/commit-msg`, `tools/hooks/pre-push`
 
 Git hook entry points (`core.hooksPath = haetty/tools/hooks`, set by `tools/install-hooks.sh`). Each one runs its
-`.sh` with bash; `commit-msg` runs `tools/stage/msg-check.sh`. They must stay mode 100755 in git, or git skips them.
+`.sh` with bash; `commit-msg` runs `tools/stage/msg-check.sh`, then `tools/hooks/protected.sh` with the message file.
+They must stay mode 100755 in git, or git skips them.
 
 ### `tools/hooks/pre-commit.sh`
 
@@ -321,6 +322,18 @@ Git hook entry points (`core.hooksPath = haetty/tools/hooks`, set by `tools/inst
   shellcheck refuses the commit. `HAETTY_SHELLCHECK` names another program (the self-test's missing one).
 - With a staged `*.rs`, `Cargo.toml`, `Cargo.lock`, `.cargo/*`, `rustfmt.toml` or `clippy.toml`, runs
   `tools/hooks/cargo-checks.sh commit` through `tools/heavy.sh`.
+- Last, `tools/hooks/protected.sh` with its first argument: `tools/hooks/pre-commit.sh [MSGFILE]`. Run by hand (Git
+  Bash on Windows without `core.hooksPath`, or `tools/stage/c.sh`, which passes its message file), give the message
+  file: then a staged protected file needs the approval phrase in it.
+
+### `tools/hooks/protected.sh`
+
+- `tools/hooks/protected.sh [MSGFILE]`: `tools/check-protected.sh --message` for the commit being made (the files
+  changed under `haetty/`, the tree's `tools/protected-paths`). A relative MSGFILE is read from the caller's folder.
+  A merge in progress (`MERGE_HEAD`) passes: it is judged through its own commits.
+- Without MSGFILE: passes when no protected file changed. When one did, it passes under git's own `pre-commit` (git
+  sets `GIT_INDEX_FILE`; `commit-msg` asks the message next) and refuses when run by hand, saying to pass the message
+  file. Needs neither flock nor shellcheck.
 
 ### `tools/hooks/pre-push.sh`
 
