@@ -730,13 +730,17 @@ $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File firehose.ps1 -Exe C
   before checking `HasExited`, `StartTime`, path, or `ParentProcessId`; terminated exclusively via `Process.Kill()`;
   known limit: a child whose daemon exited on its own before capture is neither stopped nor counted); removes any stale
   `go`, `started`, `stop`, and `stats` files before launch.
-- Builds `bin\flood.exe` (a console helper with a 120 s max lifetime cap) that waits for `$W\go`, writes 4 KB batches of
-  `"firehose line with some text in it"` in a tight loop (watching `$W\stop` on a background thread so file checks
-  never pace stdout), writes `$W\started` only after flushing the first 64 KB, and writes `$W\stats` on stop.
-- Measures 20 `status --json` calls (100 ms apart) while idle and 20 calls during the flood, reporting `avg` and `max`
-  milliseconds, verifying every call returns a running session, the window stays up, total written flood output reaches
-  at least 1 MB (reported in MB/s), and zero run processes remain at the end. No active-desktop focus check is asserted
-  because the quiet-desktop window cannot take focus on the desktop in use.
+- Builds `bin\flood.exe` (a console helper with a 120 s max lifetime cap) that waits for `$W\go`, writes 4608-byte
+  batches of `"firehose line with some text in it"` in a tight loop (watching `$W\stop` on a background thread so file
+  checks never pace stdout), writes `$W\started` only after flushing the first 64 KB, and writes `$W\stats` on stop.
+  Because the script waits for the first 64 KB of flow before sleeping 1 s (proving output is already flowing), it uses
+  a 1 s warm-up rather than `firehose.sh`'s 3 s.
+- Measures 20 `status --json` calls (100 ms apart) while idle and 20 calls during the flood; the latency numbers (`avg`
+  and `max` milliseconds) are printed and not judged against a numeric bound (only 20/20 successful running-session
+  responses are asserted). Also verifies the window stays up, total written flood output reaches at least 1 MB (a floor
+  intended to catch a stalled flood rather than a slow trickle, reported in MB/s), and zero run processes remain at the
+  end. No active-desktop focus check is asserted because the quiet-desktop window cannot take focus on the desktop in
+  use.
 
 ### `scripts/e2e/windows/update-timing.ps1`
 
