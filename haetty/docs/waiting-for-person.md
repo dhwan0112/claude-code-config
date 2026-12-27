@@ -2,7 +2,7 @@
 
 What a session needs from the person, one question each: what is needed, and what follows from each answer. Work
 that is not blocked goes on meanwhile. An answered question moves, with the answer verbatim, into the record of its
-stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-12-21-decisions.md`; 24 and 25 in `history/2026-12-21-decisions-24-25.md`; 28 in `history/2026-12-23-rel121.md`; 30 in `history/2026-12-24-windows-termfolder.md`; the earlier 33 (design 20) in `history/2026-12-24-design20-decisions.md`; 32 in `history/2026-12-24-g3.md`; the later 33 (G4) in `history/2026-12-25-g4.md`; 34 in `history/2026-12-25-g5.md`; 35 (MV1) in `history/2026-12-24-mv1.md`; TV1's 33 in `history/2026-12-24-tv1.md`; TV2's 35, 39 and 61 in `history/2026-12-24-tv2.md`; RD0's 62–65 in `history/2026-12-27-rd-decisions.md`.
+stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-12-21-decisions.md`; 24 and 25 in `history/2026-12-21-decisions-24-25.md`; 28 in `history/2026-12-23-rel121.md`; 30 in `history/2026-12-24-windows-termfolder.md`; the earlier 33 (design 20) in `history/2026-12-24-design20-decisions.md`; 32 in `history/2026-12-24-g3.md`; the later 33 (G4) in `history/2026-12-25-g4.md`; 34 in `history/2026-12-25-g5.md`; 35 (MV1) in `history/2026-12-24-mv1.md`; TV1's 33 in `history/2026-12-24-tv1.md`; TV2's 35, 39 and 61 in `history/2026-12-24-tv2.md`; 42 in `history/2026-12-24-mw1.md`; RD0's 62–65 in `history/2026-12-27-rd-decisions.md`.
 
 ## Open
 
@@ -149,6 +149,19 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
    - (d) A re-read that finds tailscaled not ready leaves open connections as they are. Recommended: keep it so
      (the list cannot be judged without the status; a stopped tailscaled ends the links anyway).
    - Follows: "권고대로" makes (a)–(c) one small part of TV2 or the stage after it, and (d) stays.
+40. **MW1: does a window closed while others stay open come back at the next start?** (2026-12-25, stage MW1, record
+   `history/2026-12-24-mw1.md`, branch `haetty/mw1`).
+   - Seen: MW1 restores every window that crashed, was killed, lost its daemon or restarted for an update. For a window
+     the person closes, design/20 gives no rule.
+   - Needed: no, unless it closed within 5 s of the others (closing all windows, a logout), its tabs going to "Reopen a
+     closed tab" (recommended, built); or every closed window comes back; or only the last one closed.
+   - Follows: the first, nothing; another answer changes `tabsets::restorable` and case 9 of `windows.sh`.
+41. **MW1: closing one tab whose session another window also shows** (2026-12-25, stage MW1, record
+   `history/2026-12-24-mw1.md`).
+   - Seen: closing a window only detaches a session another window still shows (design/20 §20.5). Closing one tab
+     (Ctrl+Shift+W) still ends the session, as today, also when another window shows it.
+   - Needed: detach it, with the hint "still open in another window" (recommended), or keep ending it.
+   - Follows: detach: a small follow-up in `close_tab` reusing `app_windows::close_plan`; keep: nothing.
 89. **May a View connection watch a desktop?** (2026-12-27; asked as 68 in the conversation).
    - Needed: yes or no. RD1 lets only Control open, receive and close desktops (the approved `roles.rs` arms).
    - Follows: no (recommended) keeps it so; yes needs another `roles.rs` change, approved separately.
@@ -156,3 +169,13 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
    - Needed: whether the RD1 window test (Xvfb, a fake desktop, latency from the frame's stamp) joins the full window
      tests; it takes about a minute.
    - Follows: yes, and you add the line (run-all is yours); no, and it runs by hand before the merge.
+92. **MW1: a window start that cannot take the tab-set lock** (2026-12-27, found on Windows on `main` `9b7a872`, record
+   `history/2026-12-24-mw1.md`; number from the Windows board's range).
+   - Seen: `start()` (`tabsets.rs:839`) goes on without the lock when `lock()` fails after its 15 s wait. With
+     `restore: false` the saved `last` set is removed and w1 is reserved under the holder, with no log line; two such
+     starts with `restore: true` both restore w1 and one window stops saving. Needs a holder stalled 15 s; not seen in
+     use.
+   - Needed: whether, on that error, the window logs a warning and opens as a plain window that touches neither `last`
+     nor the rows and does not save (recommended), or another behaviour.
+   - Follows: recommended: a fix with both cases as regression tests (the lock wait shortened in tests), written on
+     kramers in `haetty/mw1-start-lock-r` from `main` and merged as usual. Separate from `windows/2026-12-27-mw1-lock`.
