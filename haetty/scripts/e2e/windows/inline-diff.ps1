@@ -1,4 +1,4 @@
-﻿param([Parameter(Mandatory = $true)][string]$Exe)
+param([Parameter(Mandatory = $true)][string]$Exe)
 . (Join-Path $PSScriptRoot "lib.ps1")
 . (Join-Path $PSScriptRoot "kit.ps1")
 $W = New-HaettyRun "inline"
