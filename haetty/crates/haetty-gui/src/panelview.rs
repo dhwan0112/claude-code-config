@@ -975,6 +975,7 @@ mod tests {
 
     #[test]
     fn written_views_parse_in_file_order_after_the_built_ins() {
+        let todo = if cfg!(windows) { r"C:\Users\u\todo.txt" } else { "/home/u/todo.txt" };
         let (r, bad) = reg(&[
             ("panel-view.video.kind", "program"),
             ("panel-view.video.command", "\"/opt/test pattern/bin\" --loop"),
@@ -983,7 +984,7 @@ mod tests {
             ("panel-view.map.kind", "diagram"),
             ("panel-view.map.file", "~/notes/map.txt"),
             ("panel-view.mine.kind", "todo"),
-            ("panel-view.mine.file", "/home/u/todo.txt"),
+            ("panel-view.mine.file", todo),
             ("sidebar-width", "42"),
         ]);
         assert!(bad.is_empty(), "{bad:?}");
@@ -1174,12 +1175,14 @@ mod tests {
     fn file_paths_must_be_absolute_or_home_relative() {
         assert!(ViewFile::parse("~/a.txt").is_some());
         assert!(ViewFile::parse(if cfg!(windows) { r"C:\a.txt" } else { "/a.txt" }).is_some());
-        for bad in ["a.txt", "./a.txt", "../a.txt", "~other/a", "", "/a\u{1b}b"] {
+        let ctl = if cfg!(windows) { "C:\\a\u{1b}b" } else { "/a\u{1b}b" };
+        for bad in ["a.txt", "./a.txt", "../a.txt", "~other/a", "", ctl] {
             assert!(ViewFile::parse(bad).is_none(), "{bad:?}");
         }
-        let abs = ViewFile::parse("/x/y").unwrap();
-        assert_eq!(abs.resolve(Path::new("/home/u")), PathBuf::from("/x/y"));
-        assert_eq!(abs.written(), "/x/y");
+        let p = if cfg!(windows) { r"C:\x\y" } else { "/x/y" };
+        let abs = ViewFile::parse(p).unwrap();
+        assert_eq!(abs.resolve(Path::new("/home/u")), PathBuf::from(p));
+        assert_eq!(abs.written(), p);
     }
 
     fn with_video() -> Registry {
