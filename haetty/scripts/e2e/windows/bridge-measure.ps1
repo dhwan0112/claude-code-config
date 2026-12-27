@@ -198,7 +198,7 @@ function Run-Timed([string]$File, [string[]]$Arguments, [int]$Seconds) {
     $p = [Diagnostics.Process]::Start($psi)
     $o = $p.StandardOutput.ReadToEndAsync(); $e = $p.StandardError.ReadToEndAsync()
     if (-not $p.WaitForExit($Seconds * 1000)) { Stop-HeldTree $p; [void]$p.WaitForExit(5000); return @("timed out after $Seconds s") }
-    [void]$p.WaitForExit(5000)
+    if (-not ($o.Wait(5000) -and $e.Wait(5000))) { return @("timed out: its output stayed open for 5 s") }
     @(($o.Result + $e.Result) -split "`r?`n" | Where-Object { $_ })
 }
 function Start-Daemon {

@@ -60,7 +60,7 @@ function Invoke-Piped([string]$program, [string[]]$a) {
     $p.StandardInput.Close()
     $o = $p.StandardOutput.ReadToEndAsync(); $e = $p.StandardError.ReadToEndAsync()
     if (-not $p.WaitForExit(30000)) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; return [pscustomobject]@{ Code = $null; Out = ""; Err = "did not end within 30 s" } }
-    [void]$o.Wait(10000); [void]$e.Wait(10000)
+    if (-not ($o.Wait(10000) -and $e.Wait(10000))) { return [pscustomobject]@{ Code = $null; Out = ""; Err = "its output stayed open for 10 s" } }
     [pscustomobject]@{ Code = $p.ExitCode; Out = $o.Result.Trim(); Err = $e.Result.Trim() }
 }
 $pe = [IO.File]::ReadAllBytes($Exe); $at = [BitConverter]::ToInt32($pe, 0x3c); $subsystem = [BitConverter]::ToUInt16($pe, $at + 92)
@@ -211,7 +211,7 @@ foreach ($c in $cases) {
     $o = $proc.StandardOutput.ReadToEndAsync(); $e = $proc.StandardError.ReadToEndAsync()
     if (-not $proc.WaitForExit(30000)) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }
     [void]$o.Wait(10000); [void]$e.Wait(10000)
-    $made = "exit $($proc.ExitCode): $($o.Result.Trim()) $($e.Result.Trim())"
+    $made = "exit $($proc.ExitCode): $(if ($o.IsCompleted) { $o.Result.Trim() } else { '(output still open)' }) $(if ($e.IsCompleted) { $e.Result.Trim() } else { '(errors still open)' })"
     for ($i = 0; $i -lt 120 -and -not (Test-Path $dump); $i++) { Start-Sleep -Milliseconds 250 }
     $got = @(if (Test-Path $dump) { Get-Content $dump -Encoding utf8 })
     $vs = @($got | Where-Object { $_ -like 'var=*' })

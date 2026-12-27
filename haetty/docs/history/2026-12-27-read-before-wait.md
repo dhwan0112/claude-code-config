@@ -20,6 +20,14 @@ also block both sides once the second pipe is full. No such hang was seen in a r
 | `design-2-3`, `git`, `ide`, `regression`, `sshd`, `title-save`, `windows` (3), `tools/heavy.ps1:88` | a file | unchanged |
 | `tools/heavy.ps1:39`, `ReadLine` | the slot line of `heavy.sh` | unchanged: it waits for a free slot on purpose |
 
+## The second form: `.Result` of a read that is not over
+
+A bounded wait whose answer is dropped (`[void]$o.Wait(10000)`), or only the wait for the process, and then
+`$o.Result`: that waits without a limit while a child's own child holds the pipe. Seven places: `proxy-tab.ps1` (2),
+`bridge-measure.ps1`, `real-runs.ps1`, `coordinator.ps1`, `test-guard.ps1` (`Get-HaettyChildEnv`) and
+`test-guard-selftest.ps1`. Each now asks first. The test guard refuses the run in that case: an environment it could
+not read is not one it may accept.
+
 ## Choices made
 
 - One helper in `lib.ps1`, `Read-Process`, for the two scripts that load it. `windows-catchup.ps1` and the C# have

@@ -52,7 +52,7 @@ $job = Start-Cli @("wait", "--timeout", "20", "worker", "any", "--until", "needs
 Start-Sleep 1.5; Hk $S Stop '{"session_id":"cc-1","last_assistant_message":"Gate runs.","background_tasks":[{"id":"b1","type":"shell","status":"running","description":"gate"}]}'
 Start-Sleep 1.5
 if ((Worker-Line t1) -match '^t1 +background ') { Ok "turn ended with a background shell: background" } else { Bad "background" (Worker-Line t1) }
-if (-not $job.HasExited) { Ok "wait --until is not over at a state it does not name" } else { Bad "until early" $job.OutTask.Result }
+if (-not $job.HasExited) { Ok "wait --until is not over at a state it does not name" } else { Bad "until early" $(if ($job.OutTask.IsCompleted) { $job.OutTask.Result } else { "its output is still open" }) }
 Hk $S UserPromptSubmit '{"session_id":"cc-1"}'; Hk $S Stop '{"session_id":"cc-1","last_assistant_message":"STATUS: needs_review\nEVIDENCE: cargo test"}'
 $res = Finish-Cli $job
 if ($res.rc -eq 0 -and $res.out -match '^t1 is needs_review after') { Ok "wait worker any --until: t1 is needs_review" } else { Bad "wait until" "$($res.rc) $($res.all)" }

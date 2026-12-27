@@ -232,7 +232,7 @@ function Run-Program([string]$File, [string[]]$Arguments, [int]$TimeoutMs) {
     $o = $p.StandardOutput.ReadToEndAsync(); $e = $p.StandardError.ReadToEndAsync()
     if (-not $p.WaitForExit($TimeoutMs)) { try { $p.Kill($true) } catch {}; [void]$p.WaitForExit(5000) }
     [void][System.Threading.Tasks.Task]::WaitAll(@($o, $e), 5000)
-    [pscustomobject]@{ rc = $(if ($p.HasExited) { $p.ExitCode } else { $null }); out = "$($o.Result)"; err = "$($e.Result)" }
+    [pscustomobject]@{ rc = $(if ($p.HasExited) { $p.ExitCode } else { $null }); out = $(if ($o.IsCompleted) { "$($o.Result)" } else { "" }); err = $(if ($e.IsCompleted) { "$($e.Result)" } else { "" }) }
 }
 function Ensure-Daemon {
     $j = Status-Json

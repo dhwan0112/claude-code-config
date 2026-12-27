@@ -2,8 +2,13 @@ param([string]$Root = (Join-Path $PSScriptRoot ".."))
 $ErrorActionPreference = "Stop"
 $Root = (Resolve-Path -LiteralPath $Root).ProviderPath
 $read = '\.\s*Standard(Output|Error)[\s)]*\.\s*ReadToEnd\s*\('
+$result = '(?<name>[$\w][\w.:]*)\.Result\b'
 $skip = "tools\test-check-child-reads.ps1"
 $count = 0; $found = 0
+function Add-Finding([string]$Name, [string]$Text, [int]$At, [string]$What) {
+    $script:found++
+    Write-Host "${Name}:$($Text.Substring(0, $At).Split("`n").Count): $What"
+}
 foreach ($dir in (Join-Path $Root "scripts"), (Join-Path $Root "tools")) {
     if (-not (Test-Path -LiteralPath $dir)) { continue }
     foreach ($file in Get-ChildItem -LiteralPath $dir -Filter *.ps1 -File -Recurse | Sort-Object FullName) {
@@ -12,9 +17,13 @@ foreach ($dir in (Join-Path $Root "scripts"), (Join-Path $Root "tools")) {
         $count++
         $text = [IO.File]::ReadAllText($file.FullName)
         foreach ($m in [regex]::Matches($text, $read, 'IgnoreCase')) {
-            $found++
-            $line = $text.Substring(0, $m.Index).Split("`n").Count
-            Write-Host "${name}:${line}: a child's stream is read to its end with no time limit: a child that hangs never lets the script reach the limit after it (Read-Process of lib.ps1, or ReadToEndAsync before WaitForExit(MS))"
+            Add-Finding $name $text $m.Index "a child's stream is read to its end with no time limit: a child that hangs never lets the script reach the limit after it (Read-Process of lib.ps1, or ReadToEndAsync before WaitForExit(MS))"
+        }
+        foreach ($m in [regex]::Matches($text, $result, 'IgnoreCase')) {
+            $before = $text.Substring(0, $m.Index).Split("`n")
+            $near = ($before | Select-Object -Last 4) -join "`n"
+            $asked = '\bif\b[^\n]*(?<![\w$.:])' + [regex]::Escape($m.Groups['name'].Value) + '\.(Wait\s*\(\s*[^)\s]|IsCompleted|Status\b)'
+            if ($near -notmatch $asked) { Add-Finding $name $text $m.Index "$($m.Groups['name'].Value).Result waits without a limit when the task is not over: ask first, on this line or the three before it (if ($($m.Groups['name'].Value).Wait(MS)), .IsCompleted, .Status)" }
         }
     }
 }

@@ -35,6 +35,18 @@ Test-Case "another spelling of the case" "`$o = `$p.standardoutput.$($all.ToLowe
 Test-Case "a process started in brackets" "`$o = ([Diagnostics.Process]::Start(`$i).StandardOutput).$all`n" 1
 Test-Case "a script in tools" "`$o = `$p.StandardOutput.$all`n" 1 $toolsDir
 
+$held = "Re" + "sult"
+Test-Case "a result after a wait whose answer is dropped" "`$o = `$p.StandardOutput.ReadToEndAsync()`n[void]`$o.Wait(10000)`n`$o.$held.Trim()`n" 3
+Test-Case "a result after the process's own wait" "if (-not `$p.WaitForExit(1000)) { `$p.Kill() }`n`$t = `$o.$held`n" 2
+Test-Case "a result when another task was asked" "if (`$e.IsCompleted) { `$o.$held }`n" 1
+Test-Case "a result when a longer name was asked" "if (`$job.o.IsCompleted) { o.$held }`n" 1
+Test-Case "a wait without a limit in the condition" "if (`$o.Wait()) { `$o.$held }`n" 1
+Test-Case "a property's result" "Bad 'x' `$job.OutTask.$held`n" 1
+
+Test-Case "a result asked on its line" "`$t = if (`$o.IsCompleted) { `$o.$held } else { '' }`n" 0
+Test-Case "a result asked by its status" "if (`$Run.Out.Status -eq 'RanToCompletion') { `$Run.Out.$held }`n" 0
+Test-Case "two results after one condition that leaves" "if (-not (`$o.Wait(5000) -and `$e.Wait(5000))) { return }`n`$o.$held + `$e.$held`n" 0
+Test-Case "C#: a result after a condition that leaves" "if (!t.Wait(15000)) return -1;`nint n = t.$held.Length;`n" 0
 Test-Case "the asynchronous read" "`$o = `$p.StandardOutput.ReadToEndAsync()`nif (-not `$p.WaitForExit(1000)) { `$p.Kill() }`n" 0
 Test-Case "a file read to its end" "(New-Object IO.StreamReader `$f).$all`n" 0
 
