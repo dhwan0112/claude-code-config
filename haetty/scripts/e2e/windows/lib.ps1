@@ -218,6 +218,11 @@ function Keys([string]$k, [int]$WaitMs = 600) {
 }
 function Palette([string]$Filter) { Keys "^+p"; Keys $Filter 300; Keys "{ENTER}" }
 
+function Has-Window([int]$ProcessId) {
+    if ($script:Quiet) { return (Quiet-Size $ProcessId)[0] -gt 0 }
+    $p = Get-Process -Id $ProcessId -ErrorAction SilentlyContinue
+    [bool]$p -and $p.MainWindowHandle -ne 0
+}
 function Client-Size { if ($script:Quiet) { return Quiet-Size $script:Gui.Id }; $r = New-Object HW+RC; [void][HW]::GetClientRect($script:Gui.MainWindowHandle, [ref]$r); @(($r.r - $r.l), ($r.b - $r.t)) }
 function Move-To([int]$X, [int]$Y, [int]$WaitMs = 400) {
     Refuse-Quiet "a pointer move"

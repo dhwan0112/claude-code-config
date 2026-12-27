@@ -297,7 +297,7 @@ Dot-sourced by `lib.ps1`, `daemon-crash.ps1` and `daemon-kill-shells.ps1`. `Star
 
 Keys on that desktop: `Quiet-Chord PID CHORD [WAIT]` (`ctrl+shift+p`, `down`, `]`) and `Quiet-Type PID TEXT` post key messages to the one drawn window of process PID on the script's own desktop. A thread on that desktop joins the window's input queue and sets the modifier state there, since winit reads modifiers from it. Nothing is sent to the desktop in use, and no `SendInput` runs. They throw when the process has no drawn window there, or more than one.
 
-`Quiet-Keys PID KEYS [WAIT]` takes the words of `SendKeys` that the scripts use: `^`, `+` and `%` before a key, `{ENTER}` and the other names in `$script:QuietVk`, `{X}` for a sign, and text. Groups, unknown names and a character that is no key of the keyboard (Hangul) throw before the key is sent. `Quiet-Size PID` gives the client size of the window, 0 and 0 without one.
+`Quiet-Keys PID KEYS [WAIT]` takes the words of `SendKeys` that the scripts use: `^`, `+` and `%` before a key, `{ENTER}` and the other names in `$script:QuietVk`, `{X}` for a sign, and text. Groups, unknown names and a character that is no key of the keyboard (Hangul) throw before the key is sent. `Quiet-Size PID` gives the client size of the window, 0 and 0 without one; `Quiet-Title PID` its title, empty without one.
 
 A key counts as sent only when the window has taken it. Behind each key message a second one is posted (`WM_UPDATEUISTATE`, which only turns the window's hidden focus rectangle on or off), and the modifiers stay down until `WM_QUERYUISTATE` shows that it was handled: posted messages are handled in their order, a sent one (`WM_NULL`) before them. A window that takes no key within `$script:QuietLimitMs` (10 s) makes the call throw. The key may still arrive after that, without its modifiers, so a caller that catches the error ends the window. A window blocked for N ms at a time costs up to 4 N per key.
 
@@ -755,4 +755,4 @@ input of the person does not stop the script, and `Keys` and `Palette` post thei
 `Move-To`, `Click-At` and the clicks and drags of `kit.ps1` stop the script as aborted. A script that uses no pointer
 sets the variable itself before it loads `lib.ps1`, so it can run while the PC is in use. A window on another desktop
 has no `MainWindowHandle` for this process: the script waits for it, and asks for its size (`Client-Size`, `Set-Cells`),
-through `Quiet-Size`.
+through `Quiet-Size`. `Has-Window PID` says in either mode whether that process has its window.
