@@ -50,11 +50,11 @@ function First-Folder([string]$Case, [bool]$Terminal, [string]$Cwd, [string]$Con
     }
     $pidFile = "$W\gui-$($script:N).pid"
     $flags = if ($Terminal) { 0x08000000 } else { 0x8 }
-    $launcher = Hold-Process ([QuietDesk]::Start((Quiet-Line @("$W\bin\launch.exe", (Quiet-Desktop), $Cwd, $pidFile, (Quiet-Line $words))), $Cwd, $null, $flags))
+    $launcher = Hold-Process ([QuietDesk]::Start((Quiet-Line @("$W\bin\launch.exe", (Quiet-Desktop), $Cwd, $pidFile, (Quiet-Line $words))), $Cwd, $null, $flags)) -Path "$W\bin\launch.exe"
     $got = $null
     for ($i = 0; $i -lt 80; $i++) {
         Start-Sleep -Milliseconds 250
-        if (-not $script:Gui -and (Test-Path $pidFile)) { $script:Gui = Get-Process -Id ([int](Get-Content -Raw $pidFile)) -ErrorAction SilentlyContinue }
+        if (-not $script:Gui -and (Test-Path $pidFile)) { $script:Gui = Hold-Process ([int](Get-Content -Raw $pidFile)) -Path $Exe }
         if (Test-Path $out) { $got = (Get-Content -Raw $out -ErrorAction SilentlyContinue); if ($got) { $got = $got.Trim(); break } }
     }
     if (-not $got) { Write-Host "DIAG ${Case}: $(@(Select-String -LiteralPath "$W\gui.log" -Pattern 'tab set|restor|reopen|skip|last\.tsv|previous' -ErrorAction SilentlyContinue | Select-Object -Last 8 | ForEach-Object { $_.Line -replace [regex]::Escape($W), '<run>' }) -join ' | ')" }
