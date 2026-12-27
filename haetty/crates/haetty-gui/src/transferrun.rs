@@ -78,7 +78,7 @@ fn run_cancellable(
     let (tx, rx) = mpsc::channel();
     read_all(child.stdout.take(), 0, tx.clone());
     read_all(child.stderr.take(), 1, tx);
-    let code = wait_cancellable(&mut child, who, limit, cancel)?;
+    let code = wait_cancellable(&mut child, who, limit, cancel, false)?;
     let mut parts = [vec![], vec![]];
     let until = Instant::now() + DRAIN;
     for _ in 0..2 {
@@ -91,12 +91,29 @@ fn run_cancellable(
     Ok((code, String::from_utf8_lossy(&out).into_owned(), String::from_utf8_lossy(&err).into_owned()))
 }
 
-fn wait_cancellable(child: &mut Child, who: &str, limit: Duration, cancel: &AtomicBool) -> Result<i32, String> {
+#[cfg(unix)]
+fn end_group(child: &Child) {
+    signal_group(Some(child.id()), true);
+}
+
+#[cfg(windows)]
+fn end_group(_: &Child) {}
+
+fn wait_cancellable(
+    child: &mut Child,
+    who: &str,
+    limit: Duration,
+    cancel: &AtomicBool,
+    group: bool,
+) -> Result<i32, String> {
     let t0 = Instant::now();
     loop {
         match child.try_wait() {
             Ok(Some(st)) => return Ok(st.code().unwrap_or(-1)),
             Ok(None) if cancel.load(Ordering::SeqCst) || t0.elapsed() >= limit => {
+                if group {
+                    end_group(child);
+                }
                 let _ = child.kill();
                 let _ = child.wait();
                 if cancel.load(Ordering::SeqCst) {
@@ -120,6 +137,8 @@ pub fn dry_count(plan: &transfer::Plan, cancel: &AtomicBool) -> Result<usize, St
     c.args(&args).env_remove("DISPLAY").env_remove("WAYLAND_DISPLAY");
     crate::hosts::without_console_window(&mut c);
     c.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut c, 0);
     let mut child = c.spawn().map_err(|e| format!("{program}: {e}"))?;
     let (tx, rx) = mpsc::channel();
     read_all(child.stderr.take(), 1, tx);
@@ -134,7 +153,7 @@ pub fn dry_count(plan: &transfer::Plan, cancel: &AtomicBool) -> Result<usize, St
             let _ = ctx.send(n);
         });
     }
-    let code = wait_cancellable(&mut child, &program, DRY, cancel)?;
+    let code = wait_cancellable(&mut child, &program, DRY, cancel, true)?;
     let err = rx.recv_timeout(DRAIN).map(|(_, b)| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
     if code != 0 {
         let lines: Vec<String> = err.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect();
@@ -655,7 +674,11 @@ pub fn cli(c: &transfer::Cli, cfg: &crate::config::Config, input: &mut dyn BufRe
         versions: versions(),
     };
     let place = transfer::place(&plan);
-    let count = match (c.ask && transfer::counts(&plan, &next)).then(|| dry_count(&plan, &STOP)) {
+    let counting = c.ask && transfer::counts(&plan, &next);
+    if counting {
+        println!("counting what y replaces (an rsync dry run, at most {} s)", DRY.as_secs());
+    }
+    let count = match counting.then(|| dry_count(&plan, &STOP)) {
         None => transfer::Count::Unasked,
         Some(Ok(n)) => transfer::Count::Files(n),
         Some(Err(_)) if STOP.load(Ordering::SeqCst) => {
@@ -858,6 +881,40 @@ mod tests {
         let t0 = Instant::now();
         assert_eq!(run("sh", &sh("sleep 30"), Tool::Rsync, &quick, |_| {}), End::Cancelled);
         assert!(t0.elapsed() < GRACE, "a program that ends on TERM ends at once: {:?}", t0.elapsed());
+        haetty_testkit::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_stopped_group_wait_ends_what_the_tool_started_and_a_plain_one_only_the_tool() {
+        let dir = haetty_testkit::run_dir("transferrun-dry-stop");
+        for (group, name) in [(true, "group"), (false, "plain")] {
+            let pid = dir.join(name);
+            let mut c = Command::new("sh");
+            c.args(sh(&format!("sleep 60 & echo $! > {}; wait", pid.display())));
+            c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+            std::os::unix::process::CommandExt::process_group(&mut c, 0);
+            let mut child = c.spawn().unwrap();
+            haetty_testkit::wait_until("the fake wrote its pid", Duration::from_secs(10), || {
+                std::fs::read_to_string(&pid).is_ok_and(|s| s.trim().parse::<u32>().is_ok())
+            });
+            let grandchild: u32 = std::fs::read_to_string(&pid).unwrap().trim().parse().unwrap();
+            let t0 = Instant::now();
+            let r = wait_cancellable(&mut child, "sh", Duration::from_secs(30), &AtomicBool::new(true), group);
+            assert_eq!(r, Err("cancelled".into()));
+            assert!(t0.elapsed() < Duration::from_secs(2), "{:?}", t0.elapsed());
+            let gone = || {
+                std::fs::read_to_string(format!("/proc/{grandchild}/stat"))
+                    .map_or(true, |s| s.rsplit_once(')').is_some_and(|(_, r)| r.trim_start().starts_with(['Z', 'X'])))
+            };
+            if group {
+                haetty_testkit::wait_until("the grandchild ended with the group", Duration::from_secs(5), gone);
+            } else {
+                std::thread::sleep(Duration::from_millis(200));
+                assert!(!gone(), "a plain wait signals the tool alone");
+                signal_group(Some(child.id()), true);
+            }
+        }
         haetty_testkit::remove_dir_all(&dir);
     }
 

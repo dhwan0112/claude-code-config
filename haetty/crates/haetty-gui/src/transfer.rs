@@ -692,14 +692,8 @@ pub fn counts(plan: &Plan, next: &Next) -> bool {
 pub fn dry_command(plan: &Plan, config: &[String]) -> (String, Vec<String>) {
     let (program, args) = command(&Plan { names: Names::Replace, ..plan.clone() }, config, true);
     let end = args.iter().position(|a| a == "--").unwrap_or(args.len());
-    let mut out = Vec::with_capacity(args.len() + 1);
-    for (i, a) in args.into_iter().enumerate() {
-        if i < end && a == "--info=progress2" {
-            out.extend(["--dry-run".to_string(), "--itemize-changes".to_string()]);
-        } else {
-            out.push(a);
-        }
-    }
+    let mut out = vec!["--dry-run".to_string(), "--itemize-changes".to_string()];
+    out.extend(args.into_iter().enumerate().filter(|(i, a)| *i >= end || a != "--info=progress2").map(|(_, a)| a));
     (program, out)
 }
 
@@ -1373,9 +1367,7 @@ mod tests {
         let (program, args) = dry_command(&p, &["-F".into(), "/c fg".into()]);
         assert_eq!(program, "rsync");
         let end = args.iter().position(|a| a == "--").unwrap();
-        assert!(
-            args[..end].contains(&"--dry-run".to_string()) && args[..end].contains(&"--itemize-changes".to_string())
-        );
+        assert_eq!(args[..2], ["--dry-run", "--itemize-changes"], "the dry run never depends on another option");
         assert!(!args.iter().any(|a| a == "--info=progress2" || a == "--ignore-existing"), "{args:?}");
         assert!(args[..end].iter().any(|a| a.contains("-oBatchMode=yes")), "{args:?}");
         assert!(!args.iter().any(|a| a.starts_with("--delete") || a == "--remove-source-files"));
@@ -1383,6 +1375,15 @@ mod tests {
             args[end..],
             command(&plan(Dir::Send, Tool::Rsync, Names::Replace), &["-F".into(), "/c fg".into()], true).1[end - 1..]
         );
+        for (dir, tool, names) in [
+            (Dir::Get, Tool::Rsync, Names::Replace),
+            (Dir::Send, Tool::Rsync, Names::Keep(vec![])),
+            (Dir::Send, Tool::Scp, Names::Replace),
+        ] {
+            let a = dry_command(&plan(dir, tool, names), &[]).1;
+            assert_eq!(a[0], "--dry-run", "{a:?}");
+            assert_eq!(a.iter().filter(|w| *w == "--dry-run").count(), 1, "{a:?}");
+        }
         let mut odd = p.clone();
         odd.from = vec!["/data/--info=progress2".into()];
         assert!(dry_command(&odd, &[]).1.iter().any(|a| a.ends_with("--info=progress2")), "a path keeps its name");

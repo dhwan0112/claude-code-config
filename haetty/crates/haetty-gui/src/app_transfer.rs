@@ -615,6 +615,9 @@ impl Win {
     }
 
     pub(super) fn transfers_end(&mut self) {
+        for p in self.transfers.plans.values() {
+            p.count_stop.store(true, Ordering::SeqCst);
+        }
         let jobs: Vec<&Job> = self.transfers.jobs.values().collect();
         if !jobs.is_empty() {
             log::info!("transfers: the window closes: {} running transfer(s) cancelled", jobs.len());
