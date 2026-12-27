@@ -104,51 +104,43 @@ public static class SamplePpmPng {
     if (data.Length > 0) s.Write(data, 0, data.Length);
     Be32(s, Crc32(kb, data));
   }
-  public static bool IsCompletePpm(string ppmPath) {
-    if (!File.Exists(ppmPath)) return false;
+  static byte[] ReadPpm(string ppmPath, out int dataOffset, out int w, out int h) {
+    dataOffset = 0; w = 0; h = 0;
+    if (!File.Exists(ppmPath)) return null;
     byte[] b;
     try {
       using (FileStream fs = new FileStream(ppmPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)) {
         using (MemoryStream ms = new MemoryStream()) { fs.CopyTo(ms); b = ms.ToArray(); }
       }
-    } catch (IOException) { return false; }
+    } catch (IOException) { return null; }
     int i = 0;
     string[] tok = new string[4];
     for (int t = 0; t < 4; t++) {
       while (i < b.Length && b[i] <= 32) i++;
       int st = i;
       while (i < b.Length && b[i] > 32) i++;
-      if (i >= b.Length) return false;
+      if (i >= b.Length) return null;
       tok[t] = Encoding.ASCII.GetString(b, st, i - st);
     }
     int o = i + 1;
-    int w, h;
-    if (tok[0] != "P6" || !int.TryParse(tok[1], out w) || !int.TryParse(tok[2], out h) || w <= 0 || h <= 0) return false;
-    return b.Length == o + 3 * w * h;
+    if (tok[0] != "P6" || !int.TryParse(tok[1], out w) || !int.TryParse(tok[2], out h) || w <= 0 || h <= 0) return null;
+    if (b.Length != o + 3 * w * h) return null;
+    dataOffset = o;
+    return b;
   }
-  public static int DistinctColors(string ppmPath) {
-    if (!File.Exists(ppmPath)) return 0;
-    byte[] b;
-    try {
-      using (FileStream fs = new FileStream(ppmPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)) {
-        using (MemoryStream ms = new MemoryStream()) { fs.CopyTo(ms); b = ms.ToArray(); }
-      }
-    } catch (IOException) { return 0; }
-    int i = 0;
-    string[] tok = new string[4];
-    for (int t = 0; t < 4; t++) {
-      while (i < b.Length && b[i] <= 32) i++;
-      int st = i;
-      while (i < b.Length && b[i] > 32) i++;
-      if (i >= b.Length) return 0;
-      tok[t] = Encoding.ASCII.GetString(b, st, i - st);
-    }
-    int o = i + 1;
-    int w, h;
-    if (tok[0] != "P6" || !int.TryParse(tok[1], out w) || !int.TryParse(tok[2], out h) || w <= 0 || h <= 0) return 0;
-    if (b.Length != o + 3 * w * h) return 0;
+  public static string FrameDimensions(string ppmPath) {
+    int o, w, h;
+    if (ReadPpm(ppmPath, out o, out w, out h) == null) return "";
+    return w + "x" + h;
+  }
+  public static int RowBandColors(string ppmPath, int yStart, int yEnd) {
+    int o, w, h;
+    byte[] b = ReadPpm(ppmPath, out o, out w, out h);
+    if (b == null || yStart < 0 || yEnd > h || yStart >= yEnd) return 0;
     HashSet<int> seen = new HashSet<int>();
-    for (int k = o; k + 2 < b.Length; k += 3) {
+    int startIdx = o + 3 * yStart * w;
+    int endIdx = o + 3 * yEnd * w;
+    for (int k = startIdx; k + 2 < endIdx; k += 3) {
       seen.Add((b[k] << 16) | (b[k + 1] << 8) | b[k + 2]);
     }
     return seen.Count;
@@ -415,21 +407,68 @@ function Session-ScreenReady {
         $scr.Contains($script:SampleSmile)
 }
 
+function Measure-TopThreeRows {
+    $dim = [SamplePpmPng]::FrameDimensions($dumpPpm)
+    if ($dim -notmatch '^(\d+)x(\d+)$') { return $null }
+    $frameW = [int]$Matches[1]
+    $frameH = [int]$Matches[2]
+    $winLine = @(Log-Lines | Where-Object { $_ -match 'window:\s+\d+x\d+\s+px asked for a \d+x\d+ grid at scale [0-9.]+' } | Select-Object -First 1)
+    if (-not $winLine.Count) { return $null }
+    if ($winLine[0] -notmatch 'window:\s+(\d+)x(\d+)\s+px asked for a (\d+)x(\d+) grid at scale ([0-9.]+)') { return $null }
+    $askedW = [int]$Matches[1]
+    $askedH = [int]$Matches[2]
+    $gridRows = [int]$Matches[4]
+    $scaleStr = $Matches[5]
+    $scaleVal = [double]::Parse($scaleStr, [Globalization.CultureInfo]::InvariantCulture)
+    $padY = [int][Math]::Round(6.0 * $scaleVal, [MidpointRounding]::AwayFromZero)
+    if ($gridRows -lt 3 -or $askedH -le (2 * $padY)) { return $null }
+    $cellH = [int](($askedH - (2 * $padY)) / $gridRows)
+    if ($cellH -le 0 -or (($gridRows * $cellH) + (2 * $padY)) -ne $askedH) { return $null }
+    $gridH = $gridRows * $cellH
+    if ($frameH -lt (3 * $cellH)) { return $null }
+    $originY = if ($frameH -gt $gridH) { [int](($frameH - $gridH) / 2) } else { 0 }
+    if (($originY + (3 * $cellH)) -gt $frameH) { return $null }
+    $y0a = $originY; $y0b = $originY + $cellH
+    $y1a = $y0b; $y1b = $originY + (2 * $cellH)
+    $y2a = $y1b; $y2b = $originY + (3 * $cellH)
+    $c0 = [SamplePpmPng]::RowBandColors($dumpPpm, $y0a, $y0b)
+    $c1 = [SamplePpmPng]::RowBandColors($dumpPpm, $y1a, $y1b)
+    $c2 = [SamplePpmPng]::RowBandColors($dumpPpm, $y2a, $y2b)
+    [pscustomobject]@{
+        FrameDim = "${frameW}x${frameH}"
+        AskedDim = "${askedW}x${askedH}"
+        Scale    = $scaleStr
+        PadY     = $padY
+        OriginY  = $originY
+        CellH    = $cellH
+        Bands    = "[${y0a}..${y0b})=${c0}, [${y1a}..${y1b})=${c1}, [${y2a}..${y2b})=${c2}"
+        AllMulti = (($c0 -gt 1) -and ($c1 -gt 1) -and ($c2 -gt 1))
+    }
+}
+
 try {
     $ptArg = $Pt.ToString([Globalization.CultureInfo]::InvariantCulture)
     $words = @($Exe, "--restore-tabs", "false", "--start-folder", "launch", "--font-size", $ptArg, "--cols", "40", "--rows", "6") + (Engine-Args) + @($SampleProgExe)
     $guiProc = Start-Quiet $words $W
     Track-Proc $guiProc $Exe
 
-    $ready = Wait-For 20 { ((Daemon-Pid) -gt 0) -and (Session-ScreenReady) -and ([SamplePpmPng]::DistinctColors($dumpPpm) -gt 1) }
+    $ready = Wait-For 20 {
+        if (((Daemon-Pid) -le 0) -or (-not (Session-ScreenReady))) { return $false }
+        $m = Measure-TopThreeRows
+        ($null -ne $m) -and $m.AllMulti
+    }
     Track-RunProcs
     Capture-Children
-    Start-Sleep -Milliseconds 1200
-    $colors = [SamplePpmPng]::DistinctColors($dumpPpm)
-    if ($ready -and ($colors -gt 1)) {
-        Ok "rendered Hangul, CJK, box-drawing and emoji sample frame at ${ptArg}pt ($colors colours)"
+    Start-Sleep -Milliseconds 600
+    $rowInfo = Measure-TopThreeRows
+    if ($null -ne $rowInfo) {
+        Write-Host "INFO frame: $($rowInfo.FrameDim) px (asked $($rowInfo.AskedDim) at scale $($rowInfo.Scale), pad_y=$($rowInfo.PadY), origin_y=$($rowInfo.OriginY), cell_h=$($rowInfo.CellH)); top 3 row bands colours: $($rowInfo.Bands)"
+    }
+    if ($ready -and ($null -ne $rowInfo) -and $rowInfo.AllMulti) {
+        Ok "rendered Hangul, CJK, box-drawing and emoji sample frame at ${ptArg}pt (top 3 row bands $($rowInfo.Bands))"
     } else {
-        Bad "sample frame" "ready=$ready colours=$colors file=$dumpPpm"
+        $diag = if ($null -ne $rowInfo) { "frame=$($rowInfo.FrameDim) cell_h=$($rowInfo.CellH) bands=$($rowInfo.Bands)" } else { "no valid frame or layout log" }
+        Bad "sample frame" "ready=$ready $diag"
     }
 
     Copy-Item -LiteralPath $dumpPpm "$Out.ppm" -Force -ErrorAction Stop

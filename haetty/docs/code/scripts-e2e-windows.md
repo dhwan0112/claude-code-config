@@ -769,9 +769,11 @@ pwsh -File dump-sample.ps1 -Exe C:\...\haetty.exe [-Pt 12]
   captured before teardown, and verifies zero owned processes and no live daemon remain at the end (stopping the dev
   daemon as well as the window, where `dump-sample.sh` only reaps the window).
 - Waits until all three sample lines (`한글 입력 테스트 ok`, `A한B 水一。，「」ㄱㅏ 뷁`, and `─│┌┐`, `⏸`, `⚠`, `✔`, `😀`, read
-  from `haetty screen` in UTF-8) reach the session screen and a complete multi-colour `P6` `HAETTY_DUMP_FRAME` PPM is
-  written, converts it to `$Out.png` (`1x`) and `$Out-x3.png` (`3x` nearest-neighbor), removes `$Out.ppm`, and checks
-  that `$Out.log` logged `font: primary`.
+  from `haetty screen` in UTF-8) reach the session screen and each of the top three text-row pixel bands
+  (`[origin_y + r*cell_h, origin_y + (r+1)*cell_h)` in the `P6` `HAETTY_DUMP_FRAME` PPM, with no title row on a
+  one-tab native-decorations Windows window; frame size and `cell_h` printed in an `INFO` line) holds more than one
+  colour, converts the frame to `$Out.png` (`1x`) and `$Out-x3.png` (`3x` nearest-neighbor), removes `$Out.ppm`, and
+  checks that `$Out.log` logged `font: primary`.
 
 Quiet mode (`lib.ps1`): with `HAETTY_E2E_QUIET=1`, `Start-Gui` and `kit.ps1`'s `Open-Gui` start the window on the
 desktop `haetty-e2e-quiet-PID` (`Start-Quiet` of `quiet.ps1`), `Require-Idle` does not wait for an idle desktop,
