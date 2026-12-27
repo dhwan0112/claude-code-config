@@ -146,20 +146,31 @@ function Invoke-HaettySweep([string]$Base) {
     }
 }
 
+if (-not (Get-Command Hold-Process -ErrorAction SilentlyContinue)) { . (Join-Path $PSScriptRoot "e2e\windows\own.ps1") }
+
 function Wait-HaettyProcess([int]$Seconds, [object[]]$Process) {
     $rc = 0
     foreach ($one in $Process) {
         $p = $one
+        $own = $false
         if ($p -isnot [System.Diagnostics.Process]) {
-            try { $p = [System.Diagnostics.Process]::GetProcessById([int]$one) } catch { continue }
+            $n = 0
+            if (-not [int]::TryParse("$one", [ref]$n)) { continue }
+            $p = Hold-Process $n
+            if (-not $p) { continue }
+            $own = $true
         }
-        if ($p.WaitForExit($Seconds * 1000)) {
-            try { $rc = $p.ExitCode } catch { $rc = 0 }
-        } else {
-            [Console]::Error.WriteLine("test-guard: $($p.Id) still running after $Seconds s: killed")
-            try { $p.Kill() } catch {}
-            [void]$p.WaitForExit(5000)
-            $rc = 137
+        try {
+            if ($p.WaitForExit($Seconds * 1000)) {
+                try { $rc = $p.ExitCode } catch { $rc = 0 }
+            } else {
+                [Console]::Error.WriteLine("test-guard: $($p.Id) still running after $Seconds s: killed")
+                try { $p.Kill() } catch {}
+                [void]$p.WaitForExit(5000)
+                $rc = 137
+            }
+        } finally {
+            if ($own) { $p.Dispose() }
         }
     }
     $rc
@@ -361,8 +372,12 @@ function Stop-HaettyDaemon([string]$Exe) {
     if (-not $sock -or -not ($sock -match '-test' -or $sock -match [regex]::Escape((Split-Path $env:HAETTY_RUN -Leaf)))) {
         throw "test-guard: refusing: Stop-HaettyDaemon needs `$env:HAETTY_SOCKET set to this run's own pipe (contains '-test' or the run id)"
     }
+    $exePath = (Resolve-Path -LiteralPath $Exe).ProviderPath
     $env:HAETTY_LOG = "warn"
-    $j = & $Exe status --json 2>$null | ConvertFrom-Json
-    if ($j.daemon_pid) { Stop-Process -Id $j.daemon_pid -Force -ErrorAction SilentlyContinue }
+    $j = & $exePath status --json 2>$null | ConvertFrom-Json
+    if ($j -and $j.daemon_pid) {
+        $d = Hold-Process ([int]$j.daemon_pid) -Path $exePath
+        if ($d) { try { Stop-Held $d } finally { $d.Dispose() } }
+    }
 }
 
