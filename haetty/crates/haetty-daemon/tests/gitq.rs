@@ -39,6 +39,16 @@ fn canon(p: &Path) -> PathBuf {
     plain(std::fs::canonicalize(p).unwrap())
 }
 
+fn link_dir(target: &Path, link: &Path) {
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(target, link).unwrap();
+    #[cfg(windows)]
+    {
+        let out = Command::new("cmd").args(["/c", "mklink", "/J"]).arg(link).arg(target).output().unwrap();
+        assert!(out.status.success(), "mklink /J: {out:?}");
+    }
+}
+
 fn s(p: &Path) -> String {
     p.to_string_lossy().into_owned()
 }
@@ -160,8 +170,7 @@ fn fixture() -> &'static Fixture {
             health_every: haetty_daemon::HEALTH_EVERY,
         };
         std::mem::forget(haetty_daemon::spawn(cfg));
-        #[cfg(unix)]
-        std::os::unix::fs::symlink(&unlisted, listed.join(".git/link-out")).unwrap();
+        link_dir(&unlisted, &listed.join(".git/link-out"));
         let ctl = connect(&ep, Role::Control, "gui");
         let obs = connect(&ep, Role::Observe, "watch");
         ctl.create(waiting(&session.join("sub/deep"))).unwrap();
@@ -229,17 +238,14 @@ fn the_path_rule_answers_a_listed_repository_and_refuses_everything_else_the_sam
     if cfg!(windows) {
         refused_rows.push(("another drive's root", "Z:\\".into()));
     }
-    #[cfg(unix)]
-    {
-        let out = f.listed.join(".git/link-out");
-        refused_rows.push(("a symlink out of a listed repository", s(&out)));
-        let into = f.base.join("alias");
-        if !into.exists() {
-            std::os::unix::fs::symlink(&f.listed, &into).unwrap();
-        }
-        let a = ask(&f.ctl, &s(&into), GitOp::Status);
-        assert!(is_ok(&a), "a symlink to a listed repository resolves to it: {a:?}");
+    let out = f.listed.join(".git/link-out");
+    refused_rows.push(("a symlink out of a listed repository", s(&out)));
+    let into = f.base.join("alias");
+    if !into.exists() {
+        link_dir(&f.listed, &into);
     }
+    let a = ask(&f.ctl, &s(&into), GitOp::Status);
+    assert!(is_ok(&a), "a symlink to a listed repository resolves to it: {a:?}");
     for (what, dir) in &refused_rows {
         for op in [GitOp::Status, GitOp::Tree, GitOp::Log] {
             let a = ask(&f.ctl, dir, op.clone());
