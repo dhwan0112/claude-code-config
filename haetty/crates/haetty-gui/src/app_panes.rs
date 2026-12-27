@@ -234,6 +234,7 @@ impl Win {
     }
 
     pub(super) fn relayout(&mut self) {
+        let _ = self.settle_fold();
         let (g, f) = (self.geo(), self.frame());
         let grids: Vec<Option<GridSize>> =
             self.tabs.iter().map(|t| grid_with(&g, f, self.pane_or_focus(t.uid), t.integrated)).collect();

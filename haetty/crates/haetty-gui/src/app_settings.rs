@@ -373,6 +373,9 @@ impl Win {
         self.token_status = c.token_status;
         self.clear_hint = c.clear_hint;
         self.program_colour = c.program_colour;
+        if old.sidebar_fold_empty != c.sidebar_fold_empty {
+            self.fold.forget();
+        }
         self.context_window = c.context_window;
         self.notifications = c.notifications;
         changed |= old.settings_button != c.settings_button

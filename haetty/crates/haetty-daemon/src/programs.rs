@@ -1,10 +1,11 @@
+use haetty_cc::programs::activity::codex_note;
 use haetty_cc::programs::codex::codex_step;
 use haetty_cc::programs::{self, Step};
 use haetty_cc::Json;
 use haetty_core::{ProgramStatus, StatusApp};
-use haetty_proto::wire::{DaemonMsg, ProgramKind, ProgramMark, ProgramSource};
+use haetty_proto::wire::{DaemonMsg, ProgramKind, ProgramMark, ProgramSource, Role, Secret, SessionState};
 
-use crate::{now_ms, Daemon};
+use crate::{now_ms, ClientId, Daemon};
 
 fn hook_kind(prefix: &str) -> Option<ProgramKind> {
     ProgramKind::from_name(prefix).filter(|k| matches!(k, ProgramKind::Agy | ProgramKind::Codex))
@@ -50,6 +51,35 @@ impl Daemon {
             _ => programs::next(kind, ProgramSource::Hooks, prev, event, &j),
         };
         self.apply_program(sid, kind, ProgramSource::Hooks, step, now);
+        if kind == ProgramKind::Codex && self.mark_of(sid).is_some_and(|m| m.program == kind) {
+            let changed = self
+                .sessions
+                .get_mut(sid)
+                .filter(|s| !matches!(s.info.state, SessionState::Exited { .. }))
+                .is_some_and(|s| s.activity.note(codex_note(event, &j)));
+            if changed {
+                self.push_program_activity(sid, None);
+            }
+        }
+    }
+
+    pub(crate) fn push_program_activity(&self, sid: &str, to: Option<ClientId>) {
+        let Some(s) = self.sessions.get(sid) else { return };
+        let a = s.activity.view();
+        if a.is_empty() && to.is_some() {
+            return;
+        }
+        for (id, c) in &self.clients {
+            if c.role == Role::Control && c.subs.contains_key(sid) && to.is_none_or(|t| t == *id) {
+                let _ = c.tx.send(DaemonMsg::ProgramActivity {
+                    session: sid.to_string(),
+                    model: a.model.clone(),
+                    mode: a.mode.clone(),
+                    commands: Secret(a.commands.clone()),
+                    files: Secret(a.files.clone()),
+                });
+            }
+        }
     }
 
     pub(crate) fn program_osc(&mut self, sid: &str, status: ProgramStatus) {
@@ -85,8 +115,10 @@ impl Daemon {
         }
         let Some(s) = self.sessions.get_mut(sid) else { return };
         s.info.program_mark = new;
+        let dropped = new.is_none() && !s.activity.is_empty();
         if new.is_none() {
             s.opencode_session = None;
+            s.activity = Default::default();
         }
         let state = new.map_or("clear", |m| m.state.word());
         self.event("program", sid, &[("program", kind.name()), ("state", state), ("source", source.name())]);
@@ -94,6 +126,9 @@ impl Daemon {
             if c.subs.contains_key(sid) {
                 let _ = c.tx.send(DaemonMsg::Program { session: sid.to_string(), mark: new });
             }
+        }
+        if dropped {
+            self.push_program_activity(sid, None);
         }
     }
 }

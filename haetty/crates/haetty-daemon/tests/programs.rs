@@ -439,7 +439,7 @@ fn a_clear_from_one_program_leaves_the_mark_of_another() {
 #[cfg(unix)]
 #[test]
 fn a_claude_session_starting_in_a_proxy_tab_ends_a_program_mark_left_before_it() {
-    let dir = tmp("claude-after-program");
+    let dir = tmp("claude-after");
     let ep = start(&dir);
     let gui = Client::connect(&ep, Role::Control, "gui").unwrap();
     let rep = Client::connect(&ep, Role::Report, "hook").unwrap();
@@ -556,6 +556,138 @@ fn a_codex_sequence_through_fake_hooks_reaches_the_list_with_the_right_states_an
     assert!(lines.iter().all(|l| l.contains("program=codex") && l.contains("source=hooks")), "{lines:?}");
     assert!(lines.iter().any(|l| l.contains("state=asks")) && lines.iter().any(|l| l.contains("state=error")));
     assert!(lines.last().is_some_and(|l| l.contains("state=clear")), "{lines:?}");
+    gui.close(&id).unwrap();
+    assert!(gui.sync(Duration::from_secs(5)));
+    haetty_testkit::remove_dir_all(&dir);
+}
+
+struct Capture(Mutex<String>);
+
+impl log::Log for Capture {
+    fn enabled(&self, _: &log::Metadata) -> bool {
+        true
+    }
+
+    fn log(&self, r: &log::Record) {
+        self.0.lock().unwrap().push_str(&format!("{}\n", r.args()));
+    }
+
+    fn flush(&self) {}
+}
+
+static CAPTURE: Capture = Capture(Mutex::new(String::new()));
+const FAKE_COMMAND: &str = "frobnicate-secret-widget --token zq81";
+const FAKE_FILE: &str = "private-fake-notes-qx42.txt";
+
+fn tool(event: &str, id: &str, name: &str, input: &str) -> String {
+    let extra =
+        format!(r#","permission_mode":"acceptEdits","tool_name":"{name}","tool_use_id":"{id}","tool_input":{input}"#);
+    codex_payload(event, &extra)
+}
+
+fn tree_text(dir: &Path) -> String {
+    let mut all = String::new();
+    let mut todo = vec![dir.to_path_buf()];
+    while let Some(d) = todo.pop() {
+        for e in std::fs::read_dir(&d).into_iter().flatten().flatten() {
+            let p = e.path();
+            if p.is_dir() && p.file_name().is_some_and(|n| n == "bin") {
+                continue;
+            }
+            if p.is_dir() {
+                todo.push(p);
+            } else if let Ok(bytes) = std::fs::read(&p) {
+                all.push_str(&String::from_utf8_lossy(&bytes));
+            }
+        }
+    }
+    all
+}
+
+fn activity_of(c: &haetty_proto::RemoteSession) -> Option<haetty_proto::wire::ProgramActivity> {
+    c.handle.program_activity()
+}
+
+#[test]
+fn codex_activity_reaches_a_control_client_only_and_leaves_no_trace_in_logs_or_files() {
+    let _ = log::set_logger(&CAPTURE);
+    log::set_max_level(log::LevelFilter::Trace);
+    let dir = tmp("activity");
+    let ep = start(&dir);
+    let gui = Client::connect(&ep, Role::Control, "gui").unwrap();
+    let id = gui.create(sleeper()).unwrap();
+    gui.set_observable(&id, true).unwrap();
+    let control = gui.attach(&id, None).unwrap();
+    let watcher = Client::connect(&ep, Role::Observe, "watcher").unwrap();
+    let observed = watcher.attach(&id, None).unwrap();
+    let rep = Client::connect(&ep, Role::Report, "hook").unwrap();
+
+    let command = format!(r#"{{"command":"{FAKE_COMMAND}"}}"#);
+    let file = format!(r#"{{"file_path":"/w/{FAKE_FILE}"}}"#);
+    report(&rep, &id, "codex:SessionStart", &codex_payload("SessionStart", r#","permission_mode":"default""#));
+    report(&rep, &id, "codex:PreToolUse", &tool("PreToolUse", "u1", "Bash", &command));
+    report(&rep, &id, "codex:PreToolUse", &tool("PreToolUse", "u2", "Edit", &file));
+    report(&rep, &id, "codex:PostToolUse", &tool("PostToolUse", "u2", "Edit", &file));
+
+    haetty_testkit::wait_until("the Control client's activity", Duration::from_secs(20), || {
+        activity_of(&control).is_some_and(|a| a.commands.len() == 1 && a.files.len() == 1)
+    });
+    let a = activity_of(&control).unwrap();
+    assert_eq!((a.model.as_deref(), a.mode.as_deref()), (Some("m"), Some("acceptEdits")));
+    assert_eq!(a.commands, [FAKE_COMMAND]);
+    assert_eq!(a.files, [format!("/w/{FAKE_FILE}")]);
+
+    haetty_testkit::wait_until("the Observe client's mark", Duration::from_secs(20), || {
+        observed.handle.program_mark().is_some()
+    });
+    assert!(watcher.sync(Duration::from_secs(5)));
+    assert_eq!(activity_of(&observed), None, "an Observe client is sent no activity");
+    assert!(!info(&watcher, &id).program_mark.is_none(), "it still sees the mark");
+    let listed = format!("{:?}", info(&watcher, &id));
+    assert!(!listed.contains("frobnicate") && !listed.contains(FAKE_FILE), "SessionInfo carries none: {listed}");
+
+    let late = gui.attach(&id, None).unwrap();
+    haetty_testkit::wait_until("the activity on a later attach", Duration::from_secs(20), || {
+        activity_of(&late).is_some_and(|a| a.commands.len() == 1)
+    });
+
+    report(&rep, &id, "codex:SessionEnd", &codex_payload("SessionEnd", ""));
+    haetty_testkit::wait_until("the activity to be dropped with the mark", Duration::from_secs(20), || {
+        activity_of(&control).is_none() && activity_of(&late).is_none()
+    });
+    assert_eq!(mark_of(&gui, &id), None);
+
+    let text = tree_text(&dir);
+    for secret in ["frobnicate", "zq81", FAKE_FILE] {
+        assert!(!text.contains(secret), "{secret} reached a file under the daemon's folders");
+        assert!(!CAPTURE.0.lock().unwrap().contains(secret), "{secret} reached the daemon log");
+    }
+    assert!(!events(&dir).is_empty());
+    gui.close(&id).unwrap();
+    assert!(gui.sync(Duration::from_secs(5)));
+    haetty_testkit::remove_dir_all(&dir);
+}
+
+#[test]
+fn codex_activity_is_dropped_when_the_session_ends_and_an_ended_session_takes_none() {
+    let dir = tmp("activity-exit");
+    let ep = start(&dir);
+    let gui = Client::connect(&ep, Role::Control, "gui").unwrap();
+    let id = gui.create(spec(os("sleep 3", "Start-Sleep 3"))).unwrap();
+    let control = gui.attach(&id, None).unwrap();
+    let rep = Client::connect(&ep, Role::Report, "hook").unwrap();
+    let command = format!(r#"{{"command":"{FAKE_COMMAND}"}}"#);
+    report(&rep, &id, "codex:PreToolUse", &tool("PreToolUse", "u1", "Bash", &command));
+    haetty_testkit::wait_until("the activity", Duration::from_secs(20), || activity_of(&control).is_some());
+    haetty_testkit::wait_until("the program to end", Duration::from_secs(30), || {
+        matches!(info(&gui, &id).state, SessionState::Exited { .. })
+    });
+    haetty_testkit::wait_until("the activity to go with the session", Duration::from_secs(20), || {
+        activity_of(&control).is_none()
+    });
+    report(&rep, &id, "codex:PreToolUse", &tool("PreToolUse", "u2", "Bash", &command));
+    assert!(gui.sync(Duration::from_secs(5)));
+    assert_eq!(activity_of(&control), None);
     gui.close(&id).unwrap();
     assert!(gui.sync(Duration::from_secs(5)));
     haetty_testkit::remove_dir_all(&dir);

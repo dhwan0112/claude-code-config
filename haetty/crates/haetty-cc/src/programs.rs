@@ -2,6 +2,7 @@ use haetty_core::{ProgramStatus, StatusState};
 use haetty_json::Json;
 use haetty_proto::wire::{ProgramKind, ProgramSource, ProgramState};
 
+pub mod activity;
 pub mod agy;
 pub mod codex;
 pub mod opencode;

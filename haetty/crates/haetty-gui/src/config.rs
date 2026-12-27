@@ -95,6 +95,7 @@ pub struct Config {
     pub sidebar_files: bool,
     pub sidebar_workers: bool,
     pub sidebar_log: bool,
+    pub sidebar_fold_empty: bool,
     pub observe_new_tabs: bool,
     pub observe_workers: bool,
     pub token_status: bool,
@@ -167,6 +168,7 @@ impl Default for Config {
             sidebar_files: true,
             sidebar_workers: true,
             sidebar_log: true,
+            sidebar_fold_empty: false,
             observe_new_tabs: false,
             observe_workers: false,
             token_status: false,
@@ -651,6 +653,18 @@ pub const SETTINGS: &[Setting] = &[
         default_note: None,
         doc: "`true` / `false` — the Log section (the tab's recent events)",
         line: "Show the Log section.",
+        group: Group::Sidebar,
+        when: When::Live,
+        panel: true,
+        cli: true,
+    },
+    Setting {
+        key: "sidebar-fold-empty",
+        kind: Kind::Choice(&["off", "on"]),
+        default: "off",
+        default_note: None,
+        doc: "`off` / `on` — with `on`, the sidebar of a tab running agy, OpenCode, Codex or Grok folds away when it has no model, mode, command, file or Git field to show, so the terminal gets the width. It is decided only when you switch to the tab or a window opens, never by something that happens in the tab you are in: a field that arrives later does not unfold it, and the next switch decides again. Ctrl+Shift+S still opens the sidebar over the terminal",
+        line: "Fold the sidebar of a program tab that has nothing to show (decided on switching tabs).",
         group: Group::Sidebar,
         when: When::Live,
         panel: true,
@@ -1642,6 +1656,7 @@ impl Config {
             "sidebar-files" => self.sidebar_files = flag(),
             "sidebar-workers" => self.sidebar_workers = flag(),
             "sidebar-log" => self.sidebar_log = flag(),
+            "sidebar-fold-empty" => self.sidebar_fold_empty = text() == "on",
             "diff-view" => {
                 self.diff_view = match text().as_str() {
                     "split" => DiffViewSetting::Split,
@@ -1833,6 +1848,7 @@ impl Config {
             "sidebar-files" => b(self.sidebar_files),
             "sidebar-workers" => b(self.sidebar_workers),
             "sidebar-log" => b(self.sidebar_log),
+            "sidebar-fold-empty" => (if self.sidebar_fold_empty { "on" } else { "off" }).into(),
             "diff-view" => match self.diff_view {
                 DiffViewSetting::Auto => "auto",
                 DiffViewSetting::Split => "split",
@@ -2493,6 +2509,20 @@ mod tests {
     }
 
     #[test]
+    fn sidebar_fold_empty_parses_rejects_and_round_trips() {
+        let mut c = Config::default();
+        assert!(!c.sidebar_fold_empty);
+        assert_eq!(c.value("sidebar-fold-empty").as_deref(), Some("off"));
+        c.set("sidebar-fold-empty", "on").unwrap();
+        assert!(c.sidebar_fold_empty);
+        assert_eq!(c.value("sidebar-fold-empty").as_deref(), Some("on"));
+        assert!(c.set("sidebar-fold-empty", "yes").unwrap_err().starts_with("invalid value"));
+        assert!(c.sidebar_fold_empty, "a rejected value changes nothing");
+        c.set("sidebar-fold-empty", "off").unwrap();
+        assert!(!c.sidebar_fold_empty);
+    }
+
+    #[test]
     fn selection_esc_parses_rejects_and_round_trips() {
         let mut c = Config::default();
         assert_eq!(c.selection_esc, SelectionEsc::Clear);
@@ -2529,6 +2559,7 @@ mod tests {
             sidebar_files: true,
             sidebar_workers: true,
             sidebar_log: true,
+            sidebar_fold_empty: false,
             observe_new_tabs: false,
             observe_workers: false,
             token_status: false,
@@ -2613,6 +2644,7 @@ mod tests {
             sidebar_files: true,
             sidebar_workers: true,
             sidebar_log: true,
+            sidebar_fold_empty: false,
             observe_new_tabs: true,
             token_status: true,
             clear_hint: 0,

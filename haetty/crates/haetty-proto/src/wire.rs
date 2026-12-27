@@ -591,6 +591,26 @@ pub struct ProgramMark {
     pub since_ms: u64,
 }
 
+#[derive(Clone, Default, PartialEq, Eq)]
+pub struct ProgramActivity {
+    pub model: Option<String>,
+    pub mode: Option<String>,
+    pub commands: Vec<String>,
+    pub files: Vec<String>,
+}
+
+impl ProgramActivity {
+    pub fn is_empty(&self) -> bool {
+        self.model.is_none() && self.mode.is_none() && self.commands.is_empty() && self.files.is_empty()
+    }
+}
+
+impl std::fmt::Debug for ProgramActivity {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "<activity: {} commands, {} files>", self.commands.len(), self.files.len())
+    }
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Limit {
     pub name: String,
@@ -878,32 +898,97 @@ pub enum WireEvent {
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub enum DaemonMsg {
-    Welcome { version: u32, daemon_pid: u32 },
-    Refused { reason: String },
+    Welcome {
+        version: u32,
+        daemon_pid: u32,
+    },
+    Refused {
+        reason: String,
+    },
     Sessions(Vec<SessionInfo>),
-    Created { req: u32, session: SessionId },
-    CreateFailed { req: u32, error: String },
+    Created {
+        req: u32,
+        session: SessionId,
+    },
+    CreateFailed {
+        req: u32,
+        error: String,
+    },
     Frame(Frame),
-    Event { session: SessionId, event: WireEvent },
-    Denied { what: String },
-    NoSession { session: SessionId },
-    Claude { session: SessionId, info: Box<ClaudeInfo> },
-    Edit { session: SessionId, edit: Option<Box<EditView>> },
+    Event {
+        session: SessionId,
+        event: WireEvent,
+    },
+    Denied {
+        what: String,
+    },
+    NoSession {
+        session: SessionId,
+    },
+    Claude {
+        session: SessionId,
+        info: Box<ClaudeInfo>,
+    },
+    Edit {
+        session: SessionId,
+        edit: Option<Box<EditView>>,
+    },
     Synced,
-    Events { events: Vec<LogEvent>, cursor: u64 },
+    Events {
+        events: Vec<LogEvent>,
+        cursor: u64,
+    },
     Screen(Box<ScreenView>),
-    ClaudeState { session: SessionId, info: Box<ClaudeInfo> },
-    SessionLog { session: SessionId, events: Vec<LogEvent> },
+    ClaudeState {
+        session: SessionId,
+        info: Box<ClaudeInfo>,
+    },
+    SessionLog {
+        session: SessionId,
+        events: Vec<LogEvent>,
+    },
     Health(DaemonHealth),
-    Rows { session: SessionId, rows: Secret<WireTextRows> },
-    Patches { session: SessionId, gen: u64, patches: Secret<Vec<WirePatch>> },
-    Ide { session: SessionId, proposal: Option<Box<IdeProposal>> },
-    MessageResult { req: u32, result: Result<u64, String> },
-    Messages { session: Option<SessionId>, messages: Vec<WireMessage> },
+    Rows {
+        session: SessionId,
+        rows: Secret<WireTextRows>,
+    },
+    Patches {
+        session: SessionId,
+        gen: u64,
+        patches: Secret<Vec<WirePatch>>,
+    },
+    Ide {
+        session: SessionId,
+        proposal: Option<Box<IdeProposal>>,
+    },
+    MessageResult {
+        req: u32,
+        result: Result<u64, String>,
+    },
+    Messages {
+        session: Option<SessionId>,
+        messages: Vec<WireMessage>,
+    },
     Outgoing(Box<WireMessage>),
-    Answer { req: u32, answer: crate::query::Answer },
-    ProcessEnd { req: u32, result: Result<EndSignal, String> },
-    Program { session: SessionId, mark: Option<ProgramMark> },
+    Answer {
+        req: u32,
+        answer: crate::query::Answer,
+    },
+    ProcessEnd {
+        req: u32,
+        result: Result<EndSignal, String>,
+    },
+    Program {
+        session: SessionId,
+        mark: Option<ProgramMark>,
+    },
+    ProgramActivity {
+        session: SessionId,
+        model: Option<String>,
+        mode: Option<String>,
+        commands: Secret<Vec<String>>,
+        files: Secret<Vec<String>>,
+    },
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -1443,6 +1528,24 @@ mod tests {
             back,
             SessionEvent::ProgramStatus(ProgramStatus { app: Some(haetty_core::StatusApp::OpenCode), .. })
         ));
+    }
+
+    #[test]
+    fn program_activity_travels_as_the_last_daemon_message_and_prints_no_text() {
+        let msg = DaemonMsg::ProgramActivity {
+            session: "s".into(),
+            model: Some("m".into()),
+            mode: None,
+            commands: Secret(vec!["secret-command".into()]),
+            files: Secret(vec!["secret-file".into()]),
+        };
+        let mut buf = vec![];
+        write_msg(&mut buf, &msg).unwrap();
+        assert_eq!(read_msg::<DaemonMsg>(&mut &buf[..]).unwrap(), msg);
+        let shown = format!("{msg:?}");
+        assert!(!shown.contains("secret"), "{shown}");
+        let a = ProgramActivity { commands: vec!["secret-command".into()], ..Default::default() };
+        assert!(!format!("{a:?}").contains("secret") && !a.is_empty() && ProgramActivity::default().is_empty());
     }
 
     #[test]

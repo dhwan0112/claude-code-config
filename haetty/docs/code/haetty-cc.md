@@ -177,6 +177,15 @@ The pure tables that turn what agy, OpenCode and Codex report into a `ProgramSta
 - Each program file has `ROWS`, a table of (event, condition, result) rows for the docs and a completeness test (`rows(kind, source)` picks the table). All three tables are filled in (`agy::step`, `codex::step`, `opencode::step`).
 - Tests: the OSC mapping, the event name spellings, non-empty tables, `next` reaching agy's table (and not agy's for another source), `next` routing Codex hooks to the Codex table, and a source a program does not use keeping the state.
 
+### `crates/haetty-cc/src/programs/activity.rs`
+
+What a Codex hook tells the sidebar beyond the state: model, mode, recent commands and recent files (stage programs, the person 2026-12-27). Pure: no I/O, nothing logged, nothing written; the daemon keeps one `Tracker` per session in memory.
+
+- `codex_note(event, json) -> Note`: `model` and `permission_mode` of any event (the payload's own fields, flattened to one line, cut at 300 characters); on `PreToolUse` and `PostToolUse` also `tool_use_id`, and by `tool_name` (case-insensitive) either the command or the files. `SHELL_TOOLS` (`bash`, `shell`, `local_shell`, `exec_command`) give `tool_input.command` (a string, or an array joined by spaces); `FILE_TOOLS` (`apply_patch`, `edit`, `write`, `multiedit`, `read`) give `tool_input.file_path`, `path`, `file`, `paths[]` and, from a patch text in `command`, `input` or `patch`, the names after `PATCH_HEADS` (`*** Add File: `, `*** Update File: `, `*** Delete File: `, `*** Move to: `). Any other tool, and every other event, gives neither. The prompt, the tool output and the last answer are never read.
+- `Tracker::note(Note) -> bool` (true when the view changed) keeps `KEEP` (5) commands and 5 files, newest first, a repeated one moved to the front. A tool's `Pre` and `Post` carry one `tool_use_id`; the last 16 ids are remembered so the second of them adds nothing. `view()` is the `haetty_proto::wire::ProgramActivity` that is sent.
+- The slot names are the merge point for agy: a later `haetty-agy` fills the same four slots (`model`, `mode`, `commands`, `files`) through its own `Note` producer and `Tracker`; nothing here parses agy's `toolCall.args`.
+- Tests: shell and edit tools, patch headers, other tools and events, the five-newest rule with the Pre/Post pairing, the 300-character cut.
+
 ### `crates/haetty-cc/src/programs/agy.rs`
 
 Antigravity CLI hooks (camelCase stdin, `hookEventName`). `ROWS`: SessionStart is Waiting; PreInvocation, PreToolUse, PostToolUse and PostInvocation are Working; Stop is Error when `error` is a non-empty value, else Done when `fullyIdle` is true, else Working (`continuationActive`). agy has no hook for a permission question, so Asking never comes from agy. No ended event: the tab's exit clears the mark.

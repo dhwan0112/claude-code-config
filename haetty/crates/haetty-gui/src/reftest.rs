@@ -2017,7 +2017,11 @@ fn programs_parts(
         host: None,
         bridged: false,
         status_only: false,
-        program: Some(lead),
+        program: Some(crate::sidebar::ProgramLead {
+            header: lead.0,
+            attention: lead.1,
+            fields: crate::sidebar::ProgramFields::default(),
+        }),
         processes: None,
     };
     let area = rows as usize - 1;
@@ -2056,7 +2060,7 @@ fn update_programs_dumps() {
                 program_tab(ProgramKind::OpenCode, state),
                 program_tab(ProgramKind::Codex, state),
             ];
-            let lead = format!("{} · {} · hooks", ProgramKind::Codex.name(), state.word());
+            let lead = format!("{} · {} · 2m 10s", ProgramKind::Codex.name(), state.word());
             let (bar, panel, s) = programs_parts(&t, g, cols, rows_n, &tabs, (lead.as_str(), state.attention()));
             shoot(
                 format!("programs-{}-{slug}.png", state.word()),

@@ -44,6 +44,7 @@ struct Mirror {
     claude: Option<Arc<ClaudeInfo>>,
     ide: Option<Arc<IdeProposal>>,
     program: Option<ProgramMark>,
+    activity: Option<ProgramActivity>,
     woken: bool,
     tx: Sender<SessionEvent>,
 }
@@ -465,7 +466,15 @@ impl Client {
         let (tx, rx) = unbounded();
         self.shared.mirrors.lock().unwrap_or_else(|p| p.into_inner()).insert(
             id.to_owned(),
-            Mirror { snap: Snapshot::default(), claude: None, ide: None, program: None, woken: false, tx },
+            Mirror {
+                snap: Snapshot::default(),
+                claude: None,
+                ide: None,
+                program: None,
+                activity: None,
+                woken: false,
+                tx,
+            },
         );
         self.send(&ClientMsg::Attach { session: id.to_owned() })?;
         Ok(RemoteSession {
@@ -547,6 +556,20 @@ fn reader_loop(mut r: Stream, sh: Arc<Shared>, replies: Sender<DaemonMsg>) {
                 let mut ms = sh.mirrors.lock().unwrap_or_else(|p| p.into_inner());
                 if let Some(m) = ms.get_mut(&session) {
                     m.program = mark;
+                    if mark.is_none() {
+                        m.activity = None;
+                    }
+                    if !m.woken {
+                        m.woken = true;
+                        let _ = m.tx.send(SessionEvent::Wakeup);
+                    }
+                }
+            }
+            DaemonMsg::ProgramActivity { session, model, mode, commands, files } => {
+                let mut ms = sh.mirrors.lock().unwrap_or_else(|p| p.into_inner());
+                if let Some(m) = ms.get_mut(&session) {
+                    let a = ProgramActivity { model, mode, commands: commands.0, files: files.0 };
+                    m.activity = (!a.is_empty()).then_some(a);
                     if !m.woken {
                         m.woken = true;
                         let _ = m.tx.send(SessionEvent::Wakeup);
@@ -703,6 +726,10 @@ impl RemoteHandle {
 
     pub fn program_mark(&self) -> Option<ProgramMark> {
         self.shared.mirrors.lock().unwrap_or_else(|p| p.into_inner()).get(&self.id)?.program
+    }
+
+    pub fn program_activity(&self) -> Option<ProgramActivity> {
+        self.shared.mirrors.lock().unwrap_or_else(|p| p.into_inner()).get(&self.id)?.activity.clone()
     }
 
     pub fn seed_program_mark(&self, mark: Option<ProgramMark>) {

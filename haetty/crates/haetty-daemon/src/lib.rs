@@ -141,6 +141,7 @@ struct Sess {
     signals: haetty_cc::correct::Signals,
     mark_turns: u32,
     codex_turn: haetty_cc::programs::codex::CodexTurn,
+    activity: haetty_cc::programs::activity::Tracker,
 }
 
 #[derive(Default)]
@@ -826,6 +827,9 @@ impl Daemon {
     }
 
     fn push_ide(&self, sid: &str, to: Option<ClientId>) {
+        if to.is_some() {
+            self.push_program_activity(sid, to);
+        }
         let Some(srv) = self.sessions.get(sid).and_then(|s| s.ide.as_ref()) else { return };
         let proposal = srv.current().map(Box::new);
         for (id, c) in &self.clients {
@@ -1698,6 +1702,7 @@ impl Daemon {
             claude_mode: None,
             opencode_session: None,
             codex_turn: haetty_cc::programs::codex::CodexTurn::default(),
+            activity: Default::default(),
             spawn_args: spec.args.clone(),
             signals: Default::default(),
             mark_turns: 0,

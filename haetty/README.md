@@ -392,6 +392,7 @@ keybind = ctrl+shift+n=new_tab
 | `sidebar-files` | `true` / `false` — the Files section (files changed in the conversation; a shell tab: git changes) | `true` |
 | `sidebar-workers` | `true` / `false` — the Workers section (orchestrator tasks) | `true` |
 | `sidebar-log` | `true` / `false` — the Log section (the tab's recent events) | `true` |
+| `sidebar-fold-empty` | `off` / `on` — with `on`, the sidebar of a tab running agy, OpenCode, Codex or Grok folds away when it has no model, mode, command, file or Git field to show, so the terminal gets the width. It is decided only when you switch to the tab or a window opens, never by something that happens in the tab you are in: a field that arrives later does not unfold it, and the next switch decides again. Ctrl+Shift+S still opens the sidebar over the terminal | `off` |
 | `diff-view` | `auto` / `split` / `stacked` — the diff overlay's layout: auto: side by side from `diff-split-cols` columns on, else stacked; split: side by side; stacked: one column | `auto` |
 | `diff-split-cols` | columns (40–400): the width from which `diff-view = auto` shows the diff side by side | `100` |
 | `diff-dock` | `auto` / `off` — auto: the diff key docks the diff beside the program when the window leaves the program at least 80 columns and the panel at least `diff-split-cols`; the program's grid narrows by the panel's width, once on opening and once on closing, and keys stay with the program; else, and with off, the overlay as before | `off` |
@@ -827,7 +828,8 @@ notification; the taskbar/urgency hint stays.
 haetty can show what a tab running **agy** (Google's Antigravity CLI), **OpenCode** or **Codex** is doing, the way it
 shows a Claude Code tab's turn: the tab bar gets the program's short name (`agy`, `oc`, `cx`) before the tab's name and
 the usual `●` (waits for you: idle, done or error) or `?` (asks you) mark on the tabs that are not in front; the
-sidebar's top has one line such as `codex · asks · hooks` (program, state, where it was read from); `haetty fleet`, its
+sidebar's top has one line such as `codex · working · 2m 10s` (program, state, time in that state; see
+[What the sidebar shows per program](#what-the-sidebar-shows-per-program)); `haetty fleet`, its
 screen and the MCP `fleet` tool list the tab like a Claude Code session (asks = asks you, working = working, waits =
 idle, done = done, error = blocked, with `program` in the JSON); and `haetty wait event SESSION --stop` or
 `--permission` work for it. The states are `working`, `waits`, `asks`, `done` and `error`.
@@ -839,6 +841,41 @@ lines in the programs' own config files are yours to add by hand; haetty never w
 Claude Code keeps Claude Code's own state, and the input hold (the held keys while Claude Code asks) is Claude Code's
 alone: a program's state never holds, sends or answers anything. Notifications (the taskbar flash, `notify-send`) are
 still for Claude Code tabs only.
+
+#### What the sidebar shows per program
+
+A tab running one of these programs gets the same sidebar: a header line (`codex · working · 2m 10s`: the program, the
+state and how long it has been in it, drawn when the sidebar is drawn anyway, with no timer of its own), then a `model`
+line, the last `commands` and `files` (newest first, at most five of each, cut to the width) and the Git branch and
+changed files of the tab's folder. **A field with no data is not drawn**, not even its label. Where the data comes from
+is each program's own hooks or output; haetty reads nothing else.
+
+| Row | Claude | agy | Codex | OpenCode | Grok / Cursor |
+|---|---|---|---|---|---|
+| state and time | its own hooks and status line | hooks (`haetty program-hook agy`) | hooks (`haetty program-hook codex`) | OSC 7501 (and the optional event stream) | not shown: only recognised by the tab's program name (the colour mark) |
+| model | yes (model and effort, from its status line) | not on this branch | `model` of every hook | no | no |
+| mode | only `bypass permissions` | not on this branch | `permission_mode` of every hook | no | no |
+| commands | no (its Agents and Log sections show its work) | not on this branch | `tool_input.command` of the shell tool | no | no |
+| files | yes (the files it edited, with their changes) | not on this branch | paths of the edit tools and `apply_patch` | no | no |
+| git | no (its Files section lists what it edited) | branch and changed files | branch and changed files | branch and changed files | branch and changed files |
+
+"Not on this branch" means agy's own integration (its model, commands and files) comes from the separate agy branch
+and is not part of this one: an agy tab here shows its state and time, plus the Git line. OpenCode's model, mode and
+recent lines stay hidden because its event stream needs a password that haetty does not send. The Git line is what
+haetty already reads for any tab's folder; it is the same line a plain shell tab shows.
+
+The commands and file names are shown to you and nowhere else: they travel from haetty's background process to your
+own windows only (never to an observer, a remote viewer, the MCP server or `haetty fleet`), are kept in memory, at most
+five of each per session, and are dropped when the session ends or the state is cleared. They are never written to a
+log or a file.
+
+With `sidebar-fold-empty = on` (default `off`) the sidebar of a program tab that has none of these fields folds away, so
+the terminal gets the width. It is decided only when you switch to the tab or a window opens, never by something that
+happens in the tab you are in: a field that arrives later does not unfold it, and the next switch decides again.
+
+The `Tools … connections` section of the sidebar (MCP servers and skills) reads Claude Code's own configuration folders,
+so it is drawn only on Claude Code tabs and plain shells, not on an agy, OpenCode, Codex or Grok tab. On Windows an
+agy that runs inside a PowerShell tab is known only once its state mark has arrived (`programs = on` and the hook).
 
 #### agy
 
@@ -907,7 +944,7 @@ Turn the setting `programs` on, then add this block to `~/.codex/hooks.json` you
 - `SessionEnd` has no `async`: Codex always runs it synchronously, and it allows only 1 to 3 seconds (the same limit holds for `Interrupt`).
 - Codex skips a hook it has not been told to trust. After adding or changing the block, start Codex and run `/hooks` to review and trust the new entries; until then no state shows. Hooks are on by default in Codex, so no feature flag is needed.
 - On Windows, if `haetty` is not found by that name, add `"commandWindows"` to each handler with the full path, for example `"commandWindows": "\"C:\\Program Files\\haetty\\haetty.exe\" program-hook codex"`.
-- Codex sends more than haetty uses: the prompt text, tool names and inputs, tool output, the last answer, the model and token counts. haetty takes the event name, the failed status of a model request and whether a subagent sent it. It never logs or stores the rest: only the state is kept.
+- Codex sends more than haetty uses: the prompt text, tool names and inputs, tool output, the last answer, the model and token counts. haetty takes the event name, the failed status of a model request, whether a subagent sent it, and for the sidebar the `model`, the `permission_mode`, the command of the shell tool and the paths of the edit tools. Those four go only to your own windows and are kept in memory (five commands and five files at most), never logged or written; the prompt, the tool output and the last answer are not looked at.
 - The block runs every hook with `async: true`, so two hooks of one turn can reach haetty in either order. haetty therefore treats the `Stop` of a turn as final for that turn's `turn_id`: a tool or model event that arrives after it leaves `done` as it is, and a failed model request that arrives after it turns `done` into `error`. A hook that arrives late in a turn with no `turn_id` is applied as it comes.
 - Codex has no hook for its own failures: haetty shows `error` when a model request failed during a turn and the turn then stopped. A killed Codex sends no `SessionEnd`; the mark clears when the tab's program exits.
 - Hooks do not run with Codex's cloud orchestration.
