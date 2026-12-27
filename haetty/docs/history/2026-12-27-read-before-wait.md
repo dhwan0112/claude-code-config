@@ -38,8 +38,8 @@ not read is not one it may accept.
   30 s and adds one failure per try. The waits of `kit.ps1`, `panes.ps1`, `regression.ps1` and `windows.ps1` go by
   the clock, read it only between two rounds of their condition and ask once more at the end: a hanging haetty can take
   them two rounds past their limit, 30 s for each `status` in a round. `git.ps1` had a `Wait-Until` of its own with 60
-  rounds, up to 30 minutes; it goes by the clock now (20 s). A search over the syntax trees that follows helpers and
-  script blocks finds no other wait by count that reaches `Run-Haetty`; the first search did not follow script blocks
+  rounds, up to 30 minutes; it goes by the clock now (30 s: the 60 rounds slept 15 s and ran their condition
+  60 times). A search over the syntax trees that follows helpers and script blocks finds no other wait by count that reaches `Run-Haetty`; the first search did not follow script blocks
   and missed this one.
 - A status that could not be read is not "no daemon": `haetty status --json` says `"daemon_pid":null` for that.
   `Stop-Gui` and the leftover checks of `regression`, `panes`, `windows` and `firehose` now say so and count a failure.

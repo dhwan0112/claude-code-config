@@ -59,7 +59,7 @@ It also refuses a task's `.Result` when no `if` on the same line or the three be
 pwsh -NoProfile -File tools\check-child-reads.ps1 [-Root <a haetty folder>]
 ```
 
-- It does not see a stream kept in a variable first, `ReadLine`, `WaitAll(a, b)` with two tasks and no time, or a program run with `&` or through `cmd /c`; and it does not check what the `if` does with the answer. A property named `Result` that is no task is refused too.
+- It does not see a stream kept in a variable first, `ReadLine`, `WaitAll(a, b)` with two tasks and no time, or a program run with `&` or through `cmd /c`; and it does not check what the `if` does with the answer. Refused although they are right: `.Result` after a loop that asks (`while (-not $t.Wait(100))`), C#'s `t.Wait(ms) ? t.Result : ...`, and a property named `Result` that is no task; write an `if`.
 - Prints one line per finding (`file:line: what`). Exit code: 0 clean, 1 findings, 2 no script found.
 
 ### `tools/check-e2e-counters.ps1`

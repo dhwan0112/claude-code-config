@@ -91,9 +91,9 @@ Remove-Item env:HAETTY_TEST_TMP_MAX_MB
 $t0 = Get-Date
 $old = [Console]::Error; [Console]::SetError((New-Object System.IO.StringWriter))
 try { $code = Wait-HaettyProcess -Seconds 1 $lp } finally { [Console]::SetError($old) }
+"WAIT-LIMIT $code $(((Get-Date) - $t0).TotalSeconds -le 8) $($null -eq (Get-Process -Id $lp -ErrorAction SilentlyContinue))"
 $open = Join-Path $env:GUARD_SELFTEST_BASE 'open.cmd'; [IO.File]::WriteAllText($open, "@start /b %SystemRoot%\System32\ping.exe -n 5 127.0.0.1`r`n")
 try { [void](Get-HaettyChildEnv $open 1000); 'OPEN-PIPE not refused' } catch { "OPEN-PIPE $("$_" -match 'refusing: the output of .* stayed open for 1000 ms')" }
-"WAIT-LIMIT $code $(((Get-Date) - $t0).TotalSeconds -le 8) $($null -eq (Get-Process -Id $lp -ErrorAction SilentlyContinue))"
 '@
 $env:GUARD_SELFTEST_GUARD = $guard
 foreach ($shell in "powershell.exe", "pwsh.exe") {
