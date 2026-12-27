@@ -2,8 +2,8 @@
 . "$(dirname "$0")/lib.sh"
 haetty_claude_isolated
 OUT=$HAETTY_RUN/p5; haetty_guard $OUT; mkdir -p $OUT
-W=$HAETTY_RUN/e2e3-w; haetty_guard $W; mkdir -p $W/rt $W/xrt $W/bin; chmod 700 $W/rt $W/xrt
-export HAETTY_SOCKET=$W/rt/d.sock HAETTY_STATE_DIR=$W/state XDG_RUNTIME_DIR=$W/xrt HAETTY_LOG=debug
+W=$HAETTY_RUN/e2e3-w; haetty_guard $W; mkdir -p $W/rt $W/xrt $W/bin $W/cfg; chmod 700 $W/rt $W/xrt
+export HAETTY_SOCKET=$W/rt/d.sock HAETTY_STATE_DIR=$W/state HAETTY_CONFIG_DIR=$W/cfg XDG_RUNTIME_DIR=$W/xrt HAETTY_LOG=debug
 printf '#!/bin/sh\nprintf "\\033[?25l"\nexec sleep 600\n' > $W/bin/claude; chmod +x $W/bin/claude
 pass=0; fail=0
 ok() { echo "PASS $1"; pass=$((pass+1)); }
