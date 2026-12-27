@@ -1471,6 +1471,14 @@ same name is replaced; progress, cancel, done, failed; the recent folders; dropp
 the form's field, winit has no drop there); never a deleting option; passwords and keys stay ssh's (`BatchMode`, and a
 tab where ssh may ask).
 
+### DV3. The rsync count of what a replace overwrites (design/30 §30.3.2)
+
+The step §30.3.2 left for after DV2, needing no decision: when rsync is the tool and a name that exists is a folder,
+a dry run with BatchMode counts the files `y` would replace, and the question says so, in the window and in
+`haetty transfer --ask`. The answer never waits for it. Also: a question too wide for its keys keeps the question in
+view (the keys are on the last row). Assigned by the coordinating session on 2026-12-27 after the person's
+"모든 세션이 동시에" instruction.
+
 ### MW3 (later, not started): several windows made easier
 
 The person, 2026-12-27: "여러 창을 더 간편하게 띄우고 다루는 기능" (opening and handling several windows more easily), to be

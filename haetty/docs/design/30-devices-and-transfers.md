@@ -161,8 +161,10 @@ For a get the same check runs locally with `std::fs`, and the remote names come 
 - Some exist: the reserved line asks `3 of 5 exist in pauli:~/runs (run-12/, a.txt, …) · y: replace them · n: keep
   them, copy the rest · Esc: back`. `y` replaces files of the same name (inside a folder too, rsync and scp both
   merge into an existing folder and remove nothing); `n` keeps them (rsync `--ignore-existing`; scp leaves those names
-  out); Esc changes nothing. With rsync, `y` also lists how many files inside folders would be replaced (`--dry-run
-  --itemize-changes`, counted, not shown) when it can: not built in DV2 yet, `y` names only the top-level names.
+  out); Esc changes nothing. With rsync, the question also says how many files `y` would replace inside the folders (`--dry-run
+  --itemize-changes` with BatchMode, counted, not shown), built in DV3: `counting what y replaces` while it runs, then
+  `y replaces 14 files` or `no file in them differs`; a dry run that fails or is still running when the person answers
+  changes nothing (the answer never waits for it). scp has no dry run, so its question names the top-level names only.
 - `DEST` is missing: `pauli:~/runs does not exist · y: create it · Esc: back` (`mkdir -p` in the same way; nothing else
   is created).
 

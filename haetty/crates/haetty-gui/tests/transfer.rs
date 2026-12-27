@@ -407,6 +407,20 @@ fn send_get_keep_replace_create(tool: &str, path: &str) {
     assert_eq!(code, 0, "{out}");
     assert!(out.contains("does not exist: create it?") && out.contains("created test-t:"), "{out}");
     assert_eq!(read(fresh.join("a.txt")), "asked");
+
+    std::fs::write(folder.join("sub/b.txt"), "b, changed").unwrap();
+    std::fs::write(folder.join("new.txt"), "new").unwrap();
+    let (code, out, _) =
+        transfer_answering(&sshd, &dir, path, &["send", "--ask", "test-t", s(&folder), &there(&r)], "y\n");
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("1 of 1 exist in") && out.contains("folder/"), "{out}");
+    if tool == "rsync" {
+        assert!(out.contains("(y replaces 1 file)"), "the dry run counts the changed file, not the new one: {out}");
+    } else {
+        assert!(!out.contains("y replaces"), "scp has no dry run: {out}");
+    }
+    assert_eq!(read(r.join("folder/sub/b.txt")), "b, changed");
+    assert_eq!(read(r.join("folder/new.txt")), "new");
     haetty_testkit::remove_dir_all(&dir);
 }
 

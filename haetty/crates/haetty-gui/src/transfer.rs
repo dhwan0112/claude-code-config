@@ -676,7 +676,49 @@ fn cut(s: &str, n: usize) -> String {
     }
 }
 
-pub fn question(next: &Next, place: &str) -> Option<(String, &'static str)> {
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Count {
+    #[default]
+    Unasked,
+    Counting,
+    Files(usize),
+    Unknown,
+}
+
+pub fn counts(plan: &Plan, next: &Next) -> bool {
+    plan.tool == Tool::Rsync && matches!(next, Next::Replace { have, .. } if have.iter().any(|n| n.ends_with('/')))
+}
+
+pub fn dry_command(plan: &Plan, config: &[String]) -> (String, Vec<String>) {
+    let (program, args) = command(&Plan { names: Names::Replace, ..plan.clone() }, config, true);
+    let end = args.iter().position(|a| a == "--").unwrap_or(args.len());
+    let mut out = Vec::with_capacity(args.len() + 1);
+    for (i, a) in args.into_iter().enumerate() {
+        if i < end && a == "--info=progress2" {
+            out.extend(["--dry-run".to_string(), "--itemize-changes".to_string()]);
+        } else {
+            out.push(a);
+        }
+    }
+    (program, out)
+}
+
+pub fn replaced_line(line: &str) -> bool {
+    let item = line.split(' ').next().unwrap_or("").as_bytes();
+    item.len() >= 3 && matches!(item[0], b'<' | b'>') && item[1] == b'f' && item[2..].iter().any(|&c| c != b'+')
+}
+
+pub fn count_words(count: Count) -> Option<String> {
+    match count {
+        Count::Counting => Some("counting what y replaces".into()),
+        Count::Files(0) => Some("no file in them differs".into()),
+        Count::Files(1) => Some("y replaces 1 file".into()),
+        Count::Files(n) => Some(format!("y replaces {n} files")),
+        Count::Unasked | Count::Unknown => None,
+    }
+}
+
+pub fn question(next: &Next, place: &str, count: Count) -> Option<(String, &'static str)> {
     let place = cut(place, 40);
     match next {
         Next::Replace { have, of } => {
@@ -684,7 +726,8 @@ pub fn question(next: &Next, place: &str) -> Option<(String, &'static str)> {
             if have.len() > 3 {
                 list.push("…".into());
             }
-            Some((format!("{} of {of} exist in {place} ({})", have.len(), list.join(", ")), REPLACE_KEYS))
+            let counted = count_words(count).map(|w| format!(", {w}")).unwrap_or_default();
+            Some((format!("{} of {of} exist in {place}{counted} ({})", have.len(), list.join(", ")), REPLACE_KEYS))
         }
         Next::Create => Some((format!("{place} does not exist"), CREATE_KEYS)),
         _ => None,
@@ -1317,20 +1360,85 @@ mod tests {
     }
 
     #[test]
+    fn rsync_counts_the_files_a_replace_overwrites_inside_folders() {
+        let p = plan(Dir::Send, Tool::Rsync, Names::Keep(vec!["run-12".into()]));
+        let folder = Next::Replace { have: vec!["run-12/".into(), "a.txt".into()], of: 3 };
+        assert!(counts(&p, &folder));
+        assert!(
+            !counts(&p, &Next::Replace { have: vec!["a.txt".into()], of: 1 }),
+            "top-level names are listed already"
+        );
+        assert!(!counts(&plan(Dir::Send, Tool::Scp, Names::Replace), &folder), "scp has no dry run");
+        assert!(!counts(&p, &Next::Create));
+        let (program, args) = dry_command(&p, &["-F".into(), "/c fg".into()]);
+        assert_eq!(program, "rsync");
+        let end = args.iter().position(|a| a == "--").unwrap();
+        assert!(
+            args[..end].contains(&"--dry-run".to_string()) && args[..end].contains(&"--itemize-changes".to_string())
+        );
+        assert!(!args.iter().any(|a| a == "--info=progress2" || a == "--ignore-existing"), "{args:?}");
+        assert!(args[..end].iter().any(|a| a.contains("-oBatchMode=yes")), "{args:?}");
+        assert!(!args.iter().any(|a| a.starts_with("--delete") || a == "--remove-source-files"));
+        assert_eq!(
+            args[end..],
+            command(&plan(Dir::Send, Tool::Rsync, Names::Replace), &["-F".into(), "/c fg".into()], true).1[end - 1..]
+        );
+        let mut odd = p.clone();
+        odd.from = vec!["/data/--info=progress2".into()];
+        assert!(dry_command(&odd, &[]).1.iter().any(|a| a.ends_with("--info=progress2")), "a path keeps its name");
+        for (line, yes) in [
+            ("<f.st...... run-12/in.lmp", true),
+            (">f..t...... run-12/log.lammps", true),
+            ("<fcs.p..... a b/c.txt", true),
+            (">f.st.... old/rsync", true),
+            ("<f+++++++++ run-12/new.dat", false),
+            ("cd+++++++++ run-12/sub/", false),
+            (".f...p..... run-12/mode-only", false),
+            (".d..t...... run-12/", false),
+            ("cL+++++++++ link -> x", false),
+            ("<f", false),
+            ("", false),
+            ("sending incremental file list", false),
+        ] {
+            assert_eq!(replaced_line(line), yes, "{line:?}");
+        }
+    }
+
+    #[test]
+    fn a_counted_replace_says_how_many_files_y_overwrites() {
+        let next = Next::Replace { have: vec!["run-12/".into()], of: 2 };
+        let q = |c| question(&next, "pauli:~/runs", c).unwrap().0;
+        assert_eq!(q(Count::Unasked), "1 of 2 exist in pauli:~/runs (run-12/)");
+        assert_eq!(q(Count::Unknown), "1 of 2 exist in pauli:~/runs (run-12/)", "a failed count says nothing");
+        assert_eq!(q(Count::Counting), "1 of 2 exist in pauli:~/runs, counting what y replaces (run-12/)");
+        assert_eq!(q(Count::Files(0)), "1 of 2 exist in pauli:~/runs, no file in them differs (run-12/)");
+        assert_eq!(q(Count::Files(1)), "1 of 2 exist in pauli:~/runs, y replaces 1 file (run-12/)");
+        assert_eq!(q(Count::Files(14)), "1 of 2 exist in pauli:~/runs, y replaces 14 files (run-12/)");
+    }
+
+    #[test]
     fn questions_name_the_place_and_the_keys() {
         let p = plan(Dir::Send, Tool::Rsync, Names::Replace);
         let q = question(
             &Next::Replace { have: vec!["run-12/".into(), "a.txt".into(), "b".into(), "c".into()], of: 5 },
             &place(&p),
+            Count::Unasked,
         );
         assert_eq!(q, Some(("4 of 5 exist in pauli:~/runs (run-12/, a.txt, b, …)".into(), REPLACE_KEYS)));
-        assert_eq!(question(&Next::Create, "pauli:~/runs"), Some(("pauli:~/runs does not exist".into(), CREATE_KEYS)));
+        assert_eq!(
+            question(&Next::Create, "pauli:~/runs", Count::Unasked),
+            Some(("pauli:~/runs does not exist".into(), CREATE_KEYS))
+        );
         let long = format!("{}.dat", "x".repeat(60));
-        let (q, _) =
-            question(&Next::Replace { have: vec![long], of: 1 }, &format!("pauli:/{}", "d/".repeat(40))).unwrap();
+        let (q, _) = question(
+            &Next::Replace { have: vec![long], of: 1 },
+            &format!("pauli:/{}", "d/".repeat(40)),
+            Count::Unasked,
+        )
+        .unwrap();
         assert!(q.chars().count() < 90, "long names and places are cut from the left: {q}");
         assert!(q.contains("(…xxxxxxx") && q.contains(".dat)"), "{q}");
-        assert_eq!(question(&Next::Start, "x"), None);
+        assert_eq!(question(&Next::Start, "x", Count::Unasked), None);
         let mut g = plan(Dir::Get, Tool::Scp, Names::Replace);
         g.to = "/home/kim/in/".into();
         assert_eq!(place(&g), "/home/kim/in");

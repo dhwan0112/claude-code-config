@@ -1,5 +1,5 @@
 use std::io::{BufRead, Read, Write};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, OnceLock};
 use std::time::{Duration, Instant};
@@ -14,6 +14,7 @@ pub const GRACE: Duration = Duration::from_secs(3);
 pub const EVERY: Duration = Duration::from_millis(250);
 pub const BEAT: Duration = Duration::from_secs(1);
 const ASKED: Duration = Duration::from_secs(600);
+const DRY: Duration = Duration::from_secs(120);
 const POLL: Duration = Duration::from_millis(20);
 const DRAIN: Duration = Duration::from_millis(500);
 const COLS: u16 = 200;
@@ -22,6 +23,7 @@ const ROWS: u16 = 24;
 #[derive(Debug)]
 pub enum Event {
     Checked(u64, Result<Answer, String>),
+    Counted(u64, Result<usize, String>),
     Created(u64, Result<(), String>),
     Sized(u64, u64),
     Progress(u64, Meter),
@@ -76,10 +78,24 @@ fn run_cancellable(
     let (tx, rx) = mpsc::channel();
     read_all(child.stdout.take(), 0, tx.clone());
     read_all(child.stderr.take(), 1, tx);
+    let code = wait_cancellable(&mut child, who, limit, cancel)?;
+    let mut parts = [vec![], vec![]];
+    let until = Instant::now() + DRAIN;
+    for _ in 0..2 {
+        match rx.recv_timeout(until.saturating_duration_since(Instant::now())) {
+            Ok((i, b)) => parts[i] = b,
+            Err(_) => break,
+        }
+    }
+    let [out, err] = parts;
+    Ok((code, String::from_utf8_lossy(&out).into_owned(), String::from_utf8_lossy(&err).into_owned()))
+}
+
+fn wait_cancellable(child: &mut Child, who: &str, limit: Duration, cancel: &AtomicBool) -> Result<i32, String> {
     let t0 = Instant::now();
-    let code = loop {
+    loop {
         match child.try_wait() {
-            Ok(Some(st)) => break st.code().unwrap_or(-1),
+            Ok(Some(st)) => return Ok(st.code().unwrap_or(-1)),
             Ok(None) if cancel.load(Ordering::SeqCst) || t0.elapsed() >= limit => {
                 let _ = child.kill();
                 let _ = child.wait();
@@ -91,17 +107,40 @@ fn run_cancellable(
             Ok(None) => std::thread::sleep(POLL),
             Err(e) => return Err(format!("{who}: {e}")),
         }
-    };
-    let mut parts = [vec![], vec![]];
-    let until = Instant::now() + DRAIN;
-    for _ in 0..2 {
-        match rx.recv_timeout(until.saturating_duration_since(Instant::now())) {
-            Ok((i, b)) => parts[i] = b,
-            Err(_) => break,
-        }
     }
-    let [out, err] = parts;
-    Ok((code, String::from_utf8_lossy(&out).into_owned(), String::from_utf8_lossy(&err).into_owned()))
+}
+
+pub fn dry_count(plan: &transfer::Plan, cancel: &AtomicBool) -> Result<usize, String> {
+    if !crate::hostrun::host_ok(&plan.host) {
+        return Err(format!("{:?} is not a host name", plan.host));
+    }
+    let (program, args) = transfer::dry_command(plan, &crate::hosts::config_args());
+    guard(&program);
+    let mut c = Command::new(&program);
+    c.args(&args).env_remove("DISPLAY").env_remove("WAYLAND_DISPLAY");
+    crate::hosts::without_console_window(&mut c);
+    c.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    let mut child = c.spawn().map_err(|e| format!("{program}: {e}"))?;
+    let (tx, rx) = mpsc::channel();
+    read_all(child.stderr.take(), 1, tx);
+    let (ctx, crx) = mpsc::channel();
+    if let Some(out) = child.stdout.take() {
+        let _ = std::thread::Builder::new().name("haetty-transfer-count".into()).spawn(move || {
+            let n = std::io::BufReader::new(out)
+                .split(b'\n')
+                .map_while(Result::ok)
+                .filter(|l| transfer::replaced_line(&String::from_utf8_lossy(l)))
+                .count();
+            let _ = ctx.send(n);
+        });
+    }
+    let code = wait_cancellable(&mut child, &program, DRY, cancel)?;
+    let err = rx.recv_timeout(DRAIN).map(|(_, b)| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
+    if code != 0 {
+        let lines: Vec<String> = err.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect();
+        return Err(transfer::failure(u32::try_from(code).ok(), &lines));
+    }
+    crx.recv_timeout(DRAIN).map_err(|_| format!("{program}: the dry run gave no list"))
 }
 
 pub fn ask(host: &str, remote: &str, batch: bool, cancel: &AtomicBool) -> Result<String, String> {
@@ -616,6 +655,15 @@ pub fn cli(c: &transfer::Cli, cfg: &crate::config::Config, input: &mut dyn BufRe
         versions: versions(),
     };
     let place = transfer::place(&plan);
+    let count = match (c.ask && transfer::counts(&plan, &next)).then(|| dry_count(&plan, &STOP)) {
+        None => transfer::Count::Unasked,
+        Some(Ok(n)) => transfer::Count::Files(n),
+        Some(Err(_)) if STOP.load(Ordering::SeqCst) => {
+            eprintln!("cancelled");
+            return CANCELLED;
+        }
+        Some(Err(_)) => transfer::Count::Unknown,
+    };
     match next {
         transfer::Next::Start => {}
         transfer::Next::Missing(m) => {
@@ -641,8 +689,9 @@ pub fn cli(c: &transfer::Cli, cfg: &crate::config::Config, input: &mut dyn BufRe
         transfer::Next::Replace { have, .. } if c.keep => plan.names = transfer::Names::Keep(have),
         transfer::Next::Replace { .. } if c.replace => {}
         transfer::Next::Replace { have, of } if c.ask => {
+            let counted = transfer::count_words(count).map(|w| format!(" ({w})")).unwrap_or_default();
             let q = format!(
-                "{} of {of} exist in {place}: {} · y: replace them, n: keep them and copy the rest, Enter: stop",
+                "{} of {of} exist in {place}: {}{counted} · y: replace them, n: keep them and copy the rest, Enter: stop",
                 have.len(),
                 have.join(", ")
             );
@@ -731,6 +780,22 @@ mod tests {
     #[should_panic(expected = "a unit test reached the real ssh")]
     fn unit_tests_cannot_reach_the_real_ssh() {
         let _ = check("pauli", RemoteShell::Posix, Some("~"), &[], true, &AtomicBool::new(false));
+    }
+
+    #[test]
+    #[should_panic(expected = "a unit test reached the real rsync")]
+    fn unit_tests_cannot_reach_the_real_rsync_dry_run() {
+        let plan = transfer::Plan {
+            dir: transfer::Dir::Send,
+            host: "pauli".into(),
+            from: vec!["/data/run-12".into()],
+            to: "~/runs".into(),
+            tool: Tool::Rsync,
+            names: transfer::Names::Replace,
+            shell: RemoteShell::Posix,
+            versions: transfer::Versions::default(),
+        };
+        let _ = dry_count(&plan, &AtomicBool::new(false));
     }
 
     #[cfg(unix)]

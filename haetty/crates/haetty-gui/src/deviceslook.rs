@@ -161,8 +161,8 @@ fn form(now: Instant, state: &str) -> TransferView {
     match state {
         "typing" => v.field = Field::To,
         "question" => {
-            let next = Next::Replace { have: vec!["in.lmp".into()], of: 2 };
-            v.question = crate::transfer::question(&next, "pauli:~/runs/");
+            let next = Next::Replace { have: vec!["runs/".into(), "in.lmp".into()], of: 3 };
+            v.question = crate::transfer::question(&next, "pauli:~/runs/", crate::transfer::Count::Files(14));
             let mut r = Row::new(1, Dir::Send, "pauli", &v.from, &v.to);
             r.state = State::Asking;
             r.started = Some(now);

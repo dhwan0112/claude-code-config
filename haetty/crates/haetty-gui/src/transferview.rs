@@ -477,7 +477,10 @@ impl TransferView {
         let head = if gap >= 2 { format!("{left}{}{keys}", " ".repeat(gap)) } else { left };
         out.push((head, 2));
         match (&self.question, &self.note) {
-            (Some((q, keys)), _) => out.push((format!("{q} · {keys}"), 2)),
+            (Some((q, keys)), _) => {
+                let both = format!("{q} · {keys}");
+                out.push((if width(&both) <= w { both } else { q.clone() }, 2));
+            }
             (None, Some(n)) => out.push((n.clone(), 1)),
             _ => out.push((String::new(), 0)),
         }
@@ -631,9 +634,26 @@ mod tests {
     }
 
     #[test]
+    fn a_question_too_wide_for_its_keys_leaves_them_to_the_bottom_line() {
+        let mut v = TransferView::new(Dir::Send, Some("pauli".into()), vec!["pauli".into()]);
+        let next = crate::transfer::Next::Replace { have: vec!["run-12/".into(), "in.lmp".into()], of: 3 };
+        v.question = crate::transfer::question(&next, "pauli:~/runs", crate::transfer::Count::Files(14));
+        let now = Instant::now();
+        let (q, keys) = v.question.clone().unwrap();
+        assert_eq!(v.lines(200, now)[1].0, format!("{q} · {keys}"));
+        let narrow = v.lines(80, now);
+        assert_eq!(narrow[1].0, q, "the count stays in view instead of the repeated keys");
+        assert!(narrow[1].0.contains("y replaces 14 files"));
+        assert_eq!(v.command_line(), keys);
+    }
+
+    #[test]
     fn questions_take_y_n_and_esc_only() {
         let mut v = view();
-        v.question = Some(crate::transfer::question(&crate::transfer::Next::Create, "pauli:~/runs").unwrap());
+        v.question = Some(
+            crate::transfer::question(&crate::transfer::Next::Create, "pauli:~/runs", crate::transfer::Count::Unasked)
+                .unwrap(),
+        );
         assert_eq!(texts(&v, Instant::now())[1], "pauli:~/runs does not exist · y: create it · Esc: back");
         assert!(!v.type_text("abc"), "typing waits while a question is open");
         assert_eq!(v.key("x", Some("x"), 20), Key::Stay);

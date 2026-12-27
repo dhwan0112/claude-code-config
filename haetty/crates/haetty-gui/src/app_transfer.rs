@@ -1,11 +1,12 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use super::{TabSpec, UserEvent, Win};
 use crate::keymap::Chord;
-use crate::transfer::{self, Dir, Names, Next, Plan, Tool, ToolSetting};
+use crate::transfer::{self, Count, Dir, Names, Next, Plan, Tool, ToolSetting};
 use crate::transferrun::{self, End, Event, Job};
 use crate::transferstore::{self, Recent};
 use crate::transferview::{Key, Row, State, TransferView, SHOWN_AFTER};
@@ -17,6 +18,8 @@ struct Pending {
     next: Next,
     checked: bool,
     decided: Vec<&'static str>,
+    count: Count,
+    count_stop: Arc<AtomicBool>,
 }
 
 #[derive(Default)]
@@ -95,7 +98,7 @@ impl Win {
     fn transfer_question(&self) -> Option<(String, &'static str)> {
         let id = *self.transfers.asking.first()?;
         let p = self.transfers.plans.get(&id)?;
-        transfer::question(&p.next, &transfer::place(&p.plan))
+        transfer::question(&p.next, &transfer::place(&p.plan), p.count)
     }
 
     pub(super) fn transfer_open(&mut self, host: Option<&str>, send: bool, from: Vec<PathBuf>) {
@@ -261,7 +264,17 @@ impl Win {
             versions: transfer::Versions::default(),
         };
         self.transfers.rows.push(Row::new(id, dir, &host, &from_text, &to));
-        self.transfers.plans.insert(id, Pending { plan, next: Next::Start, checked: false, decided: vec![] });
+        self.transfers.plans.insert(
+            id,
+            Pending {
+                plan,
+                next: Next::Start,
+                checked: false,
+                decided: vec![],
+                count: Count::Unasked,
+                count_stop: Arc::new(AtomicBool::new(false)),
+            },
+        );
         let recent = self.transfers.recent();
         let (locals, remotes): (Vec<String>, Vec<String>) = match dir {
             Dir::Send => (words.iter().filter_map(|w| transfer::parent_text(w)).collect(), vec![to.clone()]),
@@ -297,6 +310,7 @@ impl Win {
     fn transfer_answer(&mut self, yes: bool) {
         let Some(id) = self.transfers.asking.first().copied() else { return };
         let Some(p) = self.transfers.plans.get_mut(&id) else { return };
+        p.count_stop.store(true, Ordering::SeqCst);
         match (&p.next, yes) {
             (Next::Create, true) => {
                 p.decided.push("--create");
@@ -387,6 +401,9 @@ impl Win {
             return;
         }
         self.transfers.asking.retain(|a| *a != id);
+        if let Some(p) = self.transfers.plans.get(&id) {
+            p.count_stop.store(true, Ordering::SeqCst);
+        }
         self.transfer_ended(id, End::Cancelled);
     }
 
@@ -457,6 +474,7 @@ impl Win {
     pub(super) fn transfer_event(&mut self, ev: Event) {
         match ev {
             Event::Checked(id, r) => self.transfer_checked(id, r),
+            Event::Counted(id, r) => self.transfer_counted(id, r),
             Event::Created(id, r) => {
                 if self.transfers.row(id).is_some_and(|r| r.state == State::Creating) {
                     match r {
@@ -542,7 +560,40 @@ impl Win {
                     r.state = State::Asking;
                 }
                 self.transfers.asking.push(id);
+                self.transfer_count(id);
             }
+        }
+    }
+
+    fn transfer_count(&mut self, id: u64) {
+        let Some(p) = self.transfers.plans.get_mut(&id) else { return };
+        if !transfer::counts(&p.plan, &p.next) {
+            return;
+        }
+        p.count = Count::Counting;
+        let (plan, stop) = (p.plan.clone(), p.count_stop.clone());
+        let proxy = self.proxy.clone();
+        let spawned = std::thread::Builder::new().name("haetty-transfer-dry".into()).spawn(move || {
+            let r = transferrun::dry_count(&plan, &stop);
+            let _ = proxy.send_event(UserEvent::Transfer(Event::Counted(id, r)));
+        });
+        if spawned.is_err() {
+            p.count = Count::Unknown;
+        }
+    }
+
+    fn transfer_counted(&mut self, id: u64, r: Result<usize, String>) {
+        let asking = self.transfers.asking.contains(&id);
+        let Some(p) = self.transfers.plans.get_mut(&id).filter(|p| p.count == Count::Counting && asking) else {
+            return;
+        };
+        p.count = match &r {
+            Ok(n) => Count::Files(*n),
+            Err(_) => Count::Unknown,
+        };
+        match r {
+            Ok(n) => log::info!("transfers: the dry run counted {n} file(s) a replace would overwrite"),
+            Err(e) => log::info!("transfers: the dry run gave no count: {e}"),
         }
     }
 
