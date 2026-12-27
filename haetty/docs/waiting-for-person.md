@@ -365,3 +365,13 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
    - Needed: whether the RD1 window test (Xvfb, a fake desktop, latency from the frame's stamp) joins the full window
      tests; it takes about a minute.
    - Follows: yes, and you add the line (run-all is yours); no, and it runs by hand before the merge.
+92. **MW1: a window start that cannot take the tab-set lock** (2026-12-27, found on Windows on `main` `9b7a872`, record
+   `history/2026-12-24-mw1.md`; number from the Windows board's range).
+   - Seen: `start()` (`tabsets.rs:839`) goes on without the lock when `lock()` fails after its 15 s wait. With
+     `restore: false` the saved `last` set is removed and w1 is reserved under the holder, with no log line; two such
+     starts with `restore: true` both restore w1 and one window stops saving. Needs a holder stalled 15 s; not seen in
+     use.
+   - Needed: whether, on that error, the window logs a warning and opens as a plain window that touches neither `last`
+     nor the rows and does not save (recommended), or another behaviour.
+   - Follows: recommended: a fix with both cases as regression tests (the lock wait shortened in tests), written on
+     kramers in `haetty/mw1-start-lock-r` from `main` and merged as usual. Separate from `windows/2026-12-27-mw1-lock`.

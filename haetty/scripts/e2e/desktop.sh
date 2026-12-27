@@ -146,3 +146,4 @@ env $REMOTE_ENV HOME=$W/rhome HAETTY_LOG=warn $BIN events --json 2> /dev/null | 
 
 grep -qiE "panicked|cannot|error" $W/gui.log && echo "INFO log has errors: $(grep -iE 'panicked|error' $W/gui.log | head -3)"
 finish
+exit $((F > 0))
