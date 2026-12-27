@@ -131,9 +131,10 @@ public static class EnvDump {
   static string Run(string line, bool capture) {
     ProcessStartInfo i = new ProcessStartInfo(Path.Combine(Environment.GetEnvironmentVariable("SystemRoot"), "System32\\cmd.exe"), "/d /c " + line);
     i.UseShellExecute = false; i.RedirectStandardOutput = capture;
-    Process p = Process.Start(i); string o = capture ? p.StandardOutput.ReadToEnd() : "";
+    Process p = Process.Start(i); System.Threading.Tasks.Task<string> o = capture ? p.StandardOutput.ReadToEndAsync() : null;
     if (!p.WaitForExit(60000)) { p.Kill(); p.WaitForExit(5000); return "timeout"; }
-    return capture ? o : p.ExitCode.ToString();
+    if (capture && !o.Wait(10000)) return "timeout";
+    return capture ? o.Result : p.ExitCode.ToString();
   }
   public static int Main(string[] a) {
     string rec = Environment.GetEnvironmentVariable("ENV_DUMP_OUT");

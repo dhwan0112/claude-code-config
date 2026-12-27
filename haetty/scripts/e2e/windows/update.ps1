@@ -39,9 +39,9 @@ function Run-Exe([string]$File, [string[]]$Arguments) {
     $psi = New-Object System.Diagnostics.ProcessStartInfo
     $psi.FileName = $File; foreach ($a in $Arguments) { [void]$psi.ArgumentList.Add($a) }
     $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
-    $p = [System.Diagnostics.Process]::Start($psi)
-    $o = $p.StandardOutput.ReadToEnd(); $e = $p.StandardError.ReadToEnd(); [void]$p.WaitForExit(30000)
-    @{ rc = $p.ExitCode; out = $o; err = $e }
+    $r = Read-Process ([System.Diagnostics.Process]::Start($psi)) 120000
+    if ($r.Why) { Bad "$(Split-Path -Leaf $File) $($Arguments[0])" $r.Why }
+    @{ rc = $r.Rc; out = $r.Out; err = $r.Err }
 }
 function Version-Of([string]$File) { ((Run-Exe $File @("--version")).out).Trim() }
 

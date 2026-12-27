@@ -239,17 +239,35 @@ function Click-At([int]$X, [int]$Y, [int]$WaitMs = 600) {
     Mark-Sent; Start-Sleep -Milliseconds $WaitMs
 }
 
-function Run-Haetty([string[]]$Arguments, [string]$Stdin = $null, [hashtable]$Env = @{}) {
+function Read-Process([Diagnostics.Process]$Process, [int]$TimeoutMs, [string]$Stdin = "", [int]$PipeMs = 10000) {
+    $clock = [Diagnostics.Stopwatch]::StartNew(); $info = $Process.StartInfo
+    $out = $Process.StandardOutput.ReadToEndAsync()
+    $err = if ($info.RedirectStandardError) { $Process.StandardError.ReadToEndAsync() }
+    $given = $true
+    if ($info.RedirectStandardInput) {
+        if ($Stdin) { try { $given = $Process.StandardInput.WriteAsync($Stdin).Wait($TimeoutMs) } catch {} }
+        if ($given) { try { $Process.StandardInput.Close() } catch {} }
+    }
+    $ended = $given -and $Process.WaitForExit([int][math]::Max(0, $TimeoutMs - $clock.ElapsedMilliseconds))
+    if (-not $ended) { try { $Process.Kill() } catch {}; [void]$Process.WaitForExit(5000) }
+    $read = $false
+    try { $read = [Threading.Tasks.Task]::WaitAll([Threading.Tasks.Task[]]@(@($out, $err) | Where-Object { $_ }), $PipeMs) } catch {}
+    [pscustomobject]@{
+        Rc = $(if ($ended) { $Process.ExitCode } else { -1 })
+        Out = $(if ($ended -and $out.IsCompletedSuccessfully) { $out.Result } else { "" })
+        Err = $(if ($err -and $err.IsCompletedSuccessfully) { $err.Result } else { "" })
+        Why = $(if (-not $ended) { "still running after $TimeoutMs ms: ended" } elseif (-not $read) { "it ended, but its output stayed open for $PipeMs ms" } else { "" })
+    }
+}
+function Run-Haetty([string[]]$Arguments, [string]$Stdin = $null, [hashtable]$Env = @{}, [int]$TimeoutMs = 30000) {
     $psi = New-Object System.Diagnostics.ProcessStartInfo
     $psi.FileName = $Exe; foreach ($a in $Arguments) { [void]$psi.ArgumentList.Add($a) }
     $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
     $psi.RedirectStandardOutput = $true; $psi.RedirectStandardInput = $true
     foreach ($k in $Env.Keys) { $psi.Environment[$k] = $Env[$k] }
-    $p = [System.Diagnostics.Process]::Start($psi)
-    if ($Stdin) { $p.StandardInput.Write($Stdin) }
-    $p.StandardInput.Close()
-    $out = $p.StandardOutput.ReadToEnd(); [void]$p.WaitForExit(10000)
-    $out
+    $r = Read-Process ([System.Diagnostics.Process]::Start($psi)) $TimeoutMs $Stdin
+    if ($r.Why) { Bad "haetty $($Arguments -join ' ')" $r.Why }
+    $r.Out
 }
 function Status { Run-Haetty @("status", "--json") | ConvertFrom-Json }
 function Running { @((Status).sessions | Where-Object { $_.state -eq "running" }) }

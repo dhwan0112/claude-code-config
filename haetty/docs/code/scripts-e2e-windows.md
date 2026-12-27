@@ -253,7 +253,8 @@ Dot-sourced by the Windows e2e scripts. Provides an isolated dev instance of hae
 - `Engine-Args`: `HAETTY_E2E_ENGINE` (`tools/overnight-soak.ps1 -Engine`) puts every GUI of the run on that engine via `--engine`.
 - `Keys` uses SendKeys syntax: `^` Ctrl, `+` Shift, `%` Alt, `{ENTER}`, `{BS}`; literal text must not contain `+ ^ % ~ ( ) { } [ ]`.
 - Pointer functions (`Move-To`, `Click-At`; `($X, $Y)` are pixels in the window's client area) follow the same rules as `Keys`: nothing while somebody else types or moves the mouse, nothing unless the haetty window is in front.
-- `Run-Haetty` starts haetty.exe as a hidden child (no console window: a `cmd /c` window would take the foreground and lose keys) and writes stdin directly (a PowerShell pipe into the GUI-subsystem exe does not deliver; README Windows notes). Returns stdout.
+- `Run-Haetty` starts haetty.exe as a hidden child (no console window: a `cmd /c` window would take the foreground and lose keys) and writes stdin directly (a PowerShell pipe into the GUI-subsystem exe does not deliver; README Windows notes). Returns stdout. A call that is still running after `-TimeoutMs` (30 s) is ended through its own handle, counts as a failed check and returns nothing, as a call that finds no daemon does.
+- `Read-Process PROCESS TIMEOUTMS [STDIN] [PIPEMS]` gives a started child its input, reads its redirected streams beside the wait and returns `Rc`, `Out`, `Err` and `Why`. `Why` is empty when the child ended and its streams closed; otherwise it says which limit passed (the child then was ended, `Rc` is -1 and `Out` empty; or another process still held the pipe `PIPEMS`, 10 s, after the end). It counts nothing: the caller does.
 - `Report SESSION KIND JSON` runs `haetty hook EVENT` / `haetty statusline` for a session with JSON on stdin.
 - The helper for git is not named `Git`: PowerShell names are case-insensitive, so `& git` inside would call the function itself (`$script:GitExe`).
 
@@ -721,7 +722,7 @@ $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -NoProfile -File scripts\
 
 ### `scripts/e2e/windows/test-kit.ps1`
 
-Self-test of `kit.ps1`; no haetty, no window, no input. The processes it ends are its own sleeping children. The refusals of the quiet mode run in children of the script, with an `HW` class that only counts what would have been sent.
+Self-test of `kit.ps1`; no haetty, no window, no input. The processes it ends are its own sleeping children. The refusals of the quiet mode run in children of the script, with an `HW` class that only counts what would have been sent. `lib.ps1`'s `Read-Process` and `Run-Haetty` are tried on hidden Windows PowerShell children: much text on both streams, a child that never ends, one that never reads its input, a pipe that outlives its child.
 
 ```text
 pwsh -NoProfile -File scripts\e2e\windows\test-kit.ps1
@@ -796,7 +797,7 @@ pwsh -File update.ps1 -Old C:\...\haetty-0.90.0.exe -New C:\...\haetty-0.90.1.ex
 - `-SetupOnly`: everything up to the first window (no key is sent, so it runs while the desktop is in use), to check the plumbing.
 - The haetty window must stay in the foreground while it runs.
 - The restarted window's PID is read from the log line "restart: ... started (pid N)", never by name. Every window this run started or took over, and every daemon the log names, is stopped by PID at the end, whatever way the script ends (`Keys` of `lib.ps1` leaves with `exit` when the focus is lost or somebody types); only processes whose executable lies in this run's folder are stopped.
-- The Start menu shortcut is made as `install-stable.ps1` makes it, in the run's own APPDATA, naming `current\haetty.exe`. `Run-Exe` reads a program's stdout through a pipe of its own (haetty.exe is a GUI-subsystem program).
+- The Start menu shortcut is made as `install-stable.ps1` makes it, in the run's own APPDATA, naming `current\haetty.exe`. `Run-Exe` reads a program's stdout through a pipe of its own (haetty.exe is a GUI-subsystem program); one still running after 120 s is ended and counts as a failed check.
 
 ### `scripts/e2e/windows/start-folder.ps1`
 
