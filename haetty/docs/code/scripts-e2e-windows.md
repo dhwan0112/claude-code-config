@@ -750,6 +750,32 @@ $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File start-folder.ps1 -E
   in System32 opens at home; `start-folder = home` in the file wins over a terminal start; `--start-folder launch`
   wins over a shortcut-like start; a restored tab opens in its own folder.
 
+### `scripts/e2e/windows/keypad.ps1`
+
+Numeric keypad key encoding across Num Lock off/on and normal/DECKPAM (`ESC =`) modes on Windows (Linux `keypad.sh`).
+Runs while the PC is in use on a quiet desktop (`Start-Quiet`, `Quiet-Type`, and a per-thread quiet-desktop numpad
+poster); never toggles global hardware Num Lock and sends no input to the desktop in use.
+
+```text
+$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File keypad.ps1 -Exe C:\...\haetty.exe
+```
+
+- Copies `-Exe` (and `haetty-headless.exe` if beside it) into `$W\bin\` (`-ErrorAction Stop`), holds
+  `[Diagnostics.Process]` handles (`$script:OwnedByPid`, opening `.Handle` before checking `HasExited`, `StartTime`,
+  path, or re-reading `ParentProcessId`) for every owned GUI, daemon, and live child process captured before teardown,
+  terminates exclusively through `Process.Kill()`, and verifies zero owned processes and no live daemon remain at the
+  end. Known limit: a child whose daemon exited on its own before capture is neither stopped nor counted.
+- Covers all 46 checks of `keypad.sh` plus a read-only check that host Num Lock and Caps Lock (`GetKeyState`) stay
+  unchanged before and after the run and the leftover check (48 checks total): compiled C# `keypad-prog.exe` in raw VT
+  input mode (`ENABLE_VIRTUAL_TERMINAL_INPUT`) records exact bytes for all 11 numpad keys across `numlock-off normal`,
+  `numlock-on normal`, `numlock-on DECKPAM`, and `numlock-off DECKPAM` (requiring the closing `z` sentinel on every key
+  so empty replies such as `KP_Begin` cannot pass on silence).
+- Quiet-mode caveat: `QuietKeypad.SendNumpad` posts `WM_KEYDOWN`/`WM_KEYUP` with non-extended numpad scan codes
+  (`0x47..0x53`), the corresponding `VK_NUMPAD*` / `VK_DOWN..VK_CLEAR`, and per-thread `SetKeyboardState(VK_NUMLOCK)`
+  on the quiet window's attached input queue. This verifies `winit` + `input::keypad_navigation` + ConPTY without
+  altering the person's hardware Num Lock; Windows' own keyboard-driver translation of hardware Num Lock stays a
+  desktop-in-use check.
+
 Quiet mode (`lib.ps1`): with `HAETTY_E2E_QUIET=1`, `Start-Gui` and `kit.ps1`'s `Open-Gui` start the window on the
 desktop `haetty-e2e-quiet-PID` (`Start-Quiet` of `quiet.ps1`), `Require-Idle` does not wait for an idle desktop,
 input of the person does not stop the script, and `Keys` and `Palette` post their keys to that window (`Quiet-Keys`).
