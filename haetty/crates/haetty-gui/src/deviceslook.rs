@@ -141,7 +141,7 @@ fn finished(now: Instant) -> Vec<Row> {
     done.ended = Some(now - Duration::from_secs(68));
     let mut failed = Row::new(3, Dir::Send, "planck", "notes.md", "~/");
     failed.tool = Some(Tool::Scp);
-    failed.state = State::Failed("ssh asks for a password (BatchMode)".into());
+    failed.state = State::Failed("the login was refused: Permission denied (publickey).".into());
     failed.retry = true;
     failed.started = Some(now - Duration::from_secs(30));
     failed.ended = Some(now - Duration::from_secs(29));

@@ -173,7 +173,8 @@ For a get the same check runs locally with `std::fs`, and the remote names come 
   that output (`\r`-separated). Where the PTY cannot be used, the tool runs on pipes and the row shows the elapsed time
   without a percentage (rsync's percentage still reads).
 - Cancel (`x`): Linux, SIGTERM to the child's process group, SIGKILL after 3 s, then the child is waited for; Windows,
-  the PTY's job ends the tree. Only the unreaped child is signalled (never by name, RULES #19). The row says `cancelled
+  the child is ended and closing the pseudo-console ends what is left on it (scp's ssh); the PTY's job acts only when
+  haetty itself dies. Only the unreaped child is signalled (never by name, RULES #19). The row says `cancelled
   · a part of NAME may be left in DEST` when scp was running (rsync removes its temporary file on SIGTERM).
 - Done: exit 0. Failed: anything else, with the first useful line (`bridges::verdict` for ssh's words, else the
   tool's last error line), never a pop-up or a sound.
