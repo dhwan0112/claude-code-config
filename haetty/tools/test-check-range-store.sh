@@ -61,7 +61,7 @@ esac
 if [ "\$1" = fmt ] && grep -q FMT crates/x.rs; then echo "Diff in /w/crates/x.rs:1:"; exit 1; fi
 if [ "\$1" = clippy ] && grep -q CLIPPY crates/x.rs; then echo "warning: unused thing"; echo " --> crates/x.rs:1:1"; fi
 if [ "\$1" = test ]; then
-  if grep -q BAD crates/x.rs; then
+  if grep -q BAD crates/x.rs || grep -qs STALE README.md; then
     echo "test x::bad_test ... FAILED"
     echo "test result: FAILED. 0 passed; 1 failed"
   else
@@ -258,6 +258,11 @@ cf=$(line "$kf" | grep -o '(output: [^)]*)' | head -1 | sed 's/^(output: //; s/)
 ok "$(t "$(line "$kf" | grep -c 'FAIL — fmt: Diff in /w/crates/x.rs:1: (output: ')" = 1)" "a fmt failure names its saved output: $(line "$kf" | cut -c60-200)"
 ok "$([ -n "$cf" ] && grep -q 'Diff in /w/crates/x.rs:1:' "$cf" && echo 1 || echo 0)" "the named fmt log holds the whole output"
 ok "$(t "$(echo "$cl" | grep -c 'clippy-linux')" = 1)" "the clippy log is named for its step"
+echo v9 > "$R/haetty/crates/x.rs"; echo STALE > "$R/haetty/README.md"; git -C "$R" add haetty/README.md; kr1=$(gc kr1)
+echo fresh > "$R/haetty/README.md"; git -C "$R" add haetty/README.md; kr2=$(gc kr2)
+newstore 10
+cr --no-windows "$kr1^..$kr2"
+ok "$(t "$(line "$kr1" | grep -c 'FAIL')" = 1 -a "$(line "$kr2" | grep -c ' PASS')" = 1 -a "$(line "$kr2" | grep -c 'same code as')" = 0 -a "$(tests_of "$kr2")" = 1)" "a commit that changes only README.md is built, not given the failing result before it (a test reads README): $(line "$kr2" | cut -c80-160)"
 ok "$(foreign_intact)" "a foreign haetty-run folder and a foreign repository with its worktree are left as they were"
 foreign_end
 

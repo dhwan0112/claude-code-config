@@ -209,6 +209,13 @@ away. Functions stay; what changes is when they are visible.
   `tagged`, `shared`, `other user`); on a host without an ssh bridge another version says `HOST: remote haetty X
   (protocol N), here haetty Y (protocol M) · update haetty on HOST` instead of offering `haetty remote install`.
   Reference frames `remote-tab-ts`, `remote-tab-refused`, `remote-tab-update`, `hosts-ts-row`.
+- View-only tabs (stage TV2, DESIGN §2 change; design/20 §20.3.4): a tab whose link to the device is a `View` client
+  (the device allows this window to watch, not to type) shows a second dim word after `ts` in the tab bar (`pauli ts
+  view`, no accent). A key typed in it, or a paste, is not sent and the hint says `view only · on HOST: haetty tailnet
+  allow THIS --input` (THIS is this machine's tailnet name; the command is run on HOST by the person). The session is
+  drawn at the session's own size, clipped at the right and bottom or padded with blank cells; the window never
+  resizes it. Nothing else changes: no accent colour, no pop-up, no sound. Reference frames `remote-tab-view`,
+  `remote-tab-view-hint`.
 - Processes (stage TM, DESIGN §2 change, approved TM-2 by the person 2026-12-13; design/16 §16.5): the palette's
   `Processes`, Ctrl+Shift+K or a click on the sidebar's `processes` line opens an overlay over the terminal, like the
   Connections screen, grey only: a head line (the tab, the count), a keys line, one reserved line for what `x` did, a
@@ -242,7 +249,10 @@ away. Functions stay; what changes is when they are visible.
   closes. The window reads only while the screen is open: every 2 s, one question at a time for each machine, and
   never opens a connection or a login. No accent colour, no sound, no pop-up; a tab never shown the screen is
   unchanged, so existing frames are unchanged. Reference frames `fleet-list`, `fleet-waiting`, `fleet-as-of`,
-  `fleet-folded`.
+  `fleet-folded`. With `tailnet-discover = on`, a device of the person that refused or did not answer is one more
+  heading line, grey, with no rows, ending in `not allowed · on NAME: haetty tailnet allow THIS`, `haetty X (protocol
+  N) · update haetty on NAME` or `no haetty answered on the tailnet` (stage TV1, the person 2026-12-24, item 33 (a);
+  frame `fleet-tailnet`).
 - Choosing a machine (stage AD, DESIGN §2 change, approved AD-1 by the person 2026-12-14; design/16 §16.4): three small
   additions and nothing else. (1) The sidebar's Log section gets one line when `haetty task new` or `haetty handoff`
   with `--host any:A,B` started something from that tab: `chose pauli: 1 worker, load 0.2`, grey like the other Log

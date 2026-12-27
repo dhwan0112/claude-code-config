@@ -17,6 +17,7 @@ pub(super) struct Remote {
     pub live: bool,
     pub known: bool,
     pub ts: bool,
+    pub view: bool,
 }
 
 pub(super) enum TsStart {
@@ -118,7 +119,7 @@ impl Win {
 
     pub(super) fn resume_remote(&mut self, host: &str, cwd: &str, id: &str, fork: bool) -> Result<(), String> {
         let set = self.cfg.ssh_host(host);
-        if !set.daemon {
+        if !set.daemon && !self.fleet_shown(host) {
             return Err(format!("{} has no ssh-host.NAME.daemon = yes", crate::hosts::short(host)));
         }
         if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
@@ -151,7 +152,7 @@ impl Win {
         let known = id.is_some();
         let id = id.unwrap_or_else(|| format!("pending-{}", self.remote_seq));
         let size = self.grid_for_new(false);
-        let remote = Remote { host: host.to_string(), live: false, known, ts: false };
+        let remote = Remote { host: host.to_string(), live: false, known, ts: false, view: false };
         self.push_tab(RemoteSession::unreachable(&id), spec, size, false, Some(remote))
     }
 
@@ -339,6 +340,7 @@ impl Win {
                 continue;
             }
             let ts = self.link_of(host).is_some_and(Link::by_ts);
+            let view = self.link_of(host).is_some_and(Link::by_view);
             let old = self.tabs[i].session.id.clone();
             let running = still_running(r.known, &old, live);
             if r.known && !running {
@@ -354,7 +356,7 @@ impl Win {
                     log::info!("remote {short}: tab {} = session {} there", i + 1, session.id);
                     let t = &mut self.tabs[i];
                     t.session = session;
-                    t.remote = Some(Remote { live: true, known: true, ts, ..r });
+                    t.remote = Some(Remote { live: true, known: true, ts, view, ..r });
                     t.size = GridSize { cols: 0, rows: 0, cell_width: 0, cell_height: 0 };
                     t.exited = None;
                 }
@@ -429,7 +431,9 @@ impl Win {
             log::warn!("remote {}: no answer for {} s", crate::hosts::short(&h), bridges::SILENT.as_secs());
             self.link_lost(&h);
         }
-        let used: Vec<String> = self.tabs.iter().filter_map(|t| t.remote.as_ref()).map(|r| r.host.clone()).collect();
+        let mut used: Vec<String> =
+            self.tabs.iter().filter_map(|t| t.remote.as_ref()).map(|r| r.host.clone()).collect();
+        used.extend(self.found_keeps());
         let before = self.links.len();
         self.links.retain(|l| used.contains(&l.host));
         if self.links.len() != before {

@@ -30,13 +30,29 @@ pub fn load_host(host: &str, now: Option<u64>) -> Option<Machine> {
     fleetview::from_file(&text, now).filter(|m| m.host.as_deref() == Some(host))
 }
 
-pub fn daemon_hosts() -> Vec<String> {
+fn read_config() -> crate::config::Config {
     let path = haetty_proto::paths::config_dir().join("config");
     let mut c = crate::config::Config::default();
     if let Ok(text) = std::fs::read_to_string(&path) {
         c.apply_file(&text, &mut crate::keymap::Keymap::default());
     }
-    c.ssh_hosts.iter().filter(|(_, s)| s.daemon).map(|(h, _)| h.clone()).collect()
+    c
+}
+
+pub fn daemon_hosts() -> Vec<String> {
+    read_config().ssh_hosts.iter().filter(|(_, s)| s.daemon).map(|(h, _)| h.clone()).collect()
+}
+
+pub fn tailnet_entries() -> Vec<crate::tsfind::Entry> {
+    if read_config().tailnet_discover {
+        crate::tsfind::load()
+    } else {
+        vec![]
+    }
+}
+
+pub fn tailnet_hosts(entries: &[crate::tsfind::Entry], configured: &[String]) -> Vec<String> {
+    entries.iter().filter(|e| e.state == "answered" && !configured.contains(&e.name)).map(|e| e.name.clone()).collect()
 }
 
 pub fn local_machine(
@@ -59,7 +75,9 @@ pub fn machines(sessions: &[SessionInfo], asks: &HashMap<String, String>, contro
     let tasks = crate::tasks::load_all(&crate::tasks::dir());
     let now = crate::app::now_ms();
     let mut out = vec![local_machine(sessions, &tasks, asks, control)];
-    out.extend(daemon_hosts().iter().filter_map(|h| load_host(h, Some(now))));
+    let configured = daemon_hosts();
+    out.extend(configured.iter().filter_map(|h| load_host(h, Some(now))));
+    out.extend(tailnet_hosts(&tailnet_entries(), &configured).iter().filter_map(|h| load_host(h, Some(now))));
     out
 }
 
@@ -307,7 +325,11 @@ pub fn cli(json: bool, own: bool) -> (String, i32) {
         Ok(with_marks(machines(&sessions, &asks, true), &crate::dispatchstate::load()))
     };
     match run() {
-        Ok(list) => (if json { fleetview::json(&list) } else { FleetView::plain(&list) }, 0),
+        Ok(list) if json => {
+            let extra = read_config().tailnet_discover.then(|| crate::tsfind::unreached_json(&crate::tsfind::load()));
+            (fleetview::json_with(&list, extra.as_deref()), 0)
+        }
+        Ok(list) => (FleetView::plain(&list), 0),
         Err(e) => (format!("haetty fleet: {e}"), 1),
     }
 }

@@ -421,9 +421,10 @@ keybind = ctrl+shift+n=new_tab
 | `ssh-host.NAME.messages` | which messages (`haetty send HOST:TAB`, `haetty ask`) may pass between this machine and the one the name NAME stands for: `receive` accepts them from NAME, `send` sends them to NAME, `both` does both, `off` neither. Each machine applies its own line: the receiver always checks it, whatever the sender's file says. NAME on the receiving side is the name the sending window declares (`machine-name`), which is no stronger than the ssh login that carries it; a name the file does not list counts as `off` (file only, one line per host) | `off` |
 | `ssh-host.NAME.messages-bypass` | whether messages from the machine NAME may be delivered to a session that runs without permission questions (`bypassPermissions`, `--dangerously-skip-permissions`); without `yes` such a message is refused, because nothing then stands between the pasted text and its action (file only, one line per host) | `no` |
 | `machine-name` | the name this machine gives itself when its window carries a message to another machine; the receiver finds its `ssh-host.NAME.messages` line under this name. A name the receiver does not list counts as `off` there (file only) | this machine's host name |
-| `tailnet-listen` | `off` / `on` / `observe` — on a machine that runs the daemon: accept window connections on this node's own Tailscale address (the daemon then stays running while it is on). Only nodes of your own Tailscale user that `tailnet-allow` names are accepted, never a tagged or shared node, and only while tailscaled is running with a TUN device; `observe` accepts the Observe role only. `haetty status` says whether it listens and why not (file only) | `off` |
+| `tailnet-listen` | `off` / `on` / `observe` — on a machine that runs the daemon: accept window connections on this node's own Tailscale address (the daemon then stays running while it is on). Only nodes of your own Tailscale user that `tailnet-allow` names are accepted, never a tagged or shared node, and only while tailscaled is running with a TUN device; `observe` accepts the Observe and View roles only. `haetty status` says whether it listens and why not (file only) | `off` |
 | `tailnet-port` | the TCP port of the tailnet listener (file only) | `47501` |
-| `tailnet-allow` | the node names (as Tailscale shows them, without the tailnet suffix) that may connect, separated by commas or spaces; empty accepts nobody, so a listener with no names is never used (file only) | empty: nobody |
+| `tailnet-allow` | the node names (as Tailscale shows them, without the tailnet suffix) that may connect, separated by commas or spaces, or `NAME=STABLEID` to accept only the device with that StableID (`haetty tailnet allow NAME` writes it); a suffix `/view` (`NAME/view`, `NAME=STABLEID/view`) lets the device only watch, no suffix or `/input` also lets it type (`haetty tailnet allow NAME --view` or `--input`); empty accepts nobody, so a listener with no names is never used; within 30 s the running daemon closes the open connections of a device that is no longer listed, and of one whose entry no longer lets it type (file only) | empty: nobody |
+| `tailnet-discover` | `off` / `on` — on: while the Fleet screen or the session browser is open (and again on `r` in Fleet, `R` in the browser), this window asks the devices of your own Tailscale user that are online and carry no tag, one connection each (at most 8 at a time, never ssh, never another user's device), whether they run haetty, and shows the ones that answer as machines with their sessions. Nothing is asked in the background or while neither screen is open. A device that refuses or does not answer is remembered with its reason and shown only by `haetty fleet --json` (file only) | `off` |
 | `mcp-task-repos` | the repositories a tool started as `haetty mcp --tasks NAME` may make tasks in, separated by commas: absolute folders, each the top folder of a git repository (file only) | empty: no repository, so `haetty mcp --tasks` makes no task |
 | `git-github-hosts` | more host names the `gh` tool serves (GitHub Enterprise), separated by commas, for the Git screen's hubs column (key H); github.com needs no entry (file only) | empty: the Git screen's hubs column knows github.com only |
 | `git-gitlab-hosts` | more host names the `glab` tool serves (self-managed GitLab), separated by commas, for the Git screen's hubs column (key H); gitlab.com needs no entry (file only) | empty: the Git screen's hubs column knows gitlab.com only |
@@ -531,9 +532,9 @@ environment variables.
 
 | Set | Written | Opened |
 |---|---|---|
-| `last` | whenever the open tabs change | — |
+| `last` | whenever the open tabs, or a window's place and size, change | — |
 | `previous` | at start, from `last` | automatically at start; palette "Open the previous run's tabs" |
-| `saved` | palette "Save tabs" | palette "Open saved tabs" |
+| `saved` | palette "Save tabs" (every open window) | palette "Open saved tabs" |
 | `closed` | a tab closed on purpose (newest first, 20 at most) | palette "Reopen a closed tab" (one at a time) |
 
 - At start, haetty first takes back the daemon's running sessions that no
@@ -550,7 +551,36 @@ environment variables.
   again.
 - Palette "Detach tab" takes the active tab out of the window and leaves
   its program running; "Attach detached sessions" brings it back (also in
-  another window). Closing the window instead ends its tabs.
+  another window). Closing the window instead ends its tabs, except those
+  another window also shows: they keep running there.
+
+**Several windows.** Each window ("Move tab to new window",
+`haetty handoff --to new-window` while a window is open, or `haetty` started
+while a window is open) has an id (`w1`, `w2`, ...) and keeps its own tabs, split and place in the set:
+`tabs/last/w1.tsv`, `w2.tsv`, ... and `tabs/last/windows.tsv` (position from
+the monitor's top-left, size in cells and pixels, monitor, scale, maximized).
+`tabs/last.tsv` stays the first window's tabs plus a `#windows w1,w2` line, so
+an older haetty opens that window, and `rm tabs/last.tsv` still forgets the
+set.
+
+- The first `haetty` started while none of its windows runs brings back every
+  window of the set with its tabs; a `haetty` started while windows run opens
+  one more window with a new tab (or takes back a window of the set that
+  crashed, lost its daemon or was restarted by an update).
+- A window `haetty handoff --to new-window` opens while no window runs shows
+  only that session and stays outside the set, so the next start still brings
+  back your windows.
+- A window you close while others stay open is not brought back at the next
+  start (its tabs go to "Reopen a closed tab"); windows closed within 5 s of
+  each other (closing them all, logging out) all come back.
+- Position, monitor and maximized are restored on X11 and Windows. A missing
+  monitor puts the window on the primary one, moved and shrunk to fit; on a
+  monitor of another scale the window gets its grid in cells rather than its
+  pixels. `--cols`/`--rows` win over the saved size. On Wayland only the size
+  in cells and the maximized state come back: the compositor places the window.
+- "Save tabs" with several windows open saves all of them; opening such a set
+  opens its first window's tabs in this window and each other window as a new
+  window.
 
 ### Claude Code integration
 

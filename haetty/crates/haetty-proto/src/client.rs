@@ -55,6 +55,7 @@ struct Shared {
     answers: Mutex<Option<AnswerFn>>,
     awaited: Mutex<Vec<u32>>,
     outgoing: Mutex<Option<OutgoingFn>>,
+    view: bool,
 }
 
 type AnswerFn = Box<dyn Fn(u32, crate::query::Answer) + Send>;
@@ -112,6 +113,7 @@ impl Client {
             answers: Mutex::new(None),
             awaited: Mutex::new(Vec::new()),
             outgoing: Mutex::new(None),
+            view: role == Role::View,
         });
         let (rtx, rrx) = unbounded();
         let sh = shared.clone();
@@ -624,6 +626,7 @@ impl RemoteSession {
             answers: Mutex::new(None),
             awaited: Mutex::new(Vec::new()),
             outgoing: Mutex::new(None),
+            view: false,
         });
         let (_, events) = unbounded();
         RemoteSession { id: id.to_owned(), handle: RemoteHandle { id: id.to_owned(), shared, pid: None }, events }
@@ -643,6 +646,11 @@ impl RemoteHandle {
             log::debug!("send to daemon: {e}");
         }
     }
+    fn input(&self, msg: ClientMsg) {
+        if !self.shared.view {
+            self.send(msg);
+        }
+    }
     pub fn id(&self) -> &str {
         &self.id
     }
@@ -653,28 +661,28 @@ impl RemoteHandle {
         self.pid
     }
     pub fn write(&self, origin: Origin, bytes: impl Into<Vec<u8>>) {
-        self.send(ClientMsg::Write { session: self.id.clone(), origin, bytes: Secret(bytes.into()) });
+        self.input(ClientMsg::Write { session: self.id.clone(), origin, bytes: Secret(bytes.into()) });
     }
     pub fn key(&self, origin: Origin, k: KeyInput) {
-        self.send(ClientMsg::Key { session: self.id.clone(), origin, key: WireKey::from(&k) });
+        self.input(ClientMsg::Key { session: self.id.clone(), origin, key: WireKey::from(&k) });
     }
     pub fn mouse(&self, origin: Origin, m: MouseInput) {
-        self.send(ClientMsg::Mouse { session: self.id.clone(), origin, mouse: WireMouse::from(&m) });
+        self.input(ClientMsg::Mouse { session: self.id.clone(), origin, mouse: WireMouse::from(&m) });
     }
     pub fn wheel(&self, origin: Origin, lines: i32, col: u16, row: u16, mods: Mods) {
-        self.send(ClientMsg::Wheel { session: self.id.clone(), origin, lines, col, row, mods: mods.bits() });
+        self.input(ClientMsg::Wheel { session: self.id.clone(), origin, lines, col, row, mods: mods.bits() });
     }
     pub fn paste(&self, origin: Origin, text: impl Into<String>) {
-        self.send(ClientMsg::Paste { session: self.id.clone(), origin, text: Secret(text.into()) });
+        self.input(ClientMsg::Paste { session: self.id.clone(), origin, text: Secret(text.into()) });
     }
     pub fn focus(&self, focused: bool) {
-        self.send(ClientMsg::Focus { session: self.id.clone(), focused });
+        self.input(ClientMsg::Focus { session: self.id.clone(), focused });
     }
     pub fn resize(&self, size: GridSize) {
-        self.send(ClientMsg::Resize { session: self.id.clone(), size: size.into() });
+        self.input(ClientMsg::Resize { session: self.id.clone(), size: size.into() });
     }
     pub fn scroll(&self, to: ScrollTo) {
-        self.send(ClientMsg::Scroll { session: self.id.clone(), to: to.into() });
+        self.input(ClientMsg::Scroll { session: self.id.clone(), to: to.into() });
     }
     pub fn set_color_scheme(&self, s: ColorSchemePref) {
         let scheme = match s {
@@ -682,10 +690,10 @@ impl RemoteHandle {
             ColorSchemePref::Light => 1,
             ColorSchemePref::Unknown => 2,
         };
-        self.send(ClientMsg::SetColorScheme { session: self.id.clone(), scheme });
+        self.input(ClientMsg::SetColorScheme { session: self.id.clone(), scheme });
     }
     pub fn set_colors(&self, c: haetty_core::TermColors) {
-        self.send(ClientMsg::SetTheme { session: self.id.clone(), colors: c.into() });
+        self.input(ClientMsg::SetTheme { session: self.id.clone(), colors: c.into() });
     }
     pub fn claude(&self) -> Option<Arc<ClaudeInfo>> {
         self.shared.mirrors.lock().unwrap_or_else(|p| p.into_inner()).get(&self.id)?.claude.clone()
@@ -696,7 +704,7 @@ impl RemoteHandle {
     }
 
     pub fn ide_answer(&self, origin: Origin, id: u64, accept: bool) {
-        self.send(ClientMsg::IdeAnswer { session: self.id.clone(), origin, id, accept });
+        self.input(ClientMsg::IdeAnswer { session: self.id.clone(), origin, id, accept });
     }
 
     pub fn snapshot(&self) -> Option<Snapshot> {
