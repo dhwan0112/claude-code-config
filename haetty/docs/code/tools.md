@@ -601,7 +601,7 @@ c.sh MSGFILE
 - `stage.sh gate` runs the gate on the clean tip of the stage worktree and records its pass; `stage.sh finish` refuses a tip without one, except that documents after a pass get the document checks; `stage.sh start` makes the worktree first, then commits the in-progress line on main (documents: no gate), fast-forwards the new branch to it and pushes. Self-test: `tools/test-stage.sh` (in the gate). The gate's whole output is kept in `$HAETTY_TEST_TMP/gate-last.log` (by `scripts/gate.sh` itself; `c.sh` writes that file only when the gate printed no `gate: …; full output:` line, i.e. the fallback `g.sh` or an older `gate.sh`).
 - It shows the last 40 lines of what the gate printed (the gate's own summary is shorter: 7 lines when it passes) and, only when the gate printed more than 40 lines, the first 12 failure lines.
 - The gate is the repository's `scripts/gate.sh` when the checkout has it (stage T2 on), else the session's `g.sh`.
-- `msg-check.sh` and `check-protected.sh --message MSGFILE` run before the gate: a commit that touches a path of `tools/protected-paths` without the approval phrase is refused before any long step.
+- `msg-check.sh` and `tools/hooks/protected.sh MSGFILE` (`check-protected.sh --message`, a merge in progress passing) run before the gate: a commit that touches a path of `tools/protected-paths` without the approval phrase is refused before any long step; a merge of `main` that brings `main`'s approved protected commits is not.
 
 ### `tools/stage/e.sh`
 
