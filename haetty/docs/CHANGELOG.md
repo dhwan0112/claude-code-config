@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased (branch `windows/2026-12-27-remote-tab-fail`, not on `main`): a refused remote tab says why
+
+**Fixed: a remote tab whose program cannot start says so** (waiting item 93, 2026-12-27; record
+`docs/history/2026-12-27-remote-tab-fail.md`). The tab said `HOST: connecting` for good although the host was connected.
+- It now shows the reason the remote daemon gave, `HOST: cannot start … · Enter to retry`, and Enter tries again.
+  Opening another tab on that host no longer tries it again without a word.
+- On the Git screen `f`, `p` and `t` keep the screen open when the tab cannot start, with the reason on the note line.
+- A remote daemon on Windows still cannot run a remote tab's `/bin/sh`: such tabs are not supported for now.
+
 ## 0.13.0 (2026-12-27, candidate): several windows, the Git screen's G4 and G5, TV1's discovery, TV2's View role
 
 **Protocol 34** (`VERSION` in `crates/haetty-proto/src/wire.rs`; 0.12.3 speaks 32). **The number is the rule's**

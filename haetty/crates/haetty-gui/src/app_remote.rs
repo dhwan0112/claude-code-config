@@ -18,6 +18,41 @@ pub(super) struct Remote {
     pub known: bool,
     pub ts: bool,
     pub view: bool,
+    pub refused: Option<String>,
+}
+
+impl Remote {
+    fn waits_on(&self, host: &str) -> bool {
+        self.host == host && !self.live && self.refused.is_none()
+    }
+
+    fn refuse(&mut self, why: &str) {
+        self.refused = Some(why.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or_default().to_string());
+    }
+
+    fn drop_link(&mut self) {
+        self.live = false;
+        self.refused = None;
+    }
+
+    fn line(&self, link: Option<String>) -> Option<String> {
+        if self.live {
+            return None;
+        }
+        let short = crate::hosts::short(&self.host);
+        Some(link.unwrap_or_else(|| match &self.refused {
+            Some(why) => format!("{short}: {why} · Enter to retry"),
+            None => format!("{short}: connecting"),
+        }))
+    }
+
+    fn start_again(&mut self, key: &str, ctrl: bool) -> bool {
+        key == "enter" && !ctrl && self.refused.take().is_some()
+    }
+}
+
+fn start_there(c: &Client, host: &str, create: CreateSpec) -> Result<String, String> {
+    c.create(create).map_err(|e| format!("{}: {e}", crate::hosts::short(host)))
 }
 
 pub(super) enum TsStart {
@@ -142,8 +177,20 @@ impl Win {
     pub(super) fn open_remote_in(&mut self, host: &str, cwd: &str, command: Option<&str>) -> Result<(), String> {
         let up = self.link_of(host).and_then(Link::up).is_some();
         let spec = remote_tab_spec(&self.cfg.ssh_host(host), up, host, cwd, command)?;
-        self.placeholder(host, spec, None)?;
-        self.realize_or_connect(host);
+        let short = crate::hosts::short(host);
+        let size = self.grid_for_new(false);
+        let create = self.create_spec(&spec, size);
+        let link = self.link_of(host).ok_or_else(|| format!("{short} is not connected"))?;
+        let c = link.up().ok_or_else(|| format!("{short} is not connected"))?;
+        let (ts, view) = (link.by_ts(), link.by_view());
+        let id = start_there(c, host, create).inspect_err(|e| log::warn!("remote {e}"))?;
+        let session =
+            super::attach_on(c, &id, event_key(host, &id), &self.proxy).map_err(|e| format!("{short}: {e}"))?;
+        log::info!("remote {short}: tab {} = session {id} there", self.tabs.len() + 1);
+        let remote = Remote { host: host.to_string(), live: true, known: true, ts, view, refused: None };
+        self.push_tab(session, spec, size, false, Some(remote))?;
+        self.full = true;
+        self.recompose();
         Ok(())
     }
 
@@ -152,7 +199,7 @@ impl Win {
         let known = id.is_some();
         let id = id.unwrap_or_else(|| format!("pending-{}", self.remote_seq));
         let size = self.grid_for_new(false);
-        let remote = Remote { host: host.to_string(), live: false, known, ts: false, view: false };
+        let remote = Remote { host: host.to_string(), live: false, known, ts: false, view: false, refused: None };
         self.push_tab(RemoteSession::unreachable(&id), spec, size, false, Some(remote))
     }
 
@@ -336,7 +383,7 @@ impl Win {
         let short = crate::hosts::short(host).to_string();
         for i in 0..self.tabs.len() {
             let Some(r) = self.tabs[i].remote.clone() else { continue };
-            if r.host != host || r.live {
+            if !r.waits_on(host) {
                 continue;
             }
             let ts = self.link_of(host).is_some_and(Link::by_ts);
@@ -360,7 +407,12 @@ impl Win {
                     t.size = GridSize { cols: 0, rows: 0, cell_width: 0, cell_height: 0 };
                     t.exited = None;
                 }
-                Err(e) => log::warn!("remote {short}: tab {}: {e}", i + 1),
+                Err(e) => {
+                    log::warn!("remote {short}: tab {}: {e}", i + 1);
+                    if let Some(r) = self.tabs[i].remote.as_mut() {
+                        r.refuse(&e);
+                    }
+                }
             }
         }
         if self.focused {
@@ -374,9 +426,13 @@ impl Win {
 
     fn create_remote(&mut self, i: usize) -> Result<String, String> {
         let host = self.tabs[i].remote.as_ref().map(|r| r.host.clone()).unwrap_or_default();
-        let size = self.grid_for_tab(i);
-        let spec = &self.tabs[i].spec;
-        let create = CreateSpec {
+        let create = self.create_spec(&self.tabs[i].spec, self.grid_for_tab(i));
+        let c = self.link_of(&host).and_then(Link::up).ok_or_else(|| "not connected".to_string())?;
+        c.create(create).map_err(|e| e.to_string())
+    }
+
+    fn create_spec(&self, spec: &TabSpec, size: GridSize) -> CreateSpec {
+        CreateSpec {
             program: spec.program.clone(),
             args: spec.args.clone(),
             cwd: spec.cwd.clone(),
@@ -392,9 +448,7 @@ impl Win {
             ide_integration: false,
             program_status: false,
             engine: self.engine.name().into(),
-        };
-        let c = self.link_of(&host).and_then(Link::up).ok_or_else(|| "not connected".to_string())?;
-        c.create(create).map_err(|e| e.to_string())
+        }
     }
 
     pub(super) fn link_lost(&mut self, host: &str) {
@@ -417,7 +471,7 @@ impl Win {
         }
         for t in self.tabs.iter_mut() {
             if let Some(r) = t.remote.as_mut().filter(|r| r.host == host) {
-                r.live = false;
+                r.drop_link();
             }
         }
         self.git_sync_hosts();
@@ -458,10 +512,8 @@ impl Win {
     }
 
     pub(super) fn remote_line(&self) -> Option<String> {
-        let r = self.tabs.get(self.active)?.remote.as_ref().filter(|r| !r.live)?;
-        self.link_of(&r.host)
-            .and_then(Link::line)
-            .or_else(|| Some(format!("{}: connecting", crate::hosts::short(&r.host))))
+        let r = self.tabs.get(self.active)?.remote.as_ref()?;
+        r.line(self.link_of(&r.host).and_then(Link::line))
     }
 
     pub(super) fn remote_key(&mut self, key: &str, text: Option<&str>, ctrl: bool) -> bool {
@@ -473,6 +525,14 @@ impl Win {
         if self.links[k].asks() {
             if let Some(b) = bridges::key_bytes(key, text, ctrl) {
                 self.links[k].answer(&b);
+            }
+            return true;
+        }
+        let up = self.links[k].up().is_some();
+        if let Some(r) = self.tabs[self.active].remote.as_mut().filter(|r| up && r.refused.is_some()) {
+            if r.start_again(key, ctrl) {
+                log::info!("remote {}: the tab's start is tried again (Enter)", crate::hosts::short(&host));
+                self.realize_or_connect(&host);
             }
             return true;
         }
@@ -634,6 +694,133 @@ mod remote_tab_tests {
         assert!(remote_tab_spec(&set, true, "pauli", "", None).is_err());
         let cmd = SshHost { shell: RemoteShell::Cmd, ..set };
         assert!(remote_tab_spec(&cmd, true, "pauli", "C:\\work", None).is_err());
+    }
+}
+
+#[cfg(test)]
+mod refused_start_tests {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Arc, Mutex};
+
+    use haetty_proto::transport::Stream;
+    use haetty_proto::wire::{read_msg, write_msg, ClientMsg, Grid, Role, VERSION};
+    use haetty_proto::DaemonMsg;
+
+    use super::*;
+
+    const WHY: &str = "cannot start \"/bin/sh\": /bin/sh not found";
+    const LINE: &str = "pauli: cannot start \"/bin/sh\": /bin/sh not found · Enter to retry";
+
+    struct Far {
+        asked: Arc<Mutex<Vec<String>>>,
+        starts: Arc<AtomicBool>,
+        client: Client,
+    }
+
+    fn far() -> Far {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let to = listener.local_addr().unwrap();
+        let (asked, starts) = (Arc::new(Mutex::new(vec![])), Arc::new(AtomicBool::new(false)));
+        let (seen, may) = (asked.clone(), starts.clone());
+        std::thread::spawn(move || {
+            let (mut s, _) = listener.accept().unwrap();
+            assert!(matches!(read_msg::<ClientMsg>(&mut s), Ok(ClientMsg::Hello { .. })));
+            write_msg(&mut s, &DaemonMsg::Welcome { version: VERSION, daemon_pid: 1 }).unwrap();
+            while let Ok(m) = read_msg::<ClientMsg>(&mut s) {
+                let ClientMsg::Create { req, spec } = m else { continue };
+                seen.lock().unwrap().push(spec.program);
+                let answer = if may.load(Ordering::SeqCst) {
+                    DaemonMsg::Created { req, session: "s1".into() }
+                } else {
+                    DaemonMsg::CreateFailed { req, error: WHY.into() }
+                };
+                write_msg(&mut s, &answer).unwrap();
+            }
+        });
+        let s = std::net::TcpStream::connect(to).unwrap();
+        let stream = Stream::pipes(s.try_clone().unwrap(), s);
+        Far { asked, starts, client: Client::over(stream, Role::Control, "test").unwrap() }
+    }
+
+    fn create(program: &str) -> CreateSpec {
+        CreateSpec {
+            program: program.into(),
+            args: vec![],
+            cwd: None,
+            env: vec![],
+            size: Grid { cols: 80, rows: 24, cell_width: 9, cell_height: 18 },
+            scrollback_limit: 100,
+            default_fg: [200; 3],
+            default_bg: [20; 3],
+            palette: vec![],
+            cursor_color: None,
+            claude_integration: false,
+            shell_integration: false,
+            ide_integration: false,
+            program_status: false,
+            engine: String::new(),
+        }
+    }
+
+    fn waiting(host: &str) -> Remote {
+        Remote { host: host.into(), live: false, known: false, ts: false, view: false, refused: None }
+    }
+
+    fn start_waiting(far: &Far, tabs: &mut [(&str, Remote)]) {
+        for (program, r) in tabs.iter_mut().filter(|(_, r)| r.waits_on("kim@pauli")) {
+            match far.client.create(create(program)) {
+                Ok(_) => r.live = true,
+                Err(e) => r.refuse(&e.to_string()),
+            }
+        }
+    }
+
+    #[test]
+    fn a_refused_start_shows_its_reason_and_starts_again_on_enter_alone() {
+        let far = far();
+        let mut tabs = [("first", waiting("kim@pauli")), ("second", waiting("kim@pauli"))];
+        assert_eq!(tabs[0].1.line(None).as_deref(), Some("pauli: connecting"));
+        start_waiting(&far, &mut tabs[..1]);
+        assert_eq!(tabs[0].1.line(None).as_deref(), Some(LINE));
+
+        far.starts.store(true, Ordering::SeqCst);
+        start_waiting(&far, &mut tabs);
+        assert_eq!(*far.asked.lock().unwrap(), ["first", "second"], "another tab's start leaves the refused one alone");
+        assert_eq!(tabs[1].1.line(None), None);
+        assert_eq!(tabs[0].1.line(None).as_deref(), Some(LINE));
+
+        for (key, ctrl) in [("a", false), ("escape", false), ("enter", true)] {
+            assert!(!tabs[0].1.start_again(key, ctrl), "{key} {ctrl}");
+        }
+        assert_eq!(tabs[0].1.line(None).as_deref(), Some(LINE));
+        assert!(tabs[0].1.start_again("enter", false));
+        start_waiting(&far, &mut tabs);
+        assert_eq!(*far.asked.lock().unwrap(), ["first", "second", "first"]);
+        assert_eq!(tabs[0].1.line(None), None);
+    }
+
+    #[test]
+    fn a_link_that_is_down_shows_its_own_line_and_a_lost_one_forgets_the_reason() {
+        let mut r = waiting("kim@pauli");
+        r.refuse(&format!("\n  {WHY}\nmore\n"));
+        assert_eq!(r.line(None).as_deref(), Some(LINE));
+        assert_eq!(r.line(Some("connection lost".into())).as_deref(), Some("connection lost"));
+        assert!(!r.waits_on("kim@pauli"));
+        r.drop_link();
+        assert!(r.waits_on("kim@pauli") && !r.waits_on("kim@kramers"));
+        assert_eq!(r.line(None).as_deref(), Some("pauli: connecting"));
+    }
+
+    #[test]
+    fn a_tab_asked_for_in_a_folder_gives_back_the_refusal_with_its_host() {
+        let far = far();
+        let set = SshHost { daemon: true, ..SshHost::default() };
+        let spec = remote_tab_spec(&set, true, "kim@pauli", "/srv/rapid", Some("git pull --ff-only")).unwrap();
+        let refused = start_there(&far.client, "kim@pauli", create(&spec.program));
+        assert_eq!(refused.unwrap_err(), format!("pauli: {WHY}"));
+        far.starts.store(true, Ordering::SeqCst);
+        assert_eq!(start_there(&far.client, "kim@pauli", create(&spec.program)).unwrap(), "s1");
+        assert_eq!(*far.asked.lock().unwrap(), ["/bin/sh", "/bin/sh"]);
     }
 }
 
