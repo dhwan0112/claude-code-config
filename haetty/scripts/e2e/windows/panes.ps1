@@ -195,6 +195,17 @@ function Sizes-Are([hashtable]$Want) {
 function Sizes-Diag([hashtable]$Want) {
     (@($Want.Keys | ForEach-Object { "$_=$(Grid-Of $_) (want $($Want[$_]))" }) -join ", ")
 }
+function Pane-Row([string]$Mark, [int]$Pane, [bool]$Active) {
+    $cmdExe = Join-Path $env:SystemRoot "System32\cmd.exe"
+    $dir = "$W\$Mark"
+    New-Item -ItemType Directory -Force $dir | Out-Null
+    $rowArgs = @("/d", "/k", "rem", $Mark) -join [char]0x1F
+    (@($Mark, $dir, $cmdExe, $rowArgs, "", [int]$Active, "", "", "", "", "", $Pane) | ForEach-Object { "$_" -replace '\\', '\\' }) -join "`t"
+}
+function Sess-In([string]$Mark) {
+    $want = "$W\$Mark".TrimEnd('\').ToLowerInvariant()
+    @(Sessions-Sorted | Where-Object { "$($_.cwd)".TrimEnd('\').ToLowerInvariant() -eq $want }) | Select-Object -First 1
+}
 
 function Read-ProcPath([System.Diagnostics.Process]$Proc) {
     for ($try = 0; $try -lt 10; $try++) {
@@ -504,6 +515,41 @@ try {
     } else {
         Write-Host "INFO the sidebar is not docked at 175 columns on this build; undock case skipped"
     }
+    Stop-Both
+
+    Remove-Item -Recurse -Force "$W\state\tabs" -ErrorAction SilentlyContinue
+    New-Item -ItemType Directory -Force "$W\state\tabs" | Out-Null
+    Write-Lf "$W\cfg\config" "restore-tabs = true`nsidebar = hide`nobserve-new-tabs = true`nnew-tab-program = cmd.exe`n"
+    Write-Lf $last ("# panes.ps1`n#layout cols=0,1 rows=0,0.5,1 cells=0,0,1,1;0,1,1,2 focus=0`n" + (Pane-Row "r0" 0 $true) + "`n" + (Pane-Row "r1" 1 $true) + "`n")
+    $lE = (Log-Lines).Count
+    Start-PaneGui @("--cols", "200", "--rows", "30", "--start-folder", "launch")
+    [void](Wait-For 15 { (Sess-In "r0") -and (Sess-In "r1") })
+    Start-Sleep 2
+    $sR0 = Sess-In "r0"; $sR1 = Sess-In "r1"
+    $tailE = @(Log-Lines | Select-Object -Skip $lE)
+    if ($sR0 -and $sR1 -and [int]$sR0.cols -eq $cc -and [int]$sR1.cols -eq $cc) { Ok "(E) rows split restore: both panes have the window's $cc columns" } else { Bad "(E) columns" "r0=$(if ($sR0) { "$($sR0.cols)x$($sR0.rows)" } else { 'none' }) r1=$(if ($sR1) { "$($sR1.cols)x$($sR1.rows)" } else { 'none' })" }
+    $sumE = if ($sR0 -and $sR1) { [int]$sR0.rows + [int]$sR1.rows } else { 0 }
+    if ($sR0 -and $sR1 -and ($sumE -eq ($rr - 1) -or $sumE -eq ($rr - 2)) -and [Math]::Abs([int]$sR0.rows - [int]$sR1.rows) -le 1) { Ok "(E) rows split restore: the two panes split the rows ($($sR0.rows) + 1 + $($sR1.rows))" } else { Bad "(E) rows" "sum=$sumE of $rr" }
+    $rzE = @($tailE | Where-Object { $_.Contains("resize session") }).Count
+    if ($rzE -eq 0) { Ok "(E) no resize line on the rows-split restore" } else { Bad "(E) resizes" "$rzE lines" }
+    if (@($tailE | Where-Object { $_.Contains("panes: restoring a Some(Rows) split, focus 1") }).Count -ge 1) { Ok "(E) the GUI restored the rows split with the focus on pane 1" } else { Bad "(E) log" (($tailE | Where-Object { $_.Contains("panes:") } | Select-Object -Last 2) -join " | ") }
+    Stop-Both
+
+    Remove-Item -Recurse -Force "$W\state\tabs" -ErrorAction SilentlyContinue
+    New-Item -ItemType Directory -Force "$W\state\tabs" | Out-Null
+    Write-Lf $last ("# panes.ps1`n#layout cols=0,0.5,1 rows=0,1 cells=0,0,1,1;1,0,2,1 focus=1`n" + (Pane-Row "f0" 0 $true) + "`n" + (Pane-Row "f1" 1 $true) + "`n")
+    $lF = (Log-Lines).Count
+    Start-PaneGui @("--cols", "140", "--rows", "30", "--start-folder", "launch")
+    [void](Wait-For 15 { (Sess-In "f0") -and (Sess-In "f1") })
+    Start-Sleep 2
+    $sF0 = Sess-In "f0"; $sF1 = Sess-In "f1"
+    $tailF = @(Log-Lines | Select-Object -Skip $lF)
+    if ($sF1 -and [int]$sF1.cols -ge 100 -and [int]$sF1.cols -lt 161) { Ok "(F) narrow window restore: the focused pane alone is full width ($($sF1.cols)x$($sF1.rows))" } else { Bad "(F) fold" "$(if ($sF1) { "$($sF1.cols)x$($sF1.rows)" } else { 'none' })" }
+    if ($sF1 -and ([int]$sF1.rows -eq ($rr - 1) -or [int]$sF1.rows -eq ($rr - 2))) { Ok "(F) the folded pane shows its tab row ($($sF1.rows) rows of $rr)" } else { Bad "(F) fold rows" "$(if ($sF1) { $sF1.rows } else { 'none' }) of $rr" }
+    if ($sF0 -and $sF1 -and "$($sF0.cols)x$($sF0.rows)" -eq "$($sF1.cols)x$($sF1.rows)") { Ok "(F) the folded-away pane's tab already has the size it gets when shown ($($sF0.cols)x$($sF0.rows))" } else { Bad "(F) hidden size" "$(if ($sF0) { "$($sF0.cols)x$($sF0.rows)" } else { 'none' }) vs $(if ($sF1) { "$($sF1.cols)x$($sF1.rows)" } else { 'none' })" }
+    $rzF = @($tailF | Where-Object { $_.Contains("resize session") }).Count
+    if ($rzF -eq 0) { Ok "(F) no resize line on the folded restore" } else { Bad "(F) resizes" "$rzF lines" }
+    if (@($tailF | Where-Object { $_.Contains("panes: restoring a Some(Cols) split, focus 2") }).Count -ge 1) { Ok "(F) the side-by-side split is restored folded, the focus on pane 2" } else { Bad "(F) log" (($tailF | Where-Object { $_.Contains("panes:") } | Select-Object -Last 2) -join " | ") }
 } catch {
     Bad "script error" "$($_.InvocationInfo.ScriptName):$($_.InvocationInfo.ScriptLineNumber): $($_.Exception.Message)"
 } finally {
