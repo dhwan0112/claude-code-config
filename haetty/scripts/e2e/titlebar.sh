@@ -87,3 +87,4 @@ timeout 10 xdotool search --sync --onlyvisible --pid $GP > /dev/null; sleep 2
 grep "title buttons from" $W/gui.log | tail -1 | sed 's/^/  /'
 [ -n "$OUT" ] && pnmtopng $W/f.ppm > "$OUT/linux-x11-integrated-buttons-left.png"
 kill $GP 2>/dev/null; haetty_reap 20 $GP; haetty_stop_daemon "$BIN"
+exit $((F > 0))

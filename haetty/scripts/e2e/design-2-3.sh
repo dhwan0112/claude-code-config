@@ -65,3 +65,4 @@ echo "$R" | grep -qv "nongrey=0 " && ok "the question mark is coloured (check se
 kill $P; haetty_reap 20 $P; sleep 0.3
 haetty_stop_daemon "$BIN"
 echo "TOTAL p5: $pass passed, $fail failed"
+exit $((fail > 0))

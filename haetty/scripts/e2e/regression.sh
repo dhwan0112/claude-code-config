@@ -201,3 +201,4 @@ HAETTY_FONT_DIR=${HAETTY_E2E_FONT_DIR:-} bash "$E2E/dump-sample.sh" $BIN $OUT/ha
 echo "dump: $OUT/hangul-emoji.png"
 echo "TOTAL $TAG: $pass passed, $fail failed"
 haetty_stop_daemon "$BIN"
+exit $((fail > 0))

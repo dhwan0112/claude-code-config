@@ -97,3 +97,4 @@ sleep 6
 in_state $WT4 held && ok "at-once is ignored for a bypassing worker command: still held" || bad "bypass" "$(J)"
 mk "Fourth job"
 grep -q 'at most 3' $W/mcp.out && ok "the fourth open task is refused" || bad "fourth" "$(cat $W/mcp.out)"
+exit $((F > 0))

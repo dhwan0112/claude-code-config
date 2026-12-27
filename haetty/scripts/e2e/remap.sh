@@ -45,3 +45,4 @@ done
 if [ -n "$OUT" ]; then for f in before after1; do pnmtopng $W/$f.ppm > "$OUT/remap-$f.png" 2> /dev/null; done; fi
 kill $GP; haetty_reap 20 $GP; haetty_stop_daemon "$BIN"
 echo "TOTAL remap.sh: $P passed, $F failed"
+exit $((F > 0))

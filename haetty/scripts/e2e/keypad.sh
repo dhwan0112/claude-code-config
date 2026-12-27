@@ -43,3 +43,4 @@ if set_numlock off; then each "numlock-off DECKPAM" $OFF; else bad "Num Lock" "c
 : > $W/k/quit; sleep 0.5
 kill $GP 2>/dev/null; haetty_reap 20 $GP; haetty_stop_daemon "$BIN"
 echo "TOTAL keypad.sh: $P passed, $F failed"
+exit $((F > 0))

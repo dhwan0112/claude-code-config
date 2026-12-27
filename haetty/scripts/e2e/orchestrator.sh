@@ -82,3 +82,4 @@ rm $WT/new.txt; pal "remove a task"; key Return; sleep 0.8
 kill $GP 2>/dev/null; haetty_reap 20 $GP
 haetty_stop_daemon "$BIN"
 echo "TOTAL orchrun: $P passed, $F failed"
+exit $((F > 0))
