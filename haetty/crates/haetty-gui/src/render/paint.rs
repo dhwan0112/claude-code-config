@@ -218,6 +218,9 @@ impl Painter {
                 let t = m.stroke.max(1);
                 cv.fill(Rect::new(rect.x, top + m.cell_h - t, rect.w, t), fg);
             }
+            if f.has(CellFlags::PROGRAM_BAR) {
+                cv.fill(Rect::new(rect.x, top, (m.stroke * 2).max(2), m.cell_h), cell.underline_color.unwrap_or(fg));
+            }
             if f.has(CellFlags::HOLLOW_CURSOR) {
                 cv.frame(rect, m.stroke.max(1), cursor_color);
             }
@@ -820,6 +823,7 @@ mod tests {
                 console_host: false,
                 host: None,
                 program: None,
+                program_colour: None,
             },
             TabView {
                 name: "b",
@@ -831,6 +835,7 @@ mod tests {
                 console_host: false,
                 host: None,
                 program: None,
+                program_colour: None,
             },
         ];
         let info = ClaudeInfo { context_pct: Some(42.0), ..Default::default() };
@@ -1145,6 +1150,31 @@ mod tests {
             set(&mut s, x, y, Cell { bg: Some(BLUE), ..Default::default() });
         }
         s
+    }
+
+    #[test]
+    fn a_program_bar_cell_gets_a_two_stroke_bar_at_its_left_edge_in_its_own_colour() {
+        let Some(mut p) = painter() else { return };
+        let m = p.metrics();
+        let orange = Rgb { r: 0xd9, g: 0x77, b: 0x57 };
+        let mut s = snap(2, 1);
+        set(
+            &mut s,
+            1,
+            0,
+            Cell { flags: CellFlags(CellFlags::PROGRAM_BAR), underline_color: Some(orange), ..Default::default() },
+        );
+        let cv = padded(&mut p, &s, PaddingColor::Background, false, 6);
+        let (c, bg) = (crate::render::canvas::pack(orange), crate::render::canvas::pack(BG));
+        let x0 = 6 + m.cell_w;
+        let bar = (m.stroke * 2).max(2);
+        for y in [6, 6 + m.cell_h / 2, 6 + m.cell_h - 1] {
+            assert_eq!(cv.get(x0, y), c, "bar at the cell's left edge, row {y}");
+            assert_eq!(cv.get(x0 + bar - 1, y), c);
+            assert_eq!(cv.get(x0 + bar, y), bg, "only {bar} px wide");
+            assert_eq!(cv.get(x0 - 1, y), bg, "nothing in the cell before");
+        }
+        assert_eq!(cv.get(6, 6), bg);
     }
 
     #[test]

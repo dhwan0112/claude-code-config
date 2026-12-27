@@ -1,6 +1,7 @@
 use haetty_core::{Cell, CellFlags, Cursor, Rgb, Snapshot, Width};
 use haetty_proto::wire::{Attention, ClaudeInfo};
 
+use crate::config::ProgramColour;
 use crate::keymap::{Action, Keymap};
 
 pub fn mix(a: Rgb, b: Rgb, t: u8) -> Rgb {
@@ -21,6 +22,7 @@ pub struct Greys {
     pub removed: Rgb,
     pub keyword: Rgb,
     pub number: Rgb,
+    pub colour_mark: ProgramColour,
 }
 
 impl Greys {
@@ -37,7 +39,12 @@ impl Greys {
             removed: palette[1],
             keyword: palette[3],
             number: palette[6],
+            colour_mark: ProgramColour::Off,
         }
+    }
+
+    pub fn with_colour_mark(self, colour_mark: ProgramColour) -> Greys {
+        Greys { colour_mark, ..self }
     }
 
     pub fn syntax(&self, class: crate::syntax::Class) -> Rgb {
@@ -57,19 +64,71 @@ impl Greys {
     }
 }
 
-pub fn tab_name(title: &str, program: &str) -> String {
+fn without_state_glyph(title: &str) -> &str {
     let t = title.trim();
     let mut chars = t.chars();
-    let stripped = match (chars.next(), chars.next()) {
+    match (chars.next(), chars.next()) {
         (Some(c), Some(' ')) if is_state_glyph(c) => chars.as_str().trim(),
         (Some(c), None) if is_state_glyph(c) => "",
         _ => t,
-    };
-    if !stripped.is_empty() {
+    }
+}
+
+pub fn tab_name(title: &str, program: &str) -> String {
+    let stripped = without_state_glyph(title);
+    if !stripped.is_empty() && !exe_title(stripped) {
         return stripped.to_string();
     }
     let p = program.rsplit(['/', '\\']).next().unwrap_or(program);
     p.strip_suffix(".exe").unwrap_or(p).to_string()
+}
+
+pub fn absolute(path: &str) -> bool {
+    let b = path.as_bytes();
+    path.starts_with('/')
+        || path.starts_with("\\\\")
+        || (b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && matches!(b[2], b'\\' | b'/'))
+}
+
+pub fn exe_title(title: &str) -> bool {
+    let t = title.trim();
+    let lower = t.to_ascii_lowercase();
+    let end = match lower.find(".exe - ") {
+        Some(i) if !t[i + 7..].trim().is_empty() => i + 4,
+        _ => t.len(),
+    };
+    absolute(t) && lower[..end].ends_with(".exe")
+}
+
+const SHELLS: [&str; 15] = [
+    "bash",
+    "zsh",
+    "fish",
+    "sh",
+    "dash",
+    "ksh",
+    "tcsh",
+    "csh",
+    "nu",
+    "pwsh",
+    "powershell",
+    "cmd",
+    "elvish",
+    "xonsh",
+    "wsl",
+];
+
+pub fn path_title(title: &str, program: &str) -> bool {
+    let t = without_state_glyph(title);
+    if t.is_empty() || exe_title(t) {
+        return true;
+    }
+    if !absolute(t) {
+        return false;
+    }
+    let base = t.rsplit(['/', '\\']).next().unwrap_or(t).to_ascii_lowercase();
+    let base = base.strip_suffix(".exe").unwrap_or(&base);
+    SHELLS.contains(&base) || (!program.is_empty() && t.eq_ignore_ascii_case(program))
 }
 
 fn is_state_glyph(c: char) -> bool {
@@ -189,6 +248,7 @@ pub struct TabView<'a> {
     pub console_host: bool,
     pub host: Option<String>,
     pub program: Option<&'static str>,
+    pub program_colour: Option<Rgb>,
 }
 
 pub fn tab_share(cols: usize, n: usize) -> usize {
@@ -228,7 +288,21 @@ fn tab_bar_in(tabs: &[TabView], active: usize, cols: usize, g: Greys, focused: b
             _ => None,
         };
         let num = format!("{} ", i + 1);
-        let mut cx = put(&mut row[..end], x + 1, &num, fg, bg, bold);
+        let mut first = x + 1;
+        if let Some(colour) = t.program_colour {
+            match g.colour_mark {
+                ProgramColour::Off => {}
+                ProgramColour::Dot => {
+                    put(&mut row[..end], x, "•", colour, bg, false);
+                    first = x + 2;
+                }
+                ProgramColour::Line => {
+                    row[x].flags.0 |= CellFlags::PROGRAM_BAR;
+                    row[x].underline_color = Some(colour);
+                }
+            }
+        }
+        let mut cx = put(&mut row[..end], first, &num, fg, bg, bold);
         if t.observed {
             cx = put(&mut row[..end], cx, "◦ ", g.dim, bg, false);
         }
@@ -1191,6 +1265,7 @@ mod tests {
                 console_host: false,
                 host: None,
                 program: None,
+                program_colour: None,
             },
             TabView {
                 name: "two",
@@ -1202,6 +1277,7 @@ mod tests {
                 console_host: false,
                 host: None,
                 program: None,
+                program_colour: None,
             },
         ];
         let row = tab_bar(&tabs, 0, 40, g);
@@ -1225,6 +1301,7 @@ mod tests {
             console_host: false,
             host: Some(crate::tsway::host_mark("pauli", ts)),
             program: None,
+            program_colour: None,
         };
         let text = |row: &[Cell]| -> String {
             row.iter().map(|c| if c.text.is_empty() { " " } else { c.text.as_str() }).collect()
@@ -1252,6 +1329,7 @@ mod tests {
             console_host: false,
             host: None,
             program,
+            program_colour: None,
         };
         let text = |row: &[Cell]| -> String {
             row.iter().map(|c| if c.text.is_empty() { " " } else { c.text.as_str() }).collect()
@@ -1269,6 +1347,165 @@ mod tests {
     }
 
     #[test]
+    fn a_title_that_is_only_an_executable_path_falls_back_to_the_program_name() {
+        let ps = r"C:\WINDOWS\System32\WindowsPowerShell\v1.0\powershell.exe";
+        assert_eq!(tab_name(ps, "powershell.exe"), "powershell");
+        assert_eq!(tab_name(&format!("{ps} - agy"), "powershell.exe"), "powershell");
+        assert_eq!(tab_name(&format!("⠋ {ps}"), r"C:\Windows\System32\cmd.exe"), "cmd");
+        assert_eq!(tab_name(r"c:\tools\AGY.EXE - x", "cmd.exe"), "cmd");
+        assert_eq!(tab_name("", "/usr/bin/zsh"), "zsh");
+        assert_eq!(tab_name("/usr/bin/agy.exe", "agy"), "agy");
+        assert_eq!(tab_name("build agy.exe", "cmd.exe"), "build agy.exe");
+        assert_eq!(tab_name("agy.exe - x", "cmd.exe"), "agy.exe - x", "only an absolute path is taken for a path");
+        assert_eq!(tab_name("fix the bug", "powershell.exe"), "fix the bug");
+        assert_eq!(tab_name("~/src/app", "zsh"), "~/src/app");
+        assert_eq!(tab_name("日本語.exe - ü", "cmd.exe"), "日本語.exe - ü");
+    }
+
+    #[test]
+    fn path_titles_are_empty_executable_paths_shell_paths_or_the_program_s_own_path() {
+        let ps = r"C:\WINDOWS\System32\WindowsPowerShell\v1.0\powershell.exe";
+        for t in [
+            "",
+            "  ",
+            ps,
+            "C:\\x\\agy.exe - agy",
+            "/bin/zsh",
+            "/usr/bin/fish",
+            r"C:\Windows\system32\CMD.EXE",
+            "● /bin/bash",
+        ] {
+            assert!(path_title(t, "powershell.exe"), "{t:?}");
+        }
+        assert!(path_title("/home/u/.local/bin/agy", "/home/u/.local/bin/agy"), "the program's own path");
+        for t in ["agy", "zsh", "fix the bug", "~/src/app", "/home/u/src/app", "/home/u/.local/bin/agy"] {
+            assert!(!path_title(t, "powershell.exe"), "{t:?}");
+        }
+    }
+
+    fn coloured(colour: Option<Rgb>, name: &'static str, attention: Attention) -> TabView<'static> {
+        TabView {
+            name,
+            exited: false,
+            attention,
+            observed: false,
+            clear: false,
+            mail: false,
+            console_host: false,
+            host: None,
+            program: None,
+            program_colour: colour,
+        }
+    }
+
+    const ORANGE: Rgb = Rgb { r: 0xd9, g: 0x77, b: 0x57 };
+    const BLUE: Rgb = Rgb { r: 0x4e, g: 0x8f, b: 0xf8 };
+
+    fn plain_text(row: &[Cell]) -> String {
+        row.iter().map(|c| if c.text.is_empty() { " " } else { c.text.as_str() }).collect()
+    }
+
+    #[test]
+    fn the_colour_dot_comes_first_in_the_tab_then_a_space_and_never_the_wait_glyph() {
+        let g = Greys::from(FG, BG).with_colour_mark(ProgramColour::Dot);
+        let tabs = [
+            coloured(Some(ORANGE), "claude", Attention::None),
+            coloured(Some(BLUE), "agy", Attention::Wait),
+            coloured(None, "zsh", Attention::None),
+        ];
+        let row = tab_bar(&tabs, 0, 60, g);
+        let t = plain_text(&row);
+        assert!(t.starts_with("• 1 claude"), "{t:?}");
+        assert_eq!((row[0].fg, row[0].bg), (Some(ORANGE), Some(g.bg)));
+        assert!(!row[0].flags.has(CellFlags::BOLD));
+        assert_eq!(row[1].text, "");
+        assert_eq!(row[20].text, "•", "the second tab starts at 20");
+        assert_eq!(row[20].fg, Some(BLUE));
+        assert_eq!(t.chars().nth(22), Some('2'));
+        let wait: Vec<usize> = (0..row.len()).filter(|i| row[*i].text == "●").collect();
+        assert_eq!(wait.len(), 1, "one wait mark: {t:?}");
+        assert_eq!(row[wait[0]].fg, Some(g.wait), "the state mark keeps its place and colour");
+        assert!(wait[0] > 22, "after the number, not before: {t:?}");
+        assert!(t.contains("● agy"), "{t:?}");
+        let shell = &row[40..];
+        assert!(plain_text(shell).starts_with(" 3 zsh"), "a tab without a colour keeps its layout: {t:?}");
+        assert!(row.iter().all(|c| !c.flags.has(CellFlags::PROGRAM_BAR)));
+    }
+
+    #[test]
+    fn the_colour_line_marks_the_left_edge_of_a_tab_without_taking_width() {
+        let g = Greys::from(FG, BG).with_colour_mark(ProgramColour::Line);
+        let tabs = [
+            coloured(Some(ORANGE), "claude", Attention::None),
+            coloured(Some(BLUE), "agy", Attention::Ask),
+            coloured(None, "zsh", Attention::None),
+        ];
+        let row = tab_bar(&tabs, 0, 60, g);
+        let plain = tab_bar(
+            &[
+                coloured(None, "claude", Attention::None),
+                coloured(None, "agy", Attention::Ask),
+                coloured(None, "zsh", Attention::None),
+            ],
+            0,
+            60,
+            g,
+        );
+        assert_eq!(plain_text(&row), plain_text(&plain), "no glyph and no width");
+        let bars: Vec<usize> = (0..row.len()).filter(|i| row[*i].flags.has(CellFlags::PROGRAM_BAR)).collect();
+        assert_eq!(bars, vec![0, 20]);
+        assert_eq!(row[0].underline_color, Some(ORANGE));
+        assert_eq!(row[20].underline_color, Some(BLUE));
+        assert!(row[0].flags.has(CellFlags::TAB_ACTIVE), "the active tab keeps its rule");
+        assert!(!row[20].flags.has(CellFlags::TAB_ACTIVE));
+        assert!(row.iter().any(|c| c.text == "?" && c.fg == Some(g.ask)), "the ask mark is as before");
+        for (a, b) in row.iter().zip(&plain) {
+            assert_eq!((a.fg, a.bg, &a.text), (b.fg, b.bg, &b.text));
+        }
+    }
+
+    #[test]
+    fn with_the_setting_off_or_without_a_colour_the_bar_is_what_it_was() {
+        let off = Greys::from(FG, BG);
+        let with = [coloured(Some(ORANGE), "claude", Attention::Wait), coloured(Some(BLUE), "agy", Attention::None)];
+        let without = [coloured(None, "claude", Attention::Wait), coloured(None, "agy", Attention::None)];
+        assert_eq!(tab_bar(&with, 1, 50, off), tab_bar(&without, 1, 50, off));
+        for style in [ProgramColour::Dot, ProgramColour::Line] {
+            assert_eq!(tab_bar(&without, 1, 50, off.with_colour_mark(style)), tab_bar(&without, 1, 50, off));
+        }
+    }
+
+    #[test]
+    fn a_narrow_tab_keeps_the_colour_mark_before_anything_else_is_cut() {
+        let tabs: Vec<TabView> = (0..9).map(|_| coloured(Some(ORANGE), "claude-code", Attention::Wait)).collect();
+        for style in [ProgramColour::Dot, ProgramColour::Line] {
+            let g = Greys::from(FG, BG).with_colour_mark(style);
+            let row = tab_bar(&tabs, 8, 54, g);
+            assert_eq!(tab_share(54, 9), 6);
+            for k in 0..9 {
+                let c = &row[k * 6];
+                match style {
+                    ProgramColour::Dot => assert_eq!((c.text.as_str(), c.fg), ("•", Some(ORANGE)), "tab {k}"),
+                    _ => assert_eq!(
+                        (c.flags.has(CellFlags::PROGRAM_BAR), c.underline_color),
+                        (true, Some(ORANGE)),
+                        "tab {k}"
+                    ),
+                }
+            }
+            let t = plain_text(&row[..6]);
+            if style == ProgramColour::Dot {
+                assert!(t.starts_with("• 1 "), "number stays after the dot: {t:?}");
+            }
+            let last = tab_bar(&tabs[..1], 0, 3, g);
+            match style {
+                ProgramColour::Dot => assert_eq!(last[0].text, "•"),
+                _ => assert!(last[0].flags.has(CellFlags::PROGRAM_BAR)),
+            }
+        }
+    }
+
+    #[test]
     fn a_tab_in_windows_own_console_host_has_one_dim_mark_and_other_tabs_none() {
         let g = Greys::from(FG, BG);
         let tab = |name, console_host| TabView {
@@ -1281,6 +1518,7 @@ mod tests {
             console_host,
             host: None,
             program: None,
+            program_colour: None,
         };
         let plain = tab_bar(&[tab("one", false), tab("two", false)], 0, 40, g);
         let marked = tab_bar(&[tab("one", false), tab("two", true)], 0, 40, g);
@@ -1310,6 +1548,7 @@ mod tests {
                 console_host: false,
                 host: None,
                 program: None,
+                program_colour: None,
             },
             TabView {
                 name: "two",
@@ -1321,6 +1560,7 @@ mod tests {
                 console_host: false,
                 host: None,
                 program: None,
+                program_colour: None,
             },
         ];
         let row = tab_bar(&tabs, 0, 40, g);
@@ -1495,6 +1735,7 @@ mod tests {
             console_host: false,
             host: None,
             program: None,
+            program_colour: None,
         };
         let bar = tab_bar(&[tv("a"), tv("b")], 1, 4, g);
         let out = Compose {
@@ -1591,6 +1832,7 @@ mod tests {
             console_host: false,
             host: None,
             program: None,
+            program_colour: None,
         };
         let tabs = [tv(label), tv("z")];
         if focused {
@@ -1796,6 +2038,7 @@ mod tests {
             console_host: false,
             host: None,
             program: None,
+            program_colour: None,
         };
         let marked = text(&tab_bar(std::slice::from_ref(&tab), 0, 40, g));
         assert!(marked.contains("/clear"), "{marked}");
@@ -1816,6 +2059,7 @@ mod tests {
             console_host: false,
             host: None,
             program: None,
+            program_colour: None,
         };
         let row = tab_bar(&[tv("one"), tv("two"), tv("three")], 1, 60, g);
         assert!(row.iter().all(|c| c.bg == Some(g.bg)), "no band: the terminal's background everywhere");
@@ -1841,6 +2085,7 @@ mod tests {
                 console_host: false,
                 host: None,
                 program: None,
+                program_colour: None,
             },
             TabView {
                 name: "b",
@@ -1852,6 +2097,7 @@ mod tests {
                 console_host: false,
                 host: None,
                 program: None,
+                program_colour: None,
             },
             TabView {
                 name: "c",
@@ -1863,6 +2109,7 @@ mod tests {
                 console_host: false,
                 host: None,
                 program: None,
+                program_colour: None,
             },
         ];
         let row = tab_bar(&tabs, 0, 60, g);
@@ -1886,6 +2133,7 @@ mod tests {
                 console_host: false,
                 host: None,
                 program: None,
+                program_colour: None,
             },
             TabView {
                 name: "b",
@@ -1897,6 +2145,7 @@ mod tests {
                 console_host: false,
                 host: None,
                 program: None,
+                program_colour: None,
             },
             TabView {
                 name: "c",
@@ -1908,6 +2157,7 @@ mod tests {
                 console_host: false,
                 host: None,
                 program: None,
+                program_colour: None,
             },
         ];
         let mut seen = vec![];

@@ -407,6 +407,7 @@ keybind = ctrl+shift+n=new_tab
 | `ide-integration` | `true` / `false` — haetty acts as Claude Code's editor in new Claude Code tabs: an Edit or Write it asks about also shows in the diff overlay, answered with `a` (accept) or `d` (reject). Unofficial protocol, may break with any Claude Code release ([Claude Code integration](#claude-code-integration)); needs `claude-integration` | `false` |
 | `program-status` | `on` / `off` — new tabs answer the Program Status Protocol (OSC 7501) that Claude Code 2.1.295 and later asks about; an SSH tab to a host without haetty's daemon then gets its `●` and `?` marks from the program's own reports. Observation only: nothing is answered, held or run because of them. Claude Code leaves its status glyph out of the title when the terminal answers | `off` |
 | `programs` | `on` / `off` — tabs running agy, OpenCode or Codex show their state (working, waits, asks, done, error) in the tab bar, the sidebar, Fleet and `haetty wait event`. agy and Codex report it through `haetty program-hook PROGRAM`, a hook line you add to the program's own config by hand ([Other agent programs](#other-agent-programs-agy-opencode-codex)); OpenCode reports it through OSC 7501 (`app=opencode`), which new tabs answer when this is on. Observation only: nothing is answered, sent, held or run because of a state, and no program's login, token or password is read | `off` |
+| `program-colour` | `off` / `dot` / `line` — a colour at the left of each tab that says which program runs there: orange Claude Code, blue agy, green Codex, violet OpenCode, white Grok and Cursor (a dark grey on a light theme, where white would vanish); a plain shell tab gets none. `dot` is a small dot before the tab number, `line` a 2 px bar at the tab's left edge that takes no width. The colour names the program kind only and is kept apart from the state marks (`●`, `?`); a program is known by the tab's Claude state, by its program mark or by its file name. The colours are one table in `programcolour.rs`. Nothing is read from the program | `off` |
 | `worker-command` | the orchestrator's worker: a program and its arguments, space-separated; quote a word with spaces (DESIGN.md §8.1), never the whole value: `worker-command = claude --model opus`, `worker-command = "/opt/my tools/claude" --model opus`; `"claude --model opus"` is one program name, and starting a worker then says so in one line | `claude` |
 | `merge-gate` | the check `haetty merge TASK` runs in the task's worktree after the rebase and before the fast-forward: a program and its arguments, space-separated and quoted like `worker-command` (no shell: no `&&`, pipes or `$VARIABLES`; for those name a script), e.g. `merge-gate = cargo test --workspace`. Its exit status decides: 0 goes on to the fast-forward, any other leaves the base branch where it was and the task's branch rebased. Empty runs no gate (file only) | no gate |
 | `ssh-host.NAME.dir` | the folder a connection to the SSH host NAME (as the Hosts screen names it) opens in (file only, one line per host) | the remote login folder |
@@ -938,6 +939,39 @@ Limits you should know:
 - OpenCode's server is password-protected, and haetty sends no password: it does not read OpenCode's files or `OPENCODE_PASSWORD`. When the server answers 401 haetty logs "OpenCode's server wants its password; haetty sends none" once and stops until the daemon starts again. Today the stream therefore works only on a server that does not ask (whether haetty may be given the password is your decision, still open).
 - `done` and `error` badges in OpenCode's own OSC 7501 output need `"experimental": { "terminal-results": true }` in OpenCode's `cli.json`. Without it OpenCode sends only idle, working and blocked, and those come through OSC 7501 without the event stream.
 - The events are volatile: those sent while haetty is not connected are lost, and the next one corrects the state.
+
+#### Tab colour and tab names for these programs
+
+`program-colour = off | dot | line` (default `off`, applied at once) puts a colour at the left of each tab that names
+the program running there: orange Claude Code, blue agy, green Codex, violet OpenCode, white Grok and Cursor's CLI. A
+plain shell tab gets none. `dot` is a small dot before the tab number, `line` a 2 px bar at the tab's left edge that
+takes no width. On a light theme (background luma 128 or more) the colours come from a second column of the same
+table and Grok and Cursor are a dark grey, because white would not show. The colour names only the program, never its
+state: `●` and `?` stay as they are, and a narrow tab keeps the colour before the name is cut. A program is known by
+the tab's Claude Code state, by its program mark (`programs = on`), or by the file name of the tab's program (`agy`,
+`opencode`, `codex`, `grok`, `cursor-agent`). Nothing is read from the program. All colours are in one table, the
+`PROGRAM_COLOURS` constant in `crates/haetty-gui/src/programcolour.rs`.
+
+A tab of one of these programs whose title is empty, a shell's path or the path of an `.exe` is named by the program
+(`agy`, `opencode`, `codex`, `grok`); a title the program sets itself, a name you gave the tab and Claude Code's session
+name stay. On Windows PowerShell shows its own path as the title, so an agy tab read `C:\WINDOWS\System3…`; any tab whose
+title is the absolute path of an `.exe`, or `...\X.exe - Y`, now falls back to its program's name (`powershell`).
+Two options of your own make the title say `agy` even without `programs = on`; haetty reads neither file:
+
+- agy's own `title` setting in `~/.gemini/antigravity-cli/settings.json` runs a command whose output is the title
+  (on Windows through `cmd /c`):
+
+  ```json
+  { "title": { "type": "command", "command": "echo agy" } }
+  ```
+
+- or a wrapper in your PowerShell `$PROFILE`, which sets the window title while agy runs and puts it back after:
+
+  ```powershell
+  function agy { $o = $Host.UI.RawUI.WindowTitle; $Host.UI.RawUI.WindowTitle = 'agy'; try { agy.exe @args } finally { $Host.UI.RawUI.WindowTitle = $o } }
+  ```
+
+Neither is tried on Windows yet.
 
 ### Orchestrator: tasks and workers
 

@@ -106,6 +106,7 @@ pub struct Config {
     pub ide_integration: bool,
     pub program_status: bool,
     pub programs: bool,
+    pub program_colour: ProgramColour,
     pub copy_on_select: CopyOnSelect,
     pub selection_clear_on_typing: bool,
     pub selection_esc: SelectionEsc,
@@ -177,6 +178,7 @@ impl Default for Config {
             ide_integration: false,
             program_status: false,
             programs: false,
+            program_colour: ProgramColour::Off,
             copy_on_select: CopyOnSelect::Primary,
             selection_clear_on_typing: true,
             selection_esc: SelectionEsc::Clear,
@@ -296,6 +298,13 @@ pub enum CopyOnSelect {
     Off,
     Primary,
     Both,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum ProgramColour {
+    #[default]
+    Off,
+    Dot,
+    Line,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SelectionEsc {
@@ -824,6 +833,18 @@ pub const SETTINGS: &[Setting] = &[
         line: "Tabs running agy, OpenCode or Codex show their state (observation only).",
         group: Group::Claude,
         when: When::NextStart,
+        panel: true,
+        cli: true,
+    },
+    Setting {
+        key: "program-colour",
+        kind: Kind::Choice(&["off", "dot", "line"]),
+        default: "off",
+        default_note: None,
+        doc: "`off` / `dot` / `line` — a colour at the left of each tab that says which program runs there: orange Claude Code, blue agy, green Codex, violet OpenCode, white Grok and Cursor (a dark grey on a light theme, where white would vanish); a plain shell tab gets none. `dot` is a small dot before the tab number, `line` a 2 px bar at the tab's left edge that takes no width. The colour names the program kind only and is kept apart from the state marks (`●`, `?`); a program is known by the tab's Claude state, by its program mark or by its file name. The colours are one table in `programcolour.rs`. Nothing is read from the program",
+        line: "A colour at the left of each tab names the program that runs there (dot or line).",
+        group: Group::Claude,
+        when: When::Live,
         panel: true,
         cli: true,
     },
@@ -1645,6 +1666,13 @@ impl Config {
             "ide-integration" => self.ide_integration = flag(),
             "program-status" => self.program_status = text() == "on",
             "programs" => self.programs = text() == "on",
+            "program-colour" => {
+                self.program_colour = match text().as_str() {
+                    "dot" => ProgramColour::Dot,
+                    "line" => ProgramColour::Line,
+                    _ => ProgramColour::Off,
+                }
+            }
             "copy-on-select" => {
                 self.copy_on_select = match text().as_str() {
                     "false" => CopyOnSelect::Off,
@@ -1823,6 +1851,12 @@ impl Config {
             "ide-integration" => b(self.ide_integration),
             "program-status" => (if self.program_status { "on" } else { "off" }).into(),
             "programs" => (if self.programs { "on" } else { "off" }).into(),
+            "program-colour" => match self.program_colour {
+                ProgramColour::Off => "off",
+                ProgramColour::Dot => "dot",
+                ProgramColour::Line => "line",
+            }
+            .into(),
             "copy-on-select" => match self.copy_on_select {
                 CopyOnSelect::Off => "false",
                 CopyOnSelect::Primary => "true",
@@ -2444,6 +2478,21 @@ mod tests {
     }
 
     #[test]
+    fn program_colour_parses_rejects_and_round_trips() {
+        let mut c = Config::default();
+        assert_eq!(c.program_colour, ProgramColour::Off);
+        assert_eq!(c.value("program-colour").as_deref(), Some("off"));
+        for (text, want) in [("dot", ProgramColour::Dot), ("line", ProgramColour::Line), ("off", ProgramColour::Off)] {
+            c.set("program-colour", text).unwrap();
+            assert_eq!(c.program_colour, want);
+            assert_eq!(c.value("program-colour").as_deref(), Some(text));
+        }
+        c.set("program-colour", "dot").unwrap();
+        assert!(c.set("program-colour", "bar").unwrap_err().starts_with("invalid value"));
+        assert_eq!(c.program_colour, ProgramColour::Dot, "a rejected value changes nothing");
+    }
+
+    #[test]
     fn selection_esc_parses_rejects_and_round_trips() {
         let mut c = Config::default();
         assert_eq!(c.selection_esc, SelectionEsc::Clear);
@@ -2491,6 +2540,7 @@ mod tests {
             ide_integration: false,
             program_status: false,
             programs: false,
+            program_colour: ProgramColour::Off,
             copy_on_select: CopyOnSelect::Primary,
             selection_clear_on_typing: true,
             selection_esc: SelectionEsc::Clear,

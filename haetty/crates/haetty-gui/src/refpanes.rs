@@ -58,6 +58,7 @@ fn bar(t: &Theme, spec: &Spec, cols: u16, focused: bool) -> Vec<Cell> {
             console_host: false,
             host: None,
             program: None,
+            program_colour: None,
         })
         .collect();
     if focused {

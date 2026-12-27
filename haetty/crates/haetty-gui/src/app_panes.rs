@@ -339,6 +339,7 @@ impl Win {
             console_host: t.console_host,
             host: t.bar_host(),
             program: t.program_label(),
+            program_colour: self.tab_colour(t, self.bar_background()),
         }
     }
 

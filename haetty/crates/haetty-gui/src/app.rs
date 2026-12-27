@@ -4,8 +4,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use haetty_core::theme::Theme;
-use haetty_core::TermColors;
 use haetty_core::{GridSize, Key, KeyInput, MouseAction, MouseButton, MouseInput, SessionEvent, Snapshot};
+use haetty_core::{Rgb, TermColors};
 use haetty_proto::paths::{osc7_remote_folder, Endpoint};
 use haetty_proto::query::{GitAnswer, GitScope, Query};
 use haetty_proto::wire::{rgb, Attention, ClaudeInfo, CreateSpec, SessionInfo, SessionState};
@@ -30,6 +30,7 @@ use crate::gitview;
 use crate::input::{self, RawKey, Wheel};
 use crate::keymap::{Action, Chord, Keymap};
 use crate::links;
+use crate::programcolour::{self, ProgramId};
 use crate::render::paint::{Look, Painter};
 use crate::render::soft::SoftRenderer;
 use crate::render::{PaddingStyle, Preedit, Renderer, Scene};
@@ -297,6 +298,25 @@ impl Tab {
         self.program_mark.filter(|_| self.claude.is_none() && self.exited.is_none())
     }
 
+    fn program_id(&self) -> Option<ProgramId> {
+        if self.claude.is_some() || haetty_cc::settings::is_claude(&self.spec.program) || self.unintegrated {
+            return Some(ProgramId::Claude);
+        }
+        if let Some(m) = self.program_mark() {
+            return Some(ProgramId::of_kind(m.program));
+        }
+        programcolour::of_program(&self.spec.program)
+    }
+
+    fn program_colour(&self, background: Rgb) -> Option<Rgb> {
+        self.program_id().map(|id| programcolour::colour(id, background))
+    }
+
+    fn program_title(&self, title: &str) -> Option<&'static str> {
+        let id = self.program_id().filter(|id| *id != ProgramId::Claude)?;
+        ui::path_title(title, &self.spec.program).then(|| id.name())
+    }
+
     fn program_label(&self) -> Option<&'static str> {
         self.program_mark().map(|m| m.program.short())
     }
@@ -373,7 +393,9 @@ impl Tab {
             _ if !session_name.is_empty() => session_name,
             _ if self.git_name.is_some() => self.git_name.clone().unwrap_or_default(),
             (Some(n), Some(t)) if t.trim().is_empty() => n.clone(),
-            (_, t) => ui::tab_name(t.unwrap_or_default(), &self.program),
+            (_, t) => self
+                .program_title(t.unwrap_or_default())
+                .map_or_else(|| ui::tab_name(t.unwrap_or_default(), &self.program), str::to_string),
         };
         match self.exited {
             Some(code) => format!("{name} [exited{}]", code.map(|c| format!(" {c}")).unwrap_or_default()),
@@ -459,6 +481,7 @@ struct Win {
     ide_integration: bool,
     program_status: bool,
     programs: bool,
+    program_colour: crate::config::ProgramColour,
     restore_claude: bool,
     restore_claude_args: bool,
     notifications: bool,
@@ -717,6 +740,7 @@ impl App {
             ide_integration: self.opts.config.ide_integration,
             program_status: self.opts.config.program_status,
             programs: self.opts.config.programs,
+            program_colour: self.opts.config.program_colour,
             restore_claude: self.opts.config.restore_claude,
             restore_claude_args: self.opts.config.restore_claude_args,
             notifications: self.opts.config.notifications,
@@ -1639,6 +1663,17 @@ impl Win {
         self.tabs.iter().find(|x| x.task.as_ref().is_some_and(|(id, _)| id.as_str() == task))
     }
 
+    fn tab_colour(&self, tab: &Tab, background: Rgb) -> Option<Rgb> {
+        match self.program_colour {
+            crate::config::ProgramColour::Off => None,
+            _ => tab.program_colour(background),
+        }
+    }
+
+    fn bar_background(&self) -> Rgb {
+        self.tab().snap.as_ref().map_or(self.theme.background, |s| s.default_bg)
+    }
+
     fn clear_mark(&self, tab: &Tab) -> bool {
         tab.task.is_some()
             && self
@@ -2558,7 +2593,8 @@ impl Win {
         let empty = Snapshot { default_fg: fg, default_bg: bg, ..Default::default() };
         self.inline_update();
         let screen = self.tab().snap.as_ref().unwrap_or(&empty);
-        let g = ui::Greys::new(screen.default_fg, screen.default_bg, &self.theme.palette);
+        let g = ui::Greys::new(screen.default_fg, screen.default_bg, &self.theme.palette)
+            .with_colour_mark(self.program_colour);
         let names: Vec<String> = self.tabs.iter().map(Tab::name).collect();
         let bar = (self.top() > 0).then(|| {
             let views: Vec<TabView> = names
@@ -2575,6 +2611,7 @@ impl Win {
                     console_host: t.console_host,
                     host: t.bar_host(),
                     program: t.program_label(),
+                    program_colour: self.tab_colour(t, g.bg),
                 })
                 .collect();
             if self.integrated {
@@ -4323,5 +4360,61 @@ mod tests {
         let mut gone = tab(Some(ProgramState::Asking), ProgramKind::Agy);
         gone.exited = Some(Some(0));
         assert_eq!((gone.mark(), gone.program_label()), (Attention::None, None), "an exited tab shows nothing");
+    }
+
+    #[test]
+    fn a_program_tab_with_a_path_title_is_named_by_the_program_and_a_real_title_or_name_wins() {
+        use super::{ProgramId, Tab, TabSpec};
+        use haetty_core::GridSize;
+        use haetty_core::Rgb;
+        use haetty_proto::wire::{ProgramKind, ProgramMark, ProgramSource, ProgramState};
+        use haetty_proto::RemoteSession;
+        let ps = r"C:\WINDOWS\System32\WindowsPowerShell\v1.0\powershell.exe";
+        let tab = |program: &str, kind: Option<ProgramKind>| {
+            let spec = TabSpec { program: program.into(), ..TabSpec::default() };
+            let mut t = Tab::new(RemoteSession::unreachable("s1"), spec, GridSize::new(80, 24), false, None);
+            t.program_mark = kind.map(|program| ProgramMark {
+                program,
+                state: ProgramState::Waiting,
+                source: ProgramSource::Hooks,
+                since_ms: 1,
+            });
+            t
+        };
+        let agy = tab("powershell.exe", Some(ProgramKind::Agy));
+        assert_eq!(agy.program_id(), Some(ProgramId::Agy));
+        for title in [ps, &format!("{ps} - agy"), "", "  ", "/bin/zsh", r"c:\windows\system32\cmd.exe"] {
+            assert_eq!(agy.name_from(Some(title)), "agy", "{title:?}");
+        }
+        assert_eq!(agy.name_from(None), "agy");
+        assert_eq!(agy.name_from(Some("fix the bug")), "fix the bug", "a title the program set stays");
+        assert_eq!(agy.name_from(Some("agy")), "agy");
+        let mut named = tab("powershell.exe", Some(ProgramKind::Agy));
+        named.custom_name = Some("mine".into());
+        assert_eq!(named.name_from(Some(ps)), "mine", "a custom name wins");
+        let mut spec_named = tab("powershell.exe", Some(ProgramKind::Codex));
+        spec_named.spec.name = Some("saved".into());
+        assert_eq!(spec_named.name_from(Some("")), "saved", "a saved name still stands in for a blank title");
+        assert_eq!(spec_named.name_from(Some(ps)), "codex");
+        let own = tab("/home/u/.local/bin/opencode", None);
+        assert_eq!(own.program_id(), Some(ProgramId::OpenCode));
+        assert_eq!(own.name_from(Some("/home/u/.local/bin/opencode")), "opencode");
+        assert_eq!(own.name_from(Some("")), "opencode");
+        let grok = tab("/home/u/.grok/bin/agent", None);
+        assert_eq!(grok.name_from(Some("")), "grok");
+        let shell = tab("powershell.exe", None);
+        assert_eq!(shell.program_id(), None);
+        assert_eq!(shell.name_from(Some(ps)), "powershell", "a plain shell tab is named by its program");
+        assert_eq!(shell.name_from(Some("~/src")), "~/src");
+        assert_eq!(shell.program_colour(Rgb { r: 20, g: 20, b: 20 }), None);
+        let claude = tab("claude", None);
+        assert_eq!(claude.program_id(), Some(ProgramId::Claude));
+        assert_eq!(claude.name_from(Some("")), "claude");
+        assert_eq!(claude.name_from(Some("fix")), "fix");
+        let dark = Rgb { r: 20, g: 20, b: 20 };
+        assert_eq!(agy.program_colour(dark), Some(crate::programcolour::colour(ProgramId::Agy, dark)));
+        let mut gone = tab("powershell.exe", Some(ProgramKind::Agy));
+        gone.exited = Some(Some(0));
+        assert_eq!(gone.name_from(Some(ps)), "powershell [exited 0]", "an exited tab has no program mark any more");
     }
 }

@@ -54,6 +54,7 @@ mod newtab;
 mod panes;
 mod procview;
 mod profiles;
+mod programcolour;
 mod ps;
 #[cfg(test)]
 mod reftest;

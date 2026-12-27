@@ -58,6 +58,7 @@ The winit application: one window with tabs. Each tab is a session in the daemon
 - `UiState`: the sidebar's window state in the `ui` file of the state directory, `key = value` (stage PH). The status panel's old keys `status-panel` and `status-panel-width` are not read; the sidebar shows by default.
 - Observe-only readers (DESIGN.md §6.1): the daemon keeps the `observable` flag; the window keeps a copy for the tab bar. `observe-new-tabs` makes new tabs observable.
 - Programs (stage programs): with `programs = on` (`Win.programs`) `Tab.program_mark` is the daemon's `ProgramMark` of a tab, read from the attached session in `refresh` (`DaemonMsg::Program`) and seeded from the session list when a window reattaches. `Tab::mark()` returns the mark's attention (Asking is `?`, Waiting, Done and Error are `●`, Working none) for a tab with no Claude state and no exit; `program_label()` is the short name (`agy`, `oc`, `cx`) the tab bar draws, `program_lead()` the sidebar line (`codex · asks · hooks`). New local tabs get `CreateSpec.program_status` when `programs` or `program-status` is on; the window keeps a tab's raw OSC 7501 record (`Tab.program_status`, the generic mark of an SSH tab and the sidebar's status-only line) only when `program-status` itself is on, so `programs = on` alone shows no generic marks. `asking()` and the input hold never read the program mark (`an_osc_7501_record_is_a_mark_only` greps for it); notifications (`attention_changed`) stay Claude-only.
+- Program colour (stage programs): `Tab::program_id()` is Claude for a tab with Claude state, a `claude` program (`settings::is_claude`) or the existing foreground check (`Tab.unintegrated`), else the program mark's kind, else `programcolour::of_program(spec.program)`; no new timer and no new `/proc` read, and on Windows only the tab's program and the mark. `App.program_colour` (setting `program-colour`, applied live) gates it: `off` fills `TabView.program_colour` with `None`; otherwise `tab_colour(tab, bg)` is `programcolour::colour(id, bg)` with the active screen's background, and `ui::Greys.colour_mark` (`with_colour_mark`) carries the variant to `tab_bar`. `Tab::name_from` takes the program's short name (`agy`, `opencode`, `codex`, `grok`; never for Claude) for a known non-Claude program when the title is empty, a shell's path, an `.exe` path or the program's own path (`ui::path_title`), after the custom name, Claude's session name, the git name and the saved `spec.name` of a blank title.
 
 ### `crates/haetty-gui/src/app_conn.rs`
 
@@ -329,6 +330,7 @@ Tests check:
 - Themes: a file in `<config>/themes` by name (its bad line reported), by relative path, unknown falls back with a message; colour lines before `theme =` still override.
 - A window started inside tmux does not give its tabs that terminal's variables (R2's candidate check: an SSH tab got `tmux-256color`).
 - `programs` (`off`/`on`, default `off`, group Claude, next start, panel and CLI): tabs running agy, OpenCode or Codex show their state. `programs_on()` reads the config file (for `haetty program-hook`). The README's setting table is generated from `SETTINGS` (`HAETTY_UPDATE_README=1 cargo test -p haetty-gui config_table`).
+- `program-colour` (`off`/`dot`/`line`, default `off`, group Claude, live, panel and CLI): the colour mark at the left of each tab (`ProgramColour`, `Config.program_colour`); see `programcolour.rs`.
 
 ### `crates/haetty-gui/src/config_edit.rs`
 
@@ -852,6 +854,17 @@ The Processes overlay (stage TM, DESIGN.md §2.1, design/16 §16.5): the process
 - `next_ms` is when the window should next wake: the next read, or the end of a TERM note.
 - `ended` takes the daemon's answer to the last `End`: the signal it sent, or why it sent none.
 
+### `crates/haetty-gui/src/programcolour.rs`
+
+The colour that names a tab's program (setting `program-colour`, README "Tab colour and tab names for these programs"). The colours are one table; nothing is read from the program.
+
+- `ProgramId` (GUI side, not on the wire): `Claude`, `Agy`, `OpenCode`, `Codex`, `Grok` (Grok Build, which Cursor's CLI now is). `name()` is the short program name (`claude`, `agy`, `opencode`, `codex`, `grok`) a tab is named by; `of_kind(ProgramKind)` maps a program mark's kind.
+- `PROGRAM_COLOURS: &[(ProgramId, Rgb dark, Rgb light)]` is the table, the only place to change a colour. Dark column: Claude `#d97757`, agy `#4e8ff8`, Codex `#10a37f`, Grok `#e8e8e8`; light column: Claude `#c2410c`, agy `#1d4ed8`, Codex `#047857`, Grok `#4a4a4a` (white is invisible on a light theme, so the light column has a dark grey).
+- `OPENCODE_CANDIDATES`: A violet `#8b5cf6` and B magenta `#d946ef` (same value in both columns, at least 3:1 on both). The table's OpenCode row uses A until the person picks.
+- `colour(id, background)`: the light column when the background's luma (`0.2126 r + 0.7152 g + 0.0722 b`) is 128 or more, as `chrome::theme_for` decides, else the dark column.
+- `of_program(path)`: by the file name, case-insensitive: `agy`, `agy.exe`, `opencode`, `opencode.exe`, `codex`, `codex.exe` and for Grok `grok`, `grok.exe`, `gork`, `cursor-agent`, `agent-host`; `agent` or `agent.exe` only when a folder of its path is `.grok` or `cursor-agent`. Claude is not here (`settings::is_claude`).
+- Tests: every colour is at least 3:1 on its column's backgrounds (the three built-in themes for dark, `#ffffff` `#fafafa` `#f0f0f0` for light, with `render/contrast.rs`), white would vanish on the light ones, the column switch at luma 128, one row per program, the file-name table.
+
 ### `crates/haetty-gui/src/ps.rs`
 
 `haetty ps [--json] [SESSION]` (stage TM): the processes of the running sessions of the local daemon, asked of it as Control (the person's own command line gets command lines; the MCP tool and Observe never do). Nothing is read until the command runs.
@@ -1167,6 +1180,8 @@ Everything haetty draws itself, as cells (DESIGN.md §1.3, §2): the tab bar, th
 - Exceptions: Claude Code's attention marks (theme colour 3 waiting for you, colour 9 `?` asks you, after ccx), usage near a limit in the status row (the same two), and the diff view's tints (colours 2 and 1).
 - `Greys::new`: `fg`/`bg` are the screen's default colours, `palette` is the theme's 0-15. `wait` is colour 3 (amber `●`, usage 80 % and over), `ask` is colour 9 (`?`, usage 95 % and over), `added`/`removed` are colours 2 and 1.
 - `tab_name`: Claude Code prefixes its title with a state glyph and a space ("✳ Claude Code", a Braille spinner while it works); one leading symbol plus a space is dropped. Empty gives the program's file name.
+- `tab_name` (stage programs): a title that is an absolute path to an `.exe`, or `X.exe - Y` with such a path (Windows PowerShell's title, `...\powershell.exe - agy`), counts as empty, so the program's file name is used (`powershell`). `path_title(title, program)` is that test plus an empty title, a shell's absolute path (`/bin/zsh`, `...\cmd.exe`) and the program's own path; `Tab::name_from` uses it to name a known program tab by the program.
+- Program colour: `TabView.program_colour: Option<Rgb>` (None for shells, unknown programs and when the setting is off) and `Greys.colour_mark` (`ProgramColour`, `Off` from `Greys::new`; `with_colour_mark`). `Dot`: a `•` in the colour in the tab's first cell and a space, so the number starts one cell later (a tab without a colour keeps its layout; the name is cut before the dot); never the wait glyph `●`. `Line`: the first cell gets `CellFlags::PROGRAM_BAR` and the colour in `underline_color`; the painter draws a bar of two strokes (2 px at scale 1) at the cell's left edge over its height; no glyph and no width. The state marks, badges and the active tab's rule stay as they are. With `Off` or `None` the row is cell for cell what it was.
 - `fit_left`: cut at the start with `…` when longer than `w` cells.
 - `put`: wide characters take two cells; clipped at the row end; returns the column after the text.
 - `TabView`: `observed` is a dim `◦` (observe-only readers may see the tab, DESIGN.md §6.1); `clear` is a dim `/clear` at the right end of the share once a worker's context passed `clear-hint` (a hint only); `mail` is a dim `✉` (messages wait for the tab's turn to end, stage PT); `console_host` is a dim `†` (Windows: the tab runs in Windows' own console host because the shipped ConPTY could not be used, stage PW) from the first frame to the last; `host` is an SSH tab's host, dim, after the name (stage P6).
