@@ -11,10 +11,10 @@ $script:OwnedByPid = @{}
 $W = New-HaettyRun "windowsrun" -NoDesktop
 if (-not $W) { throw "windows.ps1: no run folder (lib.ps1 failed)" }
 $W = (Get-Item -LiteralPath $W).FullName
-Copy-Item -LiteralPath $origExe "$W\bin\haetty.exe" -Force
+Copy-Item -LiteralPath $origExe "$W\bin\haetty.exe" -Force -ErrorAction Stop
 $origHeadless = Join-Path (Split-Path $origExe) "haetty-headless.exe"
 if (Test-Path -LiteralPath $origHeadless -PathType Leaf) {
-    Copy-Item -LiteralPath $origHeadless "$W\bin\haetty-headless.exe" -Force
+    Copy-Item -LiteralPath $origHeadless "$W\bin\haetty-headless.exe" -Force -ErrorAction Stop
 }
 $Exe = "$W\bin\haetty.exe"
 
@@ -173,6 +173,7 @@ public static class TabProg {
 '@
 $TP = "$W\bin\tabprog.exe"
 $ps5 = Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\powershell.exe"
+Remove-Item -LiteralPath $TP -Force -ErrorAction SilentlyContinue
 [IO.File]::WriteAllText("$W\tabprog.cs", $tabprogSrc, (New-Object Text.UTF8Encoding $false))
 & $ps5 -NoProfile -NonInteractive -Command "Add-Type -TypeDefinition ([IO.File]::ReadAllText('$W\tabprog.cs')) -OutputAssembly '$TP' -OutputType ConsoleApplication" | Out-Null
 if (-not (Test-Path -LiteralPath $TP)) { throw "windows.ps1: tabprog.exe was not built" }
@@ -430,12 +431,16 @@ function Stop-Pids([int[]]$Pids) {
     $ok
 }
 function Stop-Daemon {
-    $d = Daemon-Pid
+    $st = Status-Obj
+    if ($null -eq $st) { return $false }
+    $d = if ($st.daemon_pid) { [int]$st.daemon_pid } else { 0 }
+    if ($d -eq 0) { return $true }
+    Track-Pid $d $script:RunStart "$W\"
     Capture-Children
-    if ($d -gt 0 -and $script:OwnedByPid.ContainsKey($d)) {
+    if ($script:OwnedByPid.ContainsKey($d)) {
         return (Stop-Pids @($d))
     }
-    $d -eq 0
+    $false
 }
 function Teardown {
     Track-RunProcs
@@ -445,6 +450,7 @@ function Teardown {
         Track-Pid $wid $script:RunStart $Exe
         if ($script:OwnedByPid.ContainsKey($wid)) { $guis += $wid }
     }
+    Capture-Children
     [void](Stop-Pids $guis)
     $dOk = Stop-Daemon
     Track-RunProcs
@@ -564,7 +570,7 @@ try {
     if (Mirror-Is-W1) { Ok "(1) last.tsv: #windows w1,w2 and only w1's rows" } else { Bad "(1) mirror" "$(Win-Line $LASTF); $(Tabs-Of $LASTF) rows" }
 
     Start-Sleep 1
-    if ($ms -and $g0 -and (Grid-Of $ms) -eq $g0) { Ok "(1) the moved session keeps its grid ($g0)" } else { Bad "(1) moved grid" "ms='$ms' $g0 -> $(Grid-Of $ms)" }
+    if ($ms -and $g0 -match '^\d+x\d+$' -and (Grid-Of $ms) -eq $g0) { Ok "(1) the moved session keeps its grid ($g0)" } else { Bad "(1) moved grid" "ms='$ms' $g0 -> $(Grid-Of $ms)" }
     if ($ms -and (Sess-Of $W2F) -eq $ms) { Ok "(1) w2.tsv's session column names the moved session" } else { Bad "(1) w2 session" "'$(Sess-Of $W2F)' vs '$ms'" }
 
     K $g2 @("ctrl+shift+3")
@@ -596,7 +602,7 @@ try {
     [void](Start-Win)
     [void](Wait-For 20 { (Gui-Pids).Count -eq 2 -and (Tabs-Of $W1F) -eq 2 -and (Tabs-Of $W2F) -eq 2 -and (NRun) -eq 4 })
     $d1b = Daemon-Pid
-    if ($daemonDown -and $d1b -gt 0 -and $d1b -ne $d1a -and (Gui-Pids).Count -eq 2 -and (Rows4 $W1F) -eq $r1Rows -and (Rows4 $W2F) -eq $r2Rows) {
+    if ($daemonDown -and $d1a -gt 0 -and $d1b -gt 0 -and $d1b -ne $d1a -and (Gui-Pids).Count -eq 2 -and (Rows4 $W1F) -eq $r1Rows -and (Rows4 $W2F) -eq $r2Rows) {
         Ok "(1b) GUIs and daemon stopped (daemon $d1a -> $d1b), one start: two windows, w1.tsv and w2.tsv rows as before"
     } else {
         Bad "(1b) restore" "daemonDown=$daemonDown d=$d1a->$d1b $((Gui-Pids).Count) windows; w1 $(Tabs-Of $W1F) w2 $(Tabs-Of $W2F)"
@@ -634,15 +640,15 @@ try {
     } else {
         Bad "(2) shared" "w2Closed=$w2Closed gone=$(Gone $g2); S1 $(Field-Of $s1 'state') attached $(Field-Of $s1 'attached')"
     }
-    [void](Wait-For 10 { (Field-Of $s3 "state") -ne "running" })
-    if ($s3 -and (Field-Of $s3 "state") -ne "running") { Ok "(2) S3, shown only in w2, was closed" } else { Bad "(2) S3 kept" "$(Field-Of $s3 'state')" }
+    [void](Wait-For 10 { $null -ne (Status-Obj) -and (Field-Of $s3 "state") -ne "running" })
+    if ($null -ne (Status-Obj) -and $s3 -and (Field-Of $s3 "state") -ne "running") { Ok "(2) S3, shown only in w2, was closed" } else { Bad "(2) S3 kept" "$(Field-Of $s3 'state')" }
     if (-not (Gone $g1) -and (Gui-Pids).Count -eq 1) { Ok "(2) w1 still runs" } else { Bad "(2) w1" "$((Gui-Pids).Count) windows" }
     $c2 = Row-Field "w2" 12
     if ($c2 -and $c2 -ne "0") { Ok "(2) windows.tsv: w2 closed ($c2)" } else { Bad "(2) closed column" "'$c2'" }
     $r1Keep = Rows-Cols $W1F (0..3)
     $w1Closed = Close-Win $g1
-    [void](Wait-For 10 { (Field-Of $s1 "state") -ne "running" -and (Field-Of $s2 "state") -ne "running" })
-    if ($w1Closed -and $s1 -and $s2 -and (Field-Of $s1 "state") -ne "running" -and (Field-Of $s2 "state") -ne "running") {
+    [void](Wait-For 10 { $null -ne (Status-Obj) -and (Field-Of $s1 "state") -ne "running" -and (Field-Of $s2 "state") -ne "running" })
+    if ($w1Closed -and $null -ne (Status-Obj) -and $s1 -and $s2 -and (Field-Of $s1 "state") -ne "running" -and (Field-Of $s2 "state") -ne "running") {
         Ok "(2) the last window's close ends S1 and S2"
     } else {
         Bad "(2) last close" "w1Closed=$w1Closed S1 $(Field-Of $s1 'state'), S2 $(Field-Of $s2 'state')"
@@ -825,9 +831,9 @@ try {
         Bad "(9) together" "bothGone=$bothGone $((Gui-Pids).Count) windows, ids '$(Win-Ids)'"
     }
     $g1 = [int](Row-Field "w1" 2); $g2 = [int](Row-Field "w2" 2)
-    $g2Gone = Close-Win $g2
+    $g2Gone = if (Is-OurGui $g2) { Close-Win $g2 } else { $false }
     Start-Sleep 6
-    $g1Gone = Close-Win $g1
+    $g1Gone = if (Is-OurGui $g1) { Close-Win $g1 } else { $false }
     $cc0 = Closed-In $R2
     $g1 = Start-Win
     Start-Sleep 5
