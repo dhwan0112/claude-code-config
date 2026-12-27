@@ -750,6 +750,35 @@ $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File start-folder.ps1 -E
   in System32 opens at home; `start-folder = home` in the file wins over a terminal start; `--start-folder launch`
   wins over a shortcut-like start; a restored tab opens in its own folder.
 
+### `scripts/e2e/windows/remote-install.ps1`
+
+Headless Windows twin of `scripts/e2e/remote-install.sh` (installs the Linux release onto a fake remote host via
+`haetty remote install`; no window, no key or pointer input, no clipboard, no contact with the real `~/.ssh` or
+installed haetty).
+
+```text
+$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File remote-install.ps1 -From C:\...\update-test
+```
+
+- Requires a `--features update-test` build (`-From <tools\build.ps1 -UpdateTest folder>`, or both `-Exe` pointing to
+  the `0.90.1` / commit `bbbbbbbbbbbb` binary and `-Server` pointing to `fake_release_server.exe`) and Git for Windows
+  `sshd.exe` + `tar.exe`; exits 0 with `SKIP` when any prerequisite is missing.
+- Copies `-Exe` and `-Server` into `$W\tool\` (`-ErrorAction Stop`), starts an isolated loopback `sshd` through
+  `sshd.ps1` (`HAETTY_SSH_CONFIG`, `IdentitiesOnly yes`, `IdentityAgent none`, forced remote `PATH` with fake `uname`,
+  `getconf`, and `ldd`), builds a minimal ELF64 payload requiring `GLIBC_2.34` into `haetty-0.90.1-x86_64-linux.tar.gz`,
+  wraps the real `ssh.exe` with a compiled `$W\bin\ssh.exe` shim that records every argument list in `$W\in\*.args`,
+  holds `fake_release_server.exe` by its `.Handle` and stops it with `Process.Kill()` (zero `Stop-Process` calls), and
+  verifies zero leftover processes.
+- Covers 23 of the 27 checks of `remote-install.sh` plus the leftover check (24 checks): loopback `sshd`, glibc and
+  plan text, folder copy, per-file sha256 match, `INSTALLED` fields, no `.part` leftover, no ssh command in output, no
+  forwarding/extra ssh options, existing folder left alone with `--activate` hint, plain file at `~/.local/bin/haetty`
+  left alone, `aarch64` / Windows / old glibc / musl refusals, EOF / letter / space cancellation, refusal before any
+  `ssh` when `daemon = yes` is absent, wrong commit and tampered manifest refusals, untouched remote daemon state, and
+  clean `~/.local`.
+- Skips 4 checks with `INFO` lines on Windows: POSIX `chmod 555` / executable mode bits on NTFS (check 6), and the
+  three `readlink` symlink checks on `~/.local/bin/haetty` (checks 8, 12, 14; MSYS `ln -s` copies without symlink
+  privilege).
+
 Quiet mode (`lib.ps1`): with `HAETTY_E2E_QUIET=1`, `Start-Gui` and `kit.ps1`'s `Open-Gui` start the window on the
 desktop `haetty-e2e-quiet-PID` (`Start-Quiet` of `quiet.ps1`), `Require-Idle` does not wait for an idle desktop,
 input of the person does not stop the script, and `Keys` and `Palette` post their keys to that window (`Quiet-Keys`).
