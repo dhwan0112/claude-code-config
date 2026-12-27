@@ -90,5 +90,54 @@ exec 5>&- 6>&-
 haetty_reap 30 $L $Q
 ok "$(t "$(cat "$HAETTY_RUN/old.out" 2> /dev/null)" = old -a "$(cat "$HAETTY_RUN/new.out" 2> /dev/null)" = new)" "a waiter of the old heavy.sh (no ticket) and a queued one are both served"
 ok "$(t -z "$(find "$HAETTY_HEAVY_DIR/queue" -type f)")" "no ticket is left behind"
+
+Q=$HAETTY_HEAVY_DIR/queue
+echo stuck > "$Q/a-1000000000000000001-$$"; touch -d '-2 minutes' "$Q/a-1000000000000000001-$$"
+"$H" --label after-stale -- true
+ok "$(t "$(waited after-stale)" -le 1 -a ! -e "$Q/a-1000000000000000001-$$")" "a ticket of a live PID not refreshed for 60 s is skipped and removed (a reused PID; waited $(waited after-stale) s)"
+echo stopped > "$Q/a-1000000000000000002-$$"; touch -d '-20 seconds' "$Q/a-1000000000000000002-$$"
+"$H" --label after-stopped -- true
+ok "$(t "$(waited after-stopped)" -le 1 -a -e "$Q/a-1000000000000000002-$$")" "a ticket not refreshed for 5 s is skipped but keeps its place for 60 s (a stopped waiter; waited $(waited after-stopped) s)"
+rm -f "$Q/a-1000000000000000002-$$"
+
+exec 5> >("$H" --hold h7 > /dev/null); exec 6> >(exec 5>&-; "$H" --hold h8 > /dev/null)
+sleep 1
+HAETTY_HEAVY_FIRST=0 "$H" --label zero -- true 2> /dev/null 5>&- 6>&- & Z=$!
+sleep 1.2
+"$H" --status | grep -q '^  1\. zero (pid [0-9]*, waiting [0-9]* s)$'; ok "$(t $? = 0)" "HAETTY_HEAVY_FIRST=0 is an ordinary waiter: only 1 puts a job first"
+t0=$(date +%s)
+HAETTY_HEAVY_SLOT=1 "$H" --label nested-held -- bash -c "find '$Q' -type f -name '*-\$PPID' | wc -l > '$HAETTY_RUN/nested.n'" 5>&- 6>&-
+el=$(( $(date +%s) - t0 ))
+ok "$(t "$el" -le 1 -a "$(cat "$HAETTY_RUN/nested.n")" = 0 -a "$(started nested-held)" = 0)" "a nested call (HAETTY_HEAVY_SLOT set) with every slot held waits for nothing and writes no ticket (${el} s)"
+exec 5>&- 6>&-
+haetty_reap 30 $Z
+
+sleep 30 5>&- 6>&- & U=$!
+echo reused > "$Q/b-1000000000000000003-$U"
+t0=$(date +%s)
+"$H" --label behind-reused -- true 2> /dev/null
+el=$(( $(date +%s) - t0 ))
+ok "$(t "$el" -ge 4 -a "$el" -le 8)" "a fresh ticket named after a live unrelated process holds the line only until it is 5 s old (${el} s)"
+kill $U 2> /dev/null; rm -f "$Q/b-1000000000000000003-$U"
+
+exec 5> >("$H" --hold h9 > /dev/null); exec 6> >(exec 5>&-; "$H" --hold h10 > /dev/null)
+sleep 1
+"$H" --label killed-waiter -- true 2> /dev/null 5>&- 6>&- & KW=$!
+sleep 1
+kill -9 $KW; wait $KW 2> /dev/null
+left=$(find "$Q" -type f -name "*-$KW" | wc -l)
+"$H" --label stopped-head -- true 2> /dev/null 5>&- 6>&- & SH=$!
+sleep 1
+kill -STOP $SH
+"$H" --label behind-stopped -- true 2> /dev/null 5>&- 6>&- & BS=$!
+sleep 1
+exec 5>&-
+until_started behind-stopped
+ok "$(t "$left" = 1 -a "$(started behind-stopped)" = 1 -a "$(started stopped-head)" = 0)" "a ticket left by a KILLed waiter and a SIGSTOPped head both let the next waiter take a free slot"
+kill -CONT $SH
+exec 6>&-
+until_started stopped-head
+ok "$(t "$(started stopped-head)" = 1)" "the stopped head, continued, takes its place back: its ticket keeps its arrival time and it gets the next slot"
+haetty_reap 30 $SH $BS
 echo "TOTAL heavy: $pass passed, $fail failed"
 [ $fail = 0 ]

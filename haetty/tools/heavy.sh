@@ -18,19 +18,20 @@ mkdir -p "$dir" || exit 2
 log() { printf '%s\t%s\tslot %s\t%s\tpid %s\t%s\n' "$(date +%FT%T)" "$1" "$2" "$3" "$$" "$label" >> "$dir/heavy.log"; }
 q=$dir/queue
 alive() { kill -0 "$1" 2> /dev/null || [ -d "/proc/$1" ]; }
+newer() { [ -n "$(find "$q/$1" -maxdepth 0 -newermt "-$2 seconds" 2> /dev/null)" ]; }
 tickets() { find "$q" -maxdepth 1 -type f -name '[ab]-*-*' -printf '%f\n' 2> /dev/null | LC_ALL=C sort; }
 first_ticket() {
   local f
   while IFS= read -r f; do
-    if alive "${f##*-}"; then echo "$f"; return; fi
-    rm -f "$q/$f"
+    if alive "${f##*-}" && newer "$f" 5; then echo "$f"; return; fi
+    alive "${f##*-}" && newer "$f" 60 || rm -f "$q/$f"
   done < <(tickets)
 }
 line() {
   local f ts n=0 now
   now=$(date +%s)
   while IFS= read -r f; do
-    alive "${f##*-}" || continue
+    alive "${f##*-}" && newer "$f" 5 || continue
     n=$((n + 1)) ts=${f#?-}; ts=${ts%%-*}
     printf '  %s. %s (pid %s, waiting %s s%s)\n' "$n" "$(head -c 120 "$q/$f" 2> /dev/null)" "${f##*-}" "$((now - ts / 1000000000))" "$([ "${f%%-*}" = a ] && echo ', first in line')"
   done < <(tickets)
@@ -73,12 +74,13 @@ if ! command -v flock > /dev/null 2>&1; then
 fi
 mkdir -p "$q" || exit 2
 rank=b
-[ -z "${HAETTY_HEAVY_FIRST:-}" ] || rank=a
+[ "${HAETTY_HEAVY_FIRST:-}" != 1 ] || { rank=a; echo "heavy: first in line (HAETTY_HEAVY_FIRST=1): $label" >&2; }
 ticket=$q/$rank-$(date +%s%N)-$$
-printf '%s\n' "$label" > "$ticket" || exit 2
 trap 'rm -f "$ticket"' EXIT
+printf '%s\n' "$label" > "$ticket" || exit 2
 t0=$(date +%s) said=0 got=
 while :; do
+  [ -e "$ticket" ] && touch "$ticket" || printf '%s\n' "$label" > "$ticket"
   if [ "$(first_ticket)" = "${ticket##*/}" ]; then
     for i in $(seq 1 "$slots"); do
       exec 9>> "$dir/slot$i.lock"
@@ -92,12 +94,12 @@ while :; do
     else echo "heavy: waiting for its turn in line: $label" >&2; fi
     said=1
   fi
-  sleep 1
+  sleep 0.3
 done
 rm -f "$ticket"
 waited=$(( $(date +%s) - t0 ))
 echo "$$ $(date +%T) $label" > "$dir/slot$got.who"
-log start "$got" "waited $waited s"
+log start "$got" "waited $waited s$([ $rank = a ] && echo ', first in line')"
 [ $said = 0 ] || echo "heavy: slot $got after $waited s: $label" >&2
 export HAETTY_HEAVY_SLOT=$got
 if [ $mode = hold ]; then
