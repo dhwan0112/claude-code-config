@@ -301,6 +301,7 @@ function Get-HaettyChildEnv([string]$Exe) {
     $p = [System.Diagnostics.Process]::Start($psi)
     $text = $p.StandardOutput.ReadToEndAsync(); [void]$p.StandardError.ReadToEndAsync()
     if (-not $p.WaitForExit(15000)) { try { $p.Kill() } catch {}; throw "test-guard: refusing: $Exe /d /c set did not end within 15 s" }
+    if (-not $text.Wait(10000)) { throw "test-guard: refusing: the output of $Exe /d /c set stayed open for 10 s" }
     $seen = @{}
     foreach ($l in ($text.Result -split "`r?`n")) { $i = $l.IndexOf('='); if ($i -gt 0) { $seen[$l.Substring(0, $i).ToUpperInvariant()] = $l.Substring($i + 1) } }
     $seen

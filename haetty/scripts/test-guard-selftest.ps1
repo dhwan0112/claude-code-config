@@ -180,6 +180,7 @@ foreach ($ssh in $sys, $gitSsh) {
     $psi.UseShellExecute = $false; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true; $psi.RedirectStandardInput = $true; $psi.CreateNoWindow = $true
     $p = [System.Diagnostics.Process]::Start($psi); $p.StandardInput.Close(); $o = $p.StandardOutput.ReadToEndAsync(); [void]$p.StandardError.ReadToEndAsync()
     if (-not $p.WaitForExit(15000)) { try { $p.Kill() } catch {}; "SSH-G timeout $ssh"; continue }
+    if (-not $o.Wait(10000)) { "SSH-G output open $ssh"; continue }
     $g = @($o.Result -split "`r?`n")
     $inside = foreach ($k in 'identityfile', 'userknownhostsfile', 'globalknownhostsfile') {
         $v = @($g | Where-Object { $_ -match "^$k " } | ForEach-Object { $_.Substring($k.Length + 1) -split ' ' } | Where-Object { $_ })
