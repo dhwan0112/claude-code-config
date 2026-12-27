@@ -693,6 +693,28 @@ fn codex_activity_is_dropped_when_the_session_ends_and_an_ended_session_takes_no
     haetty_testkit::remove_dir_all(&dir);
 }
 
+#[test]
+fn codex_activity_is_dropped_when_another_program_takes_the_mark() {
+    let dir = tmp("activity-switch");
+    let ep = start(&dir);
+    let gui = Client::connect(&ep, Role::Control, "gui").unwrap();
+    let id = gui.create(sleeper()).unwrap();
+    let control = gui.attach(&id, None).unwrap();
+    let rep = Client::connect(&ep, Role::Report, "hook").unwrap();
+    let command = format!(r#"{{"command":"{FAKE_COMMAND}"}}"#);
+    report(&rep, &id, "codex:PreToolUse", &tool("PreToolUse", "u1", "Bash", &command));
+    haetty_testkit::wait_until("the activity", Duration::from_secs(20), || activity_of(&control).is_some());
+    report(&rep, &id, "agy:SessionStart", r#"{"hookEventName":"SessionStart","conversationId":"c1","cwd":"/w"}"#);
+    until_mark(&gui, &id, Some((ProgramKind::Agy, ProgramState::Waiting, ProgramSource::Hooks)));
+    haetty_testkit::wait_until("the Codex activity to go", Duration::from_secs(20), || activity_of(&control).is_none());
+    let late = gui.attach(&id, None).unwrap();
+    assert!(gui.sync(Duration::from_secs(5)));
+    assert_eq!(activity_of(&late), None, "a later attach is sent none");
+    gui.close(&id).unwrap();
+    assert!(gui.sync(Duration::from_secs(5)));
+    haetty_testkit::remove_dir_all(&dir);
+}
+
 #[cfg(unix)]
 mod opencode_stream {
     use super::*;

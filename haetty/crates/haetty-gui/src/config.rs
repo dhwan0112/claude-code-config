@@ -855,7 +855,7 @@ pub const SETTINGS: &[Setting] = &[
         kind: Kind::Choice(&["off", "dot", "line"]),
         default: "off",
         default_note: None,
-        doc: "`off` / `dot` / `line` — a colour at the left of each tab that says which program runs there: orange Claude Code, blue agy, green Codex, violet OpenCode, white Grok and Cursor (a dark grey on a light theme, where white would vanish); a plain shell tab gets none. `dot` is a small dot before the tab number, `line` a 2 px bar at the tab's left edge that takes no width. The colour names the program kind only and is kept apart from the state marks (`●`, `?`); a program is known by the tab's Claude state, by its program mark or by its file name. The colours are one table in `programcolour.rs`. Nothing is read from the program",
+        doc: "`off` / `dot` / `line` — a colour at the left of each tab that says which program runs there: orange Claude Code, blue agy, green Codex, violet OpenCode (candidate A, until you pick one), white Grok and Cursor (a dark grey on a light theme, where white would vanish); a plain shell tab gets none. `dot` is a small dot before the tab number, `line` a 2 px bar at the tab's left edge that takes no width. The colour names the program kind only and is kept apart from the state marks (`●`, `?`); a program is known by the tab's Claude state, by its program mark or by its file name. The colours are one table in `programcolour.rs`. Nothing is read from the program",
         line: "A colour at the left of each tab names the program that runs there (dot or line).",
         group: Group::Claude,
         when: When::Live,

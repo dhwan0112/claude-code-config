@@ -173,6 +173,10 @@ pub fn docked_cols(window_cols: u16, auto: bool, min_cols: u16, width: u16, show
     }
 }
 
+pub fn status_panel_docks(folded: bool, wide: bool) -> bool {
+    wide && !folded
+}
+
 pub fn narrow(window_cols: u16, auto: bool, min_cols: u16, width: u16, shown: bool) -> bool {
     auto && shown && docked_cols(window_cols, auto, min_cols, width, shown) == 0
 }
@@ -743,6 +747,15 @@ fn log_text(e: &LogEvent, now_ms: u64) -> Option<(String, String)> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn status_panel_flips_the_dock_only_when_a_docked_sidebar_can_show() {
+        use super::status_panel_docks;
+        assert!(status_panel_docks(false, true));
+        assert!(!status_panel_docks(true, true), "a folded tab opens the overlay and leaves the saved choice alone");
+        assert!(!status_panel_docks(false, false));
+        assert!(!status_panel_docks(true, false));
+    }
+
     use super::*;
     use haetty_proto::wire::FileStat;
 

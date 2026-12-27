@@ -115,10 +115,13 @@ impl Daemon {
         }
         let Some(s) = self.sessions.get_mut(sid) else { return };
         s.info.program_mark = new;
-        let dropped = new.is_none() && !s.activity.is_empty();
+        let changed = new.map(|m| m.program) != old.map(|m| m.program);
+        let dropped = changed && !s.activity.is_empty();
+        if changed {
+            s.activity = Default::default();
+        }
         if new.is_none() {
             s.opencode_session = None;
-            s.activity = Default::default();
         }
         let state = new.map_or("clear", |m| m.state.word());
         self.event("program", sid, &[("program", kind.name()), ("state", state), ("source", source.name())]);

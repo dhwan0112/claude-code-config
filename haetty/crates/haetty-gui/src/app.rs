@@ -432,8 +432,8 @@ impl Tab {
             _ if !session_name.is_empty() => session_name,
             _ if self.git_name.is_some() => self.git_name.clone().unwrap_or_default(),
             (Some(n), Some(t)) if t.trim().is_empty() => n.clone(),
-            (_, t) => self
-                .program_title(t.unwrap_or_default())
+            (_, t) => t
+                .and_then(|t| self.program_title(t))
                 .map_or_else(|| ui::tab_name(t.unwrap_or_default(), &self.program), str::to_string),
         };
         match self.exited {
@@ -2302,7 +2302,7 @@ impl Win {
             }
             Action::StatusPanel => {
                 self.sidebar_focus = false;
-                if self.sidebar_wide() {
+                if crate::sidebar::status_panel_docks(self.fold.folded(), self.sidebar_wide()) {
                     self.sidebar_shown = !self.sidebar_shown;
                     self.save_ui();
                     self.relayout();
@@ -4525,7 +4525,8 @@ mod tests {
         for title in [ps, &format!("{ps} - agy"), "", "  ", "/bin/zsh", r"c:\windows\system32\cmd.exe"] {
             assert_eq!(agy.name_from(Some(title)), "agy", "{title:?}");
         }
-        assert_eq!(agy.name_from(None), "agy");
+        assert_eq!(agy.name_from(None), "powershell", "a saved name never carries the program's name");
+        assert_eq!(tab("zsh", Some(ProgramKind::Codex)).saved_name(), "zsh");
         assert_eq!(agy.name_from(Some("fix the bug")), "fix the bug", "a title the program set stays");
         assert_eq!(agy.name_from(Some("agy")), "agy");
         let mut named = tab("powershell.exe", Some(ProgramKind::Agy));
