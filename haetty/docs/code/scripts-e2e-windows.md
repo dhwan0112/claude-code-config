@@ -765,21 +765,30 @@ $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File keypad.ps1 -Exe C:\
   path, or re-reading `ParentProcessId`) for every owned GUI, daemon, and live child process captured before teardown,
   terminates exclusively through `Process.Kill()`, and verifies zero owned processes and no live daemon remain at the
   end. Known limit: a child whose daemon exited on its own before capture is neither stopped nor counted.
-- Covers all 46 checks of `keypad.sh` plus a read-only check that host Num Lock and Caps Lock (`GetKeyState`) stay
-  unchanged before and after the run and the leftover check (48 checks total): compiled C# `keypad-prog.exe` in raw VT
-  input mode (`ENABLE_VIRTUAL_TERMINAL_INPUT`) records exact bytes for all 11 numpad keys across `numlock-off normal`,
+- Covers all 46 checks of `keypad.sh` plus a read-only `GetKeyState` check for host Num Lock and Caps Lock and the
+  leftover check (48 checks total): compiled C# `keypad-prog.exe` in raw VT input mode
+  (`ENABLE_VIRTUAL_TERMINAL_INPUT`) records exact bytes for all 11 numpad keys across `numlock-off normal`,
   `numlock-on normal`, `numlock-on DECKPAM`, and `numlock-off DECKPAM` (requiring the closing `z` sentinel on every key
   so no check can pass on silence).
-- Windows vs Linux X11 difference on `KP_Begin` (numpad 5 with Num Lock off): `keypad.ps1` expects `ESC [ E`
+- ConPTY measurement (`HAETTY_LOG=debug` on `4b5431c`, comparing `haetty_core::engine` output in `gui.log` beside
+  `keys.bin`): `KP_Down` logged `-> [1b 5b 42]` and `KP_Begin` logged `-> [1b 5b 45]` both before and after `ESC =`,
+  and `keypad-prog.exe` received the exact same bytes `[1b 5b 42]` and `[1b 5b 45]` through ConPTY without rewriting
+  (for `numlock-on` `KP_2` and `KP_5`, `haetty::app` logged `key <text> Press chars=1` with text redacted and
+  `keys.bin` received `[32]` and `[35]` both before and after `ESC =`). `haetty_vt` does not log `app_keypad` changes,
+  so the 22 post-`ESC =` checks verify byte-for-byte delivery through ConPTY with `keypad-prog.exe`'s own `ESC =`
+  active rather than proving `app_keypad` toggled inside `haetty_vt`.
+- Windows vs Linux difference on `KP_Begin` (numpad 5 with Num Lock off): `keypad.ps1` expects `ESC [ E`
   (`1b 5b 45`) in both normal and DECKPAM modes, whereas Linux `keypad.sh` expects nothing. `input.rs` intentionally
   maps `(KeyCode::Numpad5, NamedKey::Clear)` to `Key::NumpadBegin` (`encode.rs` sends `ESC [ E`, or `ESC O E` in
-  application cursor mode); on Windows `winit` delivers `NamedKey::Clear` for `VK_CLEAR`, while on Linux X11 `winit`
+  application cursor mode); on Windows `winit` delivers `NamedKey::Clear` for `VK_CLEAR`, while on Linux `winit`
   delivers `KP_Begin` without `NamedKey::Clear`.
 - Quiet-mode caveat: `QuietKeypad.SendNumpad` posts `WM_KEYDOWN`/`WM_KEYUP` with non-extended numpad scan codes
   (`0x47..0x53`), the corresponding `VK_NUMPAD*` / `VK_DOWN..VK_CLEAR`, and per-thread `SetKeyboardState(VK_NUMLOCK)`
-  on the quiet window's attached input queue. This verifies `winit` + `input::keypad_navigation` + ConPTY without
-  altering the person's hardware Num Lock; Windows' own keyboard-driver translation of hardware Num Lock stays a
-  desktop-in-use check.
+  on the quiet window's attached input queue (zeroed in `finally`). The `GetKeyState` check runs on a console thread
+  without a message loop, so it reads that thread's snapshot rather than polling hardware lock toggles; what ensures
+  host Num Lock and Caps Lock stay unchanged is that `keypad.ps1` never posts `VK_NUMLOCK` or `VK_CAPITAL` and never
+  calls `SendInput` or `keybd_event`. This verifies `winit` + `input::keypad_navigation` + ConPTY without altering
+  hardware Num Lock; Windows' own keyboard-driver translation of hardware Num Lock stays a desktop-in-use check.
 
 Quiet mode (`lib.ps1`): with `HAETTY_E2E_QUIET=1`, `Start-Gui` and `kit.ps1`'s `Open-Gui` start the window on the
 desktop `haetty-e2e-quiet-PID` (`Start-Quiet` of `quiet.ps1`), `Require-Idle` does not wait for an idle desktop,
