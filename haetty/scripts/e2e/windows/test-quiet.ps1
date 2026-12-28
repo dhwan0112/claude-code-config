@@ -24,7 +24,7 @@ public class KeyForm : Form {
   public static void Run(string log, int blockMs, int stallMs) {
     KeyForm f = new KeyForm(); f.Log = log; f.StallMs = stallMs; f.Width = 400; f.Height = 300; f.Show();
     File.AppendAllText(log, "ready\n");
-    DateTime end = DateTime.Now.AddSeconds(90);
+    DateTime end = DateTime.Now.AddSeconds(140);
     while (DateTime.Now < end) {
       Thread.Sleep(Math.Max(1, blockMs));
       Application.DoEvents();
