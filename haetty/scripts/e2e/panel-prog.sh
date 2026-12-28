@@ -3,14 +3,14 @@
 OUT=${1:-}
 W=$HAETTY_RUN/panelprog; haetty_guard $W; rm -rf $W; mkdir -p $W/rt $W/xrt $W/home $W/state $W/cfg $W/work
 chmod 700 $W/rt $W/xrt
-export HAETTY_INSTANCE=dev HAETTY_SOCKET=$W/rt/d.sock HAETTY_STATE_DIR=$W/state HAETTY_CONFIG_DIR=$W/cfg XDG_RUNTIME_DIR=$W/xrt
-export HAETTY_LOG=debug HAETTY_LOG_FILE=$W/gui.log HAETTY_DUMP_FRAME=$W/f.ppm HOME=$W/home SHELL=/bin/sh ENV='' PS1='$ '
-CLAUDE_CONFIG_DIR=$W/claude; export CLAUDE_CONFIG_DIR; mkdir -p $W/claude
-P=0 F=0; ok() { P=$((P+1)); echo "PASS $1"; }; bad() { F=$((F+1)); echo "FAIL $1: $2"; }
 _t=${CARGO_TARGET_DIR:-$REPO/target}
 PIC=${HAETTY_PICTURE:-$_t/release/examples/picture}
 [ -x "$PIC" ] || { (cd "$REPO" && . "$HOME/.cargo/env" 2> /dev/null; cargo build -q --release -p haetty-testkit --example picture 2>&1 | tail -3); }
 [ -x "$PIC" ] || { echo "panel-prog.sh: no $PIC (cargo build --release -p haetty-testkit --example picture)" >&2; exit 3; }
+export HAETTY_INSTANCE=dev HAETTY_SOCKET=$W/rt/d.sock HAETTY_STATE_DIR=$W/state HAETTY_CONFIG_DIR=$W/cfg XDG_RUNTIME_DIR=$W/xrt
+export HAETTY_LOG=debug HAETTY_LOG_FILE=$W/gui.log HAETTY_DUMP_FRAME=$W/f.ppm HOME=$W/home SHELL=/bin/sh ENV='' PS1='$ '
+CLAUDE_CONFIG_DIR=$W/claude; export CLAUDE_CONFIG_DIR; mkdir -p $W/claude
+P=0 F=0; ok() { P=$((P+1)); echo "PASS $1"; }; bad() { F=$((F+1)); echo "FAIL $1: $2"; }
 LEAK="CLAUDECODE=1 CLAUDE_CODE_SESSION_ID=leak CLAUDE_CODE_CHILD_SESSION=1 CLAUDE_PID=1 HAETTY_SESSION=leak HAETTY_SESSION_ID=leak HAETTY_PROXIED=1 HAETTY_PROXY_DIR=/leak"
 shot() { [ -n "$OUT" ] && mkdir -p "$OUT" && sleep 0.8 && pnmtopng $W/f.ppm > "$OUT/panel-prog-$1.png" 2> /dev/null; }
 key() { xdotool key --clearmodifiers "$@"; sleep 0.7; }
