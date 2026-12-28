@@ -53,7 +53,12 @@ the clone's limit stays `None` and its read was still blocked after 4 s, while t
 
 The door and the stream now share one socket (`Arc<TcpStream>`, `Stream::tcp_shared`) instead of two clones. The admitted
 nodes, the order of the checks, the limits and the texts are unchanged. `listener.rs` is the protected listener: the
-person approved the change on 2026-12-29 (item 83), in a commit of its own. Not run on Linux yet.
+person approved the change on 2026-12-29 (item 83), in a commit of its own.
+
+On Linux (the kramers machine, `2742a425`) every test of `tests/tailnet.rs` failed at its start: the fake LocalAPI now
+binds with `haetty_proto`'s `Listener`, one code for the socket and the named pipe, and on Unix that refuses a folder
+that is not 0700. The fake's socket moved into the run's `rt` folder, which `endpoint()` makes 0700. The Linux run of that
+change is still to come.
 
 ## The person's checks, in order
 

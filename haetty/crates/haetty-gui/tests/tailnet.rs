@@ -68,7 +68,7 @@ fn localapi_path(dir: &Path, name: &str) -> PathBuf {
         let run = dir.file_name().unwrap().to_string_lossy();
         format!(r"\\.\pipe\haetty-test-localapi-{name}-{run}-{}", std::process::id()).into()
     } else {
-        dir.join(format!("{name}.sock"))
+        dir.join("rt").join(format!("{name}.sock"))
     }
 }
 
@@ -78,7 +78,7 @@ struct Api {
 }
 
 fn fake_localapi(dir: &Path, status: String, fixtures: HashMap<String, Fixture>) -> Api {
-    let path = localapi_path(dir, "tailscaled");
+    let path = localapi_path(dir, "ts");
     let listener = Listener::bind(&Endpoint(path.clone())).unwrap();
     let asked = Arc::new(Mutex::new(vec![]));
     let seen = asked.clone();
