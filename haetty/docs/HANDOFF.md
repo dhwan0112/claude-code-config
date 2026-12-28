@@ -68,6 +68,7 @@ Stages:
   - F1: a silent console under heavy load (3 of 320 loaded runs) is open; item 14's inheritance race waits for a
     decision.
   - Home (`d60d57e`): a Windows twin of `start-folder.sh`; the nine `.ps1` edits only parsed.
+  - DV (new): `dv-sidebar-wide`, `dv-sidebar-short`, `dv-sidebar-shorter`, `dv-sidebar-wide-color`, `dv-transfer-pick`, `dv-transfer-typing`, `dv-transfer-question`, `dv-transfer-running`, `dv-transfer-list`, `dv-transfer-running-narrow`, `dv-hosts-wide`, `dv-hosts-narrow`.
   - G1–G5: frames `git-list`, `git-log`, `git-commit`, `git-narrow`, `git-changes`, `git-hunk`, `git-branches`, `git-conflicts`, `git-conflict`, `git-hub`, `git-remote`, `git-remote-down`; `git-remote.sh`'s twin (`git.sh`'s is `git.ps1`, [record](history/2026-12-27-windows-git-e2e.md)).
   - MV1 (new): `panes-two`, `panes-two-haetty-classic`, `panes-two-ibm-5153-cga-black`, `panes-rows`, `panes-rows-haetty-classic`, `panes-rows-ibm-5153-cga-black`, `panes-narrow`, `panes-narrow-haetty-classic`, `panes-narrow-ibm-5153-cga-black`, `panes-empty`, `panes-empty-haetty-classic`, `panes-empty-ibm-5153-cga-black`; a twin of `panes.sh`; pane chords with Korean IME.
   - TABW: grips, cursor, Hangul widths (history/2026-12-26-tabwidth.md).
