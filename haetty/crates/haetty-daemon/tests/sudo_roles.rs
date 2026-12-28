@@ -130,6 +130,18 @@ fn only_a_control_client_may_send_a_window_s_answer_and_an_answer_nobody_asked_f
 }
 
 #[test]
+fn a_view_client_is_not_let_in_on_this_endpoint_so_it_sends_no_sudo_message_here() {
+    let ep = start("view");
+    for via in [Via::Direct, Via::Bridge { env: Secret(vec![]) }] {
+        assert_eq!(hello(&ep, Role::View, via).err().as_deref(), Some("View is accepted only through the tailnet"));
+    }
+    assert_eq!(
+        hello(&ep, Role::View, Via::Tailnet { node: "testnode".into() }).err().as_deref(),
+        Some("a client cannot choose to come through the tailnet")
+    );
+}
+
+#[test]
 fn through_a_bridge_a_control_client_asks_as_it_does_directly_and_a_task_or_report_client_is_not_let_in() {
     let ep = start("bridge");
     let bridge = || Via::Bridge { env: Secret(vec![]) };
