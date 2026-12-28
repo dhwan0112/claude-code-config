@@ -44,10 +44,10 @@
   header `codex · working · 2m 10s` (program, state, time in the state; no timer of its own), a `model` line (model and
   mode), the last five `commands` and five `files` (newest first, cut to the width) and the tab's Git branch and changed
   files from the reader haetty already runs for the folder. A field with no data is not drawn. OpenCode shows state,
-  time and Git only; Grok and Cursor are recognised by name only. agy fills model (`modelName`, or the tab's `agy`
-  `--model`), mode (trailing effort from `modelName`, or `--mode` of the tab's `agy` / hook mode field), commands
-  (`toolCall.args.CommandLine` of `run_command`) and files (`toolCall.args.Path` of `edit_file`, `write_file`,
-  `read_file` and `apply_patch`); Codex fills model (`model`), mode
+  time and Git only; Grok and Cursor are recognised by name only. agy fills model, mode, commands and files from
+  its hooks (the README's table "What the sidebar shows per program" lists every field read) and, for `--model`,
+  `--effort`, `--mode` and `--dangerously-skip-permissions`, from the arguments of the tab's own `agy` process, read
+  once per run of agy; Codex fills model (`model`), mode
   (`permission_mode`), commands (`tool_input.command` of the shell tool) and files (paths of the edit tools and
   `apply_patch`) from its hooks, kept in the daemon's memory per session (five of each), sent only to your own windows
   as `DaemonMsg::ProgramActivity` (appended last, protocol stays 37), dropped when the session ends or the mark clears,

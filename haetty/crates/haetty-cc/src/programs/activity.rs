@@ -29,7 +29,7 @@ pub const AGY_FILE_TOOLS: [&str; 12] = [
 pub const PATCH_HEADS: [&str; 4] = ["*** Add File: ", "*** Update File: ", "*** Delete File: ", "*** Move to: "];
 pub const AGY_EFFORTS: [&str; 7] = ["none", "low", "medium", "high", "xhigh", "extra", "max"];
 const AGY_MODE_KEYS: [&str; 5] = ["mode", "approvalMode", "permissionMode", "toolPermission", "permission_mode"];
-const AGY_VALUE_FLAGS: [&str; 18] = [
+const AGY_VALUE_FLAGS: [&str; 15] = [
     "--add-dir",
     "--agent",
     "--conversation",
@@ -39,11 +39,8 @@ const AGY_VALUE_FLAGS: [&str; 18] = [
     "--json-schema",
     "--log-file",
     "--output-format",
-    "-p",
-    "--print",
     "--print-timeout",
     "--project",
-    "--prompt",
     "--prompt-interactive",
     "-r",
     "--resume",
@@ -596,8 +593,14 @@ mod tests {
         let c3 = agy_cli_from_command(r#"agy -p "use --mode=foo""#);
         assert_eq!(c3.mode, None);
         assert_eq!(c3.model, None);
-        let c3_flag_val = agy_cli_from_command(r#"agy -p "--mode=foo""#);
-        assert_eq!(c3_flag_val.mode, None);
+        let c3_own_flag = agy_cli_from_command(r#"agy -p "--mode=foo""#);
+        assert_eq!(c3_own_flag.mode.as_deref(), Some("foo"));
+        for bare in ["-p", "--print", "--prompt"] {
+            let after = agy_cli_from_command(&format!("agy {bare} --model X --effort high"));
+            assert_eq!((after.model.as_deref(), after.effort.as_deref()), (Some("X"), Some("high")), "{bare}");
+        }
+        let valued = agy_cli_from_command("agy --prompt-interactive --model -r --mode --print-timeout --effort");
+        assert_eq!(valued, AgyCli::default());
         let c3_escaped = agy_cli_from_command(r#"agy -p "use \"--mode=foo\"""#);
         assert_eq!(c3_escaped.mode, None);
 

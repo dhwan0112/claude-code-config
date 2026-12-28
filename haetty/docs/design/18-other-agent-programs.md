@@ -80,6 +80,13 @@ way round. Details go to `docs/code/` when the code lands.
 - **The hook command** `haetty program-hook PROGRAM [EVENT]`: observe only, exit 0 always, reusing the existing
   report path; with `programs` not `on` it reports nothing. Its only output is the line `{}` for agy, which agy's hook
   contract expects on standard output, written and flushed before anything else; for Codex it prints nothing.
+- **What is read for agy's sidebar lines:** from each hook's JSON the model (`modelName`, or a string `model`), the
+  effort (`effort`, or the tag at the end of the model name), an execution mode (`mode`, `approvalMode`,
+  `permissionMode`, `toolPermission`, `permission_mode`), and on `PreToolUse` and `PostToolUse` the tool's name and call
+  id, the command line of the shell tools and the paths of the file tools (patch bodies for their file headers only).
+  Once per run of agy (at its first hook and at `SessionStart`) the daemon also reads the arguments of the tab's own
+  `agy` process, found by name in the tab's process tree, for `--model`, `--effort`, `--mode` and
+  `--dangerously-skip-permissions`; nothing else of them is kept. The README's table has the full key list.
 - **The daemon** keeps the mark per tab, apart from Claude Code's state: it never touches the Claude state, the input
   hold or an answer; the tab's exit clears it, and so does the program's own exit while the tab stays (a check of the
   tab's process names every 2 s, only while a hooks or events mark exists; no environment is read).

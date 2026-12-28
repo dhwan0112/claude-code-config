@@ -966,9 +966,12 @@ it), so an agy tab never shows `?`, and `haetty wait event SESSION --permission`
 its end: the state goes when the tab's program exits.
 
 What is never read: agy's transcript, conversations, settings and login files under `~/.gemini`, its status line, the
-prompt, the file contents and the tool output in the hook's JSON (only the event's name, `error`, `fullyIdle`,
-`modelName` and the command line or file path of `run_command`, `edit_file`, `write_file` and `read_file` are looked
-at; commands and file names stay in memory for your own windows only and are never written to a log or a file).
+prompt, the file contents and the tool output in the hook's JSON. What is looked at there is the event's name, `error`,
+`fullyIdle` and the fields the table under "What the sidebar shows per program" lists for agy: the model and effort
+fields, the mode keys, the tool's name and call id, the command line of the shell tools, and the paths of the file
+tools (a patch body is searched for its file headers only). Besides the hook, the arguments of the tab's own `agy`
+process are read for the four flags named there. Commands and file names stay in memory for your own windows only and
+are never written to a log or a file.
 
 #### Codex
 

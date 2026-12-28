@@ -39,6 +39,14 @@ pub fn argv(pid: u32, start: u64) -> Option<Vec<String>> {
     sys::argv(pid, start)
 }
 
+#[cfg(any(target_os = "linux", windows))]
+fn whole_words(mut words: Vec<String>, cut: bool) -> Vec<String> {
+    if cut {
+        words.pop();
+    }
+    words
+}
+
 pub fn check(root: u32, session: &str, pid: u32, start: u64, daemon: u32) -> Result<(), String> {
     if pid == 0 || pid > i32::MAX as u32 {
         return Err("not a process id".into());
@@ -168,7 +176,9 @@ mod sys {
         if st.start != start || matches!(st.state, 'Z' | 'X') {
             return None;
         }
-        let words = parse_nul_argv(&raw_cmdline(pid)?);
+        let raw = raw_cmdline(pid)?;
+        let cut = raw.len() as u64 >= MAX_COMMAND;
+        let words = super::whole_words(parse_nul_argv(&raw), cut);
         if words.is_empty() || read_stat(pid)?.start != start {
             return None;
         }
@@ -456,7 +466,8 @@ mod sys {
 
     pub fn argv(pid: u32, start: u64) -> Option<Vec<String>> {
         let cmd = command_line(pid, start)?;
-        let words = haetty_cc::programs::activity::split_windows_command_words(&cmd);
+        let cut = cmd.encode_utf16().count() >= MAX_COMMAND;
+        let words = super::whole_words(haetty_cc::programs::activity::split_windows_command_words(&cmd), cut);
         (!words.is_empty()).then_some(words)
     }
 
@@ -593,6 +604,20 @@ mod tests {
         let c3 = agy_cli_from_args(&a3[1..]);
         assert_eq!((c3.model, c3.mode), (None, None));
         assert!(parse_nul_argv(b"").is_empty() && parse_nul_argv(b"\0").is_empty());
+    }
+
+    #[cfg(any(target_os = "linux", windows))]
+    #[test]
+    fn a_command_line_cut_at_the_cap_loses_its_cut_last_word() {
+        let words = |cut| {
+            let all = ["agy", "-p", "long words", "--effort", "hi"].map(String::from).to_vec();
+            whole_words(all, cut)
+        };
+        assert_eq!(words(false).len(), 5);
+        assert_eq!(words(true), ["agy", "-p", "long words", "--effort"]);
+        let cli = haetty_cc::programs::activity::agy_cli_from_args(&words(true)[1..]);
+        assert_eq!(cli.effort, None);
+        assert!(whole_words(Vec::new(), true).is_empty());
     }
 
     #[cfg(windows)]

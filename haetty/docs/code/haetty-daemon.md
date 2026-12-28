@@ -149,7 +149,7 @@ OpenCode's event stream (option d, `docs/code/haetty-cc.md` has the table). Off 
 The processes of one session (stage TM, design/16 §16.5): read only when a client asks, never in the background.
 - Linux: the tree below the session's first program through `/proc/PID/stat`, and the processes of the user that carry the session's `HAETTY_SESSION_ID` in their environment and left the tree. `tree(root)` is the same list with an empty session id: only the tree, and no process's environment is read (the OpenCode tab lookup uses it).
 - Windows: the session's job object.
-- A command line is read only for the client that may see it (`list` with `commands = true`), or for one matching process (`argv(pid, start)` after `tree(root)`: the NUL-separated `/proc/PID/cmdline` on Linux, the command line split by the Windows double-quote rules on Windows), and goes into no log.
+- A command line is read only for the client that may see it (`list` with `commands = true`), or for one matching process (`argv(pid, start)` after `tree(root)`: the NUL-separated `/proc/PID/cmdline` on Linux, the command line split by the Windows double-quote rules on Windows; a read that reaches the 4096 cap drops its last word, which may be cut: `whole_words`), and goes into no log.
 - An end request sends `Term` for the first request on a process and `Kill` for a second within `END_WINDOW`.
 
 ### `crates/haetty-daemon/src/programs.rs`
