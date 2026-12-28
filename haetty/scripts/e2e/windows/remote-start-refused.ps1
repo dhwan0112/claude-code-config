@@ -336,7 +336,7 @@ try {
     $tabsBeforeGit = (Count-Matches 'remote test-r: tab \d+: ')
     $gitReady0 = Count-Matches 'git screen: remote'
     Send-Quiet { Quiet-Chord $pr.Id "ctrl+shift+p" 400 }
-    Send-Quiet { Quiet-Keys $pr.Id "Git (repositories" 300 }
+    Send-Quiet { Quiet-Keys $pr.Id "git repositories" 300 }
     Send-Quiet { Quiet-Chord $pr.Id "enter" 800 }
     [void](Wait-For 20 { (Count-Matches 'git screen: remote') -gt $gitReady0 })
     Start-Sleep -Milliseconds 300
