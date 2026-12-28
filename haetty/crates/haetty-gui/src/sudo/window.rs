@@ -8,7 +8,7 @@ use haetty_proto::Client;
 
 use super::line::{Effect, Here, Line, Seen};
 use super::plan::{Row, Tone, Unfit};
-use crate::keychain::{scan, HostKey, Job, Secret, Store, Worker};
+use crate::keychain::{scan, HostKey, Job, Label, Secret, Store, Worker};
 use crate::ui::{self, Greys};
 
 pub const KEY_MARGIN: Duration = Duration::from_secs(5);
@@ -57,8 +57,8 @@ pub fn machine() -> Option<Unfit> {
     }
 }
 
-pub fn key_job(_: &str, _: impl FnOnce(Secret, Option<HostKey>) + Send + 'static) -> Option<Job> {
-    None
+pub fn key_job(label: &str, with: impl FnOnce(Secret, Option<HostKey>) + Send + 'static) -> Option<Job> {
+    Some(Job::Use { label: Label::parse(label).ok()?, with: Box::new(with) })
 }
 
 pub struct Desk {

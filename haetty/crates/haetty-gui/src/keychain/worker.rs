@@ -13,6 +13,7 @@ pub enum Job {
     Add { label: Label, secret: Secret, key: Option<HostKey> },
     Bind { label: Label, key: HostKey },
     Remove { label: Label },
+    Use { label: Label, with: Box<dyn FnOnce(Secret, Option<HostKey>) + Send> },
 }
 
 pub struct Outcome {
@@ -77,6 +78,18 @@ fn run(
             }
             open.save(path)?;
             Ok("removed")
+        }
+        Job::Use { label, with } => {
+            let store = Store::load(path)?.ok_or(StoreError::Missing)?;
+            if !store.labels().contains(&label) {
+                return Err(StoreError::NoSuchItem);
+            }
+            let (value, key) = store.unlock(auth, hwnd, cancel)?.take(&label).ok_or(StoreError::NoSuchItem)?;
+            if cancel.is_cancelled() {
+                return Err(StoreError::Auth(AuthError::Refused));
+            }
+            with(value, key);
+            Ok("used")
         }
     }
 }
@@ -215,6 +228,60 @@ mod tests {
         haetty_testkit::remove_dir_all(&d);
     }
 
+    #[test]
+    fn the_worker_hands_an_item_s_value_to_the_job_s_own_function_and_to_nothing_else() {
+        let d = haetty_testkit::run_dir("keychain-worker-use");
+        let path = d.join("keychain.txt");
+        let (got, seen) = mpsc::channel::<(Vec<u8>, std::thread::ThreadId)>();
+        let using = |l: &str| {
+            let got = got.clone();
+            let with = Box::new(move |s: Secret, _: Option<HostKey>| {
+                let _ = got.send((s.expose().to_vec(), std::thread::current().id()));
+            });
+            Job::Use { label: label(l), with }
+        };
+
+        assert_eq!(
+            finish(using("sudo alice@server1"), Fake::new(), &path).result,
+            Err(StoreError::Missing.to_string())
+        );
+        assert_eq!(finish(Job::Make, Fake::new(), &path).result, Ok("made"));
+        let add = Job::Add {
+            label: label("sudo alice@server1"),
+            secret: Secret::new(b"fake-value-one".to_vec()),
+            key: Some(host_key(1)),
+        };
+        assert_eq!(finish(add, Fake::new(), &path).result, Ok("saved"));
+
+        let fake = Fake::new();
+        let calls = fake.calls.clone();
+        let o = finish(using("sudo nobody@server1"), fake, &path);
+        assert_eq!(o.result, Err(StoreError::NoSuchItem.to_string()));
+        assert_eq!(calls.load(Ordering::SeqCst), 0, "the key is not asked for an item that is not there");
+
+        for (fake, why) in [
+            (Fake::new().answering(FakeAnswer::Refuse), StoreError::Auth(AuthError::Refused)),
+            (Fake::device(b"another key"), StoreError::WrongKey),
+        ] {
+            assert_eq!(finish(using("sudo alice@server1"), fake, &path).result, Err(why.to_string()));
+        }
+        assert!(seen.try_recv().is_err(), "no value without the key's answer");
+
+        let o = finish(using("sudo alice@server1"), Fake::new(), &path);
+        assert_eq!((o.result, o.labels), (Ok("used"), vec![label("sudo alice@server1")]));
+        let (value, thread) = seen.try_recv().expect("the value, before the outcome");
+        assert!(value == b"fake-value-one" && thread != std::thread::current().id());
+        assert!(seen.try_recv().is_err(), "once");
+
+        let (w, rx) =
+            outcome(using("sudo alice@server1"), Fake::new().answering(FakeAnswer::WaitForCancel), &path, LONG);
+        w.cancel();
+        let o = rx.recv_timeout(Duration::from_secs(20)).expect("the worker's outcome");
+        assert_eq!(o.result, Err(AuthError::Refused.to_string()));
+        assert!(seen.try_recv().is_err(), "a cancelled request to the key hands nothing over");
+        haetty_testkit::remove_dir_all(&d);
+    }
+
     fn host_key(fill: u8) -> HostKey {
         let mut blob = vec![0, 0, 0, 11];
         blob.extend_from_slice(b"ssh-ed25519");
@@ -224,7 +291,7 @@ mod tests {
     }
 
     #[test]
-    fn the_worker_stores_a_host_key_with_an_item_and_binds_one_later() {
+    fn the_worker_stores_a_host_key_with_an_item_binds_one_later_and_hands_it_over_with_the_value() {
         let d = haetty_testkit::run_dir("keychain-worker-bind");
         let path = d.join("keychain.txt");
         let bound = |path: &Path| Store::load(path).ok().flatten().expect("the store").items();
@@ -256,6 +323,17 @@ mod tests {
         assert_eq!(finish(bind(), Fake::new(), &path).result, Ok("bound"));
         assert_eq!(bound(&path)[1], (label("ssh bob@pauli:2222"), true));
 
+        let (got, seen) = mpsc::channel::<(Vec<u8>, Option<HostKey>)>();
+        for (name, secret, key) in
+            [("sudo alice@server1", "one", host_key(1)), ("ssh bob@pauli:2222", "two", host_key(2))]
+        {
+            let got = got.clone();
+            let with = Box::new(move |s: Secret, k: Option<HostKey>| {
+                let _ = got.send((s.expose().to_vec(), k));
+            });
+            assert_eq!(finish(Job::Use { label: label(name), with }, Fake::new(), &path).result, Ok("used"));
+            assert!(seen.try_recv().expect("handed over") == (secret.as_bytes().to_vec(), Some(key)), "{name}");
+        }
         haetty_testkit::remove_dir_all(&d);
     }
 

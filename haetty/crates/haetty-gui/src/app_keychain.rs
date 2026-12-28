@@ -127,6 +127,7 @@ impl Win {
             Job::Add { .. } => "add",
             Job::Bind { .. } => "bind",
             Job::Remove { .. } => "remove",
+            Job::Use { .. } => "use",
         };
         let hwnd = window_handle(&self.window);
         let proxy = self.proxy.clone();

@@ -711,6 +711,12 @@ impl Unlocked {
         self.items.iter().find(|(l, ..)| l == label).and_then(|(.., k)| k.clone())
     }
 
+    pub fn take(mut self, label: &Label) -> Option<(Secret, Option<HostKey>)> {
+        let at = self.items.iter().position(|(l, ..)| l == label)?;
+        let (_, value, key) = self.items.swap_remove(at);
+        Some((value, key))
+    }
+
     pub fn save(&self, path: &Path) -> Result<Store, StoreError> {
         let store = self.seal()?;
         store.save(path)?;
@@ -1242,6 +1248,8 @@ mac c51d707ec674f9e543c9182711c838dce9d9c21705ff770163de4189add10e8b
         let u = opened(&path);
         assert_eq!(u.key(&bound), Some(ed25519(9)));
         assert_eq!(u.key(&label("ssh bob@pauli")), None);
+        let (value, key) = u.take(&bound).expect("taken");
+        assert!(value.expose() == b"one" && key == Some(ed25519(9)));
 
         let original = std::fs::read(&path).expect("the file");
         let (item_key, mac_key) = keys(&path);
