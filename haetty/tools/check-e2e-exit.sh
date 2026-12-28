@@ -11,13 +11,16 @@ for f in "$@"; do
       prints_fail = "(echo|printf)[^|;]*[\"" q "]FAIL"
     }
     { line[NR] = $0 }
+    match($0, /^[[:space:]]*(function[[:space:]]+)?[A-Za-z_][A-Za-z0-9_]*[[:space:]]*(\(\)|\{)/) {
+      d = substr($0, RSTART, RLENGTH); sub(/^[[:space:]]*(function[[:space:]]+)?/, "", d); sub(/[[:space:]]*(\(\)|\{)$/, "", d)
+      if ($0 ~ /^[[:space:]]*function[[:space:]]/ || $0 ~ /^[[:space:]]*[A-Za-z_][A-Za-z0-9_]*[[:space:]]*\(\)/) defs[d]++
+    }
     /"TOTAL [^"]*: \$[A-Za-z_]+ passed, \$[A-Za-z_]+ failed"/ {
       s = $0; sub(/.*passed, \$/, "", s); sub(/ failed".*/, "", s); var = s
-      if (index($0, "; exit $((" var " > 0))") > 0) {
-        if (match($0, /^[[:space:]]*[A-Za-z_][A-Za-z0-9_]*\(\)/)) {
-          f = substr($0, RSTART, RLENGTH); sub(/^[[:space:]]+/, "", f); sub(/\(\)$/, "", f); fns[f] = var
-        } else selfexit[NR] = var
-      }
+      t = $0; sub(/^[[:space:]]+/, "", t); sub(/[[:space:]]+$/, "", t)
+      tot = "echo \"TOTAL [^\"]*: \\$[A-Za-z_]+ passed, \\$" var " failed\"; exit \\$\\(\\(" var " > 0\\)\\)"
+      if (t ~ ("^" tot "$")) selfexit[NR] = var
+      else if (t ~ ("^[A-Za-z_][A-Za-z0-9_]*\\(\\) \\{ " tot "; \\}$")) { f = t; sub(/\(\).*/, "", f); fns[f] = var }
       next
     }
     match($0, /"TOTAL [^"]*: [0-9]+ passed, [0-9]+ failed"/) {
@@ -38,8 +41,8 @@ for f in "$@"; do
         if (i in uncounted) print FILENAME ":" i ": prints a FAIL line without counting it or exiting non-zero: call the script'"'"'s counting function"
       n = NR; while (n > 0 && line[n] ~ /^[[:space:]]*$/) n--
       last = line[n]; sub(/^[[:space:]]+/, "", last); sub(/[[:space:]]+$/, "", last)
-      if (last != "exit $((" var " > 0))" && last != "[ $" var " = 0 ]" && fns[last] != var && selfexit[n] != var)
-        print FILENAME ":" n ": prints a TOTAL line but ends on \"" last "\": end the file on exit $((" var " > 0)) or [ $" var " = 0 ], or on a call of a function that prints the TOTAL line and then runs exit $((" var " > 0)), so a failing run exits non-zero and test-guard keeps its run folder"
+      if (last != "exit $((" var " > 0))" && last != "[ $" var " = 0 ]" && !(fns[last] == var && defs[last] == 1) && selfexit[n] != var)
+        print FILENAME ":" n ": prints a TOTAL line but ends on \"" last "\": end the file on exit $((" var " > 0)) or [ $" var " = 0 ], or on a call of a function defined once as NAME() { echo \"TOTAL …\"; exit $((" var " > 0)); }, or on echo \"TOTAL …\"; exit $((" var " > 0)), so a failing run exits non-zero and test-guard keeps its run folder"
     }
   ' "$f")
   [ -n "$out" ] && { echo "$out"; bad=1; }

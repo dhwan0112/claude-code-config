@@ -75,7 +75,7 @@ A Linux e2e script that counts a failure exits non-zero (RULES #180), so test-gu
 
 The check reads every `.sh` in the folder (no `.sh` at all is a finding) and fails on:
 
-- a script whose `echo "TOTAL name: $P passed, $F failed"` line counts through a variable but whose last non-blank line is none of `exit $((F > 0))`, `[ $F = 0 ]`, a call of a function whose definition line prints that TOTAL line and then runs `exit $((F > 0))`, or that TOTAL line itself followed by `; exit $((F > 0))` (always with the TOTAL line's own variable);
+- a script whose `echo "TOTAL name: $P passed, $F failed"` line counts through a variable but whose last non-blank line is none of `exit $((F > 0))`, `[ $F = 0 ]`, exactly `echo "TOTAL name: $P passed, $F failed"; exit $((F > 0))`, or the bare name of a function defined once, on one line, as exactly `NAME() { echo "TOTAL name: $P passed, $F failed"; exit $((F > 0)); }` (always with the TOTAL line's own variable; a condition, a second exit, a definition over several lines or a second definition of the name is not accepted);
 - a TOTAL line with literal counts not followed on its line by `exit 0` (for 0 failed) or a non-zero `exit`;
 - a TOTAL line printed in another form (`${F}`, a digit in the name, `printf`, single quotes, text after `failed`), so a form the check would not read cannot pass unseen; run-all.sh's lines that only read TOTAL lines are not printed ones;
 - in a script with a counted TOTAL line, a FAIL line printed without the counting function (no `$((` on its line) and without a non-zero `exit` on its line, such as an `echo "FAIL …"` in a subshell.
@@ -85,7 +85,7 @@ tools/check-e2e-exit.sh [FOLDER]       (the gate runs it on scripts/e2e; self-te
 ```
 
 - Prints one line per finding (`file:line: what`) and exits 1; clean, it prints nothing and exits 0.
-- Not seen: an `exit 0` or a `return` earlier in the file after a counted FAIL; a TOTAL line printed by a helper of another file; the Windows scripts.
+- Not seen: an `exit 0` or a `return` earlier in the file after a counted FAIL; a TOTAL line printed by a helper of another file; an unquoted `echo FAIL …` or `echo TOTAL …` (run-all reads both); `bad` called in a subshell; an `exit 1` inside a subshell; the Windows scripts.
 
 ### `tools/check-exec.sh`
 

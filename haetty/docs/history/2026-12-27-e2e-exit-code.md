@@ -61,7 +61,7 @@ blocks a merge, with follow-ups. Taken here:
 - `regression.sh` printed three FAILs (`tab set last`, `WM_CLASS`, `_NET_WM_ICON`) with `echo` inside a parenthesised
   subshell without raising `fail`: if only those failed, run-all counted a failure but the script exited 0 and its
   folder was removed, the very case of this branch. The block now runs in the script's shell with `ok` and `bad`
-  (same PASS and FAIL lines) and goes back to the folder it started in; the subshell's `cd … || exit 2` stays an exit 2.
+  (same PASS and FAIL lines) and goes back to the folder it started in. A failing `cd` into the two folders now ends the whole script with exit 2, where before it ended only the subshell (see the fourth commit).
 - `keypad.sh`, `remap.sh` and `select.sh`: their SKIP ended 0 without a TOTAL line. They now print
   `TOTAL name: 0 passed, 0 failed` after the SKIP line before `exit 0`, the form `remote-start-refused.sh` uses.
   run-all still counts such a run as a FAIL ("without a TOTAL line of passed checks") and keeps no folder, which is
@@ -83,3 +83,27 @@ blocks a merge, with follow-ups. Taken here:
   refused. A kept folder's size is not measured yet: the first run with a failure takes `du -sm` once and writes it here.
 - RULES row 180 may meet `windows/2026-12-26-keychain-kc1`'s row 180: whichever lands later takes 181 and recounts
   the footer.
+
+## Fourth commit: refused twins, regression.sh's subshell, the pauli watch
+
+- The second read (the SB session, on text samples, of `997637b4..d245f637`) found the two endings of the second
+  commit looser than described: it accepted two functions of the same name, the second without the exit;
+  `; exit 0; exit $((F > 0))`; a TOTAL line and exit only inside a condition (`[ … ] && { …; }`); and a last line that
+  only defines `function end { … }` or `end () { … }`. The check now accepts only a whole line that is exactly
+  `echo "TOTAL …: $P passed, $F failed"; exit $((F > 0))`, or the bare name of a function defined once, on one line,
+  as exactly `NAME() { echo "TOTAL …"; exit $((F > 0)); }`; `function NAME` and `NAME ()` count as definitions.
+- Each accepted ending has a refused twin in the self-test, 42 cases: the TOTAL line followed by `; exit 0`; the
+  one-line form exiting on the passed count; a function that runs `exit 0`; a function without the exit; a function
+  exiting on the passed count; a function over several lines; the same name defined twice; `exit 0; exit $((F > 0))`;
+  the TOTAL line and exit only inside a condition; a last line that only defines `end()`, `end ()` or
+  `function end`; a call of another function; a step after the call.
+- What `regression.sh`'s parentheses isolated, and whether the rest depended on it: the subshell changed the folder
+  (`cd $W/proj1`, `cd $W/proj2`) and set `rows`, `wm`, `icon`, `GP` and `GW`. The folder matters to the next start
+  (`gui ts2` with `--start-folder launch` opens in the current folder), so the block saves `$PWD` and goes back;
+  `GP` and `GW` are set again by that start before any use; `rows`, `wm` and `icon` are not read after the block.
+  The script sets no trap and no `set -e`/`-u`. The subshell's `stop` already stopped the daemon for the whole run, so
+  that does not change. One difference: a failing `cd` into `$W/proj1` or `$W/proj2` (made by `mkdir -p` just before)
+  now ends the script with exit 2 and no TOTAL line, where it ended only the subshell; run-all counts it as a failure
+  and test-guard keeps the folder.
+- The pauli watch: see the new pitfalls line. `run-batch.sh` is this session's helper in `~/haetty-ci` on pauli, not
+  in the repository; the 969e5a1d run is now watched by its PID and start time.
