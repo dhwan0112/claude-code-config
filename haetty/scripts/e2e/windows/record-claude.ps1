@@ -150,6 +150,7 @@ public static class FakeClaudeTui {
   [DllImport("kernel32.dll")] static extern IntPtr GetStdHandle(int n);
   [DllImport("kernel32.dll")] static extern bool GetConsoleMode(IntPtr h, out uint m);
   [DllImport("kernel32.dll")] static extern bool SetConsoleMode(IntPtr h, uint m);
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool ReadConsoleW(IntPtr h, [Out] char[] b, uint n, out uint got, IntPtr ctl);
   public static int Main(string[] a) {
     Encoding u = new UTF8Encoding(false);
     Console.InputEncoding = u;
@@ -157,7 +158,8 @@ public static class FakeClaudeTui {
     IntPtr ho = GetStdHandle(-11); uint mo;
     if (GetConsoleMode(ho, out mo)) SetConsoleMode(ho, mo | 0x0004);
     IntPtr hi = GetStdHandle(-10); uint mi;
-    if (GetConsoleMode(hi, out mi)) SetConsoleMode(hi, (mi & ~0x0007u) | 0x0200u);
+    bool keys = GetConsoleMode(hi, out mi);
+    if (keys) SetConsoleMode(hi, (mi & ~0x0007u) | 0x0200u);
     string nf = Environment.GetEnvironmentVariable("CLAUDE_CODE_NO_FLICKER") ?? "0";
     string key = Environment.GetEnvironmentVariable("ANTHROPIC_API_KEY") ?? "";
     string cwd = Environment.CurrentDirectory;
@@ -166,12 +168,27 @@ public static class FakeClaudeTui {
     Console.Out.Flush();
     Stream sin = Console.OpenStandardInput();
     byte[] buf = new byte[256];
+    char[] wide = new char[256];
+    string held = "";
     int ctrlC = 0;
     while (true) {
-      int n = sin.Read(buf, 0, buf.Length);
-      if (n <= 0) break;
-      for (int i = 0; i < n; i++) {
-        if (buf[i] == 3) {
+      string chunk;
+      if (keys) {
+        uint got;
+        if (!ReadConsoleW(hi, wide, (uint)wide.Length, out got, IntPtr.Zero) || got == 0) break;
+        chunk = held + new string(wide, 0, (int)got);
+        held = "";
+        if (Char.IsHighSurrogate(chunk[chunk.Length - 1])) {
+          held = chunk.Substring(chunk.Length - 1);
+          chunk = chunk.Substring(0, chunk.Length - 1);
+        }
+      } else {
+        int n = sin.Read(buf, 0, buf.Length);
+        if (n <= 0) break;
+        chunk = u.GetString(buf, 0, n);
+      }
+      foreach (char c in chunk) {
+        if (c == (char)3) {
           ctrlC++;
           if (ctrlC >= 2) {
             if (nf == "1") Console.Write("\u001b[?1049l");
@@ -181,7 +198,6 @@ public static class FakeClaudeTui {
           }
         }
       }
-      string chunk = u.GetString(buf, 0, n);
       Console.Write(chunk);
       Console.Out.Flush();
     }
