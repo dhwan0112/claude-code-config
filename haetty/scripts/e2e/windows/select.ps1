@@ -39,6 +39,7 @@ Keys "chcp 65001>nul{ENTER}" 800
 Keys "cls & type lines.txt{ENTER}" 1200
 $g0 = Grid; $r0 = Log-Count "resize session"; $script:TermPx = $WW
 Write-Host "SKIP Ctrl+Shift+C into the clipboard: not sent (it writes the person's clipboard; Windows has no test clipboard)"
+Require-TestClipboard
 $c = Copied { Drag-Cells 0 0 4 0 }
 if ($c -eq "5 Clipboard") { Ok "a drag over alpha: a 5-byte selection, to copy-on-select's target (the clipboard on Windows)" } else { Bad "drag" $c }
 $c = Copied { Drag-Cells 0 1 3 1 }

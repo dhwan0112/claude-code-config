@@ -224,7 +224,7 @@ The fake `claude.exe` writes, per process, `$W\fake\in\<pid>.args` (one argument
 
 `mouseprog.exe`: the alternate screen with SGR mouse reports (`select-prog.py` of `select.sh`), the bytes it reads in `$W\fake\mouse.bin`, its first row rewritten when `$W\fake\rewrite` appears, ended by `$W\fake\quit`.
 
-Nothing here reads or writes the clipboard; `Clip-Seq` reads only its sequence number, which changes whenever any program writes it.
+Nothing here reads or writes the clipboard; `Clip-Seq` reads only its sequence number, which changes whenever any program writes it. `Require-TestClipboard` stops a script before its first drag over text when the window's log does not say that its clipboard is its own memory (a build without `HAETTY_TEST_CLIPBOARD`).
 
 ### `scripts/e2e/windows/lessons.ps1`
 
