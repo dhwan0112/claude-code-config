@@ -202,11 +202,12 @@ function Read-RowPattern([string]$PpmPath, [int]$Cols, [int]$Rows, [int]$RowIdx)
         if ($cw -le 0 -or $ch -le 0) { return $null }
         $y0 = $RowIdx * $ch
         $y1 = [Math]::Min($fh, $y0 + $ch)
-        $bgR = $b[$i]; $bgG = $b[$i + 1]; $bgB = $b[$i + 2]
         $pat = New-Object System.Text.StringBuilder
         for ($c = 0; $c -lt $Cols; $c++) {
             $x0 = $c * $cw
             $x1 = [Math]::Min($fw, $x0 + $cw)
+            $baseOff = $i + 3 * ($y0 * $fw + $x0)
+            $bgR = $b[$baseOff]; $bgG = $b[$baseOff + 1]; $bgB = $b[$baseOff + 2]
             $ink = $false
             for ($y = $y0; $y -lt $y1 -and -not $ink; $y++) {
                 $rowOff = $i + 3 * $y * $fw
@@ -225,7 +226,7 @@ function Read-RowPattern([string]$PpmPath, [int]$Cols, [int]$Rows, [int]$RowIdx)
 }
 
 function Pattern-HasText([string]$Pattern) {
-    ($null -ne $Pattern) -and ($Pattern.Contains("#")) -and ($Pattern -ne ("." * $Pattern.Length))
+    ($null -ne $Pattern) -and ($Pattern.Contains("#")) -and ($Pattern.Contains("."))
 }
 
 $Cols = 100
@@ -256,9 +257,11 @@ try {
         "window-padding-y = 0"
         "window-padding-balance = false"
         "ssh-host.test-r.daemon = yes"
-        "ssh-host.test-r.repo = $repoDir"
     ) -join "`n"
     Write-Lf "$W\cfg\config" ($cfgText + "`n")
+    $rcfgDir = "$($script:Sshd.Dir)\rcfg"
+    New-Item -ItemType Directory -Force $rcfgDir | Out-Null
+    Write-Lf "$rcfgDir\config" "git-repos = $repoDir`n"
 
     $al = @($Exe, "--cols", "$Cols", "--rows", "$Rows", "--restore-tabs", "false", "--start-folder", "launch") + (Engine-Args) + @("cmd.exe", "/d")
     $pr = Start-Quiet $al "$W\home"
@@ -274,8 +277,14 @@ try {
         $emptyBottom = Read-RowPattern "$W\frame.ppm" $Cols $Rows ($Rows - 1)
     }
 
+    $hostsBefore = Count-Matches 'hosts: \d+ rows'
     Send-Quiet { Quiet-Chord $pr.Id "ctrl+shift+p" 400 }
-    Send-Quiet { Quiet-Type $pr.Id "remote" 300 }
+    Send-Quiet { Quiet-Type $pr.Id "SSH: connect" 300 }
+    Send-Quiet { Quiet-Chord $pr.Id "enter" 600 }
+    [void](Wait-For 20 { (Count-Matches 'hosts: \d+ rows') -gt $hostsBefore })
+    Send-Quiet { Quiet-Type $pr.Id "/" 250 }
+    Send-Quiet { Quiet-Type $pr.Id "test-r" 300 }
+    Send-Quiet { Quiet-Chord $pr.Id "enter" 300 }
     Send-Quiet { Quiet-Chord $pr.Id "enter" 1000 }
 
     $refusedRe = 'remote test-r: tab \d+: '
@@ -297,7 +306,7 @@ try {
     $r0 = Count-Matches $refusedRe
     Start-Sleep 3
     $r1 = Count-Matches $refusedRe
-    if ($r1 -eq $r0) {
+    if ($r0 -ge 1 -and $r1 -eq $r0) {
         Ok "nothing retried by itself over 3 s (refusals $r0 -> $r1)"
     } else {
         Bad "auto retry" "refusals $r0 -> $r1"
@@ -306,16 +315,17 @@ try {
     Send-Quiet { Quiet-Type $pr.Id "abc" 400 }
     $r2 = Count-Matches $refusedRe
     $notSent = Count-Matches 'not sent'
-    if ($r2 -eq $r1 -and $notSent -eq 0) {
+    $afterAbcBottom = Read-RowPattern "$W\frame.ppm" $Cols $Rows ($Rows - 1)
+    if ($r1 -ge 1 -and $r2 -eq $r1 -and $notSent -eq 0 -and (Pattern-HasText $afterAbcBottom)) {
         Ok "other keys caused no retry and no 'not sent' note"
     } else {
-        Bad "other keys" "refusals $r1 -> $r2, notSent=$notSent"
+        Bad "other keys" "refusals $r1 -> $r2, notSent=$notSent, bottomHasText=$(Pattern-HasText $afterAbcBottom)"
     }
 
     Write-Host "INFO skipped check (6/10): second tab starting after cause removed is not checked on Windows (remote daemon unconditionally refuses /bin/sh today)"
 
     Send-Quiet { Quiet-Chord $pr.Id "enter" 1500 }
-    $retrySeen = Wait-For 8 { (Count-Matches "the tab's start is tried again \(Enter\)") -ge 1 -and (Count-Matches $refusedRe) -gt $r2 }
+    $retrySeen = Wait-For 8 { (Count-Matches "the tab's start is tried again \(Enter\)") -ge 1 -and (Count-Matches $refusedRe) -eq ($r2 + 1) }
     if ($retrySeen) {
         Ok "Enter triggered exactly one retry attempt (start still refused on Windows /bin/sh)"
     } else {
@@ -323,18 +333,24 @@ try {
     }
     Write-Host "INFO skipped half of check (7/10): remote tab actually starting after Enter is not checked on Windows (/bin/sh refused today)"
 
+    $tabsBeforeGit = (Count-Matches 'remote test-r: tab \d+: ')
+    $gitReady0 = Count-Matches 'git screen: remote'
     Send-Quiet { Quiet-Chord $pr.Id "ctrl+shift+g" 800 }
+    [void](Wait-For 20 { (Count-Matches 'git screen: remote') -gt $gitReady0 })
+    Start-Sleep -Milliseconds 300
+    $gitNote0 = Read-RowPattern "$W\frame.ppm" $Cols $Rows 3
     $g0 = Count-Matches 'remote test-r:'
     Send-Quiet { Quiet-Type $pr.Id "f" 500 }
     Send-Quiet { Quiet-Type $pr.Id "p" 500 }
     Send-Quiet { Quiet-Type $pr.Id "t" 500 }
     Start-Sleep -Milliseconds 600
     $g1 = Count-Matches 'remote test-r:'
-    $gitFrame = Read-RowPattern "$W\frame.ppm" $Cols $Rows ($Rows - 1)
-    if ($g1 -gt $g0 -and (Pattern-HasText $gitFrame)) {
-        Ok "Git screen f/p/t logged refusal(s) and kept a non-empty note row ($g0 -> $g1)"
+    $tabsAfterGit = (Count-Matches 'remote test-r: tab \d+: ')
+    $gitNote1 = Read-RowPattern "$W\frame.ppm" $Cols $Rows 3
+    if ($g1 -ge ($g0 + 3) -and $tabsAfterGit -eq $tabsBeforeGit -and (Pattern-HasText $gitNote1) -and ($gitNote1 -ne $gitNote0)) {
+        Ok "Git screen f/p/t logged 3+ refusals and updated note row 3 without opening a tab ($g0 -> $g1)"
     } else {
-        Bad "git screen refusal" "logs $g0 -> $g1, noteHasText=$(Pattern-HasText $gitFrame)"
+        Bad "git screen refusal" "logs $g0 -> $g1, tabs $tabsBeforeGit -> $tabsAfterGit, noteHasText=$(Pattern-HasText $gitNote1), changed=$($gitNote1 -ne $gitNote0)"
     }
     Send-Quiet { Quiet-Chord $pr.Id "escape" 300 }
 
