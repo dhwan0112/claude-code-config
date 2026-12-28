@@ -6,6 +6,9 @@ use haetty_testkit::platform::{os, shell};
 #[cfg(unix)]
 const PROBE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/helpers/probe.py");
 
+const QUERIES_DONE: Duration = Duration::from_secs(if cfg!(windows) { 30 } else { 20 });
+const INPUT_READY: Duration = Duration::from_secs(if cfg!(windows) { 30 } else { 10 });
+
 const PS: &str = "$e = [char]27; $a = [char]7; $st = \"$e\" + [char]92; \
      [Console]::OutputEncoding = [Text.Encoding]::UTF8; function w($t) { [Console]::Write($t) }; \
      function val($n) { $x = [Environment]::GetEnvironmentVariable($n); if ($null -eq $x) { 'unset' } else { $x } }; ";
@@ -61,11 +64,167 @@ fn line_with(s: &Session, prefix: &str) -> String {
         .unwrap_or_else(|| panic!("no line starting with {prefix:?}"))
 }
 
-#[cfg(unix)]
+#[cfg(windows)]
+const WIN_PROBE: &str = r#"$ErrorActionPreference = 'Stop'
+Add-Type -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
+public static class HaettyVtProbe {
+    [DllImport("kernel32.dll")] static extern IntPtr GetStdHandle(int n);
+    [DllImport("kernel32.dll")] static extern bool GetConsoleMode(IntPtr h, out uint m);
+    [DllImport("kernel32.dll")] static extern bool SetConsoleMode(IntPtr h, uint m);
+    [DllImport("kernel32.dll")] static extern bool WriteFile(IntPtr h, byte[] b, uint n, out uint w, IntPtr o);
+    [DllImport("kernel32.dll")] static extern bool ReadFile(IntPtr h, byte[] b, uint n, out uint r, IntPtr o);
+    static readonly List<byte> got = new List<byte>();
+    public static void Start() {
+        IntPtr i = GetStdHandle(-10), o = GetStdHandle(-11);
+        uint m;
+        GetConsoleMode(i, out m);
+        SetConsoleMode(i, (m & ~7u) | 0x200u);
+        GetConsoleMode(o, out m);
+        SetConsoleMode(o, m | 5u);
+        Thread t = new Thread(() => {
+            byte[] b = new byte[4096];
+            uint r;
+            while (ReadFile(i, b, 4096, out r, IntPtr.Zero) && r > 0) {
+                lock (got) { for (int k = 0; k < r; k++) got.Add(b[k]); }
+            }
+        });
+        t.IsBackground = true;
+        t.Start();
+    }
+    public static void Raw(string s) {
+        byte[] b = Encoding.UTF8.GetBytes(s);
+        uint w;
+        WriteFile(GetStdHandle(-11), b, (uint)b.Length, out w, IntPtr.Zero);
+    }
+    public static void Emit(string s) { Raw(s + "\r\n"); }
+    public static void Clear() { lock (got) { got.Clear(); } }
+    static string Esc(byte[] arr) {
+        StringBuilder s = new StringBuilder();
+        foreach (byte c in arr) {
+            if (c == 0x1b) s.Append("\\e");
+            else if (c == 0x0d) s.Append("\\r");
+            else if (c == 0x0a) s.Append("\\n");
+            else if (c == 0x07) s.Append("\\a");
+            else if (c >= 0x20 && c < 0x7f) s.Append((char)c);
+            else s.AppendFormat("\\x{0:x2}", c);
+        }
+        return s.ToString();
+    }
+    static bool Done(List<byte> b, string end) {
+        int n = b.Count;
+        if (n == 0) return false;
+        if (end == "st") return (n >= 2 && b[n - 2] == 0x1b && b[n - 1] == (byte)'\\') || b[n - 1] == 0x07;
+        return b[n - 1] == (byte)end[0];
+    }
+    public static string Ask(string q, string end, int ms) {
+        Clear();
+        Raw(q);
+        DateTime lim = DateTime.UtcNow.AddMilliseconds(ms);
+        while (DateTime.UtcNow < lim) {
+            lock (got) { if (Done(got, end)) break; }
+            Thread.Sleep(15);
+        }
+        byte[] snap;
+        lock (got) { snap = got.ToArray(); got.Clear(); }
+        return Esc(snap);
+    }
+    public static byte[] NextChunk(int ms) {
+        DateTime lim = DateTime.UtcNow.AddMilliseconds(ms);
+        while (DateTime.UtcNow < lim) {
+            bool any;
+            lock (got) { any = got.Count > 0; }
+            if (any) {
+                Thread.Sleep(25);
+                lock (got) { byte[] a = got.ToArray(); got.Clear(); return a; }
+            }
+            Thread.Sleep(10);
+        }
+        return new byte[0];
+    }
+    public static string FormatChunk(byte[] b) { return Esc(b); }
+}
+'@
+[HaettyVtProbe]::Start()
+$e = [char]27
+$st = "$e\"
+if ($args[0] -eq 'queries') {
+    foreach ($row in @(
+        @('DA1', "$e[c", 'c'),
+        @('DA2', "$e[>c", 'c'),
+        @('XTVERSION', "$e[>0q", 'st'),
+        @('DECRQM_2026', "$e[?2026`$p", 'y'),
+        @('DECRQM_2004', "$e[?2004`$p", 'y'),
+        @('DECRQM_1006', "$e[?1006`$p", 'y'),
+        @('KITTY_Q', "$e[?u", 'u'),
+        @('CPR', "$e[6n", 'R'),
+        @('SIZE_CELLS', "$e[18t", 't'),
+        @('SIZE_PX', "$e[14t", 't'),
+        @('CELL_PX', "$e[16t", 't'),
+        @('COLOR_SCHEME', "$e[?996n", 'n'),
+        @('OSC10_FG', "$e]10;?$st", 'st'),
+        @('OSC11_BG', "$e]11;?$st", 'st')
+    )) {
+        [HaettyVtProbe]::Emit("$($row[0])=$([HaettyVtProbe]::Ask($row[1], $row[2], 1500))")
+    }
+    [HaettyVtProbe]::Raw("$e[>1u")
+    [HaettyVtProbe]::Emit("KITTY_AFTER_PUSH=$([HaettyVtProbe]::Ask("$e[?u", 'u', 1500))")
+    [HaettyVtProbe]::Raw("$e[<u")
+    [HaettyVtProbe]::Emit('DONE')
+} else {
+    [HaettyVtProbe]::Raw("$e[?1006h$e[?1003h$e[?2004h$e[?1004h$e[>1u")
+    Start-Sleep -Milliseconds 100
+    [HaettyVtProbe]::Clear()
+    [HaettyVtProbe]::Emit('READY')
+    while ($true) {
+        $b = [HaettyVtProbe]::NextChunk(20000)
+        if ($b.Length -eq 0) { [HaettyVtProbe]::Emit('TIMEOUT'); break }
+        $f = [HaettyVtProbe]::FormatChunk($b)
+        [HaettyVtProbe]::Emit("GOT $f")
+        if ($f -eq 'q' -or $f -eq '\e[113u') { break }
+    }
+    [HaettyVtProbe]::Emit('DONE')
+}
+"#;
+
+#[cfg(windows)]
+fn spawn_win_probe(mode: &str, cols: u16, rows: u16) -> (Session, std::path::PathBuf) {
+    let dir = haetty_testkit::run_dir(&format!("vt-probe-{mode}"));
+    let temp = dir.join("temp");
+    std::fs::create_dir_all(&temp).unwrap();
+    let script = dir.join("probe.ps1");
+    std::fs::write(&script, WIN_PROBE).unwrap();
+    let ps = haetty_testkit::fake::powershell().to_string_lossy().into_owned();
+    let script_arg = script.to_string_lossy().into_owned();
+    let args = [
+        ps.as_str(),
+        "-NoProfile",
+        "-NonInteractive",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+        script_arg.as_str(),
+        mode,
+    ];
+    let mut cfg = config(command(&args).env("TEMP", &temp).env("TMP", &temp));
+    cfg.pty.conpty_sideload = false;
+    cfg.size = GridSize::new(cols, rows);
+    let s = Session::spawn(cfg).expect("spawn");
+    assert!(s.handle.backend().contains("embedded"), "{}", s.handle.backend());
+    (s, dir)
+}
+
 #[test]
 fn answers_startup_queries() {
+    #[cfg(unix)]
     let s = spawn(&["python3", PROBE, "queries"], 100, 30);
-    wait_text(&s, "DONE", Duration::from_secs(20));
+    #[cfg(windows)]
+    let (s, _dir) = spawn_win_probe("queries", 100, 30);
+    wait_text(&s, "DONE", QUERIES_DONE);
     assert_eq!(line_with(&s, "XTVERSION="), format!("XTVERSION=\\eP>|{XTVERSION}\\e\\"));
     assert_eq!(line_with(&s, "DECRQM_2026="), "DECRQM_2026=\\e[?2026;2$y");
     assert_eq!(line_with(&s, "KITTY_Q="), "KITTY_Q=\\e[?0u");
@@ -74,6 +233,11 @@ fn answers_startup_queries() {
     assert_eq!(line_with(&s, "COLOR_SCHEME="), "COLOR_SCHEME=\\e[?997;1n");
     assert_eq!(line_with(&s, "OSC11_BG="), "OSC11_BG=\\e]11;rgb:1414/1414/1414\\e\\");
     assert!(line_with(&s, "DA1=").starts_with("DA1=\\e[?62;"));
+    #[cfg(windows)]
+    {
+        drop(s);
+        haetty_testkit::remove_dir_all(&_dir);
+    }
 }
 
 #[cfg(unix)]
@@ -168,11 +332,13 @@ fn osc_7501_through_the_embedded_console_host_is_answered_and_reported_only_when
     }
 }
 
-#[cfg(unix)]
 #[test]
 fn encodes_keys_mouse_paste_focus() {
+    #[cfg(unix)]
     let s = spawn(&["python3", PROBE, "echo-input", "1006", "1003", "2004", "1004", "kitty=1"], 80, 30);
-    wait_text(&s, "READY", Duration::from_secs(10));
+    #[cfg(windows)]
+    let (s, _dir) = spawn_win_probe("echo-input", 80, 30);
+    wait_text(&s, "READY", INPUT_READY);
     let h = &s.handle;
     let gs = GridSize::new(80, 30);
 
@@ -197,6 +363,11 @@ fn encodes_keys_mouse_paste_focus() {
     wait_text(&s, "GOT \\e[I", Duration::from_secs(5));
     h.key(KeyInput::parse("q").unwrap());
     wait_text(&s, "DONE", Duration::from_secs(5));
+    #[cfg(windows)]
+    {
+        drop(s);
+        haetty_testkit::remove_dir_all(&_dir);
+    }
 }
 
 #[cfg(windows)]

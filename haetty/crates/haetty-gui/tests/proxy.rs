@@ -193,6 +193,14 @@ fn merges_the_users_settings_and_execs_the_real_claude() {
         use std::os::unix::fs::PermissionsExt;
         assert_eq!(std::fs::metadata(merged).unwrap().permissions().mode() & 0o777, 0o600);
     }
+    #[cfg(windows)]
+    {
+        let out = Command::new("icacls").arg(merged).output().unwrap();
+        let text = String::from_utf8_lossy(&out.stdout).into_owned();
+        let aces: Vec<&str> = text.lines().filter(|l| l.contains(":(")).collect();
+        assert_eq!(aces.len(), 1, "one entry, the user's: {text}");
+        assert!(aces[0].ends_with(":(F)") && !aces[0].contains("(I)"), "{text}");
+    }
     let _ = std::fs::remove_file(&s.out);
     let mut child = haetty_testkit::isolated(&mut Command::new(s.proxy.join(CLAUDE)), &s.dir)
         .args(["-p", "x"])
