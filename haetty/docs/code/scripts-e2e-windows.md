@@ -1060,6 +1060,59 @@ $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File keypad.ps1 -Exe C:\
   calls `SendInput` or `keybd_event`. This verifies `winit` + `input::keypad_navigation` + ConPTY without altering
   hardware Num Lock; Windows' own keyboard-driver translation of hardware Num Lock stays a desktop-in-use check.
 
+### `scripts/e2e/windows/look.ps1`
+
+Tab-switch geometry invariance and `HAETTY_DUMP_FRAME` PNG frame capture with a restored Claude Code tab and statusline
+update on Windows (Linux `look.sh`). Runs while the PC is in use on a quiet desktop (`Start-Quiet` and `Quiet-Chord`
+from `quiet.ps1`); no key or pointer input is sent to the desktop in use.
+
+```text
+$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; $env:HAETTY_KEEP_RUN = "1"
+pwsh -File look.ps1 -Exe C:\...\haetty.exe [-Tag win] [-Mode quiet|x11|nokeys]
+```
+
+- Copies `-Exe` (and `haetty-headless.exe` if beside it) into `$W\bin\` before running, sanitizes `-Tag` for both the
+  run folder and PNG filenames, writes PNGs into `$W\out` by default (kept after a passing run when
+  `HAETTY_KEEP_RUN=1` or when `HAETTY_RUN` was pre-created by the caller; an explicit `-Out` is checked with
+  `Assert-HaettyPath`, which requires a path inside `$env:HAETTY_RUN`), holds `[Diagnostics.Process]` handles
+  (`$script:OwnedByPid`, opening `.Handle` before checking `HasExited`, `StartTime`, path, or `ParentProcessId`) for
+  every owned GUI, daemon, and live child process captured before teardown, and verifies zero owned processes and no
+  live daemon remain at the end.
+- Seeds `state\tabs\last.tsv` with a fake `Claude Code` tab (`fb\claude.exe`) and opens a `70x12` window with a second
+  shell-prompt tab (`bin\look-shell.exe`). The shell's session must be `70x11` and Claude's `70x10`: with two tabs the
+  tab bar takes one of the window's 12 rows, and a Claude Code tab gives one more to its status line. Converts
+  `HAETTY_DUMP_FRAME` (`f.ppm`) to PNG (`shell-tab`, `claude-tab-no-status-yet`, `claude-tab-with-status`,
+  `shell-tab-after-switching`), pipes `statusline` JSON for the Claude session and checks session `s1` reaches
+  `last.tsv` (in the column its header line calls `Claude Code session id`), and switches `Alt+1` / `Alt+2` twenty
+  times (plus the closing `Alt+1`) asserting `gui.log` is non-empty, `action goto_tab:` grew by 21, the dumped tab
+  frames changed across switches, and session grid sizes and `resize` log count stayed unchanged. With `-Mode nokeys`,
+  dumps `start` and `claude-tab-with-status` without sending keys.
+
+### `scripts/e2e/windows/dump-sample.ps1`
+
+Renders the Hangul, CJK, box-drawing, symbol, and emoji font-sample window at `--font-size` (`40x6`) and writes `1x` and
+`3x` PNG dumps from `HAETTY_DUMP_FRAME` on Windows (Linux `dump-sample.sh`). Runs while the PC is in use on a quiet
+desktop (`Start-Quiet` from `quiet.ps1`); no key or pointer input is sent.
+
+```text
+$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; $env:HAETTY_KEEP_RUN = "1"
+pwsh -File dump-sample.ps1 -Exe C:\...\haetty.exe [-Pt 12]
+```
+
+- Copies `-Exe` (and `haetty-headless.exe` if beside it) into `$W\bin\` before running, writes `$W\out\sample.png`,
+  `$W\out\sample-x3.png`, and `$W\out\sample.log` by default (kept after a passing run when `HAETTY_KEEP_RUN=1` or when
+  `HAETTY_RUN` was pre-created by the caller; an explicit `-Out` is checked with `Assert-HaettyPath`, which requires a
+  path inside `$env:HAETTY_RUN`), holds `[Diagnostics.Process]` handles (`$script:OwnedByPid`, opening `.Handle` before
+  checking `HasExited`, `StartTime`, path, or `ParentProcessId`) for every owned GUI, daemon, and live child process
+  captured before teardown, and verifies zero owned processes and no live daemon remain at the end (stopping the dev
+  daemon as well as the window, where `dump-sample.sh` only reaps the window).
+- Waits until all three sample lines (`한글 입력 테스트 ok`, `A한B 水一。，「」ㄱㅏ 뷁`, and `─│┌┐`, `⏸`, `⚠`, `✔`, `😀`, read
+  from `haetty screen` in UTF-8) reach the session screen and each of the top three text-row pixel bands
+  (`[origin_y + r*cell_h, origin_y + (r+1)*cell_h)` in the `P6` `HAETTY_DUMP_FRAME` PPM, with no title row on a
+  one-tab native-decorations Windows window; frame size and `cell_h` printed in an `INFO` line) holds more than one
+  colour, converts the frame to `$Out.png` (`1x`) and `$Out-x3.png` (`3x` nearest-neighbor), removes `$Out.ppm`, and
+  checks that `$Out.log` logged `font: primary`.
+
 Quiet mode (`lib.ps1`): with `HAETTY_E2E_QUIET=1`, `Start-Gui` and `kit.ps1`'s `Open-Gui` start the window on the
 desktop `haetty-e2e-quiet-PID` (`Start-Quiet` of `quiet.ps1`), `Require-Idle` does not wait for an idle desktop,
 input of the person does not stop the script, and `Keys` and `Palette` post their keys to that window (`Quiet-Keys`).
