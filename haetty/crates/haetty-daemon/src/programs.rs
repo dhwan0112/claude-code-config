@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use haetty_cc::programs::activity::codex_note;
+use haetty_cc::programs::activity::{agy_cli_from_args, agy_cli_from_command, agy_note, codex_note, AgyCli};
 use haetty_cc::programs::codex::codex_step;
 use haetty_cc::programs::{self, Step};
 use haetty_cc::Json;
@@ -20,11 +20,28 @@ fn program_names(kind: ProgramKind) -> &'static [&'static str] {
     }
 }
 
+fn is_named(kind: ProgramKind, name: &str) -> bool {
+    let base = name.rsplit(['/', '\\']).next().unwrap_or("").to_ascii_lowercase();
+    program_names(kind).contains(&base.as_str())
+}
+
 fn runs(kind: ProgramKind, procs: &[procs::Proc]) -> bool {
-    procs.iter().any(|p| {
-        let base = p.name.rsplit(['/', '\\']).next().unwrap_or("").to_ascii_lowercase();
-        program_names(kind).contains(&base.as_str())
-    })
+    procs.iter().any(|p| is_named(kind, &p.name))
+}
+
+fn agy_cli_of(program: &str, spawn_args: &[String], pid: Option<u32>) -> AgyCli {
+    if is_named(ProgramKind::Agy, program) || matches!(program.rsplit(['/', '\\']).next(), Some("agy.cmd" | "AGY.CMD"))
+    {
+        return agy_cli_from_args(spawn_args);
+    }
+    let Some(root) = pid else { return AgyCli::default() };
+    procs::list(root, "", true)
+        .into_iter()
+        .rev()
+        .find(|p| is_named(ProgramKind::Agy, &p.name))
+        .and_then(|p| p.command)
+        .map(|cmd| agy_cli_from_command(&cmd))
+        .unwrap_or_default()
 }
 
 fn after_check(misses: u8, found: bool) -> (u8, bool) {
@@ -83,12 +100,28 @@ impl Daemon {
             _ => programs::next(kind, ProgramSource::Hooks, prev, event, &j),
         };
         self.apply_program(sid, kind, ProgramSource::Hooks, step, now);
-        if kind == ProgramKind::Codex && self.mark_of(sid).is_some_and(|m| m.program == kind) {
+        if matches!(kind, ProgramKind::Agy | ProgramKind::Codex) && self.mark_of(sid).is_some_and(|m| m.program == kind)
+        {
+            let cli = if kind == ProgramKind::Agy {
+                self.sessions
+                    .get(sid)
+                    .filter(|s| s.activity.is_empty() || event == "SessionStart")
+                    .map(|s| agy_cli_of(&s.info.program, &s.spawn_args, s.info.pid))
+            } else {
+                None
+            };
             let changed = self
                 .sessions
                 .get_mut(sid)
                 .filter(|s| !matches!(s.info.state, SessionState::Exited { .. }))
-                .is_some_and(|s| s.activity.note(codex_note(event, &j)));
+                .is_some_and(|s| {
+                    let note = match kind {
+                        ProgramKind::Codex => codex_note(event, &j),
+                        ProgramKind::Agy => agy_note(event, &j, s.activity.view().mode.as_deref(), cli.as_ref()),
+                        ProgramKind::OpenCode => return false,
+                    };
+                    s.activity.note(note)
+                });
             if changed {
                 self.push_program_activity(sid, None);
             }

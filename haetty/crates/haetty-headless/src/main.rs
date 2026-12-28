@@ -409,6 +409,23 @@ fn main() {
     }
     match std::env::args().nth(1).as_deref() {
         Some(haetty_cc::proxy::SUBCOMMAND) => haetty_cc::proxy::main(std::env::args().skip(2).collect()),
+        Some("program-hook") => {
+            let program = std::env::args().nth(2).unwrap_or_default();
+            let event = std::env::args().nth(3).unwrap_or_default();
+            haetty_cc::programs::agy::report_program_hook(
+                &program,
+                &event,
+                haetty_cc::programs::agy::config_programs_on(),
+            );
+        }
+        Some("agy-hook") => {
+            let event = std::env::args().nth(2).unwrap_or_default();
+            haetty_cc::programs::agy::report_program_hook(
+                "agy",
+                &event,
+                haetty_cc::programs::agy::config_programs_on(),
+            );
+        }
         Some("--version") => {
             println!("haetty-headless {}", env!("CARGO_PKG_VERSION"));
             return;

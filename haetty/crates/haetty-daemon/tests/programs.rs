@@ -715,6 +715,51 @@ fn codex_activity_is_dropped_when_another_program_takes_the_mark() {
     haetty_testkit::remove_dir_all(&dir);
 }
 
+#[test]
+fn agy_model_and_mode_reach_a_control_client_only_without_setting_claude_state() {
+    let dir = tmp("agy-model-mode");
+    let ep = start(&dir);
+    let gui = Client::connect(&ep, Role::Control, "gui").unwrap();
+    let id = gui.create(sleeper()).unwrap();
+    gui.set_observable(&id, true).unwrap();
+    let control = gui.attach(&id, None).unwrap();
+    let watcher = Client::connect(&ep, Role::Observe, "watcher").unwrap();
+    let observed = watcher.attach(&id, None).unwrap();
+    let rep = Client::connect(&ep, Role::Report, "hook").unwrap();
+
+    report(
+        &rep,
+        &id,
+        "agy:SessionStart",
+        r#"{"hookEventName":"SessionStart","conversationId":"c1","modelName":"Gemini Carbon (High)"}"#,
+    );
+    haetty_testkit::wait_until("the Control client's agy model and effort", Duration::from_secs(20), || {
+        activity_of(&control)
+            .is_some_and(|a| a.model.as_deref() == Some("Gemini Carbon") && a.mode.as_deref() == Some("high"))
+    });
+    assert!(control.handle.claude().is_none(), "an agy tab never sets s.claude");
+
+    report(
+        &rep,
+        &id,
+        "agy:PreInvocation",
+        r#"{"hookEventName":"PreInvocation","modelName":"Gemini Neon (Medium)","mode":"accept-edits"}"#,
+    );
+    haetty_testkit::wait_until("the explicit agy mode", Duration::from_secs(20), || {
+        activity_of(&control).is_some_and(|a| {
+            a.model.as_deref() == Some("Gemini Neon (Medium)") && a.mode.as_deref() == Some("accept-edits")
+        })
+    });
+
+    assert!(watcher.sync(Duration::from_secs(5)));
+    assert_eq!(activity_of(&observed), None, "an Observe client is sent no agy activity");
+    assert!(!events(&dir).contains("Gemini Neon") && !events(&dir).contains("accept-edits"));
+
+    gui.close(&id).unwrap();
+    assert!(gui.sync(Duration::from_secs(5)));
+    haetty_testkit::remove_dir_all(&dir);
+}
+
 #[cfg(unix)]
 mod ended_program {
     use super::*;

@@ -832,22 +832,15 @@ fn parse_exit_code(args: &[String], msg: &str) -> i32 {
     }
 }
 
-pub const HOOK_PROGRAMS: &[&str] = &["agy", "codex"];
+pub const HOOK_PROGRAMS: &[&str] = haetty_cc::programs::agy::HOOK_PROGRAMS;
 
+#[cfg(test)]
 fn hook_event_word(event: &str) -> &str {
-    if event.len() <= 64 && event.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-')) {
-        event
-    } else {
-        ""
-    }
+    haetty_cc::programs::agy::hook_event_word(event)
 }
 
 fn program_hook(program: String, event: String) -> ! {
-    if !HOOK_PROGRAMS.contains(&program.as_str()) || !config::programs_on() {
-        std::process::exit(0);
-    }
-    let what = format!("{program}:{}", hook_event_word(&event));
-    haetty_cc::report::main(haetty_cc::report::Kind::Hook(what))
+    haetty_cc::programs::agy::report_program_hook(&program, &event, config::programs_on())
 }
 
 fn main() {
@@ -865,9 +858,20 @@ fn main() {
             init_log(None);
             exit_with(&help::sub_help(s).unwrap_or_default(), 0)
         }
-        Some("hook") => haetty_cc::report::main(haetty_cc::report::Kind::Hook(argv.next().unwrap_or_default())),
+        Some("hook") => {
+            let first = argv.next().unwrap_or_default();
+            if first == "--agy" {
+                program_hook("agy".into(), argv.next().unwrap_or_default());
+            }
+            haetty_cc::report::main(haetty_cc::report::Kind::Hook(first))
+        }
         Some("program-hook") => program_hook(argv.next().unwrap_or_default(), argv.next().unwrap_or_default()),
-        Some("statusline") => haetty_cc::report::main(haetty_cc::report::Kind::StatusLine),
+        Some("statusline") => {
+            if argv.next().as_deref() == Some("--agy") {
+                program_hook("agy".into(), "StatusLine".into());
+            }
+            haetty_cc::report::main(haetty_cc::report::Kind::StatusLine)
+        }
         _ => {}
     }
     #[cfg(windows)]

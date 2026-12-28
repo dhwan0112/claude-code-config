@@ -12,6 +12,15 @@ const SEEN: usize = 16;
 pub const SHELL_TOOLS: [&str; 4] = ["bash", "shell", "local_shell", "exec_command"];
 pub const FILE_TOOLS: [&str; 5] = ["apply_patch", "edit", "write", "multiedit", "read"];
 pub const PATCH_HEADS: [&str; 4] = ["*** Add File: ", "*** Update File: ", "*** Delete File: ", "*** Move to: "];
+pub const AGY_EFFORTS: [&str; 7] = ["none", "low", "medium", "high", "xhigh", "extra", "max"];
+const AGY_MODE_KEYS: [&str; 5] = ["mode", "approvalMode", "permissionMode", "toolPermission", "permission_mode"];
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct AgyCli {
+    pub model: Option<String>,
+    pub effort: Option<String>,
+    pub mode: Option<String>,
+}
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Note {
@@ -129,6 +138,150 @@ pub fn codex_note(event: &str, json: &Json) -> Note {
     note
 }
 
+pub fn split_agy_model_effort(raw: &str) -> (String, Option<String>) {
+    let trimmed = raw.trim();
+    if let Some((head, tail)) = trimmed.rsplit_once('(') {
+        if let Some(level) = tail.strip_suffix(')') {
+            let head = head.trim();
+            let low = level.trim().to_ascii_lowercase();
+            if !head.is_empty() && AGY_EFFORTS.contains(&low.as_str()) {
+                return (head.to_string(), Some(low));
+            }
+        }
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    for level in AGY_EFFORTS {
+        let suffix = format!("-{level}");
+        if lower.ends_with(&suffix) {
+            let head = trimmed[..trimmed.len() - suffix.len()].trim();
+            if !head.is_empty() {
+                return (head.to_string(), Some(level.to_string()));
+            }
+        }
+    }
+    (trimmed.to_string(), None)
+}
+
+fn agy_raw_model(json: &Json) -> Option<String> {
+    field(json, "modelName")
+        .or_else(|| field(json, "model"))
+        .or_else(|| json.at(&["model", "display_name"]).and_then(Json::str).and_then(flat))
+        .or_else(|| json.at(&["model", "id"]).and_then(Json::str).and_then(flat))
+}
+
+fn agy_raw_effort(json: &Json) -> Option<String> {
+    field(json, "effort").or_else(|| json.at(&["effort", "level"]).and_then(Json::str).and_then(flat))
+}
+
+fn agy_raw_mode(json: &Json) -> Option<String> {
+    AGY_MODE_KEYS.into_iter().find_map(|k| field(json, k))
+}
+
+fn split_command_words(command: &str) -> Vec<String> {
+    let mut words = Vec::new();
+    let mut cur = String::new();
+    let mut quote: Option<char> = None;
+    let mut chars = command.chars().peekable();
+    while let Some(c) = chars.next() {
+        match quote {
+            Some(q) if c == q => quote = None,
+            Some('"') if c == '\\' && chars.peek().is_some_and(|n| *n == '"') => {
+                cur.push(chars.next().unwrap_or('"'));
+            }
+            Some(_) => cur.push(c),
+            None if c == '"' || c == '\'' => quote = Some(c),
+            None if c.is_whitespace() => {
+                if !cur.is_empty() {
+                    words.push(std::mem::take(&mut cur));
+                }
+            }
+            None => cur.push(c),
+        }
+    }
+    if !cur.is_empty() {
+        words.push(cur);
+    }
+    words
+}
+
+pub fn agy_cli_from_args(args: &[String]) -> AgyCli {
+    let mut out = AgyCli::default();
+    let mut i = 0;
+    while i < args.len() {
+        let a = args[i].as_str();
+        i += 1;
+        if a == "--" {
+            break;
+        }
+        if a == "--dangerously-skip-permissions" && out.mode.is_none() {
+            out.mode = Some("dangerously-skip-permissions".into());
+            continue;
+        }
+        let (key, val) = match a.split_once('=') {
+            Some((k, v)) if matches!(k, "--model" | "--effort" | "--mode") => (k, Some(v)),
+            _ if matches!(a, "--model" | "--effort" | "--mode") => {
+                let next = args.get(i).map(String::as_str).filter(|v| !v.starts_with('-'));
+                if next.is_some() {
+                    i += 1;
+                }
+                (a, next)
+            }
+            _ => continue,
+        };
+        let Some(clean) = val.and_then(flat) else { continue };
+        match key {
+            "--model" => out.model = Some(clean),
+            "--effort" => out.effort = Some(clean.to_ascii_lowercase()),
+            "--mode" => out.mode = Some(clean),
+            _ => {}
+        }
+    }
+    out
+}
+
+pub fn agy_cli_from_command(command: &str) -> AgyCli {
+    let words = split_command_words(command);
+    if words.len() <= 1 {
+        return AgyCli::default();
+    }
+    agy_cli_from_args(&words[1..])
+}
+
+pub fn agy_note(event: &str, json: &Json, current_mode: Option<&str>, cli: Option<&AgyCli>) -> Note {
+    let _ = event;
+    let raw_model = agy_raw_model(json).or_else(|| cli.and_then(|c| c.model.clone()));
+    let raw_effort = agy_raw_effort(json).or_else(|| cli.and_then(|c| c.effort.clone()));
+    let explicit_mode = agy_raw_mode(json).or_else(|| cli.and_then(|c| c.mode.clone()));
+    let sticky_non_effort = explicit_mode.is_none()
+        && current_mode.is_some_and(|m| !AGY_EFFORTS.contains(&m.to_ascii_lowercase().as_str()));
+
+    let (model, mode) = match raw_model {
+        Some(raw) => {
+            let (base, parsed_eff) = split_agy_model_effort(&raw);
+            let eff = raw_effort.or(parsed_eff.clone());
+            if let Some(m) = explicit_mode {
+                let shown = match (parsed_eff.is_some(), eff) {
+                    (true, _) => raw,
+                    (false, Some(e)) => format!("{base} ({e})"),
+                    (false, None) => base,
+                };
+                (Some(shown), Some(m))
+            } else if sticky_non_effort {
+                let shown = match (parsed_eff.is_some(), eff) {
+                    (true, _) => raw,
+                    (false, Some(e)) => format!("{base} ({e})"),
+                    (false, None) => base,
+                };
+                (Some(shown), None)
+            } else {
+                (Some(base), eff)
+            }
+        }
+        None => (None, explicit_mode.or(raw_effort)),
+    };
+    Note { model, mode, ..Note::default() }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -207,5 +360,42 @@ mod tests {
         assert_eq!(n.command.map(|c| c.chars().count()), Some(TEXT_MAX));
         let n = codex_note("PreToolUse", &pre("Bash", "u2", r#"{"command":"  \n "}"#));
         assert_eq!(n.command, None);
+    }
+
+    #[test]
+    fn agy_model_and_effort_split_cleanly_and_combine_with_explicit_or_cli_mode() {
+        let j = parse(r#"{"hookEventName":"SessionStart","modelName":"Gemini Carbon (High)"}"#);
+        let n = agy_note("SessionStart", &j, None, None);
+        assert_eq!((n.model.as_deref(), n.mode.as_deref()), (Some("Gemini Carbon"), Some("high")));
+
+        let cli = agy_cli_from_command(r#""C:\Users\me\AppData\Local\agy\bin\agy.exe" --mode plan"#);
+        assert_eq!(cli.mode.as_deref(), Some("plan"));
+        let with_cli = agy_note("SessionStart", &j, None, Some(&cli));
+        assert_eq!((with_cli.model.as_deref(), with_cli.mode.as_deref()), (Some("Gemini Carbon (High)"), Some("plan")));
+
+        let follow = parse(r#"{"hookEventName":"PreInvocation","modelName":"Gemini Neon (Low)"}"#);
+        let kept = agy_note("PreInvocation", &follow, Some("plan"), None);
+        assert_eq!((kept.model.as_deref(), kept.mode.as_deref()), (Some("Gemini Neon (Low)"), None));
+
+        let explicit = parse(r#"{"hookEventName":"PreInvocation","modelName":"gemini-2.5-pro-medium","mode":"auto"}"#);
+        let exp_note = agy_note("PreInvocation", &explicit, Some("plan"), None);
+        assert_eq!(
+            (exp_note.model.as_deref(), exp_note.mode.as_deref()),
+            (Some("gemini-2.5-pro-medium"), Some("auto"))
+        );
+
+        let status = parse(r#"{"model":{"display_name":"Gemini Helium (Medium)"}}"#);
+        let st = agy_note("StatusLine", &status, None, None);
+        assert_eq!((st.model.as_deref(), st.mode.as_deref()), (Some("Gemini Helium"), Some("medium")));
+    }
+
+    #[test]
+    fn agy_cli_flags_extract_model_effort_and_mode_without_reading_positional_words() {
+        let cli = agy_cli_from_command("agy --model 'Gemini Carbon' --effort=High --mode accept-edits -- --mode auto");
+        assert_eq!(cli.model.as_deref(), Some("Gemini Carbon"));
+        assert_eq!(cli.effort.as_deref(), Some("high"));
+        assert_eq!(cli.mode.as_deref(), Some("accept-edits"));
+        let skip = agy_cli_from_command("agy --dangerously-skip-permissions");
+        assert_eq!(skip.mode.as_deref(), Some("dangerously-skip-permissions"));
     }
 }
