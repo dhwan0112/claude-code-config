@@ -122,7 +122,7 @@ pub(crate) struct Door {
     node: String,
     right: Right,
     observe_only: bool,
-    sock: TcpStream,
+    sock: Arc<TcpStream>,
     slot: Option<Slot>,
     shared: Arc<Shared>,
     id: ClientId,
@@ -312,7 +312,8 @@ fn connection(id: ClientId, tcp: TcpStream, peer: SocketAddr, slot: Slot, shared
         }
         Ok(admitted) => {
             let Some(whois) = seen else { return };
-            let (Ok(sock), Ok(stream)) = (tcp.try_clone(), Stream::tcp(tcp)) else { return };
+            let sock = Arc::new(tcp);
+            let stream = Stream::tcp_shared(sock.clone());
             let _ = sock.set_read_timeout(Some(HELLO_WITHIN));
             let door = Door {
                 node: admitted.node,

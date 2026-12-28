@@ -453,6 +453,23 @@ impl Drop for Pipes {
     }
 }
 
+struct SharedTcp(Arc<std::net::TcpStream>);
+
+impl Read for SharedTcp {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        (&*self.0).read(buf)
+    }
+}
+
+impl Write for SharedTcp {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        (&*self.0).write(buf)
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        (&*self.0).flush()
+    }
+}
+
 impl From<Local> for Stream {
     fn from(l: Local) -> Stream {
         Stream(Inner::Local(l))
@@ -478,6 +495,20 @@ impl Stream {
             pid: None,
         };
         Ok(Stream(Inner::Pipes(Arc::new(p))))
+    }
+
+    pub fn tcp_shared(s: Arc<std::net::TcpStream>) -> Stream {
+        let (r, w, end) = (SharedTcp(s.clone()), SharedTcp(s.clone()), s);
+        let ender: Box<dyn FnOnce() + Send> = Box::new(move || {
+            let _ = end.shutdown(std::net::Shutdown::Both);
+        });
+        let p = Pipes {
+            r: Mutex::new(Box::new(r)),
+            w: Mutex::new(Some(Box::new(w))),
+            ender: Mutex::new(Some(ender)),
+            pid: None,
+        };
+        Stream(Inner::Pipes(Arc::new(p)))
     }
 
     pub fn child(mut c: std::process::Child) -> io::Result<Stream> {
