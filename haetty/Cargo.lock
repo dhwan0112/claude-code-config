@@ -732,6 +732,7 @@ dependencies = [
 name = "haetty-cc"
 version = "0.13.0"
 dependencies = [
+ "haetty-core",
  "haetty-json",
  "haetty-proto",
  "haetty-testkit",
@@ -787,11 +788,13 @@ name = "haetty-gui"
 version = "0.13.0"
 dependencies = [
  "copypasta",
+ "crossbeam-channel",
  "fontdb",
  "haetty-cc",
  "haetty-core",
  "haetty-daemon",
  "haetty-desktop",
+ "haetty-orch",
  "haetty-proto",
  "haetty-testkit",
  "haetty-update",
@@ -818,6 +821,14 @@ dependencies = [
 [[package]]
 name = "haetty-json"
 version = "0.13.0"
+
+[[package]]
+name = "haetty-orch"
+version = "0.13.0"
+dependencies = [
+ "haetty-json",
+ "haetty-testkit",
+]
 
 [[package]]
 name = "haetty-proto"

@@ -169,8 +169,14 @@ impl Win {
         let id = format!("desktop-{}", self.remote_seq);
         let size = self.grid_for_new(false);
         let spec = TabSpec { program: "desktop".into(), plain: true, ..TabSpec::default() };
-        let remote =
-            super::app_remote::Remote { host: host.name.clone(), live: false, known: false, ts: false, view: false };
+        let remote = super::app_remote::Remote {
+            host: host.name.clone(),
+            live: false,
+            known: false,
+            ts: false,
+            view: false,
+            refused: None,
+        };
         self.push_tab(haetty_proto::RemoteSession::unreachable(&id), spec, size, false, Some(remote))?;
         if let Some(t) = self.tabs.last_mut() {
             t.desktop = Some(DeskTab::new(&host.name));
@@ -458,6 +464,7 @@ mod tests {
             known: false,
             ts: false,
             view: false,
+            refused: None,
         };
         let mut t = Tab::new(RemoteSession::unreachable("desktop-1"), spec, size, false, Some(remote));
         t.desktop = Some(DeskTab::new("pauli"));

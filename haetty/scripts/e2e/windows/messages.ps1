@@ -1,4 +1,5 @@
 param([Parameter(Mandatory = $true)][string]$Exe)
+$env:HAETTY_E2E_QUIET = "1"
 . (Join-Path $PSScriptRoot "lib.ps1")
 . (Join-Path $PSScriptRoot "kit.ps1")
 $W = New-HaettyRun "msg"
@@ -109,8 +110,8 @@ $known = @($script:Gui.Id, ((Run-Cli @("status", "--json")).out | ConvertFrom-Js
 Keys "%2"; Palette "move tab to new window"; Start-Sleep 3
 $exeFull = (Resolve-Path -LiteralPath $Exe).ProviderPath
 $second = @(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -ieq $exeFull -and $known -notcontains $_.ProcessId -and $known -contains $_.ParentProcessId })
-$second = @($second | Where-Object { (Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue).MainWindowHandle -ne 0 })
-$script:Extra = @($second.ProcessId)
+$second = @($second | Where-Object { Has-Window $_.ProcessId })
+foreach ($moved in $second) { Register-Stop $moved.ProcessId }
 $n1 = "$((Session-Of $S).attached)"
 if ($n0 -eq "1" -and $n1 -eq "1" -and $second.Count -eq 1) { Ok "Move tab to new window: a second window (pid $($second[0].ProcessId)) shows the worker" } else { Bad "move" "attached $n0 -> $n1, second windows: $($second.Count)" }
 $tabs = @(Get-Content "$W\state\tabs\last.tsv" -Encoding utf8 -ErrorAction SilentlyContinue | Where-Object { $_ -and -not $_.StartsWith("#") })

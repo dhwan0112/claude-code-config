@@ -92,6 +92,8 @@ $t0 = Get-Date
 $old = [Console]::Error; [Console]::SetError((New-Object System.IO.StringWriter))
 try { $code = Wait-HaettyProcess -Seconds 1 $lp } finally { [Console]::SetError($old) }
 "WAIT-LIMIT $code $(((Get-Date) - $t0).TotalSeconds -le 8) $($null -eq (Get-Process -Id $lp -ErrorAction SilentlyContinue))"
+$open = Join-Path $env:GUARD_SELFTEST_BASE 'open.cmd'; [IO.File]::WriteAllText($open, "@start /b %SystemRoot%\System32\ping.exe -n 5 127.0.0.1`r`n")
+try { [void](Get-HaettyChildEnv $open 1000); 'OPEN-PIPE not refused' } catch { "OPEN-PIPE $("$_" -match 'refusing: the output of .* stayed open for 1000 ms')" }
 '@
 $env:GUARD_SELFTEST_GUARD = $guard
 foreach ($shell in "powershell.exe", "pwsh.exe") {
@@ -101,7 +103,7 @@ foreach ($shell in "powershell.exe", "pwsh.exe") {
     $want = @('OUTSIDE-DROPPED True', 'INSIDE-KEPT True', 'MARKERS-GONE True', 'SECOND-GUARD ok', 'KEPT-ON-FAIL True', 'REMOVED-ON-SUCCESS True',
         'OWNER-WRITTEN True', 'WAIT-EXIT-CODE 5', 'SWEEP-LEFT haetty-run.busy haetty-run.fresh haetty-test-DEAD-2 haetty-test-LIVE-1',
         'SWEEP-SAID True', 'SWEEP-LIMIT True', 'LINKS-ONCE 600000', 'LINKS-UNDER-LIMIT True', 'COPY-TWICE 1200000', 'COPY-OVER-LIMIT True',
-        'WAIT-LIMIT 137 True True')
+        'WAIT-LIMIT 137 True True', 'OPEN-PIPE True')
     foreach ($w in $want) {
         if ($out -match "(?m)^$([regex]::Escape($w))\s*$") { Write-Host "PASS $shell $w" } else { Write-Host "FAIL $shell $w"; $fail++ }
     }
@@ -125,11 +127,19 @@ $saved = Save-HaettyEnv
 $env:H1_SELFTEST_UNSET = 'x'; $s2 = Save-HaettyEnv @('H1_SELFTEST_NEVER'); $env:H1_SELFTEST_NEVER = 'y'; Restore-HaettyEnv $s2
 "CASE restore-removes $(-not (Test-Path env:H1_SELFTEST_NEVER))"
 $env:USERPROFILE = "$outside\home"; $env:HOME = "$outside\home"; $env:CLAUDE_CONFIG_DIR = "$outside\claude"
+$env:HAETTY_CONFIG_DIR = "$outside\cfg"; $env:HAETTY_STATE_DIR = "$outside\state"; $env:XDG_STATE_HOME = "$outside\xdg-state"
 Set-HaettyClaudeGuard
 "CASE repaired ACCEPT $(-not (($env:PATH -split ';') -contains "$outside\ts"))"
 $c = Get-HaettyChildEnv (Join-Path $env:SystemRoot 'System32\cmd.exe')
 $cf = if ($c['CLAUDE_CONFIG_DIR']) { $c['CLAUDE_CONFIG_DIR'] } elseif ($c['USERPROFILE']) { Join-Path $c['USERPROFILE'] '.claude' } elseif ($c['HOME']) { Join-Path $c['HOME'] '.claude' } else { '' }
 "CASE claude-folder-in-run $([bool]$cf -and (Test-HaettyInside $cf $run))"
+$hc = if ($c['HAETTY_CONFIG_DIR']) { $c['HAETTY_CONFIG_DIR'] } elseif ($c['APPDATA']) { Join-Path $c['APPDATA'] 'haetty' } else { '' }
+$hs = if ($c['HAETTY_STATE_DIR']) { $c['HAETTY_STATE_DIR'] } elseif ($c['LOCALAPPDATA']) { Join-Path $c['LOCALAPPDATA'] 'haetty' } else { '' }
+"CASE haetty-folders-in-run $([bool]$hc -and (Test-HaettyInside $hc $run) -and [bool]$hs -and (Test-HaettyInside $hs $run))"
+$env:HAETTY_CONFIG_DIR = "$run\my-cfg"; $env:HAETTY_STATE_DIR = "$run\my-state"
+Set-HaettyClaudeGuard
+"CASE haetty-folders-kept $($env:HAETTY_CONFIG_DIR -eq "$run\my-cfg" -and $env:HAETTY_STATE_DIR -eq "$run\my-state")"
+Remove-Item env:HAETTY_CONFIG_DIR, env:HAETTY_STATE_DIR
 $cases = [ordered]@{
     'real-programw6432' = { $env:ProgramW6432 = "$outside\pf" }
     'real-programfiles-x86' = { [Environment]::SetEnvironmentVariable('ProgramFiles(x86)', "$outside\pf") }
@@ -138,6 +148,7 @@ $cases = [ordered]@{
     'userprofile-outside' = { $env:USERPROFILE = "$outside\pf" }
     'home-outside' = { $env:HOME = "$outside\pf" }
     'localappdata-outside' = { $env:LOCALAPPDATA = "$outside\pf" }
+    'appdata-outside' = { $env:APPDATA = "$outside\pf" }
     'tailscale-on-path' = { $env:PATH = "$outside\ts;$env:PATH" }
     'haetty-on-path' = { $env:PATH = "$outside\app;$env:PATH" }
     'no-ssh-config' = { Remove-Item env:HAETTY_SSH_CONFIG }
@@ -145,6 +156,10 @@ $cases = [ordered]@{
     'no-git-system' = { Remove-Item env:GIT_CONFIG_SYSTEM }
     'agent-socket' = { $env:SSH_AUTH_SOCK = 'x' }
     'claude-config-outside' = { $env:CLAUDE_CONFIG_DIR = "$outside\pf" }
+    'haetty-config-outside' = { $env:HAETTY_CONFIG_DIR = "$outside\pf" }
+    'haetty-state-outside' = { $env:HAETTY_STATE_DIR = "$outside\pf" }
+    'xdg-config-outside' = { $env:XDG_CONFIG_HOME = "$outside\pf" }
+    'xdg-state-outside' = { $env:XDG_STATE_HOME = "$outside\pf" }
     'module-path-in-real-profile' = { $env:PSModulePath = "$env:HAETTY_REAL_HOME\Documents\WindowsPowerShell\Modules;$env:PSModulePath" }
 }
 $complete = Save-HaettyEnv
@@ -167,6 +182,7 @@ foreach ($ssh in $sys, $gitSsh) {
     $psi.UseShellExecute = $false; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true; $psi.RedirectStandardInput = $true; $psi.CreateNoWindow = $true
     $p = [System.Diagnostics.Process]::Start($psi); $p.StandardInput.Close(); $o = $p.StandardOutput.ReadToEndAsync(); [void]$p.StandardError.ReadToEndAsync()
     if (-not $p.WaitForExit(15000)) { try { $p.Kill() } catch {}; "SSH-G timeout $ssh"; continue }
+    if (-not $o.Wait(10000)) { "SSH-G output open $ssh"; continue }
     $g = @($o.Result -split "`r?`n")
     $inside = foreach ($k in 'identityfile', 'userknownhostsfile', 'globalknownhostsfile') {
         $v = @($g | Where-Object { $_ -match "^$k " } | ForEach-Object { $_.Substring($k.Length + 1) -split ' ' } | Where-Object { $_ })
@@ -181,9 +197,9 @@ foreach ($shell in "powershell.exe", "pwsh.exe") {
     if (-not (Get-Command $shell -ErrorAction SilentlyContinue)) { continue }
     $env:GUARD_SELFTEST_BASE = $ok
     $out = Invoke-Child $shell $halves
-    $want = @('CASE only-programfiles REFUSE True', 'CASE restore-removes True', 'CASE repaired ACCEPT True', 'CASE claude-folder-in-run True', 'CASE complete ACCEPT', 'CASE git-nul-nosystem ACCEPT') +
-        @('real-programw6432', 'real-programfiles-x86', 'real-commonprogramw6432', 'only-userprofile', 'userprofile-outside', 'home-outside', 'localappdata-outside', 'tailscale-on-path',
-            'haetty-on-path', 'no-ssh-config', 'no-git-global', 'no-git-system', 'agent-socket', 'claude-config-outside', 'module-path-in-real-profile' | ForEach-Object { "CASE $_ REFUSE" })
+    $want = @('CASE only-programfiles REFUSE True', 'CASE restore-removes True', 'CASE repaired ACCEPT True', 'CASE claude-folder-in-run True', 'CASE haetty-folders-in-run True', 'CASE haetty-folders-kept True', 'CASE complete ACCEPT', 'CASE git-nul-nosystem ACCEPT') +
+        @('real-programw6432', 'real-programfiles-x86', 'real-commonprogramw6432', 'only-userprofile', 'userprofile-outside', 'home-outside', 'localappdata-outside', 'appdata-outside', 'tailscale-on-path',
+            'haetty-on-path', 'no-ssh-config', 'no-git-global', 'no-git-system', 'agent-socket', 'claude-config-outside', 'haetty-config-outside', 'haetty-state-outside', 'xdg-config-outside', 'xdg-state-outside', 'module-path-in-real-profile' | ForEach-Object { "CASE $_ REFUSE" })
     foreach ($w in $want) {
         if ($out -match "(?m)^$([regex]::Escape($w))\s*$") { Write-Host "PASS $shell $w" } else { Write-Host "FAIL $shell $w"; $fail++ }
     }

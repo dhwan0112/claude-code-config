@@ -146,20 +146,31 @@ function Invoke-HaettySweep([string]$Base) {
     }
 }
 
+if (-not (Get-Command Hold-Process -ErrorAction SilentlyContinue)) { . (Join-Path $PSScriptRoot "e2e\windows\own.ps1") }
+
 function Wait-HaettyProcess([int]$Seconds, [object[]]$Process) {
     $rc = 0
     foreach ($one in $Process) {
         $p = $one
+        $own = $false
         if ($p -isnot [System.Diagnostics.Process]) {
-            try { $p = [System.Diagnostics.Process]::GetProcessById([int]$one) } catch { continue }
+            $n = 0
+            if (-not [int]::TryParse("$one", [ref]$n)) { continue }
+            $p = Hold-Process $n
+            if (-not $p) { continue }
+            $own = $true
         }
-        if ($p.WaitForExit($Seconds * 1000)) {
-            try { $rc = $p.ExitCode } catch { $rc = 0 }
-        } else {
-            [Console]::Error.WriteLine("test-guard: $($p.Id) still running after $Seconds s: killed")
-            try { $p.Kill() } catch {}
-            [void]$p.WaitForExit(5000)
-            $rc = 137
+        try {
+            if ($p.WaitForExit($Seconds * 1000)) {
+                try { $rc = $p.ExitCode } catch { $rc = 0 }
+            } else {
+                [Console]::Error.WriteLine("test-guard: $($p.Id) still running after $Seconds s: killed")
+                try { $p.Kill() } catch {}
+                [void]$p.WaitForExit(5000)
+                $rc = 137
+            }
+        } finally {
+            if ($own) { $p.Dispose() }
         }
     }
     $rc
@@ -205,7 +216,8 @@ function Set-HaettyClaudeGuard {
 function Get-HaettyRunEnvNames {
     "ProgramFiles", "ProgramW6432", "ProgramFiles(x86)", "CommonProgramFiles", "CommonProgramW6432", "CommonProgramFiles(x86)",
     "USERPROFILE", "HOME", "HOMEDRIVE", "HOMEPATH", "LOCALAPPDATA", "APPDATA", "HAETTY_SSH_CONFIG", "GIT_CONFIG_GLOBAL",
-    "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM", "SSH_AUTH_SOCK", "SSH_AGENT_PID", "CLAUDE_CONFIG_DIR", "XDG_CONFIG_HOME", "PATH",
+    "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM", "SSH_AUTH_SOCK", "SSH_AGENT_PID", "CLAUDE_CONFIG_DIR", "XDG_CONFIG_HOME",
+    "HAETTY_CONFIG_DIR", "HAETTY_STATE_DIR", "XDG_STATE_HOME", "PATH",
     "PSModulePath", "CARGO_HOME", "RUSTUP_HOME", "HAETTY_TOOLS", "ZIG_GLOBAL_CACHE_DIR"
 }
 
@@ -280,7 +292,7 @@ function Set-HaettyRunEnv {
         }
     }
     Remove-Item env:SSH_AUTH_SOCK, env:SSH_AGENT_PID -ErrorAction SilentlyContinue
-    foreach ($k in "CLAUDE_CONFIG_DIR", "XDG_CONFIG_HOME") {
+    foreach ($k in "CLAUDE_CONFIG_DIR", "XDG_CONFIG_HOME", "HAETTY_CONFIG_DIR", "HAETTY_STATE_DIR", "XDG_STATE_HOME") {
         if ([Environment]::GetEnvironmentVariable($k) -and (& $out $k)) { Remove-Item -LiteralPath "env:$k" }
     }
     $env:PATH = @(foreach ($d in ($env:PATH -split ';')) {
@@ -293,13 +305,14 @@ function Set-HaettyRunEnv {
     Assert-HaettyRunEnv
 }
 
-function Get-HaettyChildEnv([string]$Exe) {
+function Get-HaettyChildEnv([string]$Exe, [int]$PipeMs = 10000) {
     $psi = New-Object System.Diagnostics.ProcessStartInfo $Exe
     $psi.Arguments = "/d /c set"
     $psi.UseShellExecute = $false; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true; $psi.CreateNoWindow = $true
     $p = [System.Diagnostics.Process]::Start($psi)
     $text = $p.StandardOutput.ReadToEndAsync(); [void]$p.StandardError.ReadToEndAsync()
     if (-not $p.WaitForExit(15000)) { try { $p.Kill() } catch {}; throw "test-guard: refusing: $Exe /d /c set did not end within 15 s" }
+    if (-not $text.Wait($PipeMs)) { throw "test-guard: refusing: the output of $Exe /d /c set stayed open for $PipeMs ms" }
     $seen = @{}
     foreach ($l in ($text.Result -split "`r?`n")) { $i = $l.IndexOf('='); if ($i -gt 0) { $seen[$l.Substring(0, $i).ToUpperInvariant()] = $l.Substring($i + 1) } }
     $seen
@@ -322,7 +335,7 @@ function Get-HaettyRunEnvRefusal([hashtable]$Seen, [string]$Run, [switch]$Wow64)
         if ($Seen[$k] -ne "NUL" -and -not (& $inside $k)) { $why += "$k is '$($Seen[$k])', neither NUL nor inside the run directory" }
     }
     foreach ($k in "SSH_AUTH_SOCK", "SSH_AGENT_PID") { if ($Seen.ContainsKey($k)) { $why += "$k is set" } }
-    foreach ($k in "CLAUDE_CONFIG_DIR", "XDG_CONFIG_HOME") { if ($Seen[$k] -and -not (& $inside $k)) { $why += "$k is '$($Seen[$k])', outside the run directory" } }
+    foreach ($k in "CLAUDE_CONFIG_DIR", "XDG_CONFIG_HOME", "HAETTY_CONFIG_DIR", "HAETTY_STATE_DIR", "XDG_STATE_HOME") { if ($Seen[$k] -and -not (& $inside $k)) { $why += "$k is '$($Seen[$k])', outside the run directory" } }
     foreach ($d in ("" + $Seen["PSMODULEPATH"]) -split ';') {
         if ($d -and $env:HAETTY_REAL_HOME -and (Test-HaettyInside $d $env:HAETTY_REAL_HOME)) { $why += "PSModulePath holds a folder of the real profile: $d" }
     }
@@ -361,8 +374,12 @@ function Stop-HaettyDaemon([string]$Exe) {
     if (-not $sock -or -not ($sock -match '-test' -or $sock -match [regex]::Escape((Split-Path $env:HAETTY_RUN -Leaf)))) {
         throw "test-guard: refusing: Stop-HaettyDaemon needs `$env:HAETTY_SOCKET set to this run's own pipe (contains '-test' or the run id)"
     }
+    $exePath = (Resolve-Path -LiteralPath $Exe).ProviderPath
     $env:HAETTY_LOG = "warn"
-    $j = & $Exe status --json 2>$null | ConvertFrom-Json
-    if ($j.daemon_pid) { Stop-Process -Id $j.daemon_pid -Force -ErrorAction SilentlyContinue }
+    $j = & $exePath status --json 2>$null | ConvertFrom-Json
+    if ($j -and $j.daemon_pid) {
+        $d = Hold-Process ([int]$j.daemon_pid) -Path $exePath
+        if ($d) { try { Stop-Held $d } finally { $d.Dispose() } }
+    }
 }
 

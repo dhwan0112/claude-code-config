@@ -103,8 +103,13 @@ fn marked(marker: &str, input: &std::path::Path) -> haetty_proto::wire::CreateSp
     }
     #[cfg(windows)]
     {
-        let _ = input;
-        spec("cmd", &["/c", &format!("echo {marker}& ping -n 120 127.0.0.1 > nul")])
+        let f = input.display().to_string().replace('\'', "''");
+        let s = format!(
+            "[IO.File]::WriteAllText('{f}', ''); Write-Output '{marker}'; \
+             while ($true) {{ $k = [Console]::ReadKey($true); [IO.File]::AppendAllText('{f}', [string]$k.KeyChar) }}"
+        );
+        let ps = haetty_testkit::fake::powershell().to_string_lossy().into_owned();
+        spec(&ps, &["-NoProfile", "-NonInteractive", "-Command", &s])
     }
 }
 
@@ -119,6 +124,9 @@ fn every_tool_reads_only_observable_sessions() {
     let b = c.create(marked("shown-b", &b_in)).unwrap();
     c.set_observable(&b, true).unwrap();
     assert!(c.sync(Duration::from_secs(5)));
+    haetty_testkit::wait_until("both programs to open their input files", Duration::from_secs(30), || {
+        a_in.exists() && b_in.exists()
+    });
 
     std::fs::create_dir_all(dir.join("state/tasks")).unwrap();
     std::fs::write(
@@ -157,6 +165,13 @@ fn every_tool_reads_only_observable_sessions() {
     assert!(!failed && ps.contains(&format!(r#""id":"{b}""#)) && !ps.contains(&a), "{ps}");
     #[cfg(unix)]
     assert!(ps.contains(r#""name":"sh""#) && !ps.contains("printf") && !ps.contains("cat >"), "names only: {ps}");
+    #[cfg(windows)]
+    assert!(
+        ps.to_ascii_lowercase().contains(r#""name":"powershell.exe""#)
+            && !ps.contains("Write-Output")
+            && !ps.contains("ReadKey"),
+        "names only: {ps}"
+    );
     assert_eq!(
         s.tool(16, "processes", &format!(r#"{{"session":"{a}"}}"#)),
         (format!("no observable session {a}"), true)
@@ -263,11 +278,8 @@ fn every_tool_reads_only_observable_sessions() {
 
     drop(s);
     std::thread::sleep(Duration::from_millis(300));
-    #[cfg(unix)]
-    {
-        assert_eq!(std::fs::read_to_string(&a_in).unwrap_or_default(), "", "nothing reached A");
-        assert_eq!(std::fs::read_to_string(&b_in).unwrap_or_default(), "", "nothing reached B");
-    }
+    assert_eq!(std::fs::read_to_string(&a_in).unwrap(), "", "nothing reached A");
+    assert_eq!(std::fs::read_to_string(&b_in).unwrap(), "", "nothing reached B");
     close_sessions(&c);
     let _ = d.kill();
     let _ = d.wait();

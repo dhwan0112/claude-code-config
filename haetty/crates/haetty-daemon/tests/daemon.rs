@@ -652,8 +652,8 @@ fn a_program_s_osc_7501_record_reaches_the_client_only_with_program_status() {
         use haetty_core::{ProgramStatus, StatusKind, StatusState};
         let want = if on {
             vec![
-                ProgramStatus { state: StatusState::Blocked, kind: Some(StatusKind::Permission) },
-                ProgramStatus { state: StatusState::Done, kind: None },
+                ProgramStatus { state: StatusState::Blocked, kind: Some(StatusKind::Permission), app: None },
+                ProgramStatus { state: StatusState::Done, kind: None, app: None },
             ]
         } else {
             vec![]

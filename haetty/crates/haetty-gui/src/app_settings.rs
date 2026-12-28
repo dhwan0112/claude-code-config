@@ -81,6 +81,16 @@ fn load_family(family: Option<&str>) -> Result<Fonts, String> {
     }
 }
 
+fn live_changed(old: &Config, c: &Config) -> bool {
+    old.settings_button != c.settings_button
+        || old.token_status != c.token_status
+        || old.clear_hint != c.clear_hint
+        || old.program_colour != c.program_colour
+        || old.context_window != c.context_window
+        || old.notifications != c.notifications
+        || old.tab_max_width != c.tab_max_width
+}
+
 fn reset_key(c: &mut Config, key: &str) {
     match key {
         "font-family" => c.font_family = None,
@@ -138,7 +148,7 @@ impl Win {
 
     fn settings_area(&self) -> (usize, usize) {
         let rows = self.grid.rows.saturating_sub(self.top() + self.status_rows()) as usize;
-        let cols = self.grid.cols.saturating_sub(self.panel_cols()) as usize;
+        let cols = self.grid.cols.saturating_sub(self.panel_cols() + self.strip_cols()) as usize;
         (cols, rows)
     }
 
@@ -179,6 +189,7 @@ impl Win {
     pub(super) fn settings_click(&mut self, col: u16, row: u16) {
         let (cols, rows) = self.settings_area();
         let Some(r) = row.checked_sub(self.top()).map(usize::from) else { return };
+        let Some(col) = col.checked_sub(self.strip_cols()) else { return };
         if r >= rows || col as usize >= cols {
             return;
         }
@@ -370,15 +381,23 @@ impl Win {
         if c.settings_button == SettingsButton::Never {
             self.gear_near = false;
         }
+        if old.git_strip != c.git_strip {
+            log::info!("settings: git-strip {}", if c.git_strip { "auto" } else { "off" });
+            self.relayout();
+        }
+        if old.sidebar_panel != c.sidebar_panel {
+            log::info!("settings: sidebar-panel {}", if c.sidebar_panel { "on" } else { "off" });
+        }
+        self.panel_reload();
         self.token_status = c.token_status;
         self.clear_hint = c.clear_hint;
+        self.program_colour = c.program_colour;
+        if old.sidebar_fold_empty != c.sidebar_fold_empty {
+            self.fold.forget();
+        }
         self.context_window = c.context_window;
         self.notifications = c.notifications;
-        changed |= old.settings_button != c.settings_button
-            || old.token_status != c.token_status
-            || old.clear_hint != c.clear_hint
-            || old.context_window != c.context_window
-            || old.notifications != c.notifications;
+        changed |= live_changed(&old, &c);
         self.full = true;
         self.recompose();
         changed
@@ -579,5 +598,19 @@ impl Win {
             self.updater.check(&url);
         }
         [self.updater.confirm_at, self.updater.next_check].into_iter().flatten().min()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_new_tab_max_width_is_reported_as_a_change_on_reload() {
+        let old = Config::default();
+        assert!(!live_changed(&old, &old.clone()));
+        let mut c = old.clone();
+        c.set("tab-max-width", "20").expect("a value in range");
+        assert!(live_changed(&old, &c));
     }
 }

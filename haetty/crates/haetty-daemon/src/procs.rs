@@ -28,6 +28,10 @@ pub fn list(root: u32, session: &str, commands: bool) -> Vec<Proc> {
     v
 }
 
+pub fn tree(root: u32) -> Vec<Proc> {
+    list(root, "", false)
+}
+
 pub fn check(root: u32, session: &str, pid: u32, start: u64, daemon: u32) -> Result<(), String> {
     if pid == 0 || pid > i32::MAX as u32 {
         return Err("not a process id".into());
@@ -171,7 +175,7 @@ mod sys {
             .filter(|(pid, s)| **pid != daemon && s.state != 'Z' && s.state != 'X')
             .filter_map(|(pid, s)| {
                 let left = !tree.contains(pid);
-                if left && !marked(*pid, session) {
+                if left && (session.is_empty() || !marked(*pid, session)) {
                     return None;
                 }
                 Some(Proc {
@@ -547,6 +551,29 @@ mod tests {
         assert_eq!(check(me, &session, row.pid, row.start, 0), Ok(()));
         assert!(check(me, "s-unit-other", row.pid, row.start, 0).unwrap_err().contains("not a process"));
         assert_eq!(signal(row.pid, row.start, Sig::Kill), Ok(Sig::Kill));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_tree_listing_reads_no_environment_and_leaves_out_what_left_the_tree() {
+        let session = format!("s-unit-tree-{}", std::process::id());
+        let sh = Command::new("sh")
+            .args(["-c", "setsid sleep 63 >/dev/null 2>&1 &"])
+            .env(haetty_proto::product::SESSION_ENV, &session)
+            .status()
+            .unwrap();
+        assert!(sh.success());
+        let me = std::process::id();
+        let escaped =
+            haetty_testkit::wait_for("the escaped sleep to be listed by its marker", Duration::from_secs(30), || {
+                list(me, &session, false).into_iter().find(|r| r.name == "sleep" && r.left)
+            });
+        let child = Command::new("sleep").arg("64").spawn().unwrap();
+        let rows = tree(me);
+        assert!(rows.iter().any(|r| r.pid == child.id() && !r.left));
+        assert!(rows.iter().all(|r| !r.left && r.pid != escaped.pid));
+        assert_eq!(signal(escaped.pid, escaped.start, Sig::Kill), Ok(Sig::Kill));
+        reap(child);
     }
 
     #[cfg(target_os = "linux")]

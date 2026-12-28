@@ -335,6 +335,16 @@ mod tests {
             .filter(|e| e.file_name().to_string_lossy().contains(".tmp-"))
             .collect();
         assert!(left.is_empty());
+        let before = std::fs::metadata(&path).unwrap().permissions();
+        let mut read_only = before.clone();
+        read_only.set_readonly(true);
+        std::fs::set_permissions(&path, read_only).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        let e = g.write("font-size", Some("16")).unwrap_err();
+        assert!(e.contains("read-only"), "{e}");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+        std::fs::set_permissions(&path, before).unwrap();
+        g.write("font-size", Some("16")).unwrap();
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;

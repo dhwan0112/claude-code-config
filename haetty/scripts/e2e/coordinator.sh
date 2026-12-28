@@ -15,7 +15,7 @@ stty raw -echo
 exec cat > /dev/null
 EOF
 chmod +x $W/bin/claude
-printf 'worker-command = %s\nsidebar = true\n' "$W/bin/claude" > $W/cfg/config
+printf 'worker-command = %s\nsidebar = true\nfont-family = DejaVu Sans Mono\n' "$W/bin/claude" > $W/cfg/config
 P=0 F=0; ok() { P=$((P+1)); echo "PASS $1"; }; bad() { F=$((F+1)); echo "FAIL $1: $2"; }
 J() { HAETTY_LOG=warn $BIN status --json; }
 hk() { echo "$3" | HAETTY_SESSION_ID=$1 $BIN hook $2 > /dev/null; }

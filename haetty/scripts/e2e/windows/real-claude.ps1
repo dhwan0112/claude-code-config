@@ -23,7 +23,7 @@ function Get-RealClaudeScreen([string]$Exe, [string]$Session) {
     $psi.Environment["HAETTY_LOG"] = "warn"
     $p = [System.Diagnostics.Process]::Start($psi)
     $out = $p.StandardOutput.ReadToEndAsync(); $err = $p.StandardError.ReadToEndAsync()
-    if (-not $p.WaitForExit(10000)) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; return "" }
+    if (-not $p.WaitForExit(10000)) { try { $p.Kill() } catch {}; return "" }
     if ($out.Wait(5000) -and $err.Wait(5000)) { "$($out.Result)" } else { "" }
 }
 
