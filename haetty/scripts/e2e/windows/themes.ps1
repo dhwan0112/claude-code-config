@@ -1,6 +1,8 @@
 param([Parameter(Mandatory = $true)][string]$Exe)
+$Exe = (Resolve-Path -LiteralPath $Exe).ProviderPath
 . (Join-Path $PSScriptRoot "lib.ps1")
 . (Join-Path $PSScriptRoot "kit.ps1")
+. (Join-Path $PSScriptRoot "own.ps1")
 $W = New-HaettyRun "themes"
 if (-not $W) { throw "themes.ps1: no run folder (lib.ps1 failed)" }
 $env:HAETTY_DUMP_FRAME = "$W\f.ppm"
@@ -86,7 +88,7 @@ New-Item -ItemType Directory -Force "$W\cfg2", "$W\state2" | Out-Null
 $env:HAETTY_SOCKET = "$($keep['HAETTY_SOCKET'])-other"; $env:HAETTY_CONFIG_DIR = "$W\cfg2"; $env:HAETTY_STATE_DIR = "$W\state2"
 $env:HAETTY_DUMP_FRAME = "$W\other.ppm"; $env:HAETTY_LOG_FILE = "$W\other.log"
 try {
-    $script:Other = Start-Process -FilePath $Exe -ArgumentList @("--cols", "20", "--rows", "3", "--restore-tabs", "false", "--start-folder", "launch", "cmd.exe", "/k") -WorkingDirectory $W -PassThru
+    $script:Other = Start-Process -FilePath $Exe -ArgumentList @("--cols", "20", "--rows", "3", "--restore-tabs", "false", "--start-folder", "launch", "cmd.exe", "/k") -WorkingDirectory $W -PassThru; [void]$script:Other.Handle
 } finally { foreach ($k in $keep.Keys) { [Environment]::SetEnvironmentVariable($k, $keep[$k]) } }
 for ($i = 0; $i -lt 60; $i++) { Start-Sleep -Milliseconds 250; $script:Other.Refresh(); if ($script:Other.MainWindowHandle -ne 0) { break } }
 Start-Sleep 1
@@ -97,7 +99,7 @@ Check "focus reload -> CGA Black (tab 1)" "000000" "c40000"
 Keys "%2" 800
 Check "focus reload -> CGA Black (tab 2)" "000000" "c40000"
 $daemon = (Status).daemon_pid
-Stop-Process -Id $script:Gui.Id -Force; [void]$script:Gui.WaitForExit(10000)
+try { if (-not $script:Gui.HasExited) { $script:Gui.Kill() } } catch {}; [void]$script:Gui.WaitForExit(10000)
 if ($daemon -and (Get-Process -Id $daemon -ErrorAction SilentlyContinue)) { Ok "the window was killed; its daemon ($daemon) keeps the sessions" } else { Bad "daemon" "gone after the window was killed" }
 Conf "haetty classic" 15
 $r0 = Log-Count "reattaching session"
@@ -110,13 +112,16 @@ Check "reattached, haetty classic (tab 1)" "1e1e1e" "cc6666"
 Keys "%2" 800
 Check "reattached, haetty classic (tab 2)" "1e1e1e" "cc6666"
 } catch { Script-Error $_ } finally {
-    if ($script:Other -and -not $script:Other.HasExited) { Stop-Process -Id $script:Other.Id -ErrorAction SilentlyContinue }
-    $od = $null
+    if ($script:Other) { try { if (-not $script:Other.HasExited) { $script:Other.Kill() } } catch {} }
+    $od = 0
     try {
         $env:HAETTY_SOCKET = "$($keep['HAETTY_SOCKET'])-other"
-        $od = ((Run-Cli @("status", "--json")).out | ConvertFrom-Json).daemon_pid
+        $od = [int]((Run-Cli @("status", "--json")).out | ConvertFrom-Json).daemon_pid
     } catch {} finally { if ($keep) { $env:HAETTY_SOCKET = $keep['HAETTY_SOCKET'] } }
-    if ($od) { Stop-Process -Id $od -ErrorAction SilentlyContinue }
+    if ($od -gt 0) {
+        $heldOd = Hold-Process $od -Path $Exe
+        if ($heldOd) { try { Stop-Held $heldOd } finally { $heldOd.Dispose() } }
+    }
     Stop-All
 }
 Total "themes (Windows)"

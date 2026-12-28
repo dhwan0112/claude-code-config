@@ -195,7 +195,7 @@ function Start-Cli([string[]]$Arguments, [hashtable]$Env = @{}, [string]$Cwd = "
         Add-Member -NotePropertyName ErrTask -NotePropertyValue $p.StandardError.ReadToEndAsync() -PassThru
 }
 function Finish-Cli($P, [int]$TimeoutMs = 60000) {
-    if (-not $P.WaitForExit($TimeoutMs)) { Stop-Process -Id $P.Id -Force -ErrorAction SilentlyContinue; [void]$P.WaitForExit(5000) }
+    if (-not $P.WaitForExit($TimeoutMs)) { try { $P.Kill() } catch {}; [void]$P.WaitForExit(5000) }
     [void][System.Threading.Tasks.Task]::WaitAll(@($P.OutTask, $P.ErrTask), 10000)
     $o = if ($P.OutTask.IsCompleted) { $P.OutTask.Result } else { "" }
     $e = if ($P.ErrTask.IsCompleted) { $P.ErrTask.Result } else { "" }

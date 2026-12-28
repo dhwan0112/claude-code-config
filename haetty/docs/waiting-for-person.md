@@ -2,7 +2,7 @@
 
 What a session needs from the person, one question each: what is needed, and what follows from each answer. Work
 that is not blocked goes on meanwhile. An answered question moves, with the answer verbatim, into the record of its
-stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-12-21-decisions.md`; 24 and 25 in `history/2026-12-21-decisions-24-25.md`; 28 in `history/2026-12-23-rel121.md`; 30 in `history/2026-12-24-windows-termfolder.md`; the earlier 33 (design 20) in `history/2026-12-24-design20-decisions.md`; 32 in `history/2026-12-24-g3.md`; the later 33 (G4) in `history/2026-12-25-g4.md`; 34 in `history/2026-12-25-g5.md`; 35 (MV1) in `history/2026-12-24-mv1.md`; TV1's 33 in `history/2026-12-24-tv1.md`; TV2's 35, 39 and 61 in `history/2026-12-24-tv2.md`; 42 in `history/2026-12-24-mw1.md`; 56–60 (tab widths) in `history/2026-12-26-tabwidth.md`; 100 and 102 to 108 in `history/2026-12-27-programs.md`.
+stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-12-21-decisions.md`; 24 and 25 in `history/2026-12-21-decisions-24-25.md`; 28 in `history/2026-12-23-rel121.md`; 30 in `history/2026-12-24-windows-termfolder.md`; the earlier 33 (design 20) in `history/2026-12-24-design20-decisions.md`; 32 in `history/2026-12-24-g3.md`; the later 33 (G4) in `history/2026-12-25-g4.md`; 34 in `history/2026-12-25-g5.md`; 35 (MV1) in `history/2026-12-24-mv1.md`; TV1's 33 in `history/2026-12-24-tv1.md`; TV2's 35, 39 and 61 in `history/2026-12-24-tv2.md`; 42 in `history/2026-12-24-mw1.md`; 56–60 (tab widths) in `history/2026-12-26-tabwidth.md`; 100 and 102 to 108 in `history/2026-12-27-programs.md`; stage LY's answered items (numbered 35 to 41, then 36 to 42 on its branch) in `history/2026-12-25-ly.md`; stage OQ1's answered 43 to 45 and 54 to 57 (its branch's numbers) in `history/2026-12-25-orch.md`, and its open 46 to 53 are 120 to 127 here; 81 (the Windows frames) in `history/2026-12-28-batch2.md`.
 
 ## Open
 
@@ -224,25 +224,30 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
      are re-recorded again under the same font-only checks.
    - 2026-12-26: the person chose (가), the drawn marks (`e1abb4b`, record `history/2026-12-26-fp-draw.md`), for ○ ◌ ● □ ▸ ▾ ⚙
      and ✓; the other details listed here (Hangul size, plain text in Plex) have no answer yet.
-81. **FP and tab widths: the Windows frames to re-record (42 with FP, 12 with tab widths alone)** (2026-12-27, the merge of FP onto MW1, record
-   `history/2026-12-26-fp-draw.md`, "Windows items").
-   - Seen: the drawn marks change Windows reference frames; Windows frames are recorded on the Windows PC. The person
-     said on 2026-12-26 not to re-record them in this merge and to keep them as a waiting item. The Windows PC's check
-     of `haetty/fp` `a8309ac` (2026-12-27, relayed by the Windows coordinating session; its record goes to
-     `windows/2026-12-27-fp`) counts 34, not the record's 33: the Windows-only scene `tabs-console-host` changes too
-     (one cell). Seven `git-*` Windows frames are not committed on Windows at all yet.
-   - Also seen there: with IBM Plex installed per user (`%LOCALAPPDATA%\Microsoft\Windows\Fonts`), `tools\gate.ps1`
-     does not see it, because the test environment redirects `LOCALAPPDATA`; frames recorded in Plex would then be
-     skipped there unless Plex is installed for all users or `HAETTY_FONT_DIR` is given, and frames kept in Cascadia
-     Mono need the 34 re-recorded. Which font the Windows frames use goes with this question.
-   - 2026-12-27, the first batch (FP on tab widths): the Windows PC counts 42 recorded Windows frames that differ on
-     `haetty/fp-r2` (item 81's 34 and tab widths' 12, four in both; 28 stay equal; `hangul-fp-r` changes none), and on the
-     batch's first step (tab widths, no FP) 12: `tabs`, `tabs-console-host`, `integrated-tabs`, `ssh-tab-lost`,
-     `remote-tab-lost`, `remote-tab-asks`, `remote-tab-ts`, `remote-tab-refused`, `remote-tab-update`,
-     `remote-tab-sidebar`, `processes-list`, `processes-sidebar`, all in the tab row. Nothing was recorded.
-   - Needed: when and where they are re-recorded (the Windows PC, under FP's font-only procedure), or that they stay.
-   - Follows: until then `reftest::reference_frames` on Windows fails in those scenes once FP is on `main`; the
-     CHANGELOG says "Windows: unverified".
+54. **design/26: more views for the free panel, how they are configured, latency and memory work** (2026-12-26, stage
+   LY, `design/26-panel-views-latency-memory.md`, proposed; nothing built).
+   - Needed: the answers to §26.5's Q1 to Q11. In short, recommended: (Q1) add the kinds `usage`, `notes` and `tail`,
+     reject Git status, Processes, MCP servers and Agent tree; (Q2) `usage` draws block glyphs in the normal grey and
+     the existing 80 % / 95 % accent only where a value reaches it; (Q3) one key table per kind, a key of another kind
+     refused, file only; (Q4) an error is one dim line in the panel plus a palette list; (Q5) the usage history is
+     kept in memory only; (Q6) the 8-hour memory soak on a lab machine you name; (Q7) after measuring, pause the
+     sidebar's repeating timers while the window is unfocused or occluded (LY5 found they keep running); (Q8) LY7
+     (measure) and LY8 (the key table) first; (Q9) any absolute or `~/` path, regular files only; (Q10) the tail view
+     shows only the last lines; (Q11) a small markdown subset, links as plain text.
+   - Follows: each answer changes only its part; an approval of Q1 and Q2 is also the DESIGN §2 change for the new
+     kinds' frames (candidates named in §26.4: `panel-view-error`, `panel-notes`, `panel-notes-wrapped`,
+     `panel-tail`, `panel-tail-empty`, `panel-file-missing`, `panel-usage`, `panel-usage-80`, `panel-usage-none`),
+     none of which exists yet; they would be drawn as candidates first. Until answered, LY7 (measurement only, no
+     behaviour or screen change) may be built on the branch.
+55. **LY5's latency rule needs a quiet machine** (2026-12-26, `history/2026-12-25-ly.md`, "LY5 latency").
+   - Needed: a time when kramers is quiet (no other session building; load under 2), or another machine. The panel
+     at 30 fps passed design/25's rule on five-round medians (key-to-present p95 26.95 ms against 28.83 ms without a
+     panel), but the runs were made at load 3 to 8, where two runs that are equal by construction differ by more than
+     1 ms. The command waits for the load by itself: `HAETTY_MEASURE_LOAD=2 scripts/e2e/xvfb.sh bash
+     scripts/e2e/measure-panel.sh 300 60 5` (about 15 minutes, light: one GUI under Xvfb).
+   - Follows: "run it when quiet", and a session runs it then and records the numbers; a failure means column-span
+     damage (§25.5.6's optional step, design/26 C4) before the branch merges. "Accept the medians": the record stays
+     as it is.
 
 101. **DESIGN §2 sentences P1 to P4** (2026-12-27, stage programs; text in the record, "Proposed DESIGN §2 text").
    - P1/P2: the colour mark is the one colour an idle screen may show when `program-colour = dot | line`. Pictures:
@@ -251,3 +256,80 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
    - Follows: yes adds the sentences to `docs/design/01-principles-and-outer.md` (protected); no keeps both settings off
      by default as now, and they stay outside §2 until answered.
    - Relayed answer (결재 11): yes, line mark only; the protected commit waits for your word in this session.
+120. **The queue's default limits** (2026-12-25, stage OQ0, numbered 46 on `haetty/orch`, `design/27-orchestration-layer.md` §27.6.1).
+   - Needed: the defaults. Recommended and built as recommended in OQ0's `Limits::default`: active 3, open 6, `heavy`
+     2, 12 starts an hour, a start grace of 120 s; config keys `orch-active`, `orch-open`, `orch-per-hour`,
+     `orch-resource.NAME` (OQ1).
+   - Follows: (a) yes: nothing changes. (b) other numbers: only the defaults and the config table change.
+   - OQ1: built as recommended, the keys in the config file (file only), plus `orch-start-grace` (120 s) and
+     `orch-max-attempts` (3), and `orch` itself (off). Open as before.
+121. **`accept = auto` by default for items a plan adds** (2026-12-25, stage OQ0, numbered 47 on `haetty/orch`, `design/27-orchestration-layer.md`
+   §27.3.1).
+   - Needed: whether a `verified` report with evidence counts as done for dependencies. Recommended: auto for plan
+     items, review for propose items; `haetty merge` stays a separate command. Built as recommended in OQ0's model:
+     `Spec::new` defaults to auto; `queue::check` refuses a propose add without accept review.
+   - Follows: (a) yes: nothing changes. (b) review by default: every item stops at `needs_review` until the person
+     accepts it, and its dependents wait.
+   - OQ1: unchanged, built as recommended (`haetty orch add` defaults to `--accept auto`).
+122. **The grade of each client** (2026-12-25, stage OQ0, numbered 48 on `haetty/orch`, `design/27-orchestration-layer.md` §27.5, §27.4.5).
+   - Needed: who acts at which grade. Recommended: `haetty mcp --orch NAME` at grade propose, plan only with the
+     config `mcp-orch.NAME = plan`; the CLI inside a Claude Code session (`CLAUDECODE` set) at grade plan; the CLI
+     without it at grade person (a cooperative mark, like the roles). The grade rules themselves are built as
+     recommended in OQ0's `queue::check`: propose may add held, reviewed items, cancel its own unstarted items, pause,
+     and resume a brake set at grade propose (the MCP adapter offers no resume tool); plan may also resume a brake of
+     grade plan or lower.
+   - Follows: (a) yes: OQ5 adds `orch_list`, `orch_decisions`, `orch_wait`, `orch_add`, `orch_pause` and a second named
+     exception to the read-only test (mcp.rs:719-737). (b) no MCP writing: only the three reading tools. (c) no person
+     grade on the CLI: accepting a review item and releasing the person's brake wait for OQ6's GUI.
+   - OQ1: the command-line part is built as recommended (the approval asked for a person and an LLM on the command
+     line): a non-empty `CLAUDECODE` gives grade plan, named `llm` or `llm-SESSION`; any other command line is the
+     person. The MCP part stays open (OQ5).
+123. **Where orchestrator events are written and who reads them** (2026-12-25, stage OQ0, numbered 49 on `haetty/orch`,
+   `design/27-orchestration-layer.md` §27.4.4).
+   - Needed: the place and the readers. Recommended: `<state>/orch/events.log`, the daemon log's line format with its
+     own `seq`, read by `haetty orch log [--follow]` at Control level; Observe readers get only `orch list`
+     (derived), not raw events. The fields are derived only (built as recommended in OQ0's `events.rs`).
+   - OQ1: built as recommended: `<state>/orch/events.log`, written with each journaled operation and read from the
+     file by `haetty orch log [--follow]`. The daemon's log is a candidate only (design/27 §27.13.3). Open as
+     before.
+   - Follows: (a) yes: OQ3 needs no protocol change. (b) the daemon's `events.log`: a new client message (no
+     `ClientMsg` appends an event today), a protocol bump, and a rule for sessionless events and Observe readers.
+124. **The decisions list feeding Fleet's "Waiting for you"** (2026-12-25, stage OQ0, numbered 50 on `haetty/orch`, `design/27-orchestration-layer.md`
+   §27.4.3).
+   - Needed: whether Fleet's line counts the queue's decisions. Recommended: yes, for orchestrated items; waiting item
+     3's rule stays for other tabs.
+   - Follows: (a) yes: OQ3 changes Fleet's count and its test. (b) no: `haetty orch decisions` stays a command of its
+     own.
+   - OQ1: unchanged and open; `haetty orch decisions` is built as a command of its own.
+125. **A person-only "close all orchestrated workers"** (2026-12-25, stage OQ0, numbered 51 on `haetty/orch`, `design/27-orchestration-layer.md`
+   §27.6.4).
+   - Needed: whether and when. Recommended: later, as a GUI action only, not in OQ1 to OQ5; the brake already stops
+     every new start.
+   - Follows: (a) later: the person closes tabs one by one meanwhile. (b) now: a GUI action with its frame, a DESIGN §2
+     change.
+   - OQ1: the approval asked for stop-all, so `haetty orch stop --close` is built on the command line, the person only
+     (refused under `CLAUDECODE`); it closes the live workers' sessions as closing their tabs does. The GUI action
+     stays open as asked here.
+126. **The `<state>/orch/` folder and the link between an item and its task** (2026-12-25, stage OQ0, numbered 52 on `haetty/orch`,
+   `design/27-orchestration-layer.md` §27.7.3, §27.7.4).
+   - Needed: where the queue lives and how a start is linked to its task record. Recommended: `<state>/orch/`
+     (`queue.json`, `journal`, `lock`, a runner lock), and the link in a side file `tasks/tN.orch` written after
+     `tasks::create` and before the worker session. The first proposal, a key `orch=` in `tasks/tN.task`, is dropped
+     when `tasks::save` rewrites the record (tasks.rs:101), which `coord::make` does for a caller with a parent
+     session (coord.rs:363-366).
+   - Follows: (a) the side file: no wire type changes; OQ2 writes it. (b) a field `orch` in `Task`: it survives every
+     rewrite, but `Task` is a wire type (`Answer::Tasks`), so a protocol bump.
+   - OQ1: the folder is built (`queue.json`, `journal`, `lock` and `lock.pid`, `runner/lock` and `runner/lock.pid`,
+     `events.log`). The link is neither: the runner names every task `qN: <title>` and finds a crashed start's task by
+     that title and its `created_ms` (design/27 §27.7.4): no side file, no wire change. Still needed: whether the
+     title link stands. Recommended: yes. Follows: no: the side file of (a) is added.
+127. **The queue on screen: the Workers section, or a panel of design/25** (2026-12-25, stage OQ0, numbered 53 on `haetty/orch`,
+   `design/27-orchestration-layer.md` §27.9).
+   - Needed: where item states are shown. Recommended: the Workers section and Fleet first; a panel `Kind::Queue`
+     (reusing `workflow::tree`) only after stage LY's panel (`panelview::Kind` on `haetty/layout`) is on main.
+     design/25's Workflow view keeps "no fourth source".
+   - Follows: (a) Workers first: OQ6 changes the Workers lines only. (b) a panel now: design/25's view list and its "no
+     fourth source" text change on that branch.
+   - OQ1: unchanged; no screen. The task title `qN: <title>` already shows the item in the sidebar. design/27
+     §27.13.3 lists the screen candidates (the Workers words, a brake key) with recommendations.
+

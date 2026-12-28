@@ -198,7 +198,7 @@ SUM=$(cksum < $W/state/dispatch.json)
 res=$(D any:test-a,test-b)
 echo "$res" | grep -qF "chose test-b:" && echo "$res" | grep -qF "test-a: excluded (not now (a worker did not start: t1))" && [ "$SUM" = "$(cksum < $W/state/dispatch.json)" ] && ok "a dry run judges in memory and writes nothing" || bad "dry judge" "$res"
 res=$($BIN task new --title two --repo "$W/rhome/projects/repo" --host any:test-a,test-b 2>&1); rc=$?
-[ $rc = 0 ] && [ -f $W/rstate-b/tasks/t1.task ] && ok "a real choice after 10 minutes without a sign starts on test-b" || bad "real choice" "$rc $res"
+[ $rc = 0 ] && [ -f $W/rstate-b/tasks/t2.task ] && ok "a real choice after 10 minutes without a sign starts on test-b" || bad "real choice" "$rc $res"
 python3 -Ic "import json; d=json.load(open('$W/state/dispatch.json')); assert d['hosts']['test-a']['mark']['task']=='t1', d" && ok "the mark was written by that real choice" || bad "mark file" "$(cat $W/state/dispatch.json)"
 N1=$(asked a)
 res=$(D any:test-a,test-b)

@@ -671,6 +671,8 @@ mod tests {
         let (msg, code) = wait(&Cond::Pid(pid), Duration::from_secs(20));
         assert_eq!(code, 0, "{msg}");
         assert!(msg.starts_with(&format!("pid {pid} ended")), "{msg}");
+        let ended = child.try_wait().unwrap().is_some();
         let _ = child.wait();
+        assert!(ended, "reported while the process still ran: {msg}");
     }
 }

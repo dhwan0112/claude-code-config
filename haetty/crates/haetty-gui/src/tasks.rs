@@ -98,6 +98,27 @@ pub fn next_id(dir: &Path) -> String {
     format!("t{}", load_all(dir).iter().map(|t| haetty_proto::query::task_number(&t.id)).max().unwrap_or(0) + 1)
 }
 
+pub const LEFTOVER_SKIP: u64 = 100;
+
+fn leftover(top: &Path, folder: &Path, id: &str) -> bool {
+    let refs = git(top, &["for-each-ref", "--format=%(refname)", &format!("refs/heads/task/{id}-*")]);
+    if refs.is_ok_and(|out| !out.is_empty()) {
+        return true;
+    }
+    let prefix = format!("{id}-");
+    std::fs::read_dir(folder)
+        .map(|rd| rd.flatten().any(|e| e.file_name().to_string_lossy().starts_with(&prefix)))
+        .unwrap_or(false)
+}
+
+fn free_id(dir: &Path, top: &Path, folder: &Path) -> Result<String, String> {
+    let first = load_all(dir).iter().map(|t| haetty_proto::query::task_number(&t.id)).max().unwrap_or(0) + 1;
+    (first..first.saturating_add(LEFTOVER_SKIP))
+        .map(|n| format!("t{n}"))
+        .find(|id| !leftover(top, folder, id))
+        .ok_or_else(|| format!("t{first} to t{}: each has a leftover branch or folder", first + LEFTOVER_SKIP - 1))
+}
+
 pub fn save(dir: &Path, t: &Task) -> io::Result<()> {
     std::fs::create_dir_all(dir)?;
     let p = dir.join(format!("{}.task", t.id));
@@ -111,7 +132,8 @@ fn git(top: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
 }
 
 const LOCK_STALE: Duration = Duration::from_secs(60);
-const LOCK_WAIT: Duration = Duration::from_secs(15);
+const LOCK_WAIT: Duration = if cfg!(test) { Duration::from_secs(1) } else { Duration::from_secs(15) };
+const DENIED_WAIT: Duration = Duration::from_secs(1);
 
 pub struct Lock(PathBuf);
 
@@ -121,11 +143,21 @@ impl Drop for Lock {
     }
 }
 
+fn holder_ended(path: &Path) -> bool {
+    let pid = std::fs::read_to_string(path).ok().and_then(|t| t.trim().parse::<u32>().ok());
+    pid.is_some_and(|p| p != 0 && p != std::process::id() && matches!(crate::wait::pid_ended(p), Ok(true)))
+}
+
+fn held_while_deleted(e: &io::Error) -> bool {
+    cfg!(windows) && e.kind() == io::ErrorKind::PermissionDenied
+}
+
 pub fn lock(dir: &Path) -> Result<Lock, String> {
     use std::io::Write as _;
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let path = dir.join(".lock");
     let end = Instant::now() + LOCK_WAIT;
+    let mut denied: Option<Instant> = None;
     loop {
         match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
             Ok(mut f) => {
@@ -133,18 +165,22 @@ pub fn lock(dir: &Path) -> Result<Lock, String> {
                 return Ok(Lock(path));
             }
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+                denied = None;
                 let old = std::fs::metadata(&path)
                     .and_then(|m| m.modified())
                     .ok()
                     .and_then(|t| t.elapsed().ok())
                     .is_some_and(|age| age > LOCK_STALE);
-                if old {
-                    let _ = std::fs::remove_file(&path);
-                } else if Instant::now() >= end {
-                    return Err("another task is being made: try again".into());
-                } else {
-                    std::thread::sleep(Duration::from_millis(50));
+                if (old || holder_ended(&path)) && std::fs::remove_file(&path).is_ok() {
+                    continue;
                 }
+                if Instant::now() >= end {
+                    return Err("another task is being made: try again".into());
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            Err(e) if held_while_deleted(&e) && denied.get_or_insert_with(Instant::now).elapsed() < DENIED_WAIT => {
+                std::thread::sleep(Duration::from_millis(10));
             }
             Err(e) => return Err(e.to_string()),
         }
@@ -187,15 +223,16 @@ pub fn create_by(
             return Err(format!("{open} tasks made from outside are still open: at most {n}"));
         }
     }
-    let id = next_id(dir);
+    let name = top.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "repo".into());
+    let parent = top.parent().ok_or("the repository has no parent folder")?;
+    let folder = parent.join(format!("{name}-tasks"));
+    let id = free_id(dir, &top, &folder)?;
     let slug = orch::slug(title);
     let branch = format!("task/{id}-{slug}");
     if git(&top, &["rev-parse", "--verify", "-q", &format!("refs/heads/{branch}")]).is_ok() {
         return Err(format!("branch {branch} exists"));
     }
-    let name = top.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "repo".into());
-    let parent = top.parent().ok_or("the repository has no parent folder")?;
-    let path = parent.join(format!("{name}-tasks")).join(format!("{id}-{slug}"));
+    let path = folder.join(format!("{id}-{slug}"));
     if path.exists() {
         return Err(format!("{} exists", path.display()));
     }
@@ -415,6 +452,87 @@ mod tests {
         let l = lock(&dir).unwrap();
         drop(l);
         assert!(!p.exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_old_lock_that_cannot_be_removed_ends_in_the_error_after_the_wait() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = haetty_testkit::run_dir("tasks-stuck-lock").join("tasks");
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join(".lock");
+        std::fs::write(&p, "1\n").unwrap();
+        let old = std::time::SystemTime::now() - Duration::from_secs(600);
+        std::fs::File::options().write(true).open(&p).unwrap().set_modified(old).unwrap();
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o555)).unwrap();
+        let t0 = Instant::now();
+        let r = lock(&dir);
+        let took = t0.elapsed();
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(r.is_err());
+        assert!(took >= LOCK_WAIT && took < LOCK_WAIT + Duration::from_secs(3), "{took:?}");
+        assert!(p.exists());
+        haetty_testkit::remove_dir_all(dir.parent().unwrap());
+    }
+
+    #[test]
+    fn a_task_lock_being_deleted_is_busy_on_windows_and_nothing_else_is() {
+        assert_eq!(held_while_deleted(&io::Error::from(io::ErrorKind::PermissionDenied)), cfg!(windows));
+        assert!(!held_while_deleted(&io::Error::from(io::ErrorKind::NotFound)));
+        assert!(!held_while_deleted(&io::Error::from(io::ErrorKind::AlreadyExists)));
+    }
+
+    #[test]
+    fn task_makers_that_take_the_lock_in_turn_never_fail() {
+        let dir = haetty_testkit::run_dir("tasks-lock-turns").join("tasks");
+        let failed: Vec<String> = std::thread::scope(|s| {
+            let makers: Vec<_> =
+                (0..4).map(|_| s.spawn(|| (0..300).filter_map(|_| lock(&dir).err()).collect::<Vec<_>>())).collect();
+            makers.into_iter().flat_map(|m| m.join().unwrap()).collect()
+        });
+        assert!(failed.is_empty(), "{} of 1200: {:?}", failed.len(), failed.first());
+        assert!(!dir.join(".lock").exists());
+        haetty_testkit::remove_dir_all(dir.parent().unwrap());
+    }
+
+    #[test]
+    fn a_lock_whose_holder_has_ended_is_taken_over_at_once_and_a_live_holders_is_not() {
+        let dir = haetty_testkit::run_dir("tasks-dead-holder").join("tasks");
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join(".lock");
+        let mut gone = std::process::Command::new(std::env::current_exe().unwrap())
+            .arg("--list")
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let dead = gone.id();
+        gone.wait().unwrap();
+        std::fs::write(&p, format!("{dead}\n")).unwrap();
+        let t0 = Instant::now();
+        drop(lock(&dir).unwrap());
+        assert!(t0.elapsed() < Duration::from_secs(5), "taken at once, not after the stale age");
+        std::fs::write(&p, format!("{}\n", std::process::id())).unwrap();
+        assert!(!holder_ended(&p), "this process holds it");
+        std::fs::write(&p, "").unwrap();
+        assert!(!holder_ended(&p), "a lock still being written is not taken");
+        haetty_testkit::remove_dir_all(dir.parent().unwrap());
+    }
+
+    #[test]
+    fn a_leftover_branch_or_folder_of_the_next_id_is_skipped_instead_of_refusing_the_task() {
+        let Some(r) = repo("tasks-leftover") else { return };
+        std::fs::write(r.join("a.txt"), "a\n").unwrap();
+        assert!(sh(&r, &["add", "."]) && sh(&r, &["commit", "-qm", "one"]));
+        let dir = r.parent().unwrap().join("tasks");
+        let top = r.to_string_lossy().into_owned();
+        assert!(sh(&r, &["branch", "task/t1-q1-act"]));
+        let name = r.file_name().unwrap().to_string_lossy().into_owned();
+        std::fs::create_dir_all(r.parent().unwrap().join(format!("{name}-tasks")).join("t2-other")).unwrap();
+        let draft = Draft { title: "q1: act".into(), ..Default::default() };
+        let t = create(&dir, &draft, &top, "main").unwrap();
+        assert_eq!(t.id, "t3");
+        assert_eq!(t.branch, "task/t3-q1-act");
+        remove_with_branch(&dir, &t);
     }
 
     #[cfg(windows)]

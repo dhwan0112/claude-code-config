@@ -51,14 +51,19 @@ struct Frame {
     integrated: bool,
     status_ok: bool,
     min: u16,
+    strip: u16,
 }
 
 fn geo_with(p: &Panes, f: Frame) -> Geo {
     let split = p.is_split();
     let title = u16::from(split && f.integrated);
     let side = if split { f.side_split } else { f.side_one };
-    let area =
-        Rect { x: 0, y: title, cols: f.grid.cols.saturating_sub(side).max(1), rows: f.grid.rows.saturating_sub(title) };
+    let area = Rect {
+        x: f.strip,
+        y: title,
+        cols: f.grid.cols.saturating_sub(side + f.strip).max(1),
+        rows: f.grid.rows.saturating_sub(title),
+    };
     let shown = p.place(area, f.min);
     let bars = p
         .panes()
@@ -167,7 +172,7 @@ impl Win {
         }
     }
 
-    fn min_cols(&self) -> u16 {
+    pub(super) fn min_cols(&self) -> u16 {
         self.cfg.pane_min_cols.clamp(40, 400)
     }
 
@@ -193,6 +198,7 @@ impl Win {
             integrated: self.integrated,
             status_ok: panel == 0,
             min: self.min_cols(),
+            strip: self.strip_cols(),
         }
     }
 
@@ -243,6 +249,7 @@ impl Win {
         }
         self.full = true;
         self.ime_at = None;
+        self.strip_visible();
         self.recompose();
     }
 
@@ -264,7 +271,7 @@ impl Win {
     pub(super) fn overlay_span(&self) -> (u16, u16) {
         match self.split_body().filter(|_| self.diff.is_some() && !self.over_terminal()) {
             Some(b) => (b.x, b.x + b.cols),
-            None => (0, self.grid.cols),
+            None => (self.strip_cols(), self.grid.cols),
         }
     }
 
@@ -291,7 +298,7 @@ impl Win {
         }
         let b = self.focused_body()?;
         if !self.panes.is_split() {
-            return Some((col, row.checked_sub(b.y)?));
+            return Some((col.checked_sub(b.x)?, row.checked_sub(b.y)?));
         }
         inside(b, col, row).then(|| (col - b.x, row - b.y))
     }
@@ -306,7 +313,10 @@ impl Win {
             return None;
         }
         if !self.panes.is_split() {
-            return Some((x, y));
+            if x >= 0.0 || b.x == 0 {
+                return Some((x, y));
+            }
+            return (!self.held.is_empty()).then_some((0.0, y));
         }
         let (w, h) = ((b.cols as u32 * cell.width) as f32, (b.rows as u32 * cell.height) as f32);
         if x >= 0.0 && x < w && y < h {
@@ -414,6 +424,7 @@ impl Win {
         }
         self.ide_sync();
         self.update_title();
+        self.strip_follow();
     }
 
     pub(super) fn pane_action(&mut self, a: Action) {
@@ -519,7 +530,8 @@ impl Win {
             (i, col - b.x, row - b.y)
         } else {
             let Some(r) = row.checked_sub(self.top()) else { return };
-            (self.active, col, r)
+            let Some(c) = col.checked_sub(self.focused_body().map_or(0, |b| b.x)) else { return };
+            (self.active, c, r)
         };
         let (i, col, row) = target;
         let tracking = self.tabs[i].snap.as_ref().is_some_and(|s| s.modes.mouse_tracking)
@@ -654,10 +666,50 @@ mod tests {
             integrated: false,
             status_ok: true,
             min: 80,
+            strip: 0,
         }
     }
 
     const COLS: &str = "cols=0,0.5,1 rows=0,1 cells=0,0,1,1;1,0,2,1 focus=1";
+
+    #[test]
+    fn the_strip_moves_every_pane_right_and_narrows_the_area_by_its_width() {
+        let mut f = frame(200, 30);
+        let mut one = Panes::default();
+        one.add(1);
+        let plain = geo_with(&one, f);
+        assert_eq!(plain.rect(0), Some(Rect { x: 0, y: 0, cols: 200, rows: 30 }));
+        f.strip = 12;
+        let g = geo_with(&one, f);
+        assert_eq!(g.rect(0), Some(Rect { x: 12, y: 0, cols: 188, rows: 30 }));
+        assert_eq!(grid_with(&g, f, 0, false).map(|s| (s.cols, s.rows)), Some((188, 30)));
+        f.side_one = 42;
+        assert_eq!(geo_with(&one, f).rect(0), Some(Rect { x: 12, y: 0, cols: 146, rows: 30 }));
+        f.side_one = 0;
+        let rows: Vec<(TabId, u8, bool)> = vec![(1, 0, false), (2, 1, true)];
+        let two = planned(Some(COLS), &rows).expect("split");
+        let g = geo_with(&two, f);
+        assert_eq!(g.rect(0), Some(Rect { x: 12, y: 0, cols: 93, rows: 30 }));
+        assert_eq!(g.rect(1), Some(Rect { x: 106, y: 0, cols: 94, rows: 30 }));
+        assert_eq!(g.shown.sep, Some(Sep::Col { x: 105, y: 0, rows: 30 }));
+        assert!(!g.shown.folded);
+    }
+
+    #[test]
+    fn a_session_resizes_once_when_the_strip_comes_and_not_again() {
+        let mut one = Panes::default();
+        one.add(1);
+        let mut f = frame(200, 30);
+        let sizes: Vec<_> = [0u16, 12, 12, 40, 40, 12, 0]
+            .into_iter()
+            .map(|strip| {
+                f.strip = strip;
+                grid_with(&geo_with(&one, f), f, 0, false).map(|s| s.cols)
+            })
+            .collect();
+        let changes = sizes.windows(2).filter(|w| w[0] != w[1]).count();
+        assert_eq!((sizes[0], sizes[3], changes), (Some(200), Some(160), 4));
+    }
 
     #[test]
     fn a_restored_tab_is_created_at_its_panes_final_size() {
@@ -677,6 +729,17 @@ mod tests {
         assert_eq!((first[0].cols, first[0].rows), (99, 29));
         assert_eq!((first[4].cols, first[4].rows), (100, 30));
         assert_eq!(p.focused_tab(), Some(5));
+    }
+
+    #[test]
+    fn closing_the_second_tab_of_one_pane_gives_the_other_the_tab_row() {
+        let f = frame(120, 30);
+        let mut p = Panes::default();
+        p.add(1);
+        p.add(2);
+        assert_eq!(grid_with(&geo_with(&p, f), f, 0, false).map(|g| g.rows), Some(29));
+        assert!(p.remove(2));
+        assert_eq!(grid_with(&geo_with(&p, f), f, 0, false).map(|g| g.rows), Some(30));
     }
 
     #[test]

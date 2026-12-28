@@ -128,6 +128,7 @@ The window's side of two panes (stage MV1; the model is `panes.rs`; record `docs
   `focused_empty()` is true, `self.active` keeps the last tab (the sidebar shows it) and no key, IME text, paste,
   mouse report or wheel reaches any program, and actions on the current tab (`on_current_tab`: close, paste, diff,
   rename, detach, end session on host, move to a window, messages, observe, processes, note) do nothing.
+- The git strip (stage LY1): `Frame.strip` is `Win::strip_cols()`; `geo_with` starts the pane area at that x and takes it off the width, so one pane and both split panes are placed at their final x and every hit test that already subtracts a pane rect (`in_focused`, `pane_px`, `pane_wheel`, `term_area`, selection, the inline diff) works for one pane too; over the strip `pane_px` gives nothing (clamped to the pane while a button is held) and `pane_wheel` ignores the wheel. `overlay_span` starts at the strip.
 - Geometry: `geo` places the panes in the window minus the docked sidebar (and the integrated title row while split)
   with `Panes::place` and `pane-min-cols` (`Config::pane_min_cols`, read live); a pane has a tab row from two tabs,
   or always when folded; with one pane the old rule (`top()`) holds. `grid_for_tab`, `grid_for_new`, `focused_body`,
@@ -386,9 +387,15 @@ Types and fields:
 - `Setting::check` is the one place kind and range are applied (clamps a clamping number); `Setting::check_strict` does not clamp and puts the range in the message (the panel's input). `Setting::range_text`, `Setting::shown_default` (README's "Default" cell), `fmt_num` (no `.0` on whole numbers), `is_cli_key`, `help_lines` (plain text: no backticks, links as their text).
 - `Config::value` writes a key as the file would; "" for keys that come from elsewhere; `None` for keys that may repeat.
 - `Config::resolve_theme`: the theme named (in `config_dir/themes` or built in), then the colour keys on top. An unknown or unreadable theme falls back to the default theme; the returned messages say what was skipped. A user file named like a built-in theme wins over it; a relative theme path is relative to the config directory.
-- `Config::apply_file` returns one message per skipped line (numbered). Colour keys are checked at once and applied after the theme. It reads lines like `theme::lines` (`haetty_core::theme::lines`).
+- `Config::apply_file` skips one leading U+FEFF byte-order mark and returns one message per skipped line (numbered). Colour keys are checked at once and applied after the theme. It reads lines like `theme::lines` (`haetty_core::theme::lines`).
 - `words_as_written`, `command_words`, `Config::worker_words`, `Config::merge_gate_words` and `Config::new_tab_words`: `worker-command`, `merge-gate` and `new-tab-program` are split at spaces and tabs; a part in double or single quotes keeps its spaces (quotes go; a backslash is a plain character, as in a Windows path). A quoted value as a whole (`"claude --model opus"`) is one program name, as a quoted path is (PW4, `546bcb3`), and such a worker cannot start; `worker_words_note` says so where the worker is started. For a setting whose quotes belong to its words, the line is taken as written (`worker-command`, `merge-gate` and `new-tab-program`; `worker-command = "C:\Program Files\nodejs\claude.cmd"` is one quoted word); a value in two pairs, as the settings writer writes one that starts and ends with a quote, loses the outer pair.
 - `file_mtime` is `None` without a file. `reread` reads the file again with the command line's settings on top; key bindings are not re-read.
+- `Orch` (`Config.orch`, stage OQ1, file only: not on the panel or the command line): `orch` (`off` default, `on`),
+  `orch-active` (3, 1 to 64), `orch-open` (6, 1 to 256), `orch-per-hour` (12, 1 to 1000), `orch-max-attempts` (3, 1
+  to 20), `orch-start-grace` (120 seconds, 10 to 3600) and `orch-resource.NAME` (0 to 64, one line per resource;
+  `heavy` is 2 unless set, `ORCH_HEAVY`). `set_orch_resource` checks NAME with `haetty_orch::queue::check_name`.
+  `limits_from_config` builds `haetty_orch::model::Limits` from them (no host limits in this stage); the CLI and the
+  runner read the file again on every command, look and start; haetty never writes it.
 - `CHILD_MARKERS` are the variables of a Claude Code session that mark it as a child of another or belong to the parent. haetty does not pass them on: a tab started from inside Claude Code would turn transcript saving off ("inherited CLAUDE_CODE_CHILD_SESSION marker") and could not be resumed. The names were read from a Claude Code session's environment on 2026-11-09 (values never printed). `CLAUDE_CODE_ENTRYPOINT`, `CLAUDE_CODE_EXECPATH` and `CLAUDE_EFFORT` are not child markers and are not in it. Test: `docs/history/2026-11-09-k2-child-markers.md`.
 - `child_env`: the inherited variables without the child markers and without the terminal's own variables (`haetty_core::TERMINAL_ENV`; the daemon sets those, and an inherited `TERM` or `TMUX` would win over them), then `SAVING_ENV` when `saving` is on (the caller decides: a Claude Code program in saving mode). `PATH` (any case of the name on Windows) goes through `path_once`: an entry given again is dropped, the first stays in its place (Windows compares without ASCII case and a trailing `\`; Unix exactly). A user `PATH` that repeats the system one (Windows joins Machine;User) then reaches tabs once.
 - `SAVING_ENV`: `BASH_MAX_OUTPUT_LENGTH` and `MAX_MCP_OUTPUT_TOKENS`, 12000 each; the values are from the G1 measurement (docs/tokens/README.md, "Saving mode"). `saving_env` replaces a value the environment already has.
@@ -442,6 +449,8 @@ Commands for a coordinating session (stage P2b): `haetty workers`, `haetty task 
 - `task_session`: the session in the task's worktree, a running one first, then the newest.
 - `Row::word` is the state word, `asks` while a permission question waits; `detached` is a running worker session that no window shows.
 - `workers`: `haetty workers [--json]`, one line per task: id, state, session, title.
+- `sessions(name)` is the daemon's session list as an Observe client (empty when no daemon runs);
+  `sessions_if_running(name)` is the same with `None` when no daemon runs (the `orch` runner waits then).
 - `WorkerWait`: waits until one task's (or, with `task: None`, any task's) state word changes or reaches one of `until`. `--host HOST` runs the wait on that machine (stage R7). `check` looks at the rows once; `seen` holds each task's word from the first look.
 - `wait_worker` looks once a second and returns the line to print and the exit code: 0, 124 on timeout, 1 on an error.
 - `NewTask::parent` is the session that made the task (`haetty handoff --to worktree`), else this process's tab when it has one; `host` makes it on that machine by its own haetty (stage R7).
@@ -563,10 +572,11 @@ still builds no `-L` (a source test), and its connections keep only `-t`.
 The Git screen's git side (stage G1). `repos` makes one row for each repository top from the listed folders: a linked worktree (its `.git` a file whose `commondir` leads to another repository's `.git`) is listed under that repository, which is added when it is not listed itself; repositories are sorted by name, each followed by its worktrees; a `git-repos` folder that is not in a repository is returned apart (tab folders outside one are skipped). `status` runs `git status --porcelain=v2 --branch -z --no-renames --untracked-files=normal --ignore-submodules=all` and `parse_status` reads the branch (or `detached` and the short id), the upstream, ahead and behind, and the changed, unmerged and untracked counts. `log` runs `git log -n 200 --no-show-signature` with a format of unit- and record-separated fields (`parse_log`); a branch without commits is an empty log. Both go through `haetty_cc::gitview::run_git` (3 s, no prompt, no optional locks). `read_each` runs at most `AT_ONCE` (4) reads at a time. `parse_changes` and `changes` (`status --porcelain=v2 -z --untracked-files=all --no-renames --ignore-submodules=all`) give `Change { path, index, worktree }` (untracked is `?`/`?`; `u` lines keep their XY and count as not staged only; `staged()` and `not_staged()` say which group a file is in, so a file staged and changed again is in both). `stage_file` is `git add -- :(literal)PATH`; `unstage_file` is `git restore --staged -- :(literal)PATH`, or `git rm --cached -q --` when there is no commit yet; `stage_all` is `git add -A`; `unstage_all` is `git restore --staged -- .` (`git rm --cached -r -q -- .` without a commit). `commit` sends the message on stdin to `git commit -q -F -`; `amend` runs `git commit -q --amend --no-edit` when the subject is unchanged, else `--amend -F -` with `amend_message` (the new subject and the old message's body); both return the short id of HEAD. `head_message` is `git log -1 --format=%B`. Writes use `run_git` or `run_git_input` (10 s, commits 120 s). A test searches every crate's sources for the credential commands, variables and files of design/19 §19.4 (RULES #178).
 
 Stage G5: `Key = (Option<String>, PathBuf)` (host, top) is the key of every map of the screen; `Repo` has `host` (`None` here) and `key()`. `Repo::remote(host, top, worktree_of)` builds a row from a daemon's `RepoRef`; the top stays the remote's own string, and `remote_name` takes its name by splitting on `/` and `\` on any window, so a Windows path on a Linux host and the reverse both show their last folder. A remote repository never goes through `repos`, `same` or `find_top`. The argument lists of the five reads are `haetty_cc::gitargs`. `read_at(at_once, …)` is `read_each` with a chosen number of threads.
+Slow status (candidate G6A, merged 2026-12-29, `history/2026-12-26-g6a.md`): `status` times its `git status`; when it took `SLOW` (1 s) or more, it runs `git update-index -q --refresh` once (`REFRESH`, 3 s, its failure ignored, for example while another git holds `index.lock`) and returns the status it read. The screen's git runs with `GIT_OPTIONAL_LOCKS=0`, so a status never writes the refreshed stat data back; after files' times change without their content, every later status re-hashes them until something writes the index. The refresh is that write, and only on a slow read of a local repository (the daemon's `GetGit` of G5 never calls it). Test: `a_slow_status_refreshes_the_index_once_and_a_fast_one_writes_nothing` (a file with an old time is listed by `diff-files` after a fast status and not after a slow one; a real change stays listed).
 
 ### `crates/haetty-gui/src/gitscreen.rs`
 
-The Git screen's model, keys and drawing (stage G1). `GitScreen` holds the repositories, their states and logs by top folder, the selection, the focus (repositories or log), the reserved note line and an open diff. `key` returns what the window must do (`Log`, `Commit`, `Tree`, `Tab`, `Refresh`, `Close`); in a diff it moves the `DiffView` itself (n/p jump between files, `v` changes the layout, Esc goes back). `set_diff` builds the `DiffView` from the collected files: a commit's view is labelled `commit ID` (`DiffView::set_label`) and its footer names only the keys that work here (`DiffView::set_keys`). `draw` uses the four greys only; below 72 columns it shows the focused column alone. `tests::sample` and `tests::commit_sample` are the reference frames' scenes.
+The Git screen's model, keys and drawing (stage G1). `GitScreen` holds the repositories, their states and logs by top folder, the selection, the focus (repositories or log), the reserved note line and an open diff. `key` returns what the window must do (`Log`, `Commit`, `Tree`, `Tab`, `Refresh`, `Close`); in a diff it moves the `DiffView` itself (n/p jump between files, `v` changes the layout, Esc goes back). `set_diff` builds the `DiffView` from the collected files: a commit's view is labelled `commit ID` (`DiffView::set_label`) and its footer names only the keys that work here (`DiffView::set_keys`). `draw` uses the four greys only; below 72 columns it shows the focused column alone. `select_commit(id)` keeps the wanted commit until the selected repository's log is read (`set_log`), then selects it and focuses the log; a commit missing from the log, a failed log or the person moving to another repository drops the request. `tests::sample` and `tests::commit_sample` are the reference frames' scenes.
 
 Stage G2 adds the third column mode, `Focus::Changes` (`c` in the repositories or the log; Tab cycles repositories, log, changes). `ChangeList` holds the file list read for one repository; `lines` makes the drawn lines (`Staged (N)`, `Not staged (N)`, each file as `  M path`, `?` for untracked, `U` for unmerged) and the arrows move over the file lines only. `set_changes` keeps the selection on the same path (same group first), else on the nearest row. `Key::Stage`/`Unstage` (Space), `StageAll` (`+`), `UnstageAll` (`-`) and `FileDiff` (Enter) are the window's work. A file's `DiffView` (`open_file_diff`, `Mode::Head`, header `[staged] PATH` or `[not staged] PATH`, keys `FILE_KEYS_STAGE`/`FILE_KEYS_UNSTAGE`) answers `s` (not staged) or `u` (staged) with `Key::Hunk(target, k)` for the hunk at the top (`DiffView::hunk_at_top`: the last hunk start at or above the scroll); a refusal goes on the note line and, because the diff covers the screen, into the diff's footer for one key (`DiffView::set_flash`). After a hunk is applied the view is replaced keeping the scroll (`keep_scroll`) or closed when the file has no change left in it. `c` in the changes column opens the commit line on the reserved note line (`commit message: TEXT▏ · Enter: commit · Esc: cancel`); `a` reads the HEAD message and opens the line with its subject (`amend message: …`); `Typing` holds the text, the original subject and `busy` (`committing…`, keys ignored). Nothing staged refuses a commit (`nothing staged`), no commit yet refuses an amend (`no commit to amend`). The log column draws each commit as the lane graph of `gitgraph` in the dim grey followed by the commit line; `set_log` computes the graph once when the log arrives and `clear_logs` drops both.
 
@@ -581,6 +591,213 @@ Remote repositories (stage G5). `HostRow { host, line, reading }` is one host he
 ### `crates/haetty-gui/src/gitgraph.rs`
 
 The commit graph of the log column (std only). `graph(commits)` returns one string per commit, all of the same width (two columns per lane, at most `MAX_LANES` (8) lanes, longer graphs cut with an ellipsis): `●` for a commit, `○` for a merge, `│` for a lane that goes on, `─┐`/`─┘` for a branch or merge joining a lane. A parent outside the page keeps its lane open. Nine unit tests cover the shapes.
+
+### `crates/haetty-gui/src/gitstrip.rs`
+
+The git strip (stage LY1, `design/25` §25.4): the narrow graph on the left of the window, or the graph with the short
+id, subject and refs when the strip is 20 columns or wider. `git-strip = auto` turns it on (`off` by default: then
+nothing in the window changes); the person's state is in the `ui` state file next to `sidebar` (`git-strip = hidden`,
+`git-strip-width` = the narrow width 8..19, `git-strip-wide-width` = 20..60, `git-strip-select = wide`; only values that
+differ from the defaults are written, so a person who never touches it keeps the same file). Ctrl+Shift+B shows or
+hides it, Ctrl+Shift+[ selects the narrow width and Ctrl+Shift+] the wide one (both also show it); they are the
+actions `git_strip`, `git_strip_narrow` and `git_strip_wide`, rebindable, in the palette, and with `git-strip = off`
+they only show the hint "the git strip is off: git-strip = auto in the config turns it on". The width comes from
+`outer_layout::strip_place` (the chat keeps 80 columns, two columns of panes 161; only while the sidebar is docked or
+hidden by the person; after the diff dock), is the person's alone (a commit, a branch or tab output never changes it)
+and changes the tab grids once per act: Ctrl+Shift+B, [ and ], a drag release, a window resize or a setting change.
+
+- `Target` (the active tab's session, folder and whether it is remote), `Content` (`Commits { top, rows }`,
+  `NotRepo`, `Remote`, `Failed`), `Read` (the answer of one read, with its generation) and `read(&Target)`: no
+  repository is found by `gitview::find_top`, the log is `gitrepos::log(top)` (200 commits, read only, through the
+  runner of the Git screen; no network, no write), a remote tab is `Remote` without a command. `app_strip.rs` runs it
+  on a thread (`haetty-git-strip`) and receives `UserEvent::Strip`.
+- `Reader` decides when to read. `follow` (a tab switch, a pane focus change, the tab's folder changing: seen on the
+  active tab's snapshots) reads at once when the target differs from the last read one and never for the same one.
+  `event` (the strip becoming visible, the tab's turn ending, i.e. `ClaudeInfo.busy` going false, and window focus)
+  reads when the same target was read 10 s ago or more (`EVERY`); inside the 10 s it only remembers one read for the
+  end of the limit (`due`, which `Win::strip_tick` offers to the event loop as a wake-up; it is set only by an event
+  and cleared when the strip is hidden). Hidden strip: no read, no wait. A late answer of an older generation is
+  dropped; the content is drawn only for the tab it was read for. No timer ever reads an idle strip.
+- `draw(content, cols, rows, greys)` gives `rows` rows of `cols` cells, the last column the 1-cell `│` line in the
+  sidebar separator's glyph and grey (`Greys::bar`). Lanes are `gitgraph::graph`'s, dim; `●` and `○` as the Git screen
+  draws them, HEAD's (the first row) in the normal grey; lanes past the width are cut by `lane_cut` with a dim `…` in
+  the last lane column (a graph of 8 lanes at 11 columns: 5 lanes, then `…`). Wide: the lanes (at most 12 columns and
+  half the width), then the short id (dim), the subject (normal) and the refs as `[…]` (dim), cut with `…` at the line.
+  No accent colour, no scrolling, nothing below the commits. `NotRepo`, `Remote` and `Failed` are one dim line
+  (`not a repository`, `remote: not read here`, `git: could not read`) at the top.
+- `commit_at(content, row)` is the repository and the commit id of a commit row. A click on a row calls
+  `open_git_at(top, id)` (in `app_git.rs`): the Git screen opens with that repository selected and, through
+  `GitScreen::select_commit`, that commit selected with the log focused, at once or when the log arrives.
+- The strip's line is the drag handle: a press on it starts a drag (`Win::strip_press`), the pointer moves only an
+  outline (`ui::StripDraw::outline`, a `┃` over the chat area), the release calls `StripWidths::drag_to` and one
+  `relayout`. A press, a motion or a release that belongs to the strip is never a selection and never reaches the
+  program; the wheel over it does nothing. Mouse reports to the program carry the program's own coordinates
+  (`pane_px` subtracts the strip like the split panes' offset).
+- Drawing: `ui::Compose.strip` puts the cells at `x = 0`; the single pane's screen, its cursor, the status row and
+  every overlay of the tab (diff, agent record, Git, Fleet, Processes, sessions, hosts, connections, lessons,
+  settings) are drawn from `x = strip width` and cover the chat area only, with the strip and the sidebar beside them;
+  the tab bar keeps the full width.
+- Tests: the reader (reads on a change only; events at most once in 10 s with the one waiting read; hiding cancels it;
+  a late answer; the same answer again), the drawing (the one dim lines; a narrow cut with `…` and HEAD's grey; the
+  wide row with id, subject and refs cut at the width; the smallest wide width), the click's repository, and `read` on a
+  real fixture repository, a plain folder, an empty repository and a remote target. The frames `layout-strip-narrow`
+  and `layout-strip-wide` (each also `-haetty-classic` and `-ibm-5153-cga-black`, `refstrip.rs`) draw the strip from a
+  fixture repository made in the test run's folder with a fixed identity and fixed dates; `scripts/e2e/strip.sh` checks
+  the resizes, the keys, the mouse coordinates and the drag.
+
+### `crates/haetty-gui/src/app_strip.rs`
+
+The window's side of the git strip (stage LY1; the model, reads and drawing are `gitstrip.rs`, the width rule
+`outer_layout::strip_place`). `Win.strip` is the `gitstrip::StripState` (shown, the person's `StripWidths`, the drag
+outline, whether a strip press is held, the `Reader`); `UiState` loads and saves it (`app.rs`). `strip_cols()` is 0
+unless `git-strip = auto`; `strip_action` handles the three actions (a hint while `off`, else it changes the state,
+saves the `ui` file and calls `relayout`); `strip_follow` (a tab switch, a pane focus change, the active tab's
+snapshots), `strip_event` (turn end in `refresh`, window focus) and `strip_visible` (at the end of `relayout`) ask the
+`Reader`; `strip_tick` is the one wake-up of a read held back by the 10 s limit; `strip_got` redraws only when the
+content changed; `strip_draw` builds the `ui::StripDraw` for `recompose`; `strip_press` / `strip_motion` /
+`strip_release` are the mouse (a press on a commit row opens `open_git_at`, a press on the line starts the drag, any
+button's press in the strip is swallowed together with its release). A change of `git-strip` in the settings calls
+`relayout` from `apply_config`.
+
+### `crates/haetty-gui/src/app_panel.rs`
+
+The window's side of the sidebar panel (stage LY2; design 25 §25.5). `Win.panel` is a `PanelState`: the view `Registry`
+read from the person's config file (`load_registry`, again on every `apply_config`), the person's `panelview::Panel`
+(view, height, fold; loaded from and saved to the `ui` file as `sidebar-panel-view`, `-rows` and `-fold`, written only
+where they differ from the defaults), one `TabPanel` per tab (its `TabFold`, its `paneltail::Tail`, the signature of the
+last read, the last `Snap`) and the drag of the split row. `panel_on()` is `sidebar-panel = on` and a docked sidebar.
+`panel_decide` (first thing in `recompose`) makes the tab's first-frame fold decision once (`PanelState::decide`): a tab
+whose Claude Code state names a local transcript waits for its first read, counting as folded meanwhile; every other tab
+(a shell tab, a remote tab, no transcript yet) decides at once from what its view has (a remote tab is not empty: it
+shows `remote: not shown`). Nothing else decides: data that arrives later only changes the folded title's count.
+`sidebar_with_panel` is called by `sidebar_rows`: it splits the sidebar's rows with `panel_split` (the top gets
+`h - n - 1` rows, then the split row, then the panel's `n` rows), draws the top with `sidebar::draw`, the panel with
+`paneldraw::rows`, joins them with `paneldraw::assemble`, and with the sidebar focused (and only then) works out the one
+selection over the top's hits followed by the panel's, draws the mirrored mark (a selected agent: its steps in the
+strong grey; a selected step: its agent's row in the Agents section) and, while the split row is dragged, the outline
+row. `panel_follow(force)` reads: from `panel_follow(false)` when the active tab's `ClaudeInfo` changes (its
+`updated_ms`, `turns` or `busy`), `panel_follow(true)` on a tab switch, a tab closing, window focus, a config reload and
+every change the person makes to the panel; it never runs on a timer. A read takes the tab's `Tail` to a thread
+(`haetty-panel-read`), which reads at most `READ_CAP` new bytes (and the journal while the Workflow view is open and the
+run has not ended) and sends `UserEvent::Panel(PanelRead)`; `panel_got` stores the `Snap`, starts the next read when the
+file had more or a trigger came meanwhile, and redraws. Remote tabs never read. The person's acts are `panel_action`
+(the actions; a hint while the setting is `off` or the sidebar is not docked), `panel_act` (one `PersonAction`, then
+save, redraw and read), `panel_resize` (`+`/`-` with the sidebar focused), `panel_toggle` (a click or Enter on the
+title), `panel_pick` (the palette's view list) and `panel_press` / `panel_motion` / `panel_release` (a press on the split
+row starts the drag, an outline moves, one `Resize` on release; a click without a move changes nothing). Enter on a step
+of the Workflow view opens the big graph (`open_graph`, `app_graph.rs`), on a step of another view it shows a hint. `goal_of` gives the goal line: the task title of a task worker's tab,
+else the transcript's custom title or the Workflow's description, else the status line's `session_name`, else the AI
+title, else the first prompt. The tests walk the first-frame fold, the waiting tab, a tab switch under each
+`sidebar-panel-fold` value, that data arriving later never moves a fold, the saved state and the goal order.
+
+Since stage LY4 the file views (`panel-view.NAME.file` of a Diagram or To-do view) read their file through
+`paneltext::read` on a thread (`haetty-panel-file`, result `UserEvent::PanelFile`). `panel_text_trigger(Trigger)` is the
+only way a read starts, and `paneltext::wants_read` is its pure rule: a trigger, a view that names a file and an unfolded
+panel. The triggers are `Switch` (the view is switched to or unfolded, or the config's views changed; also the first time
+a window shows a file view that has nothing yet), `Focus` (window focus, next to the config reload) and `Enter` (Enter
+with the sidebar's selection on the panel's title row, `panel_reread`: it rereads instead of folding while the panel is
+open). A read asked for while one runs sets a flag and runs once more when the first ends. There is no watcher and no
+timer; `panel.sh` counts the log's `panel: view file read started` lines. The result sits in `PanelState.files` by view
+name; the scroll position is `PanelState.scroll` in memory only (never saved; reset when the view is switched to).
+`panel_wheel` scrolls three lines a notch with the pointer over the panel (the split row and below) of a file view, and
+`panel_scrolls_at` lets Up/Down (and `k`/`j`) with the sidebar focused and the selection on the title scroll the text
+(Up at the top moves the selection up as before). A click on the title still folds. The file's text is never logged.
+
+Since stage LY5 `app_panel.rs` also holds the program's window side (`ProgState` in `PanelState.prog`): `panel_prog_sync`
+(in `recompose`, after `panel_decide`) reads the `Facts` (`panel_prog_facts`: the running view against the registry and
+the chosen view, `open` from `folded_in`, `placed` from `panel_prog_size`: the panel's rows minus the title row and its
+columns minus three, at least `MIN_COLS`), applies the step (`panel_prog_start`, `panel_prog_stop`, the held command),
+resizes the program's PTY to the panel body and sets its visibility. Visibility is also refreshed by `panel_prog_window`
+on `Occluded`, `Resized` and `Focused` (it reads `is_minimized()` there, not per frame: a window `Occluded` event
+reaches X11 and macOS, a minimise on Windows is a 0x0 resize, Wayland tells nothing). `panel_prog_got` stores a frame and, when nothing else on screen changed (no overlay, no drag, no ended or held
+notice, the frame as large as the panel body), patches its cells straight into the composed snapshot
+(`panel_prog_patch`: the same `paneldraw::program_cells` as the compose, rows marked dirty, one redraw; 0.1 to 0.3 ms
+median against 1.2 ms for a whole `recompose`, measured); in every other case it calls `recompose`, which copies the frame into the
+panel (`paneldraw::program`). The trace log has `panel event handled in N us (patched|composed)` for each. It also
+stores the exit code (`ended`, the last screen dimmed); `panel_prog_enter` is Enter on the panel's title (`panel_reread` asks it first): it confirms the
+view's command (the hash into `ProgState.confirmed`, saved in the `ui` file as `sidebar-panel-confirmed`), ends the old
+run if there is one and starts a new one, for an unconfirmed command, an ended program, a held new command or a failed
+start; with a running program the Enter folds as before. A failed start (`could not start · Enter to try again`) is not
+retried by itself. `panel_prog_end(Situation)` is the window close (`WindowClosed`, the blocking end) and the quit
+(`Quit`). The wheel over a program view's panel is taken in `panel_wheel` (before the chat's handling) and does
+nothing. The log says `panel program started, view NAME, pid N` and `panel program ended, view NAME, pid N` (once per
+run) and, at debug level, `panel program: N snapshots taken`; never the command line, never the program's output.
+
+### `crates/haetty-gui/src/paneltail.rs`
+
+The panel's transcript reader (stage LY2), no window. `Cursor` reads a file from a byte position, at most `cap` bytes per
+call, sends only complete lines (a half line waits for its end; a line over 8 MiB is skipped to its end) and starts over
+when the file got shorter. `Tail` owns one tab's `haetty_cc::workflow::Reader`, the transcript's cursor and the journal's:
+`step(cap, journal)` reads the new transcript bytes, then (when asked, the transcript is done for now and the `Reader`
+holds a validated run folder) the new bytes of `<run folder>/journal.jsonl`, and returns a `Snap` (the `Workflow`, the
+to-do list and whether the run ended) with whether more is left. The journal is read until it was read to its end after
+the run's end notification. Its tests use files in the test run folder: growing files and half lines, the cap, a file that
+shrinks or disappears, an overlong line, and the real recorded Workflow run in `crates/haetty-cc/tests/data`.
+
+### `crates/haetty-gui/src/paneldraw.rs`
+
+The panel's rows (stage LY2), pure. `rows(&Spec, width, n, greys)` draws the title row (`▸ ` while folded, the view's title
+in the strong grey, a dim count, a rule, the key hint) and the body, and returns the hits (`Hit::Panel` for the title,
+`Hit::Step(id)` for a line). The Workflow body is the goal line and the steps in `Workflow::tree` order with their number,
+`└`/`├` for a step that depends on the one above, `✓ ● ✗ ○ –`, a dim `after N` or `blocked by N, M` note, and a dim
+`+ N more` when the rows run out; the To-do body is the flat list (`[x]` dim, `●` in progress, `[ ]`); a view with no data
+says so in one dim line; a remote tab shows `remote: not shown`; the Program view (drawn also in a remote tab: it runs on this machine) copies the program's last frame (`Spec.prog`, `ProgDraw`: the snapshot, a notice and whether the screen is dimmed) into the body rows from column 2, each cell with the theme's colours where the program set none, the last row replaced by the notice (`run: CMD · Enter`, `config changed · Enter runs: CMD`, `ended (code N) · Enter to run again`, `could not start · Enter to try again`) in the dim grey, and with no frame yet the notice alone on the first body row. A Diagram view with a file draws the file's lines
+verbatim in the normal grey (`Lines::verbatim`: cut at the panel's edge without an ellipsis, never wrapped, so box-drawing
+art stays whole), a To-do view with a file draws `- [ ] text` normal, `- [x] text` dim and every other line as it is
+(count `2 of 6` from the checkbox lines); both start at `Spec.scroll` (clamped), and say `reading the file`, the file's
+problem (`paneltext::Problem::line`) or `the file is empty` in one dim line. A Diagram view without a file says
+`panel-view.diagram.file = PATH names a file`. `count` is the title's count (`2 of 6`, `5 steps`
+while folded, `none`, `remote`). `is_empty` is what the first-frame decision asks. `link_of` / `agent_of_step` give a
+step's agent: an exact link always, an inferred one (equal titles) only while no step of the workflow has an exact one. A
+selected line gets the `›` mark and the normal grey like the sidebar's rows. `assemble` appends the split row (`├` and `─`
+in the sidebar's bar grey) and the panel's rows to the top's rows and moves the panel's hits down.
+
+### `crates/haetty-gui/src/paneltext.rs`
+
+The reader of a view's own file (stage LY4), no window. `read(path)` takes only a regular file, at most `CAP` (1 MiB, the
+`open_text_file` cap) plus one byte, and gives `FileText::Lines` or one `Problem` (`Unreadable`, `TooBig`, `NotUtf8`),
+each with its dim line (`Problem::line`). `lines` is the sanitiser: a leading byte order mark goes, lines split on `\n`
+(a `\r\n` loses its `\r`), tabs expand to the next multiple of `TAB` (4) counting wide characters, and every control
+character, every Unicode format character (`tasks::is_format`, the one list the task titles use) and U+2028/2029 becomes
+U+FFFD; escape sequences are therefore shown as text and never interpreted, and nothing is a link. `wants_read` is the pure
+trigger rule, `Trigger` the three triggers (`Switch`, `Focus`, `Enter`). `mark_of` / `count` read `- [ ]` and `- [x]`
+lines for the To-do view (leading spaces allowed, `- [X]` too); `max_scroll` / `scrolled` keep a scroll between the top
+and the last full page. The tests cover control and format characters, the byte order mark, tabs, the cap at exactly
+1 MiB, a non-UTF-8 file, files on disk (also a folder and a missing file), the trigger rule, the checkbox lines and
+scrolling.
+
+### `crates/haetty-gui/src/workflowgraph.rs`
+
+The big workflow graph (stage LY3, design 25 §25.5.2), pure. `plan(&Workflow, width)` puts every step in the column of its
+dependency depth (a dependency that is not a step of the workflow is ignored; a cycle or a self-dependency never loops:
+depths are capped and an edge that does not go forward is not drawn), gives every column the rows its items need (a step
+sits next to its topmost parent, otherwise below the previous item; an edge that skips columns gets one dummy item per
+column it crosses, drawn as a plain `─` row), cuts the titles to the column's text width and builds the edges: the first
+gutter cell after a node's text is a stub of `─`, the vertical lane is one cell per gutter and its glyph comes from the
+directions that meet there (`─ │ ┌ ┐ └ ┘ ┬ ┴ ├ ┤ ┼`). Nodes are plain text, `GLYPH TITLE` with a `›` in the cell before
+it for the selection, no boxes. `draw` writes a title row (the goal, else `Workflow`), a dim key line, a blank row and the
+graph from the scroll row on: edges in the dim grey, the running or failed steps in the normal grey, the other steps dim,
+the selected step in the strong grey and bold. A step with an agent link gets a dim mark after its title: ` »` for an
+exact link and ` ┄»` (dotted) for an inferred one, by the same rule as the sidebar's `paneldraw::link_of` (an inferred link
+is shown only while no step has an exact one); the graph never draws an inferred link as fact. `step_move` gives the arrows
+(up and down along the column, left to a step it waits for, right to a step that waits for it, else the nearest row of the
+next column), `keep_visible` the scroll that keeps the selection on the screen, `start` the first running step. The tests
+cover the depth columns, the exact text of the 1→2, 1→3, 2,3→4 shape and of a long edge, cut titles, scrolling, colours,
+the link marks, the arrows, cycles and unknown dependencies.
+
+### `crates/haetty-gui/src/app_graph.rs`
+
+The graph overlay's window side (stage LY3). `Win.graph_view` is an `Option<GraphView>` (the selected step's id and the
+scroll), registered in `over_terminal`, `overlay()` (`Overlay::Graph`, below the Git screen and the agent record), the
+overlay match of `recompose` (it covers the chat area only: the same width as the other overlays, from the strip's
+right edge to the sidebar) and the key chain. It is opened by `open_graph` from Enter (or a click) on a step of the Workflow
+view with the sidebar focused and from the palette's `Workflow graph` (`workflow_graph`), and says why in a hint while
+`sidebar-panel` is off or the sidebar is not docked. It reads nothing, ever: `graph_rows` draws from the `Snap` the panel
+already holds (`panel_data`), every time. Keys: arrows and `hjkl` move the selection (the sidebar's selection follows it,
+so the panel line gets the `›` mark and the linked agent row the strong grey: `graph_follow`), Enter opens the selected
+step's agent record (`open_agent`; the record lies over the graph, and Esc on the record comes back to the graph; a step
+without an agent gives a hint), Esc or `q` closes the graph, every other key is swallowed, and the wheel scrolls it
+(`graph_wheel`). Selection with the mouse is the generic overlay selection of `app_select.rs`.
 
 ### `crates/haetty-gui/src/gitpatch.rs`
 
@@ -637,6 +854,10 @@ Help texts and shell completions, from one table of subcommands and the settings
 
 - `Sub` is a subcommand: usage line, one line about it, options. `GUI_OPTIONS` are the window's own options (`haetty [gui] ...`) besides the settings.
 - `RESERVED` names end with an error (see `main.rs`). `sub_help("gui")` gives the main help.
+- `orch` (stage OQ1): its usage line is `orchcli::USAGE_LINE`; its actions (`add`, `list`, ...) are option rows,
+  as `mcp`'s `install` is, so completions offer them. Its `--brief FILE` row says the brief is read at add or edit
+  and stored with the item, as `orchcli.rs` does. `approve qN --seen V` and the `--seen V` row say that the
+  approval holds for the version `show` printed (waiting item 56).
 - Completion words: `top_words` (no subcommand given: subcommands, the window's options, every setting as `--KEY`), `gui_words`, `sub_words`; `words` takes the option words of a list (`--since CURSOR` gives `--since`; `--follow, -f` gives both).
 
 ### `crates/haetty-gui/src/hostrun.rs`
@@ -727,8 +948,10 @@ Application shortcuts (DESIGN.md §3.11): actions, key chords, the default bindi
 - `Chord`: `key` is the key without modifiers, lower case: a character (`t`, `1`, `-`) or a name (`tab`, `insert`, `enter`, `f5`). Display form `Ctrl+Shift+T`.
 - `Keymap::apply` takes `CHORD=ACTION` or `CHORD=unbind`; `chord_for` is the first chord bound to an action.
 - Notable bindings: `ctrl+,` opens the settings (Claude Code binds no Ctrl+comma; a program that wants it: `keybind = ctrl+,=unbind`, README "Settings"). `ctrl+shift+d` `DiffView`, `ctrl+shift+a` `AllAgents`, `ctrl+shift+o` `Sessions`, `ctrl+shift+e` `FocusSidebar`, `ctrl+shift+r` `RenameTab`, `ctrl+shift+n` `NoteCorrection`, `ctrl+shift+c` `Copy` (Claude Code binds the plain Ctrl letters: exit, stash, line start, transcript view, line end, history search, next history line, interrupt). A keyboard's Paste key is bound to `Paste`; on Windows Ctrl+V pastes (Windows Terminal convention), while on Linux plain Ctrl+V reaches the application (Claude Code pastes images with it).
+- Git strip actions (stage LY1): `GitStrip` `ctrl+shift+b`, `GitStripNarrow` `ctrl+shift+[`, `GitStripWide` `ctrl+shift+]`; names `git_strip`, `git_strip_narrow`, `git_strip_wide`; in `Action::all` after the sidebar's width actions. The three chords were free. `Win::run` calls `strip_action` for all three. `[` and `]` follow `chord_of`'s `key_without_modifiers` like `\`: on a layout whose unshifted key at that position differs (Korean on Windows: not verified) rebind with `keybind`; the palette always works.
 - Pane actions (stage MV1, DESIGN §2.1): `SplitRight` `ctrl+shift+\`, `SplitDown` `ctrl+shift+-`, `FocusPaneLeft/Right/Up/Down` `ctrl+shift+arrow`, `MoveTabToPaneLeft/Right/Up/Down` `ctrl+shift+alt+arrow`, `ClosePane` `ctrl+shift+x`; names `split_right`, `split_down`, `focus_pane_left`…, `move_tab_to_pane_left`…, `close_pane`; they sit after the tab actions in `Action::all`. All eleven are handled in `Win::run` by one arm calling `Win::pane_action` (`app_panes.rs`). `chord_of` reads `key_without_modifiers`, so a layout whose unshifted key at the `\` or `-` position differs (German: `\` needs AltGr, `-` sits at the `/` key) does not match the default chord; a `keybind` line rebinds.
 - Closing a remote tab (`Tab.remote`: Ctrl+Shift+W, the tab's close, the window's close) only detaches (`close_ends_session`): the session keeps running on its host, the hint reads `detached · still runs on HOST`, and the tab is not put on the reopen list (a reopened remote tab would start a second session; the session list attaches the running one). A local tab is closed and listed as before.
+- The window's close (`close_window`) sets `shutting_down` and closes the tabs from the last; while it is set `close_tab` returns after removing the tab (`lays_out_after_close`) and skips `after_removal`, so the tabs not yet closed get no Resize, Focus or diff-dock change before their own Detach or Close (a tab row that goes away with the second-last tab would otherwise grow the others by a row).
 - Action notes: `GotoTab(u8)` is a 1-based tab number; `Copy` copies the selection (nothing without one); `SaveTabs`/`OpenSavedTabs` use the tab set "saved", `OpenPreviousTabs` the set "previous" (previous run); `DiffView` and `StatusPanel` are for Claude Code tabs; `AttachDetached` attaches the daemon's sessions that no window shows (a crashed GUI); `ReloadConfig` rereads the config and applies theme and colours to every tab (also done when the window gets focus and the file changed); `RenameTab` empty means the automatic name; `ReopenClosedTab` picks one of the last 20 closed tabs; `DetachTab` takes the tab out of the window, its session keeps running; `EndSession` (palette "End session on host", no chord) ends the active remote tab's session on its host, says so on a local tab, and on a view tab (`Tab::view_only`, whose `Close` the host denies) keeps the tab and shows `view_hint` (`ends_on_host`); `MoveTabToNewWindow` and `StopMessages` (empties the active tab's message queue and refuses further messages) are stage PT; `NewTask` is a task to a worker tab in a worktree (DESIGN.md §8); `NewTaskOnHost` asks for a host, then a title, and the tab that opens runs `haetty task new --host` (stage R7); `MessageWorker` sends a message to the active worker as a program when it is ready; `RemoveTaskWorktree` is `git worktree remove` for a task whose worker is closed; `NoteCorrection` and `Lessons` are stage PL; `ToggleObserve` allows or stops observe-only readers (`haetty screen`, `haetty events`) for the active tab (DESIGN.md §6.1); `ToggleInlineDiff` switches `inline-diff` (stage PD); `Updates` opens the settings at its Updates group (stage PU); `AllAgents` lists every tab's agents, the tab that waited longest first, Enter goes to its tab (stage PH, H3); `TabWider`, `TabNarrower`, `TabWidthAuto` (`tab_wider`, `tab_narrower`, `tab_width_auto`; palette "Tab wider", "Tab narrower", "Tab width: automatic", no chord, like `StatusPanelWider`/`StatusPanelNarrower`) size the active tab (design/24 §24.6, `app_tabs.rs`); `Sessions` is the session browser (stage P4); `Connections` (stage P5); `Hosts` (stage P6); `Processes` (stage TM) lists the active tab's session's processes, `x` ends the selected one; `FocusSidebar` gives the docked sidebar the keyboard (up/down, left/right, Enter, Esc) and over a narrow window opens it over the terminal (stage PI, I2).
 
 ### `crates/haetty-gui/src/lessoncli.rs`
@@ -777,7 +1000,7 @@ haetty statusline        (run by Claude Code)
 - `KEY` is any setting in `config` (`--window-padding-color extend` or `--window-padding-color=extend`). `--font` is the short name of `--font-family`.
 - Environment: `HAETTY_LOG=off|error|warn|info|debug|trace` (default warn); `HAETTY_INSTANCE=NAME` (a separate instance: own daemon, directories, app id; DESIGN.md §3.9); `HAETTY_LOG_FILE=path` (log there instead of stderr; on Windows the release build has no console); `HAETTY_DUMP_FRAME=path.ppm` (write every frame as an image, for debugging); `HAETTY_FONT_DIR=dir` (extra fonts); `HAETTY_DEBUG_PADDING=1` (paint everything outside the grid red).
 - `SUBCOMMANDS` are all subcommand names (`docs/DESIGN.md` §3.2, §6). Implemented ones are in `IMPLEMENTED` and must be the first word; the others are reserved: as a first word they end with an error instead of running a program of that name, so adding them later does not change what a command line does. `help::RESERVED` (`run`, `headless`) are such names.
-- Command lines: `bridge [--observe]` (stage R1) is run by `ssh HOST haetty bridge`, the daemon on standard input and output; `remote check HOST` goes through the bridge as an observer; `remote install HOST [--activate]` (stage R5) copies this release to a host, on Enter; `remote tailnet-setup` (stage TS, decision 33d) makes a systemd user unit for the daemon, on Enter; `status --screen ID` prints one session's screen as text (read-only); `agents [--json] [SESSION]` prints the agent tables of observable Claude Code tabs (stage PH); `events [--follow] [--json] [--since CURSOR]` the event log of observable sessions (DESIGN.md §6.1); `screen [--json] SESSION` an observable session's screen and state; `wait pid|file|screen|event ...` waits for one thing and prints one line (`wait.rs`); `run [--summary-lines N] -- COMMAND [ARGS...]` runs a command quietly, output in a run log (`run.rs`); `log [FILE] [--grep TEXT] [--lines A:B] [--tail N]` shows a run log in parts, or the saved runs (`run.rs`); `tokens [--top N] [PATH...]` the token use of Claude Code transcripts (`haetty_cc::transcript`); `completions SHELL` (`help.rs`); `update --check [--json]` (stage PU) asks once and applies nothing; `install-layout ...` (tools/install-stable.sh) and `release-manifest ...` (tools/release.sh); `workers [--json]` and `task new ...` (stage P2b, `coord.rs`); `send`, `ask`, `handoff` (stage PT, `msgcli.rs`); `lesson` (stage PL); `sessions [--json]` (stage P4, `convos.rs`); `ps [--json] [SESSION]` (stage TM, `ps.rs`); `fleet [--json] [--self]` (stage FL, `fleetcli.rs`; `--self` stage AD); `hosts [--dispatch-again HOST]` (stage AD, `dispatchstate.rs`); `mcp` (stage P5, `mcp.rs`) is the MCP server on standard input and output; `mcp install|uninstall ...` runs Claude Code's own command that registers or removes it; `ssh [--claude] HOST` makes the first tab that connection (stage P6).
+- Command lines: `bridge [--observe]` (stage R1) is run by `ssh HOST haetty bridge`, the daemon on standard input and output; `remote check HOST` goes through the bridge as an observer; `remote install HOST [--activate]` (stage R5) copies this release to a host, on Enter; `remote tailnet-setup` (stage TS, decision 33d) makes a systemd user unit for the daemon, on Enter; `status --screen ID` prints one session's screen as text (read-only); `agents [--json] [SESSION]` prints the agent tables of observable Claude Code tabs (stage PH); `events [--follow] [--json] [--since CURSOR]` the event log of observable sessions (DESIGN.md §6.1); `screen [--json] SESSION` an observable session's screen and state; `wait pid|file|screen|event ...` waits for one thing and prints one line (`wait.rs`); `run [--summary-lines N] -- COMMAND [ARGS...]` runs a command quietly, output in a run log (`run.rs`); `log [FILE] [--grep TEXT] [--lines A:B] [--tail N]` shows a run log in parts, or the saved runs (`run.rs`); `tokens [--top N] [PATH...]` the token use of Claude Code transcripts (`haetty_cc::transcript`); `completions SHELL` (`help.rs`); `update --check [--json]` (stage PU) asks once and applies nothing; `install-layout ...` (tools/install-stable.sh) and `release-manifest ...` (tools/release.sh); `workers [--json]` and `task new ...` (stage P2b, `coord.rs`); `send`, `ask`, `handoff` (stage PT, `msgcli.rs`); `lesson` (stage PL); `sessions [--json]` (stage P4, `convos.rs`); `ps [--json] [SESSION]` (stage TM, `ps.rs`); `fleet [--json] [--self]` (stage FL, `fleetcli.rs`; `--self` stage AD); `hosts [--dispatch-again HOST]` (stage AD, `dispatchstate.rs`); `mcp` (stage P5, `mcp.rs`) is the MCP server on standard input and output; `mcp install|uninstall ...` runs Claude Code's own command that registers or removes it; `ssh [--claude] HOST` makes the first tab that connection (stage P6); `orch ...` is the queue (stage OQ1, design/27, `orchcli.rs`; the runner `orch run` is `orchrun.rs`).
 - `haetty SUBCOMMAND --help` prints the same texts as `haetty --help`. A bad `run`, `log` or `wait` line (including a bad `--timeout`) is a usage error with exit 2, not usage text (exit 0). `--version` prints on stdout with exit 0 (the `haetty ` prefix): version, commit, build date (UTC), the daemon protocol this build speaks (`haetty_proto::wire::VERSION`) and the instance this process would run as (`HAETTY_INSTANCE`; none = "stable"). The instance stays the last item: `tools/install-stable` reads `commit X,` … `instance stable)`, and `hostrun::parse_version` and `dispatchrun::probe_command` read only the version and the commit. `status` prints the daemon's pid and sessions, not the protocol (it names protocols only when they differ).
 - Startup order: Claude Code's hooks and status line come first, before any setup: they must end within milliseconds and never print (DESIGN.md §3.13). Next, a start as `claude` from a shell tab's proxy folder (Windows: `claude.cmd` runs `haetty claude-proxy`) runs the real claude with the observing settings (stage PH, H1). The daemon and other non-window commands start no window, fonts or event loop (DESIGN.md §3.1).
 - `Options`: `explicit_program` is true when a program was named on the command line; `size_given` when `--cols` or `--rows` was (then that size wins over a window's saved size, stage MW1); `first_hint` is shown over the bottom row at start (migration from ccterm); `theme` is `config.theme` with the colour keys on top; `settings` are the command line's, applied after the config file; `watch_start` marks a freshly updated version's first start, confirmed after 20 s (stage PU; `updater::start_guard` rolls back, and does not return, after a start that did not stay up).
@@ -902,6 +1125,165 @@ The Fleet overlay's model (stage FL, DESIGN.md §2.1, design/16 §16.3). Pure: n
 - `json`, `file_text`, `from_file` (`HEARTBEAT_MS` 30000, `FRESH_MS` 75000): `{"hosts":[{"name","host","state","as_of","protocol","workers":[{"session","task","title","state","why","cwd"}],"more"}],"waiting":[{"host","session","task","title","state"}]}`; the file form is one machine with its `as_of` in ms.
 - Programs (stage programs): a running session with a program mark and no Claude state is a row like a Claude session (`is_claude` includes it): Asking is `Asks`, Working `Running`, Waiting `NoReport` ("idle"), Done `Verified` ("done"), Error `Blocked` (`program_state`); a Claude state wins over a mark. `Row.program` is the program's name (`codex`); `row_json` adds `"program":"codex"` only then (a Claude row's JSON is unchanged), the host file keeps it, and the text and `plain` views add ` · codex` after the title. "Waiting for you" includes the asking program rows (it lists `Asks` and `NeedsReview`). `app_fleet.rs`, `fleetcli.rs` and the MCP `fleet` tool take the rows from `fleetview::rows` and need no change of their own.
 
+### `crates/haetty-gui/src/orchcli.rs`
+
+`haetty orch ...` (stage OQ1, design/27 §27.4.1): every command of the queue except the runner loop, which `orch run`
+hands to `orchrun::run(once)` after it checked `orch = on` (else `OFF`, `orch is off (config: orch = on)`, exit 2).
+Exit codes: 0 done, 1 refused or unknown (`haetty orch: <why>` on standard error), 2 a bad line (usage on standard
+error), 124 a time limit (`wait::EXIT_TIMEOUT`). `parse(args)` gives `Cmd`; `--help` or `-h` before a `--` gives the
+help of `help::sub_help("orch")`, exit 0. `USAGE_LINE` is the usage line, shared with `help.rs`.
+
+- The store is `store_dir()`, `<state dir>/orch` (`haetty_proto::paths::state_dir`, as `tasks::dir`). Every read and
+  write goes through `haetty_orch::cell::Cell`: `read` (lock, load and replay) and `write` (the same, then
+  `queue::check` with the actor and `apply` on the whole batch, the journal, compaction past 1000 lines, and the
+  derived `events.log`). Every read prints the load notes on standard error (`haetty orch: <note>`); a journal whose
+  read stopped at a damaged line refuses every write with that note (exit 1) until the line is repaired or removed.
+- `actor_from(CLAUDECODE, HAETTY_SESSION_ID)` and `actor()`: with `CLAUDECODE` set and not empty (Claude Code's Bash
+  tool sets it) the command acts at grade plan, named `llm`, or `llm-SESSION` when `HAETTY_SESSION_ID` is set
+  (`sanitize_name`: letters, digits, `.`, `_`, `-`, at most 64; other characters become `-`; the spec's
+  `llm:SESSION` would not pass `queue::check_name`). Any non-empty `CLAUDECODE` counts, not only `1`: the safe side.
+  Otherwise it is `Actor::person()`. A cooperative separation like the daemon's roles (design/02: not a security
+  boundary). The plan's items wait for `approve --seen V` (person only) and stand in `decisions` as `approve` until
+  then.
+- `Ctx`: the store folder, the actor, the limits (`config::limits_from_config`), `orch` on or off, the current
+  folder, the tasks folder and two functions, `sessions` (the daemon's list, as `haetty workers` reads it) and
+  `close` (Control `Close` of session ids, followed by `sync`). `run` makes the real one; `exec(ctx, cmd)` does the
+  work, so tests pass a store under `run_dir` and stand-ins for the daemon.
+- `add`: `--repo` defaults to the git top level of the current folder (`gitview::find_top`); a given one is made
+  absolute and taken to its top level. `--base` defaults to the repository's current branch (`gitview::repo_branch`,
+  as `task new`); `@qN` adds qN to `--after` when missing. `--brief FILE` is read at once (a file of at most
+  `MAX_BRIEF`, 64 KiB, through `coord::read_brief`) and its text is stored in the item (`Spec.brief_text`) beside the
+  absolute path (`Spec.brief`, shown only). The worker is given the stored text, so a change to the file after the
+  add or the approval changes nothing until an `edit --brief`. `--host` other than `local` is refused with
+  `NOT_LOCAL`, `only local items in this stage`. `--held` is the worker's start mode (`start = held`: only the
+  person's click starts claude), not a hold of the item. Prints `qN`, and `(waits for the person: haetty orch show qN,
+  then haetty orch approve qN --seen VERSION)` (`queue::approve_hint`, the word `VERSION` as it is, so the person
+  reads `show` first) when the plan added it; `--json` prints the item.
+- `edit qN`: the flags of add over the item's spec; `--after ''` and `--needs none` clear, `--run` undoes `--held`.
+  Paths, the brief's text and the repository are worked out first (`resolve`); the fields are then put on the item
+  as the write finds it under the store lock (`edit_ops`, `put_fields`), so a change made in between stays. The
+  queue takes the approval back when an item added below grade person is edited; when the person edits such an item
+  that was approved, `Approve` is written with the `Edit`, carrying the version after the edit (the item's version
+  plus one): `Cell::write` checks and applies the batch in order on a copy, so the `Approve` meets the edited item,
+  and the person's own edit does not cost the approval. An edit that leaves the item unapproved prints the same hint
+  as add.
+- `approve qN --seen V` (the person's; `--seen V` before or after the id; no `--seen=V` form, as no other flag has
+  one) writes `Op::Approve { seen: Some(V) }`. Without `--seen`: a usage error, exit 2, `SEEN_MISSING` (`approve
+  needs --seen V, the version haetty orch show qN prints`); V must be a whole number from 1, else a usage error too.
+  A V that is not the item's version (the plan edited it after the person's `show`) is refused by the queue, exit 1:
+  `qN changed after version V: read it again with haetty orch show qN`, and nothing is written. It prints `approved
+  qN: STATUS` and then what was approved (`approved_text`): the version, title, repo, base, the brief's path and
+  size, and its stored text between `--- brief ---` lines (`BRIEF_RULE`). A later edit by the plan takes the approval
+  back, and the runner does not start the item until the person approves the new version.
+- `cancel`, `skip`, `accept`, `requeue` write one op each; `requeue` carries `limits.max_attempts`
+  (`Op::Requeue { max_attempts }`), so at the limit the item gives up (`gave_up`) instead of starting again. Output:
+  `VERB qN: STATUS` with ` (WHY)` when the item has a why.
+- `pause qN` and `resume qN`: `Hold` and `Unhold` with the actor's grade, only for an item not started (a started one
+  gets the queue's `qN is running: haetty does not interrupt a worker; open its tab`). Output `held qN: STATUS (it
+  does not start until haetty orch resume qN)` and `released qN: STATUS`. `pause [--reason T]` and `resume` without
+  an item: the queue's brake (`Pause`, default reason `PAUSE_REASON`, `paused`; the reason `stop` is refused there,
+  it is `orch stop`'s), `resumed the queue`.
+- `stop [--close]`: the brake with reason `stop` (`STOP_REASON`) at the actor's grade; a second stop only says
+  `the queue was already stopped by NAME`. It then names the items whose start is under way (`starting: q1, q2`:
+  the runner checks the stop again before it makes their task and before it makes their worker, and such a start
+  goes back to ready) and lists the live workers (`live_workers`: started, not final items whose task's session is
+  not exited, found with `coord::task_session`), or `no live workers`, or `live workers unknown: WHY`. `--close` is
+  the person's (`CLOSE_IS_PERSONS`, `orch stop --close is the person's`, under `CLAUDECODE`: exit 1, nothing
+  written) and closes those sessions as closing their tabs does: worktree, branch, task record and conversation
+  stay. A close that fails prints the live workers and exits 1.
+- `list` (`list_text`: one line per item, `id  status  title` and its marks `after`, `needs`, `(not approved)`,
+  `(held by G)`, `task tN`, `- why`; then the brake), `show qN` (`show_text`: one row per field, `version` after
+  `approved`, then the stored brief text between `--- brief ---` lines), `decisions` (`decide::list`; `action_text` puts the item's id in place
+  of `qN`; `nothing waits for the person` when empty) and `status` (`status_text`: on or off, the limits, counts by
+  status word in `Status::ALL` order, the brake, the runner from `runner_pid`: `Cell::runner`, a probe of the OS lock
+  on `<store>/runner/lock` with the pid from `<store>/runner/lock.pid`; `runs (pid unknown)` when the lock is held
+  and the pid file cannot be read; `none` otherwise).
+- JSON (`item_json`, `list_json`, `decisions_json`, `status_json`; one line each):
+  - an item, keys in this order: `id`, `title`, `status`, `approved`, `version`, `held` (`null`, `"plan"`, `"person"`), `after`
+    (`["q1"]`), `needs` (`[{"resource","units"}]`), `priority`, `accept`, `start`, `attempts`, `task`, `branch`
+    (`null` until started), `why`, `since_ms`, `by`, `grade`, `repo`, `base` (`main` or `@q1`), `brief`,
+    `brief_text`, `host`, `added_ms`. `list --json` is an array of them in id order;
+  - `decisions --json`: `[{"item","what","since_ms","action","detail"}]` (`item` `null` for the brake and
+    `open_full`);
+  - `status --json`: `{"orch","limits":{"active","open","per_hour","max_attempts","start_grace_s",
+    "resources":{NAME:N}},"counts":{WORD:N},"brake":null|{"grade","by","reason","stop","at_ms"},"runner":PID|null,
+    "runner_runs":BOOL}`.
+- `wait qN|any [--until WORDS] [--timeout S]` (`wait_check`, a look each second, default `WAIT_DEFAULT_S` 110 s as
+  `haetty ask`): for an item, a status in WORDS (also when it is already there), or any change without WORDS; for
+  `any`, an item that comes into one of WORDS (one already there at the first look is no news), or any change or new
+  item without WORDS. Exit 0 with `qN is WORD after T s` or `qN: A -> B after T s`, 124 at the limit
+  (`timed out after S s: ...`), 1 for an unknown item.
+- `log [--follow]`: `<store>/events.log`; `--follow` (`-f`) prints whole new lines each second until its output is
+  closed, and starts again from the top when the file got shorter.
+- `slot run NAME[:N] [--timeout S] -- COMMAND...` (`slot_run`, `take_slot`, `give_slot`): the item is
+  `HAETTY_ORCH_ITEM` (`ITEM_ENV`) when set (not an item id is refused). When that item has started and holds at least
+  N of NAME through its own `needs` (`covered`), COMMAND runs at once without a lease (design/27 §27.6.3, the
+  nested-run rule of `tools/heavy.sh`), with a line on standard error. Otherwise each try first gives back every
+  lease whose pid has ended (`slots::reclaim` with `pid_alive`, in the same write), so a killed holder blocks
+  nothing even while no runner runs, then writes `slots::take` as the actor with this process's pid once the units
+  fit. An unknown resource, or more units than exist, is refused at once; else it says once on standard error what
+  it waits for and tries each second (124 at the time limit, none by default). COMMAND runs with this console and
+  standard streams; then the lease is given back (a lease already reclaimed is no error; a failed give is said on
+  standard error and left to a reclaim) and the exit code is COMMAND's (128 + the signal on Unix).
+- `pid_alive(pid)` is `wait::pid_ended` is not `Ok(true)`: an OS where it errs counts the pid as alive.
+- Tests of `approve --seen` (waiting item 56): the parser takes `approve q4 --seen 3` and `approve --seen 3 q4`, and
+  refuses a missing `--seen` (naming `show`), `--seen 0`, `--seen x`, `--seen -1` and `--seen=2` with exit 2;
+  `the_persons_edit_of_an_approved_llm_item_approves_the_version_the_edit_makes` checks `edit_ops` and the batch in
+  order; the round trip shows the version in `show`, `approved_text` and the item JSON, and a stale approve exits 1
+  and leaves the item unapproved until the approve with the version `show` printed.
+
+### `crates/haetty-gui/src/orchrun.rs`
+
+The runner of `haetty orch run [--once]` (stage OQ1, spec decision 5): `run(once) -> (text, exit code)`, in the
+foreground. It never answers a permission question, never sends `StartHeld` and starts no daemon. Any grade may run
+it, an LLM's command line too (waiting item 55); it starts only what the queue lets start.
+
+- `run`: refuses with `OFF` (`orchcli::OFF`), exit 2, while `orch` is off; opens the store `orchcli::store_dir()`
+  with `Cell::open` and holds `Cell::runner_lock` (an OS lock on `<store>/runner/lock`, the pid and time in
+  `<store>/runner/lock.pid`) for the whole run; a second runner gets `a runner runs (pid N)` (`runner_busy`), exit 1.
+  Then a look every `EVERY` (2 s), or one look and its `summary` line with `--once`. A stop brake (`orch stop`) ends
+  it with `STOPPED` ("stopped by orch stop"), exit 0; `orch` turned off meanwhile ends it with `OFF`, exit 2. A look
+  that fails (for example a damaged journal) is said once on standard error with `(nothing starts until this clears)`,
+  and `the queue is readable again` when it clears.
+- A look (`tick`): rereads the config (`config::limits_from_config`); reads the session list through
+  `coord::sessions_if_running` (an Observe client named `orch`; `None` when no daemon runs: it says `WAITING` once,
+  still sees a stop, and recovers at the next look that reaches the daemon) and `tasks::load_all`. In one
+  `Cell::write` as `Actor::Runner` it first puts back the ops an earlier look could not journal (`still_valid`: those
+  that still check and apply), checks for a stop and computes `plan` from the state the write loaded. Each
+  `Starting` it wrote is performed outside the store lock, then `Started`, `StartRefused` or `Observed ready` is
+  written in its own write; when that write fails the op is kept and journaled first at the next look, so a start
+  never holds its slot for ever. Standard output gets one line per start (`qN started: task tK on BRANCH, session S:
+  qN: title`), refusal (`qN start refused: why`) or start taken back (`qN not started: why; it is ready again`).
+- `plan(state, limits, tasks, sessions, recover, alive, now)` (pure): `adoptions` first (a `Starting` without
+  `Started` whose task exists after a crash: the newest task titled `"qN: "` created at most `SKEW_MS` (5 s) before
+  the start, never one another item owns), then `reconcile::recover` when asked (at the first look, after the daemon
+  was away, and when `restarted` sees every orchestrated session gone while their records remain), then
+  `step::step`; each op is applied to a scratch copy so the list stays valid in order.
+- Observations: `seen` maps each started, not final item to `Worker`: no task record `NoRecord`; no session `Gone`;
+  an exited session `Alive` with its report's word when it reported `verified`, `blocked` or `needs_review` (as
+  `haetty workers` shows it, so a worker that reports and exits is done, not lost), else `Gone`; a held session
+  `Alive{Held}`; a running one the word of `coord::rows(..).word()`, the same as `haetty workers`, with the
+  session's `turns`. Lease reclaim uses `orchcli::pid_alive` (`wait::pid_ended`; an OS where it errs counts the pid
+  as alive).
+- The gate (`gate`, `halt_of`): before the task is made and again after it is made and before the worker is made,
+  the runner rereads the config and the queue. It goes on only while `orch` is on and the item is still starting with
+  its token and no brake is set. Otherwise (`Halt`): a stop, a pause, `orch` turned off or an unreadable queue gives
+  `Observed ready` (the item waits again; its attempt counts); a cancel or skip gives `StartRefused` with
+  `cancelled before its start` or `skipped before its start`; another token gives nothing. A task made before the
+  second gate failed is taken back with `tasks::remove_with_branch`. A worker made after the second gate is the only
+  one a stop or cancel can still meet; it goes on and is listed by `orch stop`.
+- A start (`start`, the parts of `coord::make` without the current folder): `job` (title `"qN: <title>"`, the
+  repository, the base with `@qN` resolved by `base_of` to that item's branch, the stored brief text `Spec.brief_text`; a named
+  host is refused "only local items in this stage"), `make_task` (`tasks::create`, with no sender: a queue task is
+  not a tool's task, so the window's `mcp-task-start = at-once` never starts a held one and `haetty mcp --tasks`'s
+  open limit does not count it), `tasks::worker_args` and `tasks::prompt`, `coord::spec(.., None)` (no coordinator)
+  with `HAETTY_ORCH_ITEM=qN` added to the worker's environment (for `orch slot run`), a Control client's `create`, or
+  `create_held` only when the item's start is `held` (the person's click starts it), then `set_observable` when the
+  config says so. A worker the daemon refuses undoes the task with `tasks::remove_with_branch` and is refused; when
+  the daemon does not answer in time (10 s), the task is kept and `Started` is journaled (`session not confirmed`),
+  so the next look sees whether its worker runs (a missing one becomes `lost`) instead of leaving a worker nobody
+  tracks. A refused start is never retried by itself.
+
 ### `crates/haetty-gui/src/panes.rs`
 
 The pane layout of a window (stage MV1, DESIGN §2.1 "Two panes", design/20 §20.4; record
@@ -963,6 +1345,8 @@ Reference-frame ("golden image") tests: fixed window states rendered offscreen w
 - Tolerance: more than `MAX_DIFF_FRACTION` (0.05 %) differing pixels fail; a channel delta above `MAX_CHANNEL_DELTA` (48) fails however few pixels differ, since a glyph moved by one pixel changes few pixels but by a lot. Slightly different anti-aliasing on a few pixels passes.
 - Fixed inputs: default theme (DESIGN.md §2.2), 13 pt at 96 dpi (`PX`), clock `NOW_MS` (2026-11-05 12:00:00 UTC), status panel `PANEL_COLS` 25 (the app's minimum), default padding 10 / 6 logical px.
 - Scenes cover: title bar with integrated decorations, the docked sidebar, orchestrator worker tabs, the settings button and panel, the Updates group, underline kinds and hyperlinks, the inline diff (`cc_block`, `inline`, modelled on Claude Code 2.1.330's edit block), and selection.
+- `refpanel.rs` (a child module of `reftest`, stage LY2) builds `layout-panel-workflow`, `layout-panel-todo`, `layout-panel-folded` (30 rows, 140 columns, the panel in the sidebar at the right) and `layout-panel-short` (16 rows: the panel gives up rows first, the top's Agents and Log titles keep a dim count), each also in `haetty-classic` and `ibm-5153-cga-black`. The data is read through the real path: `paneltail::Tail` over a hand-made transcript written to the run folder (`reftest-panel-N-VIEW`, a task list with `addBlockedBy` for the Workflow frames, one `TodoWrite` for the To-do frame); the sidebar is `sidebar::draw` and the panel `paneldraw::rows`, joined by `paneldraw::assemble` as the window does. Stage LY4 added `layout-panel-diagram` (a box-drawing flow in a file, one over-wide line cut at the edge) and `layout-panel-todo-file` (checkbox lines, a heading and a note line as they are), stage LY3 `layout-graph` (the graph over the chat area with the Workflow panel beside it, the second step selected and mirrored in the panel, an inferred agent link drawn as the dotted mark); the file views' text goes through `paneltext::from_bytes` and a config built with `UserFile::of`. Stage LY5 added `layout-panel-program` (a program view named `video` at 30 fps whose last frame is the testkit's picture at step 25, drawn through `ProgDraw` into the 13 body rows) and `layout-panel-program-confirm` (the same view before the person's Enter: the dim line `run: testpicture 30 · Enter`). All exist also in `haetty-classic` and `ibm-5153-cga-black`; no existing frame changed.
+- `refstrip.rs` (a child module of `reftest`, stage LY1) builds the git strip scenes `layout-strip-narrow` (140 columns, strip 12, sidebar 42) and `layout-strip-wide` (170 columns, strip 40), each also in `haetty-classic` and `ibm-5153-cga-black`: the strip is `gitstrip::draw` of `gitstrip::read` on a fixture repository made in the run folder (`reftest-strip-N`) with `git` and a fixed identity and fixed commit dates, so the short ids repeat (two branches, a merge, a tag); the chat is `screen_in`, the sidebar `refpanes::sidebar_panel`. No scenes without `git`.
 - `refpanes.rs` (a child module of `reftest`, stage MV1) builds the two-pane scenes: `panes-two` (Cols, sidebar docked, left pane focused with two tabs, right pane unfocused with a hollow cursor), `panes-rows` (Rows), `panes-narrow` (folded: the focused pane alone with `2/2`), `panes-empty` (an empty focused pane); each also in `haetty-classic` and `ibm-5153-cga-black`.
 
 Ignored tests that write look dumps (not compared); run with `HAETTY_LOOK_DIR=docs/look`:
@@ -1162,6 +1546,7 @@ Keys: ↑/↓ move, Tab / Shift+Tab change the group, Space or ←/→ change an
 
 The sidebar (DESIGN.md §13.3, stage PH H2; replaces the status panel): on the right, the terminal's own background, a 1 px low-contrast line on its left, no boxes. Sections top to bottom: Lead (session, model and effort, context, limits, cost), Agents, Files, Workers, Log, and a footer (folder and branch, last update). A shell tab shows its folder, branch and git change summary, then the same Workers and Log. Greys only; an agent waiting for a permission answer gets the colour-9 `?`, usage at 80 % / 95 % the state colours of §2.2. Nothing blinks.
 
+- Stage LY2: `Hit::Panel` (the panel's title row) and `Hit::Step(id)` (a panel line); the panel itself is `paneldraw.rs`, joined by `app_panel.rs`. Item 42 of the waiting list (approved): a section that has a title but no room for a row keeps its title with a dim count, never an empty one, and no section loses its title while a title fits: `gap_for_title` leaves out the blank row before a section's title when that blank row would take the last one, and the Log, which used to vanish unless three rows were left, shows its title with its line count when fewer are left (with room as before its title is unchanged). This applies with the panel off too.
 - Every section folds except the Lead and the footer.
 - `WorkerRow::held` (stage D1): (hint, title) of a held worker: the row reads `– t5 ` then the hint `held · by NAME · click to start` (`· at-once ignored` before the click text) in the dim grey, then ` · ` and the outside title (control and format characters dropped, `tasks::plain`), so a long title is what gets cut; the row's `Hit::Worker` click starts the worker (`Win::sidebar_act` sends `StartHeld` with `Origin::Human`) and opens its tab. A held session is listed with the task's detached workers; `Win::start_held_at_once` does the same for `mcp-task-start = at-once` (once per session, only for a task with `by` set and a worker `tasks::at_once_allowed`).
 - `Hit` is what a click on a sidebar row (or Enter on it in the overlay) does: open an agent's record, a worker's tab, a file's diff, write the answer to a worker's open `haetty ask` (`Answer`), the correction note line (`Note`, stage PL), the Lessons overlay, a task's summary file read-only (`Summary`), the session browser (stage P4), Connections (stage P5), Processes (stage TM).
@@ -1294,7 +1679,15 @@ Orchestrator tasks (DESIGN.md §8.1): one file `tasks/<id>.task` per task in the
 - `create`: a branch and a worktree beside the repository, the record, and the briefing file. The model and effort are checked before anything is made. The worker tab is opened by the caller.
 - `remove` is the person's cleanup: `git worktree remove` without `--force` (a worktree with changes is refused, and its briefing stays with it), then the task file. The branch stays.
 - A task file from before the optional answers has them blank.
-- `create_by` takes the lock file `.lock` of the tasks folder (created new, taken over after 60 s, waited for up to 15 s) across the count of tasks made from outside, `next_id`, the worktree and the save, and writes `by` in the record. `remove_with_branch` also deletes the branch with `git branch -d`. `at_once_allowed`, `plain` and `is_format` are described with `mcptask.rs` and the Workers line.
+- `create_by` takes the lock file `.lock` of the tasks folder (created new with the holder's pid, taken over after
+  60 s or at once when that pid has ended (stage OQ1), waited for up to 15 s; pid 0, this process's pid or an
+  unreadable file is never taken over early; on Windows, creating it while its owner deletes it gives "access denied"
+  (`held_while_deleted`), which is tried again for up to 1 s) across the count of tasks made from outside, the id, the worktree and
+  the save, and writes `by` in the record. The id (stage OQ1) is the next number after the records' highest that has
+  no leftover branch `task/tN-*` and no leftover folder `<repo>-tasks/tN-*` (`free_id`, at most `LEFTOVER_SKIP` 100
+  tried), so a branch left by a killed creator (its `git worktree add` finished after it died) is skipped instead of
+  refusing the task; this applies to `haetty task new` too. `remove_with_branch` also deletes the branch with `git
+  branch -d`. `at_once_allowed`, `plain` and `is_format` are described with `mcptask.rs` and the Workers line.
 - `by` (stage D1) is the name of the tool that made the task through `haetty mcp --tasks`; empty for the person's own tasks.
 
 ### `crates/haetty-gui/src/titlebar.rs`
@@ -1377,6 +1770,7 @@ Everything haetty draws itself, as cells (DESIGN.md §1.3, §2): the tab bar, th
   the tabs out at the default maximum without memory.
 - `tab_bar`: ` 1 name ` per tab in its width (the rest of the row blank), all on the terminal's background (no band, no separator). The active tab's text is in the foreground colour and the renderer underlines its whole share with a thin line of that colour (`CellFlags::TAB_ACTIVE`); other tabs are dim. No accent colour except the attention marks. An exited tab stays dimmed even when active (DESIGN §3.10). The attention mark shows on other tabs only (`tabwidth::attention_shown`). The `/clear` hint needs room for it and a name. The host is drawn whole, cut to three cells and `…`, or left out (`tabwidth::host_cells`). The program colour mark (`Greys.colour_mark`: off, dot or line) is drawn in the first cell (dot) or as a `PROGRAM_BAR` at the tab's left edge (line), before any cut of the name; see `programcolour.rs`.
 - `tab_bar_dim` (stage MV1): the tab row of a pane without the focus: every label dim and not bold; the active tab keeps its underline (dim).
+- Strip (stage LY1): `Compose.strip: Option<StripDraw>` (`cols`, `rows` of cells, `outline`) is drawn at `x = 0` from the first row below the tab bar. With a strip the one-pane screen and its cursor start at `x = strip.cols`, the status row is `cols - strip.cols` wide and starts there, and the settings or agent-view grid, the diff overlay (not a docked diff) start there too, so the strip and the sidebar stay beside every overlay. `outline` is a `┃` in the normal grey over all rows at that column while the strip's line is dragged. Strip cells are never the program's (`HAETTY_UI`). `strip: None` is the old compose.
 - Panes (stage MV1): `Compose.panes: Vec<PaneArea>` and `Compose.sep`. Empty `panes` is the one-pane path, unchanged. Otherwise each `PaneArea { rect, bar, more, screen, status, focused }` is drawn at its rect (absolute in the composed grid): its tab row (`bar`, with `more` such as `1/2` dim at its right end), its program's screen clipped to the rect, its status row; a pane with no screen shows `EMPTY_PANE` in the dim grey on its first row. The output cursor is the focused pane's, translated; the other pane's cursor cell gets `CellFlags::HOLLOW_CURSOR`. `sep` is a `│` column or a `─` row in the dim grey (`HAETTY_UI`). The caller passes no window tab bar or status row then, except the integrated title row.
 - `Palette` modes:
   - `Rename`: the query is the active tab's new name.
@@ -1567,6 +1961,58 @@ The observe-only interface (DESIGN.md §6.1) against a real daemon:
 - a cursor continues where it stopped, also across a daemon restart (what was allowed in the old run is not shown by the new one);
 - `bridged`: a connection as `haetty bridge` makes it, `Hello` with `via: Bridge` and the bridge's environment.
 
+### `crates/haetty-gui/tests/orch_queue.rs`
+
+The queue that runs (stage OQ1, design/27), end to end. The built binary's `daemon` runs with HOME, XDG, Claude and
+haetty folders under `haetty_testkit::run_dir`; `haetty orch run` runs as a subprocess; every `haetty orch` command
+goes through the binary; `worker-command` is a fake `claude` in the run's `bin`. The fake reads the item's title from
+the first line of its prompt (`act-WORD-NAME`) and reports through the real `haetty hook` as Claude Code does:
+SessionStart, UserPromptSubmit, then Stop with a STATUS report. `ask`: a PermissionRequest, then it waits for the file
+`answer-NAME` that the test writes in the person's place. `background`: a Stop with `background_tasks`, a second
+turn, then verified. `quick`: verified, then it exits. It records its pid, name, act and `HAETTY_ORCH_ITEM` in
+`fake-started`, and stays idle recording every byte it reads in a raw terminal (python3, as in `orchestrator.rs`).
+
+The tests (each waits at most 180 s for a condition):
+- `ten_items_run_to_the_end_two_at_a_time_in_their_order_and_no_question_is_answered`: ten items, `orch-active = 2`,
+  with dependencies, a held item resumed later, a skipped item whose dependent still runs, an item added under
+  `CLAUDECODE=1` that its own `orch approve` cannot approve (exit 1), that starts only after the person's
+  `orch approve --seen V` and sits in the decisions as `approve` until then. The LLM edits that item after the
+  person's `show --json` read version 1; the person's `approve q7 --seen 1` exits 1 with the stale-version text; the
+  item stays ready with no attempt through the whole run (no `orch_start` before the one `orch_approved`, which
+  carries `version=2` and comes after `orch_edited`), and starts after `approve q7 --seen 2`. Checked
+  from `events.log`: every started item started once, no start before its dependencies were done or skipped, at
+  most two items starting or running at any start. The asking item stays `asks` in the decisions until the answer
+  file exists; at the end the decisions hold only the blocked item; `orch stop` ends the runner with 0; no worker
+  received a byte.
+- `a_runner_killed_in_the_middle_of_a_start_comes_back_without_a_second_worker`: a runner killed by its PID while a
+  start waits for the task lock (the test holds `tasks/.lock`); the next runner makes the cut start again and every
+  item ends with one task record and one worker.
+- `the_runner_refuses_and_starts_nothing_while_orch_is_off`: `orch run` and `orch run --once` exit 2 with the off
+  text and start nothing.
+- `a_start_that_keeps_failing_gives_up_after_three_attempts_and_never_starts_a_fourth_time`: an item whose
+  repository was removed is refused three times, the third requeue makes it `gave_up`.
+- `a_cancel_and_a_stop_while_starts_wait_for_the_task_lock_leave_no_task_and_no_worker`: with two starts waiting for
+  the task lock, `orch cancel q2` and `orch stop --close`; q1's task, made after the stop, is taken back and q1 is
+  ready again, q2's start is refused as cancelled, the runner ends with 0, and no task, branch or worker is left.
+- `a_runner_killed_while_it_makes_a_task_comes_back_and_finishes_without_a_refusal`: a runner killed by its PID
+  inside `git worktree add` (a slow post-checkout hook), so its task lock stays and the orphaned git leaves a
+  branch; the next runner takes the dead holder's lock, skips the leftover id and finishes both items.
+- `a_worker_that_reports_verified_and_exits_is_done_and_its_dependent_runs`: the `quick` fake is done, not lost, and
+  each worker's `HAETTY_ORCH_ITEM` is its item.
+- `a_dead_slot_holder_is_reclaimed_by_the_next_slot_run_while_no_runner_runs`.
+- `a_damaged_line_in_the_middle_of_the_journal_refuses_every_write_and_says_why`: `orch add` is refused with the
+  note, `orch list` shows what it read and the note on standard error, and the journal is not changed.
+
+The environment of the daemon and of every command drops `CLAUDECODE`, `CLAUDE_CODE_*`, `CLAUDE_*SESSION*`,
+`HAETTY_SESSION_ID`, `HAETTY_COORDINATOR`, `HAETTY_PROXIED`, `HAETTY_PROXY_DIR`, `HAETTY_CLAUDE_SETTINGS`,
+`HAETTY_IDE_PORT`, `HAETTY_ORCH_ITEM` and `SSH_*`, sets HOME, ZDOTDIR, SHELL, the XDG folders, `CLAUDE_CONFIG_DIR`,
+`HAETTY_CONFIG_DIR` and git's global config to the run's own, and puts the run's `bin` (the fake `claude`) first on
+`PATH`. Only the LLM's add, edit and approve set `CLAUDECODE=1`, on purpose.
+
+Unix only (`#![cfg(unix)]`: the fake is a `sh` script). Its PW line is in `docs/HANDOFF.md` (waiting item 57): the
+same scenarios on Windows with a `haetty_testkit::fake::named` claude.exe, and the runner lock's pid as `orch status`
+shows it.
+
 ### `crates/haetty-gui/tests/orchestrator.rs`
 
 The orchestrator's safety boundary (DESIGN.md §8.4), end to end: a real daemon, the real `haetty hook` reporter, a fake `claude` that records every byte it reads, and `haetty_cc::orch::send`, the only way the orchestrator writes to a worker. Checked on the bytes that reach the program. Linux uses python3 in a raw terminal (not `stty raw; cat`: uutils coreutils 0.8.0 `cat`, Ubuntu 26.04, forwards the first read from a raw terminal and then nothing more); Windows (T5) uses a copy of powershell.exe named claude.exe reading keys with `[Console]::ReadKey` through the pseudo console.
@@ -1690,3 +2136,223 @@ Windows: the worker `worker-command` names, started by `haetty task new` and `ha
 - Feature `update-test`: test builds only (`scripts/e2e/update.sh`). It trusts the test key and test CA, and checks under
   `HAETTY_TEST_TMP` when `HAETTY_UPDATE_TEST=1`. Never in a release: `tools/release.sh` builds without it and
   `crates/haetty-update/tests/update.rs` checks the binary.
+
+### `crates/haetty-gui/src/outer_layout.rs`
+
+The outer layout in cells (design 25: a git strip on the left, the terminal panes, the sidebar on the right with the
+free panel, "sidebar 2", at its bottom). Pure: no window, no I/O; the same input always gives the same output. Since
+stage LY1 the module is a plain `mod` in `main.rs` and holds two parts. The part the window uses (compiled in the
+binary, nothing in it unused): `StripWidths` and `StripIn`, the clamps, `pane_need`, `strip_need`, `StripArgs` and
+`strip_place`. `Win::strip_cols` (`app_strip.rs`) builds a `StripArgs` from the window (`cols`, the docked sidebar's
+columns `side`, `by_width` = `sidebar_narrow()`, the docked diff's `dock_cols`, `dock_holds` = the diff is open to be
+docked with one pane, the strip's `StripIn` from the person's state, `need` = `strip_need(panes.split(), pane-min-cols)`)
+and takes the width from `strip_place(&args)`: `Ok((width, narrowed))` or `Err(StripHidden)`. Since stage LY2 it also holds `panel_rows(sidebar_rows, asked, folded)`
+and `PANEL_MIN_ROWS`, `PANEL_MAX_ROWS` and `SIDE_TOP_MIN_ROWS` (the sidebar's panel height from the window's rows and the
+person's state only, never from content: 0 up to 8 rows, else the title row alone when folded or when fewer than 5 rows
+are left after the top's 8, else the asked rows capped by what is left; `Win::panel_split` uses it, the model's `plan`
+too). The rest of the whole-window model
+(`Rect`, `Input`, `Regions`, `plan`, the sidebar, panel, dock and pane placement, `need_cols`) is
+`#[cfg(test)] mod model`, re-exported by `pub use`: the layout scenes (`layoutlook.rs`) and the unit tests use it, the
+binary does not, and `plan` calls `strip_place`, so its tests check the code the window runs. The window applies the
+strip as an x offset: `Frame.strip` moves `geo_with`'s area right and narrows it (`app_panes.rs`).
+
+- (test model) `Input` holds only what the window size, the settings and the person decide: window `cols`/`rows`, `tabs` and
+  `titlebar` (the tab bar row), `claude_tab` (the active tab is a Claude Code tab, for the status row), the sidebar
+  (`auto`, `min_cols`, `width`, `shown` by Ctrl+Shift+S, `overlay` opened over a narrow window), the strip
+  (`enabled`; `width`, the width the person selected, narrow or wide; `narrow`, the person's narrow width, the fallback
+  of a wide width), the panel (`enabled`, `folded`, the person's `rows`), the panes (`two`, `split` = `Split::Cols`
+  side by side or `Split::Rows` stacked, used only with `two`; `focus`; `min_cols` = `pane-min-cols`, clamped to its
+  setting's range 40..400 by `PanesIn::min_cols()`) and `diff_dock` (`diff-split-cols` while the person has the diff
+  open, clamped to 40..400). No agent, workflow or hook data is an input. Whether a view has nothing to show is judged
+  outside, at a tab's first frame or by the person, and arrives as `panel.folded`. `Input::window` gives the defaults
+  (strip and panel off).
+- `StripWidths` is the person's strip state: `narrow` (8..19, default 12), `wide` (20..60, default 40) and `wide_on`.
+  `select_narrow` / `select_wide` are Ctrl+Shift+[ and ]; `drag_to(w)` is a drag of the strip's line that ends at `w`:
+  under 20 it sets the narrow width and selects narrow, else the wide width and selects wide, so neither drag loses
+  the other width. `input(enabled)` gives the `StripIn`. `strip_width` (8..60), `strip_narrow_width` and
+  `strip_wide_width` are the clamps.
+- `Regions`: `tab_bar`, `strip` (`Shown`: `graph` and its 1-column `line`, `width` with the line, `subjects` from
+  `STRIP_SUBJECTS_FROM` (20) columns, `narrowed` when the selected wide width did not fit and the person's narrow width
+  was used; `Hidden` with the reason: `Off`, `SidebarUndocked`, `Dock`, `Narrow`), `terminal` (the area for the panes),
+  `panes` (pane index and rect), `pane_sep` (a 1-column separator for `Cols`, a 1-row separator for `Rows`),
+  `panes_folded`, `sides_follow` (the pane the strip and the sidebar describe: the focused one), `dock` (`Closed`,
+  `Docked`, `Overlay`), `status`, `sidebar` (`Docked` with its `line`, `top` for Lead/Agents/Files/Workers/Log and
+  `panel`; `Over` the overlay rect, never 0 columns: a window of 10 columns or fewer gives `Narrow` or `Off` instead;
+  `Narrow` for the dim mark; `Off`). Columns left to right: strip, terminal, dock, sidebar. The regions (tab bar,
+  strip graph and line, terminal, docked dock, status row, sidebar line, top, panel title and body) tile the window
+  exactly, and the panes and their separator tile the terminal; `Over` lies on top of the terminal.
+- `Panel`: `title` row and `body`, the grid a program view's small terminal gets; `folded` is one title row and the
+  top part gets the rest; `squeezed` when a short window gave it less than asked. `panel_rows(sidebar_rows, asked,
+  folded)` gives the panel's rows with its title row, the same numbers as `panelview::Panel::placed_rows` (a test
+  compares them): 0 when the sidebar has no more than `SIDE_TOP_MIN_ROWS` rows (no panel at all); 1, the title row,
+  when folded or when the room left after the top is under `PANEL_MIN_ROWS`; else the person's height clamped to
+  `PANEL_MIN_ROWS`..`PANEL_MAX_ROWS` and to the room. The sizes are `panelview`'s constants (`PANEL_ROWS` =
+  `DEFAULT_ROWS`, `PANEL_MIN_ROWS` = `MIN_ROWS`, `PANEL_MAX_ROWS` = `MAX_ROWS`, `SIDE_TOP_MIN_ROWS` = `TOP_MIN_ROWS`),
+  so the two modules cannot differ. The person's saved height is never changed by `plan`, so a taller window gives it
+  back. The panel exists only in a docked sidebar.
+- `pane_need(split, pane_min)` is MV1's `need_cols`: 0 for one pane, `pane_min` for rows, `2 × pane_min + 1` for
+  columns. The sidebar docks as `sidebar::docked_cols` says (from 121 columns, 42 wide, 79 terminal columns at 121);
+  with two panes it also needs `pane_need` beside it (MV1's `sidebar_docks`), else it undocks; only `Cols` fold to the
+  focused pane, below `pane_need`. The status row exists only for a Claude Code tab without the docked sidebar, from
+  the strip's right to the window's edge; with two panes `status` is `None` and each pane's row is MV1's.
+- `strip_need(split, pane_min)` (`Split` is `panes::Split`): the strip shows only while every pane keeps at least 80 columns (`CHAT_MIN_COLS`, the
+  diff dock's `DOCK_MIN_PROGRAM`) and `pane-min-cols`: 80 for one pane, `max(80, pane_min)` for rows,
+  `2 × max(80, pane_min) + 1` for columns (161 with the default). `need_cols(columns, pane_min)` is the same for one
+  pane or two columns. The strip shows only while the sidebar is docked or hidden by the person or the setting, never
+  while the window's width undocked it: the selected width, else (for a wide width) the person's narrow width, else
+  hidden; a narrow width that does not fit hides the strip. The diff dock ranks above the strip (`app::dock_width`,
+  the strip not counted): with one pane and the diff open, the strip is computed from what the docked dock leaves, and
+  while the diff is open but falls back to the overlay (the window is below the dock's threshold) the strip stays
+  hidden (`Dock`), so a narrower window never shows it again; it comes back when the person closes the diff. With two
+  panes the diff is always the overlay and does not affect the strip. Hide order as the window narrows: strip
+  subjects, strip, diff dock to overlay, sidebar, panes fold to the focused one (design/20 §20.4.9). The strip's width
+  never shrinks when the window gets wider.
+- Tests: wide window; 121 and 120 columns; narrow window and the overlay in windows of 1 to 11 columns; the strip
+  widened until the terminal would drop under 80; the person's narrow width (16 shows at 138 and hides at 137, also as
+  the wide width's fallback); the strip width clamps and selections; the panel folded, resized, clamped and in short
+  sidebars, and compared with `panelview::Panel::placed_rows` for every sidebar height; two panes as columns with each
+  focus, two rows with the strip and the sidebar; both sides of every edge of the §25.3 table (one pane, two columns,
+  sidebar hidden) and of the dock's threshold; `pane-min-cols` clamped and 80 columns per pane in split view; the tab
+  bar with one and two tabs; and a seeded sweep over 0..340 and up to 65535 columns, 0 to 65535 rows and random
+  sidebar, strip, panel, pane, tab and dock inputs: same output twice, the regions tile the window and the panes tile
+  the terminal, the strip never beside an undocked sidebar or a dock overlay and never with a pane under 80, a panel
+  never under its minimums, a wider window never gives a narrower strip.
+
+### `crates/haetty-gui/src/panelview.rs`
+
+The free panel ("sidebar 2", design 25 draft) without a screen or a process: its views from the settings, its
+state, its redraw gate and what happens to a program view's program. No PTY; its only I/O is `UserFile::read`
+(one read of the config file). Since stage LY2 a plain `mod` in `main.rs`, used by `app_panel.rs`, `paneldraw.rs`, `config.rs` and `outer_layout.rs`. What the
+window does not use (`Registry::views`, `Panel::standing`, `Panel::placed_rows`, `Panel::program`, `UserFile::of`,
+`Visibility::shown`, `Gate::interval`) is an `impl` inside the test module. Stage LY5 (the program view) took the redraw
+`Gate`, `Visibility`, the lifecycle `Situation` / `program_step` / `EndStep` / `END_STEPS`, `Confirmed` and
+`ProgramCommand::words` back out of the tests, each with its caller in `panelprog.rs` and `app_panel.rs`.
+
+- Settings (all file only, like `profile.NAME.*`; NAME has letters, digits, `.`, `_`, `-` and is lowercased):
+  `panel-view.NAME.kind = workflow | todo | diagram | program`, `panel-view.NAME.command` (program only, the word
+  rules of `profile.NAME.command`), `panel-view.NAME.file` (todo and diagram: an absolute path or one starting with
+  `~/`, never relative to a folder; a written diagram view needs one), `panel-view.NAME.fps` (program only, 1..30,
+  default 10), `panel-view.NAME.title`, `panel-view.NAME.hidden`, and `panel-view-order = a, b, c` (named views
+  first, then the others in their usual order). There is no config key for the default view: it is `workflow`
+  (`RECOMMENDED_DEFAULT`), else the first shown view, else the first view (with every view hidden the panel still
+  shows one; `Registry::default_view` always names an existing view). The person's choice after that is the ui state
+  below.
+- Built-in views without any line: `workflow` (Workflow), `todo` (To-do: Claude Code's task list of the focused
+  tab, or the person's file when `panel-view.todo.file` is set) and `diagram` (Diagram: the file of
+  `panel-view.diagram.file`; without one the view is empty and shows one dim line, `no file: set
+  panel-view.diagram.file`). A line for a built-in name may retitle, hide, move or give it a file; its kind stays: a
+  different written `kind` gives `BuiltInKind` and the built-in keeps its own form (the same kind written again is
+  accepted). Order: the built-ins, then written views in file order, then `panel-view-order` moves the named ones
+  first. A hidden view is skipped by Next/Prev (`Registry::shown_views`); `Select(name)` still opens it.
+- Reading: `UserFile::read(path)` reads the file only when `path` is exactly `config::file_path()` (else
+  `ReadProblem::NotTheUserFile`, no read; a failed read is `ReadProblem::Io(kind)`). The token holds the text it
+  read, and `parse(&UserFile)` is the only way to build a `Registry` with written views: no text from another origin
+  (a repository file, Claude's output, a flag, the settings panel) can reach it, and `ProgramCommand` has no public
+  constructor. `parse` walks the text with `haetty_core::theme::lines`, skips comments, lines without `=` and keys
+  that are not panel keys (`config.rs` reports those), and reads every `panel-view.NAME.command` value from the line
+  as written (the same rule as `config.rs`'s `words_as_written`), because `lines` strips a value's outer quotes and
+  `"/a b/x" "--c d"` would lose its word boundaries. It returns the `Registry` and the typed `PanelViewError`s (a bad
+  line is skipped; a view-level error drops that view: a program view without a command, a written diagram without a
+  file, a view without a kind, a field that does not fit the kind). Every error has a one-line `Display`; nothing
+  panics. `Registry::default()` is the built-ins alone.
+- Other sources: `not_from_file(key)` gives `NotFromUser` for every panel key (`panel-view.*`, `panel-view-order`),
+  for `config.rs` to answer a flag, an IPC or settings-panel set; `is_panel_key` lets `apply_file` hand those lines
+  to this module instead of its own table.
+- Limits of the file-only rule, stated: the token proves the text came from the file at the config path, not who
+  wrote it. Claude Code runs as the same user and can edit that file, and `HAETTY_CONFIG_DIR` moves the path. The
+  backstop is the person's Enter on the `run: CMD · Enter` line (`Confirmed`, below): no command runs before it.
+- A command whose program is Claude Code (`haetty_cc::settings::is_claude`) is refused (`ClaudeCommand`), also
+  behind leading `env` (its `-u NAME` / `-C DIR` arguments and other options skipped) and `VAR=value` words. Not
+  caught, and no test can close it: a shell or launcher that starts Claude Code itself (`sh -c claude`,
+  `npx @anthropic-ai/claude-code`, a script); the Enter confirmation covers those. `ProgramCommand::shown()` is the
+  text the `run: CMD · Enter` line shows; it is never logged.
+- `Panel` (window-level: `view`, `rows`, `standing`) and `TabFold` (per tab: only the `auto` rule's first-frame
+  answer, unknown before the tab's first frame). `Standing` is the person's fold choice for the window: `Folded`
+  (their Fold: folded in every tab), `Open` (their Unfold: open in every tab, also with nothing to show), `Auto` (the
+  default, and their "fold when empty": each tab's first-frame answer). Only `Panel::act(&TabFold, &Registry,
+  PersonAction)` changes the panel; it never changes a `TabFold`. Actions: `NextView`, `PrevView`, `Select(name)`,
+  `Fold`, `Unfold`, `FoldWhenEmpty`, `Resize(n)` (clamped to `MIN_ROWS`..`MAX_ROWS`, 5..60, default 14). It returns
+  the `Change`: `View`, `Folded` / `Unfolded` (the fold in the given tab changed), `Standing(s)` (only the standing
+  changed; other tabs may change), `Rows(n)`, `Nothing`; or `Refused` (`UnknownView`, `NoView`).
+- `Panel::folded(&TabFold, &Registry)`: `Folded` → folded, `Open` → open, `Auto` → open for a program view (it never
+  folds for being empty), else the tab's first-frame answer (`None` before it). A program view's fold is therefore
+  the same in every tab under every standing, so a tab switch never folds or unfolds it and never starts or stops
+  its program (the test `the_persons_fold_holds_in_every_tab_and_a_tab_switch_never_starts_or_stops_a_program` walks
+  the standings with a test-only `Panel::program(&TabFold, &Registry)`, the command that should be running, equal for
+  every tab).
+- Fold rule: `TabFold::first_frame(&Panel, &Registry, empty)` records once per tab whether the current built-in view
+  had nothing to show then, and returns the panel's fold in that tab. Later calls return the same answer whatever the
+  content. The person's action beats the first-frame rule (any standing other than `Auto` ignores it), and the rule
+  beats events. A later view switch (the person's act) keeps the tab's recorded answer.
+- `Panel::placed_rows(&TabFold, &Registry, sidebar_rows)`: the panel's rows with its title row; 1 when folded (or
+  before the first frame under `Auto`) or when the sidebar cannot give it `MIN_ROWS` and keep `TOP_MIN_ROWS` (8,
+  design/25 §25.1.2) for the top; 0 when even the top does not fit. The person's height is never changed by it.
+- Saved state for the `ui` file: `Panel::saved()` gives `sidebar-panel-view`, `sidebar-panel-rows`,
+  `sidebar-panel-fold` (`auto` | `open` | `folded`); `Panel::from_saved(&Registry, pairs)` reads them and ignores
+  unknown keys and values; a saved view not in the registry falls back to the default. The `sidebar-panel-*` names
+  keep them apart from the config's `panel-view.*` family.
+- Redraw gate: `Gate::new(fps)` (clamped 1..`MAX_FPS`, 30; the interval is 1 s / fps rounded up to the nanosecond, so
+  no second, sliding or not, holds more than fps draws). `ask(now, Visibility)` (records the draw; a record never moves
+  the last draw back) answers `Now`, `At(instant)` (the forwarding thread waits until then; no polling) or `Stopped`
+  whenever `Visibility::hidden()`: not placed by the last compose, folded, covered by an overlay, sidebar hidden or
+  undocked, window minimised or occluded. Shown again, it draws at once if its interval passed. `Visibility::bits` /
+  `from_bits` pack the six flags into the byte the window shares with the forwarding thread. Built-in views have no
+  gate in this stage (they redraw on their own events only).
+- Lifecycle: `program_step(Situation, running, confirmed)` → `ProgramStep`, every situation about the current view's
+  program. Not running: `Shown` (the person chose the view, unfolded it or showed the sidebar) gives `Start` only
+  when `confirmed`, else `AskFirst`; `CommandChanged` gives `AskFirst` (never a start by a reload); everything else
+  `Nothing`. Running: `Shown` and `Resumed` (overlay closed, window restored, sidebar docked again, panel no longer
+  squeezed) give `ResumeDrawing`, never a second copy; `ViewSwitchedAway`, `Folded`, `SidebarHiddenByPerson`,
+  `PanelOff` (`sidebar-panel` turned off), `ViewRemoved` (a reload removed or hid it), `KindChanged`, `WindowClosed`
+  and `Quit` give `End` (`END_STEPS`: hangup, 2 s, terminate, 2 s, kill; by PID and start time);
+  `SidebarUndockedByWidth`, `Squeezed` (a short window cut it to its title row), `Covered`, `Minimised` and
+  `Occluded` give `StopDrawing`; a tab or pane closing is no situation (the program belongs to the window; no
+  step exists for it); `ProgramExited` gives `ShowExited` (never restarted by itself); `CommandChanged` gives `HoldNewCommand` (the old one
+  keeps running until the person's Enter). Not situations here: a GUI crash (the OS ends the program when the PTY
+  master closes, or the job object on Windows) and a daemon restart (the program is not the daemon's); a tab switch
+  (no step, above).
+- `Confirmed`: the person's Enter on the `run: CMD` line (`person_confirmed`), kept as a sha256 of the command's
+  words (length-framed, so `"a b"` and `a b` differ), at most `MAX_CONFIRMED` (16, the oldest dropped). `saved()`
+  gives `sidebar-panel-confirmed = HASH,HASH` for the ui state file (no command text); `from_saved` reads it back and
+  drops anything that is not a lowercase 64-digit hash. A changed command has another hash, so after a restart it
+  asks again.
+- Tests: built-ins (three) and default, the built-in diagram with a file, file order and fields, quotes kept as
+  written in a command and skipped lines, a line before its kind line, every error kind, built-in overrides with
+  order and a refused kind change, the fallback default down to every view hidden, refused sources, `UserFile::read`
+  refusing other paths without reading, Claude Code refused also behind `env` and assignments, file paths, every
+  person action, a fold or unfold holding in every tab and a tab switch giving the same program, an unfold staying
+  open in new empty tabs, the first-frame rule, saved state round trip for every standing, placed rows, the gate with a fake
+  clock (hidden: 0 draws; 1, 3, 4, 7, 10, 24 and 30 fps stepped at each named moment and per millisecond: exactly fps
+  in the first second and never more in any sliding second; the next moment; a late record), the lifecycle for every
+  situation running and not, and confirmations across a restart.
+
+### `crates/haetty-gui/src/panelprog.rs`
+
+The program view's process (stage LY5; design 25 §25.5.5 and §25.5.6). The program is a PTY owned by this window with
+its own engine: `session_config` makes the `haetty_core::SessionConfig` (`terminal_env = true`, so `Session::spawn`
+removes `CHILD_MARKERS`; `HAETTY_SESSION`, `HAETTY_SESSION_ID` and the proxy variables `HAETTY_PROXY_DIR`,
+`HAETTY_CLAUDE_SETTINGS`, `HAETTY_PROXIED`, `HAETTY_PROXY_DIR_POSIX` removed in the command's own list; the home folder
+as working folder; scrollback 0; the window's theme; on Windows `pty.conpty_dir` = `<state dir>/conpty`, where the job
+object of `haetty-pty` kills the program with the GUI; not verified on Windows). It touches no daemon, no protocol and
+no session list: Fleet, MCP and `haetty ls` never see it. `Program::start` spawns it and a forwarding thread
+(`haetty-panel-program`) that owns the `Session`: on `SessionEvent::Wakeup` it marks a frame pending and asks the
+`panelview::Gate` (`Now`: one synchronous `snapshot()` on the thread, sent as `UserEvent::PanelProg(run,
+Event::Frame(snapshot))`; `At(t)`: wait until `t`; `Stopped`: wait for a visibility change), on `Exited` it sends
+`Event::Ended(code)` and marks one last frame pending. Bell, titles, folders, OSC 9/777/99, progress, OSC 52 and every
+other event are dropped. Visibility is one atomic byte (`Visibility::bits`) that `Program::show` sets from the window
+and wakes the thread with; the engine keeps reading the PTY while hidden, so the program never blocks.
+
+`Facts` is what the window knows (panel on, sidebar shown, the running view against the chosen one, unfolded, docked,
+placed, covered, minimised, occluded); `Facts::situation` is the pure map to `panelview::Situation` in the order
+of the §25.5.5 table (the person's choices first, then the stop-drawing ones), `Facts::visibility` the byte for the
+thread, `Facts::wanted` when a stopped program may start (shown, docked and given room), and `step` the one decision
+(`program_step`). The ending is `Drop` of the `Program` (blocking, joins the thread) or `Program::end` (detaches the
+thread): the thread drops the `Session` (closing the master hangs the program up), waits up to 2 s for it, sends
+SIGTERM, waits up to 2 s, sends SIGKILL (`END_STEPS`); each signal goes to the program's process group when it leads
+one, else to its pid, and only after the `Target` (pid and start time from `/proc/PID/stat`, field 22; none on other
+Unix and on Windows: there the end is the hang-up alone, no signal is sent, and on Windows the job object ends it) is still the program
+(`alive()`), never by name. A start time lets a reused pid go unsignalled. Tests (Linux): the spawn spec (folder,
+environment list, `terminal_env`, scrollback), a `claude` command never reaching a spec, the stat parser, the lifecycle
+for every `Facts` case, what ends and what only stops drawing, the confirm hold with its exact lines, a program that
+ignores HUP and TERM killed with its group (short steps), one that obeys hang-up ended at once with a wrong start time
+refused, and frames arriving, none while hidden (not even for the exit), the last screen once when shown again.

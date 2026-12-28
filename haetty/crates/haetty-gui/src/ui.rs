@@ -389,6 +389,7 @@ pub enum PaletteMode {
     },
     Tasks(Vec<(String, String)>),
     Agents(Vec<(String, String)>),
+    Views(Vec<(String, String)>),
     MessageHosts(Vec<(String, String)>, bool),
     Dispatch(Vec<(String, String)>),
     Note {
@@ -419,6 +420,7 @@ pub enum Pick {
     Answer(String, String),
     Task(usize),
     Agent(usize),
+    View(usize),
     MessageHost(usize, bool),
     Dispatch(usize),
     Note(String, String, bool),
@@ -488,6 +490,10 @@ impl Palette {
 
     pub fn answer(session: String, question: String) -> Palette {
         Palette { query: String::new(), selected: 0, mode: PaletteMode::Answer { session, question } }
+    }
+
+    pub fn views(items: Vec<(String, String)>) -> Palette {
+        Palette { query: String::new(), selected: 0, mode: PaletteMode::Views(items) }
     }
 
     pub fn agents(items: Vec<(String, String)>) -> Palette {
@@ -571,6 +577,7 @@ impl Palette {
         let (PaletteMode::Closed(items)
         | PaletteMode::Tasks(items)
         | PaletteMode::Agents(items)
+        | PaletteMode::Views(items)
         | PaletteMode::MessageHosts(items, _)
         | PaletteMode::Dispatch(items)) = &self.mode
         else {
@@ -587,6 +594,7 @@ impl Palette {
             PaletteMode::Closed(_) => self.closed_matches().get(self.selected).copied().map(Pick::Closed),
             PaletteMode::Tasks(_) => self.closed_matches().get(self.selected).copied().map(Pick::Task),
             PaletteMode::Agents(_) => self.closed_matches().get(self.selected).copied().map(Pick::Agent),
+            PaletteMode::Views(_) => self.closed_matches().get(self.selected).copied().map(Pick::View),
             PaletteMode::MessageHosts(_, stop) => {
                 self.closed_matches().get(self.selected).copied().map(|i| Pick::MessageHost(i, *stop))
             }
@@ -621,6 +629,7 @@ impl Palette {
             PaletteMode::Closed(_)
             | PaletteMode::Tasks(_)
             | PaletteMode::Agents(_)
+            | PaletteMode::Views(_)
             | PaletteMode::MessageHosts(..)
             | PaletteMode::Dispatch(_) => self.closed_matches().len(),
             PaletteMode::HostTask { host: None, .. } => self.host_matches().len(),
@@ -659,6 +668,7 @@ impl Palette {
             PaletteMode::Closed(list)
             | PaletteMode::Tasks(list)
             | PaletteMode::Agents(list)
+            | PaletteMode::Views(list)
             | PaletteMode::MessageHosts(list, _)
             | PaletteMode::Dispatch(list) => {
                 let m = self.closed_matches();
@@ -666,6 +676,7 @@ impl Palette {
                     let none = match self.mode {
                         PaletteMode::Closed(_) => "No closed tabs.",
                         PaletteMode::Agents(_) => "No agents in any tab.",
+                        PaletteMode::Views(_) => "No panel view is shown.",
                         PaletteMode::MessageHosts(..) => "No machine has messages switched on (ssh-host.NAME.messages).",
                         PaletteMode::Dispatch(_) => "No host has a \"not now\" mark.",
                         _ => "No tasks.",
@@ -731,6 +742,7 @@ impl Palette {
             PaletteMode::Closed(_) => "Reopen: ",
             PaletteMode::Tasks(_) => "Remove worktree: ",
             PaletteMode::Agents(_) => "Go to agent: ",
+            PaletteMode::Views(_) => "Panel view: ",
             PaletteMode::MessageHosts(_, true) => "Stop messages from: ",
             PaletteMode::MessageHosts(_, false) => "Receive messages from: ",
             PaletteMode::Dispatch(_) => "Dispatch again to: ",
@@ -994,6 +1006,13 @@ pub struct Compose<'a> {
     pub gear: Option<Gear<'a>>,
     pub panes: Vec<PaneArea<'a>>,
     pub sep: Option<crate::panes::Sep>,
+    pub strip: Option<StripDraw>,
+}
+
+pub struct StripDraw {
+    pub cols: usize,
+    pub rows: Vec<Vec<Cell>>,
+    pub outline: Option<usize>,
 }
 
 pub struct PaneArea<'a> {
@@ -1110,8 +1129,9 @@ impl Compose<'_> {
             }
         }
         let bottom = usize::from(self.status.is_some());
+        let left = self.strip.as_ref().map_or(0, |s| s.cols).min(cols);
         if let (Some(st), Some(last)) = (&self.status, grid.last_mut()) {
-            for (dst, c) in last.iter_mut().zip(st) {
+            for (dst, c) in last[left..].iter_mut().zip(st) {
                 *dst = c.clone();
             }
         }
@@ -1120,7 +1140,8 @@ impl Compose<'_> {
             if self.panes.is_empty() { rows.saturating_sub(top + bottom).min(s.rows as usize) } else { 0 };
         for y in 0..rows_to_copy {
             let src = &s.cells[y * s.cols as usize..(y + 1) * s.cols as usize];
-            for ((dst, c), p) in grid[top + y].iter_mut().zip(src).zip(program[top + y].iter_mut()) {
+            let (cells, flags) = (&mut grid[top + y][left..], &mut program[top + y][left..]);
+            for ((dst, c), p) in cells.iter_mut().zip(src).zip(flags.iter_mut()) {
                 *dst = c.clone();
                 *p = true;
             }
@@ -1135,11 +1156,29 @@ impl Compose<'_> {
                 }
             }
         }
-        let mut cursor =
-            if self.panes.is_empty() { s.cursor.map(|c| Cursor { y: c.y + top as u16, ..c }) } else { pane_cursor };
+        if let Some(sd) = &self.strip {
+            let h = rows.saturating_sub(top).min(sd.rows.len());
+            for (y, srow) in sd.rows.iter().take(h).enumerate() {
+                for (x, c) in srow.iter().take(left).enumerate() {
+                    grid[top + y][x] = c.clone();
+                    program[top + y][x] = false;
+                }
+            }
+            if let Some(x) = sd.outline.filter(|x| *x < cols) {
+                for y in top..rows {
+                    grid[y][x] = Cell { text: "┃".into(), ..blank(g.normal, g.bg) };
+                    program[y][x] = false;
+                }
+            }
+        }
+        let mut cursor = if self.panes.is_empty() {
+            s.cursor.map(|c| Cursor { x: c.x + left as u16, y: c.y + top as u16, ..c })
+        } else {
+            pane_cursor
+        };
         if let Some(d) = self.diff {
             let pw = self.panel.as_ref().and_then(|p| p.first()).map_or(0, |r| r.len()).min(cols);
-            let x0 = if self.dock > 0 { (cols - pw).saturating_sub(self.dock) } else { 0 };
+            let x0 = if self.dock > 0 { (cols - pw).saturating_sub(self.dock) } else { left };
             let (x0, x1, y0, h) = match self.panes.iter().find(|p| p.focused).filter(|_| self.dock == 0) {
                 Some(p) => {
                     let b = pane_body(p.rect, p.bar.is_some(), p.status.is_some());
@@ -1156,18 +1195,22 @@ impl Compose<'_> {
                 grid[y0 + y][x0..x1].clone_from_slice(&r);
                 program[y0 + y][x0..x1].fill(false);
             }
-            if x0 == 0 || !self.panes.is_empty() {
+            if self.dock == 0 || !self.panes.is_empty() {
                 cursor = None;
             }
         }
         if let Some((rows_of, at)) = &self.settings {
             for (y, r) in rows_of.iter().take(area).enumerate() {
-                let w = r.len().min(cols);
-                grid[top + y][..w].clone_from_slice(&r[..w]);
-                program[top + y][..w].fill(false);
+                let w = r.len().min(cols - left);
+                grid[top + y][left..left + w].clone_from_slice(&r[..w]);
+                program[top + y][left..left + w].fill(false);
             }
-            cursor =
-                at.map(|(x, y)| Cursor { x, y: y + top as u16, shape: haetty_core::CursorShape::Bar, blinking: false });
+            cursor = at.map(|(x, y)| Cursor {
+                x: x + left as u16,
+                y: y + top as u16,
+                shape: haetty_core::CursorShape::Bar,
+                blinking: false,
+            });
         }
         if let Some(gr) = self.gear {
             if let (Some(row), Some(prow)) = (grid.get_mut(gr.row), program.get_mut(gr.row)) {
@@ -1851,6 +1894,7 @@ mod tests {
                 gear: None,
                 panes: vec![],
                 sep: None,
+                strip: None,
             }
             .build()
         };
@@ -1879,6 +1923,7 @@ mod tests {
             cols: window.0,
             rows: window.1,
             tab_bar: None,
+            strip: None,
             status: None,
             panel: None,
             diff: None,
@@ -1941,6 +1986,71 @@ mod tests {
     }
 
     #[test]
+    fn a_strip_takes_the_left_columns_and_every_overlay_starts_after_it() {
+        let mut s = Snapshot { cols: 6, rows: 3, default_fg: FG, default_bg: BG, ..Default::default() };
+        s.cells =
+            (0..18).map(|i| Cell { text: char::from(b'a' + i as u8).to_string(), ..Default::default() }).collect();
+        s.cursor = Some(Cursor { x: 2, y: 1, shape: haetty_core::CursorShape::Block, blinking: false });
+        let acc = haetty_core::theme::Theme::base().palette;
+        let g = Greys::from(FG, BG);
+        let strip = |outline| StripDraw {
+            cols: 3,
+            rows: vec![vec![Cell { text: "s".into(), ..Default::default() }; 3]; 2],
+            outline,
+        };
+        let line = |row: usize, f: &Snapshot| -> String {
+            f.cells[row * f.cols as usize..(row + 1) * f.cols as usize]
+                .iter()
+                .map(|c| if c.text.is_empty() { " " } else { c.text.as_str() })
+                .collect()
+        };
+        let base = |strip, status, settings| Compose {
+            dock: 0,
+            screen: &s,
+            accents: &acc,
+            cols: 9,
+            rows: 4,
+            tab_bar: None,
+            status,
+            panel: None,
+            diff: None,
+            palette: None,
+            hint: None,
+            link: None,
+            settings,
+            gear: None,
+            panes: vec![],
+            sep: None,
+            strip,
+        };
+        let plain = base(None, None, None).build();
+        assert_eq!(line(0, &plain), "abcdef   ");
+        let with = base(Some(strip(None)), None, None).build();
+        assert_eq!(line(0, &with), "sssabcdef");
+        assert_eq!(line(1, &with), "sssghijkl");
+        assert_eq!(line(2, &with), "   mnopqr", "the strip has the rows it was given and no more");
+        assert_eq!(line(3, &with), "         ");
+        assert_eq!(with.cursor.map(|c| (c.x, c.y)), Some((5, 1)), "the cursor moves with the screen");
+        let status = vec![Cell { text: "t".into(), ..Default::default() }; 6];
+        let st = base(Some(strip(None)), Some(status), None).build();
+        assert_eq!(line(3, &st), "   tttttt", "the status row is under the chat column only");
+        let rows = vec![vec![Cell { text: "o".into(), ..Default::default() }; 6]; 2];
+        let over = base(Some(strip(None)), None, Some((rows, Some((1, 0))))).build();
+        assert_eq!(line(0, &over), "sssoooooo");
+        assert_eq!(line(1, &over), "sssoooooo");
+        assert_eq!(line(2, &over), "   mnopqr");
+        assert_eq!(over.cursor.map(|c| (c.x, c.y)), Some((4, 0)));
+        let drag = base(Some(strip(Some(5))), None, None).build();
+        for y in 0..4 {
+            assert_eq!(drag.cells[y * 9 + 5].text, "┃", "row {y}");
+            assert_eq!(drag.cells[y * 9 + 5].fg, Some(g.normal));
+        }
+        assert_eq!(drag.cells[2].text, "s");
+        assert!(drag.cells[5].flags.has(CellFlags::HAETTY_UI) && drag.cells[0].flags.has(CellFlags::HAETTY_UI));
+        assert!(!with.cells[3].flags.has(CellFlags::HAETTY_UI), "the program's cells stay the program's");
+    }
+
+    #[test]
     fn compose_puts_screen_below_the_tab_bar_and_moves_the_cursor() {
         let mut s = Snapshot { cols: 4, rows: 2, default_fg: FG, default_bg: BG, ..Default::default() };
         s.cells = vec![Cell { text: "x".into(), ..Default::default() }; 8];
@@ -1976,6 +2086,7 @@ mod tests {
             gear: None,
             panes: vec![],
             sep: None,
+            strip: None,
         }
         .build();
         assert_eq!(out.rows, 3);
@@ -1998,6 +2109,7 @@ mod tests {
             gear: None,
             panes: vec![],
             sep: None,
+            strip: None,
         }
         .build();
         assert_eq!(plain.cursor.unwrap().y, 1);
@@ -2020,6 +2132,7 @@ mod tests {
             gear: None,
             panes: vec![],
             sep: None,
+            strip: None,
         }
         .build();
         assert_eq!((with.cells[0].text.as_str(), with.cells[8].text.as_str()), ("x", "S"));
@@ -2096,6 +2209,7 @@ mod tests {
             gear: None,
             panes,
             sep,
+            strip: None,
         }
         .build()
     }
@@ -2234,6 +2348,7 @@ mod tests {
             gear: None,
             panes: vec![],
             sep: Some(crate::panes::Sep::Col { x: 1, y: 0, rows: 3 }),
+            strip: None,
         }
         .build();
         assert_eq!(text(&out.cells[..4]), "xxxx");

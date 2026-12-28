@@ -69,6 +69,46 @@ pub fn reserved_host_name(name: &str) -> bool {
     matches!(name, "auto" | "any") || name.starts_with("any:")
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Orch {
+    pub on: bool,
+    pub active: u32,
+    pub open: u32,
+    pub per_hour: u32,
+    pub max_attempts: u32,
+    pub start_grace_s: u64,
+    pub resources: std::collections::BTreeMap<String, u32>,
+}
+
+pub const ORCH_HEAVY: (&str, u32) = ("heavy", 2);
+
+impl Default for Orch {
+    fn default() -> Self {
+        Orch {
+            on: false,
+            active: 3,
+            open: 6,
+            per_hour: 12,
+            max_attempts: 3,
+            start_grace_s: 120,
+            resources: [(ORCH_HEAVY.0.to_string(), ORCH_HEAVY.1)].into_iter().collect(),
+        }
+    }
+}
+
+pub fn limits_from_config(c: &Config) -> haetty_orch::model::Limits {
+    let o = &c.orch;
+    haetty_orch::model::Limits {
+        active: o.active,
+        open: o.open,
+        per_hour: o.per_hour,
+        resources: o.resources.iter().map(|(k, v)| (k.clone(), *v)).collect(),
+        hosts: Vec::new(),
+        start_grace_ms: o.start_grace_s.saturating_mul(1000),
+        max_attempts: o.max_attempts,
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SshHost {
     pub dir: String,
@@ -100,6 +140,8 @@ pub struct Config {
     pub sidebar_min_cols: u16,
     pub pane_min_cols: u16,
     pub tab_max_width: usize,
+    pub git_strip: bool,
+    pub sidebar_panel: bool,
     pub sidebar_agents: bool,
     pub sidebar_files: bool,
     pub sidebar_workers: bool,
@@ -133,6 +175,7 @@ pub struct Config {
     pub git_github_hosts: Vec<String>,
     pub git_gitlab_hosts: Vec<String>,
     pub mcp_task_at_once: bool,
+    pub orch: Orch,
     pub notifications: bool,
     pub theme: String,
     pub colors: Vec<(String, String)>,
@@ -175,6 +218,8 @@ impl Default for Config {
             sidebar_min_cols: 121,
             pane_min_cols: crate::panes::MIN_COLS_DEFAULT,
             tab_max_width: tabwidth::DEFAULT_MAX,
+            git_strip: false,
+            sidebar_panel: false,
             sidebar_agents: true,
             sidebar_files: true,
             sidebar_workers: true,
@@ -209,6 +254,7 @@ impl Default for Config {
             git_github_hosts: vec![],
             git_gitlab_hosts: vec![],
             mcp_task_at_once: false,
+            orch: Orch::default(),
             notifications: true,
             theme: theme::DEFAULT_THEME.to_string(),
             colors: vec![],
@@ -453,6 +499,30 @@ pub const SETTINGS: &[Setting] = &[
         default_note: None,
         doc: "columns (12–120): the widest a tab grows to show its whole name; tabs are as wide as their names need up to this, and the widest give way first when the row is short",
         line: "The widest a tab grows to show its whole name, in columns.",
+        group: Group::Window,
+        when: When::Live,
+        panel: true,
+        cli: true,
+    },
+    Setting {
+        key: "git-strip",
+        kind: Kind::Choice(&["off", "auto"]),
+        default: "off",
+        default_note: None,
+        doc: "`off` / `auto` — auto: a narrow strip of the git graph on the left of the window (Ctrl+Shift+B shows or hides it, Ctrl+Shift+[ narrow, Ctrl+Shift+] wide with the subjects, a drag of its line sets the width), only while the chat keeps 80 columns and the sidebar is docked or hidden by you; a click on a commit opens the Git screen; off: nothing changes",
+        line: "A git graph strip on the left of the window (Ctrl+Shift+B shows or hides it).",
+        group: Group::Window,
+        when: When::Live,
+        panel: true,
+        cli: true,
+    },
+    Setting {
+        key: "sidebar-panel",
+        kind: Kind::Choice(&["off", "on"]),
+        default: "off",
+        default_note: None,
+        doc: "`off` / `on` — on: the bottom of the docked sidebar becomes a free panel under a dim split row, showing the Workflow (goal and steps) or the To-do list of the active tab (Ctrl+Shift+J next view, Ctrl+Shift+H fold or unfold, `+`/`-` with the sidebar focused or a drag of the split row set its height); the views are registered with `panel-view.NAME.*` and `panel-view-order` in your own config file only; off: nothing changes",
+        line: "A Workflow and To-do panel at the bottom of the sidebar (Ctrl+Shift+J, Ctrl+Shift+H).",
         group: Group::Window,
         when: When::Live,
         panel: true,
@@ -1179,6 +1249,90 @@ pub const SETTINGS: &[Setting] = &[
         cli: false,
     },
     Setting {
+        key: "orch",
+        kind: Kind::Choice(&["off", "on"]),
+        default: "off",
+        default_note: None,
+        doc: "`off` / `on` — whether `haetty orch run` may start the queue's items (design/27); every other `haetty orch` command works while it is off. Only items the person added start by themselves; an item a Claude Code tab added waits for `haetty orch approve` (file only)",
+        line: "Whether haetty orch run starts the queue.",
+        group: Group::Advanced,
+        when: When::NextStart,
+        panel: false,
+        cli: false,
+    },
+    Setting {
+        key: "orch-active",
+        kind: num(1.0, 64.0, 1.0, true, false),
+        default: "3",
+        default_note: None,
+        doc: "how many of the queue's workers may start or run at once (a whole number from 1 to 64) (file only)",
+        line: "How many queue workers run at once.",
+        group: Group::Advanced,
+        when: When::NextStart,
+        panel: false,
+        cli: false,
+    },
+    Setting {
+        key: "orch-open",
+        kind: num(1.0, 256.0, 1.0, true, false),
+        default: "6",
+        default_note: None,
+        doc: "how many of the queue's workers may be open at once, waiting ones included (a whole number from 1 to 256) (file only)",
+        line: "How many queue workers may be open at once.",
+        group: Group::Advanced,
+        when: When::NextStart,
+        panel: false,
+        cli: false,
+    },
+    Setting {
+        key: "orch-per-hour",
+        kind: num(1.0, 1000.0, 1.0, true, false),
+        default: "12",
+        default_note: None,
+        doc: "how many of the queue's items may start within an hour (a whole number from 1 to 1000) (file only)",
+        line: "How many queue starts an hour.",
+        group: Group::Advanced,
+        when: When::NextStart,
+        panel: false,
+        cli: false,
+    },
+    Setting {
+        key: "orch-max-attempts",
+        kind: num(1.0, 20.0, 1.0, true, false),
+        default: "3",
+        default_note: None,
+        doc: "how often an item may start before a requeue or a recovery gives up on it (`gave_up`); haetty never retries by itself (a whole number from 1 to 20) (file only)",
+        line: "How many starts before the queue gives up on an item.",
+        group: Group::Advanced,
+        when: When::NextStart,
+        panel: false,
+        cli: false,
+    },
+    Setting {
+        key: "orch-start-grace",
+        kind: num(10.0, 3600.0, 1.0, true, false),
+        default: "120",
+        default_note: None,
+        doc: "seconds a started worker may go without a turn before the queue lists it as `no_turn_yet` (a whole number from 10 to 3600) (file only)",
+        line: "Seconds before a queue worker without a turn is listed.",
+        group: Group::Advanced,
+        when: When::NextStart,
+        panel: false,
+        cli: false,
+    },
+    Setting {
+        key: "orch-resource.NAME",
+        kind: num(0.0, 64.0, 1.0, true, false),
+        default: "2",
+        default_note: None,
+        doc: "how many units of the resource NAME the queue's items (`--needs NAME:N`) and `haetty orch slot run` may hold at once (a whole number from 0 to 64; `heavy` is 2 unless set; one line per resource) (file only)",
+        line: "How many units of a queue resource may be held at once.",
+        group: Group::Advanced,
+        when: When::NextStart,
+        panel: false,
+        cli: false,
+    },
+    Setting {
         key: "notifications",
         kind: BOOL,
         default: "true",
@@ -1665,6 +1819,12 @@ impl Config {
         if let Some(rest) = key.strip_prefix("profile.") {
             return self.set_profile(rest, value);
         }
+        if let Some(e) = crate::panelview::not_from_file(key) {
+            return Err(e.to_string());
+        }
+        if let Some(name) = key.strip_prefix("orch-resource.") {
+            return self.set_orch_resource(name, value);
+        }
         let Some(s) = Setting::find(key) else { return Err(format!("unknown setting {key:?}")) };
         if s.kind == Kind::Repeat && key == "keybind" {
             return Err(format!("unknown setting {key:?}"));
@@ -1705,6 +1865,8 @@ impl Config {
             "sidebar-min-cols" => self.sidebar_min_cols = int() as u16,
             "pane-min-cols" => self.pane_min_cols = int() as u16,
             "tab-max-width" => self.tab_max_width = int() as usize,
+            "git-strip" => self.git_strip = text() == "auto",
+            "sidebar-panel" => self.sidebar_panel = text() == "on",
             "sidebar-agents" => self.sidebar_agents = flag(),
             "sidebar-files" => self.sidebar_files = flag(),
             "sidebar-workers" => self.sidebar_workers = flag(),
@@ -1843,6 +2005,12 @@ impl Config {
             "git-github-hosts" => self.git_github_hosts = host_list(text()),
             "git-gitlab-hosts" => self.git_gitlab_hosts = host_list(text()),
             "mcp-task-start" => self.mcp_task_at_once = text() == "at-once",
+            "orch" => self.orch.on = text() == "on",
+            "orch-active" => self.orch.active = int() as u32,
+            "orch-open" => self.orch.open = int() as u32,
+            "orch-per-hour" => self.orch.per_hour = int() as u32,
+            "orch-max-attempts" => self.orch.max_attempts = int() as u32,
+            "orch-start-grace" => self.orch.start_grace_s = int(),
             "profile-order" => {
                 self.profile_order =
                     text().split(',').map(|n| n.trim().to_ascii_lowercase()).filter(|n| !n.is_empty()).collect()
@@ -1899,6 +2067,8 @@ impl Config {
             "sidebar-min-cols" => self.sidebar_min_cols.to_string(),
             "pane-min-cols" => self.pane_min_cols.to_string(),
             "tab-max-width" => self.tab_max_width.to_string(),
+            "git-strip" => (if self.git_strip { "auto" } else { "off" }).into(),
+            "sidebar-panel" => (if self.sidebar_panel { "on" } else { "off" }).into(),
             "sidebar-agents" => b(self.sidebar_agents),
             "sidebar-files" => b(self.sidebar_files),
             "sidebar-workers" => b(self.sidebar_workers),
@@ -1977,6 +2147,15 @@ impl Config {
             "git-gitlab-hosts" => self.git_gitlab_hosts.join(", "),
             "profile-order" => self.profile_order.join(", "),
             "mcp-task-start" => (if self.mcp_task_at_once { "at-once" } else { "held" }).into(),
+            "orch" => (if self.orch.on { "on" } else { "off" }).into(),
+            "orch-active" => self.orch.active.to_string(),
+            "orch-open" => self.orch.open.to_string(),
+            "orch-per-hour" => self.orch.per_hour.to_string(),
+            "orch-max-attempts" => self.orch.max_attempts.to_string(),
+            "orch-start-grace" => self.orch.start_grace_s.to_string(),
+            k if k.starts_with("orch-resource.") => {
+                self.orch.resources.get(&k["orch-resource.".len()..]).map(u32::to_string)?
+            }
             k if theme::KEYS.contains(&k) && k != "palette" => {
                 self.colors.iter().rev().find(|(ck, _)| ck == k).map(|(_, v)| v.clone()).unwrap_or_default()
             }
@@ -2119,6 +2298,17 @@ impl Config {
         Ok(())
     }
 
+    fn set_orch_resource(&mut self, name: &str, value: &str) -> Result<(), String> {
+        haetty_orch::queue::check_name("resource", name).map_err(|e| format!("orch-resource.{name}: {e}"))?;
+        match value.trim().parse::<u32>() {
+            Ok(n) if n <= 64 => {
+                self.orch.resources.insert(name.to_string(), n);
+                Ok(())
+            }
+            _ => Err(format!("orch-resource.{name} is a whole number from 0 to 64, not {:?}", value.trim())),
+        }
+    }
+
     pub fn ssh_host(&self, name: &str) -> SshHost {
         self.ssh_hosts.get(name).cloned().unwrap_or_default()
     }
@@ -2133,6 +2323,7 @@ impl Config {
     }
 
     pub fn apply_file(&mut self, text: &str, keys: &mut crate::keymap::Keymap) -> Vec<String> {
+        let text = text.strip_prefix('\u{feff}').unwrap_or(text);
         let mut bad = vec![];
         for (n, kv) in theme::lines(text) {
             let r = kv.and_then(|(k, v)| match k {
@@ -2143,6 +2334,7 @@ impl Config {
                 k if k.starts_with("profile.") && k.ends_with(".command") => {
                     self.set(k, words_as_written(text, n).unwrap_or(v))
                 }
+                k if crate::panelview::is_panel_key(k) => Ok(()),
                 _ => self.set(k, v),
             });
             if let Err(e) = r {
@@ -2429,6 +2621,39 @@ mod tests {
     }
 
     #[test]
+    fn the_sidebar_panel_is_off_until_the_person_says_on_and_its_views_come_from_the_file_only() {
+        let mut c = Config::default();
+        assert!(!c.sidebar_panel);
+        assert_eq!(c.value("sidebar-panel").as_deref(), Some("off"));
+        c.set("sidebar-panel", "on").unwrap();
+        assert!(c.sidebar_panel);
+        assert!(c.set("sidebar-panel", "auto").is_err());
+        assert!(c.sidebar_panel, "a refused value changes nothing");
+        assert!(c.set("panel-view.x.kind", "workflow").unwrap_err().contains("own config file"));
+        assert!(c.set("panel-view-order", "todo").is_err());
+        let mut keys = crate::keymap::Keymap::default();
+        let bad = c.apply_file("panel-view.x.kind = todo\npanel-view-order = x\nsidebar-panel = off\n", &mut keys);
+        assert!(bad.is_empty(), "{bad:?}");
+        assert!(!c.sidebar_panel);
+    }
+
+    #[test]
+    fn the_git_strip_is_off_until_the_person_says_auto() {
+        let mut c = Config::default();
+        assert!(!c.git_strip);
+        assert_eq!(c.value("git-strip").as_deref(), Some("off"));
+        c.set("git-strip", "auto").unwrap();
+        assert!(c.git_strip);
+        assert_eq!(c.value("git-strip").as_deref(), Some("auto"));
+        assert!(c.set("git-strip", "on").is_err());
+        assert!(c.git_strip, "a refused value changes nothing");
+        c.set("git-strip", "off").unwrap();
+        assert!(!c.git_strip);
+        let s = Setting::find("git-strip").unwrap();
+        assert_eq!((s.default, s.when, s.cli), ("off", When::Live, true));
+    }
+
+    #[test]
     fn settings_table_and_parser_agree() {
         let mut seen = std::collections::HashSet::new();
         let mut c = Config::default();
@@ -2612,6 +2837,8 @@ mod tests {
             sidebar_min_cols: 121,
             pane_min_cols: 80,
             tab_max_width: tabwidth::DEFAULT_MAX,
+            git_strip: false,
+            sidebar_panel: false,
             sidebar_agents: true,
             sidebar_files: true,
             sidebar_workers: true,
@@ -2645,6 +2872,7 @@ mod tests {
             git_github_hosts: vec![],
             git_gitlab_hosts: vec![],
             mcp_task_at_once: false,
+            orch: Orch::default(),
             notifications: true,
             theme: "IBM 5153 CGA".into(),
             colors: vec![],
@@ -2699,6 +2927,8 @@ mod tests {
             sidebar_min_cols: 121,
             pane_min_cols: 80,
             tab_max_width: tabwidth::DEFAULT_MAX,
+            git_strip: false,
+            sidebar_panel: false,
             sidebar_agents: true,
             sidebar_files: true,
             sidebar_workers: true,
@@ -2746,6 +2976,32 @@ mod tests {
         let (c, _) = read("background = #000001\ntheme = haetty classic\nbackground = #000002\n");
         assert_eq!(c.value("background").as_deref(), Some("#000002"));
         assert_eq!(c.colors.len(), 2);
+    }
+
+    #[test]
+    fn apply_file_skips_one_leading_byte_order_mark() {
+        let read = |text: &str| {
+            let mut c = Config::default();
+            let bad = c.apply_file(text, &mut crate::keymap::Keymap::default());
+            (c, bad)
+        };
+        let (c, bad) = read("\u{feff}observe-new-tabs = yes\r\nnew-tab-program = pwsh -NoLogo\r\n");
+        assert!(bad.is_empty(), "{bad:?}");
+        assert!(c.observe_new_tabs);
+        assert_eq!(c.new_tab_program, "pwsh -NoLogo");
+
+        let (c, bad) = read("\u{feff}new-tab-program = pwsh -NoLogo\n");
+        assert!(bad.is_empty(), "{bad:?}");
+        assert_eq!(c.new_tab_program, "pwsh -NoLogo");
+
+        let (c, bad) = read("\u{feff}\u{feff}observe-new-tabs = yes\n");
+        assert!(!c.observe_new_tabs);
+        assert_eq!(bad, vec!["line 1: unknown setting \"\\u{feff}observe-new-tabs\""]);
+
+        let (c, bad) = read("observe-new-tabs = yes\n\u{feff}restore-tabs = no\n");
+        assert!(c.observe_new_tabs);
+        assert!(c.restore_tabs);
+        assert_eq!(bad, vec!["line 2: unknown setting \"\\u{feff}restore-tabs\""]);
     }
 
     #[test]
@@ -3030,6 +3286,56 @@ mod tests {
         }
         assert_eq!(c.opencode, kept);
         assert!(!is_cli_key("opencode-events") && !is_cli_key("opencode-port"), "file only");
+    }
+
+    #[test]
+    fn the_orch_keys_default_to_off_and_the_design_limits_and_read_back_as_written() {
+        let c = Config::default();
+        assert!(!c.orch.on);
+        assert_eq!(limits_from_config(&c), haetty_orch::model::Limits::default());
+        for (k, v) in [
+            ("orch", "off"),
+            ("orch-active", "3"),
+            ("orch-open", "6"),
+            ("orch-per-hour", "12"),
+            ("orch-max-attempts", "3"),
+            ("orch-start-grace", "120"),
+            ("orch-resource.heavy", "2"),
+        ] {
+            assert_eq!(c.value(k).as_deref(), Some(v), "{k}");
+            assert!(!is_cli_key(k), "{k}: file only");
+        }
+        let mut c = Config::default();
+        let bad = c.apply_file(
+            "orch = on\norch-active = 2\norch-open = 4\norch-per-hour = 30\norch-max-attempts = 5\n\
+             orch-start-grace = 45\norch-resource.heavy = 1\norch-resource.gpu = 0\norch-resource.disk-io = 3\n",
+            &mut crate::keymap::Keymap::default(),
+        );
+        assert!(bad.is_empty(), "{bad:?}");
+        assert!(c.orch.on);
+        let l = limits_from_config(&c);
+        assert_eq!((l.active, l.open, l.per_hour, l.max_attempts, l.start_grace_ms), (2, 4, 30, 5, 45_000));
+        assert_eq!(l.resources, [("disk-io".to_string(), 3), ("gpu".to_string(), 0), ("heavy".to_string(), 1)]);
+        assert!(l.hosts.is_empty());
+        assert_eq!(c.value("orch").as_deref(), Some("on"));
+        assert_eq!(c.value("orch-resource.gpu").as_deref(), Some("0"));
+        assert_eq!(c.value("orch-resource.none"), None);
+        for (k, v) in [
+            ("orch", "yes"),
+            ("orch-active", "0"),
+            ("orch-active", "65"),
+            ("orch-open", "257"),
+            ("orch-per-hour", "0"),
+            ("orch-max-attempts", "21"),
+            ("orch-start-grace", "9"),
+            ("orch-start-grace", "3601"),
+            ("orch-resource.heavy", "65"),
+            ("orch-resource.heavy", "-1"),
+            ("orch-resource.a b", "1"),
+            ("orch-resource.", "1"),
+        ] {
+            assert!(c.clone().set(k, v).is_err(), "{k} = {v}");
+        }
     }
 
     #[test]

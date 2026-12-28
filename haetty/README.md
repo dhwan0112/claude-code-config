@@ -233,11 +233,17 @@ Ctrl+Shift+digit goes to haetty and not to the program in the tab (with the kitt
 | Sidebar wider / narrower | — (palette) | `status_panel_wider` / `status_panel_narrower` |
 | Tab wider / narrower (the active tab, 4 columns a step; dragging a tab's right edge does the same) | — (palette) | `tab_wider` / `tab_narrower` |
 | Tab width: automatic (also a double click on the tab's right edge) | — (palette) | `tab_width_auto` |
+| Git strip: show or hide (`git-strip = auto`; a hint says so while it is `off`) | Ctrl+Shift+B | `git_strip` |
+| Git strip: narrow (graph only) / wide (graph and subjects) | Ctrl+Shift+[ , Ctrl+Shift+] | `git_strip_narrow` / `git_strip_wide` |
+| Panel: next view (Workflow, To-do; `sidebar-panel = on`; a hint says so while it is `off`) | Ctrl+Shift+J | `panel_view` |
+| Panel: fold or unfold, in every tab (a click on its title does the same) | Ctrl+Shift+H | `panel_fold` |
+| Panel: previous view / choose a view by title / fold when empty (back to `auto`) | — (palette) | `panel_view_back` / `panel_views` / `panel_fold_when_empty` |
 | All agents (every tab, the longest waiting first) | Ctrl+Shift+A | `all_agents` |
 | Sessions: every Claude Code conversation (open, continue, fork) | Ctrl+Shift+O | `sessions` |
 | Processes of this tab's session (`x` ends the selected one) | Ctrl+Shift+K | `processes` |
 | Fleet: every machine's sessions and workers, and who waits for you | Ctrl+Shift+F | `fleet` |
 | Git: repositories, their state, log and diffs (read only) | — (palette) | `git` |
+| Workflow graph: this tab's steps in columns by what each waits for (`sidebar-panel = on`; Enter on a step in the panel's Workflow view opens it too) | — (palette) | `workflow_graph` |
 | Save tabs as the set "saved" | — (palette) | `save_tabs` |
 | Open saved tabs | — (palette) | `open_saved_tabs` |
 | Open the previous run's tabs | — (palette) | `open_previous_tabs` |
@@ -382,6 +388,8 @@ keybind = ctrl+shift+n=new_tab
 | `settings-button` | `auto` / `always` / `never` — the dim ⚙ that opens the settings: auto: always in a Claude Code tab's status row, in other tabs only while the pointer is near the bottom-right corner; always: in other tabs whenever the pointer is in the window; never: no button (Ctrl+, and the palette's "Settings" stay) | `auto` |
 | `pane-min-cols` | columns (40–400): the narrowest pane beside another; two panes side by side need twice this plus one column (the docked sidebar undocks first), else only the focused pane is shown | `80` |
 | `tab-max-width` | columns (12–120): the widest a tab grows to show its whole name; tabs are as wide as their names need up to this, and the widest give way first when the row is short | `60` |
+| `git-strip` | `off` / `auto` — auto: a narrow strip of the git graph on the left of the window (Ctrl+Shift+B shows or hides it, Ctrl+Shift+[ narrow, Ctrl+Shift+] wide with the subjects, a drag of its line sets the width), only while the chat keeps 80 columns and the sidebar is docked or hidden by you; a click on a commit opens the Git screen; off: nothing changes | `off` |
+| `sidebar-panel` | `off` / `on` — on: the bottom of the docked sidebar becomes a free panel under a dim split row, showing the Workflow (goal and steps) or the To-do list of the active tab (Ctrl+Shift+J next view, Ctrl+Shift+H fold or unfold, `+`/`-` with the sidebar focused or a drag of the split row set its height); the views are registered with `panel-view.NAME.*` and `panel-view-order` in your own config file only; off: nothing changes | `off` |
 | `scrollback-limit` | bytes of scrollback per session, as in Ghostty (plain bytes, `_` allowed; rows of 120 columns take ~1.1 KB, the default keeps ~11 000 of them) | `12000000` |
 | `copy-on-select` | `true` / `false` / `clipboard` — what a finished mouse selection is copied to, as in Ghostty: `true` the primary selection (pasted with a middle click; Linux), `clipboard` the primary selection and the clipboard, `false` nothing until Ctrl+Shift+C ([Selecting and copying](#selecting-and-copying)); Windows has no primary selection: `true` copies nothing there | `true` |
 | `selection-clear-on-typing` | `true` / `false` — a key that types something clears the selection (Esc and a click outside it always do) | `true` |
@@ -442,6 +450,13 @@ keybind = ctrl+shift+n=new_tab
 | `git-gitlab-hosts` | more host names the `glab` tool serves (self-managed GitLab), separated by commas, for the Git screen's hubs column (key H); gitlab.com needs no entry (file only) | empty: the Git screen's hubs column knows gitlab.com only |
 | `git-repos` | more folders the Git screen (palette "Git") lists, separated by commas: absolute folders inside git repositories; one that is not in a repository is counted on the screen's top line (file only); on a machine that others connect to, the same setting lists what its daemon offers the Git screen | empty: the Git screen lists the repositories of open tabs and tasks only |
 | `mcp-task-start` | `held` / `at-once` — a worker that a tool made through `haetty mcp --tasks` starts held: its session exists and the sidebar's Workers shows `held · by NAME · click to start`, but claude runs only after your click or Enter. `at-once` lets your window start it without the click; that is done only when the worker command is the plain `claude` and its arguments carry no `--dangerously-skip-permissions`, `--allow-dangerously-skip-permissions`, `--permission-mode` other than `default` or `plan`, `--settings`, `--allowedTools` or `--allowed-tools`, otherwise the worker stays held and the line says `at-once ignored`. A permission default set in Claude Code's own settings is not read by haetty and not seen: with such a default (for example bypass or auto), `at-once` runs an outside brief without questions (file only) | `held` |
+| `orch` | `off` / `on` — whether `haetty orch run` may start the queue's items (design/27); every other `haetty orch` command works while it is off. Only items the person added start by themselves; an item a Claude Code tab added waits for `haetty orch approve` (file only) | `off` |
+| `orch-active` | how many of the queue's workers may start or run at once (a whole number from 1 to 64) (file only) | `3` |
+| `orch-open` | how many of the queue's workers may be open at once, waiting ones included (a whole number from 1 to 256) (file only) | `6` |
+| `orch-per-hour` | how many of the queue's items may start within an hour (a whole number from 1 to 1000) (file only) | `12` |
+| `orch-max-attempts` | how often an item may start before a requeue or a recovery gives up on it (`gave_up`); haetty never retries by itself (a whole number from 1 to 20) (file only) | `3` |
+| `orch-start-grace` | seconds a started worker may go without a turn before the queue lists it as `no_turn_yet` (a whole number from 10 to 3600) (file only) | `120` |
+| `orch-resource.NAME` | how many units of the resource NAME the queue's items (`--needs NAME:N`) and `haetty orch slot run` may hold at once (a whole number from 0 to 64; `heavy` is 2 unless set; one line per resource) (file only) | `2` |
 | `notifications` | `true` / `false` — desktop notification (Linux `notify-send`) when Claude Code waits and the window is unfocused | `true` |
 | `observe-new-tabs` | `true` / `false` — new tabs start observable by `haetty screen` / `haetty events` ([Observing a tab](#observing-a-tab-read-only)) | `false` |
 | `observe-workers` | `true` / `false` — worker tabs ("New task", `haetty task new`) start observable, so a coordinating session can read them with `haetty screen` and `haetty wait event` | `false` |
@@ -660,6 +675,39 @@ ctx  42%  5h  12%  7d  30%  $  1.23  3 files changed · Ctrl+Shift+D
 Context use, 5-hour and 7-day limits, cost and files changed, in greys;
 colour 3 (brown/amber) from 80 %, colour 9 (red) from 95 %. "esc to interrupt" appears at the right
 while Claude Code works.
+
+**The git strip (`git-strip = auto`, off by default).** A strip on the left of the window shows the git log's graph of
+the active tab's repository: 12 columns of graph (`●` a commit, `○` a merge, HEAD's in the normal grey, lanes past the
+width cut with `…`), or 20 to 60 columns with the short id, the subject and the refs. Ctrl+Shift+B shows or hides it,
+Ctrl+Shift+[ selects the narrow width and Ctrl+Shift+] the wide one, a drag of its line sets the width (only an outline
+moves; one resize on release); your choice is kept. It shows only while the chat keeps 80 columns (two panes side by side:
+161) and the sidebar is docked or hidden by you, so from 134 window columns with the sidebar and 92 without; the diff
+dock has the room first. It never resizes a terminal by itself: a commit, a new branch or tab output changes what it
+shows, not its size. It reads `git log` (read only, no network) when it appears, on a tab or pane focus change, when
+the tab's folder changes, when a Claude Code turn ends, on window focus and at most once in 10 seconds, never while
+hidden. A click on a commit row opens the Git screen on that repository. Overlays (the diff, the Git screen, Fleet and
+the others) cover the chat area only: the strip stays beside them.
+
+**The sidebar panel (`sidebar-panel = on`, off by default).** The bottom of the docked sidebar becomes a panel under a
+dim `├───` split row: `sidebar-panel-rows` rows (14 by default, title row included, at least 5), the rest is the sidebar
+as before. It shows one view at a time: **Workflow** (a goal line and the steps of the active tab's task list, to-do
+list or Workflow phases, with `✓ ● ✗ ○ –`, `after 2` / `blocked by 3` notes and `└` for a step that depends on the one
+above it; a running Workflow's phases get their status from its journal while the view is open) or **To-do** (Claude
+Code's own list, flat, `[x]`, `●`, `[ ]`, with `2 of 6` in the title). Agents are never steps: they stay in the Agents
+section, and with the sidebar focused (Ctrl+Shift+E) a selected step that has an agent draws that agent's line in the
+strong grey and the other way round (an inferred link, equal titles, only when no exact link exists). Ctrl+Shift+J goes
+to the next view (the palette lists them by title; more views are registered with `panel-view.NAME.*` and
+`panel-view-order` in your own config file, never from anywhere else), Ctrl+Shift+H folds it to its title row or opens
+it again in every tab, a click on the title does the same, `+` and `-` with the sidebar focused change the height and a
+drag of the split row moves an outline and resizes once on release; ↑/↓ reach the panel's lines after the sidebar's.
+Under `auto` (the default; the palette's "fold when empty" returns to it) a tab's first frame decides once whether its
+panel is folded (nothing to show) or open; a workflow that appears later changes only the folded title row's text
+(`▸ Workflow  5 steps`), never the fold. A tab switch shows the other tab's decision; nothing else folds, opens,
+resizes or switches the panel, and it never resizes a terminal. In a window too short for the sidebar and the panel the
+panel gives up rows first (down to 5, then it folds to its title). Local tabs only: a remote tab says
+`remote: not shown`. It reads the tab's transcript on a thread (only the new bytes, when the tab's Claude Code state
+changes, on a tab switch and on window focus; never on a timer) and a Workflow's journal while the Workflow view is open;
+nothing of it is logged.
 
 **The sidebar (Ctrl+Shift+S).** From `sidebar-min-cols` (121) window columns on, a column of `sidebar-width` (42) on
 the right, for every tab, from the moment a tab opens: switching tabs or anything Claude Code does never resizes a

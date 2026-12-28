@@ -1,6 +1,78 @@
 # Changelog
 
-## After 0.13.0, on `main` once `haetty/programs` is merged, not released: the states of other agent programs (protocol 37)
+## After 0.13.0, on `main`, not released: `claude remote-control` in a haetty tab (rcproxy)
+
+**Fixed: `claude remote-control` stopped in a haetty tab** with "--settings before remote-control is not carried over" (the person's report from KDH02, 2026-12-26, branch `haetty/rcproxy`): haetty no longer puts its `--settings` before `remote-control` and its aliases `rc`, `remote`, `bridge`, nor before `accept-program`, `daemon`, `sandbox`, `project`, in a shell tab (the proxy) or in a tab started as `claude remote-control`; `claude --remote-control NAME` is a conversation and keeps haetty's settings.
+
+## After 0.13.0, on `main`, not released: a faster Git screen after files' times change (candidate G6A)
+
+When a local repository's status takes a second or more, the Git screen refreshes git's index once (`git update-index
+-q --refresh`, the write a plain `git status` does), so the next reads stop re-hashing files whose content did not
+change. Nothing visible changes; remote repositories are never written. Record `docs/history/2026-12-26-g6a.md`.
+
+## After 0.13.0, on `main`, not released: a queue of tasks, `haetty orch` (stage OQ1, off by default)
+
+No protocol change, no screen. Records `docs/history/2026-12-25-orch.md` and design/27 (design/22 on its branch);
+the open questions are waiting items 120 to 127.
+
+**New: `haetty orch`, a queue that starts registered tasks in order** (the person's approval of 2026-12-25: only the
+person's items start by themselves, built on `haetty/orch` and off by default).
+- `haetty orch add|list|show|edit|cancel|skip|approve|accept|requeue|pause|resume|stop [--close]|decisions|status|
+  run [--once]|wait|log [--follow]|slot run`: items with dependencies, slots and resources, a brake, and a runner
+  `haetty orch run` in the foreground, one per machine, that looks every 2 s and starts an item with the code of
+  `task new`. Every command but the runner's starts works while it is off.
+- New settings, in your own config file only: **`orch`** (`off` / `on`, default `off`), `orch-active` (3),
+  `orch-open` (6), `orch-per-hour` (12), `orch-max-attempts` (3), `orch-start-grace` (120 s) and `orch-resource.NAME`.
+- A command run inside a Claude Code session acts at grade plan: its items wait for the person's
+  `haetty orch approve qN --seen V`, and an item changed after its approval waits again. haetty answers no
+  permission question or dialog for anyone and adds no permission flag.
+- The queue lives in `<state>/orch/` (`queue.json`, a journal, `events.log`); a damaged middle journal line refuses
+  every write until the person looks.
+
+**Changed with the queue off too: `haetty task new` and the task lock.**
+- A task lock whose holder has ended is taken over at once instead of after a minute.
+- A task id whose `task/tN-*` branch or `tN-*` folder is left over is skipped (up to 100 ids).
+- On Windows, a lock file being deleted while a new task is made is waited on as busy (up to 1 s), not refused
+  (`windows/2026-12-27-tasks-lock`).
+- An old lock that cannot be removed (a read-only folder) no longer spins: it ends in "another task is being made:
+  try again" after the usual wait.
+
+## After 0.13.0, on `main`, not released: the window layout's git strip and sidebar panel (stage LY)
+
+No protocol change; both new settings are off by default, so no existing frame changes. Records
+`docs/history/2026-12-25-ly.md`, design/25 and design/26 (proposed).
+
+**New: a Workflow and To-do panel at the bottom of the sidebar** (stage LY2, the person's approval of design/25 and
+DESIGN §2.1 of 2026-12-25; off by default; waiting item 42, answer (c)).
+- New setting **`sidebar-panel`** (`off` / `on`, default `off`; with `off` every frame is as before). With `on` the
+  bottom of the docked sidebar is a panel under a dim split row (`sidebar-panel-rows`, 14 rows by default, 5 at least):
+  **Workflow** (the active tab's goal and steps, from its task list, to-do list or Workflow phases) or **To-do** (Claude
+  Code's own list). A running Workflow's phases show `●`, `✓` and `✗` from the run's journal while the view is open.
+  Ctrl+Shift+J goes to the next view, Ctrl+Shift+H folds or opens the panel in every tab, `+`/`-` with the sidebar focused
+  or a drag of the split row change its height; a click on its title folds it. Under `auto` a tab's first frame decides
+  once whether its panel is folded (nothing to show) or open; nothing else folds, opens or resizes it, and it never
+  resizes a terminal. Views are registered with `panel-view.NAME.*` and `panel-view-order` in your own config file only.
+- It reads the tab's transcript on a thread, only the new bytes, when the tab's Claude Code state changes, on a tab
+  switch and on window focus; never on a timer; remote tabs say `remote: not shown`. Nothing of it is logged.
+- A window too short for the sidebar and the panel makes the panel give up rows first (down to 5, then its title row
+  alone). With the panel off too, a sidebar section that has a title but no room for a row keeps its title with a dim
+  count, and Workers and Log keep their title while one fits.
+
+**New: a git strip on the left of the window** (stage LY1, the person's approval of design/25 and DESIGN §2.1 of 2026-12-25;
+off by default). Record `docs/history/2026-12-25-ly.md`.
+- New setting **`git-strip`** (`off` / `auto`, default `off`; with `off` nothing changes). With `auto` a strip of the
+  git log's graph of the active tab's repository runs down the left edge: 12 columns of graph, or 20 to 60 with the short
+  id, subject and refs. Ctrl+Shift+B shows or hides it, Ctrl+Shift+[ selects the narrow width and Ctrl+Shift+] the wide
+  one, a drag of its line sets the width (the outline moves, one resize on release); all are in the palette and
+  rebindable, and while `git-strip = off` they only say so. Your choice is kept in the `ui` state file.
+- It shows only while the chat keeps 80 columns (two panes side by side: 161) and the sidebar is docked or hidden by you,
+  never while a narrow window undocked the sidebar; the diff dock has the room first. A commit, a new branch or tab
+  output never resizes anything: the programs get one resize for each act of yours.
+- It reads `git log` (read only, no network) when it appears, on a tab switch or pane focus change, when the tab's folder
+  changes, when a Claude Code turn ends, on window focus, and at most once in 10 seconds; never while hidden, never on a
+  timer. A click on a commit row opens the Git screen on that repository (the commit is not selected there yet).
+
+## After 0.13.0, on `main`, not released: the states of other agent programs (protocol 37)
 
 **New: the state of agy, OpenCode and Codex tabs** (the person 2026-12-27; protocol 37, after 35 and 36 kept for the remote-desktop stages; setting `programs`, default `off`).
 - With `programs = on`, a tab running one of these programs shows its state (`working`, `waits`, `asks`, `done`,
@@ -122,6 +194,10 @@ about 300 ms after the first frame, and keys typed in between are dropped (the p
 **Fixed on Windows: a dispatch mark or pending task could be lost** when two haetty processes wrote `dispatch.json`
 at the same moment: creating the lock file while the other writer deleted it gave "access denied", which ended the
 write instead of waiting for the lock (`windows/2026-12-24-wincheck`).
+
+**Fixed: a config file saved with a UTF-8 byte-order mark keeps its first line.** Editors and commands on Windows that
+start a UTF-8 file with U+FEFF (Notepad, Windows PowerShell 5.1's `Set-Content -Encoding utf8`) no longer lose line 1
+as `unknown setting "\u{feff}…"` (`windows/2026-12-28-config-bom`).
 
 **Checks:**
 - `scripts/e2e/windows/daemon-crash.ps1` and `daemon-kill-shells.ps1` open their window on a desktop of their own too

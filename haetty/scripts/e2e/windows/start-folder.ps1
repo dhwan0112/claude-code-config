@@ -75,3 +75,4 @@ Check "start-folder = home written in the file wins over a terminal start" (Firs
 Check "--start-folder launch wins over a shortcut-like start" (First-Folder "e" $false "$W\launch" "" @("--start-folder", "launch")) "$W\launch"
 Check "a restored tab reopens in its own folder, from a terminal too" (First-Folder "f" $true "$W\launch" "" -Restore) "$W\other"
 Total "start-folder (Windows)"
+exit (Get-HaettyFailed)
