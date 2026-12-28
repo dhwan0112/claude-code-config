@@ -73,7 +73,7 @@ if ($rest.Count -gt 0) { $startArgs.ArgumentList = $rest }
 try { $g = Start-Process @startArgs }
 catch { Write-Host "dev-run: cannot start ${bin}: $($_.Exception.Message)"; exit 4 }
 if (-not $g) { Write-Host "dev-run: cannot start $bin"; exit 4 }
-$name = Split-Path -Leaf $pipe
+$name = [IO.Path]::GetFileName($pipe)
 for ($i = 0; $i -lt 40 -and -not ([IO.Directory]::GetFiles('\\.\pipe\') -contains "\\.\pipe\$name"); $i++) { Start-Sleep -Milliseconds 250 }
 if ([IO.Directory]::GetFiles('\\.\pipe\') -contains "\\.\pipe\$name") { "started: dev window pid $($g.Id), dev daemon on $pipe" }
 else { Write-Host "dev-run: the dev daemon pipe did not appear"; exit 4 }
