@@ -125,8 +125,8 @@ fn edit_pre(dir: &Path) -> String {
     let f = dir.join("a.txt");
     std::fs::write(&f, "x\n").unwrap();
     format!(
-        r#"{{"session_id":"s","tool_name":"Edit","tool_use_id":"t2","tool_input":{{"file_path":"{}","old_string":"x","new_string":"y"}}}}"#,
-        f.to_string_lossy().replace('\\', r"\\")
+        r#"{{"session_id":"s","tool_name":"Edit","tool_use_id":"t2","tool_input":{{"file_path":{:?},"old_string":"x","new_string":"y"}}}}"#,
+        f.to_string_lossy()
     )
 }
 
