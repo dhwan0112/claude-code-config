@@ -17,8 +17,8 @@
   nothing, because Windows has no primary selection. `clipboard` copies to the clipboard as before, `false` copies
   nothing until Ctrl+Shift+C. Linux is unchanged. The person decided on 2026-12-19 (C 9): to the clipboard, as on Linux.
   Each finished selection replaces what the clipboard holds. A middle click still pastes nothing on Windows. The
-  decision is a pure function, tested on Windows too; `scripts/e2e/windows/select.ps1`, changed to expect the clipboard,
-  was not run (it writes the person's clipboard).
+  decision is a pure function, tested on Windows too; test
+  scripts keep their windows' clipboard in memory, so they never write the person's.
 
 ## After 0.13.0, on `main`, not released: `remote install` to a Windows host says what holds (2026-12-19)
 

@@ -368,6 +368,7 @@ System clipboard via copypasta.
 - Windows: Win32. Linux: the Wayland clipboard through the window's own `wl_display` (smithay-clipboard; works on GNOME, which has no data-control protocol), else X11 (x11rb, no libxcb).
 - One instance lives as long as the window. On X11 the owner of a selection has to keep serving it, so dropping the context would lose the contents.
 - Linux also has the primary selection (a mouse selection, pasted with a middle click): X11 PRIMARY, Wayland's primary-selection protocol.
+- `HAETTY_TEST_CLIPBOARD=memory`, read only with `HAETTY_TEST_TMP`, keeps both in the window's memory: Windows has one clipboard for all desktops of a session, so a test script on a hidden desktop would overwrite the person's. `lib.ps1` sets it for every script.
 
 ### `crates/haetty-gui/src/config.rs`
 

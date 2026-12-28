@@ -6,7 +6,6 @@ if (-not $W) { throw "select.ps1: no run folder (lib.ps1 failed)" }
 [void](New-Fakes)
 $env:HAETTY_DUMP_FRAME = "$W\f.ppm"
 $clip0 = Clip-Seq
-$clipText = Get-Clipboard -Raw -ErrorAction SilentlyContinue
 "restore-tabs = false" | Set-Content "$W\cfg\config" -Encoding ascii
 $R = "$W\work"; New-Item -ItemType Directory -Force "$R\src" | Out-Null
 $LONG = "long-" + ("x" * 140) + "-end"
@@ -109,8 +108,7 @@ Keys "cls & for /L {%}i in {(}1,1,400{)} do @echo {%}i{ENTER}" 2500
 $c = Copied { Drag-Cells 0 3 2 0 "" 2000 }
 if ($c -match '^(\d+) Clipboard$' -and [int]$Matches[1] -gt 130) { Ok "a drag onto the tab bar scrolls into the scrollback: $c bytes, more than the screen holds" } else { Bad "autoscroll" $c }
 } catch { Script-Error $_ } finally { Stop-All }
-if ((Clip-Seq) -ne $clip0) { Ok "the clipboard's sequence number changed: copy-on-select wrote it (the clipboard's text is put back below)" } else { Bad "clipboard" "sequence $clip0 unchanged: copy-on-select wrote nothing to the clipboard" }
-if ($null -ne $clipText) { Set-Clipboard -Value $clipText }
+if ((Clip-Seq) -eq $clip0) { Ok "the system clipboard was not touched (its sequence number is unchanged; the copies went to the window's own test clipboard)" } else { Bad "clipboard" "the sequence number changed: this run, or another program meanwhile, wrote the system clipboard" }
 Total "select (Windows)"
 Complete-HaettyRun (Get-HaettyFailed)
 exit (Get-HaettyFailed)

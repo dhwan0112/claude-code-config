@@ -97,7 +97,11 @@ Branch `windows/2026-12-29-choices-r`: `main` at `f3ff0553` with this branch's t
 - Run on Windows: `cargo clippy --workspace --all-targets -- -D warnings` clean; `cargo test --workspace --lib --bins`:
   every test passed but `reftest::reference_frames`, which fails on `main` too: only the `layout-*` frames, not recorded
   for Windows yet, are missing.
-- Not run: `select.ps1` and the balloon. Windows has one clipboard for all desktops of a session, so a script that drags
-  over text now overwrites the person's clipboard, on a hidden desktop as well: `select.ps1`, which puts text (not
-  another format) back, and `inline-diff.ps1`, which does not. Neither runs beside the person until that is settled.
+- Windows has one clipboard for all desktops of a session, so a script that drags over text (`select.ps1`,
+  `inline-diff.ps1`) would overwrite the person's clipboard, on a hidden desktop as well. `HAETTY_TEST_CLIPBOARD=memory`
+  (read only with `HAETTY_TEST_TMP`) keeps a test window's clipboard in its own memory; `lib.ps1` sets it for every
+  script, and `select.ps1` now checks that the system clipboard's sequence number did not change.
+- `remote-install.ps1` expected the old refusal of a Windows host; it expects the new one.
+- Not run: the balloon (it can only be seen); `select.ps1`, `inline-diff.ps1` and `remote-install.ps1` after these
+  changes.
 - Step 1: the person reopened C 7 on 2026-12-29 (Windows as a `remote install` target), so its text may change again.
