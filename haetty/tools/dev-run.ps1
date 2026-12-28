@@ -68,8 +68,12 @@ foreach ($r in $rows) { "{0,-14} {1,-60} {2}" -f $r[0], $r[1], $r[2] }
 "version: $ver"
 if ($pipe -ieq "\\.\pipe\haetty-$sid") { Die "same pipe as the stable instance" }
 if ($CheckOnly) { "dev-run: checks passed (-Check: not started)"; exit 0 }
-$g = Start-Process -FilePath $bin -ArgumentList $rest -PassThru
-$name = Split-Path -Leaf $pipe
+$startArgs = @{ FilePath = $bin; PassThru = $true; ErrorAction = "Stop" }
+if ($rest.Count -gt 0) { $startArgs.ArgumentList = $rest }
+try { $g = Start-Process @startArgs }
+catch { Write-Host "dev-run: cannot start ${bin}: $($_.Exception.Message)"; exit 4 }
+if (-not $g) { Write-Host "dev-run: cannot start $bin"; exit 4 }
+$name = [IO.Path]::GetFileName($pipe)
 for ($i = 0; $i -lt 40 -and -not ([IO.Directory]::GetFiles('\\.\pipe\') -contains "\\.\pipe\$name"); $i++) { Start-Sleep -Milliseconds 250 }
 if ([IO.Directory]::GetFiles('\\.\pipe\') -contains "\\.\pipe\$name") { "started: dev window pid $($g.Id), dev daemon on $pipe" }
 else { Write-Host "dev-run: the dev daemon pipe did not appear"; exit 4 }

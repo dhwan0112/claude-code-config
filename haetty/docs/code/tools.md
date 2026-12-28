@@ -802,7 +802,7 @@ HAETTY_TEST_TMP=/tmp/haetty-test tools/test-check-waits.sh
 
 ### `tools/test-dev-run.ps1`
 
-Self-test of `tools/dev-run.ps1` (`-Check` only: no window, no build): `LOCALAPPDATA` and `APPDATA` point into the test run, so the "stable" and "dev" directories are fakes there. Needs a Windows `haetty.exe` (`-Exe`; the build of this tree), copied to the fake dev bin folder. Run with pwsh from the WSL checkout:
+Self-test of `tools/dev-run.ps1` (no window, no build): `LOCALAPPDATA` and `APPDATA` point into the test run, so the "stable" and "dev" directories are fakes there. Checks `-Check` with a Windows `haetty.exe` (`-Exe`; the build of this tree) copied to the fake dev bin folder, plus a windowless fake binary on its own test pipe under Windows PowerShell 5.1 (empty argument list and failed `Start-Process`). Run with pwsh from the WSL checkout:
 
 ```text
 $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File tools\test-dev-run.ps1 -Exe <haetty.exe>
