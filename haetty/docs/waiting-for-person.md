@@ -2,7 +2,7 @@
 
 What a session needs from the person, one question each: what is needed, and what follows from each answer. Work
 that is not blocked goes on meanwhile. An answered question moves, with the answer verbatim, into the record of its
-stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-12-21-decisions.md`; 24 and 25 in `history/2026-12-21-decisions-24-25.md`; 28 in `history/2026-12-23-rel121.md`; 30 in `history/2026-12-24-windows-termfolder.md`; the earlier 33 (design 20) in `history/2026-12-24-design20-decisions.md`; 32 in `history/2026-12-24-g3.md`; the later 33 (G4) in `history/2026-12-25-g4.md`; 34 in `history/2026-12-25-g5.md`; 35 (MV1) in `history/2026-12-24-mv1.md`; TV1's 33 in `history/2026-12-24-tv1.md`; TV2's 35, 39 and 61 in `history/2026-12-24-tv2.md`; 42 in `history/2026-12-24-mw1.md`; 56–60 (tab widths) in `history/2026-12-26-tabwidth.md`; 100 and 102 to 108 in `history/2026-12-27-programs.md`; stage LY's answered items (numbered 35 to 41, then 36 to 42 on its branch) in `history/2026-12-25-ly.md`; stage OQ1's answered 43 to 45 and 54 to 57 (its branch's numbers) in `history/2026-12-25-orch.md`, and its open 46 to 53 are 120 to 127 here.
+stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-12-21-decisions.md`; 24 and 25 in `history/2026-12-21-decisions-24-25.md`; 28 in `history/2026-12-23-rel121.md`; 30 in `history/2026-12-24-windows-termfolder.md`; the earlier 33 (design 20) in `history/2026-12-24-design20-decisions.md`; 32 in `history/2026-12-24-g3.md`; the later 33 (G4) in `history/2026-12-25-g4.md`; 34 in `history/2026-12-25-g5.md`; 35 (MV1) in `history/2026-12-24-mv1.md`; TV1's 33 in `history/2026-12-24-tv1.md`; TV2's 35, 39 and 61 in `history/2026-12-24-tv2.md`; 42 in `history/2026-12-24-mw1.md`; 56–60 (tab widths) in `history/2026-12-26-tabwidth.md`; 100 and 102 to 108 in `history/2026-12-27-programs.md`; stage LY's answered items (numbered 35 to 41, then 36 to 42 on its branch) in `history/2026-12-25-ly.md`; stage OQ1's answered 43 to 45 and 54 to 57 (its branch's numbers) in `history/2026-12-25-orch.md`, and its open 46 to 53 are 120 to 127 here; 81 (the Windows frames) in `history/2026-12-28-batch2.md`.
 
 ## Open
 
@@ -224,25 +224,6 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
      are re-recorded again under the same font-only checks.
    - 2026-12-26: the person chose (가), the drawn marks (`e1abb4b`, record `history/2026-12-26-fp-draw.md`), for ○ ◌ ● □ ▸ ▾ ⚙
      and ✓; the other details listed here (Hangul size, plain text in Plex) have no answer yet.
-81. **FP and tab widths: the Windows frames to re-record (42 with FP, 12 with tab widths alone)** (2026-12-27, the merge of FP onto MW1, record
-   `history/2026-12-26-fp-draw.md`, "Windows items").
-   - Seen: the drawn marks change Windows reference frames; Windows frames are recorded on the Windows PC. The person
-     said on 2026-12-26 not to re-record them in this merge and to keep them as a waiting item. The Windows PC's check
-     of `haetty/fp` `a8309ac` (2026-12-27, relayed by the Windows coordinating session; its record goes to
-     `windows/2026-12-27-fp`) counts 34, not the record's 33: the Windows-only scene `tabs-console-host` changes too
-     (one cell). Seven `git-*` Windows frames are not committed on Windows at all yet.
-   - Also seen there: with IBM Plex installed per user (`%LOCALAPPDATA%\Microsoft\Windows\Fonts`), `tools\gate.ps1`
-     does not see it, because the test environment redirects `LOCALAPPDATA`; frames recorded in Plex would then be
-     skipped there unless Plex is installed for all users or `HAETTY_FONT_DIR` is given, and frames kept in Cascadia
-     Mono need the 34 re-recorded. Which font the Windows frames use goes with this question.
-   - 2026-12-27, the first batch (FP on tab widths): the Windows PC counts 42 recorded Windows frames that differ on
-     `haetty/fp-r2` (item 81's 34 and tab widths' 12, four in both; 28 stay equal; `hangul-fp-r` changes none), and on the
-     batch's first step (tab widths, no FP) 12: `tabs`, `tabs-console-host`, `integrated-tabs`, `ssh-tab-lost`,
-     `remote-tab-lost`, `remote-tab-asks`, `remote-tab-ts`, `remote-tab-refused`, `remote-tab-update`,
-     `remote-tab-sidebar`, `processes-list`, `processes-sidebar`, all in the tab row. Nothing was recorded.
-   - Needed: when and where they are re-recorded (the Windows PC, under FP's font-only procedure), or that they stay.
-   - Follows: until then `reftest::reference_frames` on Windows fails in those scenes once FP is on `main`; the
-     CHANGELOG says "Windows: unverified".
 54. **design/26: more views for the free panel, how they are configured, latency and memory work** (2026-12-26, stage
    LY, `design/26-panel-views-latency-memory.md`, proposed; nothing built).
    - Needed: the answers to §26.5's Q1 to Q11. In short, recommended: (Q1) add the kinds `usage`, `notes` and `tail`,
