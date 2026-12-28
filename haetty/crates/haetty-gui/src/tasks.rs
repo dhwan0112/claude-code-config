@@ -419,7 +419,7 @@ mod tests {
         let top = r.to_string_lossy().into_owned();
         let draft = |n: usize| Draft { title: format!("job {n}"), ..Default::default() };
         let make = |n: usize| {
-            let end = Instant::now() + Duration::from_secs(60);
+            let end = Instant::now() + Duration::from_secs(30);
             loop {
                 match create_by(&dir, &draft(n), &top, "main", "bot", Some(3)) {
                     Err(e) if e == "another task is being made: try again" && Instant::now() < end => {}
