@@ -6,6 +6,9 @@ Branch `windows/2026-12-27-handover-s1`, from `main` `efac9f67`. Written on the 
 North star: point 3 (optimised for Claude Code, many jobs at once): an update that does not end the running
 sessions. This stage builds no product feature; it is a prototype that says what such an update needs.
 
+Where it runs: only inside the unit tests of the daemon crate. That is narrower than what the person approved for
+the stage ("dev instance only"): no haetty instance, dev or stable, contains or runs any of it.
+
 ## The person's words
 
 - Item 29: "끊김 없는 업데이트는 1단계 시제품까지, 후보 검사 뒤 새 가지에서 합니다. design/07도 맞춥니다. 2단계는
@@ -139,7 +142,18 @@ neither daemon. That was the one exception to the person's condition, and it is 
    receiver's endpoint. With a real program every report after the move would reach the giver and be dropped
    there, the turn's end included, so the receiver would go on holding program input after an answered question.
    design/07 §9.2 ("Hooks") has the general point; it is part of the first stage 2 decision.
-6. **Order of events across a real move is measured for one event only.** With a real session the test lets the
+6. **The other programs' reports, on main since the merge of 2026-12-29.** Main now marks Codex, agy and OpenCode
+   sessions (the programs line). Read in the code at `5b0ea439`, not tested by the prototype, whose sessions are
+   Claude Code's or plain shells. Codex and agy report through the same `Hook` message as Claude Code, to the
+   endpoint their environment names (`claude_report` passes a report whose name has a colon to `program_report`):
+   after a move they reach the giver and are lost exactly as Claude's are (residual 5). OpenCode is different:
+   its mark comes from an event stream the daemon itself reads (`run_programs`' provider) and from the session's
+   own screen events. The screen events follow the session's route to the receiver; the stream is each daemon's
+   own, so the receiver marks the session only if it reads a stream itself, and the daemons of the tests read
+   none. The periodic look at a marked session's processes (`watch_programs`) runs over the daemon's own table and
+   so goes with the session. The fields these use (`opencode_session`, `codex_turn`, `activity`, the mark in
+   `info`) are in the session value and move with it.
+7. **Order of events across a real move is measured for one event only.** With a real session the test lets the
    program end while its route is parked and shows that the exit, which waited in the buffer, is recorded by the
    receiver. The order of several parked events is measured on `Route` alone, with plain events; a real session
    gives at most one wakeup until the daemon has taken its snapshot, and no second kind of event could be produced
@@ -243,6 +257,16 @@ The checks ran on the working tree on top of `efac9f67`, before the commits.
 | `bash tools/check-comments.sh` | comments: 0 in 519 files |
 | `python tools/check-docs.py` | 0 problems |
 | `python tools/check-test-portability.py` | 0 found |
+
+The counts above are on the branch's first base, `efac9f67` (`258fdb2c`): 103 daemon unit tests, the 14 and 89
+others. After the merge of main `5b0ea439` (merge commit `cad325a1`, 2026-12-29) the same commands on Windows:
+clippy `-p haetty-daemon --all-targets -- -D warnings` rc 0; the daemon's unit tests 136 passed, 0 failed (the 14
+and 122 of main's); `cargo build --workspace --all-targets` rc 0; `cargo test --workspace --lib --bins
+--no-fail-fast` 1913 passed, 1 failed, 18 ignored. The one failure is a wavering test of main, in a crate the
+branch does not touch: `tasks::tests::creators_in_parallel_get_distinct_ids_and_the_limit_holds`
+(`crates/haetty-gui/src/tasks.rs:425`, `called Result::unwrap() on an Err value: "another task is being made: try
+again"`); run alone five more times it passed four times and failed once. In the merge `run_full` became a
+wrapper: the door and the panic hook are now in `run_gated`.
 
 All fourteen tests passed at their first run; none was changed to make it pass. After the independent read one
 helper changed (`program_write_is_denied` and the look after a later line, "Choices made"); the two test commands

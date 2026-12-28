@@ -215,7 +215,10 @@ possible.
    editor server, a proxied session (every tab created with Claude
    integration whose program is not Claude Code), a session with a queued
    message or an open ask in the book, and a session the daemon is typing
-   a message into.
+   a message into. And before any handle passes, the two processes must
+   prove to each other who they are; stage 1 shows nothing about that (its
+   two daemons are threads of one process), and how it is done is not
+   designed here.
 3. **Not (a).** Speaking several protocol versions for good costs more than
    a one-time handover, and old daemons would keep old bugs alive.
 
