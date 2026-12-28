@@ -87,3 +87,4 @@ grep -q "secret-value" $W/gui.log $W/state/*.log 2>/dev/null && bad "values" "in
 kill $GP 2>/dev/null; haetty_reap 20 $GP
 haetty_stop_daemon "$BIN"
 echo "TOTAL connrun: $P passed, $F failed"
+exit $((F > 0))

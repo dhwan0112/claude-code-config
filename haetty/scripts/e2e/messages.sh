@@ -124,3 +124,4 @@ grep -rq "message_delivered" $W/state 2>/dev/null && ok "event log: message line
 kill $GP 2>/dev/null; haetty_reap 20 $GP
 haetty_stop_daemon "$BIN"
 echo "TOTAL msgrun: $P passed, $F failed"
+exit $((F > 0))

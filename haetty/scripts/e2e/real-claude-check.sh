@@ -38,3 +38,4 @@ grep -q -- '--settings' $W/claude-raw.log && ok "the raw versions/X.Y.Z path, wi
 kill $GP 2>/dev/null; haetty_reap 20 $GP
 haetty_stop_daemon "$BIN"
 echo "TOTAL realcheck: $P passed, $F failed"
+exit $((F > 0))
