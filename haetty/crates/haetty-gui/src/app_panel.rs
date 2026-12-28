@@ -268,10 +268,11 @@ impl Win {
         h: usize,
         g: Greys,
     ) -> (Vec<Vec<Cell>>, Vec<(usize, Hit)>) {
-        let Some((top_h, n)) = self.panel_split(h) else { return sidebar::draw(&m, w, h, g) };
+        let devices = self.device_rows();
+        let Some((top_h, n)) = self.panel_split(h) else { return sidebar::draw_with(&m, &devices, w, h, g) };
         let uid = self.tab().uid;
         let folded = self.panel.folded_in(uid);
-        let Some(view) = self.panel.current() else { return sidebar::draw(&m, w, h, g) };
+        let Some(view) = self.panel.current() else { return sidebar::draw_with(&m, &devices, w, h, g) };
         let tab = self.tab();
         let remote = tab.remote.is_some();
         let data = self.panel.tabs.get(&uid).and_then(|t| t.snap.as_ref());
@@ -296,7 +297,7 @@ impl Win {
         let (keys, raw) = (m.keys, m.selected);
         m.keys = false;
         m.selected = None;
-        let (mut top, hits) = sidebar::draw(&m, w, top_h, g);
+        let (mut top, hits) = sidebar::draw_with(&m, &devices, w, top_h, g);
         let (_, panel_hits) = paneldraw::rows(&plain, w, n, g);
         let total = hits.len() + panel_hits.len();
         let at = keys.then(|| raw.unwrap_or_else(|| sidebar::start(&hits)).min(total.saturating_sub(1)));
@@ -306,7 +307,7 @@ impl Win {
             Some(i) if i < hits.len() => {
                 m.keys = true;
                 m.selected = Some(i);
-                top = sidebar::draw(&m, w, top_h, g).0;
+                top = sidebar::draw_with(&m, &devices, w, top_h, g).0;
                 if let Some((_, Hit::Agent(id))) = hits.get(i) {
                     mark = Some(id.clone());
                 }

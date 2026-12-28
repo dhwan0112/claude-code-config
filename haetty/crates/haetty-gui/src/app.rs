@@ -43,6 +43,8 @@ use haetty_cc::orch::{self, WorkerState};
 
 #[path = "app_conn.rs"]
 mod app_conn;
+#[path = "app_devices.rs"]
+mod app_devices;
 #[path = "app_fleet.rs"]
 mod app_fleet;
 #[path = "app_git.rs"]
@@ -79,6 +81,8 @@ mod app_sidebar;
 mod app_strip;
 #[path = "app_tabs.rs"]
 mod app_tabs;
+#[path = "app_transfer.rs"]
+mod app_transfer;
 #[path = "app_windows.rs"]
 mod app_windows;
 
@@ -136,6 +140,7 @@ pub enum UserEvent {
     Answer(Option<String>, Box<haetty_proto::query::Answer>),
     HostSessions(String, Option<Vec<SessionInfo>>),
     Git(crate::gitscreen::Event),
+    Transfer(crate::transferrun::Event),
     Strip(crate::gitstrip::Read),
     Panel(app_panel::PanelRead),
     PanelFile(app_panel::PanelFile),
@@ -145,10 +150,11 @@ pub enum UserEvent {
 #[derive(Debug)]
 pub enum SidebarEvent {
     Record(String, Result<crate::agentview::Record, String>),
-    Hosts(Vec<crate::hosts::Host>, Option<crate::tailnet::Tailnet>),
+    Hosts(Vec<crate::hosts::Host>, Option<crate::tailnet::Tailnet>, Vec<(String, crate::hosts::Resolved)>),
     Ping(String, String),
     Tailnet(Option<crate::tailnet::Tailnet>),
     TsTried(crate::hosts::Host, bool, crate::tsway::Target, crate::tsway::Tried),
+    Devices(u64, Vec<(String, crate::hosts::Resolved)>, Vec<crate::hosts::Host>),
 }
 
 pub struct App {
@@ -596,6 +602,8 @@ struct Win {
     fleet_local: Vec<SessionInfo>,
     fleet_last: std::collections::HashMap<String, app_fleet::Kept>,
     host_view: Option<crate::hostview::HostView>,
+    devices: app_devices::Devices,
+    transfers: app_transfer::Transfers,
     tailscale_change: Option<String>,
     tailscale_sudo: bool,
     sessions_index: haetty_cc::convo::Index,
@@ -881,6 +889,8 @@ impl App {
             fleet_local: Vec::new(),
             fleet_last: std::collections::HashMap::new(),
             host_view: None,
+            devices: app_devices::Devices::load(),
+            transfers: app_transfer::Transfers::default(),
             tailscale_change: None,
             tailscale_sudo: false,
             sessions_index: haetty_cc::convo::Index::default(),
@@ -1689,6 +1699,8 @@ impl Win {
             return;
         }
         self.tab().session.handle.focus(false);
+        let left = self.tab().uid;
+        self.devices.left(left);
         self.panes.select(self.tabs[i].uid);
         self.active = i;
         self.sel = None;
@@ -2242,7 +2254,11 @@ impl Win {
             Action::Copy => self.copy_selection(app_select::Target::Clipboard),
             Action::Paste => {
                 if let Some(text) = self.clipboard.get() {
-                    if self.tab().exited.is_some() || self.sidebar_keys() || self.view_blocks(true) {
+                    if (origin == Origin::Human && self.transfer_paste(&text))
+                        || self.tab().exited.is_some()
+                        || self.sidebar_keys()
+                        || self.view_blocks(true)
+                    {
                     } else if origin == Origin::Program && self.tab().asking() {
                         self.show_hint("not sent: a permission dialog is open or was just answered — type it".into());
                     } else {
@@ -2416,6 +2432,10 @@ impl Win {
             Action::Sessions => self.open_sessions(),
             Action::Connections => self.open_connections(),
             Action::Hosts => self.open_hosts(),
+            Action::DevicesPin => self.devices_pin_active(),
+            Action::TransferSend => self.transfer_open(None, true, vec![]),
+            Action::TransferGet => self.transfer_open(None, false, vec![]),
+            Action::Transfers => self.transfer_list(),
             Action::Processes => self.open_processes(),
             Action::Fleet => self.open_fleet(),
             Action::Git => self.open_git(),
@@ -2524,6 +2544,7 @@ impl Win {
             _ if self.settings_panel.is_some() => Overlay::Settings,
             _ if self.palette.is_some() => Overlay::Palette,
             _ if self.diff.is_some() && !self.dock_open() => Overlay::Diff,
+            _ if self.transfers.view.is_some() => Overlay::Transfers,
             _ if self.fleet_view.is_some() => Overlay::Fleet,
             _ if self.proc_view.is_some() => Overlay::Processes,
             _ if self.session_view.is_some() => Overlay::Sessions,
@@ -2793,6 +2814,11 @@ impl Win {
             rows
         });
         let agent_rows = match (&self.lesson_view, &self.agent_view) {
+            _ if self.transfers.view.is_some() => self
+                .transfers
+                .view
+                .as_ref()
+                .map(|v| (v.draw((self.grid.cols as usize).saturating_sub(docked), area, g), None)),
             _ if self.fleet_view.is_some() => self
                 .fleet_view
                 .as_ref()
@@ -3006,7 +3032,9 @@ impl Win {
             }
             let action = self.keys.action(&chord);
             if action.is_none() && (self.over_terminal() || self.sidebar_keys()) {
-                let taken = if self.fleet_view.is_some() {
+                let taken = if self.transfers.view.is_some() {
+                    self.transfer_key(&chord, input::palette_text(ev.text.as_deref()))
+                } else if self.fleet_view.is_some() {
                     self.fleet_key(&chord)
                 } else if self.proc_view.is_some() {
                     self.proc_key(&chord)
@@ -3406,7 +3434,7 @@ impl Win {
                     p.query.push_str(&text);
                     p.selected = 0;
                     self.recompose();
-                } else if self.git_text(&text) || self.diff_keys() || self.sidebar_keys() {
+                } else if self.transfer_text(&text) || self.git_text(&text) || self.diff_keys() || self.sidebar_keys() {
                 } else if !text.is_empty()
                     && self.tab().exited.is_none()
                     && !self.focused_empty()
@@ -3743,6 +3771,7 @@ impl ApplicationHandler<UserEvent> for App {
             win.window_quits();
             win.panel_prog_end(crate::panelview::Situation::Quit);
             self.exit_code = code;
+            win.transfers_end();
             el.exit();
             return;
         }
@@ -3787,6 +3816,10 @@ impl ApplicationHandler<UserEvent> for App {
             }
             UserEvent::Git(ev) => {
                 win.git_event(ev);
+                return;
+            }
+            UserEvent::Transfer(ev) => {
+                win.transfer_event(ev);
                 return;
             }
             UserEvent::Strip(read) => {
@@ -3899,6 +3932,9 @@ impl ApplicationHandler<UserEvent> for App {
                 }
                 win.gear_away(true);
             }
+            WindowEvent::DroppedFile(path) => win.transfer_dropped(path),
+            WindowEvent::HoveredFile(_) => win.transfer_hovered(false),
+            WindowEvent::HoveredFileCancelled => win.transfer_hovered(true),
             WindowEvent::RedrawRequested => win.draw(),
             WindowEvent::Resized(size) => {
                 win.resized(size);
@@ -4168,6 +4204,7 @@ fn close_window(win: &mut Win, el: &ActiveEventLoop) {
     win.log_memory();
     win.save_last();
     win.fleet_exit();
+    win.transfers_end();
     win.panel_prog_end(crate::panelview::Situation::WindowClosed);
     win.shutting_down = true;
     win.close_all_tabs();
