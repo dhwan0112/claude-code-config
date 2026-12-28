@@ -13,8 +13,8 @@ No protocol change, no screen, no new crate in the binary. Records `docs/history
   logon (no elevation, no password), on a bare Enter imports it with `schtasks /Create /XML` and starts it, then asks
   the same device question as on Linux. `--uninstall` shows and, on Enter, deletes that task (Windows; on Linux it names
   the two manual steps). The firewall and the Windows user are the person's steps, printed, never run.
-- Known problems: on Windows a connection of an allowed node that sends no greeting is not closed after 5 s (the fix waits
-  for approval). Tested with a fake tailscaled and a fake `schtasks` only; the real ones are the person's checks, listed
+- A connection of an allowed node that sends no greeting is closed after 5 s on Windows too.
+- Known problems: tested with a fake tailscaled and a fake `schtasks` only; the real ones are the person's checks, listed
   in the second record. A dev instance's task starts through `cmd.exe`, which may flash a console.
 
 ## After 0.13.0, on `main`, not released: a queue of tasks, `haetty orch` (stage OQ1, off by default)

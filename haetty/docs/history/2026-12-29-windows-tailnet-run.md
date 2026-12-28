@@ -36,23 +36,24 @@ PC ran the list and the two pipe assumptions held. No file of `tools/protected-p
 | `cargo clippy --workspace --all-targets -- -D warnings` | clean |
 | `cargo test -p haetty-daemon --lib tailnet` | 47 passed (the pipe tests among them) |
 | `cargo test -p haetty-gui --test tailnet_setup_windows` | 5 passed |
-| `cargo test -p haetty-gui --test tailnet --no-fail-fast` | 35 passed, **1 failed**, 1 ignored (the measurement) |
+| `cargo test -p haetty-gui --test tailnet --no-fail-fast` | before the fix below 35 passed, **1 failed**; with it 36 passed; 1 ignored (the measurement) |
 | `cargo test -p haetty-gui --bin haetty -- tailnet hosts:: help::` | 63 passed, 1 ignored |
 
 `tailnet_setup_windows.rs` had never run: its fake `schtasks` copied the argument after `/TN`'s, not the file; fixed.
 
-### The failure is a defect of the listener on Windows
+### The failure was a defect of the listener on Windows, fixed
 
 `the_daemon_stays_while_the_listener_is_set_and_the_hello_has_five_seconds`: a connection of an admitted node that sends
-no `Hello` is never closed, so four of them hold every waiting place (RULES #152: "a `Hello` within 5 s"). Nobody gets in
-through it: only a node that passed the allow list reaches this point, and it then blocks the others.
+no `Hello` was never closed, so four of them held every waiting place (RULES #152: "a `Hello` within 5 s"). Nobody gets in
+through it: only a node that passed the allow list reaches this point, and it then blocked the others.
 
-Cause, measured with a program of 20 lines: `listener.rs` sets the read time limit on one clone of the socket
-(`sock.set_read_timeout(HELLO_WITHIN)`) and the `Hello` is read from another. On Linux clones share the limit; on Windows
+Cause, measured with a program of 20 lines: `listener.rs` set the read time limit on one clone of the socket
+(`sock.set_read_timeout(HELLO_WITHIN)`) and the `Hello` was read from another. On Linux clones share the limit; on Windows
 the clone's limit stays `None` and its read was still blocked after 4 s, while the original's ended after 0.7 s.
 
-`listener.rs` is the protected listener, so the fix is not on this branch: the door and the stream have to share one
-socket (`Arc<TcpStream>`) instead of two clones. The test stays as it is and fails on Windows until then.
+The door and the stream now share one socket (`Arc<TcpStream>`, `Stream::tcp_shared`) instead of two clones. The admitted
+nodes, the order of the checks, the limits and the texts are unchanged. `listener.rs` is the protected listener: the
+person approved the change on 2026-12-29 (item 83), in a commit of its own. Not run on Linux yet.
 
 ## The person's checks, in order
 
