@@ -33,7 +33,8 @@ Stages:
   ([record](history/2026-12-27-rel130.md)); batches 1 and 1.5 merged 12-28 ([record](history/2026-12-27-batch1.md));
   batch 2 (layout, orch) merged 12-28 ([record](history/2026-12-28-batch2.md)); batch 3 (rcproxy, close-noresize,
   G6A) 12-29 ([record](history/2026-12-29-batch3.md)).
-  Fixes to a released version: SELF-HOSTING "Releases". Open for the person: 2, 3, 10, 11, 23, 26, 27, 29, 31, 37, 38.
+  Fixes to a released version: SELF-HOSTING "Releases". Open for the person:
+  [waiting-for-person.md](waiting-for-person.md), "Open".
 - **Done:** every stage up to TS, then D29, B29, TM, REL10 (0.10.0), NC, D1 ([record](history/2026-12-16-d1.md)),
   FC (C open: [record](history/2026-12-18-fc.md)), F ([record](history/2026-12-18-f-timing-tests.md)), G1–G5.
 - **Order** (stage bundle PQ, the person's text of 2026-11-21: [STAGES.md](STAGES.md), "PQ", its common rules and
@@ -46,7 +47,14 @@ Stages:
   10. **PW** below: moved to now by the person (2026-12-02), on the Windows PC; kramers merges its branches.
   Versions: each candidate takes the next number.
 - **PW: what is left on Windows** (the Windows PC; branches `windows/<date>-<stage>`, merged by kramers).
-  Merged up to `windows/2026-12-17-pw6` and `-wc` ([record](history/2026-12-17-pw6.md)); the next is `-pw7`.
+  Merged up to batch 3 ([record](history/2026-12-29-batch3.md)). On its tip `02e79e63` on Windows: 1900 unit and 231
+  integration tests, 45 e2e scripts (1155 checks), 0 failed; not run: `soak`, `update`, `remote-install`,
+  `bridge-measure`, a real claude, the scripts that need the desktop in use.
+  - Reference frames: every Linux scene has its Windows frame (`392c8dd8`, `9bcce866`).
+  - Pushed, not merged: `windows/2026-12-29-` `intoff-r` (`integration off`), `choices-r` (tray balloon,
+    `copy-on-select`), `sshlink-r`, `tn-r` (the tailnet listener), `twin-strip`, `twin-git-remote`.
+  - Twins still missing: `panel.sh`, `panel-prog.sh`, `measure-panel.sh`, `tailnet.sh` (after `tn-r`); which scripts need
+    none and why: [windows-left](history/2026-12-17-windows-left.md) section B.
   - Left: the catch-up on a build of the final tip by the person (`windows-catchup.ps1`, which refuses to start
     under Claude Code); a display scale other than 100 %; `handoff --to new-window` in a window; a real night of `tools/overnight-soak.ps1` (a major candidate only); a soak's `band:` grid against `status
     --json`'s.
@@ -56,28 +64,24 @@ Stages:
     remote: `haetty remote install`, R7's `task new --host`, `handoff --host`, `wait worker --host` and "New task on
     host…" (`ssh.exe` and a POSIX shell on the remote), TS's tailnet way with `tailnet-listen = on`
     (Enter on a device row: the tab, its `ts` mark, the refusal line, the ssh bridge after a refusal, a reopened tab
-    set, sleep and wake). The remote side's listener, LocalAPI pipe, Wintun address, firewall prompt
-    and Task Scheduler entry are kramers' items ([history/2026-12-13-ts.md](history/2026-12-13-ts.md)).
+    set, sleep and wake). The remote side's listener, LocalAPI pipe, Wintun address and Task Scheduler entry are on
+    `windows/2026-12-29-tn-r`; its firewall prompt is unchecked ([history/2026-12-13-ts.md](history/2026-12-13-ts.md)).
   - TM: checked by `processes.ps1` in a window (PW6), and since `windows/2026-12-17-wc` the rows carry command
     lines as on Linux. By hand still: in a cmd tab, `x` on a child, the `top` row, Esc.
   - R8, AD, P9: frames, Windows load and memory, `dispatch.ps1`, R8's tests on Windows: `windows/2026-12-18-parity`
-    ([history/2026-12-18-parity.md](history/2026-12-18-parity.md)). Left: the gate on the tip (`tests/relay.rs` needs `windows/2026-12-17-install`).
-  - TV1, TV2 (new): `fleet-tailnet`, `remote-tab-view`, `remote-tab-view-hint`.
-  - D1: frame `workers-held`; unverified: `tests/mcp.rs` task tests (unix only), `held.sh`, `Role::Task` on pipes.
+    ([history/2026-12-18-parity.md](history/2026-12-18-parity.md)). Left: `tools\gate.ps1` on the tip.
+  - D1: checked on Windows ([record](history/2026-12-27-windows-d1-mcp.md); `held.ps1`).
   - Real devices: a Linux remote from a Windows window (R6), Windows' own OpenSSH server, a host that asks a password
     or OTP, the real Tailscale, a real Claude Code with `HOME` ≠ `USERPROFILE`.
-  - F1: a silent console under heavy load (3 of 320 loaded runs) is open; item 14's inheritance race waits for a
-    decision.
-  - Home (`d60d57e`): a Windows twin of `start-folder.sh`; the nine `.ps1` edits only parsed.
-  - G1–G5: frames `git-list`, `git-log`, `git-commit`, `git-narrow`, `git-changes`, `git-hunk`, `git-branches`, `git-conflicts`, `git-conflict`, `git-hub`, `git-remote`, `git-remote-down`; `git-remote.sh`'s twin (`git.sh`'s is `git.ps1`, [record](history/2026-12-27-windows-git-e2e.md)).
-  - MV1 (new): `panes-two`, `panes-two-haetty-classic`, `panes-two-ibm-5153-cga-black`, `panes-rows`, `panes-rows-haetty-classic`, `panes-rows-ibm-5153-cga-black`, `panes-narrow`, `panes-narrow-haetty-classic`, `panes-narrow-ibm-5153-cga-black`, `panes-empty`, `panes-empty-haetty-classic`, `panes-empty-ibm-5153-cga-black`; a twin of `panes.sh`; pane chords with Korean IME.
+  - F1: a silent console under heavy load (3 of 320 loaded runs) and the console inheritance race are accepted as
+    known; the soak keeps the count ([record](history/2026-12-19-decisions.md), 8).
+  - Home (`d60d57e`): `start-folder.ps1` passes; no run is recorded since for its edits of `settings.ps1`, `soak.ps1` and
+    `themes.ps1`.
+  - G1–G5: `git.ps1` ([record](history/2026-12-27-windows-git-e2e.md)); `git-remote.sh`'s twin is not merged.
+  - MV1: `panes.ps1`; left: pane chords with a Korean IME.
   - TABW: checked on Windows ([record](history/2026-12-27-windows-tabwidth.md)).
-  - Open: `integration off` on Windows (branch `windows/2026-12-19-intoff`, pushed, not merged); R7 to a Windows remote; J1–J3 by `ssh.exe`.
-  - DF1: reference frames `diff-syntax-haetty-classic`, `diff-syntax-ibm-5153-cga`, `diff-syntax-ibm-5153-cga-black`
-    (new); `diff.ps1` with a coloured file.
-  - DF2: reference frames `diff-dock`, `diff-dock-stacked`, `diff-dock-narrow`, `diff-dock-haetty-classic`,
-    `diff-dock-ibm-5153-cga`, `diff-dock-ibm-5153-cga-black` (new); `diff-dock.ps1` with DF3's live tree.
-  - AR4: the Hosts screen's `f` with `ssh.exe`; frames `hosts-overlay`, `hosts-ts-row` changed (keys line).
+  - Open: R7 to a Windows remote; J1–J3 by `ssh.exe`.
+  - AR4: the Hosts screen's `f` with `ssh.exe`.
 
 **On hold** (no point moves): the differences to the newest Ghostty (F2), the default engine, H2, slow memory growth;
 since PH (2026-11-17) the terminal itself — engine, soaks, look polish, release tools — gets defect fixes only.

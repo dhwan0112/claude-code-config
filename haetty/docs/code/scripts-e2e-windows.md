@@ -3,7 +3,7 @@
 PowerShell end-to-end tests that run on the Windows PC. Common facts, unless a section says otherwise:
 
 - Set `$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"` first; every script writes only in its run directory (`test-guard.ps1`) and uses a dev instance with its own pipe, state, config and log.
-- Window scripts type with SendInput, so they need a desktop with no input for 120 s (else SKIP, exit 77) and stop for good (window and daemon closed, exit 2) when the haetty window loses the foreground or somebody else uses the computer. Keep the haetty window in front while they run.
+- Scripts that set `HAETTY_E2E_QUIET=1` post their keys on a desktop of their own (`quiet.ps1`) and run while the PC is in use. The other window scripts type with SendInput, so they need a desktop with no input for 120 s (else SKIP, exit 77) and stop for good (window and daemon closed, exit 2) when the haetty window loses the foreground or somebody else uses the computer. Keep the haetty window in front while they run.
 - Exit code: the number of failed checks; 77 the desktop was in use (SKIP); 2 stopped; 3 refused before running (scripts that guard their PATH).
 - The installed `claude` is never started; the fake `claude.exe` of `kit.ps1` stands in. Daemons and windows are stopped by PID, never by name.
 - Most scripts are ports of the Linux `scripts/e2e/*.sh` of the same name; "Not ported" frame dumps are PNG-only checks.
@@ -1147,7 +1147,7 @@ pwsh -File dump-sample.ps1 -Exe C:\...\haetty.exe [-Pt 12]
 ### `scripts/e2e/windows/tabwidth.ps1`
 
 Sizing tabs by posted pointer messages and command-palette actions across single-pane and split-pane tab rows on
-Windows (Linux `tabwidth.sh`, `docs/design/21-tab-widths.md` §21.6). Runs while the PC is in use on a quiet desktop
+Windows (Linux `tabwidth.sh`, `docs/design/24-tab-widths.md` §24.6). Runs while the PC is in use on a quiet desktop
 (`Start-Quiet`, `Quiet-Chord`/`Quiet-Keys`/`Quiet-Type`, and `Quiet-Move`/`Quiet-Click`/`Quiet-Drag` from `quiet.ps1`,
 with process ownership from `own.ps1`); the host cursor and desktop in use are never touched.
 
