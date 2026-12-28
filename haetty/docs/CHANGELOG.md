@@ -1,5 +1,13 @@
 # Changelog
 
+## After 0.13.0, on `main`, not released: a shell tab with a claude outside haetty's integration says so again
+
+**Fixed (Linux):** the sidebar's line "claude is running without haetty's integration" and the tab's Claude mark never
+came for a `claude` started in a shell tab past haetty's proxy. A window's tabs were attached without their shell's
+process id, so the check had nothing to look at. A local tab now takes the id from the daemon's session list; a remote
+tab still has none (the id belongs to the other machine). No protocol change. Windows shows no such line yet, so
+nothing changes there.
+
 ## After 0.13.0, on `main`, not released: `claude remote-control` in a haetty tab (rcproxy)
 
 **Fixed: `claude remote-control` stopped in a haetty tab** with "--settings before remote-control is not carried over" (the person's report from KDH02, 2026-12-26, branch `haetty/rcproxy`): haetty no longer puts its `--settings` before `remote-control` and its aliases `rc`, `remote`, `bridge`, nor before `accept-program`, `daemon`, `sandbox`, `project`, in a shell tab (the proxy) or in a tab started as `claude remote-control`; `claude --remote-control NAME` is a conversation and keeps haetty's settings.

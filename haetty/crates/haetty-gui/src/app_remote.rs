@@ -185,7 +185,7 @@ impl Win {
         let (ts, view) = (link.by_ts(), link.by_view());
         let id = start_there(c, host, create).inspect_err(|e| log::warn!("remote {e}"))?;
         let session =
-            super::attach_on(c, &id, event_key(host, &id), &self.proxy).map_err(|e| format!("{short}: {e}"))?;
+            super::attach_remote_on(c, &id, event_key(host, &id), &self.proxy).map_err(|e| format!("{short}: {e}"))?;
         log::info!("remote {short}: tab {} = session {id} there", self.tabs.len() + 1);
         let remote = Remote { host: host.to_string(), live: true, known: true, ts, view, refused: None };
         self.push_tab(session, spec, size, false, Some(remote))?;
@@ -396,7 +396,7 @@ impl Win {
             let id = if running { Ok(old) } else { self.create_remote(i) };
             let attached = id.and_then(|id| {
                 let c = self.link_of(host).and_then(Link::up).ok_or_else(|| "not connected".to_string())?;
-                super::attach_on(c, &id, event_key(host, &id), &self.proxy)
+                super::attach_remote_on(c, &id, event_key(host, &id), &self.proxy)
             });
             match attached {
                 Ok(session) => {
