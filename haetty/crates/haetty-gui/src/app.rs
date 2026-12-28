@@ -71,6 +71,8 @@ mod app_sessions;
 mod app_settings;
 #[path = "app_sidebar.rs"]
 mod app_sidebar;
+#[path = "app_tabs.rs"]
+mod app_tabs;
 #[path = "app_windows.rs"]
 mod app_windows;
 
@@ -167,6 +169,7 @@ struct Tab {
     claude: Option<Arc<ClaudeInfo>>,
     claude_folder: Option<(String, u64, Option<String>)>,
     custom_name: Option<String>,
+    width: Option<u16>,
     git_name: Option<String>,
     git_read: Option<(String, Instant)>,
     task: Option<(String, String)>,
@@ -214,6 +217,7 @@ impl Tab {
             claude: None,
             claude_folder: None,
             custom_name,
+            width: None,
             git_name: None,
             git_read: None,
             task: None,
@@ -478,6 +482,7 @@ struct Win {
     active: usize,
     panes: crate::panes::Panes,
     pane_state: app_panes::PaneState,
+    tab_widths: app_tabs::TabWidths,
     composed: Option<Snapshot>,
     dirty: Vec<bool>,
     full: bool,
@@ -514,8 +519,9 @@ struct Win {
     buttons: titlebar::ButtonLayout,
     hover: Option<titlebar::Button>,
     pressed_button: Option<titlebar::Button>,
-    last_title_press: Option<(Instant, PhysicalPosition<f64>)>,
+    clicks: crate::mouse_route::Clicks,
     edge: Option<winit::window::ResizeDirection>,
+    cursor: winit::window::CursorIcon,
     link_hover: Option<Arc<str>>,
     link_press: bool,
     link_note: Option<String>,
@@ -763,6 +769,7 @@ impl App {
             active: 0,
             panes: Default::default(),
             pane_state: Default::default(),
+            tab_widths: Default::default(),
             composed: None,
             dirty: vec![],
             full: true,
@@ -806,8 +813,9 @@ impl App {
             buttons,
             hover: None,
             pressed_button: None,
-            last_title_press: None,
+            clicks: Default::default(),
             edge: None,
+            cursor: winit::window::CursorIcon::Default,
             look,
             settings: self.opts.settings.clone(),
             config_mtime: crate::config::file_mtime(),
@@ -907,7 +915,7 @@ impl App {
             explicit: self.opts.explicit_program,
             first_hint: self.opts.first_hint.take(),
         };
-        if ws == crate::config::WindowSystem::Wayland {
+        if ws.opens_tabs_after_first_frame() {
             win.pending_start = Some(start);
             win.blank_frame();
             win.redraw();
@@ -957,6 +965,7 @@ impl Win {
                 log::warn!("reattach {}: {e}", s.id);
             }
         }
+        self.restore_attached_widths(&plan.tabs, &plan.live);
         let reopened = self.open_saved(&missing);
         if self.tabs.is_empty() {
             self.open_tab(None)?;
@@ -1426,6 +1435,7 @@ impl Win {
                 n += usize::from(self.open_saved_remote(t));
                 continue;
             }
+            let before = self.tabs.len();
             if !t.cwd.is_empty() && !std::path::Path::new(&t.cwd).is_dir() {
                 log::warn!("tab set: folder {:?} is gone; tab {:?} skipped", t.cwd, t.name);
                 continue;
@@ -1487,6 +1497,7 @@ impl Win {
             match self.open_spec(spec) {
                 Ok(()) => {
                     n += 1;
+                    self.restore_width(before, t.width);
                     if let Some(line) = resume_in_shell {
                         self.tab().session.handle.write(Origin::Program, format!("{line}\r"));
                     }
@@ -1531,6 +1542,7 @@ impl Win {
                 .map(|t| t.addr.to_string())
                 .unwrap_or_default(),
             pane: self.pane_column(i),
+            width: t.width,
         }
     }
 
@@ -2347,6 +2359,7 @@ impl Win {
                     self.recompose();
                 }
             }
+            Action::TabWider | Action::TabNarrower | Action::TabWidthAuto => self.step_tab_width(a),
             Action::StatusPanelWider | Action::StatusPanelNarrower => {
                 let d: i32 = if a == Action::StatusPanelWider { 2 } else { -2 };
                 self.panel_width = (self.panel_width as i32 + d).clamp(24, 80) as u16;
@@ -2424,12 +2437,9 @@ impl Win {
             let border = (6.0 * self.window.scale_factor()).round().max(2.0);
             titlebar::edge_at(self.mouse.x, self.mouse.y, self.size.width, self.size.height, border)
         };
-        if edge != self.edge {
-            self.edge = edge;
-            self.window.set_cursor(edge.map_or(winit::window::CursorIcon::Default, |d| d.into()));
-        }
+        self.edge = edge;
         let hover = match self.title_col().filter(|_| edge.is_none()) {
-            Some(c) => match titlebar::hit(&self.title_layout(), c, self.title_tabs()) {
+            Some(c) => match titlebar::hit(&self.title_layout(), c, self.window_widths()) {
                 titlebar::Hit::Button(b) => Some(b),
                 _ => None,
             },
@@ -2450,21 +2460,17 @@ impl Win {
             }
         }
         let Some(col) = self.title_col() else { return false };
-        match titlebar::hit(&self.title_layout(), col, self.title_tabs()) {
+        match titlebar::hit(&self.title_layout(), col, self.window_widths()) {
             titlebar::Hit::Tab(i) => self.select(i),
             titlebar::Hit::Button(b) => self.pressed_button = Some(b),
             titlebar::Hit::Empty if self.integrated => {
-                let now = Instant::now();
-                let near = |p: PhysicalPosition<f64>| {
-                    let d = 4.0 * self.window.scale_factor();
-                    (p.x - self.mouse.x).abs() <= d && (p.y - self.mouse.y).abs() <= d
-                };
-                if self.last_title_press.take().is_some_and(|(t, p)| now - t < Duration::from_millis(400) && near(p)) {
+                let slop = 4.0 * self.window.scale_factor();
+                let at = (self.mouse.x, self.mouse.y);
+                if self.clicks.press(Instant::now(), at, crate::mouse_route::Spot::Empty, slop) {
                     let m = !self.window.is_maximized();
                     log::info!("title bar: double click -> maximized {m}");
                     self.window.set_maximized(m);
                 } else {
-                    self.last_title_press = Some((now, self.mouse));
                     log::info!("title bar: drag_window");
                     let _ = self.window.drag_window();
                 }
@@ -2494,7 +2500,7 @@ impl Win {
 
     fn title_release(&mut self) -> bool {
         let Some(b) = self.pressed_button.take() else { return false };
-        let still = self.title_col().map(|c| titlebar::hit(&self.title_layout(), c, self.title_tabs()));
+        let still = self.title_col().map(|c| titlebar::hit(&self.title_layout(), c, self.window_widths()));
         if still != Some(titlebar::Hit::Button(b)) {
             return false;
         }
@@ -2674,6 +2680,7 @@ impl Win {
             self.relayout();
             return;
         }
+        self.measure_tabs();
         let (pref, split, syntax) = (self.diff_pref(), self.cfg.diff_split_cols, self.cfg.diff_syntax);
         if let Some(d) = self.diff.as_mut() {
             d.set_layout(pref, split);
@@ -2694,29 +2701,22 @@ impl Win {
             .with_colour_mark(self.program_colour);
         let names: Vec<String> = self.tabs.iter().map(Tab::name).collect();
         let bar = (self.top() > 0).then(|| {
-            let views: Vec<TabView> = names
-                .iter()
-                .zip(&self.tabs)
-                .filter(|_| !self.panes.is_split())
-                .map(|(n, t)| TabView {
-                    name: n,
-                    exited: t.exited.is_some(),
-                    attention: t.mark(),
-                    observed: t.observable,
-                    clear: self.clear_mark(t),
-                    mail: t.claude.as_ref().is_some_and(|c| c.messages.queued > 0),
-                    console_host: t.console_host,
-                    host: t.bar_host(),
-                    program: t.program_label(),
-                    program_colour: self.tab_colour(t, g.bg),
-                })
-                .collect();
-            if self.integrated {
-                let title = self.title_text();
-                let max = self.window.is_maximized();
-                titlebar::row(&views, self.active, self.grid.cols as usize, g, &title, &self.buttons, self.hover, max)
+            let views: Vec<TabView> = if self.panes.is_split() {
+                vec![]
             } else {
-                ui::tab_bar(&views, self.active, self.grid.cols as usize, g)
+                names.iter().enumerate().map(|(i, n)| self.tab_view(i, n)).collect()
+            };
+            let b = ui::Bar { tabs: &views, widths: self.window_widths().to_vec(), active: self.active };
+            if self.integrated {
+                let c = titlebar::Chrome {
+                    title: &self.title_text(),
+                    buttons: &self.buttons,
+                    hover: self.hover,
+                    maximized: self.window.is_maximized(),
+                };
+                titlebar::row(&b, self.grid.cols as usize, g, &c)
+            } else {
+                ui::tab_bar(&b, self.grid.cols as usize, g)
             }
         });
         let tab = self.tab();
@@ -3795,6 +3795,11 @@ impl ApplicationHandler<UserEvent> for App {
             WindowEvent::CursorMoved { position, .. } => {
                 win.mouse = position;
                 win.title_hover();
+                let resizing = win.tab_resize_motion();
+                win.update_cursor();
+                if resizing {
+                    return;
+                }
                 win.update_link_hover();
                 win.gear_pointer();
                 if !win.select_motion() && win.mouse_tracking() {
@@ -3806,6 +3811,9 @@ impl ApplicationHandler<UserEvent> for App {
                 let action = match state {
                     ElementState::Pressed => {
                         win.forget_eaten();
+                        if win.tab_resizing() || (b == MouseButton::Left && win.tab_resize_press()) {
+                            return;
+                        }
                         if b == MouseButton::Left && win.title_press() {
                             return;
                         }
@@ -3860,11 +3868,13 @@ impl ApplicationHandler<UserEvent> for App {
                         }
                         let armed = Armed {
                             title_button: win.pressed_button.is_some(),
+                            tab_resize: win.tab_resizing(),
                             link: win.link_press,
                             gear: win.gear_press,
                             sidebar: win.sidebar_press,
                             dragging: win.sel.as_ref().is_some_and(|s| s.dragging),
                             middle_selection: win.sel_middle,
+                            program_held: win.held.contains(&b),
                         };
                         let route = release(b, armed, win.overlay());
                         if b == MouseButton::Left {
@@ -3879,6 +3889,11 @@ impl ApplicationHandler<UserEvent> for App {
                                 }
                                 return;
                             }
+                            Release::TabResize => {
+                                win.tab_resize_end();
+                                return;
+                            }
+                            Release::DuringResize => return,
                             Release::Link | Release::Gear | Release::Sidebar => return,
                             Release::Selection => {
                                 win.select_release();
@@ -3933,6 +3948,9 @@ impl ApplicationHandler<UserEvent> for App {
                 win.focused = f;
                 if !f {
                     win.forget_eaten();
+                    if win.tab_resizing() {
+                        win.tab_resize_end();
+                    }
                 }
                 if !win.focused_empty() {
                     win.handle().focus(f);
@@ -4444,7 +4462,8 @@ mod tests {
             t.snap = Some(Snapshot { pwd: pwd.into(), ..Default::default() });
             t.place()
         };
-        let far = || Some(Remote { host: "kramers".into(), live: true, known: true, ts: false, view: false });
+        let far =
+            || Some(Remote { host: "kramers".into(), live: true, known: true, ts: false, view: false, refused: None });
         assert_eq!(place(far(), "file://kramers/w/proj").as_deref(), Some("/w/proj"));
         assert_eq!(place(far(), "file://kramers/c").as_deref(), Some("/c"));
         assert_eq!(place(far(), "file://kramers/home/u/my%20dir").as_deref(), Some("/home/u/my dir"));
@@ -4468,7 +4487,7 @@ mod tests {
             Tab::new(RemoteSession::unreachable("s1"), spec, GridSize::new(80, 24), false, remote)
         };
         assert_eq!(tab(None).task_in(&tasks), Some(("t1".to_string(), "fix".to_string())));
-        let far = Some(Remote { host: "pauli".into(), live: true, known: true, ts: false, view: false });
+        let far = Some(Remote { host: "pauli".into(), live: true, known: true, ts: false, view: false, refused: None });
         assert_eq!(tab(far).task_in(&tasks), None);
     }
 

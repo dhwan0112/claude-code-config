@@ -311,7 +311,8 @@ tools/heavy.sh --status                         the slots and who holds them; ex
 ### `tools/hooks/pre-commit`, `tools/hooks/commit-msg`, `tools/hooks/pre-push`
 
 Git hook entry points (`core.hooksPath = haetty/tools/hooks`, set by `tools/install-hooks.sh`). Each one runs its
-`.sh` with bash; `commit-msg` runs `tools/stage/msg-check.sh`. They must stay mode 100755 in git, or git skips them.
+`.sh` with bash; `commit-msg` runs `tools/stage/msg-check.sh`, then `tools/hooks/protected.sh` with the message file.
+They must stay mode 100755 in git, or git skips them.
 
 ### `tools/hooks/pre-commit.sh`
 
@@ -321,11 +322,29 @@ Git hook entry points (`core.hooksPath = haetty/tools/hooks`, set by `tools/inst
   shellcheck refuses the commit. `HAETTY_SHELLCHECK` names another program (the self-test's missing one).
 - With a staged `*.rs`, `Cargo.toml`, `Cargo.lock`, `.cargo/*`, `rustfmt.toml` or `clippy.toml`, runs
   `tools/hooks/cargo-checks.sh commit` through `tools/heavy.sh`.
+- Last, `tools/hooks/protected.sh` with its first argument: `tools/hooks/pre-commit.sh [MSGFILE]`. Run by hand (Git
+  Bash on Windows without `core.hooksPath`, or `tools/stage/c.sh`, which passes its message file), give the message
+  file: then a staged protected file needs the approval phrase in it.
+
+### `tools/hooks/protected.sh`
+
+- `tools/hooks/protected.sh [MSGFILE]`: `tools/check-protected.sh --message` for the commit being made (the files
+  changed under `haetty/`, the tree's `tools/protected-paths`). A relative MSGFILE is read from the caller's folder.
+  A merge in progress (`MERGE_HEAD`) passes: it is judged through its own commits.
+- Without MSGFILE: passes when no protected file changed. When one did, it passes under git's own `pre-commit` (git
+  sets `GIT_INDEX_FILE`; `commit-msg` asks the message next) and refuses when run by hand, saying to pass the message
+  file. Needs neither flock nor shellcheck.
 
 ### `tools/hooks/pre-push.sh`
 
 - Reads git's `LOCAL_REF LOCAL_SHA REMOTE_REF REMOTE_SHA` lines. A deleted ref, and a ref whose diff under `haetty/`
   against the remote's commit (or, for a new ref, against its merge base with `origin/HEAD`) is empty, needs nothing.
+- A ref that changes only `docs/`, `*.md`, `scripts/` or `tools/` needs no build either, and one line says so. Under
+  `crates/`, in a Rust or Cargo file, in a file listed in `tools/hooks/build-reads`, or anywhere else, it does.
+- `tools/hooks/build-reads` lists the files of `scripts/` and `tools/` that a crate reads. The hook takes the list from
+  the pushed commit; without a list, or with an empty one, a script needs the build, and so does a change of the list.
+  `tools/test-hooks.sh` fails when the list differs from what `crates/` names on a line with `include_str!`,
+  `include_bytes!` or `CARGO_MANIFEST_DIR`.
 - Otherwise every such ref must be `HEAD` with nothing changed under `haetty/`; then it runs
   `tools/hooks/cargo-checks.sh push` through `tools/heavy.sh` once.
 
@@ -588,7 +607,7 @@ c.sh MSGFILE
 - `stage.sh gate` runs the gate on the clean tip of the stage worktree and records its pass; `stage.sh finish` refuses a tip without one, except that documents after a pass get the document checks; `stage.sh start` makes the worktree first, then commits the in-progress line on main (documents: no gate), fast-forwards the new branch to it and pushes. Self-test: `tools/test-stage.sh` (in the gate). The gate's whole output is kept in `$HAETTY_TEST_TMP/gate-last.log` (by `scripts/gate.sh` itself; `c.sh` writes that file only when the gate printed no `gate: …; full output:` line, i.e. the fallback `g.sh` or an older `gate.sh`).
 - It shows the last 40 lines of what the gate printed (the gate's own summary is shorter: 7 lines when it passes) and, only when the gate printed more than 40 lines, the first 12 failure lines.
 - The gate is the repository's `scripts/gate.sh` when the checkout has it (stage T2 on), else the session's `g.sh`.
-- `msg-check.sh` and `check-protected.sh --message MSGFILE` run before the gate: a commit that touches a path of `tools/protected-paths` without the approval phrase is refused before any long step.
+- `msg-check.sh` and `tools/hooks/protected.sh MSGFILE` (`check-protected.sh --message`, a merge in progress passing) run before the gate: a commit that touches a path of `tools/protected-paths` without the approval phrase is refused before any long step; a merge of `main` that brings `main`'s approved protected commits is not.
 
 ### `tools/stage/e.sh`
 

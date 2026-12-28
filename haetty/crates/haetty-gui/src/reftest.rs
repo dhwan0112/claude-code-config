@@ -8,6 +8,7 @@ use crate::font::Fonts;
 use crate::geom::Layout;
 use crate::render::canvas::{pack, unpack, Canvas};
 use crate::render::paint::{Look, Painter};
+use crate::render::shapes::Symbols;
 use crate::render::{PaddingStyle, Preedit, Scene};
 use crate::ui::{self, Compose, Greys, TabView};
 
@@ -369,13 +370,13 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
             program_colour: None,
         },
     ];
-    let bar = ui::tab_bar(&tabs, 0, COLS as usize, g);
+    let bar = ui::tab_bar(&ui::Bar::auto(&tabs, 0, COLS as usize), COLS as usize, g);
     out.push(("tabs", Compose { tab_bar: Some(bar), ..compose(&s) }.build(), None, None));
     #[cfg(windows)]
     {
         let mut hosted = tabs.clone();
         hosted[2].console_host = true;
-        let bar = ui::tab_bar(&hosted, 0, COLS as usize, g);
+        let bar = ui::tab_bar(&ui::Bar::auto(&hosted, 0, COLS as usize), COLS as usize, g);
         out.push(("tabs-console-host", Compose { tab_bar: Some(bar), ..compose(&s) }.build(), None, None));
     }
 
@@ -394,7 +395,9 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
         program: None,
         program_colour: None,
     }];
-    let row = titlebar::row(&one, 0, COLS as usize, g, "~/projects/haetty", &b, None, false);
+    let span = titlebar::layout(COLS as usize, &b).tabs.len();
+    let c = titlebar::Chrome { title: "~/projects/haetty", buttons: &b, hover: None, maximized: false };
+    let row = titlebar::row(&ui::Bar::auto(&one, 0, span), COLS as usize, g, &c);
     out.push(("integrated-title", Compose { tab_bar: Some(row), ..compose(&s) }.build(), None, None));
     let two = [
         one[0].clone(),
@@ -411,7 +414,8 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
             program_colour: None,
         },
     ];
-    let row = titlebar::row(&two, 0, COLS as usize, g, "", &b, Some(Button::Close), false);
+    let c = titlebar::Chrome { title: "", buttons: &b, hover: Some(Button::Close), maximized: false };
+    let row = titlebar::row(&ui::Bar::auto(&two, 0, span), COLS as usize, g, &c);
     out.push(("integrated-tabs", Compose { tab_bar: Some(row), ..compose(&s) }.build(), None, None));
 
     let info = claude_info();
@@ -514,7 +518,7 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
             program_colour: None,
         },
     ];
-    let bar = ui::tab_bar(&tabs, 0, COLS as usize, g);
+    let bar = ui::tab_bar(&ui::Bar::auto(&tabs, 0, COLS as usize), COLS as usize, g);
     let rows = [
         crate::sidebar::WorkerRow {
             text: format!("{} t1 Fix the parser · verified", W::Verified.glyph()),
@@ -1154,6 +1158,9 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
 #[path = "refpanes.rs"]
 mod refpanes;
 
+#[path = "reftabs.rs"]
+mod reftabs;
+
 const SELECT_LINES: [&str; 6] = [
     "$ echo 안녕하세요 hello-world",
     "안녕하세요 hello-world",
@@ -1441,8 +1448,12 @@ fn idle_screen_is_grey_and_diff_colours_show_only_while_the_overlay_is_open() {
     }
 }
 
+fn padding() -> PaddingStyle {
+    PaddingStyle { min: (10, 6), balance: false, ..Default::default() }
+}
+
 fn render(painter: &mut Painter, snap: &Snapshot, preedit: Option<&Preedit>, hover_link: Option<&str>) -> Canvas {
-    let pad = PaddingStyle { min: (10, 6), balance: false, ..Default::default() };
+    let pad = padding();
     let layout = Layout { cell: painter.cell_metrics(), padding: pad.min, balance: pad.balance };
     let (w, h) = layout.window_size(snap.cols, snap.rows);
     let mut cv = Canvas::new(w, h);
@@ -1558,6 +1569,39 @@ fn reference_frames() {
         }
     }
     assert!(failures.is_empty(), "reference frames differ:\n{}", failures.join("\n"));
+}
+
+fn grid(snap: &Snapshot, preedit: Option<&Preedit>, hover: Option<&str>) -> String {
+    let mut s = format!("{} {}\n", snap.cols, snap.rows);
+    for y in 0..snap.rows {
+        s.push_str(&snap.row_text(y));
+        s.push('\n');
+    }
+    s.push_str(&format!("{snap:#?}\n{preedit:?}\n{hover:?}\n"));
+    s
+}
+
+fn fixed_inputs() -> String {
+    let t = theme();
+    let (look, pad) = (Look::of(&t), padding());
+    format!("{t:#?}\n{look:?}\n{pad:?}\nfocused true\npx {PX}\nnow_ms {NOW_MS}\npanel_cols {PANEL_COLS}\n")
+}
+
+#[test]
+#[ignore]
+fn dump_scene_grids() {
+    let dir = match haetty_proto::product::env_os("GRID_DIR").filter(|v| !v.is_empty()) {
+        Some(d) => PathBuf::from(d),
+        None => haetty_testkit::run_dir("reftest-grids"),
+    };
+    std::fs::create_dir_all(&dir).expect("create grid dir");
+    write(&dir.join("inputs.txt"), fixed_inputs().as_bytes());
+    let mut n = 0;
+    for (name, snap, preedit, hover) in scenes() {
+        write(&dir.join(format!("{name}.grid")), grid(&snap, preedit.as_ref(), hover).as_bytes());
+        n += 1;
+    }
+    println!("reftest: {n} grids in {}", dir.display());
 }
 
 #[test]
@@ -1701,12 +1745,12 @@ fn update_mark_dumps() {
     let keys = crate::keymap::Keymap::default();
     let pal = ui::Palette { query: "upd".into(), ..Default::default() };
     let a = Compose {
-        tab_bar: Some(ui::tab_bar(&tabs, 0, COLS as usize, g)),
+        tab_bar: Some(ui::tab_bar(&ui::Bar::auto(&tabs, 0, COLS as usize), COLS as usize, g)),
         palette: Some((&pal, &keys)),
         ..compose(&s, &acc)
     }
     .build();
-    let mut bar = ui::tab_bar(&tabs, 0, COLS as usize, g);
+    let mut bar = ui::tab_bar(&ui::Bar::auto(&tabs, 0, COLS as usize), COLS as usize, g);
     if let Some(c) = bar.last_mut() {
         *c = Cell { text: "\u{2191}".into(), ..ui::blank(g.dim, t.background) };
     }
@@ -2010,7 +2054,7 @@ fn programs_parts(
     tabs: &[TabView],
     lead: (&str, Attention),
 ) -> (Vec<Cell>, Vec<Vec<Cell>>, Snapshot) {
-    let bar = ui::tab_bar(tabs, 0, cols as usize, g);
+    let bar = ui::tab_bar(&ui::Bar::auto(tabs, 0, cols as usize), cols as usize, g);
     let m = crate::sidebar::Model {
         claude: None,
         folder: "~/src/app".into(),
@@ -2192,7 +2236,7 @@ fn marks_canvas(
 ) -> Canvas {
     let g = Greys::new(t.foreground, t.background, &t.palette).with_colour_mark(style);
     let tabs = marks_tabs(t.background, grok);
-    let bar = ui::tab_bar(&tabs, 2, cols as usize, g);
+    let bar = ui::tab_bar(&ui::Bar::auto(&tabs, 2, cols as usize), cols as usize, g);
     let lines = [note, "tab 3 active; marks on 1, 2, 4"];
     let s = screen_in(t, cols, 3, &lines, None);
     shoot_canvas(painter, Compose { cols, rows: 4, tab_bar: Some(bar), ..compose(&s, &t.palette) })
@@ -2245,7 +2289,7 @@ fn program_case_canvas(
             ..shell_tab()
         },
     ];
-    let bar = ui::tab_bar(&tabs, 1, cols as usize, g);
+    let bar = ui::tab_bar(&ui::Bar::auto(&tabs, 1, cols as usize), cols as usize, g);
     let summary = haetty_proto::query::GitSummary {
         top: "/home/u/src/app".into(),
         files: vec![("src/report.rs".into(), 12, 3), ("README.md".into(), 4, 0)],
@@ -2315,7 +2359,7 @@ fn window_canvas(painter: &mut Painter, t: &Theme, style: crate::config::Program
         tab("docs", Some(ProgramKind::Codex.short()), Some(ProgramId::Codex)),
         tab("~", None, None),
     ];
-    let bar = ui::tab_bar(&tabs, 2, cols as usize, g);
+    let bar = ui::tab_bar(&ui::Bar::auto(&tabs, 2, cols as usize), cols as usize, g);
     let commands = vec!["cargo test -p report".to_string(), "git status".to_string()];
     let files = vec!["/home/u/src/app/src/report.rs".to_string()];
     let summary = haetty_proto::query::GitSummary {
@@ -2661,7 +2705,7 @@ fn processes_sidebar_parts(
         program: None,
         program_colour: None,
     };
-    let bar = ui::tab_bar(&[tab], 0, cols as usize, g);
+    let bar = ui::tab_bar(&ui::Bar::auto(&[tab], 0, cols as usize), cols as usize, g);
     let m = crate::sidebar::Model {
         claude: None,
         folder: "~/src/app".into(),
@@ -2749,7 +2793,7 @@ fn ssh_status_parts(t: &Theme, g: Greys, cols: u16, rows: u16) -> (Vec<Cell>, Ve
         tab("kim@vanda: ~/md", Attention::Ask, Some("vanda")),
         tab("kim@nscc: ~", Attention::Wait, Some("nscc")),
     ];
-    let bar = ui::tab_bar(&tabs, 0, cols as usize, g);
+    let bar = ui::tab_bar(&ui::Bar::auto(&tabs, 0, cols as usize), cols as usize, g);
     let m = crate::sidebar::Model {
         claude: None,
         folder: "~/run".into(),
@@ -2800,7 +2844,7 @@ fn remote_tab_marked(t: &Theme, g: Greys, cols: u16, rows: u16, mark: &str) -> (
         program_colour: None,
     };
     let tabs = [tab("bash", None), tab("kim@pauli: ~/src", Some(mark))];
-    let bar = ui::tab_bar(&tabs, 1, cols as usize, g);
+    let bar = ui::tab_bar(&ui::Bar::auto(&tabs, 1, cols as usize), cols as usize, g);
     let m = crate::sidebar::Model {
         claude: None,
         folder: "/home/kim/src".into(),
@@ -2852,7 +2896,7 @@ fn remote_sidebar_parts(t: &Theme, g: Greys, cols: u16, rows: u16) -> (Vec<Cell>
         program_colour: None,
     };
     let tabs = [tab("bash", None), tab("kim@pauli: ~/src/parser", Some("pauli"))];
-    let bar = ui::tab_bar(&tabs, 1, cols as usize, g);
+    let bar = ui::tab_bar(&ui::Bar::auto(&tabs, 1, cols as usize), cols as usize, g);
     let git = crate::sidebar::GitSummary {
         top: "/home/kim/src/parser".into(),
         files: vec![
@@ -2931,7 +2975,7 @@ fn ssh_tab_parts(t: &Theme, g: Greys, cols: u16, rows: u16) -> (Vec<Cell>, Vec<V
         program_colour: None,
     };
     let tabs = [tab("bash", false, None), tab("kim@pauli: ~ [exited 255]", true, Some("pauli"))];
-    let bar = ui::tab_bar(&tabs, 1, cols as usize, g);
+    let bar = ui::tab_bar(&ui::Bar::auto(&tabs, 1, cols as usize), cols as usize, g);
     let m = crate::sidebar::Model {
         claude: None,
         folder: "~".into(),
@@ -3185,7 +3229,7 @@ fn update_lessons_dumps() {
             let base = Compose {
                 cols,
                 rows: rows_n,
-                tab_bar: Some(ui::tab_bar(&tabs, 0, cols as usize, g)),
+                tab_bar: Some(ui::tab_bar(&ui::Bar::auto(&tabs, 0, cols as usize), cols as usize, g)),
                 panel: Some(panel),
                 ..compose(&s, &t.palette)
             };
@@ -3201,7 +3245,7 @@ fn update_lessons_dumps() {
             let c = Compose {
                 cols,
                 rows: rows_n,
-                tab_bar: Some(ui::tab_bar(&tabs, 0, cols as usize, g)),
+                tab_bar: Some(ui::tab_bar(&ui::Bar::auto(&tabs, 0, cols as usize), cols as usize, g)),
                 palette: Some((&note, &keys)),
                 ..compose(&s, &t.palette)
             };
@@ -3210,7 +3254,7 @@ fn update_lessons_dumps() {
             let c = Compose {
                 cols,
                 rows: rows_n,
-                tab_bar: Some(ui::tab_bar(&tabs, 0, cols as usize, g)),
+                tab_bar: Some(ui::tab_bar(&ui::Bar::auto(&tabs, 0, cols as usize), cols as usize, g)),
                 settings: Some((view.draw(cols as usize, area, g), None)),
                 ..compose(&s, &t.palette)
             };
@@ -3265,4 +3309,89 @@ fn a_scene_without_a_windows_frame_needs_its_name_in_pw() {
     assert_eq!(without_windows_frame(["tabs", "connections-overlay", "new-scene"], framed, &pw), ["new-scene"]);
     assert_eq!(without_windows_frame(["connections"], framed, &pw), ["connections"], "a whole name only");
     assert_eq!(pw_list("no list here"), "");
+}
+
+const GLYPH_LINES: [&str; 13] = [
+    "● a1a1  Parse the new header",
+    "○─┐ b2b2  Merge branch 'task-6'",
+    "● │ c3c3  Keep the old reader",
+    "│ ● d4d4  Count retries per host",
+    "●─┘ e5e5  First commit",
+    "│ ○─┐ merge on lane 2",
+    "├─○ │ merge from the left",
+    "○ ◌  ○◌ ◌○ ●○◌ merge, background",
+    "▸ folded  ▾ open  ⚙ settings  □ max",
+    "✓ done  ✓✓ x✓x ✓│ task ✓",
+    "Hxg ○ Hxg ◌ Hxg ● Hxg □ Hxg ▸▾⚙✓",
+    "●○◌□▸▾⚙✓ ●○◌□▸▾⚙✓",
+    "─○─ ─●─ ─◌─ ─□─",
+];
+
+const GLYPHS: [char; 8] = ['○', '◌', '●', '□', '▸', '▾', '⚙', '✓'];
+
+fn glyph_scene() -> Snapshot {
+    screen(40, GLYPH_LINES.len() as u16, &GLYPH_LINES, None)
+}
+
+fn zoomed(cv: &Canvas, k: u32) -> (u32, u32, Vec<u32>) {
+    let (w, h) = (cv.width * k, cv.height * k);
+    let px =
+        (0..h).flat_map(|y| (0..w).map(move |x| (x, y))).map(|(x, y)| cv.pixels[((y / k) * cv.width + x / k) as usize]);
+    (w, h, px.collect())
+}
+
+fn png_file(dir: &Path, name: &str, w: u32, h: u32, pixels: &[u32]) {
+    write(&dir.join(format!("{name}.png")), &png_wh(w, h, &rgba(pixels)));
+}
+
+fn glyph_dumps(painter: &mut Painter, dir: &Path, with_scenes: bool) {
+    std::fs::create_dir_all(dir).expect("create glyph dump dir");
+    painter.set_look(Look::of(&theme()));
+    let scene = glyph_scene();
+    let mut cells = String::new();
+    for pt in [11.0f64, 13.0, 14.0] {
+        for scale in [1.0f64, 1.25, 1.5, 2.0] {
+            painter.set_px((pt * 96.0 / 72.0 * scale) as f32);
+            let m = painter.metrics();
+            cells.push_str(&format!("{pt} pt x{scale}: px {:.3}, cell {}x{}\n", m.px, m.cell_w, m.cell_h));
+            let cv = render(painter, &scene, None, None);
+            let name = format!("glyphs-{pt}pt-x{scale}");
+            png_file(dir, &name, cv.width, cv.height, &cv.pixels);
+            let (w, h, z) = zoomed(&cv, 4);
+            png_file(dir, &format!("{name}-zoom"), w, h, &z);
+        }
+    }
+    write(&dir.join("cells.txt"), cells.as_bytes());
+    painter.set_px(PX);
+    if !with_scenes {
+        return;
+    }
+    for (name, snap, preedit, hover) in scenes() {
+        if !(0..snap.rows).any(|y| snap.row_text(y).contains(GLYPHS)) {
+            continue;
+        }
+        let cv = render(painter, &snap, preedit.as_ref(), hover);
+        png_file(dir, &format!("scene-{name}"), cv.width, cv.height, &cv.pixels);
+    }
+}
+
+#[test]
+#[ignore]
+fn update_glyph_dumps() {
+    let Some(dir) = haetty_proto::product::env_os("GLYPH_DIR").map(PathBuf::from) else { return };
+    let Ok(fonts) = Fonts::load(None) else { return };
+    let mut painter = Painter::new(fonts, PX);
+    let draw = Symbols::DRAW;
+    for (name, symbols, ceil) in [
+        ("font", Symbols::FONT, false),
+        ("draw", draw, false),
+        ("draw-arrows-font", Symbols { arrows: false, ..draw }, false),
+        ("draw-gear-font", Symbols { gear: false, ..draw }, false),
+        ("draw-check-ceil", Symbols { fit: false, ..draw }, true),
+    ] {
+        painter.set_symbols(symbols);
+        painter.set_ceil_width(ceil);
+        glyph_dumps(&mut painter, &dir.join(name), matches!(name, "font" | "draw"));
+    }
+    println!("reftest: glyph dumps in {}", dir.display());
 }

@@ -155,8 +155,12 @@ fn is_state_glyph(c: char) -> bool {
         )
 }
 
+pub fn cell_width(c: char) -> usize {
+    crate::text_width(c).max(1)
+}
+
 pub fn width(s: &str) -> usize {
-    s.chars().map(crate::text_width).sum()
+    s.chars().map(cell_width).sum()
 }
 
 pub fn fit_left(s: &str, w: usize) -> String {
@@ -166,7 +170,7 @@ pub fn fit_left(s: &str, w: usize) -> String {
     let mut out: Vec<char> = vec![];
     let mut used = 0;
     for c in s.chars().rev() {
-        let cw = crate::text_width(c);
+        let cw = cell_width(c);
         if used + cw + 1 > w {
             break;
         }
@@ -184,7 +188,7 @@ pub fn fit(s: &str, w: usize) -> String {
     let mut out = String::new();
     let mut used = 0;
     for c in s.chars() {
-        let cw = crate::text_width(c);
+        let cw = cell_width(c);
         if used + cw + 1 > w {
             break;
         }
@@ -198,7 +202,7 @@ pub fn fit(s: &str, w: usize) -> String {
 pub fn put(row: &mut [Cell], x: usize, text: &str, fg: Rgb, bg: Rgb, bold: bool) -> usize {
     let mut x = x;
     for c in text.chars() {
-        let w = crate::text_width(c).max(1);
+        let w = cell_width(c);
         if x + w > row.len() {
             break;
         }
@@ -251,40 +255,50 @@ pub struct TabView<'a> {
     pub program_colour: Option<Rgb>,
 }
 
-pub fn tab_share(cols: usize, n: usize) -> usize {
-    (cols / n.max(1)).clamp(6, 32)
+#[derive(Clone)]
+pub struct Bar<'a> {
+    pub tabs: &'a [TabView<'a>],
+    pub widths: Vec<usize>,
+    pub active: usize,
 }
 
-pub fn tab_bar(tabs: &[TabView], active: usize, cols: usize, g: Greys) -> Vec<Cell> {
-    tab_bar_in(tabs, active, cols, g, true)
+impl<'a> Bar<'a> {
+    #[cfg(test)]
+    pub fn auto(tabs: &'a [TabView<'a>], active: usize, cols: usize) -> Bar<'a> {
+        Bar { tabs, widths: crate::tabwidth::auto(tabs, active, cols), active }
+    }
 }
 
-pub fn tab_bar_dim(tabs: &[TabView], active: usize, cols: usize, g: Greys) -> Vec<Cell> {
-    tab_bar_in(tabs, active, cols, g, false)
+pub fn tab_bar(bar: &Bar, cols: usize, g: Greys) -> Vec<Cell> {
+    tab_bar_in(bar, cols, g, true)
 }
 
-fn tab_bar_in(tabs: &[TabView], active: usize, cols: usize, g: Greys, focused: bool) -> Vec<Cell> {
+pub fn tab_bar_dim(bar: &Bar, cols: usize, g: Greys) -> Vec<Cell> {
+    tab_bar_in(bar, cols, g, false)
+}
+
+fn tab_bar_in(bar: &Bar, cols: usize, g: Greys, focused: bool) -> Vec<Cell> {
+    use crate::tabwidth::{attention_shown, cells, host_cells, HINT, MIN};
     let mut row = vec![blank(g.dim, g.bg); cols];
-    if tabs.is_empty() || cols == 0 {
+    if bar.tabs.is_empty() || cols == 0 {
         return row;
     }
-    let share = tab_share(cols, tabs.len());
     let mut x = 0;
-    for (i, t) in tabs.iter().enumerate() {
+    for (i, t) in bar.tabs.iter().enumerate() {
         if x >= cols {
             break;
         }
-        let end = (x + share).min(cols);
-        let is_active = i == active;
+        let end = (x + bar.widths.get(i).copied().unwrap_or(MIN)).min(cols);
+        let is_active = i == bar.active;
         let bg = g.bg;
         let fg = if focused && is_active && !t.exited { g.strong } else { g.dim };
         let bold = focused && is_active;
         for c in &mut row[x..end] {
             *c = blank(fg, bg);
         }
-        let mark = match (is_active, t.attention) {
-            (false, Attention::Wait) => Some(("● ", g.wait)),
-            (false, Attention::Ask) => Some(("? ", g.ask)),
+        let mark = match (attention_shown(t.attention, is_active), t.attention) {
+            (true, Attention::Wait) => Some(("● ", g.wait)),
+            (true, _) => Some(("? ", g.ask)),
             _ => None,
         };
         let num = format!("{} ", i + 1);
@@ -315,23 +329,24 @@ fn tab_bar_in(tabs: &[TabView], active: usize, cols: usize, g: Greys, focused: b
         if let Some((m, color)) = mark {
             cx = put(&mut row[..end], cx, m, color, bg, true);
         }
-        let hint = if t.clear && end.saturating_sub(cx) >= 10 { " /clear" } else { "" };
+        let name_w = cells(t.name);
+        let hint = if t.clear && end.saturating_sub(cx) >= cells(HINT) + 1 + name_w.clamp(1, 3) { HINT } else { "" };
         let mut room = end.saturating_sub(cx + 1 + hint.len());
         if let Some(lead) = t.program.map(|p| format!("{p} ")) {
-            let width = lead.chars().count();
+            let width = cells(&lead);
             if room >= width + 6 {
                 cx = put(&mut row[..end], cx, &lead, g.dim, bg, false);
                 room -= width;
             }
         }
         let host = t.host.as_deref().map(|h| format!(" {h}")).unwrap_or_default();
-        let hw = host.chars().count().min(room.saturating_sub(4));
+        let hw = host_cells(cells(&host), room.saturating_sub(name_w.min(4)));
         cx = put(&mut row[..end], cx, &fit(t.name, room - hw), fg, bg, bold);
         if hw > 0 {
             put(&mut row[..end], cx, &fit(&host, hw), g.dim, bg, false);
         }
         if !hint.is_empty() {
-            put(&mut row[..end], end - hint.len(), hint, g.dim, bg, false);
+            put(&mut row[..end], end - hint.len() - 1, hint, g.dim, bg, false);
         }
         if is_active {
             for c in &mut row[x..end] {
@@ -1222,6 +1237,11 @@ impl Compose<'_> {
 mod tests {
     use super::*;
 
+    fn even_bar(tabs: &[TabView], active: usize, cols: usize, g: Greys) -> Vec<Cell> {
+        let share = (cols / tabs.len().max(1)).clamp(6, 32);
+        tab_bar(&Bar { tabs, widths: vec![share; tabs.len()], active }, cols, g)
+    }
+
     const FG: Rgb = Rgb { r: 220, g: 220, b: 220 };
     const BG: Rgb = Rgb { r: 30, g: 30, b: 30 };
 
@@ -1246,6 +1266,42 @@ mod tests {
         let end = put(&mut row, 0, "a한글", FG, BG, false);
         assert_eq!(end, 5);
         assert_eq!((row[1].width, row[2].width), (Width::Wide, Width::Spacer));
+    }
+
+    #[test]
+    fn fit_counts_a_zero_width_character_as_the_cell_put_draws_it_in() {
+        let marks = "e\u{301}".repeat(6);
+        assert_eq!(width(&marks), 12);
+        assert_eq!(width(&marks), crate::tabwidth::cells(&marks));
+        let cut = fit(&marks, 8);
+        assert_eq!(cut, format!("{}e…", "e\u{301}".repeat(3)));
+        let mut row = vec![Cell::default(); 9];
+        assert_eq!(put(&mut row, 0, &cut, FG, BG, false), 8);
+        assert_eq!(width(&fit_left(&marks, 8)), 8);
+    }
+
+    #[test]
+    fn a_squeezed_tab_with_combining_marks_ends_in_an_ellipsis_before_its_pad() {
+        let g = Greys::from(FG, BG);
+        let name = "e\u{301}".repeat(6);
+        let tab = TabView {
+            name: &name,
+            exited: false,
+            attention: Attention::None,
+            observed: false,
+            clear: false,
+            mail: false,
+            console_host: false,
+            host: Some("pauli".into()),
+            program: None,
+            program_colour: None,
+        };
+        let tabs = [tab];
+        assert!(crate::tabwidth::needs(&tabs, 0)[0] > 12);
+        let row = tab_bar(&Bar { tabs: &tabs, widths: vec![12], active: 0 }, 20, g);
+        assert_eq!(row[10].text, "…", "{:?}", row.iter().map(|c| c.text.as_str()).collect::<Vec<_>>());
+        assert_eq!(row[11].text, "", "the trailing pad stays blank");
+        assert!(row[12..].iter().all(|c| c.text.is_empty()), "nothing past the tab");
     }
 
     #[test]
@@ -1281,7 +1337,7 @@ mod tests {
                 program_colour: None,
             },
         ];
-        let row = tab_bar(&tabs, 0, 40, g);
+        let row = tab_bar(&Bar::auto(&tabs, 0, 40), 40, g);
         let text: String = row.iter().map(|c| if c.text.is_empty() { " " } else { c.text.as_str() }).collect();
         assert!(text.starts_with(" 1 ◦ one"), "{text:?}");
         assert_eq!(text.matches('◦').count(), 1, "only the observable tab: {text:?}");
@@ -1307,8 +1363,8 @@ mod tests {
         let text = |row: &[Cell]| -> String {
             row.iter().map(|c| if c.text.is_empty() { " " } else { c.text.as_str() }).collect()
         };
-        let plain = tab_bar(&[tab(false, false)], 0, 50, g);
-        let marked = tab_bar(&[tab(true, false)], 0, 50, g);
+        let plain = tab_bar(&Bar::auto(&[tab(false, false)], 0, 50), 50, g);
+        let marked = tab_bar(&Bar::auto(&[tab(true, false)], 0, 50), 50, g);
         assert!(text(&plain).contains("kim@pauli: ~/src pauli") && !text(&plain).contains(" ts"), "{:?}", text(&plain));
         assert!(text(&marked).contains("kim@pauli: ~/src pauli ts"), "{:?}", text(&marked));
         let at = text(&marked).find("pauli ts").unwrap() + "pauli ".len();
@@ -1335,15 +1391,15 @@ mod tests {
         let text = |row: &[Cell]| -> String {
             row.iter().map(|c| if c.text.is_empty() { " " } else { c.text.as_str() }).collect()
         };
-        let plain = tab_bar(&[tab(None, Attention::None)], 0, 30, g);
+        let plain = even_bar(&[tab(None, Attention::None)], 0, 30, g);
         assert!(text(&plain).starts_with(" 1 build"), "{:?}", text(&plain));
-        let row = tab_bar(&[tab(Some("cx"), Attention::None), tab(Some("oc"), Attention::Ask)], 1, 40, g);
+        let row = even_bar(&[tab(Some("cx"), Attention::None), tab(Some("oc"), Attention::Ask)], 1, 40, g);
         let t = text(&row);
         assert!(t.starts_with(" 1 cx build"), "{t:?}");
         assert!(t.contains("2 ? oc build") || t.contains("oc build"), "{t:?}");
         let at = t.find("cx").unwrap();
         assert!(row.iter().skip(at).take(2).all(|c| c.fg == Some(g.dim)), "dim, not an accent colour");
-        let narrow = tab_bar(&[tab(Some("agy"), Attention::None)], 0, 8, g);
+        let narrow = even_bar(&[tab(Some("agy"), Attention::None)], 0, 8, g);
         assert!(!text(&narrow).contains("agy"), "no room for the label: {:?}", text(&narrow));
     }
 
@@ -1414,7 +1470,7 @@ mod tests {
             coloured(Some(BLUE), "agy", Attention::Wait),
             coloured(None, "zsh", Attention::None),
         ];
-        let row = tab_bar(&tabs, 0, 60, g);
+        let row = even_bar(&tabs, 0, 60, g);
         let t = plain_text(&row);
         assert!(t.starts_with("• 1 claude"), "{t:?}");
         assert_eq!((row[0].fg, row[0].bg), (Some(ORANGE), Some(g.bg)));
@@ -1441,8 +1497,8 @@ mod tests {
             coloured(Some(BLUE), "agy", Attention::Ask),
             coloured(None, "zsh", Attention::None),
         ];
-        let row = tab_bar(&tabs, 0, 60, g);
-        let plain = tab_bar(
+        let row = even_bar(&tabs, 0, 60, g);
+        let plain = even_bar(
             &[
                 coloured(None, "claude", Attention::None),
                 coloured(None, "agy", Attention::Ask),
@@ -1470,9 +1526,9 @@ mod tests {
         let off = Greys::from(FG, BG);
         let with = [coloured(Some(ORANGE), "claude", Attention::Wait), coloured(Some(BLUE), "agy", Attention::None)];
         let without = [coloured(None, "claude", Attention::Wait), coloured(None, "agy", Attention::None)];
-        assert_eq!(tab_bar(&with, 1, 50, off), tab_bar(&without, 1, 50, off));
+        assert_eq!(even_bar(&with, 1, 50, off), even_bar(&without, 1, 50, off));
         for style in [ProgramColour::Dot, ProgramColour::Line] {
-            assert_eq!(tab_bar(&without, 1, 50, off.with_colour_mark(style)), tab_bar(&without, 1, 50, off));
+            assert_eq!(even_bar(&without, 1, 50, off.with_colour_mark(style)), even_bar(&without, 1, 50, off));
         }
     }
 
@@ -1481,8 +1537,7 @@ mod tests {
         let tabs: Vec<TabView> = (0..9).map(|_| coloured(Some(ORANGE), "claude-code", Attention::Wait)).collect();
         for style in [ProgramColour::Dot, ProgramColour::Line] {
             let g = Greys::from(FG, BG).with_colour_mark(style);
-            let row = tab_bar(&tabs, 8, 54, g);
-            assert_eq!(tab_share(54, 9), 6);
+            let row = even_bar(&tabs, 8, 54, g);
             for k in 0..9 {
                 let c = &row[k * 6];
                 match style {
@@ -1498,7 +1553,7 @@ mod tests {
             if style == ProgramColour::Dot {
                 assert!(t.starts_with("• 1 "), "number stays after the dot: {t:?}");
             }
-            let last = tab_bar(&tabs[..1], 0, 3, g);
+            let last = even_bar(&tabs[..1], 0, 3, g);
             match style {
                 ProgramColour::Dot => assert_eq!(last[0].text, "•"),
                 _ => assert!(last[0].flags.has(CellFlags::PROGRAM_BAR)),
@@ -1521,13 +1576,80 @@ mod tests {
             program: None,
             program_colour: None,
         };
-        let bar = tab_bar(&[tab], 0, 60, g);
+        let bar = tab_bar(&Bar::auto(&[tab], 0, 60), 60, g);
         let text: String = bar.iter().map(|c| if c.text.is_empty() { " " } else { c.text.as_str() }).collect();
         assert!(text.contains("~/src pauli ts view"), "{text:?}");
         let at = text.find("ts view").unwrap();
         let word: Vec<&Cell> = bar.iter().skip(at).take(7).collect();
         assert_eq!(word.iter().map(|c| c.text.as_str()).collect::<String>(), "ts view");
         assert!(word.iter().all(|c| c.fg == Some(g.dim)), "dim, not an accent colour");
+    }
+
+    #[test]
+    fn a_host_that_does_not_fit_with_three_cells_gives_its_room_to_the_name() {
+        let g = Greys::from(FG, BG);
+        let tab = |host: &str| TabView {
+            name: "kim@pauli: ~/src",
+            exited: false,
+            attention: Attention::None,
+            observed: false,
+            clear: false,
+            mail: false,
+            console_host: false,
+            host: Some(host.into()),
+            program: None,
+            program_colour: None,
+        };
+        let text = |row: &[Cell]| -> String {
+            row.iter().map(|c| if c.text.is_empty() { " " } else { c.text.as_str() }).collect()
+        };
+        let drawn = |t: TabView, w: usize| text(&tab_bar(&Bar { tabs: &[t], widths: vec![w], active: 1 }, w, g));
+        assert_eq!(drawn(tab("pauli"), 10), " 1 kim@p… ", "no bare ellipsis for the host");
+        assert_eq!(drawn(tab("pauli-gpu-box"), 13), " 1 kim… pau… ", "three cells of the host and the ellipsis");
+        assert_eq!(drawn(tab("pauli-gpu-box"), 12), " 1 kim@pau… ", "one cell less: the host is left out");
+        assert_eq!(drawn(tab("pauli"), 26), " 1 kim@pauli: ~/src pauli ", "whole when it fits");
+    }
+
+    #[test]
+    fn a_tab_at_its_natural_width_draws_everything_whole_whichever_tab_is_active() {
+        let g = Greys::from(FG, BG);
+        let tv = |name| TabView {
+            name,
+            exited: false,
+            attention: Attention::None,
+            observed: false,
+            clear: false,
+            mail: false,
+            console_host: false,
+            host: None,
+            program: None,
+            program_colour: None,
+        };
+        let mut tabs = vec![tv("zsh"), tv("Claude Code"), tv("회귀 시험"), tv("vim notes.md"), tv("kim@pauli: ~/src")];
+        tabs[1].attention = Attention::Wait;
+        tabs[2].attention = Attention::Ask;
+        tabs[2].clear = true;
+        tabs[3].observed = true;
+        tabs[3].mail = true;
+        tabs[4].host = Some("pauli".into());
+        tabs[4].console_host = true;
+        let text = |row: &[Cell]| -> String {
+            row.iter().map(|c| if c.text.is_empty() { " " } else { c.text.as_str() }).collect()
+        };
+        for active in 0..tabs.len() {
+            let widths = crate::tabwidth::needs(&tabs, active);
+            let cols: usize = widths.iter().sum();
+            let row = tab_bar(&Bar { tabs: &tabs, widths: widths.clone(), active }, cols, g);
+            let t = text(&row);
+            assert!(!t.contains('…'), "active {active}: {t:?}");
+            let mut x = 0;
+            for w in &widths {
+                assert_eq!(row[x].text, "", "active {active}: a leading pad at {x}: {t:?}");
+                assert_eq!(row[x + w - 1].text, "", "active {active}: a trailing pad: {t:?}");
+                x += w;
+            }
+            assert_eq!(t.matches(['●', '?']).count(), usize::from(active != 1) + usize::from(active != 2), "{t:?}");
+        }
     }
 
     #[test]
@@ -1545,8 +1667,8 @@ mod tests {
             program: None,
             program_colour: None,
         };
-        let plain = tab_bar(&[tab("one", false), tab("two", false)], 0, 40, g);
-        let marked = tab_bar(&[tab("one", false), tab("two", true)], 0, 40, g);
+        let plain = tab_bar(&Bar::auto(&[tab("one", false), tab("two", false)], 0, 40), 40, g);
+        let marked = tab_bar(&Bar::auto(&[tab("one", false), tab("two", true)], 0, 40), 40, g);
         let text = |row: &[Cell]| -> String {
             row.iter().map(|c| if c.text.is_empty() { " " } else { c.text.as_str() }).collect()
         };
@@ -1555,7 +1677,7 @@ mod tests {
         assert!(text(&marked).contains(" 2 † two"), "after the tab's number: {:?}", text(&marked));
         let mark = marked.iter().find(|c| c.text == "†").unwrap();
         assert_eq!(mark.fg, Some(g.dim), "dim, not an accent colour");
-        assert_eq!(plain[..20], marked[..20], "the other tab's share is the same cells");
+        assert_eq!(plain[..7], marked[..7], "the other tab keeps its cells");
         assert_eq!(plain.len(), marked.len());
     }
 
@@ -1588,7 +1710,7 @@ mod tests {
                 program_colour: None,
             },
         ];
-        let row = tab_bar(&tabs, 0, 40, g);
+        let row = tab_bar(&Bar::auto(&tabs, 0, 40), 40, g);
         let text: String = row.iter().map(|c| if c.text.is_empty() { " ".into() } else { c.text.clone() }).collect();
         assert!(text.starts_with(" 1 one") && text.contains("2 two"), "{text}");
         assert_eq!(row[1].bg, Some(BG));
@@ -1836,7 +1958,7 @@ mod tests {
             program: None,
             program_colour: None,
         };
-        let bar = tab_bar(&[tv("a"), tv("b")], 1, 4, g);
+        let bar = tab_bar(&Bar::auto(&[tv("a"), tv("b")], 1, 4), 4, g);
         let out = Compose {
             dock: 0,
             screen: &s,
@@ -1935,9 +2057,9 @@ mod tests {
         };
         let tabs = [tv(label), tv("z")];
         if focused {
-            tab_bar(&tabs, 0, cols as usize, g)
+            tab_bar(&Bar::auto(&tabs, 0, cols as usize), cols as usize, g)
         } else {
-            tab_bar_dim(&tabs, 0, cols as usize, g)
+            tab_bar_dim(&Bar::auto(&tabs, 0, cols as usize), cols as usize, g)
         }
     }
 
@@ -2139,10 +2261,10 @@ mod tests {
             program: None,
             program_colour: None,
         };
-        let marked = text(&tab_bar(std::slice::from_ref(&tab), 0, 40, g));
+        let marked = text(&tab_bar(&Bar::auto(std::slice::from_ref(&tab), 0, 40), 40, g));
         assert!(marked.contains("/clear"), "{marked}");
         tab.clear = false;
-        assert!(!text(&tab_bar(std::slice::from_ref(&tab), 0, 40, g)).contains("/clear"));
+        assert!(!text(&tab_bar(&Bar::auto(std::slice::from_ref(&tab), 0, 40), 40, g)).contains("/clear"));
     }
 
     #[test]
@@ -2160,7 +2282,7 @@ mod tests {
             program: None,
             program_colour: None,
         };
-        let row = tab_bar(&[tv("one"), tv("two"), tv("three")], 1, 60, g);
+        let row = tab_bar(&Bar::auto(&[tv("one"), tv("two"), tv("three")], 1, 60), 60, g);
         assert!(row.iter().all(|c| c.bg == Some(g.bg)), "no band: the terminal's background everywhere");
         let line = |c: &Cell| c.flags.has(CellFlags::TAB_ACTIVE);
         let t = text(&row);
@@ -2211,7 +2333,7 @@ mod tests {
                 program_colour: None,
             },
         ];
-        let row = tab_bar(&tabs, 0, 60, g);
+        let row = tab_bar(&Bar::auto(&tabs, 0, 60), 60, g);
         let t = text(&row);
         assert!(t.contains("1 a") && t.contains("2 ● b") && t.contains("3 ? c"), "{t}");
         assert!(row.iter().any(|c| c.text == "●" && c.fg == Some(g.wait)));
@@ -2264,7 +2386,7 @@ mod tests {
             let t = Theme::builtin(name).unwrap();
             let g = Greys::new(t.foreground, t.background, &t.palette);
             assert_eq!((g.bg, g.strong, g.wait, g.ask), (t.background, t.foreground, t.palette[3], t.palette[9]));
-            let row = tab_bar(&tabs, 0, 60, g);
+            let row = tab_bar(&Bar::auto(&tabs, 0, 60), 60, g);
             assert!(row.iter().any(|c| c.text == "●" && c.fg == Some(t.palette[3])), "{name}");
             assert!(row.iter().any(|c| c.text == "?" && c.fg == Some(t.palette[9])), "{name}");
             let mut i = ClaudeInfo { context_pct: Some(97.0), ..Default::default() };

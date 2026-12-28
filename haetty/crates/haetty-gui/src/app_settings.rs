@@ -81,6 +81,16 @@ fn load_family(family: Option<&str>) -> Result<Fonts, String> {
     }
 }
 
+fn live_changed(old: &Config, c: &Config) -> bool {
+    old.settings_button != c.settings_button
+        || old.token_status != c.token_status
+        || old.clear_hint != c.clear_hint
+        || old.program_colour != c.program_colour
+        || old.context_window != c.context_window
+        || old.notifications != c.notifications
+        || old.tab_max_width != c.tab_max_width
+}
+
 fn reset_key(c: &mut Config, key: &str) {
     match key {
         "font-family" => c.font_family = None,
@@ -378,12 +388,7 @@ impl Win {
         }
         self.context_window = c.context_window;
         self.notifications = c.notifications;
-        changed |= old.settings_button != c.settings_button
-            || old.token_status != c.token_status
-            || old.clear_hint != c.clear_hint
-            || old.program_colour != c.program_colour
-            || old.context_window != c.context_window
-            || old.notifications != c.notifications;
+        changed |= live_changed(&old, &c);
         self.full = true;
         self.recompose();
         changed
@@ -584,5 +589,19 @@ impl Win {
             self.updater.check(&url);
         }
         [self.updater.confirm_at, self.updater.next_check].into_iter().flatten().min()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_new_tab_max_width_is_reported_as_a_change_on_reload() {
+        let old = Config::default();
+        assert!(!live_changed(&old, &old.clone()));
+        let mut c = old.clone();
+        c.set("tab-max-width", "20").expect("a value in range");
+        assert!(live_changed(&old, &c));
     }
 }

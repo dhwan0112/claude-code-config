@@ -80,41 +80,10 @@ function Total($name, [switch]$Stopped) {
 
 $script:MinIdle = 120
 $script:Quiet = $env:HAETTY_E2E_QUIET -eq "1"
-Add-Type -TypeDefinition @"
-using System;
-using System.Runtime.InteropServices;
-using System.Text;
-public static class QuietDesk {
-  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct SI { public int cb; public string lpReserved; public string lpDesktop; public string lpTitle; public int dwX; public int dwY; public int dwXSize; public int dwYSize; public int dwXCountChars; public int dwYCountChars; public int dwFillAttribute; public int dwFlags; public short wShowWindow; public short cbReserved2; public IntPtr lpReserved2; public IntPtr hStdInput; public IntPtr hStdOutput; public IntPtr hStdError; }
-  [StructLayout(LayoutKind.Sequential)] struct PI { public IntPtr hProcess; public IntPtr hThread; public int dwProcessId; public int dwThreadId; }
-  [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)] static extern bool CreateProcessW(string app, StringBuilder cmd, IntPtr pa, IntPtr ta, bool inherit, uint flags, IntPtr env, string cwd, ref SI si, out PI pi);
-  [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
-  [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Unicode)] static extern IntPtr CreateDesktopW(string name, IntPtr device, IntPtr mode, uint flags, uint access, IntPtr sa);
-  static IntPtr desk = IntPtr.Zero;
-  public static int Start(string line, string cwd, string desktop, uint flags) {
-    SI si = new SI(); si.cb = Marshal.SizeOf(typeof(SI));
-    if (!string.IsNullOrEmpty(desktop)) {
-      if (desk == IntPtr.Zero) desk = CreateDesktopW(desktop, IntPtr.Zero, IntPtr.Zero, 0, 0x10000000, IntPtr.Zero);
-      if (desk == IntPtr.Zero) throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
-      si.lpDesktop = "WinSta0\\" + desktop;
-    }
-    PI pi;
-    if (!CreateProcessW(null, new StringBuilder(line), IntPtr.Zero, IntPtr.Zero, false, 0x400 | flags, IntPtr.Zero, cwd, ref si, out pi)) throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
-    CloseHandle(pi.hThread); CloseHandle(pi.hProcess);
-    return pi.dwProcessId;
-  }
-}
-"@
-function Quiet-Line([string[]]$Words) { ($Words | ForEach-Object { if ($_ -eq "" -or $_ -match '[\s"]') { '"' + ($_ -replace '"', '\"') + '"' } else { $_ } }) -join ' ' }
-function Quiet-Desktop { "haetty-e2e-quiet-$PID" }
-function Start-Quiet([string[]]$Words, [string]$Cwd) {
-    $p = Get-Process -Id ([QuietDesk]::Start((Quiet-Line $Words), $Cwd, (Quiet-Desktop), 0))
-    Write-Host "INFO quiet: the window runs on the desktop $(Quiet-Desktop), never the one in use; no key or pointer input is sent"
-    $p
-}
+. (Join-Path $PSScriptRoot "quiet.ps1")
 function Refuse-Quiet([string]$What) {
     if (-not $script:Quiet) { return }
-    Bad "quiet" "$What needs the desktop in use; HAETTY_E2E_QUIET=1 runs only scripts that send no keys or pointer input"
+    Bad "quiet" "$What needs the desktop in use; HAETTY_E2E_QUIET=1 runs only scripts that use no pointer"
     Stop-Gui; Total "aborted" -Stopped; exit 2
 }
 . (Join-Path $PSScriptRoot "idle.ps1")
@@ -147,7 +116,7 @@ function Require-Idle {
     if ($i -lt $script:MinIdle) { Write-Host "SKIP: the desktop is in use (last input $i s ago; needs $script:MinIdle s idle)"; exit 77 }
     Mark-Sent
 }
-function Someone-Active { [int64](Last-Input) - [int64]$script:LastSent -gt 1500 }
+function Someone-Active { if ($script:Quiet) { return $false }; [int64](Last-Input) - [int64]$script:LastSent -gt 1500 }
 function Stop-ForInput([string]$What) {
     Write-Host "STOP: keyboard or mouse input from somebody else; $What"
     $after = [int64](Last-Input) - [int64]$script:LastSent
@@ -210,7 +179,7 @@ function Engine-Args { if ($env:HAETTY_E2E_ENGINE) { @("--engine", $env:HAETTY_E
 
 function Start-Gui([string]$Program, [string[]]$Arguments, [string]$Cwd, [string[]]$Extra = @()) {
     $al = @("--cols", "100", "--rows", "26", "--restore-tabs", "false", "--start-folder", "launch") + (Engine-Args) + $Extra + @($Program) + $Arguments
-    if ($script:Quiet) { $script:Gui = Start-Quiet (@($Exe) + $al) $Cwd; Start-Sleep 3; return }
+    if ($script:Quiet) { $script:Gui = Start-Quiet (@($Exe) + $al) $Cwd; Quiet-Up $script:Gui.Id; Start-Sleep 2; return }
     $script:Gui = Start-Process -FilePath $Exe -ArgumentList $al -WorkingDirectory $Cwd -PassThru
     for ($i = 0; $i -lt 60; $i++) { Start-Sleep -Milliseconds 250; $script:Gui.Refresh(); if ($script:Gui.MainWindowHandle -ne 0) { break } }
     Start-Sleep 2
@@ -219,6 +188,7 @@ function Start-Gui([string]$Program, [string[]]$Arguments, [string]$Cwd, [string
 
 function Ours { $fg = [HW]::GetForegroundWindow(); $fp = 0; [void][HW]::GetWindowThreadProcessId($fg, [ref]$fp); $fp -eq $script:Gui.Id }
 function Front {
+    Refuse-Quiet "bringing the window to the front"
     $tries = @()
     for ($i = 0; $i -lt 10; $i++) {
         if (Ours) { return $true }
@@ -235,7 +205,10 @@ function Front {
     $false
 }
 function Keys([string]$k, [int]$WaitMs = 600) {
-    Refuse-Quiet "a key ($k)"
+    if ($script:Quiet) {
+        try { Quiet-Keys $script:Gui.Id $k $WaitMs } catch { Bad "keys" "$_"; Stop-Gui; Total "aborted" -Stopped; exit 2 }
+        return
+    }
     if (Someone-Active) { Stop-ForInput "no more keys are sent" }
     if (-not (Front)) {
         Bad "focus" "the haetty window is not in the foreground: stopping without sending more keys ($k)"
@@ -245,7 +218,12 @@ function Keys([string]$k, [int]$WaitMs = 600) {
 }
 function Palette([string]$Filter) { Keys "^+p"; Keys $Filter 300; Keys "{ENTER}" }
 
-function Client-Size { $r = New-Object HW+RC; [void][HW]::GetClientRect($script:Gui.MainWindowHandle, [ref]$r); @(($r.r - $r.l), ($r.b - $r.t)) }
+function Has-Window([int]$ProcessId) {
+    if ($script:Quiet) { return (Quiet-Size $ProcessId)[0] -gt 0 }
+    $p = Get-Process -Id $ProcessId -ErrorAction SilentlyContinue
+    [bool]$p -and $p.MainWindowHandle -ne 0
+}
+function Client-Size { if ($script:Quiet) { return Quiet-Size $script:Gui.Id }; $r = New-Object HW+RC; [void][HW]::GetClientRect($script:Gui.MainWindowHandle, [ref]$r); @(($r.r - $r.l), ($r.b - $r.t)) }
 function Move-To([int]$X, [int]$Y, [int]$WaitMs = 400) {
     Refuse-Quiet "a pointer move"
     if (Someone-Active) { Stop-ForInput "the pointer is not moved" }
@@ -280,11 +258,18 @@ function LastNames { (Last | ForEach-Object { $f = $_ -split "`t"; "$($f[0])|$($
 function Report([string]$Session, [string]$Kind, [string]$Json) {
     [void](Run-Haetty ($Kind -split ' ') $Json @{ HAETTY_SESSION_ID = $Session })
 }
+function Own-Process($ProcessId) {
+    try {
+        $p = [Diagnostics.Process]::GetProcessById([int]$ProcessId); [void]$p.Handle
+        if ($p.StartTime -gt [Diagnostics.Process]::GetCurrentProcess().StartTime) { return $p }
+    } catch {}
+}
+function Test-Pipe { $env:HAETTY_INSTANCE -ceq "dev" -and $env:HAETTY_SOCKET -match '^\\\\\.\\pipe\\haetty-(e2e|test)-.*\d' }
 function Stop-Gui {
-    $d = $null; try { $d = (Status).daemon_pid } catch {}
-    if ($script:Gui -and -not $script:Gui.HasExited) { Stop-Process -Id $script:Gui.Id -ErrorAction SilentlyContinue }
+    $d = $null; if (Test-Pipe) { try { $d = Own-Process (Status).daemon_pid } catch {} }
+    if ($script:Gui) { try { if (-not $script:Gui.HasExited) { $script:Gui.Kill() } } catch {} }
     Start-Sleep 1
-    if ($d) { Stop-Process -Id $d -ErrorAction SilentlyContinue }
+    if ($d) { try { if (-not $d.HasExited) { $d.Kill() } } catch {} }
     Start-Sleep 1
 }
 $script:GitExe = (Get-Command git.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source

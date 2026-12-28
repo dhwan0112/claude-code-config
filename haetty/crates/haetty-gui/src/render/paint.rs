@@ -6,9 +6,10 @@ use swash::zeno::{Angle, Format, Transform};
 
 use super::boxdraw;
 use super::canvas::{mix, Canvas, Rect};
+use super::shapes::{self, Symbols};
 use super::{CellMetrics, PaddingStyle, Preedit, Scene, DEBUG_PADDING};
 use crate::config::PaddingColor;
-use crate::font::{Fonts, Presentation, Style};
+use crate::font::{Fonts, Presentation, Resolved, Style};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Metrics {
@@ -27,6 +28,7 @@ struct GlyphKey {
     glyph: u16,
     px_bits: u32,
     bold: bool,
+    strike: Option<u32>,
     italic: bool,
 }
 
@@ -77,8 +79,10 @@ pub struct Painter {
     fonts: Fonts,
     ctx: ScaleContext,
     glyphs: HashMap<GlyphKey, Option<Raster>>,
-    fits: HashMap<(usize, u16, u8), Fit>,
+    fits: HashMap<(usize, u16, u8, bool), Fit>,
     face_scales: HashMap<usize, Option<f32>>,
+    symbols: Symbols,
+    ceil_width: bool,
     m: Metrics,
 }
 
@@ -91,6 +95,8 @@ impl Painter {
             glyphs: HashMap::new(),
             fits: HashMap::new(),
             face_scales: HashMap::new(),
+            symbols: Symbols::DRAW,
+            ceil_width: false,
             m: zero(),
         };
         p.set_px(px);
@@ -99,6 +105,22 @@ impl Painter {
 
     pub fn set_look(&mut self, look: Look) {
         self.look = look;
+    }
+
+    #[cfg(test)]
+    pub fn set_symbols(&mut self, symbols: Symbols) {
+        if symbols != self.symbols {
+            self.symbols = symbols;
+            self.fits.clear();
+        }
+    }
+
+    #[cfg(test)]
+    pub fn set_ceil_width(&mut self, ceil: bool) {
+        self.ceil_width = ceil;
+        let px = self.m.px;
+        self.m.px = 0.0;
+        self.set_px(px);
     }
 
     pub fn memory(&self) -> String {
@@ -146,7 +168,7 @@ impl Painter {
         let gm = font.glyph_metrics(&[]).scale(px);
         let zero_glyph = font.charmap().map('0');
         let adv = if zero_glyph != 0 { gm.advance_width(zero_glyph) } else { fm.average_width };
-        let cell_w = adv.round().max(1.0) as i32;
+        let cell_w = if self.ceil_width { adv.ceil() } else { adv.round() }.max(1.0) as i32;
         let cell_h = (fm.ascent + fm.descent + fm.leading).round().max(1.0) as i32;
         let baseline = (fm.ascent + fm.leading / 2.0).round() as i32;
         let stroke = fm.stroke_size.round().max(1.0) as i32;
@@ -313,8 +335,16 @@ impl Painter {
         if boxdraw::draw(cv, first, rect, self.m.stroke, fg) {
             return;
         }
-        let zwj = text.contains('\u{200d}');
         let pres = Presentation::of(text);
+        if pres == Presentation::Text
+            && span == 1
+            && self.symbols.drawn(first)
+            && chars.clone().all(|c| c == '\u{fe0e}')
+            && shapes::draw(cv, first, rect, self.m.stroke, fg)
+        {
+            return;
+        }
+        let zwj = text.contains('\u{200d}');
         self.draw_char(cv, first, rect, span, style, pres, fg);
         if !zwj {
             for c in chars.filter(|c| !matches!(*c as u32, 0xFE00..=0xFE0F | 0x200C | 0x200D)) {
@@ -349,18 +379,62 @@ impl Painter {
     }
 
     fn place(&mut self, c: char, span: u8, style: Style, pres: Presentation) -> Option<(GlyphKey, i32, i32)> {
-        let res = self.fonts.resolve(c, style, pres)?;
-        let fit = self.fit(res.face, res.glyph, span, c);
+        let (res, fit, strike) = self.resolve_fit(c, span, style, pres)?;
         let key = GlyphKey {
             face: res.face,
             glyph: res.glyph,
             px_bits: fit.px.to_bits(),
             bold: res.synth_bold,
+            strike,
             italic: res.synth_italic,
         };
         let baseline = self.m.baseline;
         let g = self.raster(key)?;
         Some((key, fit.dx + g.left, baseline - g.top))
+    }
+
+    fn resolve_fit(
+        &mut self,
+        c: char,
+        span: u8,
+        style: Style,
+        pres: Presentation,
+    ) -> Option<(Resolved, Fit, Option<u32>)> {
+        let res = self.fonts.resolve(c, style, pres)?;
+        let fit = self.fit(res.face, res.glyph, span, c, res.synth_bold);
+        let real_bold = style.bold && !res.synth_bold;
+        if !real_bold || span != 2 || self.fonts.is_primary(res.face) || self.fonts.face(res.face).color {
+            return Some((res, fit, None));
+        }
+        let Some(regular) = self.fonts.resolve(c, Style { bold: false, ..style }, pres) else {
+            return Some((res, fit, None));
+        };
+        if regular.face == res.face || self.fonts.face(regular.face).name != self.fonts.face(res.face).name {
+            return Some((res, fit, None));
+        }
+        let regular_fit = self.fit(regular.face, regular.glyph, span, c, false);
+        if fit.px >= regular_fit.px
+            || self.ink_total(res.face, res.glyph, fit.px)
+                >= self.ink_total(regular.face, regular.glyph, regular_fit.px)
+        {
+            return Some((res, fit, None));
+        }
+        let emboldened = Resolved { synth_bold: true, ..regular };
+        let fit = self.fit(regular.face, regular.glyph, span, c, true);
+        if fit.px < regular_fit.px {
+            if let Some((fit, columns)) = self.strike_in_span(regular, regular_fit) {
+                return Some((emboldened, fit, Some(columns)));
+            }
+        }
+        Some((emboldened, fit, None))
+    }
+
+    fn strike_in_span(&mut self, regular: Resolved, fit: Fit) -> Option<(Fit, u32)> {
+        let ink = self.ink(regular.face, regular.glyph, fit.px, false)?;
+        let spare = (self.m.cell_w * 2 - ink.w).max(0);
+        let columns = spare.min(strike_shift(fit.px) as i32);
+        let left = (fit.dx + ink.left - columns / 2).clamp(0, spare - columns);
+        Some((Fit { px: fit.px, dx: left - ink.left }, columns as u32))
     }
 
     fn raster(&mut self, key: GlyphKey) -> Option<&Raster> {
@@ -371,24 +445,30 @@ impl Painter {
         self.glyphs.get(&key).and_then(|g| g.as_ref())
     }
 
-    fn ink(&mut self, face: usize, glyph: u16, px: f32) -> Option<Ink> {
-        let key = GlyphKey { face, glyph, px_bits: px.to_bits(), bold: false, italic: false };
+    fn ink(&mut self, face: usize, glyph: u16, px: f32, bold: bool) -> Option<Ink> {
+        let key = GlyphKey { face, glyph, px_bits: px.to_bits(), bold, strike: None, italic: false };
         self.raster(key).map(|g| Ink { left: g.left, top: g.top, w: g.width, h: g.height })
     }
 
-    fn fit(&mut self, face: usize, glyph: u16, span: u8, c: char) -> Fit {
-        if let Some(f) = self.fits.get(&(face, glyph, span)) {
+    fn ink_total(&mut self, face: usize, glyph: u16, px: f32) -> u64 {
+        let key = GlyphKey { face, glyph, px_bits: px.to_bits(), bold: false, strike: None, italic: false };
+        self.raster(key).map_or(0, |g| ink_sum(&g.data))
+    }
+
+    fn fit(&mut self, face: usize, glyph: u16, span: u8, c: char, bold: bool) -> Fit {
+        if let Some(f) = self.fits.get(&(face, glyph, span, bold)) {
             return *f;
         }
-        let f = match self.wide_fallback_fit(face, glyph, span, c) {
+        let f = match self.wide_fallback_fit(face, glyph, span, c, bold) {
             Some(f) => f,
+            None if span == 1 && self.symbols.fitted(c) => self.symbol_fit(face, glyph, bold),
             None => self.plain_fit(face, glyph, span),
         };
-        self.fits.insert((face, glyph, span), f);
+        self.fits.insert((face, glyph, span, bold), f);
         f
     }
 
-    fn wide_fallback_fit(&mut self, face: usize, glyph: u16, span: u8, c: char) -> Option<Fit> {
+    fn wide_fallback_fit(&mut self, face: usize, glyph: u16, span: u8, c: char, bold: bool) -> Option<Fit> {
         if span != 2 || self.fonts.is_primary(face) || self.fonts.face(face).color {
             return None;
         }
@@ -397,13 +477,13 @@ impl Painter {
         let span_w = (m.cell_w * 2) as f32;
         let mut px = m.px * scale;
         for _ in 0..3 {
-            let f = self.ink(face, glyph, px).map_or(1.0, |ink| overflow_factor(ink, span_w, m));
+            let f = self.ink(face, glyph, px, bold).map_or(1.0, |ink| overflow_factor(ink, span_w, m));
             if f >= 1.0 {
                 break;
             }
             px *= f * 0.995;
         }
-        let ink = if centre_on_ink(c) { self.ink(face, glyph, px) } else { None };
+        let ink = if centre_on_ink(c) { self.ink(face, glyph, px, bold) } else { None };
         let dx = match ink {
             Some(ink) => ((span_w - ink.w as f32) / 2.0).round() as i32 - ink.left,
             None => {
@@ -412,6 +492,24 @@ impl Painter {
             }
         };
         Some(Fit { px, dx })
+    }
+
+    fn symbol_fit(&mut self, face: usize, glyph: u16, bold: bool) -> Fit {
+        let m = self.m;
+        let cell_w = m.cell_w as f32;
+        let mut px = m.px;
+        for _ in 0..3 {
+            let f = self.ink(face, glyph, px, bold).map_or(1.0, |ink| overflow_factor(ink, cell_w, m));
+            if f >= 1.0 {
+                break;
+            }
+            px *= f * 0.995;
+        }
+        let dx = match self.ink(face, glyph, px, bold) {
+            Some(ink) => ((cell_w - ink.w as f32) / 2.0).round() as i32 - ink.left,
+            None => 0,
+        };
+        Fit { px, dx }
     }
 
     fn face_scale(&mut self, face: usize) -> Option<f32> {
@@ -430,7 +528,7 @@ impl Painter {
         let adv = reference.map(|g| font.glyph_metrics(&[]).scale(m.px).advance_width(g)).filter(|&a| a > 0.0);
         let fits_at = |p: &mut Self, s: f32| {
             tall.iter()
-                .filter_map(|&g| p.ink(face, g, m.px * s))
+                .filter_map(|&g| p.ink(face, g, m.px * s, false))
                 .map(|ink| overflow_factor(ink, span_w, m))
                 .fold(1.0f32, f32::min)
         };
@@ -490,8 +588,11 @@ impl Painter {
         let mut img = self.image(key, px, key.bold)?;
         if key.bold && img.content == Content::Mask {
             if let Some(plain) = self.image(key, px, false).filter(|p| p.content == Content::Mask) {
-                if ink_sum(&img.data) < ink_sum(&plain.data) {
-                    img = double_strike(plain, (px / 14.0).round().max(1.0) as u32);
+                let shift = strike_shift(px);
+                if let Some(columns) = key.strike {
+                    img = double_strike(plain, shift, columns);
+                } else if embolden_collapsed(&plain, &img) {
+                    img = double_strike(plain, shift, shift);
                 }
             }
         }
@@ -522,14 +623,57 @@ fn ink_sum(data: &[u8]) -> u64 {
     data.iter().map(|&v| u64::from(v)).sum()
 }
 
-fn double_strike(mut img: swash::scale::image::Image, shift: u32) -> swash::scale::image::Image {
+fn embolden_collapsed(plain: &swash::scale::image::Image, bold: &swash::scale::image::Image) -> bool {
+    let plain_sum = ink_sum(&plain.data);
+    if plain_sum == 0 {
+        return false;
+    }
+    if ink_sum(&bold.data) < plain_sum {
+        return true;
+    }
+    let (pw, ph) = (plain.placement.width as i32, plain.placement.height as i32);
+    let (bw, bh) = (bold.placement.width as i32, bold.placement.height as i32);
+    let ox = plain.placement.left - bold.placement.left;
+    let oy = bold.placement.top - plain.placement.top;
+    let mut lost = 0u64;
+    for py in 0..ph {
+        for px in 0..pw {
+            let pv = plain.data[(py * pw + px) as usize];
+            if pv == 0 {
+                continue;
+            }
+            let (bx, by) = (px + ox, py + oy);
+            let mut near = 0u8;
+            for dy in -1..=1 {
+                let yy = by + dy;
+                if yy < 0 || yy >= bh {
+                    continue;
+                }
+                for dx in -1..=1 {
+                    let xx = bx + dx;
+                    if xx >= 0 && xx < bw {
+                        near = near.max(bold.data[(yy * bw + xx) as usize]);
+                    }
+                }
+            }
+            lost += u64::from(pv.saturating_sub(near));
+        }
+    }
+    lost * 20 > plain_sum
+}
+
+fn strike_shift(px: f32) -> u32 {
+    (px / 14.0).round().max(1.0) as u32
+}
+
+fn double_strike(mut img: swash::scale::image::Image, shift: u32, columns: u32) -> swash::scale::image::Image {
     let (w, h) = (img.placement.width as usize, img.placement.height as usize);
-    let (s, nw) = (shift as usize, w + shift as usize);
+    let (s, nw) = (shift as usize, w + columns as usize);
     let mut out = vec![0u8; nw * h];
     for y in 0..h {
         for x in 0..w {
             let v = img.data[y * w + x];
-            for k in 0..=s {
+            for k in 0..=s.min(nw - 1 - x) {
                 let o = &mut out[y * nw + x + k];
                 *o = (*o).max(v);
             }
@@ -844,7 +988,7 @@ mod tests {
             accents: &t.palette,
             cols,
             rows,
-            tab_bar: Some(ui::tab_bar(&tabs, 0, cols as usize, g)),
+            tab_bar: Some(ui::tab_bar(&ui::Bar::auto(&tabs, 0, cols as usize), cols as usize, g)),
             status: Some(ui::status_row_gear(Some(&info), cols as usize, g, "", false, true, false)),
             panel: None,
             diff: None,
@@ -1041,18 +1185,156 @@ mod tests {
             let g = p.glyphs.get(&key)?.as_ref()?;
             Some((g.data.iter().map(|&v| v as u32).sum(), key.bold))
         };
+        let sample = "드관프걸받라이버그래픽카와무해요한글서로소통해도좋아어느가지폴더에서두줄덧붙여남의은말참고만내승인으로키쓰니읽기별있을거든";
         let mut synthetic = 0;
         for scale in [1.0f32, 1.25, 1.5, 1.75, 2.0] {
             p.set_px(11.0 * 96.0 / 72.0 * scale);
-            for c in "드관프걸받라이버그래픽카와무해요한글".chars() {
+            for c in sample.chars() {
                 let (Some((r, _)), Some((b, synth))) = (ink(&mut p, c, Style::default()), ink(&mut p, c, bold)) else {
                     continue;
                 };
-                synthetic += usize::from(synth);
                 assert!(b >= r, "{c} at scale {scale}: bold ink {b} < regular {r} (synthetic {synth})");
+                let Some(reg_res) = p.fonts.resolve(c, Style::default(), Presentation::Text) else { continue };
+                let fit = p.fit(reg_res.face, reg_res.glyph, 2, c, true);
+                let forced = GlyphKey {
+                    face: reg_res.face,
+                    glyph: reg_res.glyph,
+                    px_bits: fit.px.to_bits(),
+                    bold: true,
+                    strike: None,
+                    italic: false,
+                };
+                let plain_key = GlyphKey { bold: false, ..forced };
+                if let (Some(pg), Some(bg)) = (
+                    p.raster(plain_key).map(|g| (g.left, g.top, g.width, g.height, g.data.clone())),
+                    p.raster(forced).map(|g| (g.left, g.top, g.width, g.height, g.data.clone())),
+                ) {
+                    let psum: u64 = pg.4.iter().map(|&v| u64::from(v)).sum();
+                    let bsum: u64 = bg.4.iter().map(|&v| u64::from(v)).sum();
+                    synthetic += 1;
+                    assert!(bsum > psum, "{c} forced synthetic bold at scale {scale}: {bsum} <= {psum}");
+                    let plain_img = swash::scale::image::Image {
+                        placement: swash::zeno::Placement {
+                            left: pg.0,
+                            top: pg.1,
+                            width: pg.2 as u32,
+                            height: pg.3 as u32,
+                        },
+                        data: pg.4,
+                        content: Content::Mask,
+                        source: Source::Outline,
+                    };
+                    let bold_img = swash::scale::image::Image {
+                        placement: swash::zeno::Placement {
+                            left: bg.0,
+                            top: bg.1,
+                            width: bg.2 as u32,
+                            height: bg.3 as u32,
+                        },
+                        data: bg.4,
+                        content: Content::Mask,
+                        source: Source::Outline,
+                    };
+                    assert!(
+                        !embolden_collapsed(&plain_img, &bold_img),
+                        "{c} at scale {scale}: rasterized synthetic bold still lost strokes"
+                    );
+                }
             }
         }
-        eprintln!("{synthetic} synthetic bold glyphs checked");
+        eprintln!("{synthetic} forced synthetic bold glyphs checked");
+    }
+
+    #[test]
+    fn real_bold_hangul_gives_way_to_emboldened_regular_only_where_it_would_be_smaller_and_lighter() {
+        let Ok(fonts) = Fonts::load(None) else { return };
+        let mut p = Painter::new(fonts, 16.0);
+        let (mut kept, mut replaced) = (0, 0);
+        for pt in [9.0f32, 10.0, 11.0, 12.0, 14.0] {
+            for scale in [1.0f32, 1.25, 1.5, 1.75, 2.0] {
+                p.set_px(pt * 96.0 / 72.0 * scale);
+                for c in "드관프걸통좋폴은을붙한글".chars() {
+                    for italic in [false, true] {
+                        let style = Style { bold: true, italic };
+                        let Some(bold) = p.fonts.resolve(c, style, Presentation::Text) else { continue };
+                        let plain = Style { bold: false, italic };
+                        let regular = p.fonts.resolve(c, plain, Presentation::Text).expect("regular");
+                        if bold.synth_bold || p.fonts.is_primary(bold.face) || bold.face == regular.face {
+                            continue;
+                        }
+                        let bold_px = p.fit(bold.face, bold.glyph, 2, c, false).px;
+                        let regular_px = p.fit(regular.face, regular.glyph, 2, c, false).px;
+                        let (key, _, _) = p.place(c, 2, style, Presentation::Text).expect("placed");
+                        let same_family = p.fonts.face(bold.face).name == p.fonts.face(regular.face).name;
+                        let bold_ink = p.ink_total(bold.face, bold.glyph, bold_px);
+                        let regular_ink = p.ink_total(regular.face, regular.glyph, regular_px);
+                        if same_family && bold_px < regular_px && bold_ink < regular_ink {
+                            assert_eq!((key.face, key.bold), (regular.face, true), "{c} {pt} pt at scale {scale}");
+                            assert_eq!(f32::from_bits(key.px_bits), regular_px, "{c} {pt} pt at scale {scale}");
+                            replaced += 1;
+                        } else {
+                            assert_eq!((key.face, key.bold), (bold.face, false), "{c} {pt} pt at scale {scale}");
+                            kept += 1;
+                        }
+                    }
+                }
+            }
+        }
+        eprintln!("real Bold kept {kept} times, replaced {replaced} times");
+    }
+
+    #[test]
+    fn fallback_hangul_stays_inside_its_span() {
+        for family in [None, Some("IBM Plex Mono")] {
+            let fonts = match Fonts::load(family) {
+                Ok(f) => f,
+                Err(e) => {
+                    eprintln!("no fonts ({e}); skipped");
+                    return;
+                }
+            };
+            if let Some(want) = family {
+                if fonts.primary().name != want {
+                    eprintln!("{want} not installed; skipped");
+                    continue;
+                }
+            }
+            let mut p = Painter::new(fonts, 16.0);
+            let Some(probe) = p.fonts.resolve('한', Style::default(), Presentation::Text) else {
+                eprintln!("no Hangul font installed; skipped");
+                return;
+            };
+            if p.fonts.is_primary(probe.face) {
+                eprintln!("{} covers Hangul in primary; skipped", p.fonts.primary().name);
+                continue;
+            }
+            let mut checked = 0;
+            for pt in [11.0f32, 13.0, 14.0] {
+                for scale in [1.0f32, 1.25, 1.5, 1.75, 2.0] {
+                    p.set_px(pt * 96.0 / 72.0 * scale);
+                    let m = p.metrics();
+                    for bold in [false, true] {
+                        let style = Style { bold, italic: false };
+                        for c in "가한글똠뷁쀍읽ㄱㅎㅏㅢ소느폴줄말만내인키니별거".chars() {
+                            let (key, x, y) = p.place(c, 2, style, Presentation::Text).expect("placed");
+                            let g = p.glyphs.get(&key).and_then(|g| g.as_ref()).expect("raster");
+                            let (w, h) = (g.width, g.height);
+                            assert!(
+                                x >= 0 && x + w <= 2 * m.cell_w && y >= 0 && y + h <= m.cell_h,
+                                "{} {c} {pt} pt x{scale} bold {bold}: ink {x}..{} x {y}..{} outside {}x{}",
+                                p.fonts.primary().name,
+                                x + w,
+                                y + h,
+                                2 * m.cell_w,
+                                m.cell_h
+                            );
+                            checked += 1;
+                        }
+                    }
+                }
+            }
+            eprintln!("{} -> {checked} Hangul glyphs inside their spans", p.fonts.primary().name);
+        }
     }
 
     #[test]
@@ -1077,8 +1359,9 @@ mod tests {
                 let (left, right) = (b.x, span_w - (b.x + b.w));
                 let ratio = b.w as f32 / span_w as f32;
                 let glyph = p.fonts.resolve(c, Style::default(), Presentation::Text).expect("glyph").glyph;
-                let unscaled = p.ink(face, glyph, m.px).map(|i| (i.w, m.baseline - i.top, m.baseline - i.top + i.h));
-                let fit = p.fit(face, glyph, 2, c);
+                let unscaled =
+                    p.ink(face, glyph, m.px, false).map(|i| (i.w, m.baseline - i.top, m.baseline - i.top + i.h));
+                let fit = p.fit(face, glyph, 2, c, false);
                 eprintln!(
                     "{primary} + {name} px {px:.2}→{:.2} cell {}x{} base {} {c}: ink {} of {span_w} ({ratio:.2}; unscaled {unscaled:?}), margins {left}/{right}, rows {}..{}",
                     fit.px, m.cell_w, m.cell_h, m.baseline, b.w, b.y, b.y + b.h
@@ -1107,11 +1390,11 @@ mod tests {
         let mut p = Painter::new(fonts, 16.0);
         let res = p.fonts.resolve('한', Style::default(), Presentation::Text).expect("한");
         assert!(p.fonts.is_primary(res.face));
-        let fit = p.fit(res.face, res.glyph, 2, '한');
+        let fit = p.fit(res.face, res.glyph, 2, '한', false);
         let plain = p.plain_fit(res.face, res.glyph, 2);
         assert_eq!((fit.px, fit.dx), (plain.px, plain.dx));
         assert_eq!(fit.px, p.metrics().px);
-        assert!(p.wide_fallback_fit(res.face, res.glyph, 2, '한').is_none());
+        assert!(p.wide_fallback_fit(res.face, res.glyph, 2, '한', false).is_none());
     }
 
     #[test]
@@ -1248,5 +1531,83 @@ mod tests {
         }
         assert_ne!(cv.get(6, 6), red);
         assert_ne!(cv.get(6 + 2 * m.cell_w - 1, 6 + 2 * m.cell_h - 1), red);
+    }
+
+    #[test]
+    fn symbols_stay_inside_their_cell_at_every_size_and_scale() {
+        let Some(mut p) = painter() else { return };
+        let bgp = super::super::canvas::pack(BG);
+        let font_check = |p: &mut Painter| {
+            p.set_px(13.0 * 96.0 / 72.0);
+            let cell_w = p.metrics().cell_w;
+            placed(p, '✓', 1).map(|(_, b)| (b.x, b.x + b.w, cell_w))
+        };
+        p.set_symbols(Symbols::FONT);
+        eprintln!("font ✓ at 13 pt: ink x {:?} (from, to, cell width)", font_check(&mut p));
+        for pt in [11.0f64, 13.0, 14.0] {
+            for scale in [1.0f64, 1.25, 1.5, 2.0] {
+                p.set_px((pt * 96.0 / 72.0 * scale) as f32);
+                let m = p.metrics();
+                for c in ['○', '◌', '●', '□', '▸', '▾', '⚙', '✓'] {
+                    if let Some((face, b)) = placed(&mut p, c, 1) {
+                        let out = b.x < 0 || b.x + b.w > m.cell_w || b.y < 0 || b.y + b.h > m.cell_h;
+                        eprintln!(
+                            "font {c} at {pt} pt x{scale}: {} ink x {}..{} y {}..{} in {}x{}{}",
+                            p.fonts.face(face).name,
+                            b.x,
+                            b.x + b.w,
+                            b.y,
+                            b.y + b.h,
+                            m.cell_w,
+                            m.cell_h,
+                            if out { " CLIPPED" } else { "" }
+                        );
+                    }
+                }
+            }
+        }
+        p.set_ceil_width(true);
+        for pt in [11.0f64, 13.0, 14.0] {
+            for scale in [1.0f64, 1.25, 1.5, 2.0] {
+                p.set_px((pt * 96.0 / 72.0 * scale) as f32);
+                let ink = placed(&mut p, '✓', 1).map(|(_, b)| (b.x, b.x + b.w));
+                eprintln!("ceil, unfitted ✓ at {pt} pt x{scale}: ink x {ink:?} of {}", p.metrics().cell_w);
+            }
+        }
+        p.set_ceil_width(false);
+        let draw = Symbols::DRAW;
+        for symbols in [draw, Symbols { gear: false, ..draw }, Symbols { arrows: false, gear: false, ..draw }] {
+            p.set_symbols(symbols);
+            for pt in [11.0f64, 13.0, 14.0] {
+                for scale in [1.0f64, 1.25, 1.5, 2.0] {
+                    p.set_px((pt * 96.0 / 72.0 * scale) as f32);
+                    let m = p.metrics();
+                    for c in ['○', '◌', '●', '□', '▸', '▾', '⚙', '✓'] {
+                        let at = format!("{c} at {pt} pt x{scale} ({}x{}, {symbols:?})", m.cell_w, m.cell_h);
+                        if !symbols.drawn(c) {
+                            let Some((face, b)) = placed(&mut p, c, 1) else { continue };
+                            let face = p.fonts.face(face).name.clone();
+                            assert!(
+                                b.x >= 0 && b.x + b.w <= m.cell_w && b.y >= 0 && b.y + b.h <= m.cell_h,
+                                "{at}: {face} ink x {}..{} y {}..{}",
+                                b.x,
+                                b.x + b.w,
+                                b.y,
+                                b.y + b.h
+                            );
+                            let (left, right) = (b.x, m.cell_w - b.x - b.w);
+                            assert!((left - right).abs() <= 1, "{at}: {face} margins {left}/{right}");
+                        }
+                        let mut s = snap(3, 1);
+                        set(&mut s, 1, 0, Cell { text: c.to_string(), ..Default::default() });
+                        let dirty = [true];
+                        let cv = render(&mut p, &scene(&s, &dirty, false, None));
+                        let side = |x: i32| count(&cv, Rect::new(x, 0, m.cell_w, m.cell_h), |px| px != bgp);
+                        assert_eq!(side(0) + side(2 * m.cell_w), 0, "{at}: ink beside its cell");
+                        assert!(side(m.cell_w) > 0, "{at}: no ink");
+                    }
+                }
+            }
+        }
     }
 }

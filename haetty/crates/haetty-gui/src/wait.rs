@@ -658,10 +658,15 @@ mod tests {
         assert!(msg.starts_with("haetty wait: session t1 ended before the event"), "{msg}");
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     #[test]
     fn a_process_end_is_seen() {
-        let mut child = std::process::Command::new("sh").args(["-c", "sleep 0.3"]).spawn().unwrap();
+        let (program, args) = if cfg!(windows) {
+            ("cmd.exe", ["/d", "/c", "ping -n 2 127.0.0.1 > nul"].as_slice())
+        } else {
+            ("sh", ["-c", "sleep 0.3"].as_slice())
+        };
+        let mut child = std::process::Command::new(program).args(args).spawn().unwrap();
         let pid = child.id();
         let (msg, code) = wait(&Cond::Pid(pid), Duration::from_secs(20));
         assert_eq!(code, 0, "{msg}");

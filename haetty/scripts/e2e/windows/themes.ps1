@@ -56,6 +56,7 @@ function Check([string]$What, [string]$Bg, [string]$Red) {
     if ($top -eq $Bg -and $n -gt 0) { Ok "${What}: bg #$top, #$Red $n px" } else { Bad $What "bg #$top (want #$Bg), #$Red $n px" }
 }
 function Front-Other {
+    Refuse-Quiet "bringing the other window to the front"
     for ($i = 0; $i -lt 10; $i++) {
         $fg = [HW]::GetForegroundWindow(); $fp = 0; [void][HW]::GetWindowThreadProcessId($fg, [ref]$fp)
         if ($fp -eq $script:Other.Id) { return $true }

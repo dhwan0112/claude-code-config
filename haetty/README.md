@@ -103,10 +103,14 @@ haetty statusline        (run by Claude Code)
   scrollback.
 - IME: composition is drawn underlined at the cursor; the candidate window
   follows the cursor.
-- Fonts: `--font FAMILY` (default Cascadia Mono / Consolas on Windows,
-  DejaVu Sans Mono / Noto Sans Mono on Linux), fallback for Hangul/CJK
+- Fonts: IBM Plex Mono by default, with IBM Plex Sans KR first among the
+  fallback fonts (Hangul, and the symbols Plex Mono lacks). Where Plex is not
+  installed, the earlier defaults apply: Cascadia Mono / Consolas on Windows,
+  DejaVu Sans Mono / Noto Sans Mono on Linux, with fallback for Hangul/CJK
   (Malgun Gothic, Noto Sans CJK, Nanum) and symbols, then any installed
-  font. Box drawing and block characters are drawn, not taken from fonts.
+  font. A family written with `--font FAMILY` or `font-family` is used as
+  written (exact name). Box drawing and block characters are drawn, not
+  taken from fonts.
 - Window chrome: on Windows 11 the title bar and border take the terminal
   background and the title text its foreground; Windows 10 and Linux get
   the dark theme request (light if the background is light).
@@ -158,7 +162,10 @@ everywhere.
 
 Each tab is a daemon session. The tab bar (one row, on the terminal's own
 background; the active tab in the text colour with a thin line under it,
-the others dim) appears from two tabs on; click a tab to select it. A new tab runs the program `new-tab-program` names (empty: your login shell,
+the others dim) appears from two tabs on; click a tab to select it. Drag a tab's right edge (the pointer turns
+into a column-resize arrow there) to give it a width of its own, live while you drag; double-click that edge to make
+the width automatic again (the palette's "Tab wider", "Tab narrower" and "Tab width: automatic" do the same for the
+active tab, 4 columns a step). A new tab runs the program `new-tab-program` names (empty: your login shell,
 `$SHELL`; on Windows Windows PowerShell (`powershell.exe -NoLogo`; `new-tab-program = cmd.exe` gives cmd back); a window started as `haetty -- PROGRAM` keeps opening PROGRAM),
 in the active tab's folder (`new-tab-folder = home`: always in your home folder); a window's first tab starts in your home folder, or in the terminal's folder when a terminal started haetty (`start-folder`). The setting applies to the next new tab; tabs that are open or come back from a
 tab set keep the program they had. A program that is not found opens the default shell and the status line
@@ -224,6 +231,8 @@ Ctrl+Shift+digit goes to haetty and not to the program in the tab (with the kitt
 | Sidebar: keyboard (↑/↓, ←/→, Enter, Esc; narrow window: over the terminal) | Ctrl+Shift+E | `focus_sidebar` |
 | Docked diff: keyboard (j/k, n/p, ]/[, v, m, r; Esc gives it back; never while Claude Code asks) | Ctrl+Shift+G | `focus_diff` |
 | Sidebar wider / narrower | — (palette) | `status_panel_wider` / `status_panel_narrower` |
+| Tab wider / narrower (the active tab, 4 columns a step; dragging a tab's right edge does the same) | — (palette) | `tab_wider` / `tab_narrower` |
+| Tab width: automatic (also a double click on the tab's right edge) | — (palette) | `tab_width_auto` |
 | All agents (every tab, the longest waiting first) | Ctrl+Shift+A | `all_agents` |
 | Sessions: every Claude Code conversation (open, continue, fork) | Ctrl+Shift+O | `sessions` |
 | Processes of this tab's session (`x` ends the selected one) | Ctrl+Shift+K | `processes` |
@@ -372,6 +381,7 @@ keybind = ctrl+shift+n=new_tab
 | `decorations` | `auto` / `native` / `integrated` / `none` — auto: the system's title bar where it takes the theme's colour (Windows 11, X11), haetty's own (integrated) on Wayland; integrated is Linux only (Windows: native) | `auto` |
 | `settings-button` | `auto` / `always` / `never` — the dim ⚙ that opens the settings: auto: always in a Claude Code tab's status row, in other tabs only while the pointer is near the bottom-right corner; always: in other tabs whenever the pointer is in the window; never: no button (Ctrl+, and the palette's "Settings" stay) | `auto` |
 | `pane-min-cols` | columns (40–400): the narrowest pane beside another; two panes side by side need twice this plus one column (the docked sidebar undocks first), else only the focused pane is shown | `80` |
+| `tab-max-width` | columns (12–120): the widest a tab grows to show its whole name; tabs are as wide as their names need up to this, and the widest give way first when the row is short | `60` |
 | `scrollback-limit` | bytes of scrollback per session, as in Ghostty (plain bytes, `_` allowed; rows of 120 columns take ~1.1 KB, the default keeps ~11 000 of them) | `12000000` |
 | `copy-on-select` | `true` / `false` / `clipboard` — what a finished mouse selection is copied to, as in Ghostty: `true` the primary selection (pasted with a middle click; Linux), `clipboard` the primary selection and the clipboard, `false` nothing until Ctrl+Shift+C ([Selecting and copying](#selecting-and-copying)); Windows has no primary selection: `true` copies nothing there | `true` |
 | `selection-clear-on-typing` | `true` / `false` — a key that types something clears the selection (Esc and a click outside it always do) | `true` |
@@ -444,7 +454,7 @@ keybind = ctrl+shift+n=new_tab
 | `palette` | `N=COLOR`, N 0–15 (may repeat) — on top of the theme | the theme's |
 | `minimum-contrast` | 1–21, as in Ghostty: text whose WCAG contrast with its background is lower turns white (dark background) or black (light) | `1` (off) |
 | `background`, `foreground`, `cursor-color`, `cursor-text`, `selection-background`, `selection-foreground` | a colour (`#rrggbb`, `rrggbb`, an X11 name) — on top of the theme | the theme's |
-| `font-family` | a font family installed on the system (`--font` on the command line); a missing one falls back to the default | a monospaced font of the system (Linux: DejaVu Sans Mono, Noto Sans Mono, …; Windows: Cascadia Mono, Consolas, …) |
+| `font-family` | a font family installed on the system (`--font` on the command line); a missing one falls back to the default | IBM Plex Mono when installed, else a monospaced font of the system (Linux: DejaVu Sans Mono, Noto Sans Mono, …; Windows: Cascadia Mono, Consolas, …) |
 | `font-size` | points, 4–96 | `11` |
 | `update-check` | `true` / `false` — ask the release server for a newer version 30 s after the window opens and then once a day; nothing else is sent ([Updates](#updates)) | `true` |
 | `update-channel` | `stable` (the only channel for now) | `stable` |
@@ -529,8 +539,10 @@ selection-foreground = #141414
 A tab set is a file `tabs/<NAME>.tsv` in the state directory (Linux
 `$XDG_STATE_HOME/haetty`, default `~/.local/state/haetty`; Windows
 `%LOCALAPPDATA%\haetty`). Per tab it stores the name, folder, program,
-arguments, Claude Code session id and whether it was active; never
-environment variables.
+arguments, Claude Code session id, whether it was active, its pane and
+a width set by hand (empty: automatic); never environment variables. A
+haetty before this one reads such a file and ignores the width, but drops
+it when it saves the set again.
 
 | Set | Written | Opened |
 |---|---|---|
