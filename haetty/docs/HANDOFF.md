@@ -33,7 +33,8 @@ Stages:
   released), so its next version is 0.13.0; 0.12.x fixes go on a branch `rel/0.12` from `haetty-v0.12.3` (or the
   candidate `dfe581e`) by cherry-pick, never merged back (SELF-HOSTING "Releases"). Now PV ([STAGES](STAGES.md) "PV"):
   TV0, MV1, TV1's closing part done (the rest of TV1 with TV2), TV2, MW1 (both merged 2026-12-27, `9b7a872`; Windows
-  checked there), D1's Windows MCP fix (`windows/2026-12-27-d1-mcp`, merged 2026-12-27 as `acd11a9`). Open for the person: 2, 3, 10, 11, 23, 26, 27, 29, 31, 36, 37, 38.
+  checked there), D1's MCP fix (`acd11a9`); 0.13.0's candidate `efac9f6` passed
+  ([record](history/2026-12-27-rel130.md)). Open for the person: 2, 3, 10, 11, 23, 26, 27, 29, 31, 37, 38.
 - **Done:** every stage up to TS, then D29 (remote install's glibc check, `wait worker --host`'s version
   check; 2026-12-13), B29 (Linux builds for glibc 2.35), TM (protocol 29, 2026-12-14), REL10 (0.10.0, published 2026-12-17), NC (no comments in code, hooks off; 2026-12-16), D1 (2026-12-17; [record](history/2026-12-16-d1.md)), FC (2026-12-18, store; C open: [record](history/2026-12-18-fc.md)), F (timing tests: [record](history/2026-12-18-f-timing-tests.md)).
 - **Order** (stage bundle PQ, the person's text of 2026-11-21: [STAGES.md](STAGES.md), "PQ", its common rules and
@@ -61,30 +62,33 @@ Stages:
     real Linux remote from a Windows window, and `-Runs 3`
   - R4·R5, R7, TS: their frames are recorded (PW6); still to check from a Windows window against a real Linux
     remote: `haetty remote install`, R7's `task new --host`, `handoff --host`, `wait worker --host` and "New task on
-    host…" (they use `ssh.exe` and a POSIX shell on the remote only), TS's tailnet way with `tailnet-listen = on`
+    host…" (`ssh.exe` and a POSIX shell on the remote), TS's tailnet way with `tailnet-listen = on`
     (Enter on a device row: the tab, its `ts` mark, the refusal line, the ssh bridge after a refusal, a reopened tab
-    set, sleep and wake). The remote side's listener, its LocalAPI named pipe, the Wintun address, the firewall
-    prompt and the Task Scheduler entry are kramers' items ([history/2026-12-13-ts.md](history/2026-12-13-ts.md)).
+    set, sleep and wake). The remote side's listener, LocalAPI pipe, Wintun address, firewall prompt
+    and Task Scheduler entry are kramers' items ([history/2026-12-13-ts.md](history/2026-12-13-ts.md)).
   - TM: checked by `processes.ps1` in a window (PW6), and since `windows/2026-12-17-wc` the rows carry command
     lines as on Linux. By hand still: in a cmd tab, `x` on a child, the `top` row, Esc.
   - R8, AD, P9: frames, Windows load and memory, `dispatch.ps1`, R8's tests on Windows: `windows/2026-12-18-parity`
-    ([history/2026-12-18-parity.md](history/2026-12-18-parity.md)). Left: `remote-messages.ps1`'s first window run, the gate on the tip (`tests/relay.rs` needs `windows/2026-12-17-install`).
+    ([history/2026-12-18-parity.md](history/2026-12-18-parity.md)). Left: the gate on the tip (`tests/relay.rs` needs `windows/2026-12-17-install`).
   - TV1, TV2 (new): `fleet-tailnet`, `remote-tab-view`, `remote-tab-view-hint`.
   - D1: frame `workers-held`; unverified: `tests/mcp.rs` task tests (unix only), `held.sh`, `Role::Task` on pipes.
   - Real devices: a Linux remote from a Windows window (R6), Windows' own OpenSSH server, a host that asks a password
     or OTP, the real Tailscale, a real Claude Code with `HOME` ≠ `USERPROFILE`.
-  - F1: a silent console under heavy load (3 of 320 loaded runs) is open; the inheritance race in item 14's
-    console (and the bridges tests' 1 of 20 loaded) waits for a decision.
+  - F1: a silent console under heavy load (3 of 320 loaded runs) is open; item 14's inheritance race waits for a
+    decision.
   - Home (`d60d57e`): a Windows twin of `start-folder.sh`; the nine `.ps1` edits only parsed.
   - G1–G5: frames `git-list`, `git-log`, `git-commit`, `git-narrow`, `git-changes`, `git-hunk`, `git-branches`, `git-conflicts`, `git-conflict`, `git-hub`, `git-remote`, `git-remote-down`; `git-remote.sh`'s twin (`git.sh`'s is `git.ps1`, [record](history/2026-12-27-windows-git-e2e.md)).
   - MV1 (new): `panes-two`, `panes-two-haetty-classic`, `panes-two-ibm-5153-cga-black`, `panes-rows`, `panes-rows-haetty-classic`, `panes-rows-ibm-5153-cga-black`, `panes-narrow`, `panes-narrow-haetty-classic`, `panes-narrow-ibm-5153-cga-black`, `panes-empty`, `panes-empty-haetty-classic`, `panes-empty-ibm-5153-cga-black`; a twin of `panes.sh`; pane chords with Korean IME.
-  - Open: `integration off` on Windows (branch `windows/2026-12-19-intoff`, pushed, not merged); `windows/2026-12-20-shell` never (profiles merged); R7 to a Windows remote; J1–J3 by `ssh.exe`.
-  - 2026-12-22 ([record](history/2026-12-22-windows-check.md)): restore, check, DF4, profiles, updrestart merged; Windows gate `-Light` (dev-commands); 0.12.0's Windows check: [record](history/2026-12-23-windows-check.md).
+  - TABW: grips, cursor, Hangul widths (history/2026-12-26-tabwidth.md).
+  - Open: `integration off` on Windows (branch `windows/2026-12-19-intoff`, pushed, not merged); R7 to a Windows remote; J1–J3 by `ssh.exe`.
+  - 2026-12-22 ([record](history/2026-12-22-windows-check.md)): Windows gate `-Light` (dev-commands); 0.12.0's Windows check: [record](history/2026-12-23-windows-check.md).
   - DF1: reference frames `diff-syntax-haetty-classic`, `diff-syntax-ibm-5153-cga`, `diff-syntax-ibm-5153-cga-black`
     (new); `diff.ps1` with a coloured file.
   - DF2: reference frames `diff-dock`, `diff-dock-stacked`, `diff-dock-narrow`, `diff-dock-haetty-classic`,
     `diff-dock-ibm-5153-cga`, `diff-dock-ibm-5153-cga-black` (new); `diff-dock.ps1` with DF3's live tree.
   - AR4: the Hosts screen's `f` with `ssh.exe`; frames `hosts-overlay`, `hosts-ts-row` changed (keys line).
+  - FP: 42 Windows frames to re-record, the 12 tab-row ones among them (item 81,
+    [list](history/2026-12-26-fp-draw.md#windows-items)).
 
 **On hold** (no point moves): the differences to the newest Ghostty (F2), the default engine, H2, slow memory growth;
 since PH (2026-11-17) the terminal itself — engine, soaks, look polish, release tools — gets defect fixes only.

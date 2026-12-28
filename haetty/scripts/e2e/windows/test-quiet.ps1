@@ -32,6 +32,7 @@ public class KeyForm : Form {
 . (Join-Path $PSScriptRoot "..\..\test-guard.ps1")
 . (Join-Path $PSScriptRoot "count.ps1")
 . (Join-Path $PSScriptRoot "quiet.ps1")
+. (Join-Path $PSScriptRoot "own.ps1")
 $run = Initialize-HaettyGuard -Name HAETTY_TEST_TMP
 $W = Join-Path $run "quiet"; Assert-HaettyPath $W; New-Item -ItemType Directory -Force $W | Out-Null
 if ($BlockMs -lt 0) {
@@ -42,7 +43,7 @@ if ($BlockMs -lt 0) {
     }
     foreach ($one in $parts) {
         $done = $one.Process.WaitForExit(150000)
-        if (-not $done) { & taskkill.exe /T /F /PID $one.Process.Id 2>&1 | Out-Null }
+        if (-not $done) { Stop-HeldTree $one.Process }
         Get-Content -LiteralPath "$W\$($one.Ms).txt", "$W\$($one.Ms).err" | ForEach-Object { Write-Host $_ }
         if ($done -and $one.Process.ExitCode -eq 0) { Ok "blocked $($one.Ms) ms" } else { Bad "blocked $($one.Ms) ms" "failed or not done in time" }
     }

@@ -98,3 +98,36 @@ could drop a mark or a pending task.
 Fix: on Windows `PermissionDenied` counts as busy like `AlreadyExists` (`held_while_deleted`, with a unit test), so
 the writer waits and tries again within `LOCK_TRIES`. Checked: the same three loops of 300 at once, 0, 0 and 0
 failures; `cargo test -p haetty-gui -- dispatch` 44 passed, 0 failed; fmt and clippy clean. Light gate: `GATE fail=0` (532 s).
+
+## Carried onto main after MW1 and TV2 (2026-12-27)
+
+Branch `windows/2026-12-27-wincheck-r` from `main` `acd11a9` (protocol 34): `4155733`, `0fdaeb9`, `1781694` and `2bd3aff`
+of `windows/2026-12-24-wincheck`, one commit each. The old branch is unchanged.
+
+- Left out: `0673752`, the seven Windows Git frames the person approved on 2026-12-24. G4 and G5 changed the Git
+  screen's key lines afterwards, so five of the seven (`git-list`, `git-log`, `git-changes`, `git-branches`,
+  `git-narrow`) no longer match `main` (compared by another session on 2026-12-27, not repeated here). The person put
+  recording the Windows Git frames off until FP is on `main`; new frames need a new approval.
+- Left out: "waiting item 34" of this record, which `0fdaeb9` added and `0673752` removed. On `main` 34 is G5's item.
+  `docs/waiting-for-person.md` is `main`'s; its item 36 asks when to merge this branch and is for the merge stage.
+- `app.rs` was the only code conflict. MW1 moved `previous` into `tabsets::start`, so `main`'s `PendingStart` stays and
+  only the condition below it becomes `ws.opens_tabs_after_first_frame()`. `start_tabs`, called from `start_pending`,
+  still sets `windows.opened` and calls `geometry_changed`, and window geometry is not saved while the start is pending.
+- The CHANGELOG entries had merged into the released 0.12.2 section without a conflict; they are now in the open 0.13.0
+  section.
+
+Checked on the Windows PC while it was in use (2 jobs, below-normal priority, a heavy slot):
+
+| Check | Result |
+|---|---|
+| `cargo fmt --check`, `cargo clippy -p haetty-gui --all-targets -D warnings` | clean |
+| `cargo test -p haetty-gui --bin haetty` | 891 passed, 1 failed, 12 ignored; `real_repositories_…`, `a_worktree_is_added_…` and `two_writers_at_once_…` pass |
+| the one failure, `reftest::reference_frames` | 27 frames have no Windows file (12 `git-*`, 12 `panes-*`, `remote-tab-view`, `remote-tab-view-hint`, `fleet-tailnet`); the 70 that have one are identical |
+| `daemon-crash.ps1`, `start-folder.ps1` (quiet, release build) | 4 and 6 passed, 0 failed |
+| `daemon-kill-shells.ps1`, `restore-cmd.ps1` (quiet, release build) | 12 and 15 passed, 0 failed |
+
+The first run of the last two had no `haetty-headless.exe` beside `haetty.exe`: `daemon-kill-shells.ps1` refused to
+start and `restore-cmd.ps1` failed 3 of 15, because without the claude proxy the daemon learns no conversation id. Build
+both programs before these scripts.
+
+Not run: Linux, the scripts that send keys, several windows at once with this start, the whole gate.

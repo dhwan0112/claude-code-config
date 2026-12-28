@@ -205,7 +205,8 @@ function Set-HaettyClaudeGuard {
 function Get-HaettyRunEnvNames {
     "ProgramFiles", "ProgramW6432", "ProgramFiles(x86)", "CommonProgramFiles", "CommonProgramW6432", "CommonProgramFiles(x86)",
     "USERPROFILE", "HOME", "HOMEDRIVE", "HOMEPATH", "LOCALAPPDATA", "APPDATA", "HAETTY_SSH_CONFIG", "GIT_CONFIG_GLOBAL",
-    "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM", "SSH_AUTH_SOCK", "SSH_AGENT_PID", "CLAUDE_CONFIG_DIR", "XDG_CONFIG_HOME", "PATH",
+    "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM", "SSH_AUTH_SOCK", "SSH_AGENT_PID", "CLAUDE_CONFIG_DIR", "XDG_CONFIG_HOME",
+    "HAETTY_CONFIG_DIR", "HAETTY_STATE_DIR", "XDG_STATE_HOME", "PATH",
     "PSModulePath", "CARGO_HOME", "RUSTUP_HOME", "HAETTY_TOOLS", "ZIG_GLOBAL_CACHE_DIR"
 }
 
@@ -280,7 +281,7 @@ function Set-HaettyRunEnv {
         }
     }
     Remove-Item env:SSH_AUTH_SOCK, env:SSH_AGENT_PID -ErrorAction SilentlyContinue
-    foreach ($k in "CLAUDE_CONFIG_DIR", "XDG_CONFIG_HOME") {
+    foreach ($k in "CLAUDE_CONFIG_DIR", "XDG_CONFIG_HOME", "HAETTY_CONFIG_DIR", "HAETTY_STATE_DIR", "XDG_STATE_HOME") {
         if ([Environment]::GetEnvironmentVariable($k) -and (& $out $k)) { Remove-Item -LiteralPath "env:$k" }
     }
     $env:PATH = @(foreach ($d in ($env:PATH -split ';')) {
@@ -322,7 +323,7 @@ function Get-HaettyRunEnvRefusal([hashtable]$Seen, [string]$Run, [switch]$Wow64)
         if ($Seen[$k] -ne "NUL" -and -not (& $inside $k)) { $why += "$k is '$($Seen[$k])', neither NUL nor inside the run directory" }
     }
     foreach ($k in "SSH_AUTH_SOCK", "SSH_AGENT_PID") { if ($Seen.ContainsKey($k)) { $why += "$k is set" } }
-    foreach ($k in "CLAUDE_CONFIG_DIR", "XDG_CONFIG_HOME") { if ($Seen[$k] -and -not (& $inside $k)) { $why += "$k is '$($Seen[$k])', outside the run directory" } }
+    foreach ($k in "CLAUDE_CONFIG_DIR", "XDG_CONFIG_HOME", "HAETTY_CONFIG_DIR", "HAETTY_STATE_DIR", "XDG_STATE_HOME") { if ($Seen[$k] -and -not (& $inside $k)) { $why += "$k is '$($Seen[$k])', outside the run directory" } }
     foreach ($d in ("" + $Seen["PSMODULEPATH"]) -split ';') {
         if ($d -and $env:HAETTY_REAL_HOME -and (Test-HaettyInside $d $env:HAETTY_REAL_HOME)) { $why += "PSModulePath holds a folder of the real profile: $d" }
     }

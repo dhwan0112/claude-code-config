@@ -1,11 +1,141 @@
 # Changelog
 
-## 0.13.0 from G5 on (protocol 34), on `main`, not released: the Git screen's G4 and G5, TV1's discovery, TV2's View role
+## After 0.13.0, on `main`, not released: IBM Plex as the default font, drawn marks (stage FP)
 
-Protocol 34 (`VERSION` in `crates/haetty-proto/src/wire.rs`): G5 changes the protocol, so the next version on `main`
-is 0.13.0 (33 stays the number of TV2's unreleased branch and is never released; TV2 joined 34 when it was rebased onto
-G5, record `docs/history/2026-12-24-tv2.md`). Neither G4 nor G5 is in the 0.12.3
-candidate (`dfe581e`), which was cut from `main` `2bde57b` before they were merged.
+No protocol change. A changed default that you see, so under SELF-HOSTING "How often, and which number" the release
+that carries it is a minor (`0.n.0`); it is not in the 0.13.0 candidate, which is `main` with TV2 and MW1. Records
+`docs/history/2026-12-25-fp.md`, `docs/history/2026-12-26-fp-draw.md`.
+
+**Changed: IBM Plex Mono is the default font** (stage FP, the person's Q14 of 2026-12-24: "폰트는 항상 ibm plex계열로").
+- With no `font-family` written, haetty uses IBM Plex Mono when it is installed, on Linux and Windows; without it, the
+  defaults of before (Linux DejaVu Sans Mono, Noto Sans Mono, …; Windows Cascadia Mono, Consolas, …).
+- Characters the main font lacks come first from IBM Plex Sans KR when it is installed: Hangul, and also symbols such
+  as ≡ ★ ※ ①, CJK punctuation and fullwidth forms. The fallback list of before follows it.
+- A written `font-family` is used as written and tried first, as before. Its Hangul and missing symbols now also come
+  from IBM Plex Sans KR when that is installed.
+- Plex Mono's line is taller than DejaVu Sans Mono's, so the same rows and columns make a taller window: at the 11 pt
+  default a cell is 9×19 px instead of 9×17, at 13 pt 10×23 instead of 10×20; the width is unchanged.
+- Nothing is bundled: Plex comes from your system (Debian/Ubuntu `fonts-ibm-plex` has Plex Mono but not Plex Sans KR).
+  A machine with neither face looks exactly as before.
+
+**Changed: ○ ◌ ● □ ▸ ▾ ⚙ are drawn in the cell, ✓ fits it** (the person's choice (가) of 2026-12-26). Plex Mono lacks
+these marks; they are now drawn like box drawing, on the cell's own frame: ○ a ring that meets ─ on both sides, ● a
+disc, ◌ the ring in eight dashes, □ a square outline, ▸ ▾ filled triangles, ⚙ eight teeth around a hole. ✓ is centred
+on its ink and shrunk only where it is wider than the cell. Only a one-cell mark in text presentation is drawn.
+
+**Fixed: bold Hangul from a fallback font stays inside its row.** Synthetic bold could draw it one pixel above the
+cell; such glyphs are now drawn slightly smaller where needed.
+
+**Fixed: bold Hangul uses the installed Bold face** (`windows/agy-hangul-render`, 2026-12-27; record
+`docs/history/2026-12-27-windows-hangul-render.md`).
+- Fallback font families (`Malgun Gothic`, `IBM Plex Sans KR`, `Noto Sans CJK KR`, `NanumGothic`, and faces discovered
+  lazily) now open their installed Bold and Italic faces on demand instead of synthesizing bold from the regular outline
+  (for bold+italic, a family with a Bold face and no Italic face skews the real Bold face). Single-weight faces that
+  still need synthetic bold check 3×3-aligned stroke loss (`embolden_collapsed`) in addition to total ink, catching
+  partial-Jamo contour collapse (such as `소`, `느`, `폴`, `줄`, `말`, `만`, `내`, `인`, `키`, `니`, `거` in
+  `malgun.ttf`), and `wide_fallback_fit` fits and centres bold glyphs on their drawn ink so bold Hangul stays inside its
+  two-cell span.
+- Where the real Bold would come out smaller and lighter than Regular (each face is fitted to the cells by itself), the
+  Regular face is emboldened at its own size instead, so bold Hangul is no longer lighter than the text around it.
+
+Linux reference frames: all re-recorded in Plex and then for the drawn marks, under the person's approval of a
+font-only re-record (2026-12-25); the frames `main` gained after FP's base are re-recorded the same way before FP
+lands. Windows: unverified; the 33 Windows frames the drawn marks change are not re-recorded (waiting item 81).
+
+## After 0.13.0, on `main`, not released: wincheck and the Git screen's Windows fixes (`windows/2026-12-27-git-r`)
+
+Not in 0.13.0; the person put `git-r` into 0.13.1 (2026-12-27).
+
+**Fixed on Windows: the Git screen showed a repository's folder as `\\?\C:\...`** when it was found through one of
+its worktrees (a tab, a task or `git-repos` in the worktree): the main repository kept the long path form Windows
+gives a resolved folder, in its header and for `t`'s new tab. It is now written the usual way
+(`windows/2026-12-24-wincheck`).
+
+**Fixed on Windows: every tab opened at the start was resized twice.** Right after the window was made at the asked
+size, it first reported another size (1424x714 px on the Windows PC), so the first tab, or every restored tab, was
+resized to that grid and back before its program had drawn. The first tabs now open after the window's first frame,
+as on Wayland (`windows/2026-12-24-wincheck`; the same change is on `windows/2026-12-25-mv1`). The first tab opens
+about 300 ms after the first frame, and keys typed in between are dropped (the person knows and approved it,
+2026-12-27; waiting item 94 closes with it).
+
+**Fixed on Windows: a dispatch mark or pending task could be lost** when two haetty processes wrote `dispatch.json`
+at the same moment: creating the lock file while the other writer deleted it gave "access denied", which ended the
+write instead of waiting for the lock (`windows/2026-12-24-wincheck`).
+
+**Checks:**
+- `scripts/e2e/windows/daemon-crash.ps1` and `daemon-kill-shells.ps1` open their window on a desktop of their own too
+  (`quiet.ps1`), so they run while the PC is in use.
+
+## After 0.13.0, on `main`, not released: a refused remote tab says why (waiting item 93)
+
+**Fixed: a remote tab whose program cannot start says so** (waiting item 93, 2026-12-27; record
+`docs/history/2026-12-27-remote-tab-fail.md`). The tab said `HOST: connecting` for good although the host was connected.
+- It now shows the reason the remote daemon gave, `HOST: cannot start … · Enter to retry`, and Enter tries again.
+  Opening another tab on that host no longer tries it again without a word.
+- On the Git screen `f`, `p` and `t` keep the screen open when the tab cannot start, with the reason on the note line.
+- A remote daemon on Windows still cannot run a remote tab's `/bin/sh`: such tabs are not supported for now.
+
+## After 0.13.0, on `main`, not released: tab widths (stage TABW)
+
+**New: tab widths** (stage TABW, the person 2026-12-26: "세 가지 다 만들어줘", build all three; design/21). Record
+`docs/history/2026-12-26-tabwidth.md`. Not in 0.13.0 (the person, 2026-12-27: tab widths go to 0.14.0); the look of the tab row is a DESIGN §2 change, approved by the person on 2026-12-26 (waiting items
+56–60), with its reference frames recorded.
+- Automatic width: each tab is as wide as its number, marks, name, host and `/clear` need (a wide character such as
+  Hangul counts two cells), and the rest of the row stays empty. When the row is short the widest tabs give way
+  first, so short names stay whole; below 6 cells a tab, the tabs past the row's end are cut off as before. Two panes
+  lay out each pane's row over its own width. A host that does not fit whole shows at least three letters and `…`,
+  or gives its room to the name. A name with combining marks or other zero-width characters (a decomposed Hangul or
+  accented path) is cut with `…` before the tab's edge like any other; before, such characters counted no cell when
+  a text was cut, so it ran over the tab's last cell, here and in the other cut texts (settings, git screen, lists).
+- Widths change only on your acts: opening, closing or moving a tab, a split, a resize, a rename, the observe toggle,
+  a new maximum, a width you set; switching tabs only widens. A program's new title or a mark never moves a tab (the
+  name is cut with `…` until your next act).
+- New setting **`tab-max-width`**: the widest an automatic tab grows, 12–120 columns, default 60. In the settings
+  panel (Window), the config file and on the command line (`--tab-max-width 80`), applied at once. A value outside
+  12–120 is refused: the settings panel names the range, the file skips the line and the command line ends, both with
+  `invalid value "200" for tab-max-width`. "Reload config" reports a changed `tab-max-width` as a change.
+- Mouse: drag a tab's right edge (its last blank cell and the next tab's first; the pointer becomes a column-resize
+  arrow) to give the tab a width of its own, live while you drag, from 6 columns to the whole row; double-click the
+  edge to make it automatic again. In the integrated title bar, in each pane's tab row, for local and remote tabs
+  alike; not while the palette, the settings panel or another screen over the terminal is open. A press on the edge
+  does not select the tab or move the window; the window's edges and the free title space keep their resize, drag and
+  double-click. A width of your own may pass the maximum and gives way last when the row is short.
+- Palette: "Tab wider", "Tab narrower" (4 columns a step) and "Tab width: automatic" for the active tab (`tab_wider`,
+  `tab_narrower`, `tab_width_auto`; no default key, like "Sidebar wider").
+- A width set by a drag, a double click or a palette step is saved at once (found by the Windows live check).
+- Tab sets keep a tab's width set by hand (empty: automatic) as a 14th column, restored with the set; the 13th is the
+  window file's `session` column (MW1), empty in the other files. A tab without a manual width writes the same
+  columns as before. 0.12.3 and older read such a file as before and ignore both; an older haetty that saves the set
+  again drops the widths.
+
+**Windows: unverified:** the whole feature; the tab row, the title bar's hit test and the mouse resize on Windows.
+
+## 0.13.0 (2026-12-27, candidate): several windows, the Git screen's G4 and G5, TV1's discovery, TV2's View role
+
+**Protocol 34** (`VERSION` in `crates/haetty-proto/src/wire.rs`; 0.12.3 speaks 32). **The number is the rule's**
+(SELF-HOSTING "How often, and which number"): a protocol change ends the `0.12` line, so this is `0.13.0`; the
+person's 0.12.x exception of 2026-12-25 (0.13.0 once G1 to G5 of the Git screen are all on `main`) ends here too,
+since G4 and G5 are on `main`. 33 stays the number of TV2's unreleased branch and is never released (TV2 joined 34
+when it was rebased onto G5, record `docs/history/2026-12-24-tv2.md`). This is `main` after `haetty-v0.12.3`: G4, G5,
+the rest of TV1, TV2 and MW1. Record `docs/history/2026-12-27-rel130.md`.
+
+**New: several windows that come back as they were** (stage MW1, design/20 §20.5, the person's Q1 to Q15 of
+2026-12-24). Record `docs/history/2026-12-24-mw1.md`.
+- Each window ("Move tab to new window", `haetty handoff --to new-window` while a window is open, or `haetty` started
+  while a window is open) has an id (`w1`, `w2`, ...) and keeps its own tabs, split and place in the tab set. The first
+  `haetty` started while none of its windows runs brings back every window with its tabs; one started while windows
+  run opens one more window, or takes back a window that crashed, lost its daemon or was restarted by an update.
+- A window you close while others stay open is not brought back (its tabs go to "Reopen a closed tab"); windows closed
+  within 5 s of each other (closing them all, logging out) all come back. Closing a window only detaches a session
+  that another window still shows.
+- Position, monitor and maximized state come back on X11 and Windows, clamped onto a monitor that is still there; on a
+  monitor of another scale the window gets its grid in cells. `--cols`/`--rows` win over the saved size. On Wayland
+  only the size in cells and the maximized state come back.
+- "Save tabs" saves every open window; opening such a set opens its first window here and each other one as a new
+  window. No protocol change, no new setting.
+- Tab set files: `tabs/SET.tsv` stays the first window's tabs plus a `#windows w1,w2` line, each window has
+  `tabs/SET/wN.tsv` (a 13th column `session`) and `tabs/SET/windows.tsv` holds the windows' places; files written
+  before read as one window `w1`, and an older haetty opens the first window of a new set.
 
 **New: pull requests, merge requests and issues on the Git screen** (stage G4, the person 2026-12-25, the later waiting item 33).
 - `H` in the repository list opens the Hubs column: the open pull requests of the repository's GitHub remote (through
@@ -78,6 +208,50 @@ windows reach together with the windows.
 - `haetty tailnet deny NAME` also ends that device's open connections within 30 s (the daemon re-reads the list every
   30 s and closes what the new list no longer admits, also a Control or Observe connection of a device whose entry
   became `/view`); a View connection of such a device stays. Local and bridge connections are never touched.
+
+**Fixed (Windows): an MCP task is made again.** `task_new` (MCP) failed at `git worktree add` on Windows every time:
+the repository path kept the `\\?\` prefix of a canonical Windows path (`windows/2026-12-27-d1-mcp`, merged
+2026-12-27 as `acd11a9`; `tests/mcp.rs`'s task tests now run on Windows too; Linux 14 passed).
+
+**Not in this version** (the person, 2026-12-27: tab widths, the fonts, the layout and orchestration go to 0.14.0).
+Manual tab widths (`haetty/tabwidth-r`), IBM Plex as the default font and the drawn marks (`haetty/fp-r2`), the new
+layout (`haetty/layout-r`), orchestration (`haetty/orch-r`), program state (`haetty/programs`), the reconnecting proxy,
+the remote desktop in a tab (`haetty/rd1`), four panes (`haetty/mv2-r`), the system bar (`haetty/sysbar`), a window
+close without resizes (`haetty/close-noresize`), G6A; TV2's follow-up (waiting item 38) and TV4 (waiting item 37). Fixes
+approved on 2026-12-27 that land with the first batch after this candidate: a window start that cannot take the tab-set
+lock (waiting item 92), the Windows tab-set and task locks, the updater's detached starts on Windows, the larger
+Windows icon, the commit hooks' protected-area check, and Windows ports of tests. Windows branches not merged:
+`windows/2026-12-27-git-r` (wincheck and the Git screen's Windows fixes, at wincheck's turn), the keychain branches and
+the older ones 0.12.3 named.
+
+**Linux: verified** (kramers): each stage's checks in its record (G4, G5, TV1, TV2, MW1: the gate, check-range and
+run-all on each merged tip); the candidate check follows (record `docs/history/2026-12-27-rel130.md`). **No one-hour
+soak** for this `0.n.0` candidate: the person skipped it for 0.13.0 only (2026-12-27; OPERATING asks for one); the
+10-minute soaks of the candidate check run.
+
+**Windows: partly verified** (the Windows PC, relayed 2026-12-27): `main` at `9b7a872` (TV2 and MW1) builds, clippy
+passes, the unit and integration tests pass but for three known failures (`dispatchrun`, `gitrepos`, `gitscreen`), and
+the 70 Windows reference frames are equal; MW1's window checks pass (a second window by "Move tab to new window",
+maximised and restored positions across a restart, about 27 MB working set per further window); the MCP fix passed on
+Windows on its branch. Not checked on Windows: a build of the candidate commit itself, G4's hubs column with `gh.exe` and
+`glab.exe`, G5 and TV1/TV2 with a Windows machine on either side, several monitors and a scale change, the in-app update
+from 0.12.3. The list: `docs/history/2026-12-27-rel130.md`, "Windows".
+
+**Known problems:**
+- *Windows, carried from 0.12.3:* the first tabs' two resizes right after the window opens, the dispatch lock, the
+  reference frame test (27 scenes without a Windows frame: TV2's three, twelve `git-*`, twelve `panes-*`): recorded on
+  the Windows branches above, not in this version.
+- *Several windows:* a window start that cannot take the tab-set lock within 15 s (another process stalled inside a
+  save) goes on without it, and can remove the saved set or give two windows one id (found on Windows; not seen in
+  use). Fixed after this candidate (waiting item 92).
+- *Updating:* protocol 34: a 0.13.0 window or command and a 0.12.x daemon refuse each other both ways (decision 18).
+  Update every machine whose daemon your windows reach, G5's remote repositories and TV1's devices included.
+- *Rolling back to 0.12.3:* the daemon must exit too (protocol 32 there). `tailnet-discover`, `git-github-hosts` and
+  `git-gitlab-hosts`, once written, are reported as unknown and skipped. A pinned (`NAME=STABLEID`) or `/view`
+  `tailnet-allow` entry is compared there as a whole name and admits nobody (`tailnet/admit.rs` at
+  `haetty-v0.12.3`): such a device is refused until the entry is a bare name again. A tab set of several windows opens
+  only its first window.
+- *Carried from 0.12.3:* every known problem listed there that is not fixed above stands.
 
 ## 0.12.3 (2026-12-26, candidate): two panes, the Git screen's G3, detached remote tabs; a 0.12.x by the person's decision
 
@@ -212,20 +386,6 @@ turning observing off for a session stops its frames to remote observers at once
 - `f` on the Git screen opens a new tab in the selected repository that runs `git fetch --all --prune` and closes the
   screen; a login, passphrase or 2FA prompt is git's own in that tab. Nothing is fetched in the background.
 
-**Fixed on Windows: the Git screen showed a repository's folder as `\\?\C:\...`** when it was found through one of
-its worktrees (a tab, a task or `git-repos` in the worktree): the main repository kept the long path form Windows
-gives a resolved folder, in its header and for `t`'s new tab. It is now written the usual way
-(`windows/2026-12-24-wincheck`).
-
-**Fixed on Windows: every tab opened at the start was resized twice.** Right after the window was made at the asked
-size, it first reported another size (1424x714 px on the Windows PC), so the first tab, or every restored tab, was
-resized to that grid and back before its program had drawn. The first tabs now open after the window's first frame,
-as on Wayland (`windows/2026-12-24-wincheck`; the same change is on `windows/2026-12-25-mv1`).
-
-**Fixed on Windows: a dispatch mark or pending task could be lost** when two haetty processes wrote `dispatch.json`
-at the same moment: creating the lock file while the other writer deleted it gave "access denied", which ended the
-write instead of waiting for the lock (`windows/2026-12-24-wincheck`).
-
 **New: `start-folder` and `new-tab-folder`** (`479e28f`, `3f0b5e7`, merge `d60d57e`; the person, 2026-12-23).
 - `start-folder` (`auto` / `home` / `launch`, default **`auto`**): a window's first tab opens in your home folder
   (`$HOME`, `%USERPROFILE%` on Windows) when haetty was started from the Start menu, the taskbar, the desktop or a
@@ -247,8 +407,6 @@ write instead of waiting for the lock (`windows/2026-12-24-wincheck`).
 - `scripts/e2e/windows/start-folder.ps1`: the same first-tab cases on Windows, with a start from a terminal and one
   like a shortcut, on a desktop of its own (no key, no focus). `HAETTY_E2E_QUIET=1` runs any Windows script that sends
   no keys or pointer input that way.
-- `scripts/e2e/windows/daemon-crash.ps1` and `daemon-kill-shells.ps1` open their window on a desktop of their own too
-  (`quiet.ps1`), so they run while the PC is in use.
 - The one-hour soak and the Windows night run now run only on a major release's candidate (`0.n.0`, `X.0.0`), once,
   after its candidate check; not for a patch or a stage (`02e9c5a`, merge `9f03755`; the person, 2026-12-23).
 - The soak's window starts in its repository again (`--start-folder launch`; under `auto` its first tab opened in

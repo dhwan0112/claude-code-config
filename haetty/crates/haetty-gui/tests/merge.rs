@@ -1,5 +1,3 @@
-#![cfg(unix)]
-
 mod common;
 
 use std::path::{Path, PathBuf};
@@ -25,7 +23,7 @@ fn git_cmd(dir: &Path) -> Command {
         .arg(dir)
         .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false"])
         .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_GLOBAL", if cfg!(windows) { "NUL" } else { "/dev/null" })
         .stdin(Stdio::null());
     for v in local_vars() {
         c.env_remove(v);
@@ -78,6 +76,7 @@ impl Rig {
         git(at, &["commit", "-qm", file]);
     }
 
+    #[cfg(unix)]
     fn gate(&self, exit: i32) -> (String, PathBuf) {
         let folder = self.dir.join("gate dir");
         std::fs::create_dir_all(&folder).unwrap();
@@ -93,14 +92,35 @@ impl Rig {
         (format!("\"{}\" \"with space\"", script.display()), log)
     }
 
+    #[cfg(windows)]
+    fn gate(&self, exit: i32) -> (String, PathBuf) {
+        let folder = self.dir.join("gate dir");
+        std::fs::create_dir_all(&folder).unwrap();
+        let script = folder.join("the gate.exe");
+        let log = self.dir.join("gate.log");
+        let log_ps = log.display().to_string().replace('\'', "''");
+        let ps = format!(
+            "$lines = @((Get-Location).ProviderPath, \"arg=$($args[0])\") + @(Get-ChildItem -Name)\n\
+             [IO.File]::WriteAllLines('{log_ps}', [string[]]$lines, (New-Object Text.UTF8Encoding($false)))\n\
+             exit {exit}\n"
+        );
+        haetty_testkit::fake::named(&script, &ps);
+        (format!("\"{}\" \"with space\"", script.display()), log)
+    }
+
     fn merge(&self, config: &str, id: &str) -> Run {
         std::fs::write(self.dir.join("cfg").join("config"), config).unwrap();
+        let socket = if cfg!(windows) {
+            PathBuf::from(format!(r"\\.\pipe\haetty-merge-none-{}", std::process::id()))
+        } else {
+            self.dir.join("none.sock")
+        };
         let mut c = Command::new(common::bin());
         c.args(["merge", id])
             .env("HAETTY_INSTANCE", "dev")
             .env("HAETTY_STATE_DIR", self.dir.join("state"))
             .env("HAETTY_CONFIG_DIR", self.dir.join("cfg"))
-            .env("HAETTY_SOCKET", self.dir.join("none.sock"))
+            .env("HAETTY_SOCKET", socket)
             .env_remove("HAETTY_SESSION_ID")
             .env_remove("HAETTY_COORDINATOR")
             .env("GIT_AUTHOR_NAME", "t")
@@ -108,7 +128,7 @@ impl Rig {
             .env("GIT_COMMITTER_NAME", "t")
             .env("GIT_COMMITTER_EMAIL", "t@example.invalid")
             .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_GLOBAL", if cfg!(windows) { "NUL" } else { "/dev/null" })
             .current_dir(&self.dir)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
@@ -153,7 +173,11 @@ fn a_passing_gate_runs_in_the_task_worktree_after_the_rebase_and_the_base_is_fas
     assert_eq!(git(&r.repo, &["rev-parse", "main~1"]), base, "the task's commit sits on top of the base's");
     let seen = std::fs::read_to_string(&log).unwrap();
     let mut lines = seen.lines();
-    assert_eq!(Path::new(lines.next().unwrap()), r.wt.canonicalize().unwrap(), "the worktree is the gate's folder");
+    assert_eq!(
+        Path::new(lines.next().unwrap()).canonicalize().unwrap(),
+        r.wt.canonicalize().unwrap(),
+        "the worktree is the gate's folder"
+    );
     assert_eq!(lines.next(), Some("arg=with space"));
     let listing: Vec<&str> = lines.collect();
     assert!(listing.contains(&"base.txt") && listing.contains(&"task.txt"), "gate saw the rebased tree: {listing:?}");
@@ -170,7 +194,8 @@ fn a_failing_gate_leaves_the_base_where_it_was_and_says_where_the_branch_stands(
     let (base, was) = r.heads();
     let run = r.merge(&format!("merge-gate = {gate}\n"), "t1");
     assert_eq!(run.code, 1, "{} / {}", run.out, run.err);
-    assert!(run.err.contains("the gate failed") && run.err.contains("exit status: 3"), "{}", run.err);
+    let code_word = if cfg!(windows) { "exit code: 3" } else { "exit status: 3" };
+    assert!(run.err.contains("the gate failed") && run.err.contains(code_word), "{}", run.err);
     assert!(
         run.err.contains("main was not changed") && run.err.contains("task/t1 is rebased onto main"),
         "{}",
