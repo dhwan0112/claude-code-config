@@ -1,5 +1,9 @@
 pub mod line;
+#[cfg(test)]
+mod path;
 pub mod plan;
+#[cfg(test)]
+pub mod run;
 pub mod window;
 
 use crate::keychain::{plain_name, MAX_HOST, MAX_USER};

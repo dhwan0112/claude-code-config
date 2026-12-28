@@ -110,6 +110,12 @@ impl Desk {
         self.act(effects);
     }
 
+    #[cfg(test)]
+    pub fn ended(&mut self, id: u64, ended: super::line::Ended) -> Vec<Effect> {
+        let effects = self.line.ended(id, ended);
+        self.act(effects)
+    }
+
     pub fn tick(&mut self, now: Instant, seen: Seen) -> (bool, Vec<Effect>) {
         let effects = self.line.tick(now, seen);
         (!effects.is_empty(), self.act(effects))
