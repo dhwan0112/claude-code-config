@@ -362,7 +362,7 @@ try {
     Write-Cfg "$FakeClaudeExe --dangerously-skip-permissions" "mcp-task-start = at-once"
     $g = Open-HeldGui
     [void](Call-TaskNew "Third job")
-    $wt4 = "$W\proj-tasks\t3-third-job"
+    $wt4 = "$W\proj-tasks\t4-third-job"
     Start-Sleep 6
     if ((State-Of $wt4) -eq "held") { Ok "at-once is ignored for a bypassing worker command: still held" } else { Bad "bypass" (State-Of $wt4) }
     $mcp4 = Call-TaskNew "Fourth job"
