@@ -259,7 +259,24 @@ fn a_program_payload_with_permission_mode_leaves_the_bypass_judgement_as_it_was(
     haetty_testkit::remove_dir_all(&dir);
 }
 
-#[cfg(unix)]
+fn claude_tab(dir: &Path) -> CreateSpec {
+    #[cfg(unix)]
+    {
+        let _ = dir;
+        proxy_shell()
+    }
+    #[cfg(windows)]
+    {
+        let fake = dir.join(r"bin\claude.exe");
+        haetty_testkit::fake::named(&fake, "Start-Sleep 60\n");
+        let mut sp = spec("");
+        sp.program = fake.to_string_lossy().into_owned();
+        sp.args = vec![];
+        sp.claude_integration = true;
+        sp
+    }
+}
+
 #[test]
 fn a_codex_hook_inside_a_claude_tab_neither_lifts_its_bypass_nor_leaves_a_mark() {
     let dir = tmp("bypass-claude-tab");
@@ -270,7 +287,7 @@ fn a_codex_hook_inside_a_claude_tab_neither_lifts_its_bypass_nor_leaves_a_mark()
     let ep = start_with(&dir, table);
     let gui = Client::connect(&ep, Role::Control, "gui").unwrap();
     let rep = Client::connect(&ep, Role::Report, "hook").unwrap();
-    let id = gui.create(proxy_shell()).unwrap();
+    let id = gui.create(claude_tab(&dir)).unwrap();
     let relay = Client::connect(&ep, Role::Control, "relay").unwrap();
     relay.relay("kramers", true).unwrap();
     assert!(relay.sync(Duration::from_secs(5)));
@@ -388,18 +405,30 @@ fn the_mark_goes_when_the_program_exits() {
     haetty_testkit::remove_dir_all(&dir);
 }
 
-#[cfg(unix)]
 #[test]
 fn a_claude_tab_keeps_its_own_state_and_stores_no_program_mark() {
     let dir = tmp("claude-tab");
     let ep = start(&dir);
     let gui = Client::connect(&ep, Role::Control, "gui").unwrap();
-    let fake = dir.join("bin/claude");
-    std::fs::create_dir_all(fake.parent().unwrap()).unwrap();
-    haetty_testkit::executable_script(
-        &fake,
-        "#!/bin/sh\nprintf '\\033]7501;state=working:app=opencode\\007'\nexec sleep 60\n",
-    );
+    #[cfg(unix)]
+    let fake = {
+        let fake = dir.join("bin/claude");
+        std::fs::create_dir_all(fake.parent().unwrap()).unwrap();
+        haetty_testkit::executable_script(
+            &fake,
+            "#!/bin/sh\nprintf '\\033]7501;state=working:app=opencode\\007'\nexec sleep 60\n",
+        );
+        fake
+    };
+    #[cfg(windows)]
+    let fake = {
+        let fake = dir.join(r"bin\claude.exe");
+        haetty_testkit::fake::named(
+            &fake,
+            "$e = [char]27; [Console]::Write(\"$e]7501;state=working:app=opencode$([char]7)\"); Start-Sleep 60\n",
+        );
+        fake
+    };
     let mut sp = spec("");
     sp.program = fake.to_string_lossy().into_owned();
     sp.args = vec![];
@@ -455,7 +484,6 @@ fn a_claude_session_starting_in_a_proxy_tab_ends_a_program_mark_left_before_it()
     haetty_testkit::remove_dir_all(&dir);
 }
 
-#[cfg(unix)]
 #[test]
 fn marks_are_stored_only_while_the_programs_gate_is_open() {
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -479,10 +507,12 @@ fn marks_are_stored_only_while_the_programs_gate_is_open() {
     }
     let gui = Client::connect(&ep, Role::Control, "gui").unwrap();
     let rep = Client::connect(&ep, Role::Report, "hook").unwrap();
-    let mut sp = spec(
-        "echo ready; read a; printf '\\033]7501;state=working:app=opencode\\007'; echo first; read b; \
-         printf '\\033]7501;state=done:app=opencode\\007'; echo second; sleep 60",
-    );
+    let unix = "echo ready; read a; printf '\\033]7501;state=working:app=opencode\\007'; echo first; read b; \
+                printf '\\033]7501;state=done:app=opencode\\007'; echo second; sleep 60";
+    let windows = "'ready'; $null = [Console]::ReadLine(); $e = [char]27; $b = [char]7; \
+                   [Console]::Write(\"$e]7501;state=working:app=opencode$b\"); 'first'; $null = [Console]::ReadLine(); \
+                   [Console]::Write(\"$e]7501;state=done:app=opencode$b\"); 'second'; Start-Sleep 60";
+    let mut sp = spec(os(unix, windows));
     sp.program_status = true;
     let id = gui.create(sp).unwrap();
     let s = gui.attach(&id, None).unwrap();
@@ -715,27 +745,47 @@ fn codex_activity_is_dropped_when_another_program_takes_the_mark() {
     haetty_testkit::remove_dir_all(&dir);
 }
 
-#[cfg(unix)]
 mod ended_program {
     use super::*;
 
     const HOLD: Duration = Duration::from_secs(7);
 
     fn fake(dir: &Path, name: &str, flag: &Path) -> PathBuf {
-        let bin = dir.join("bin").join(name);
-        std::fs::create_dir_all(bin.parent().unwrap()).unwrap();
-        haetty_testkit::executable_script(
-            &bin,
-            format!("#!/bin/sh\nwhile [ -e '{}' ]; do sleep 0.2; done\n", flag.display()),
-        );
-        bin
+        #[cfg(unix)]
+        {
+            let bin = dir.join("bin").join(name);
+            std::fs::create_dir_all(bin.parent().unwrap()).unwrap();
+            haetty_testkit::executable_script(
+                &bin,
+                format!("#!/bin/sh\nwhile [ -e '{}' ]; do sleep 0.2; done\n", flag.display()),
+            );
+            bin
+        }
+        #[cfg(windows)]
+        {
+            let bin = dir.join("bin").join(format!("{name}.exe"));
+            let q = flag.display().to_string().replace('\'', "''");
+            haetty_testkit::fake::named(
+                &bin,
+                &format!("while (Test-Path -LiteralPath '{q}') {{ Start-Sleep -Milliseconds 200 }}\n"),
+            );
+            bin
+        }
     }
 
     fn tab_running(bin: &Path) -> CreateSpec {
-        let mut sp = spec("");
-        sp.program = "/bin/sh".into();
-        sp.args = vec!["-c".into(), format!("{}; sleep 60", bin.display())];
-        sp
+        #[cfg(unix)]
+        {
+            let mut sp = spec("");
+            sp.program = "/bin/sh".into();
+            sp.args = vec!["-c".into(), format!("{}; sleep 60", bin.display())];
+            sp
+        }
+        #[cfg(windows)]
+        {
+            let q = bin.display().to_string().replace('\'', "''");
+            spec(&format!("& '{q}'; Start-Sleep 60"))
+        }
     }
 
     fn still(c: &Client, id: &str, want: Option<(ProgramKind, ProgramState, ProgramSource)>, for_: Duration) {
@@ -790,7 +840,10 @@ mod ended_program {
         let dir = tmp("ended-osc");
         let ep = start(&dir);
         let gui = Client::connect(&ep, Role::Control, "gui").unwrap();
-        let mut sp = spec("printf '\\033]7501;state=working:app=opencode\\007'; sleep 60");
+        let unix = "printf '\\033]7501;state=working:app=opencode\\007'; sleep 60";
+        let windows =
+            "$e = [char]27; [Console]::Write(\"$e]7501;state=working:app=opencode$([char]7)\"); Start-Sleep 60";
+        let mut sp = spec(os(unix, windows));
         sp.program_status = true;
         let id = gui.create(sp).unwrap();
         let want = Some((ProgramKind::OpenCode, ProgramState::Working, ProgramSource::Osc));
@@ -807,9 +860,19 @@ mod ended_program {
         let dir = tmp("ended-none");
         let ep = start(&dir);
         let gui = Client::connect(&ep, Role::Control, "gui").unwrap();
-        let fake = dir.join("bin/claude");
-        std::fs::create_dir_all(fake.parent().unwrap()).unwrap();
-        haetty_testkit::executable_script(&fake, "#!/bin/sh\nexec sleep 60\n");
+        #[cfg(unix)]
+        let fake = {
+            let fake = dir.join("bin/claude");
+            std::fs::create_dir_all(fake.parent().unwrap()).unwrap();
+            haetty_testkit::executable_script(&fake, "#!/bin/sh\nexec sleep 60\n");
+            fake
+        };
+        #[cfg(windows)]
+        let fake = {
+            let fake = dir.join(r"bin\claude.exe");
+            haetty_testkit::fake::named(&fake, "Start-Sleep 60\n");
+            fake
+        };
         let mut sp = spec("");
         sp.program = fake.to_string_lossy().into_owned();
         sp.args = vec![];
@@ -827,7 +890,6 @@ mod ended_program {
     }
 }
 
-#[cfg(unix)]
 mod opencode_stream {
     use super::*;
     use std::io::{BufRead, BufReader, Write};
@@ -866,9 +928,19 @@ mod opencode_stream {
         let other = dir.join("elsewhere");
         std::fs::create_dir_all(&folder).unwrap();
         std::fs::create_dir_all(&other).unwrap();
-        let bin = dir.join("bin/opencode");
-        std::fs::create_dir_all(bin.parent().unwrap()).unwrap();
-        haetty_testkit::executable_script(&bin, "#!/bin/sh\nsleep 60\n");
+        #[cfg(unix)]
+        let bin = {
+            let bin = dir.join("bin/opencode");
+            std::fs::create_dir_all(bin.parent().unwrap()).unwrap();
+            haetty_testkit::executable_script(&bin, "#!/bin/sh\nsleep 60\n");
+            bin
+        };
+        #[cfg(windows)]
+        let bin = {
+            let bin = dir.join(r"bin\opencode.exe");
+            haetty_testkit::fake::named(&bin, "Start-Sleep 60\n");
+            bin
+        };
 
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
         let port = listener.local_addr().unwrap().port();
@@ -893,16 +965,32 @@ mod opencode_stream {
         }
 
         let gui = Client::connect(&ep, Role::Control, "gui").unwrap();
-        let tab = |at: &Path, run: &str| {
-            let script = format!("printf '\\033]7;file://localhost%s\\033\\\\' '{}'; {run}; sleep 60", at.display());
-            let mut sp = spec("");
-            sp.args = vec!["-c".into(), script];
-            sp.program = "/bin/sh".into();
-            sp
+        let tab = |at: &Path, run_bin: Option<&Path>| {
+            #[cfg(unix)]
+            {
+                let run = run_bin.map_or_else(|| "echo plain".to_string(), |b| b.display().to_string());
+                let script =
+                    format!("printf '\\033]7;file://localhost%s\\033\\\\' '{}'; {run}; sleep 60", at.display());
+                let mut sp = spec("");
+                sp.args = vec!["-c".into(), script];
+                sp.program = "/bin/sh".into();
+                sp
+            }
+            #[cfg(windows)]
+            {
+                let url = at.display().to_string().replace('\\', "/");
+                let run = run_bin.map_or_else(
+                    || "'plain'".to_string(),
+                    |b| format!("& '{}'", b.display().to_string().replace('\'', "''")),
+                );
+                spec(&format!(
+                    "$e = [char]27; [Console]::Write(\"$e]7;file://localhost/{url}$e\\\"); {run}; Start-Sleep 60"
+                ))
+            }
         };
-        let running = gui.create(tab(&folder, &bin.display().to_string())).unwrap();
-        let idle_same_folder = gui.create(tab(&folder, "echo plain")).unwrap();
-        let elsewhere = gui.create(tab(&other, &bin.display().to_string())).unwrap();
+        let running = gui.create(tab(&folder, Some(&bin))).unwrap();
+        let idle_same_folder = gui.create(tab(&folder, None)).unwrap();
+        let elsewhere = gui.create(tab(&other, Some(&bin))).unwrap();
         haetty_testkit::wait_until("the tabs' folders", Duration::from_secs(20), || {
             [&running, &idle_same_folder, &elsewhere].iter().all(|id| !info(&gui, id).cwd.is_empty())
         });
@@ -911,7 +999,7 @@ mod opencode_stream {
         });
         std::thread::sleep(Duration::from_millis(500));
 
-        let here = folder.display().to_string();
+        let here = folder.display().to_string().replace('\\', "/");
         let working = r#"{"sessionID":"ses_1","status":{"type":"busy"}}"#;
         let oc = |state| Some((ProgramKind::OpenCode, state, ProgramSource::Events));
         let started = Instant::now();
