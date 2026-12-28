@@ -136,6 +136,7 @@ pub(crate) enum Why {
     Messages,
     Delivering,
     Underway,
+    Oneself,
     GaveUp,
     DoorShut,
     ReceiverRefused,
@@ -273,6 +274,10 @@ impl Daemon {
     }
 
     fn park_for(&mut self, ask: Box<Ask>) {
+        if ask.to.same_channel(&self.tx) {
+            let _ = ask.done.send(Outcome::Kept(Why::Oneself));
+            return;
+        }
         let ready = self.movable(&ask.session).and_then(|()| self.routes.get(&ask.session).ok_or(Why::NoSession));
         let refused = match ready {
             Ok(route) if route.park() => None,
@@ -575,8 +580,9 @@ mod tests {
             let rows = self.rows();
             let reached = rows
                 .iter()
-                .any(|row| (row.contains("robot-") && !row.contains(marker)) || row.trim_start().starts_with('x'));
-            assert!(!reached, "a refused write, paste or key reached the program: {rows:?}");
+                .filter(|row| (row.contains("robot-") && !row.contains(marker)) || row.trim_start().starts_with('x'))
+                .count();
+            assert_eq!(reached, 0, "rows of {} that show a refused write, paste or key", rows.len());
         }
 
         fn nothing_refused_reached_the_program(&self) {
@@ -1039,6 +1045,25 @@ mod tests {
         assert_eq!(m.outcome(), Outcome::Kept(Why::Messages));
         only_in(&g, &r, &id);
         at_g.wait_state("the question after the refusal", asking_is);
+        clean(&[&g, &r]);
+    }
+
+    #[test]
+    fn a_hand_over_to_the_giver_itself_is_refused_at_once_and_leaves_nothing_parked() {
+        let (g, r) = (start("oneself-g", LIMIT), start("oneself-r", LIMIT));
+        let (id, at_g) = asking(&g);
+        let began = Instant::now();
+        let m = start_move(&g, door_of(&g), &id, None);
+        let outcome = m.outcome();
+        assert_eq!(outcome, Outcome::Kept(Why::Oneself));
+        assert_eq!(outcome.word(), "kept");
+        assert!(began.elapsed() < WAIT, "refused before the wait for a receiver could end");
+        only_in(&g, &r, &id);
+        at_g.wait_state("the question after the refusal", asking_is);
+        at_g.frames_arrive(47);
+        let m = start_move(&g, door_of(&r), &id, None);
+        assert_eq!(m.outcome(), Outcome::Moved, "the refused ask left nothing parked");
+        only_in(&r, &g, &id);
         clean(&[&g, &r]);
     }
 
