@@ -36,6 +36,7 @@ impl Console {
     pub fn start(&self, spec: &CommandSpec) -> io::Result<Piped> {
         let env = merged_env(&spec.env);
         let program = resolve_program(&spec.program, &env)?;
+        let _alone = crate::starting();
         let (mut in_r, mut in_w) = pipe()?;
         let (mut out_r, mut out_w) = pipe()?;
         let (mut err_r, mut err_w) = pipe()?;
@@ -350,6 +351,84 @@ mod tests {
                 drop(console);
             }
         }
+        haetty_testkit::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_program_started_at_the_same_time_does_not_keep_the_link_open() {
+        use crate::SpawnSerial;
+        let dir = haetty_testkit::run_dir("console-link-held");
+        let exe = dir.join("asking.exe");
+        fake::asking(&exe);
+        let stay = dir.join("stay.exe");
+        fake::recording(&stay);
+        let stop = Arc::new(AtomicBool::new(false));
+        let others: Vec<_> = (0..3)
+            .map(|_| {
+                let (stop, stay) = (stop.clone(), stay.clone());
+                std::thread::spawn(move || {
+                    let mut kept = Vec::new();
+                    while !stop.load(Ordering::SeqCst) {
+                        let mut other = std::process::Command::new(&stay);
+                        other
+                            .env(fake::STAY_MS, "20000")
+                            .stdin(std::process::Stdio::null())
+                            .stdout(std::process::Stdio::null())
+                            .stderr(std::process::Stdio::null());
+                        if let Ok(child) = other.spawn_serial() {
+                            kept.push(child);
+                        }
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
+                    for mut child in kept {
+                        let _ = child.kill();
+                        let _ = child.wait();
+                    }
+                })
+            })
+            .collect();
+        let [own, _] = hosts(&dir);
+        for round in 0..60 {
+            let (console, out, _keys) = Console::open(PtySize::cells(120, 30), &own).unwrap();
+            let _shown = Shown::of(out);
+            let spec =
+                CommandSpec::new(&exe).args(["--secret", "s", "--prompt", "passphrase for key: ", "--slow", "30"]);
+            let Piped { program, stdin: _stdin, stdout, stderr } = console.start(&spec).unwrap();
+            assert!(program.end(Duration::from_secs(10)), "round {round}: ended by its handle");
+            let asked = Instant::now();
+            assert_eq!(next(&stdout, 1, 5), Some(vec![]), "round {round}: its output ends with it");
+            assert_eq!(next(&stderr, 1, 5), Some(vec![]), "round {round}: and its error");
+            assert!(asked.elapsed() < Duration::from_secs(3), "round {round}: {:?}", asked.elapsed());
+            drop(console);
+        }
+        stop.store(true, Ordering::SeqCst);
+        for t in others {
+            t.join().unwrap();
+        }
+        haetty_testkit::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_console_start_waits_for_a_start_that_is_under_way() {
+        let dir = haetty_testkit::run_dir("console-start-waits");
+        let exe = dir.join("asking.exe");
+        fake::asking(&exe);
+        let [own, _] = hosts(&dir);
+        let (console, out, _keys) = Console::open(PtySize::cells(120, 30), &own).unwrap();
+        let _shown = Shown::of(out);
+        let spec = CommandSpec::new(&exe).args(["--secret", "s", "--slow", "30"]);
+        let under_way = crate::starting();
+        let (told, heard) = std::sync::mpsc::channel();
+        let starter = std::thread::spawn(move || {
+            let piped = console.start(&spec).unwrap();
+            told.send(()).unwrap();
+            (console, piped)
+        });
+        assert!(heard.recv_timeout(Duration::from_millis(500)).is_err(), "it started inside another start's moment");
+        drop(under_way);
+        heard.recv_timeout(Duration::from_secs(30)).unwrap();
+        let (_console, Piped { program, .. }) = starter.join().unwrap();
+        assert!(program.end(Duration::from_secs(10)));
         haetty_testkit::remove_dir_all(&dir);
     }
 
