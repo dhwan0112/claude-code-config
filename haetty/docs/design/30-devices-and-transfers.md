@@ -243,6 +243,9 @@ person, not reference frames. The module is `deviceslook.rs`; the command is in 
    "Idle screen shows no accent colour" (a connected device is green on an idle screen) and §2.3's check: the person's
    choice.** A grey-only variant keeps the rule: `●` normal for connected, `●` colour 9 only for asks (as `?` today),
    `✗` for dropped, `·` dim for off.
+   **Decided 2026-12-29 (item 86): the grey-only variant is the default (`sidebar-devices-colors = grey`), red is
+   colour 9, and §2.2 stays as it is; the coloured table stays a setting (`color`). The sentence for design/01 is
+   therefore the grey one.**
 2. A device's dot and text change with events (a link drops); the rows do not move except when a device appears or goes
    (a new connection, a favourite pinned): the section's height changes then, Log's room with it, never the terminal's.
 3. Transfers (stage DV2): the form and list over the terminal as described in §30.3, grey only; the Hosts screen's keys

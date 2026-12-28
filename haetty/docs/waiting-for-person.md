@@ -2,7 +2,7 @@
 
 What a session needs from the person, one question each: what is needed, and what follows from each answer. Work
 that is not blocked goes on meanwhile. An answered question moves, with the answer verbatim, into the record of its
-stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-12-21-decisions.md`; 24 and 25 in `history/2026-12-21-decisions-24-25.md`; 28 in `history/2026-12-23-rel121.md`; 30 in `history/2026-12-24-windows-termfolder.md`; the earlier 33 (design 20) in `history/2026-12-24-design20-decisions.md`; 32 in `history/2026-12-24-g3.md`; the later 33 (G4) in `history/2026-12-25-g4.md`; 34 in `history/2026-12-25-g5.md`; 35 (MV1) in `history/2026-12-24-mv1.md`; TV1's 33 in `history/2026-12-24-tv1.md`; TV2's 35, 39 and 61 in `history/2026-12-24-tv2.md`; 42 in `history/2026-12-24-mw1.md`; 56–60 (tab widths) in `history/2026-12-26-tabwidth.md`; 100 and 102 to 108 in `history/2026-12-27-programs.md`; stage LY's answered items (numbered 35 to 41, then 36 to 42 on its branch) in `history/2026-12-25-ly.md`; stage OQ1's answered 43 to 45 and 54 to 57 (its branch's numbers) in `history/2026-12-25-orch.md`, and its open 46 to 53 are 120 to 127 here; 81 (the Windows frames) in `history/2026-12-28-batch2.md`.
+stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-12-21-decisions.md`; 24 and 25 in `history/2026-12-21-decisions-24-25.md`; 28 in `history/2026-12-23-rel121.md`; 86, 87 and 88 in `history/2026-12-27-dv.md`; 30 in `history/2026-12-24-windows-termfolder.md`; the earlier 33 (design 20) in `history/2026-12-24-design20-decisions.md`; 32 in `history/2026-12-24-g3.md`; the later 33 (G4) in `history/2026-12-25-g4.md`; 34 in `history/2026-12-25-g5.md`; 35 (MV1) in `history/2026-12-24-mv1.md`; TV1's 33 in `history/2026-12-24-tv1.md`; TV2's 35, 39 and 61 in `history/2026-12-24-tv2.md`; 42 in `history/2026-12-24-mw1.md`; 56–60 (tab widths) in `history/2026-12-26-tabwidth.md`; 100 and 102 to 108 in `history/2026-12-27-programs.md`; stage LY's answered items (numbered 35 to 41, then 36 to 42 on its branch) in `history/2026-12-25-ly.md`; stage OQ1's answered 43 to 45 and 54 to 57 (its branch's numbers) in `history/2026-12-25-orch.md`, and its open 46 to 53 are 120 to 127 here; 81 (the Windows frames) in `history/2026-12-28-batch2.md`.
 
 ## Open
 
@@ -333,19 +333,3 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
    - OQ1: unchanged; no screen. The task title `qN: <title>` already shows the item in the sidebar. design/27
      §27.13.3 lists the screen candidates (the Workers words, a brake key) with recommendations.
 
-86. **The Devices section's colours** (2026-12-27, stage DV1, `design/30-devices-and-transfers.md` §30.2, §30.7, record
-   `history/2026-12-27-dv.md`). Built as you read them: green (colour 2) connected, red (colour 9) dropped or waiting
-   for your answer, grey off or not connected.
-   - Needed: (a) whether that reading is final; (b) whether a green dot may show on an idle screen, which DESIGN §2.2
-     forbids today ("Idle screen shows no accent colour"), or the grey-only variant (`●` normal connected, colour 9
-     only for asks, `✗` dropped, `·` off), built too as the setting `sidebar-devices-colors = grey` (table
-     `devices::LOOK_GREY`; the pictures show both); (c) colour 9 or colour 1 for red.
-   - Follows: (a)–(c) as built make a "DESIGN §2 change, approved" commit with §30.7's sentences and the new frames;
-     the grey variant changes the table and the same sentences without the green.
-87. **DV1 and DV2 into `main`** (2026-12-27, branch `haetty/devices`). Needed: your look at the pictures (the record names
-   the folder and the command) and the word for the DESIGN §2 sentences of design/30 §30.7 and the reference frames.
-   Follows: a merge stage (rebase on `main`, gate, `check-range --tip-only`, run-all) and the frames registered then.
-88. **Dropping files on Wayland** (2026-12-27, stage DV2, design/30 §30.3.5). winit 0.30 has no drops on Wayland
-   (kramers' GNOME session); Windows and X11 have them. Recommended: the form's `from` field there, and a drop of our own
-   only if you use drops on kramers often. Follows: "keep" changes nothing; "add" proposes a small stage with the
-   Wayland data device.
