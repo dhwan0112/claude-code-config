@@ -30,10 +30,13 @@ impl Role {
 }
 
 pub const NOT_CONVERSATION: &[&str] = &[
+    "accept-program",
     "agents",
     "attach",
     "auth",
     "auto-mode",
+    "bridge",
+    "daemon",
     "doctor",
     "gateway",
     "import",
@@ -42,9 +45,14 @@ pub const NOT_CONVERSATION: &[&str] = &[
     "mcp",
     "plugin",
     "plugins",
+    "project",
     "purge",
+    "rc",
+    "remote",
+    "remote-control",
     "respawn",
     "rm",
+    "sandbox",
     "setup-token",
     "stop",
     "kill",
@@ -82,10 +90,14 @@ pub fn decide(args: &[String], have_settings: bool, proxied: bool, stdout_tty: b
             return Err(Pass::NonInteractive(a.clone()));
         }
     }
-    if let Some(first) = args.first().filter(|a| NOT_CONVERSATION.contains(&a.as_str())) {
-        return Err(Pass::Subcommand(first.clone()));
+    if let Some(first) = subcommand(args) {
+        return Err(Pass::Subcommand(first.to_string()));
     }
     Ok(())
+}
+
+pub fn subcommand(args: &[String]) -> Option<&str> {
+    args.first().map(String::as_str).filter(|a| NOT_CONVERSATION.contains(a))
 }
 
 pub fn path_without(path: &std::ffi::OsStr, dir: &Path) -> std::ffi::OsString {
@@ -288,6 +300,37 @@ mod tests {
         assert_eq!(decide(&v(&["update"]), true, false, true), Err(Pass::Subcommand("update".into())));
         assert_eq!(decide(&v(&["--model", "x", "update the docs"]), true, false, true), Ok(()));
         assert_eq!(decide(&v(&["--", "-p"]), true, false, true), Ok(()));
+    }
+
+    #[test]
+    fn remote_control_and_its_aliases_get_no_settings_but_the_flag_does() {
+        for verb in ["remote-control", "rc", "remote", "bridge"] {
+            assert_eq!(decide(&v(&[verb]), true, false, true), Err(Pass::Subcommand(verb.into())), "{verb}");
+            assert_eq!(
+                decide(&v(&[verb, "--name", "kdh02"]), true, false, true),
+                Err(Pass::Subcommand(verb.into())),
+                "{verb}"
+            );
+        }
+        for verb in ["accept-program", "daemon", "sandbox", "project"] {
+            assert_eq!(decide(&v(&[verb, "status"]), true, false, true), Err(Pass::Subcommand(verb.into())), "{verb}");
+        }
+        assert_eq!(decide(&v(&["--remote-control"]), true, false, true), Ok(()));
+        assert_eq!(decide(&v(&["--remote-control", "kdh02"]), true, false, true), Ok(()));
+        assert_eq!(decide(&v(&["--remote-control-session-name-prefix", "kramers"]), true, false, true), Ok(()));
+        assert_eq!(decide(&v(&["fix the remote-control tab"]), true, false, true), Ok(()));
+        assert_eq!(subcommand(&v(&["remote-control", "--name", "x"])), Some("remote-control"));
+        assert_eq!(subcommand(&v(&["--remote-control", "x"])), None);
+        assert_eq!(subcommand(&v(&[])), None);
+    }
+
+    #[test]
+    fn every_subcommand_in_the_list_is_unique() {
+        let mut seen = std::collections::BTreeSet::new();
+        for w in NOT_CONVERSATION {
+            assert!(seen.insert(*w), "{w} twice");
+            assert!(!w.starts_with('-') && !w.contains(' '), "{w}");
+        }
     }
 
     #[test]

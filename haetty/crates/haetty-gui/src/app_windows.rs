@@ -785,6 +785,7 @@ mod tests {
             scrollback: 0,
             messages: Default::default(),
             pty: String::new(),
+            program_mark: None,
         }
     }
 

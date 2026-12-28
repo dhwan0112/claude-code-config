@@ -8,6 +8,7 @@ rust-version.workspace = true
 description = "haetty's Claude Code integration: settings, hook/status-line reporters, session state, edit diffs"
 
 [dependencies]
+haetty-core.workspace = true
 haetty-json.workspace = true
 haetty-proto.workspace = true
 log.workspace = true

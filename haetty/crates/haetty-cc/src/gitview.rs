@@ -673,19 +673,33 @@ mod tests {
         }
     }
 
-    #[cfg(unix)]
     #[test]
     fn the_tree_view_never_runs_the_repositorys_fsmonitor_program() {
         let Some(r) = repo("gitview-fsmonitor") else { return };
         write(&r.join("a.txt"), "one\n");
         assert!(sh(&r, &["add", "."]) && sh(&r, &["commit", "-qm", "root"]));
         let marker = r.parent().unwrap().join("fsmonitor-ran");
-        let hook = r.parent().unwrap().join("hook.sh");
-        haetty_testkit::executable_script(
-            &hook,
-            format!("#!/bin/sh\necho ran >> '{}'\nprintf '\\0'\n", marker.display()),
-        );
-        assert!(sh(&r, &["config", "core.fsmonitor", hook.to_str().unwrap()]));
+        #[cfg(unix)]
+        let hook = {
+            let hook = r.parent().unwrap().join("hook.sh");
+            haetty_testkit::executable_script(
+                &hook,
+                format!("#!/bin/sh\necho ran >> '{}'\nprintf '\\0'\n", marker.display()),
+            );
+            hook
+        };
+        #[cfg(windows)]
+        let hook = {
+            let hook = r.parent().unwrap().join("hook.exe");
+            let script = format!(
+                "[IO.File]::WriteAllText('{}', 'ran')\n[Console]::OpenStandardOutput().WriteByte(0)\n",
+                marker.display()
+            );
+            haetty_testkit::fake::named(&hook, &script);
+            hook
+        };
+        let hook_cfg = hook.to_string_lossy().replace('\\', "/");
+        assert!(sh(&r, &["config", "core.fsmonitor", &hook_cfg]));
         write(&r.join("a.txt"), "two\n");
         let _ = run_git(&r, &["status", "--porcelain=v1"], Instant::now() + Duration::from_secs(5));
         assert!(marker.exists(), "the repository's own setting does start the program");

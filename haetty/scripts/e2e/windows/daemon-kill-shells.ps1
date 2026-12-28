@@ -6,6 +6,8 @@ if (-not (Get-Command Enter-HaettyHeavy -ErrorAction SilentlyContinue)) { Write-
 Enter-HaettyHeavy "daemon-kill-shells.ps1"
 $run = Initialize-HaettyGuard -Name HAETTY_TEST_TMP
 Set-HaettyClaudeGuard
+. (Join-Path $PSScriptRoot "quiet.ps1")
+. (Join-Path $PSScriptRoot "own.ps1")
 $Exe = (Resolve-Path -LiteralPath $Exe).ProviderPath
 if (-not (Test-Path -LiteralPath (Join-Path (Split-Path $Exe) "haetty-headless.exe"))) { Write-Host "daemon-kill-shells.ps1: no haetty-headless.exe beside $Exe (no claude proxy without it)"; exit 2 }
 $git = Join-Path $env:HAETTY_REAL_PROGRAMFILES "Git"
@@ -16,12 +18,14 @@ $homeDir = Join-Path $w "home"
 foreach ($d in $w, "$homeDir\.local\bin", "$homeDir\AppData\Roaming", "$homeDir\AppData\Local") { New-Item -ItemType Directory -Force $d | Out-Null }
 . (Join-Path $PSScriptRoot "count.ps1")
 
+$begin = [Diagnostics.Process]::GetCurrentProcess().StartTime
+$addr = "127.$(($PID -shr 16) -band 255).$(($PID -shr 8) -band 255).$(($PID -band 255) -bor 1)"
 $src = @'
 using System; using System.IO; using System.Diagnostics; using System.Threading;
 public static class FakeClaude {
   public static int Main(string[] a) {
     string dir = Environment.GetEnvironmentVariable("KILLSHELLS_DIR");
-    ProcessStartInfo i = new ProcessStartInfo("ping.exe", "-n 613 127.0.0.3"); i.UseShellExecute = false; i.RedirectStandardOutput = true;
+    ProcessStartInfo i = new ProcessStartInfo("ping.exe", "-n 613 " + Environment.GetEnvironmentVariable("KILLSHELLS_ADDR")); i.UseShellExecute = false; i.RedirectStandardOutput = true;
     Process c = Process.Start(i);
     File.WriteAllText(Path.Combine(dir, "claude-start-" + Process.GetCurrentProcess().Id + ".txt"), Process.GetCurrentProcess().Id + " " + (Environment.GetEnvironmentVariable("HAETTY_PROXIED") ?? "unset") + " " + c.Id + "\r\n");
     Thread.Sleep(600000);
@@ -35,7 +39,7 @@ $ps51 = Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\powershell.ex
 if (-not (Test-Path "$homeDir\.local\bin\claude.exe")) { Write-Host "daemon-kill-shells.ps1: the fake claude.exe was not built"; exit 2 }
 
 $env:HAETTY_INSTANCE = "dev"; $env:HAETTY_SOCKET = "\\.\pipe\haetty-killshells-$PID"
-$env:HAETTY_LOG = "info"; $env:KILLSHELLS_DIR = $w
+$env:HAETTY_LOG = "info"; $env:KILLSHELLS_DIR = $w; $env:KILLSHELLS_ADDR = $addr
 $env:USERPROFILE = $homeDir; $env:HOME = $homeDir; $env:APPDATA = "$homeDir\AppData\Roaming"; $env:LOCALAPPDATA = "$homeDir\AppData\Local"
 $env:PATH = @("$homeDir\.local\bin", "$env:SystemRoot\System32", $env:SystemRoot, (Split-Path $ps51), "$git\usr\bin", "$git\bin") -join ';'
 foreach ($d in ($env:PATH -split ';')) {
@@ -60,7 +64,7 @@ function Below([int]$root, $all) {
     }
     $out.ToArray()
 }
-function Marked([string]$number, $all) { $all | Where-Object { ($_.Name -in "PING.EXE", "sleep.exe") -and "$($_.CommandLine)" -match "(-n $number |sleep(\.exe.)? $number$)" } }
+function Marked([string]$number, $all) { $all | Where-Object { ($_.Name -in "PING.EXE", "sleep.exe") -and "$($_.CommandLine)" -match "(-n $number $([regex]::Escape($addr))(\s|$)|sleep(\.exe.)? $number\.0$PID$)" -and $_.CreationDate -ge $begin } }
 function Running($procs) { $now = @{}; foreach ($p in Processes) { $now["$($p.ProcessId) $($p.CreationDate.Ticks)"] = $true }; @($procs) | Where-Object { $_ -and $now.ContainsKey("$($_.ProcessId) $($_.CreationDate.Ticks)") } }
 function Names($procs) { (@($procs) | ForEach-Object { "$($_.Name):$($_.ProcessId)" }) -join " " }
 function Status { try { cmd /c "`"$Exe`" status --json" | Out-String | ConvertFrom-Json } catch { $null } }
@@ -72,28 +76,29 @@ function Open-Round([string]$tag, [object[]]$tabs) {
     $rest = @($tabs | Select-Object -Skip 1 | ForEach-Object { Tab-Line $_.name $_.program $_.args })
     [IO.File]::WriteAllText("$state\tabs\last.tsv", (($rest -join "`n") + "`n"))
     $first = $tabs[0]
-    $gui = Start-Process -FilePath $Exe -ArgumentList (@("--cols", "100", "--rows", "24", "--start-folder", "launch", $first.program) + $first.args) -WorkingDirectory $w -PassThru
+    $gui = Start-Quiet (@($Exe, "--cols", "100", "--rows", "24", "--start-folder", "launch", $first.program) + $first.args) $w
     $st = $null
     for ($i = 0; $i -lt 80; $i++) {
         Start-Sleep -Milliseconds 250
         $st = Status
         if ($st -and $st.daemon_pid -and @($st.sessions).Count -ge $tabs.Count) { break }
     }
-    [pscustomobject]@{ Gui = $gui; Daemon = $(if ($st) { [int]$st.daemon_pid } else { 0 }); Sessions = @($(if ($st) { $st.sessions } else { @() })) }
+    $held = if ($st -and $st.daemon_pid) { Hold-Process $st.daemon_pid -Path $Exe }
+    [pscustomobject]@{ Gui = $gui; Held = $held; Daemon = $(if ($held) { $held.Id } else { 0 }); Sessions = @($(if ($st) { $st.sessions } else { @() })) }
 }
 function Close-Round($round, $left) {
-    if ($round.Gui -and -not $round.Gui.HasExited) { Stop-Process -Id $round.Gui.Id -Force -ErrorAction SilentlyContinue }
-    foreach ($p in @(Running $left)) { Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue }
-    if ($round.Daemon -and (Get-Process -Id $round.Daemon -ErrorAction SilentlyContinue)) { Stop-Process -Id $round.Daemon -Force -ErrorAction SilentlyContinue }
+    Stop-HeldTree $round.Gui
+    foreach ($p in @($left)) { Stop-Held (Hold-Listed $p) }
+    Stop-Held $round.Held
 }
 
 $quiet = @(
-    @{ name = "cmd"; program = "cmd.exe"; args = @("/k", "start /b ping -n 611 127.0.0.1 > nul & claude") },
-    @{ name = "powershell"; program = $ps51; args = @("-NoLogo", "-NoProfile", "-NoExit", "-Command", "Start-Process ping.exe -ArgumentList '-n 611 127.0.0.2' -NoNewWindow -RedirectStandardOutput bg-ps.txt; claude") },
-    @{ name = "gitbash"; program = $bash; args = @("-c", "sleep 611 & claude") }
+    @{ name = "cmd"; program = "cmd.exe"; args = @("/k", "start /b ping -n 611 $addr > nul & claude") },
+    @{ name = "powershell"; program = $ps51; args = @("-NoLogo", "-NoProfile", "-NoExit", "-Command", "Start-Process ping.exe -ArgumentList '-n 611 $addr' -NoNewWindow -RedirectStandardOutput bg-ps.txt; claude") },
+    @{ name = "gitbash"; program = $bash; args = @("-c", "sleep 611.0$PID & claude") }
 )
 $r = Open-Round "quiet" $quiet
-if (-not $r.Daemon -or $r.Sessions.Count -lt 3) { Bad "three tabs" "daemon $($r.Daemon), $($r.Sessions.Count) sessions (see $w\gui-quiet.log)" }
+if (-not $r.Daemon -or $r.Sessions.Count -lt 3) { Bad "three tabs" "daemon $($r.Daemon), $($r.Sessions.Count) sessions (see $w\gui-quiet.log)"; Close-Round $r @() }
 else {
     $starts = @()
     for ($i = 0; $i -lt 160; $i++) {
@@ -117,7 +122,7 @@ else {
     }
     if ($hosts -ge 3) { Ok "running before the kill: a console host for each tab" } else { Bad "before" "$hosts console hosts" }
     $t0 = Get-Date
-    Stop-Process -Id $r.Daemon -Force
+    $r.Held.Kill()
     $left = $watch
     for ($i = 0; $i -lt 50; $i++) { $left = @(Running $watch); if ($left.Count -eq 0) { break }; Start-Sleep -Milliseconds 200 }
     if ($left.Count -eq 0) { Ok ("the daemon ended by its PID: nothing of the three tabs is left (after {0:N1} s, {1} processes)" -f ((Get-Date) - $t0).TotalSeconds, $watch.Count) }
@@ -128,18 +133,18 @@ else {
 Start-Sleep 2
 
 $storm = @(
-    @{ name = "cmd"; program = "cmd.exe"; args = @("/k", "for /l %i in (1,1,300) do @start /b ping -n 612 127.0.0.1 > nul") },
-    @{ name = "powershell"; program = $ps51; args = @("-NoLogo", "-NoProfile", "-NoExit", "-Command", "1..300 | ForEach-Object { Start-Process ping.exe -ArgumentList '-n 612 127.0.0.2' -NoNewWindow; Start-Sleep -Milliseconds 20 }") },
-    @{ name = "gitbash"; program = $bash; args = @("-c", 'for i in $(seq 300); do sleep 612 & done; wait') }
+    @{ name = "cmd"; program = "cmd.exe"; args = @("/k", "for /l %i in (1,1,300) do @start /b ping -n 612 $addr > nul") },
+    @{ name = "powershell"; program = $ps51; args = @("-NoLogo", "-NoProfile", "-NoExit", "-Command", "1..300 | ForEach-Object { Start-Process ping.exe -ArgumentList '-n 612 $addr' -NoNewWindow; Start-Sleep -Milliseconds 20 }") },
+    @{ name = "gitbash"; program = $bash; args = @("-c", "for i in `$(seq 300); do sleep 612.0$PID & done; wait") }
 )
 $r = Open-Round "storm" $storm
-if (-not $r.Daemon -or $r.Sessions.Count -lt 3) { Bad "three tabs (second round)" "daemon $($r.Daemon), $($r.Sessions.Count) sessions (see $w\gui-storm.log)" }
+if (-not $r.Daemon -or $r.Sessions.Count -lt 3) { Bad "three tabs (second round)" "daemon $($r.Daemon), $($r.Sessions.Count) sessions (see $w\gui-storm.log)"; Close-Round $r @() }
 else {
     $jobs = @()
     for ($i = 0; $i -lt 120; $i++) { $jobs = @(Marked "612" (Processes)); if ($jobs.Count -ge 60) { break }; Start-Sleep -Milliseconds 250 }
     if ($jobs.Count -ge 60) { Ok "the tabs are starting programs ($($jobs.Count) run)" } else { Bad "storm" "only $($jobs.Count) programs started" }
     $tree = @(Below $r.Daemon (Processes))
-    Stop-Process -Id $r.Daemon -Force
+    $r.Held.Kill()
     Start-Sleep 8
     $leftJobs = @(Marked "612" (Processes))
     $leftTree = @(Running $tree | Where-Object { $_.Name -notin "PING.EXE", "sleep.exe" })

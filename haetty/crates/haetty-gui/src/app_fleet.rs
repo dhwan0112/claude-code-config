@@ -550,6 +550,7 @@ impl Win {
                 remote_id: s.id.clone(),
                 ts: if self.cfg.ssh_host(&h).daemon { String::new() } else { self.last.found.addr_text(&h) },
                 pane: 0,
+                width: None,
             };
             if self.open_saved_remote(&saved) {
                 self.close_fleet();

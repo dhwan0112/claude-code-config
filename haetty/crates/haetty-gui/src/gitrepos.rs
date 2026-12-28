@@ -7,6 +7,8 @@ use haetty_cc::gitview::{find_top, has_commit, run_git, run_git_input};
 
 pub const AT_ONCE: usize = 4;
 const TIME: Duration = Duration::from_secs(3);
+const SLOW: Duration = Duration::from_secs(1);
+const REFRESH: [&str; 3] = ["update-index", "-q", "--refresh"];
 const WRITE: Duration = Duration::from_secs(10);
 const COMMIT: Duration = Duration::from_secs(120);
 
@@ -168,7 +170,7 @@ fn main_of(top: &Path, gitdir: &Path) -> Option<PathBuf> {
     let common = std::fs::read_to_string(gitdir.join("commondir")).ok()?;
     let common = Path::new(common.trim());
     let common = if common.is_absolute() { common.to_path_buf() } else { gitdir.join(common) };
-    let common = std::fs::canonicalize(&common).unwrap_or(common);
+    let common = std::fs::canonicalize(&common).map_or(common, |c| haetty_cc::winpath::plain_path(&c));
     if common.file_name().is_some_and(|n| n == ".git") {
         common.parent().map(Path::to_path_buf)
     } else {
@@ -220,7 +222,16 @@ pub fn repos(folders: &[(PathBuf, Source)]) -> (Vec<Repo>, Vec<PathBuf>) {
 }
 
 pub fn status(top: &Path) -> Result<Status, String> {
-    run_git(top, &gitargs::STATUS, Instant::now() + TIME).map(|o| parse_status(&o))
+    status_refreshing_after(top, SLOW)
+}
+
+fn status_refreshing_after(top: &Path, slow: Duration) -> Result<Status, String> {
+    let start = Instant::now();
+    let out = run_git(top, &gitargs::STATUS, start + TIME)?;
+    if start.elapsed() >= slow {
+        let _ = run_git(top, &REFRESH, Instant::now() + TIME);
+    }
+    Ok(parse_status(&out))
 }
 
 pub fn log(top: &Path) -> Result<Vec<Commit>, String> {
@@ -530,6 +541,32 @@ pub fn read_at<T: Send>(
 mod tests {
     use super::*;
     use crate::gitview::tests::{repo, sh};
+
+    fn stale(top: &Path) -> String {
+        let out = run_git(top, &["diff-files", "--name-only"], Instant::now() + TIME).unwrap();
+        String::from_utf8(out).unwrap()
+    }
+
+    #[test]
+    fn a_slow_status_refreshes_the_index_once_and_a_fast_one_writes_nothing() {
+        let Some(r) = repo("gitrepos-refresh") else { return };
+        std::fs::write(r.join("f.txt"), "one\n").unwrap();
+        assert!(sh(&r, &["add", "--", "f.txt"]));
+        assert!(sh(&r, &["commit", "-q", "-m", "base"]));
+        let old = std::time::SystemTime::now() - Duration::from_secs(7200);
+        std::fs::File::options().write(true).open(r.join("f.txt")).unwrap().set_modified(old).unwrap();
+        assert_eq!(stale(&r), "f.txt\n");
+        let fast = status_refreshing_after(&r, Duration::from_secs(3600)).unwrap();
+        assert!(!fast.dirty());
+        assert_eq!(stale(&r), "f.txt\n");
+        let slow = status_refreshing_after(&r, Duration::ZERO).unwrap();
+        assert!(!slow.dirty());
+        assert_eq!(stale(&r), "");
+        std::fs::write(r.join("f.txt"), "two\n").unwrap();
+        let changed = status_refreshing_after(&r, Duration::ZERO).unwrap();
+        assert_eq!(changed.changed, 1);
+        assert_eq!(stale(&r), "f.txt\n");
+    }
     use std::sync::atomic::AtomicUsize;
     use std::sync::Mutex;
 
