@@ -24,6 +24,16 @@ No protocol change, no screen, no protected file. Design `design/14-remote-daemo
 Windows: unverified. The Linux e2e plays the Windows side with a fake ssh; the eight checks on a real Windows host
 are in the record.
 
+## After 0.13.0, on `main`, not released: `claude remote-control` in a haetty tab (rcproxy)
+
+**Fixed: `claude remote-control` stopped in a haetty tab** with "--settings before remote-control is not carried over" (the person's report from KDH02, 2026-12-26, branch `haetty/rcproxy`): haetty no longer puts its `--settings` before `remote-control` and its aliases `rc`, `remote`, `bridge`, nor before `accept-program`, `daemon`, `sandbox`, `project`, in a shell tab (the proxy) or in a tab started as `claude remote-control`; `claude --remote-control NAME` is a conversation and keeps haetty's settings.
+
+## After 0.13.0, on `main`, not released: a faster Git screen after files' times change (candidate G6A)
+
+When a local repository's status takes a second or more, the Git screen refreshes git's index once (`git update-index
+-q --refresh`, the write a plain `git status` does), so the next reads stop re-hashing files whose content did not
+change. Nothing visible changes; remote repositories are never written. Record `docs/history/2026-12-26-g6a.md`.
+
 ## After 0.13.0, on `main`, not released: a queue of tasks, `haetty orch` (stage OQ1, off by default)
 
 No protocol change, no screen. Records `docs/history/2026-12-25-orch.md` and design/27 (design/22 on its branch);
