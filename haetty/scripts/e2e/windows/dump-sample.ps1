@@ -369,6 +369,7 @@ function Log-Lines {
         try { @((New-Object IO.StreamReader $fs, ([Text.Encoding]::UTF8)).ReadToEnd() -split "`r?`n") } finally { $fs.Dispose() }
     } catch [IO.IOException] { @() }
 }
+$script:LastScreenErr = ""
 function Read-ScreenUtf8([string]$SessionId) {
     $psi = New-Object System.Diagnostics.ProcessStartInfo
     $psi.FileName = $Exe
@@ -377,17 +378,25 @@ function Read-ScreenUtf8([string]$SessionId) {
     $psi.UseShellExecute = $false
     $psi.CreateNoWindow = $true
     $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError = $true
     $psi.StandardOutputEncoding = [Text.Encoding]::UTF8
+    $psi.StandardErrorEncoding = [Text.Encoding]::UTF8
     $psi.Environment["HAETTY_LOG"] = "warn"
     $cli = [System.Diagnostics.Process]::Start($psi)
     try {
         $text = $cli.StandardOutput.ReadToEndAsync()
+        $errText = $cli.StandardError.ReadToEndAsync()
         if (-not $cli.WaitForExit(10000)) {
             $cli.Kill()
             Bad "haetty screen" "not done in 10 s; stopped (gone: $($cli.WaitForExit(5000)))"
             return ""
         }
-        if (-not $text.Wait(5000)) { Bad "haetty screen" "its output did not end 5 s after it"; return "" }
+        if (-not ($text.Wait(5000) -and $errText.Wait(5000))) { Bad "haetty screen" "its output did not end 5 s after it"; return "" }
+        if ($cli.ExitCode -ne 0 -or $errText.Result.Trim()) {
+            $script:LastScreenErr = $errText.Result.Trim()
+        } else {
+            $script:LastScreenErr = ""
+        }
         [string]$text.Result
     } finally {
         $cli.Dispose()
@@ -452,6 +461,7 @@ function Measure-TopThreeRows {
 }
 
 try {
+    Write-Lf "$W\cfg\config" "observe-new-tabs = true`n"
     $ptArg = $Pt.ToString([Globalization.CultureInfo]::InvariantCulture)
     $words = @($Exe, "--restore-tabs", "false", "--start-folder", "launch", "--font-size", $ptArg, "--cols", "40", "--rows", "6") + (Engine-Args) + @($SampleProgExe)
     $guiProc = Start-Quiet $words $W
@@ -473,6 +483,7 @@ try {
         Ok "rendered Hangul, CJK, box-drawing and emoji sample frame at ${ptArg}pt (top 3 row bands $($rowInfo.Bands))"
     } else {
         $diag = if ($null -ne $rowInfo) { "frame=$($rowInfo.FrameDim) cell_h=$($rowInfo.CellH) bands=$($rowInfo.Bands)" } else { "no valid frame or layout log" }
+        if ($script:LastScreenErr) { $diag += " screenErr='$($script:LastScreenErr)'" }
         Bad "sample frame" "ready=$ready $diag"
     }
 
