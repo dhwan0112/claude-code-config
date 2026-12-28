@@ -5,12 +5,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use super::auth::{AuthError, Authenticator, Cancel};
-use super::store::{Label, Store, StoreError};
+use super::store::{HostKey, Label, Store, StoreError};
 use super::Secret;
 
 pub enum Job {
     Make,
-    Add { label: Label, secret: Secret },
+    Add { label: Label, secret: Secret, key: Option<HostKey> },
+    Bind { label: Label, key: HostKey },
     Remove { label: Label },
 }
 
@@ -39,12 +40,31 @@ fn run(
             Store::create(auth, hwnd, cancel)?.save(path)?;
             Ok("made")
         }
-        Job::Add { label, secret } => {
+        Job::Add { label, secret, key } => {
             let store = Store::load(path)?.ok_or(StoreError::Missing)?;
+            if !label.storable(key.is_some()) {
+                return Err(StoreError::Label);
+            }
+            if label.has_host() && key.is_none() {
+                return Err(StoreError::NoKey);
+            }
             let mut open = store.unlock(auth, hwnd, cancel)?;
-            open.add(label, secret);
+            open.add(label, secret, key)?;
             open.save(path)?;
             Ok("saved")
+        }
+        Job::Bind { label, key } => {
+            let store = Store::load(path)?.ok_or(StoreError::Missing)?;
+            if !store.labels().contains(&label) {
+                return Err(StoreError::NoSuchItem);
+            }
+            if label.place().is_none() {
+                return Err(StoreError::Label);
+            }
+            let mut open = store.unlock(auth, hwnd, cancel)?;
+            open.bind(&label, key)?;
+            open.save(path)?;
+            Ok("bound")
         }
         Job::Remove { label } => {
             let store = Store::load(path)?.ok_or(StoreError::Missing)?;
@@ -127,8 +147,8 @@ impl Drop for Worker {
 
 #[cfg(test)]
 mod tests {
-    use super::super::auth::{Fake, FakeAnswer};
     use super::*;
+    use crate::keychain::{Fake, FakeAnswer};
 
     const LONG: Duration = Duration::from_secs(120);
 
@@ -164,7 +184,11 @@ mod tests {
         let o = finish(Job::Make, Fake::new(), &path);
         assert_eq!(o.result, Err(StoreError::Exists.to_string()));
 
-        let add = |l: &str, s: &str| Job::Add { label: label(l), secret: Secret::new(s.as_bytes().to_vec()) };
+        let add = |l: &str, s: &str| Job::Add {
+            label: label(l),
+            secret: Secret::new(s.as_bytes().to_vec()),
+            key: Some(host_key(1)),
+        };
         assert_eq!(finish(add("sudo alice@server1", "one"), Fake::new(), &path).result, Ok("saved"));
         let o = finish(add("ssh bob@pauli", "two"), Fake::new(), &path);
         assert_eq!(o.result, Ok("saved"));
@@ -188,6 +212,50 @@ mod tests {
         let store = Store::load(&path).ok().flatten().expect("the store");
         let open = store.unlock(&mut Fake::new(), 0, &Cancel::default()).expect("unlocked");
         assert!(open.get(&label("sudo alice@server1")).expect("the item").expose() == b"three");
+        haetty_testkit::remove_dir_all(&d);
+    }
+
+    fn host_key(fill: u8) -> HostKey {
+        let mut blob = vec![0, 0, 0, 11];
+        blob.extend_from_slice(b"ssh-ed25519");
+        blob.extend_from_slice(&[0, 0, 0, 32]);
+        blob.extend_from_slice(&[fill; 32]);
+        HostKey::new("ssh-ed25519", blob).expect("a host key")
+    }
+
+    #[test]
+    fn the_worker_stores_a_host_key_with_an_item_and_binds_one_later() {
+        let d = haetty_testkit::run_dir("keychain-worker-bind");
+        let path = d.join("keychain.txt");
+        let bound = |path: &Path| Store::load(path).ok().flatten().expect("the store").items();
+        let value = |s: &str| Secret::new(s.as_bytes().to_vec());
+        assert_eq!(finish(Job::Make, Fake::new(), &path).result, Ok("made"));
+
+        let add = Job::Add { label: label("sudo alice@server1:22"), secret: value("one"), key: Some(host_key(1)) };
+        let o = finish(add, Fake::new(), &path);
+        assert_eq!((o.result, o.labels), (Ok("saved"), vec![label("sudo alice@server1")]), "stored without :22");
+        super::super::store::add_open_at(&path, &mut Fake::new(), label("ssh bob@pauli:2222"), value("two"));
+        assert_eq!(bound(&path), vec![(label("sudo alice@server1"), true), (label("ssh bob@pauli:2222"), false)]);
+
+        for (job, why) in [
+            (Job::Add { label: label("sudo alice@a,b"), secret: value("x"), key: None }, StoreError::Label),
+            (Job::Add { label: label("sudo carol@server1"), secret: value("x"), key: None }, StoreError::NoKey),
+            (Job::Add { label: label("passphrase k"), secret: value("x"), key: Some(host_key(1)) }, StoreError::Label),
+            (Job::Bind { label: label("ssh nobody@pauli"), key: host_key(1) }, StoreError::NoSuchItem),
+        ] {
+            let fake = Fake::new();
+            let calls = fake.calls.clone();
+            assert_eq!(finish(job, fake, &path).result, Err(why.to_string()));
+            assert_eq!(calls.load(Ordering::SeqCst), 0, "refused before the key is asked");
+        }
+
+        let bind = || Job::Bind { label: label("ssh bob@pauli:2222"), key: host_key(2) };
+        let refused = finish(bind(), Fake::new().answering(FakeAnswer::Refuse), &path);
+        assert_eq!(refused.result, Err(AuthError::Refused.to_string()));
+        assert_eq!(bound(&path)[1], (label("ssh bob@pauli:2222"), false), "nothing is bound without the key's answer");
+        assert_eq!(finish(bind(), Fake::new(), &path).result, Ok("bound"));
+        assert_eq!(bound(&path)[1], (label("ssh bob@pauli:2222"), true));
+
         haetty_testkit::remove_dir_all(&d);
     }
 
