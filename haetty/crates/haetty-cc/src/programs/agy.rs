@@ -41,20 +41,13 @@ pub fn config_programs_on() -> bool {
 pub fn programs_on_in(text: &str) -> bool {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let mut on = false;
-    for raw in text.lines() {
-        let line = raw.trim();
-        if line.is_empty() || line.starts_with('#') {
-            continue;
-        }
-        let Some((k, v)) = line.split_once('=') else { continue };
-        if k.trim() != "programs" {
-            continue;
-        }
-        let v = v.trim().trim_matches('"').trim_matches('\'');
-        if matches!(v.to_ascii_lowercase().as_str(), "on" | "true" | "yes" | "1") {
-            on = true;
-        } else if matches!(v.to_ascii_lowercase().as_str(), "off" | "false" | "no" | "0") {
-            on = false;
+    for (_, kv) in haetty_core::theme::lines(text) {
+        if let Ok(("programs", v)) = kv {
+            match v {
+                "on" => on = true,
+                "off" => on = false,
+                _ => {}
+            }
         }
     }
     on
@@ -258,10 +251,17 @@ mod tests {
     }
 
     #[test]
-    fn programs_setting_parser_reads_last_value_and_skips_leading_bom() {
+    fn programs_setting_parser_matches_config_choice_and_skips_leading_bom() {
         assert!(!programs_on_in(""));
         assert!(programs_on_in("\u{feff}programs = on\n"));
-        assert!(programs_on_in("# comment\nprograms = \"true\"\n"));
+        assert!(programs_on_in("# note\nprograms = \"on\"\n"));
         assert!(!programs_on_in("programs = on\nprograms = off\n"));
+        for rejected in ["true", "yes", "1", "ON", "'on'"] {
+            assert!(!programs_on_in(&format!("programs = {rejected}\n")), "{rejected}");
+        }
+        assert!(
+            programs_on_in("programs = on\nprograms = false\n"),
+            "an invalid value is ignored, leaving the prior valid setting"
+        );
     }
 }

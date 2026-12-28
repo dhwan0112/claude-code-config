@@ -10,6 +10,7 @@ const TEXT_MAX: usize = 300;
 const SEEN: usize = 16;
 
 pub const SHELL_TOOLS: [&str; 4] = ["bash", "shell", "local_shell", "exec_command"];
+pub const AGY_SHELL_TOOLS: [&str; 5] = ["run_command", "bash", "shell", "local_shell", "exec_command"];
 pub const FILE_TOOLS: [&str; 5] = ["apply_patch", "edit", "write", "multiedit", "read"];
 pub const PATCH_HEADS: [&str; 4] = ["*** Add File: ", "*** Update File: ", "*** Delete File: ", "*** Move to: "];
 pub const AGY_EFFORTS: [&str; 7] = ["none", "low", "medium", "high", "xhigh", "extra", "max"];
@@ -247,8 +248,23 @@ pub fn agy_cli_from_command(command: &str) -> AgyCli {
     agy_cli_from_args(&words[1..])
 }
 
+fn agy_command_text(args: &Json) -> Option<String> {
+    for key in ["CommandLine", "commandLine", "command", "cmd"] {
+        let Some(val) = args.get(key) else { continue };
+        let got = match val {
+            Json::Str(s) => flat(s),
+            Json::Arr(words) => flat(&words.iter().filter_map(Json::str).collect::<Vec<_>>().join(" ")),
+            _ => None,
+        };
+        if got.is_some() {
+            return got;
+        }
+    }
+    None
+}
+
 pub fn agy_note(event: &str, json: &Json, current_mode: Option<&str>, cli: Option<&AgyCli>) -> Note {
-    let _ = event;
+    let event = if event.is_empty() { event_name(json).unwrap_or("") } else { event };
     let raw_model = agy_raw_model(json).or_else(|| cli.and_then(|c| c.model.clone()));
     let raw_effort = agy_raw_effort(json).or_else(|| cli.and_then(|c| c.effort.clone()));
     let explicit_mode = agy_raw_mode(json).or_else(|| cli.and_then(|c| c.mode.clone()));
@@ -279,7 +295,25 @@ pub fn agy_note(event: &str, json: &Json, current_mode: Option<&str>, cli: Optio
         }
         None => (None, explicit_mode.or(raw_effort)),
     };
-    Note { model, mode, ..Note::default() }
+    let mut note = Note { model, mode, ..Note::default() };
+    if !matches!(event, "PreToolUse" | "PostToolUse") {
+        return note;
+    }
+    let tool = json
+        .at(&["toolCall", "name"])
+        .or_else(|| json.get("tool_name"))
+        .and_then(Json::str)
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let Some(args) = json.at(&["toolCall", "args"]).or_else(|| json.get("tool_input")) else {
+        return note;
+    };
+    note.tool_id =
+        json.at(&["toolCall", "id"]).and_then(Json::str).and_then(flat).or_else(|| field(json, "tool_use_id"));
+    if AGY_SHELL_TOOLS.contains(&tool.as_str()) {
+        note.command = agy_command_text(args);
+    }
+    note
 }
 
 #[cfg(test)]
@@ -397,5 +431,47 @@ mod tests {
         assert_eq!(cli.mode.as_deref(), Some("accept-edits"));
         let skip = agy_cli_from_command("agy --dangerously-skip-permissions");
         assert_eq!(skip.mode.as_deref(), Some("dangerously-skip-permissions"));
+    }
+
+    #[test]
+    fn agy_run_command_extracts_flattened_command_line_and_deduplicates_by_call_id() {
+        let agy_pre = |tool: &str, id: &str, args: &str| {
+            parse(&format!(
+                r#"{{"hookEventName":"PreToolUse","modelName":"Gemini Carbon (High)","toolCall":{{"id":"{id}","name":"{tool}","args":{args}}}}}"#
+            ))
+        };
+        let n = agy_note(
+            "",
+            &agy_pre(
+                "run_command",
+                "call-1",
+                r#"{"CommandLine":"cargo  test\n -p haetty-daemon","WaitMsBeforeAsync":5000}"#,
+            ),
+            None,
+            None,
+        );
+        assert_eq!(n.command.as_deref(), Some("cargo test -p haetty-daemon"));
+        assert_eq!(n.tool_id.as_deref(), Some("call-1"));
+        assert!(n.files.is_empty());
+
+        let mut tracker = Tracker::default();
+        assert!(tracker.note(n));
+        let post = parse(
+            r#"{"hookEventName":"PostToolUse","toolCall":{"id":"call-1","name":"run_command","args":{"CommandLine":"cargo test -p haetty-daemon"}},"result":"ok"}"#,
+        );
+        assert!(!tracker.note(agy_note("PostToolUse", &post, None, None)));
+        assert_eq!(tracker.view().commands, ["cargo test -p haetty-daemon"]);
+
+        let non_shell = agy_note("PreToolUse", &agy_pre("search_web", "call-2", r#"{"query":"rust"}"#), None, None);
+        assert_eq!(non_shell.command, None);
+        let non_tool = agy_note(
+            "PreInvocation",
+            &parse(
+                r#"{"hookEventName":"PreInvocation","toolCall":{"id":"c3","name":"run_command","args":{"CommandLine":"ls"}}}"#,
+            ),
+            None,
+            None,
+        );
+        assert_eq!(non_tool.command, None);
     }
 }
