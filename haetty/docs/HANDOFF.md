@@ -31,7 +31,8 @@ Stages:
 - **Next:** the person's order. Now PV ([STAGES](STAGES.md) "PV"): TV0, MV1, TV1's closing part done (the rest of
   TV1 with TV2), TV2, MW1 (merged 12-27, `9b7a872`); 0.13.0's candidate `efac9f6` passed
   ([record](history/2026-12-27-rel130.md)); batches 1 and 1.5 merged 12-28 ([record](history/2026-12-27-batch1.md));
-  batch 2 (layout, orch) merged 12-28 ([record](history/2026-12-28-batch2.md)).
+  batch 2 (layout, orch) merged 12-28 ([record](history/2026-12-28-batch2.md)); batch 3 (rcproxy, close-noresize,
+  G6A) 12-29 ([record](history/2026-12-29-batch3.md)).
   Fixes to a released version: SELF-HOSTING "Releases". Open for the person: 2, 3, 10, 11, 23, 26, 27, 29, 31, 37, 38.
 - **Done:** every stage up to TS, then D29, B29, TM, REL10 (0.10.0), NC, D1 ([record](history/2026-12-16-d1.md)),
   FC (C open: [record](history/2026-12-18-fc.md)), F ([record](history/2026-12-18-f-timing-tests.md)), G1–G5.
@@ -70,9 +71,8 @@ Stages:
   - Home (`d60d57e`): a Windows twin of `start-folder.sh`; the nine `.ps1` edits only parsed.
   - G1–G5: frames `git-list`, `git-log`, `git-commit`, `git-narrow`, `git-changes`, `git-hunk`, `git-branches`, `git-conflicts`, `git-conflict`, `git-hub`, `git-remote`, `git-remote-down`; `git-remote.sh`'s twin (`git.sh`'s is `git.ps1`, [record](history/2026-12-27-windows-git-e2e.md)).
   - MV1 (new): `panes-two`, `panes-two-haetty-classic`, `panes-two-ibm-5153-cga-black`, `panes-rows`, `panes-rows-haetty-classic`, `panes-rows-ibm-5153-cga-black`, `panes-narrow`, `panes-narrow-haetty-classic`, `panes-narrow-ibm-5153-cga-black`, `panes-empty`, `panes-empty-haetty-classic`, `panes-empty-ibm-5153-cga-black`; a twin of `panes.sh`; pane chords with Korean IME.
-  - TABW: grips, cursor, Hangul widths (history/2026-12-26-tabwidth.md).
-  - LY1–LY5 (twins of `strip.sh`, `panel.sh`, `panel-prog.sh`): `layout-strip-narrow`, `layout-strip-narrow-haetty-classic`, `layout-strip-narrow-ibm-5153-cga-black`, `layout-strip-wide`, `layout-strip-wide-haetty-classic`, `layout-strip-wide-ibm-5153-cga-black`, `layout-panel-workflow`, `layout-panel-workflow-haetty-classic`, `layout-panel-workflow-ibm-5153-cga-black`, `layout-panel-todo`, `layout-panel-todo-haetty-classic`, `layout-panel-todo-ibm-5153-cga-black`, `layout-panel-folded`, `layout-panel-folded-haetty-classic`, `layout-panel-folded-ibm-5153-cga-black`, `layout-panel-short`, `layout-panel-short-haetty-classic`, `layout-panel-short-ibm-5153-cga-black`, `layout-panel-diagram`, `layout-panel-diagram-haetty-classic`, `layout-panel-diagram-ibm-5153-cga-black`, `layout-panel-todo-file`, `layout-panel-todo-file-haetty-classic`, `layout-panel-todo-file-ibm-5153-cga-black`, `layout-panel-program`, `layout-panel-program-haetty-classic`, `layout-panel-program-ibm-5153-cga-black`, `layout-panel-program-confirm`, `layout-panel-program-confirm-haetty-classic`, `layout-panel-program-confirm-ibm-5153-cga-black`, `layout-graph`, `layout-graph-haetty-classic`, `layout-graph-ibm-5153-cga-black`.
-  - Open: `integration off` on Windows (unrun); R7 to a Windows remote; J1–J3 by `ssh.exe`.
+  - TABW: checked on Windows ([record](history/2026-12-27-windows-tabwidth.md)).
+  - Open: R7 to a Windows remote; J1–J3 by `ssh.exe`.
   - DF1: reference frames `diff-syntax-haetty-classic`, `diff-syntax-ibm-5153-cga`, `diff-syntax-ibm-5153-cga-black`
     (new); `diff.ps1` with a coloured file.
   - DF2: reference frames `diff-dock`, `diff-dock-stacked`, `diff-dock-narrow`, `diff-dock-haetty-classic`,

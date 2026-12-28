@@ -285,7 +285,7 @@ try {
     $r = D "any:test-a,test-b"
     if ((Has $r "chose test-b:") -and (Has $r "test-a: excluded (not now (a worker did not start: t1))") -and (Get-FileHash -LiteralPath $markFile).Hash -eq $sum) { Ok "a dry run judges in memory and writes nothing" } else { Bad "dry judge" (Show $r) }
     $r = Run-Cli @("task", "new", "--title", "two", "--host", "any:test-a,test-b") @{} $Repo 120000
-    if ($r.rc -eq 0 -and (Test-Path "$W\rstate-b\tasks\t1.task")) { Ok "a real choice after 10 minutes without a sign starts on test-b" } else { Bad "real choice" (Show $r) }
+    if ($r.rc -eq 0 -and (Test-Path "$W\rstate-b\tasks\t2.task")) { Ok "a real choice after 10 minutes without a sign starts on test-b" } else { Bad "real choice" (Show $r) }
     $j = Dispatch-Json
     if ($j -and $j.hosts.'test-a'.mark.task -eq "t1") { Ok "the mark was written by that real choice" } else { Bad "mark file" (Plain "$(Get-Content -LiteralPath $markFile -Raw -ErrorAction SilentlyContinue)") }
     $n1 = Asked a

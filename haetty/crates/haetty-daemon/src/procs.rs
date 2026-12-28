@@ -597,4 +597,72 @@ mod tests {
         assert!(signal(pid, start, Sig::Kill).is_err());
         haetty_testkit::remove_dir_all(&dir);
     }
+
+    #[cfg(windows)]
+    fn spawn_job_session(cmdline: &str) -> (u32, haetty_pty::Spawned) {
+        use std::io::Read;
+        let opts = haetty_pty::PtyOptions {
+            conpty_sideload: false,
+            conpty_embedded: false,
+            ..haetty_pty::PtyOptions::default()
+        };
+        let spec = haetty_pty::CommandSpec::new("cmd.exe").arg("/c").arg(cmdline);
+        let mut s = haetty_pty::spawn(&spec, haetty_pty::PtySize::cells(80, 24), &opts).unwrap();
+        let root = s.child.pid().expect("session root pid");
+        let mut reader = std::mem::replace(&mut s.reader, Box::new(std::io::empty()));
+        std::thread::spawn(move || {
+            let mut buf = [0u8; 4096];
+            while let Ok(1..) = reader.read(&mut buf) {}
+        });
+        (root, s)
+    }
+
+    #[cfg(windows)]
+    fn close_job_session(mut s: haetty_pty::Spawned) {
+        let _ = s.child.kill();
+        let _ = s.child.wait();
+        drop(s.control);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_job_lists_the_session_tree_and_commands_and_checks_start_time() {
+        let (root, s) = spawn_job_session("ping -n 60 127.0.0.1 > nul");
+        let row = haetty_testkit::wait_for("ping.exe in the session job", Duration::from_secs(30), || {
+            list(root, "s-win-a", true).into_iter().find(|r| r.name.eq_ignore_ascii_case("ping.exe"))
+        });
+        let rows = list(root, "s-win-a", true);
+        assert!(rows.iter().any(|r| r.pid == root));
+        assert!(rows.windows(2).all(|w| w[0].pid <= w[1].pid));
+        assert!(!row.left);
+        assert!(row.start > 0);
+        assert!(row.command.as_deref().is_some_and(|c| c.contains("127.0.0.1")), "{:?}", row.command);
+        assert!(list(root, "s-win-a", false).iter().all(|r| r.command.is_none()));
+        let tree_rows = tree(root);
+        assert!(tree_rows.iter().any(|r| r.pid == row.pid && !r.left && r.command.is_none()));
+        assert_eq!(check(root, "s-win-a", row.pid, row.start, 0), Ok(()));
+        assert!(check(root, "s-win-a", row.pid, row.start.wrapping_add(1), 0).unwrap_err().contains("another process"));
+        assert!(check(root, "s-win-a", std::process::id(), row.start, 0)
+            .unwrap_err()
+            .contains("not a process of this"));
+        assert!(list(u32::MAX - 1, "s-win-a", false).is_empty());
+        close_job_session(s);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_signal_refuses_wrong_start_time_and_terminates_a_child_in_the_job() {
+        let (root, s) = spawn_job_session("ping -n 60 127.0.0.1 > nul");
+        let row = haetty_testkit::wait_for("ping.exe in the session job", Duration::from_secs(30), || {
+            tree(root).into_iter().find(|r| r.name.eq_ignore_ascii_case("ping.exe"))
+        });
+        assert!(signal(row.pid, row.start.wrapping_add(1), Sig::Term).unwrap_err().contains("another process"));
+        assert!(tree(root).iter().any(|r| r.pid == row.pid));
+        assert_eq!(signal(row.pid, row.start, Sig::Term), Ok(Sig::Kill));
+        haetty_testkit::wait_until("terminated ping.exe to leave the job", Duration::from_secs(30), || {
+            tree(root).iter().all(|r| r.pid != row.pid)
+        });
+        assert!(signal(row.pid, row.start, Sig::Kill).is_err());
+        close_job_session(s);
+    }
 }
