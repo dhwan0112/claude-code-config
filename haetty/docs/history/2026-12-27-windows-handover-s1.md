@@ -22,7 +22,7 @@ the stage ("dev instance only"): no haetty instance, dev or stable, contains or 
 
 - `crates/haetty-daemon/src/handover.rs` (new; first line `#![cfg(test)]`): a re-pointable event sink for test
   builds (`Route`), a door registry (a test's way into a daemon's event loop), the hand-over steps, injected faults,
-  fourteen unit tests.
+  fourteen unit tests (fifteen since `67d0b48b`).
 - `crates/haetty-daemon/src/lib.rs`: sixteen inserted lines, eight one-line items each under its own
   `#[cfg(test)]`. No existing line changed.
 - Documents: design/07 (§9 note, §9.2, §9.4 item 2, new §9.5), the index lines in `docs/DESIGN.md`,
@@ -132,16 +132,27 @@ neither daemon. That was the one exception to the person's condition, and it is 
 4. **The whole giver stands still while it waits.** Between the detach and the outcome the giver's event loop
    handles nothing, for any of its sessions or clients. In the tests that is milliseconds, or as long as a held
    receiver is held.
-5. **The moved program's hooks still dial the giver.** A hook is a short process that dials the endpoint its
-   environment leads to, which is the giver's, before and after the move; nothing in stage 1 changes that. The
-   prototype does not exercise it: its fake `claude` runs no hook, and every report in the tests is sent by hand.
-   The question is reported to the giver's endpoint before the move (helper `asking`). In
-   `a_question_keeps_waiting_through_the_move_and_only_the_person_answers_it` both `Stop` reports go to the
-   receiver's endpoint, and the last `PermissionRequest` to the giver's, where it is dropped. In
-   `an_answered_question_keeps_program_input_out_after_the_move_until_the_turn_ends` the `Stop` goes to the
-   receiver's endpoint. With a real program every report after the move would reach the giver and be dropped
-   there, the turn's end included, so the receiver would go on holding program input after an answered question.
-   design/07 §9.2 ("Hooks") has the general point; it is part of the first stage 2 decision.
+5. **Where a moved program's hooks would dial: not exercised, and not safe to exercise as the tests stand.** A
+   hook is a short process that dials `Endpoint::default_for_user()`: the `HAETTY_SOCKET` of its environment if
+   there is one, else the default endpoint of its instance. `launch` gives a session only `HAETTY_SESSION_ID` and
+   `HAETTY_INSTANCE`; the rest of the environment is the daemon's own. In the product that is the daemon's
+   endpoint before and after a move, so every report after a move reaches the giver and is dropped, the turn's end
+   included, and the receiver goes on holding program input after an answered question (design/07 §9.2, "Hooks";
+   part of the first stage 2 decision).
+   **In the tests it is not the giver.** The two daemons of a test listen on endpoints in the test folder, which
+   no session's environment names. A hook started by a session of these tests would dial whatever `HAETTY_SOCKET`
+   the cargo shell inherited, or the instance's default endpoint; run from a tab of the stable haetty, that is
+   the stable daemon. Its command would be `exe_path()`, which in a test is the test binary itself. None of this
+   happens today, for one reason only: the fake `claude` runs no hook. Every report in the tests is sent by hand:
+   the question to the giver's endpoint before the move (helper `asking`); in
+   `a_question_keeps_waiting_through_the_move_and_only_the_person_answers_it` both `Stop` reports to the
+   receiver's endpoint and the last `PermissionRequest` to the giver's, where it is dropped; in
+   `an_answered_question_keeps_program_input_out_after_the_move_until_the_turn_ends` the `Stop` to the
+   receiver's endpoint.
+   **The condition for any future test that lets a program run hooks:** the session's `spec.env` names the test
+   endpoint's socket (`HAETTY_SOCKET`) and an isolated `HOME` and `XDG_RUNTIME_DIR`, and the hook command is a
+   real haetty binary built for the test, not the test binary. Without all three the test must not exist: this
+   is the path by which a test could reach the stable daemon.
 6. **The other programs' reports, on main since the merge of 2026-12-29.** Main now marks Codex, agy and OpenCode
    sessions (the programs line). Read in the code at `5b0ea439`, not tested by the prototype, whose sessions are
    Claude Code's or plain shells. Codex and agy report through the same `Hook` message as Claude Code, to the
@@ -168,6 +179,7 @@ neither daemon. That was the one exception to the person's condition, and it is 
 | ended | the same test: a real session whose program has exited |
 | a queued message | the same test: a message sent to a session that is asking, which stays queued |
 | a hand-over already under way | `a_second_ask_for_a_session_already_being_handed_over_is_refused_and_leaves_nothing_parked`: two asks for one session are queued while the giver stands still in another hand-over; the first parks, the second is refused, and a clean move afterwards shows nothing stayed parked |
+| a hand-over to the giver itself | `a_hand_over_to_the_giver_itself_is_refused_at_once_and_leaves_nothing_parked`: the ask names the giver's own door; refused before anything is parked and before the wait could end, and a clean move follows |
 | proxied | `a_proxied_session_an_editor_server_and_a_delivery_are_each_refused_by_their_flag`: the check on the flag, on a session value built without a program |
 | an editor server | the same test: a session value that holds a real `ide::Server` whose lock file lies in the test folder |
 | `delivering` | the same test: the check on the flag |
@@ -188,6 +200,24 @@ of its own: it needs two Claude sessions with ended turns and a delivered ask be
 **Proxied, in one sentence:** the prototype has not understood yet what a proxied session depends on in its
 daemon, so it refuses it, and it is on the stage 2 list. The flag is set by `launch` on a session created with
 Claude integration whose program is not Claude Code, which includes an ordinary shell tab.
+
+## Known, not fixed in stage 1
+
+From the second independent read (the devices session, 2026-12-29). None of them is reached by a test or by
+anything outside the tests.
+
+- **Crossing hand-overs stall.** Two daemons that hand a session to each other at the same moment each wait
+  inside their own loop for the other's, until both waits end; both then take their session back and say `kept`.
+  A hand-over to oneself, the one-daemon form of it, is refused at once since `67d0b48b`. For stage 2: the giver
+  must go on serving its loop while it waits, or the two sides must agree on an order.
+- **`Door::drop` removes its entry by path only.** A daemon that ends after another one has opened a door on
+  the same endpoint path removes the newer entry. The entry's sender should be compared with `same_channel`.
+- **`create` can later take an adopted session's id.** A new id is the time in milliseconds and the daemon's own
+  counter (`new_id`); nothing looks whether the table already holds it. `adopt` refuses an id that is present,
+  `create` does not avoid one. A clash needs the same millisecond and count in two daemons, so it is unlikely,
+  not excluded.
+- **The source test is brittle.** It counts every line of `lib.rs` that names `routes` or `routed`, so an
+  unrelated line with such a name fails it, and its walk of `crates/` follows symlinked directories.
 
 ## Choices made
 
@@ -268,7 +298,14 @@ branch does not touch: `tasks::tests::creators_in_parallel_get_distinct_ids_and_
 again"`); run alone five more times it passed four times and failed once. In the merge `run_full` became a
 wrapper: the door and the panic hook are now in `run_gated`.
 
-All fourteen tests passed at their first run; none was changed to make it pass. After the independent read one
+After the second read one more commit to the module, `67d0b48b` (no screen text in a test's panic message; a
+hand-over to oneself is refused at once, with its test): clippy `-p haetty-daemon --all-targets -- -D warnings`
+rc 0, the daemon's unit tests 137 passed, 0 failed (15 hand-over tests and 122 of main's), the pre-commit by hand
+rc 0. The workspace build and the whole unit-test run were not repeated for it; the change is inside the
+test-only module.
+
+All fourteen tests of the first text passed at their first run, and so did the fifteenth; none was changed to
+make it pass. After the independent read one
 helper changed (`program_write_is_denied` and the look after a later line, "Choices made"); the two test commands
 ran again on that text and are the second results above.
 

@@ -62,6 +62,37 @@ part of the work.
   its children are reparented to init and keep running (the PTY master is
   held by the new daemon), but exit codes of handed-over sessions become
   "unknown".
+
+  What stage 2 must also name on Linux, from the Linux read of the stage 1
+  branch (2026-12-29). Items, not a design. "Checked" means read in the
+  code at main `5b0ea439`; the rest is the reader's claim from the man
+  pages, not checked on a Linux machine for this text.
+    - Dropping the session on the old side ends the program. Checked:
+      `Session::drop` (`haetty-core/src/lib.rs`) tells the engine to shut
+      down and joins it; the engine, if the child has input still unread,
+      calls `hangup` (`haetty-pty/src/unix.rs`: kill the child, flush the
+      terminal), and in every case its end drops the PTY master. The
+      reader's claim: the last master descriptor closing hangs up the
+      terminal, and the kernel sends `SIGHUP`. So the old side needs a
+      detach that runs no `Drop` and no hangup. This is the Linux twin of
+      the `Job::drop` note below.
+    - Who knows the exit code. Checked: a wait thread started with the
+      session (`child.wait()` in `haetty-core/src/lib.rs`) reaps the child
+      and tells the engine. It lives in the old daemon's process, so the
+      code is known as long as the old daemon lives and can pass it on; it
+      is lost only once the old daemon has exited.
+    - `pidfd_open(pid)` in the new daemon races with PID reuse (the
+      reader's claim, `pidfd_open(2)`). The old daemon opens the pidfd
+      while the child is its own and sends it in the same `SCM_RIGHTS`
+      message as the master; the new daemon ends the session with
+      `pidfd_send_signal`.
+    - The socket (the reader's claims unless said): receive with
+      `MSG_CMSG_CLOEXEC`; check `SO_PEERCRED` on the hand-over socket; the
+      endpoint path must fit `sun_path`, 107 bytes (checked: nothing in
+      `haetty-proto/src/transport.rs` measures it); the new daemon takes
+      over the main path by `rename(2)`, and then the old `Listener::drop`
+      must not unlink that path (checked: it removes the path it was bound
+      to).
 - **Windows: ConPTY handles.** A pseudo console is three handles inside
   the HPCON: the OpenConsole process, the "reference" handle (keeps the
   ConDrv server open) and the signal pipe. The PTY input and output pipes
@@ -261,7 +292,7 @@ apart. A person then asks the receiver for its sessions: if it lists the
 session, nothing is to be done; if the receiver is gone, the program was
 ended and is started again (a Claude Code conversation is resumed).
 
-What its tests show (unit tests in the file; all fourteen passed on
+What its tests show (unit tests in the file; all fifteen passed on
 Windows on 2026-12-27 and have not been run on Linux yet, see the record
 `history/2026-12-27-windows-handover-s1.md`):
 - that the moved session's settings file is left by the giver, also when
