@@ -1,5 +1,11 @@
 # Changelog
 
+## After 0.13.0, on `main`, not released: a faster Git screen after files' times change (candidate G6A)
+
+When a local repository's status takes a second or more, the Git screen refreshes git's index once (`git update-index
+-q --refresh`, the write a plain `git status` does), so the next reads stop re-hashing files whose content did not
+change. Nothing visible changes; remote repositories are never written. Record `docs/history/2026-12-26-g6a.md`.
+
 ## After 0.13.0, on `main`, not released: a queue of tasks, `haetty orch` (stage OQ1, off by default)
 
 No protocol change, no screen. Records `docs/history/2026-12-25-orch.md` and design/27 (design/22 on its branch);
