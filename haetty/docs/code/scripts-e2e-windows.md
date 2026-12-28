@@ -649,6 +649,18 @@ The probe (`Start-TestSshd`'s last step):
 
 A login's shell is MSYS bash (`/usr/bin/bash`): POSIX shell words work there, cmd and PowerShell words do not (only Windows' own sshd gives those shells). A login shell (`bash -l`) reads Git's `/etc/profile`, which puts `~/bin`, `/usr/local/bin`, `/usr/bin` and `/bin` before the PATH above and sets `LANG` from Windows' language. `/tmp` is MSYS's `usertemp` mount, kept in memory that every MSYS program of the user shares: it is the person's real temp folder whenever any Git Bash runs, so nothing on the remote side may name `/tmp` (`TMP`, `TEMP` and `TMPDIR` are in DIR). A login with a terminal (`ssh -t`; `-tt` when ssh's own input is no terminal, and the size is then 0 0) has an MSYS pty (`/dev/pty0`, `stty` works). A Windows program started there gets a pseudo console of MSYS's making: a conhost.exe and a cygwin-console-helper.exe join the fixture's job, and that console's `ESC [ 6 n` (it asks the terminal for the cursor) reaches the client before the program's output. None of it shows a window. Started from an elevated PowerShell the listener and every login are elevated.
 
+### `scripts/e2e/windows/strip.ps1`
+
+The git strip end to end (Linux `strip.sh`; stage LY1, `design/25` §25.4). The window is on the script's own desktop (`quiet.ps1`), keys and pointer messages go to it there, so it runs while the PC is in use and moves no pointer.
+
+```text
+$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File strip.ps1 -Exe C:\...\haetty.exe
+```
+
+- `haetty-headless.exe` must be beside haetty.exe. A cmd tab in a fixture repository of four commits, a window of 200 columns; the checks and their letters (a) to (e) are `strip.sh`'s, with `mouseprog.exe` of `kit.ps1` in place of `select-prog.py`.
+- More than on Linux: in the Git screen a commit row opened, Esc goes back to the repositories and a second Esc closes it, and the frame during the drag of the line differs from the one before it.
+- Frames in the run folder: `strip-narrow.ppm`, `strip-wide.ppm`, `strip-outline.ppm`.
+
 ### `scripts/e2e/windows/tabs.ps1`
 
 Stage S2 tab features end to end (Linux `tabs.sh`): repo:branch names, rename, diff views, closed tabs reopened with `--resume` (never twice), detach and attach. Run from this folder's copy with `test-guard.ps1`:
