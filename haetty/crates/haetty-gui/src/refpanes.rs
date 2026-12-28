@@ -57,16 +57,18 @@ fn bar(t: &Theme, spec: &Spec, cols: u16, focused: bool) -> Vec<Cell> {
             mail: false,
             console_host: false,
             host: None,
+            program: None,
+            program_colour: None,
         })
         .collect();
     if focused {
-        ui::tab_bar(&tabs, spec.active, cols as usize, g)
+        ui::tab_bar(&ui::Bar::auto(&tabs, spec.active, cols as usize), cols as usize, g)
     } else {
-        ui::tab_bar_dim(&tabs, spec.active, cols as usize, g)
+        ui::tab_bar_dim(&ui::Bar::auto(&tabs, spec.active, cols as usize), cols as usize, g)
     }
 }
 
-fn sidebar_panel(t: &Theme, rows: u16) -> Vec<Vec<Cell>> {
+pub(super) fn sidebar_panel(t: &Theme, rows: u16) -> Vec<Vec<Cell>> {
     let g = Greys::new(t.foreground, t.background, &t.palette);
     let info = claude_info();
     let m = crate::sidebar::Model {
@@ -91,6 +93,7 @@ fn sidebar_panel(t: &Theme, rows: u16) -> Vec<Vec<Cell>> {
         host: None,
         bridged: false,
         status_only: false,
+        program: None,
         processes: None,
     };
     crate::sidebar::draw(&m, DOCK_SIDEBAR as usize, rows as usize, g).0

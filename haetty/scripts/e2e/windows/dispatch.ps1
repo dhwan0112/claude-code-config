@@ -5,6 +5,7 @@ $ErrorActionPreference = "Continue"
 $Exe = (Resolve-Path -LiteralPath $Exe).ProviderPath
 . (Join-Path $PSScriptRoot "lib.ps1")
 . (Join-Path $PSScriptRoot "kit.ps1")
+. (Join-Path $PSScriptRoot "own.ps1")
 $script:RealNames = @($env:USERNAME, $env:COMPUTERNAME)
 function Plain([string]$Text) {
     $t = $Text -replace [regex]::Escape($env:HAETTY_REAL_HOME), '%USERPROFILE%' -replace [regex]::Escape(($env:HAETTY_REAL_HOME -replace '\\', '/')), '%USERPROFILE%'
@@ -284,7 +285,7 @@ try {
     $r = D "any:test-a,test-b"
     if ((Has $r "chose test-b:") -and (Has $r "test-a: excluded (not now (a worker did not start: t1))") -and (Get-FileHash -LiteralPath $markFile).Hash -eq $sum) { Ok "a dry run judges in memory and writes nothing" } else { Bad "dry judge" (Show $r) }
     $r = Run-Cli @("task", "new", "--title", "two", "--host", "any:test-a,test-b") @{} $Repo 120000
-    if ($r.rc -eq 0 -and (Test-Path "$W\rstate-b\tasks\t1.task")) { Ok "a real choice after 10 minutes without a sign starts on test-b" } else { Bad "real choice" (Show $r) }
+    if ($r.rc -eq 0 -and (Test-Path "$W\rstate-b\tasks\t2.task")) { Ok "a real choice after 10 minutes without a sign starts on test-b" } else { Bad "real choice" (Show $r) }
     $j = Dispatch-Json
     if ($j -and $j.hosts.'test-a'.mark.task -eq "t1") { Ok "the mark was written by that real choice" } else { Bad "mark file" (Plain "$(Get-Content -LiteralPath $markFile -Raw -ErrorAction SilentlyContinue)") }
     $n1 = Asked a
@@ -311,9 +312,10 @@ try {
     $left = @(Stop-RemoteDaemons)
     if ($left.Count -eq 0) { Ok "the two remote dev daemons were stopped by PID and start time" } else { Bad "daemons" ($left -join ', ') }
     if ($env:HAETTY_INSTANCE -eq "dev" -and $env:HAETTY_SOCKET -eq "\\.\pipe\haetty-e2e-dispatch-$PID-here" -and (Test-Path -LiteralPath $env:HAETTY_SOCKET)) {
-        $d = $null; try { $d = ((Run-Cli @("status", "--json")).out | ConvertFrom-Json).daemon_pid } catch {}
-        Write-Host "INFO a dev daemon of this side was running (pid $d): stopped by its PID"
-        if ($d) { Stop-Process -Id $d -Force -ErrorAction SilentlyContinue }
+        $dp = 0; try { $dp = [int]((Run-Cli @("status", "--json")).out | ConvertFrom-Json).daemon_pid } catch {}
+        $d = if ($dp -gt 0) { Hold-Process $dp -Path $Exe } else { $null }
+        Write-Host "INFO a dev daemon of this side was running (pid $dp): $(if ($d) { 'stopped by held handle' } else { 'not a running process of this binary' })"
+        if ($d) { try { Stop-Held $d } finally { $d.Dispose() } }
     }
     if ($S) {
         $left = @(Stop-TestSshd $S)

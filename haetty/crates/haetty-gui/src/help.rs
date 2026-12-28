@@ -38,6 +38,16 @@ pub const SUBS: &[Sub] = &[
         ],
     },
     Sub {
+        name: "tailnet",
+        usage: "haetty tailnet allow NAME [--view | --input] | deny NAME | list",
+        about: "change or show which Tailscale nodes may connect to this machine's daemon (the `tailnet-allow` line of this instance's config; allow and deny show the new line and act on a bare Enter)",
+        options: &[
+            ("allow NAME", "add a node name; --view lets it watch only, --input (the default) lets it type too"),
+            ("deny NAME", "remove a node name"),
+            ("list", "the names and whether tailnet-listen is on"),
+        ],
+    },
+    Sub {
         name: "events",
         usage: "haetty events [--follow] [--json] [--since CURSOR]",
         about: "the event log of observable tabs, read-only (DESIGN.md §6.1)",
@@ -125,7 +135,7 @@ pub const SUBS: &[Sub] = &[
     Sub {
         name: "remote",
         usage: "haetty remote check HOST | haetty remote install HOST [--activate] | haetty remote tailnet-setup",
-        about: "check: through `ssh HOST haetty bridge --observe`, the remote daemon's protocol and how many sessions it has. install: after you press Enter, copies this haetty's own release (version and commit; signature checked here) to `~/.local/opt/haetty/` on a Linux x86_64 host and links `~/.local/bin/haetty` there when none is linked yet; no sudo, no daemon stopped. Both only for a host with `ssh-host.HOST.daemon = yes` in the config file. tailnet-setup: on this machine, shows a systemd user unit that starts `haetty daemon` at login (for `tailnet-listen`), and after you press Enter writes it under `~/.config/systemd/user/` and runs `systemctl --user daemon-reload` and `systemctl --user enable --now` for it; it prints the steps that are yours (`loginctl enable-linger $USER`, the config lines) and runs none of them; not on Windows yet",
+        about: "check: through `ssh HOST haetty bridge --observe`, the remote daemon's protocol and how many sessions it has. install: after you press Enter, copies this haetty's own release (version and commit; signature checked here) to `~/.local/opt/haetty/` on a Linux x86_64 host and links `~/.local/bin/haetty` there when none is linked yet; no sudo, no daemon stopped. Both only for a host with `ssh-host.HOST.daemon = yes` in the config file. tailnet-setup: on this machine, shows a systemd user unit that starts `haetty daemon` at login (for `tailnet-listen`), and after you press Enter writes it under `~/.config/systemd/user/` and runs `systemctl --user daemon-reload` and `systemctl --user enable --now` for it, then asks which device may connect (empty skips) and what it may do (input on a bare Enter, or view) and shows the `tailnet-allow` line (pinned to its StableID when Tailscale lists it) that a further bare Enter writes; it prints the steps that are yours (`loginctl enable-linger $USER`, `tailnet-listen = on`) and runs none of them; not on Windows yet",
         options: &[("--activate", "install: move `~/.local/bin/haetty` to the copied version even when a haetty is linked")],
     },
     Sub {
@@ -151,10 +161,54 @@ pub const SUBS: &[Sub] = &[
             ("--model MODEL", "Claude Code's --model for the worker"),
             ("--effort LEVEL", "Claude Code's --effort for the worker"),
             ("--repo DIR", "the repository (default: the current folder; with --host a path on that machine)"),
-            ("--host HOST", "make the task on that machine (ssh-host.HOST.daemon = yes): its own haetty runs task new there, the brief on standard input; default repository there: ~/projects/NAME. `any:HOST,HOST` lets haetty choose among the listed hosts (each with daemon = yes) and `auto` among all hosts with ssh-host.NAME.dispatch = yes: fewest running workers first, then the lowest load, then ssh-host.NAME.priority, then the name; a host at ssh-host.NAME.max-workers, one whose repository, commit or haetty version does not match, one that asks a question over ssh and one with a \"not now\" mark are left out, each with its reason; no queue, no retry, nothing moves later"),
+            ("--host HOST", "make the task on that machine (ssh-host.HOST.daemon = yes): its own haetty runs task new there, the brief on standard input; default repository there: ~/projects/NAME. `any:HOST,HOST` lets haetty choose among the listed hosts (each with daemon = yes) and `auto` among all hosts with ssh-host.NAME.dispatch = yes: fewest running workers first, then the lowest load, then ssh-host.NAME.priority, then the name; a host at ssh-host.NAME.max-workers, one whose repository, commit or haetty version does not match, one that asks a question over ssh and one with a \"not now\" mark are left out, each with its reason; no queue here (the queue is `haetty orch`), no retry, nothing moves later"),
             ("--dry-run", "with --host any:… or auto: choose and print the choice, start nothing"),
             ("--base BRANCH", "the base branch (default: the repository's current branch)"),
             ("--json", "print the task as JSON"),
+        ],
+    },
+    Sub {
+        name: "orch",
+        usage: crate::orchcli::USAGE_LINE,
+        about: "the queue that runs tasks in order (design/27): add, list, show, edit, cancel, skip, approve, accept and requeue items; pause and resume one item or the whole queue; stop holds every start; decisions lists what waits for the person; status, wait and log watch it; run is the runner that starts items as `haetty task new` does, only with `orch = on` in the config file; slot run holds a resource (orch-resource.NAME) around a command. A command run by Claude Code (CLAUDECODE set) acts at grade plan as llm or llm-SESSION and its items wait for the person's `haetty orch approve qN --seen V`, V the version `haetty orch show qN` prints; this is a cooperative separation, not a security boundary. haetty never answers a permission question; exit 0 done, 1 refused or unknown, 2 a bad line or orch off for run, 124 a time limit",
+        options: &[
+            ("add", "add an item; prints its id (q1, q2, ...)"),
+            ("list", "every item: id, status, title, after, needs, approval, hold, task, why"),
+            ("show qN", "one item in full, with its version"),
+            ("edit qN", "change a pending or ready item with the flags of add (--after '' clears, --needs none clears)"),
+            ("cancel qN", "the item will not run; a started worker goes on, close it yourself"),
+            ("skip qN", "the item will not run and its dependents go on as if it were done"),
+            ("approve qN --seen V", "the person's go for an item a Claude Code tab added, as of the version V show printed"),
+            ("accept qN", "take a blocked, needs_review, no_report or stopped item as done"),
+            ("requeue qN", "start a stopped item again; at orch-max-attempts it gives up (gave_up) instead"),
+            ("pause [qN]", "an item: it does not start until resumed; no item: no new starts, running workers go on"),
+            ("resume [qN]", "lift the hold of an item or the queue's brake (after a stop only the person)"),
+            ("stop", "stop all: no new starts until the person resumes; a runner exits; lists the live workers"),
+            ("decisions", "what waits for the person: approvals, questions, blocked or stuck items, the brake"),
+            ("status", "on or off, the limits, counts by status, the brake and the runner's pid"),
+            ("run", "the runner, in the foreground, one per machine (only with orch = on)"),
+            ("wait qN|any", "return when the item (or any item) reaches a status, or changes"),
+            ("log", "the queue's own event log"),
+            ("slot run NAME[:N] -- COMMAND", "wait for N units of NAME, run COMMAND holding them, give them back; exit with its code (HAETTY_ORCH_ITEM names the item)"),
+            ("--title TEXT", "add, edit: the title (needed for add)"),
+            ("--brief FILE", "add, edit: the brief, read now and stored with the item (at most 64 KiB)"),
+            ("--repo DIR", "add, edit: the repository (default: the git top level of the current folder)"),
+            ("--base BRANCH|@qN", "add, edit: the base branch, or the branch of item qN (default: the current branch)"),
+            ("--after qN,qN", "add, edit: start only after these items are done or skipped"),
+            ("--needs NAME[:N]", "add, edit: hold N units (default 1) of a resource while it runs; may be repeated"),
+            ("--priority N", "add, edit: higher starts first (default 0)"),
+            ("--accept auto|review", "add, edit: a verified report is done (auto) or waits for the person's accept (review)"),
+            ("--held", "add, edit: the worker starts held, only your click or Enter starts claude"),
+            ("--run", "edit: the worker starts at once (undoes --held)"),
+            ("--host local", "add, edit: only local items in this stage"),
+            ("--json", "add, edit, list, show, decisions, status: JSON"),
+            ("--seen V", "approve: the version show printed; an edit since then refuses the approve"),
+            ("--reason TEXT", "pause: why (shown in status and decisions)"),
+            ("--close", "stop: also close the live workers' sessions, as closing their tabs (the person only)"),
+            ("--once", "run: one look, then exit"),
+            ("--until WORDS", "wait: status words separated by commas (done, skipped, blocked, ...)"),
+            ("--timeout S", "wait: seconds (default 110); slot run: seconds to wait for the units (default no limit)"),
+            ("--follow, -f", "log: keep printing new lines"),
         ],
     },
     Sub {
@@ -280,6 +334,12 @@ pub const SUBS: &[Sub] = &[
         options: &[],
     },
     Sub {
+        name: "program-hook",
+        usage: "haetty program-hook PROGRAM [EVENT]",
+        about: "run by agy or Codex for their hooks, when `programs = on` (reads stdin, never prints)",
+        options: &[],
+    },
+    Sub {
         name: "statusline",
         usage: "haetty statusline",
         about: "run by Claude Code for its status line (never prints)",
@@ -378,7 +438,7 @@ pub fn completions(shell: &str) -> Option<String> {
             format!(
                 "#compdef haetty\n# haetty completion for zsh. Save it as _haetty in a folder of $fpath, or load it with\n\
                  #   eval \"$(haetty completions zsh)\"   (after compinit, e.g. in ~/.zshrc)\n\
-                 _haetty() {{\n  local -a w\n  if (( CURRENT == 2 )); then\n    w=({})\n  else\n    case $words[2] in\n{cases}    *) w=({}) ;;\n    esac\n  fi\n  compadd -- $w\n  [[ $words[2] == (completions|status|events|screen|daemon|install-desktop|hook|statusline) ]] || _files\n}}\n\
+                 _haetty() {{\n  local -a w\n  if (( CURRENT == 2 )); then\n    w=({})\n  else\n    case $words[2] in\n{cases}    *) w=({}) ;;\n    esac\n  fi\n  compadd -- $w\n  [[ $words[2] == (completions|status|events|screen|daemon|install-desktop|hook|program-hook|statusline) ]] || _files\n}}\n\
                  if [[ $zsh_eval_context[-1] == loadautofunc ]]; then\n  _haetty \"$@\"\nelse\n  compdef _haetty haetty\nfi\n",
                 top_words().join(" "),
                 gui_words().join(" ")

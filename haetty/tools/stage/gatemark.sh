@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 gm_top() { git rev-parse --show-toplevel; }
-gm_code() { git -C "$(gm_top)" ls-tree -r "$1" -- haetty | grep -vE $'\t''haetty/(docs/|.*\.md$)' | sha1sum | cut -c1-12; }
+gm_code() { git -C "$(gm_top)" ls-tree -r "$1" -- haetty | awk -F'\t' '$2 == "haetty/README.md" || $2 !~ /^haetty\/(docs\/|.*\.md$)/' | sha1sum | cut -c1-12; }
 gm_tree() { git -C "$(gm_top)" rev-parse "$1:haetty"; }
 gm_dir() { echo "${HAETTY_GATE_MARKS:-$HAETTY_WORK/gate-pass}"; }
 gm_mark() {

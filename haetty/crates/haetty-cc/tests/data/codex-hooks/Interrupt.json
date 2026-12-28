@@ -1,0 +1,9 @@
+{
+  "session_id": "019a0000-0000-7000-8000-000000000001",
+  "transcript_path": null,
+  "cwd": "/work/demo",
+  "hook_event_name": "Interrupt",
+  "model": "gpt-5-codex",
+  "turn_id": "t1",
+  "permission_mode": "default"
+}

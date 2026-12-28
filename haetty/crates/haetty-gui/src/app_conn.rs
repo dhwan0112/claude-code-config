@@ -18,7 +18,7 @@ impl Win {
 
     pub(super) fn tools_tick(&mut self, now: Instant) -> Option<Instant> {
         let i = self.active;
-        if self.tabs[i].exited.is_some() {
+        if self.tabs[i].exited.is_some() || !self.tabs[i].shows_tools() {
             return None;
         }
         let due = self.tabs[i].tools_at.is_none_or(|t| now.duration_since(t) >= TOOLS_EVERY);

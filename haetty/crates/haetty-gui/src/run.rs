@@ -330,21 +330,19 @@ mod tests {
         let argv: Vec<String> =
             ["sh", "-c", "echo hello; echo 'an error here' 1>&2; exit 3"].iter().map(|s| s.to_string()).collect();
         #[cfg(windows)]
-        let argv: Vec<String> = ["cmd", "/C", "exit /b 3"].iter().map(|s| s.to_string()).collect();
+        let argv: Vec<String> =
+            ["cmd", "/C", "echo hello& echo an error here 1>&2& exit /b 3"].iter().map(|s| s.to_string()).collect();
         let (text, code) = run_in(&dir, 2, &argv);
         assert_eq!(code, 3, "{text}");
         assert!(text.starts_with("exit 3 · "), "{text}");
-        #[cfg(unix)]
-        {
-            assert!(text.contains("errors and warnings (1):"), "{text}");
-            assert!(text.contains("an error here"), "{text}");
-            assert!(text.contains("last 2 lines:"), "{text}");
-            let logs = logs_in(&dir).unwrap();
-            assert_eq!(logs.len(), 1);
-            let content = std::fs::read_to_string(&logs[0]).unwrap();
-            assert!(content.contains("hello\n"), "{content}");
-            assert!(content.contains("# exit 3 after "), "{content}");
-        }
+        assert!(text.contains("errors and warnings (1):"), "{text}");
+        assert!(text.contains("an error here"), "{text}");
+        assert!(text.contains("last 2 lines:"), "{text}");
+        let logs = logs_in(&dir).unwrap();
+        assert_eq!(logs.len(), 1);
+        let content = std::fs::read_to_string(&logs[0]).unwrap();
+        assert!(content.contains("hello\n"), "{content}");
+        assert!(content.contains("# exit 3 after "), "{content}");
         haetty_testkit::remove_dir_all(&dir);
     }
 

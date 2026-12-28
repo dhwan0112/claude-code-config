@@ -1,7 +1,20 @@
 param([string]$Root = (Join-Path $PSScriptRoot ".."), [string[]]$Extra = @())
 $ErrorActionPreference = "Stop"
 $Legacy = @("p", "f", "pass", "fail")
+$ownTree = -not $PSBoundParameters.ContainsKey("Root")
 $Root = (Resolve-Path -LiteralPath $Root).ProviderPath
+$NoEnding = [ordered]@{
+    "scripts\e2e\windows\count.ps1" = "the pass and fail counts, dot-sourced"
+    "scripts\e2e\windows\idle.ps1" = "the desktop's idle time, dot-sourced"
+    "scripts\e2e\windows\kit.ps1" = "functions for the window scripts, dot-sourced"
+    "scripts\e2e\windows\lib.ps1" = "the run folder, keys and Total, dot-sourced"
+    "scripts\e2e\windows\own.ps1" = "finds, holds and ends the caller's processes, dot-sourced"
+    "scripts\e2e\windows\quiet.ps1" = "the desktop of the run's own, dot-sourced"
+    "scripts\e2e\windows\real-claude.ps1" = "functions dot-sourced by real-claude-check.ps1 and real-runs.ps1"
+    "scripts\e2e\windows\soak-verdict.ps1" = "the soak's rule, dot-sourced"
+    "scripts\e2e\windows\sshd.ps1" = "the test sshd, dot-sourced"
+    "scripts\e2e\windows\soak.ps1" = "a known gap: it ends with 0 on VERDICT FAIL too; overnight-soak.ps1 and windows-catchup.ps1 read the VERDICT line; to be changed when a soak can run"
+}
 $e2e = Join-Path $Root "scripts\e2e\windows"
 $Asts = "System.Management.Automation.Language."
 $transparent = @("ForEach-Object", "%", "foreach", "Where-Object", "?", "where")
@@ -72,6 +85,60 @@ function Split-Names([string]$Text) {
     @($Text -split ',' | ForEach-Object { ($_.Trim() -replace '^[@(''"+\s]+|[)''"\s]+$', '').ToLowerInvariant() } | Where-Object { $_ })
 }
 
+function Test-Counts($Ast, $Node) {
+    if (-not $Node) { return $false }
+    if (@($Node.FindAll({ param($n) (Is $n "CommandAst") -and $n.GetCommandName() -eq "Get-HaettyFailed" }, $true)).Count) { return $true }
+    foreach ($v in @($Node.FindAll({ param($n) Is $n "VariableExpressionAst" }, $true))) {
+        $bare = Get-Bare $v
+        foreach ($w in @($Ast.FindAll({ param($n) (Is $n "VariableExpressionAst") -and (Get-Bare $n) -eq $bare }, $true))) {
+            $kind = Get-WriteKind $w
+            if ($kind -eq "PlusPlus" -or $kind -eq "PostfixPlusPlus") { return $true }
+            if ($kind -ne "assignment") { continue }
+            $set = $w.Parent; while (-not (Is $set "AssignmentStatementAst")) { $set = $set.Parent }
+            if ($set.Right.Extent.Text.Trim() -notmatch '^(0|\$null|\$false)$') { return $true }
+        }
+    }
+    $false
+}
+function Test-Ending($Ast, $Block, [int]$Depth = 0) {
+    if (-not $Block -or -not $Block.Statements.Count -or $Depth -gt 3) { return $false }
+    $last = $Block.Statements[$Block.Statements.Count - 1]
+    if (Is $last "ExitStatementAst") { return (Test-Counts $Ast $last.Pipeline) }
+    if ((Is $last "IfStatementAst") -and (Test-Counts $Ast $last.Clauses[0].Item1)) {
+        $body = $last.Clauses[0].Item2
+        $end = if ($body.Statements.Count) { $body.Statements[$body.Statements.Count - 1] } else { $null }
+        return ((Is $end "ExitStatementAst") -and $end.Pipeline -and ($end.Pipeline.Extent.Text -match '^[1-9]\d*$' -or (Test-Counts $Ast $end.Pipeline)))
+    }
+    if ((Is $last "PipelineAst") -and $last.PipelineElements.Count -eq 1 -and (Is $last.PipelineElements[0] "CommandAst")) {
+        $called = $last.PipelineElements[0].GetCommandName()
+        $fn = @($Ast.FindAll({ param($n) (Is $n "FunctionDefinitionAst") -and $n.Name -eq $called }, $true)) | Select-Object -First 1
+        if ($fn) { return (Test-Ending $Ast $fn.Body.EndBlock ($Depth + 1)) }
+    }
+    $false
+}
+
+function Get-OpenTries($Ast) {
+    $sets = @(foreach ($n in @($Ast.FindAll({ param($n) (Is $n "AssignmentStatementAst") -or (Is $n "CommandAst") }, $true))) {
+        $in = $n.Parent; while ($in -and -not (Is $in "FunctionDefinitionAst")) { $in = $in.Parent }
+        if ($in) { continue }
+        if (Is $n "CommandAst") {
+            if ("$($n.InvocationOperator)" -eq "Dot" -and $n.Extent.Text -match '\blib\.ps1\b') { [pscustomobject]@{ At = $n.Extent.StartOffset; Stop = $false } }
+        } elseif ($n.Left.Extent.Text -match '^\$(\w+:)?ErrorActionPreference$') {
+            [pscustomobject]@{ At = $n.Extent.StartOffset; Stop = ((Is $n.Parent "NamedBlockAst") -and $n.Right.Extent.Text.Trim("'", '"') -eq "Stop") }
+        }
+    })
+    foreach ($t in @($Ast.FindAll({ param($n) Is $n "TryStatementAst" }, $true))) {
+        if (@($t.CatchClauses | Where-Object { $_.Body.Statements.Count }).Count) { continue }
+        $inner = $false
+        for ($n = $t.Parent; $n; $n = $n.Parent) { if ((Is $n "TryStatementAst") -or (Is $n "FunctionDefinitionAst")) { $inner = $true; break } }
+        if ($inner) { continue }
+        $set = $sets | Where-Object { $_.At -lt $t.Extent.StartOffset } | Sort-Object At | Select-Object -Last 1
+        if ($set -and $set.Stop) { continue }
+        $checks = @($t.Body.FindAll({ param($n) (Is $n "CommandAst") -and $n.GetCommandName() -in "Ok", "Bad", "Check" }, $true)).Count
+        if ($checks -or (Is $t.Parent "NamedBlockAst")) { $t }
+    }
+}
+
 $storeFile = Join-Path $e2e "count.ps1"
 $protected = @()
 $accessors = @()
@@ -116,6 +183,14 @@ $shared.Remove($storeFile)
 
 foreach ($file in @($parsed.Keys | Sort-Object)) {
     $ast = $parsed[$file]
+    $ends = Test-Ending $ast $ast.EndBlock
+    $lastOne = if ($ast.EndBlock -and $ast.EndBlock.Statements.Count) { $ast.EndBlock.Statements[$ast.EndBlock.Statements.Count - 1] } else { $ast }
+    if ($NoEnding.Contains((Show-Path $file))) {
+        if ($ends) { Add-Finding $file $lastOne "listed in `$NoEnding, but it ends on its failure count: take it out of the list" }
+    } elseif (-not $ends) { Add-Finding $file $lastOne "the script does not end on its failure count, so a failed check can end with 0: make the last statement exit (Get-HaettyFailed)" }
+    if (-not $NoEnding.Contains((Show-Path $file))) {
+        foreach ($t in @(Get-OpenTries $ast)) { Add-Finding $file $t "a try around checks without a catch: an error of a .NET method skips the rest of it and the script goes on to 0 failed; add catch { Bad ... } or set `$ErrorActionPreference = `"Stop`" after lib.ps1" }
+    }
     $vars = @($ast.FindAll({ param($n) Is $n "VariableExpressionAst" }, $true))
     foreach ($v in $vars) {
         $bare = Get-Bare $v
@@ -167,6 +242,7 @@ foreach ($file in @($parsed.Keys | Sort-Object)) {
     }
 }
 
+if ($ownTree) { foreach ($gone in @($NoEnding.Keys | Where-Object { -not (Test-Path -LiteralPath (Join-Path $Root $_)) })) { $findings.Add("${gone}:1: listed in `$NoEnding, but there is no such file") } }
 $findings | ForEach-Object { Write-Host $_ }
 Write-Host "check-e2e-counters: $($findings.Count) finding(s) in $($parsed.Count) files ($(Show-Path $e2e) and every .ps1 that dot-sources lib.ps1 or count.ps1; names $($Legacy -join ', '); count.ps1's functions: $(if ($protected.Count) { $protected -join ', ' } else { 'none (no count.ps1)' }))"
 if ($findings.Count) { exit 1 }

@@ -185,7 +185,8 @@ HAETTY_TEST_TMP=/tmp/haetty-test scripts/e2e/xvfb.sh bash scripts/e2e/measure.sh
 - throughput: plain lines, long wrapped lines, SGR-heavy output through a session (`haetty-headless`, `cat`);
 - anonymous memory per session with the default scrollback filled (`examples/mem.rs`);
 - GUI and daemon anonymous memory and idle CPU with 1 and 4 tabs (Claude Code idle when on PATH, else a shell);
-- GUI draw time per incremental frame while typing (trace log).
+- GUI draw time per incremental frame while typing (trace log);
+- chat input beside the panel's program view: `measure-panel.sh` (below), with the test picture built from `crates/haetty-testkit/examples/picture.rs`.
 
 `ENGINE=native`: the sessions run on haetty's own engine (`DESIGN.md §10`); `NOGHOSTTY=1` also builds without libghostty (`--no-default-features`). `gui_case` runs one window: idle 30 s after start, then CPU ticks over 30 s and anonymous memory of the GUI and the daemon. Cases: `claude N` (N Claude Code tabs, idle at the prompt; isolated home, dummy key; skipped without `claude`) and `filled N` (N shell tabs, each with the default scrollback filled: 12 000 lines of 119 characters).
 
@@ -269,6 +270,38 @@ dispatch.sh
 ```
 
 Choosing a host (stage AD): no window. One isolated sshd and the aliases `test-a`, `test-b` (each picks its own remote state folder through `SetEnv HAETTY_FAKE_HOST` and `AcceptEnv`), `test-bad` (a key the sshd refuses) and `test-n` (no `daemon = yes`). The remote `haetty` is a wrapper that prints a canned `fleet --json --self` from a file and runs this build for everything else. Checks the rank (workers, load, memory under 1 GiB, priority, name, an unknown load last), `max-workers`, BatchMode failure with its reason, that no ssh is started for the `daemon = no` host or a marked host, `--dry-run` (nothing made, no state file written, the judging of the mark done in memory only), no fitting host (exit 1), a real start (the remote's answer on standard output, the line on standard error, the record on one host only, `dispatch.json` with the pending task and the choice for the tab), the "not now" mark after the file's clock is moved back 11 minutes and then written by a real choice (not a dry run), the built binary's own `fleet --json --self` on the remote side once the canned file is removed, `haetty hosts` and `--dispatch-again`, and `--host auto`. Everything it started (sshd, the remote dev daemons and their fake claude) is stopped by PID in one `trap` cleanup on every exit. Added to `run-all.sh`. Written in stage AD and not run there (a release check held the machine).
+
+### `scripts/e2e/strip.sh`
+
+```text
+strip.sh [PNG-DIR]
+```
+
+The git strip (stage LY1, `design/25` §25.4). A shell tab in a fixture repository of four commits (made in the run folder with a fixed identity), a 200-column window, `sidebar = hide`, `git-strip = auto`. Checks: the session's grid is 188 columns (12 for the strip) and the repository was read when the strip became visible; (a) Ctrl+Shift+B hides and shows the strip, each with exactly one `resize session` line and the grids 200 and 188; (b) a new commit and two new branches give zero resize lines, and no `git strip: reading` line follows however long the strip stays up (events only, never an idle timer); (c) Ctrl+Shift+] gives 160 columns and Ctrl+Shift+[ 188, one resize each; (d) with `select-prog.py` (mouse reports on) a click at window column 22, row 5 reaches the program as column 11, row 6, a click on a commit row of the strip reaches it as nothing and opens the Git screen (Esc closes it), a click on the strip's line sends nothing; (e) a drag of the line to column 25 changes nothing until the release, then one resize (26 columns, 174 for the session), nothing reaches the program, and `git-strip-wide-width = 26` and `git-strip-select = wide` are in the state file; with `git-strip = off` the key changes nothing and nothing is read. Frames `strip-narrow`, `strip-wide`, `strip-outline` (PNG-DIR). Run through `xvfb.sh` with a debug or release build (`HAETTY_BIN`). Added to `run-all.sh`.
+
+### `scripts/e2e/panel.sh`
+
+```text
+panel.sh [PNG-DIR]
+```
+
+The sidebar panel (stage LY2, `design/25` §25.5). `sidebar-panel = on`, a 130-column window with the sidebar docked, a shell tab that runs a fake `claude` (a script in the run folder that sends the hooks `SessionStart` and `UserPromptSubmit` with a `transcript_path` in the run folder's Claude config, and after `step2` and `step3` appends a `TodoWrite` line to that transcript and sends a `PostToolUse` hook): so the tab's `ClaudeInfo.transcript` is a file the script grows. Checks: a shell tab reads nothing (no `panel: reading` debug line); the tab becoming a Claude Code tab keeps the session's grid and the transcript is read once its state arrived; Ctrl+Shift+H twice leaves `sidebar-panel-fold = folded` in the state file, once more `open`; Ctrl+Shift+J once gives `sidebar-panel-view = todo`, twice more the default again (not written); all of these give zero `resize session` lines and the same grid (the panel is inside the sidebar); a new list in the transcript is read after the hook and gives zero resize lines; a second list the same; no read follows however long the panel stays up (events only, never an idle timer). With `sidebar-panel = off` the two keys change nothing and nothing is read. What the panel draws is not read from the frame here: the frames `layout-panel-*` and the unit tests of `paneldraw.rs` and `paneltail.rs` cover that. Frames `panel-shell`, `panel-claude`, `panel-keys`, `panel-todo` (PNG-DIR). Run through `xvfb.sh` with a debug or release build (`HAETTY_BIN`). Added to `run-all.sh`.
+
+### `scripts/e2e/panel-prog.sh`
+
+```text
+panel-prog.sh [PNG-DIR]
+```
+
+The program view of the panel (stage LY5, `design/25` §25.5.5), inside `xvfb.sh`, a release build and the test picture (`cargo build --release -p haetty-testkit --example picture`, built by the script when missing; `HAETTY_PICTURE` names another). The GUI starts with `CLAUDECODE`, `CLAUDE_CODE_SESSION_ID`, `CLAUDE_CODE_CHILD_SESSION`, `CLAUDE_PID`, `HAETTY_SESSION`, `HAETTY_SESSION_ID`, `HAETTY_PROXIED` and `HAETTY_PROXY_DIR` set, so the environment check means something. Checks, in order: with no `sidebar-panel-confirmed` hash a program view starts nothing; Ctrl+Shift+E, Down thirty times and Enter (the panel's title row is the last hit) runs it and the log has `panel program started, view video, pid N`; the program's `/proc/PID/environ` has `TERM_PROGRAM=haetty` and none of the markers above, its folder is the home folder; the state file holds a 64-digit hash and nothing of the command; an unmapped window (`xdotool windowunmap`) leaves the program running and the GUI's CPU ticks over 3 s fall below half of the mapped ones; Ctrl+Shift+J ends the program by pid (and `panel program ended, view video, pid N` is logged; the command line never is); three more presses come back to the view and the confirmed hash starts a new run by itself; Ctrl+Shift+H ends it, again starts a new run; Ctrl+Shift+S ends it, again starts a new run; a new tab, a tab switch and closing that tab leave it running; closing the last tab (Ctrl+Shift+W twice) ends the window and the program; the debug log has the `snapshots taken` count. A window started with the confirmed hash runs by itself. A window started with a changed command runs nothing until Enter; with a program running, a command changed in the config and `reload config` from the palette keep the old program (same pid, no new start) until Enter, which ends it and starts the new one. Last, a view whose program ignores hang-up (`sh -c "trap '' HUP; exec sleep 1000"`) survives the view change for 2 s and is gone by 6 s (SIGTERM to its pid and group). Waits are by the program's pid (`kill -0`, `/proc/PID/status` for a zombie), never by name. Added to `run-all.sh`.
+
+### `scripts/e2e/measure-panel.sh`
+
+```text
+HAETTY_TEST_TMP=/tmp/haetty-test scripts/e2e/xvfb.sh bash scripts/e2e/measure-panel.sh [KEYS [DELAY_MS]]
+```
+
+Chat-input latency beside the program view (stage LY5, `design/25` §25.5.6); called at the end of `measure.sh`, not part of `run-all.sh`. `ROUNDS` (third argument, default 1) repeats the three runs, in the same order, for a noise estimate. Three runs on one build, one after the other, each a 160x40 window with the sidebar docked and a tab running `crates/haetty-core/tests/helpers/probe.py echo-input`, a trace log, `KEYS` (300) characters typed by `xdotool type --delay DELAY` (60 ms): `baseline` (`sidebar-panel = off`), `panel30` (a program view running the test picture at 30 fps, confirmed through a hash in the state file) and `folded` (the same, `sidebar-panel-fold = folded`). Each run prints the machine's load average first and then, as one TSV line: the numbers of `frame drawn in N us (full false)` samples with median and p95, `key to present N us` samples (the GUI's new trace line: from the key press with text to the end of the draw of the first frame whose screen has a higher sequence number than when the key arrived) with median, p95 and max, the GUI's CPU ticks over the typing, the panel snapshots (the `panel program: N snapshots taken` debug line), the GUI's `VmRSS`, the number of program starts, the panel events (`panel event handled in N us (patched|composed)`: how many were patched into the composed snapshot, median, p95 and max) and the daemon's own `latency` p95 (`examples/latency 300`, started after the typing while the GUI still runs, when the binary is there). The pass rule is evaluated and printed on the median of the rounds (one run on a shared machine is noise-bound: other sessions' builds moved a baseline p95 between 6 and 23 ms): key-to-present p95 at most 1 ms above the baseline with the panel at 30 fps, no sample of any round above 16 ms (above the baseline's own worst sample when that is larger), the folded runs' CPU within 10 ticks or 10 % of the baseline and zero snapshots and starts; each round's numbers are printed as `info` lines.
 
 ### `scripts/e2e/real-claude-login.sh`
 
@@ -515,7 +548,7 @@ Theme change while running: open tabs (palette reload, focus reload) and reattac
 
 ### `scripts/e2e/titlebar.sh`
 
-`decorations = integrated`, on Xvfb (no window manager). The title row (60 columns, 11 rows: title + 10, padding 10 / 6), hover (the close glyph turns from dim to the foreground colour), which window calls the clicks make (no WM to carry them out: checked in the log), tab clicks still select with two tabs, and the close button. Then, with a listening fake window manager (`fake-wm.py`), the buttons with the settings panel, the session browser or the palette open still act (it carries out maximize and minimize, so `xprop` and the map state show them). Buttons on the left (GNOME `close,minimize,maximize:` through `HAETTY_TITLE_BUTTONS`): a frame dump. Button order on the right: 0 minimize, 1 maximize, 2 close.
+`decorations = integrated`, on Xvfb (no window manager). The title row (60 columns, 11 rows: title + 10, padding 10 / 6), hover (the close glyph turns from dim to the foreground colour: no pixel of the close cells is brighter than the dim colour before, and the brightest one is at least halfway from dim to the foreground under the pointer; the brightest pixel, not an exact colour, so a thin `×` with no fully covered pixel still passes, as IBM Plex Mono's does), which window calls the clicks make (no WM to carry them out: checked in the log), tab clicks still select with two tabs, and the close button. Then, with a listening fake window manager (`fake-wm.py`), the buttons with the settings panel, the session browser or the palette open still act (it carries out maximize and minimize, so `xprop` and the map state show them). Buttons on the left (GNOME `close,minimize,maximize:` through `HAETTY_TITLE_BUTTONS`): a frame dump. Button order on the right: 0 minimize, 1 maximize, 2 close.
 
 ### `scripts/e2e/update-timing.sh`
 
@@ -537,6 +570,47 @@ The in-app update end to end (stage PU, `DESIGN.md §2.4`, `§3.17`), in an isol
 - A new version that ends at once (0.90.2, ending after a correct `--version`, so the install's own check passes) is rolled back by the restart's watch.
 - Form (b): a single executable replaced in place.
 - The real `~/.local/opt/haetty`, `~/.local/bin/haetty` and the stable haetty processes are compared before and after.
+
+### `scripts/e2e/windows.sh`
+
+```text
+bash scripts/e2e/xvfb.sh env bash scripts/e2e/windows.sh
+```
+
+Several windows that come back as they were (stage MW1, `design/20 §20.5`); `run-all.sh` runs it after `panes.sh`.
+One GUI process per window; every process (the restorer's, a moved tab's, a joined one) is
+found through `xdotool search` / `getwindowpid` and the pid column of `tabs/last/windows.tsv`, kept only when
+`/proc/PID/exe` is this build and the process is not the daemon, and stopped by that PID (a zombie of a GUI parent
+counts as gone). Checks read files (`tabs/last.tsv`, `tabs/last/wN.tsv`, `tabs/last/windows.tsv`, `previous.tsv`,
+`closed.tsv`), `haetty status --json` and xdotool, never the log that all windows share; no frame dump is set.
+Tabs are told apart by three profiles (`tabprog one|two|three`, Ctrl+Shift+1..3), so the restorer's matching of
+rows to sessions is unambiguous. A close is the real close request: an inline `python3 -Ic` ctypes helper sends
+`WM_PROTOCOLS`/`WM_DELETE_WINDOW` to the window (and, for case 10, the `_NET_WM_STATE` maximize message to the root
+for `fake-wm.py`; xdotool 3.20160805 has no `windowstate`). Fixtures are written in the MW1 formats (`#windows`,
+13-column window files, the window rows). Cases:
+
+1. Move tab to new window: a second process; `w1.tsv` 2 rows, `w2.tsv` the moved row; `windows.tsv` w1, w2 with
+   the live pids; `last.tsv` has `#windows w1,w2` and only w1's rows; the moved session's grid unchanged. (1a) both
+   GUIs killed, the daemon alive, one start: two windows, each window's `session` column as before, every session
+   attached once, none reopened. (1b) GUIs and daemon stopped: two windows, rows as before, each reopened once,
+   `previous.tsv` with `#windows w1,w2`.
+2. A window started with `HAETTY_ATTACH=S1` joins as w2 (S1 attached 2); its close keeps S1 (attached 1), ends the
+   tab only it showed, marks its row closed; the last window's close is today's and `last.tsv` keeps its tabs.
+3. A row on a missing monitor (`HDMI-9`, 3000,2500, 800x600 px): the window lies inside the screen; after the save
+   at close its row names the Xvfb monitor (compared with `xrandr`'s first connected output when there is one).
+4. X11 round trip: `xdotool windowmove 310 220` and `windowsize 900 600` reach the row; a restart without
+   `--cols/--rows` puts the window there at that size.
+5. RSS (`VmRSS`) and PSS (`smaps_rollup`) of the first window's process and of two moved-tab windows, printed as
+   `INFO memory: …` (no threshold); the third window takes the id w3.
+6. A row saved at scale 2 (100x30 cells, 3000x2000 px) restores 100x30 cells on the scale-1 screen.
+7. An MV1 `last.tsv` (12 columns, a `#layout` split, panes 0 and 1, no folder) loads as w1 with its split; then
+   `last/w1.tsv` and the mirror carry its rows and layout.
+8. A second `haetty` while w1 runs joins as w2 with one fresh tab; `previous.tsv` unchanged; w1's sessions attached
+   once.
+9. Two windows closed within 1 s both come back; w2 closed and w1 6 s later: only w1 comes back, w2's tab is in
+   `closed.tsv` (waiting item 40's recommended rule).
+10. With `fake-wm.py`: maximized is saved (`maximized = 1`) and restored (`_NET_WM_STATE`); skipped with an `INFO`
+    line when `fake-wm.py` does not run.
 
 ### `scripts/e2e/xvfb.sh`
 

@@ -1,0 +1,2495 @@
+diff --git a/haetty/README.md b/haetty/README.md
+index 110110d..bc0a8d0 100644
+--- a/haetty/README.md
++++ b/haetty/README.md
+@@ -406,9 +406,9 @@ keybind = ctrl+shift+n=new_tab
+ | `ssh-host.NAME.messages` | which messages (`haetty send HOST:TAB`, `haetty ask`) may pass between this machine and the one the name NAME stands for: `receive` accepts them from NAME, `send` sends them to NAME, `both` does both, `off` neither. Each machine applies its own line: the receiver always checks it, whatever the sender's file says. NAME on the receiving side is the name the sending window declares (`machine-name`), which is no stronger than the ssh login that carries it; a name the file does not list counts as `off` (file only, one line per host) | `off` |
+ | `ssh-host.NAME.messages-bypass` | whether messages from the machine NAME may be delivered to a session that runs without permission questions (`bypassPermissions`, `--dangerously-skip-permissions`); without `yes` such a message is refused, because nothing then stands between the pasted text and its action (file only, one line per host) | `no` |
+ | `machine-name` | the name this machine gives itself when its window carries a message to another machine; the receiver finds its `ssh-host.NAME.messages` line under this name. A name the receiver does not list counts as `off` there (file only) | this machine's host name |
+-| `tailnet-listen` | `off` / `on` / `observe` — on a machine that runs the daemon: accept window connections on this node's own Tailscale address (the daemon then stays running while it is on). Only nodes of your own Tailscale user that `tailnet-allow` names are accepted, never a tagged or shared node, and only while tailscaled is running with a TUN device; `observe` accepts the Observe role only. `haetty status` says whether it listens and why not (file only) | `off` |
++| `tailnet-listen` | `off` / `on` / `observe` — on a machine that runs the daemon: accept window connections on this node's own Tailscale address (the daemon then stays running while it is on). Only nodes of your own Tailscale user that `tailnet-allow` names are accepted, never a tagged or shared node, and only while tailscaled is running with a TUN device; `observe` accepts the Observe and View roles only. `haetty status` says whether it listens and why not (file only) | `off` |
+ | `tailnet-port` | the TCP port of the tailnet listener (file only) | `47501` |
+-| `tailnet-allow` | the node names (as Tailscale shows them, without the tailnet suffix) that may connect, separated by commas or spaces, or `NAME=STABLEID` to accept only the device with that StableID (`haetty tailnet allow NAME` writes it); empty accepts nobody, so a listener with no names is never used (file only) | empty: nobody |
++| `tailnet-allow` | the node names (as Tailscale shows them, without the tailnet suffix) that may connect, separated by commas or spaces, or `NAME=STABLEID` to accept only the device with that StableID (`haetty tailnet allow NAME` writes it); a suffix `/view` (`NAME/view`, `NAME=STABLEID/view`) lets the device only watch, no suffix or `/input` also lets it type (`haetty tailnet allow NAME --view` or `--input`); empty accepts nobody, so a listener with no names is never used (file only) | empty: nobody |
+ | `tailnet-discover` | `off` / `on` — on: while the Fleet screen or the session browser is open (and again on `r` in Fleet, `R` in the browser), this window asks the devices of your own Tailscale user that are online and carry no tag, one connection each (at most 8 at a time, never ssh, never another user's device), whether they run haetty, and shows the ones that answer as machines with their sessions. Nothing is asked in the background or while neither screen is open. A device that refuses or does not answer is remembered with its reason and shown only by `haetty fleet --json` (file only) | `off` |
+ | `mcp-task-repos` | the repositories a tool started as `haetty mcp --tasks NAME` may make tasks in, separated by commas: absolute folders, each the top folder of a git repository (file only) | empty: no repository, so `haetty mcp --tasks` makes no task |
+ | `git-repos` | more folders the Git screen (palette "Git") lists, separated by commas: absolute folders inside git repositories; one that is not in a repository is counted on the screen's top line (file only) | empty: the Git screen lists the repositories of open tabs and tasks only |
+diff --git a/haetty/crates/haetty-daemon/src/lib.rs b/haetty/crates/haetty-daemon/src/lib.rs
+index 8c48134..049b7ee 100644
+--- a/haetty/crates/haetty-daemon/src/lib.rs
++++ b/haetty/crates/haetty-daemon/src/lib.rs
+@@ -6,6 +6,8 @@ mod messages;
+ mod procs;
+ mod queries;
+ mod roles;
++#[cfg(test)]
++mod roles_view;
+ pub mod tailnet;
+ 
+ pub use messages::{HostPolicy, Policy};
+@@ -437,16 +439,15 @@ fn client_reader(id: ClientId, mut s: Stream, tx: Sender<Ev>, mut door: Option<t
+         );
+         return;
+     }
+-    if role != Role::Observe && door.as_ref().is_some_and(tailnet::Door::observe_only) {
++    if role == Role::View && !matches!(via, Via::Tailnet { .. }) {
++        let _ = write_msg(&mut s, &DaemonMsg::Refused { reason: "View is accepted only through the tailnet".into() });
++        return;
++    }
++    if let Some(r) = door.as_ref().and_then(|d| d.refusal(role)) {
+         if let Some(d) = &door {
+-            d.refused("observe only");
++            d.refused(r.label());
+         }
+-        let _ = write_msg(
+-            &mut s,
+-            &DaemonMsg::Refused {
+-                reason: "this daemon carries Observe only on the tailnet (tailnet-listen = observe)".into(),
+-            },
+-        );
++        let _ = write_msg(&mut s, &DaemonMsg::Refused { reason: r.text().into() });
+         return;
+     }
+     let Ok(mut w) = s.try_clone() else { return };
+diff --git a/haetty/crates/haetty-daemon/src/roles.rs b/haetty/crates/haetty-daemon/src/roles.rs
+index 866ae48..cf427a4 100644
+--- a/haetty/crates/haetty-daemon/src/roles.rs
++++ b/haetty/crates/haetty-daemon/src/roles.rs
+@@ -7,39 +7,40 @@ use haetty_proto::wire::*;
+ 
+ use crate::{answers, held_target, messages, msg_name, starts_clock, ClientId, Daemon, Outgoing, Sub, MAX_ROWS};
+ 
++pub(crate) fn allowed(m: &ClientMsg, role: Role) -> bool {
++    match (m, role) {
++        (ClientMsg::Hello { .. }, _) => false,
++        (ClientMsg::Hook { .. } | ClientMsg::StatusLine { .. } | ClientMsg::ClaudeArgs { .. }, Role::Report) => true,
++        (ClientMsg::Hook { .. } | ClientMsg::StatusLine { .. } | ClientMsg::ClaudeArgs { .. }, _) => false,
++        (ClientMsg::Sync, _) => true,
++        (_, Role::Report) => false,
++        (ClientMsg::CreateHeld { .. }, Role::Task) => true,
++        (_, Role::Task) => false,
++        (ClientMsg::ReadEvents { .. } | ClientMsg::GetScreen { .. }, Role::Observe) => true,
++        (ClientMsg::ReadEvents { .. } | ClientMsg::GetScreen { .. }, _) => false,
++        (
++            ClientMsg::ListSessions
++            | ClientMsg::GetHealth
++            | ClientMsg::GetClaude { .. }
++            | ClientMsg::GetSessionLog { .. }
++            | ClientMsg::GetRows { .. }
++            | ClientMsg::GetPatches { .. }
++            | ClientMsg::Query { .. }
++            | ClientMsg::GetMessages { .. }
++            | ClientMsg::Attach { .. }
++            | ClientMsg::Detach { .. }
++            | ClientMsg::NextFrame { .. },
++            _,
++        ) => true,
++        (_, Role::Observe | Role::View) => false,
++        (_, Role::Control) => true,
++    }
++}
++
+ impl Daemon {
+     pub(crate) fn message(&mut self, c: ClientId, m: ClientMsg) {
+         let Some(role) = self.clients.get(&c).map(|cl| cl.role) else { return };
+-        let allowed = match (&m, role) {
+-            (ClientMsg::Hello { .. }, _) => false,
+-            (ClientMsg::Hook { .. } | ClientMsg::StatusLine { .. } | ClientMsg::ClaudeArgs { .. }, Role::Report) => {
+-                true
+-            }
+-            (ClientMsg::Hook { .. } | ClientMsg::StatusLine { .. } | ClientMsg::ClaudeArgs { .. }, _) => false,
+-            (ClientMsg::Sync, _) => true,
+-            (_, Role::Report) => false,
+-            (ClientMsg::CreateHeld { .. }, Role::Task) => true,
+-            (_, Role::Task) => false,
+-            (ClientMsg::ReadEvents { .. } | ClientMsg::GetScreen { .. }, Role::Observe) => true,
+-            (ClientMsg::ReadEvents { .. } | ClientMsg::GetScreen { .. }, _) => false,
+-            (
+-                ClientMsg::ListSessions
+-                | ClientMsg::GetHealth
+-                | ClientMsg::GetClaude { .. }
+-                | ClientMsg::GetSessionLog { .. }
+-                | ClientMsg::GetRows { .. }
+-                | ClientMsg::GetPatches { .. }
+-                | ClientMsg::Query { .. }
+-                | ClientMsg::GetMessages { .. }
+-                | ClientMsg::Attach { .. }
+-                | ClientMsg::Detach { .. }
+-                | ClientMsg::NextFrame { .. },
+-                _,
+-            ) => true,
+-            (_, Role::Observe) => false,
+-            (_, Role::Control) => true,
+-        };
+-        if !allowed {
++        if !allowed(&m, role) {
+             self.denied(c, &format!("{} as {role:?}", msg_name(&m)));
+             return;
+         }
+diff --git a/haetty/crates/haetty-daemon/src/roles_view.rs b/haetty/crates/haetty-daemon/src/roles_view.rs
+new file mode 100644
+index 0000000..85db0e1
+--- /dev/null
++++ b/haetty/crates/haetty-daemon/src/roles_view.rs
+@@ -0,0 +1,229 @@
++use haetty_proto::query::{GitScope, Query};
++use haetty_proto::wire::*;
++
++use crate::msg_name;
++use crate::roles::allowed;
++
++fn grid() -> Grid {
++    Grid { cols: 80, rows: 24, cell_width: 9, cell_height: 18 }
++}
++
++fn spec() -> CreateSpec {
++    CreateSpec {
++        program: "sh".into(),
++        args: vec![],
++        cwd: None,
++        env: vec![],
++        size: grid(),
++        scrollback_limit: 1000,
++        default_fg: [200, 200, 200],
++        default_bg: [20, 20, 20],
++        palette: vec![],
++        cursor_color: None,
++        claude_integration: false,
++        shell_integration: false,
++        ide_integration: false,
++        program_status: false,
++        engine: String::new(),
++    }
++}
++
++fn every_message() -> Vec<ClientMsg> {
++    let s = || "s1".to_string();
++    let human = Origin::Human;
++    vec![
++        ClientMsg::Hello { magic: MAGIC, version: VERSION, role: Role::View, name: "x".into(), via: Via::Direct },
++        ClientMsg::ListSessions,
++        ClientMsg::Create { req: 1, spec: spec() },
++        ClientMsg::CreateHeld { req: 1, spec: spec(), by: "x".into() },
++        ClientMsg::StartHeld { session: s(), origin: human },
++        ClientMsg::Attach { session: s() },
++        ClientMsg::Detach { session: s() },
++        ClientMsg::NextFrame { session: s() },
++        ClientMsg::Key {
++            session: s(),
++            origin: human,
++            key: WireKey {
++                key: 1,
++                action: 1,
++                mods: 0,
++                consumed_mods: 0,
++                text: Some("y".into()),
++                unshifted: None,
++                composing: false,
++            },
++        },
++        ClientMsg::Mouse {
++            session: s(),
++            origin: human,
++            mouse: WireMouse { action: 0, button: Some(0), mods: 0, x: 1.0, y: 1.0, any_pressed: true },
++        },
++        ClientMsg::Wheel { session: s(), origin: human, lines: 3, col: 1, row: 1, mods: 0 },
++        ClientMsg::Paste { session: s(), origin: human, text: Secret("y".into()) },
++        ClientMsg::Write { session: s(), origin: human, bytes: Secret(b"y\r".to_vec()) },
++        ClientMsg::Focus { session: s(), focused: true },
++        ClientMsg::Resize { session: s(), size: grid() },
++        ClientMsg::Scroll { session: s(), to: WireScroll::Top },
++        ClientMsg::SetColorScheme { session: s(), scheme: 0 },
++        ClientMsg::Close { session: s() },
++        ClientMsg::Hook {
++            session: Some(s()),
++            event: "Stop".into(),
++            json: Secret("{}".into()),
++            ts_ms: 0,
++            snapshot: None,
++        },
++        ClientMsg::StatusLine { session: Some(s()), json: Secret("{}".into()), ts_ms: 0 },
++        ClientMsg::ClearAttention { session: s() },
++        ClientMsg::GetEdit { session: s(), id: None },
++        ClientMsg::Sync,
++        ClientMsg::Friction { kind: "k".into(), fields: vec![] },
++        ClientMsg::SetTheme {
++            session: s(),
++            colors: WireColors { default_fg: [0; 3], default_bg: [0; 3], palette: vec![], cursor_color: None },
++        },
++        ClientMsg::SetObservable { session: s(), on: true },
++        ClientMsg::ReadEvents { cursor: 0, follow: true },
++        ClientMsg::GetScreen { session: s() },
++        ClientMsg::GetHealth,
++        ClientMsg::GetClaude { session: s() },
++        ClientMsg::GetSessionLog { session: s() },
++        ClientMsg::GetRows { session: s(), from: 0, count: 10 },
++        ClientMsg::ClaudeArgs { session: s(), args: Secret(vec![]) },
++        ClientMsg::GetPatches { session: s() },
++        ClientMsg::IdeAnswer { session: s(), origin: human, id: 1, accept: true },
++        ClientMsg::SendMessage {
++            req: 1,
++            from: None,
++            from_name: "x".into(),
++            to: Some(s()),
++            ask: false,
++            text: Secret("hi".into()),
++            host: None,
++            depth: 0,
++        },
++        ClientMsg::CancelMessage { req: 1, id: 1 },
++        ClientMsg::GetMessages { session: None },
++        ClientMsg::SetReceive { session: Some(s()), host: None, on: true },
++        ClientMsg::Relay { host: "h".into(), on: true },
++        ClientMsg::RelayResult { id: 1, result: Ok(1) },
++        ClientMsg::Query { req: 1, query: Query::ListTasks },
++        ClientMsg::Query { req: 2, query: Query::GetGitDiff { session: s(), scope: GitScope::Summary } },
++        ClientMsg::EndProcess { req: 1, session: s(), origin: human, pid: 1, start: 1 },
++    ]
++}
++
++fn variants_in_the_source() -> Vec<String> {
++    let src = include_str!("../../haetty-proto/src/wire.rs");
++    let from = src.find("pub enum ClientMsg {").expect("the enum is in wire.rs");
++    let body = &src[from..];
++    let end = body.find("\n}\n").expect("the enum ends");
++    let mut names: Vec<String> = body[..end]
++        .lines()
++        .skip(1)
++        .filter(|l| l.starts_with("    ") && !l.starts_with("     ") && !l.trim_start().starts_with("#["))
++        .map(|l| l.trim().split(|c: char| !c.is_alphanumeric()).next().unwrap_or_default().to_string())
++        .filter(|n| n.chars().next().is_some_and(char::is_uppercase))
++        .collect();
++    names.sort();
++    names.dedup();
++    names
++}
++
++const VIEW_MAY: [&str; 12] = [
++    "ListSessions",
++    "GetHealth",
++    "GetClaude",
++    "GetSessionLog",
++    "GetRows",
++    "GetPatches",
++    "Query",
++    "GetMessages",
++    "Attach",
++    "Detach",
++    "NextFrame",
++    "Sync",
++];
++
++#[test]
++fn the_walk_names_every_message_the_enum_has() {
++    let mut walked: Vec<String> = every_message().iter().map(|m| msg_name(m).to_string()).collect();
++    walked.sort();
++    walked.dedup();
++    assert_eq!(walked, variants_in_the_source(), "a message was added to ClientMsg: add it to every_message");
++}
++
++#[test]
++fn a_view_client_may_send_the_read_only_set_and_nothing_else() {
++    for m in every_message() {
++        let name = msg_name(&m);
++        assert_eq!(allowed(&m, Role::View), VIEW_MAY.contains(&name), "{name} as View");
++    }
++}
++
++#[test]
++fn a_view_client_has_no_message_a_program_could_type_or_close_or_answer_with() {
++    for name in [
++        "Key",
++        "Paste",
++        "Write",
++        "Mouse",
++        "Wheel",
++        "Resize",
++        "Focus",
++        "Scroll",
++        "SetColorScheme",
++        "SetTheme",
++        "Create",
++        "CreateHeld",
++        "StartHeld",
++        "Close",
++        "SetObservable",
++        "EndProcess",
++        "IdeAnswer",
++        "ClearAttention",
++        "SendMessage",
++        "CancelMessage",
++        "SetReceive",
++        "Relay",
++        "RelayResult",
++        "Friction",
++        "GetEdit",
++        "ReadEvents",
++        "GetScreen",
++        "Hook",
++        "StatusLine",
++        "ClaudeArgs",
++        "Hello",
++    ] {
++        let sent: Vec<ClientMsg> = every_message().into_iter().filter(|m| msg_name(m) == name).collect();
++        assert!(!sent.is_empty(), "{name} is not in the walk");
++        for m in sent {
++            assert!(!allowed(&m, Role::View), "{name} as View");
++        }
++    }
++}
++
++#[test]
++fn the_read_only_set_of_view_is_inside_what_control_may_send() {
++    for m in every_message() {
++        if allowed(&m, Role::View) {
++            assert!(allowed(&m, Role::Control), "{} is allowed for View but not for Control", msg_name(&m));
++        }
++    }
++}
++
++#[test]
++fn the_other_roles_keep_their_sets() {
++    for m in every_message() {
++        let name = msg_name(&m);
++        let control = !matches!(name, "Hello" | "Hook" | "StatusLine" | "ClaudeArgs" | "ReadEvents" | "GetScreen");
++        assert_eq!(allowed(&m, Role::Control), control, "{name} as Control");
++        let observe = VIEW_MAY.contains(&name) || matches!(name, "ReadEvents" | "GetScreen");
++        assert_eq!(allowed(&m, Role::Observe), observe, "{name} as Observe");
++        let task = matches!(name, "CreateHeld" | "Sync");
++        assert_eq!(allowed(&m, Role::Task), task, "{name} as Task");
++        let report = matches!(name, "Hook" | "StatusLine" | "ClaudeArgs" | "Sync");
++        assert_eq!(allowed(&m, Role::Report), report, "{name} as Report");
++    }
++}
+diff --git a/haetty/crates/haetty-daemon/src/tailnet.rs b/haetty/crates/haetty-daemon/src/tailnet.rs
+index 370c47a..cc17a15 100644
+--- a/haetty/crates/haetty-daemon/src/tailnet.rs
++++ b/haetty/crates/haetty-daemon/src/tailnet.rs
+@@ -4,7 +4,7 @@ mod localapi;
+ 
+ use std::net::IpAddr;
+ 
+-pub use admit::{admit, in_tailnet, Denied, Policy, Reason};
++pub use admit::{admit, in_tailnet, Admitted, Denied, Policy, Reason};
+ pub use listener::Provider;
+ pub(crate) use listener::{start, Door, Handle};
+ pub use localapi::{whois, ApiError, Status, Whois};
+@@ -32,31 +32,113 @@ impl Default for Settings {
+     }
+ }
+ 
+-pub fn split_entry(entry: &str) -> (&str, Option<&str>) {
+-    match entry.split_once('=') {
++#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
++pub enum Right {
++    View,
++    Input,
++}
++
++impl Right {
++    pub fn word(self) -> &'static str {
++        match self {
++            Right::View => "view",
++            Right::Input => "input",
++        }
++    }
++}
++
++fn split_right(entry: &str) -> Option<(&str, Right)> {
++    match entry.rsplit_once('/') {
++        None => Some((entry, Right::Input)),
++        Some((rest, w)) if w.eq_ignore_ascii_case("view") => Some((rest, Right::View)),
++        Some((rest, w)) if w.eq_ignore_ascii_case("input") => Some((rest, Right::Input)),
++        Some(_) => None,
++    }
++}
++
++pub fn entry_right(entry: &str) -> Right {
++    split_right(entry).map_or(Right::Input, |(_, r)| r)
++}
++
++fn split_pin(core: &str) -> (&str, Option<&str>) {
++    match core.split_once('=') {
+         Some((name, id)) => (name, Some(id)),
+-        None => (entry, None),
++        None => (core, None),
++    }
++}
++
++pub fn split_entry(entry: &str) -> (&str, Option<&str>) {
++    split_pin(split_right(entry).map_or(entry, |(c, _)| c))
++}
++
++pub fn entry_text(name: &str, pin: Option<&str>, right: Right) -> String {
++    let mut text = name.to_string();
++    if let Some(id) = pin {
++        text = format!("{text}={id}");
++    }
++    if right == Right::View {
++        text.push_str("/view");
+     }
++    text
+ }
+ 
+ pub fn parse_allow(text: &str) -> Vec<String> {
+     let mut v: Vec<String> = text
+         .split(|c: char| c == ',' || c.is_whitespace())
+         .map(str::trim)
+-        .filter_map(|word| match split_entry(word) {
+-            (name, None) => Some(name.trim_end_matches('.').to_lowercase()),
+-            (name, Some(id)) if !name.is_empty() && !id.is_empty() && !id.contains('=') => {
+-                Some(format!("{}={id}", name.trim_end_matches('.').to_lowercase()))
++        .filter_map(|word| {
++            let (core, right) = split_right(word)?;
++            let (name, pin) = split_pin(core);
++            let name = name.trim_end_matches('.').to_lowercase();
++            match pin {
++                _ if name.is_empty() || name.contains('/') => None,
++                None => Some(entry_text(&name, None, right)),
++                Some(id) if !id.is_empty() && !id.contains(['=', '/']) => Some(entry_text(&name, Some(id), right)),
++                Some(_) => None,
+             }
+-            _ => None,
+         })
+-        .filter(|n| !n.is_empty())
+         .collect();
+     v.sort();
+     v.dedup();
+     v
+ }
+ 
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub enum Refusal {
++    ViewOnly,
++    ObserveOnly,
++}
++
++impl Refusal {
++    pub fn label(self) -> &'static str {
++        match self {
++            Refusal::ViewOnly => "view only",
++            Refusal::ObserveOnly => "observe only",
++        }
++    }
++
++    pub fn text(self) -> &'static str {
++        match self {
++            Refusal::ViewOnly => VIEW_ONLY,
++            Refusal::ObserveOnly => OBSERVE_ONLY,
++        }
++    }
++}
++
++pub const VIEW_ONLY: &str = "view only";
++pub const OBSERVE_ONLY: &str = "this daemon carries Observe and View only on the tailnet (tailnet-listen = observe)";
++
++pub fn role_refusal(right: Right, observe_only: bool, role: haetty_proto::Role) -> Option<Refusal> {
++    use haetty_proto::Role;
++    match role {
++        Role::View => None,
++        _ if right == Right::View => Some(Refusal::ViewOnly),
++        Role::Observe => None,
++        _ if observe_only => Some(Refusal::ObserveOnly),
++        _ => None,
++    }
++}
++
+ pub(crate) fn test_var(name: &str) -> Option<String> {
+     test_var_in(|k| std::env::var(k).ok(), name)
+ }
+@@ -258,6 +340,73 @@ mod tests {
+         assert_eq!(parse_allow("pauli=nA, pauli"), ["pauli", "pauli=nA"]);
+     }
+ 
++    #[test]
++    fn an_entry_may_end_in_a_right_and_a_bare_entry_is_input() {
++        assert_eq!(
++            parse_allow("Pauli/view, dirac=nDirac/VIEW kramers=nK1/input, phone/input, tab"),
++            ["dirac=nDirac/view", "kramers=nK1", "pauli/view", "phone", "tab"]
++        );
++        assert_eq!(split_entry("pauli=nAbC/view"), ("pauli", Some("nAbC")));
++        assert_eq!(split_entry("pauli/view"), ("pauli", None));
++        assert_eq!(split_entry("pauli/input"), ("pauli", None));
++        assert_eq!(entry_right("pauli=nAbC/view"), Right::View);
++        assert_eq!(entry_right("pauli=nAbC"), Right::Input);
++        assert_eq!(entry_right("pauli/input"), Right::Input);
++        assert_eq!(Right::View.word(), "view");
++        assert_eq!(Right::Input.word(), "input");
++        assert!(Right::View < Right::Input);
++    }
++
++    #[test]
++    fn an_entry_with_an_unknown_right_or_a_second_one_or_an_empty_name_is_dropped() {
++        assert_eq!(parse_allow("pauli/edit, pauli/, /view, a/view/view, a=b/c/view, dirac"), ["dirac"]);
++        assert_eq!(parse_allow("pauli=/view, =nA/view, a=b=c/view"), Vec::<String>::new());
++    }
++
++    #[test]
++    fn the_text_of_an_entry_is_the_one_parse_allow_reads_back() {
++        for (name, pin, right) in [
++            ("pauli", None, Right::Input),
++            ("pauli", None, Right::View),
++            ("pauli", Some("nAbC"), Right::Input),
++            ("pauli", Some("nAbC"), Right::View),
++        ] {
++            let text = entry_text(name, pin, right);
++            assert_eq!(parse_allow(&text), std::slice::from_ref(&text));
++            assert_eq!(split_entry(&text), (name, pin));
++            assert_eq!(entry_right(&text), right);
++        }
++        assert_eq!(entry_text("pauli", Some("nAbC"), Right::View), "pauli=nAbC/view");
++        assert_eq!(entry_text("pauli", None, Right::Input), "pauli");
++    }
++
++    #[test]
++    fn a_view_entry_admits_the_view_role_only_and_an_input_entry_admits_control_and_view() {
++        use haetty_proto::Role;
++        let some = |r| Some(r);
++        for role in [Role::Control, Role::Observe, Role::Report, Role::Task] {
++            assert_eq!(role_refusal(Right::View, false, role), some(Refusal::ViewOnly), "{role:?}");
++            assert_eq!(role_refusal(Right::View, true, role), some(Refusal::ViewOnly), "{role:?} in observe mode");
++        }
++        assert_eq!(role_refusal(Right::View, false, Role::View), None);
++        assert_eq!(role_refusal(Right::View, true, Role::View), None);
++        for role in [Role::Control, Role::Observe, Role::View] {
++            assert_eq!(role_refusal(Right::Input, false, role), None, "{role:?}");
++        }
++    }
++
++    #[test]
++    fn the_observe_mode_admits_observe_and_view_and_refuses_control() {
++        use haetty_proto::Role;
++        assert_eq!(role_refusal(Right::Input, true, Role::Observe), None);
++        assert_eq!(role_refusal(Right::Input, true, Role::View), None);
++        assert_eq!(role_refusal(Right::Input, true, Role::Control), Some(Refusal::ObserveOnly));
++        assert!(Refusal::ObserveOnly.text().contains("Observe and View only"));
++        assert_eq!(Refusal::ViewOnly.text(), "view only");
++        assert_eq!(Refusal::ViewOnly.label(), "view only");
++        assert_eq!(Refusal::ObserveOnly.label(), "observe only");
++    }
++
+     #[test]
+     fn the_status_line_says_what_the_listener_does() {
+         let s = on(&["a", "b"]);
+diff --git a/haetty/crates/haetty-daemon/src/tailnet/admit.rs b/haetty/crates/haetty-daemon/src/tailnet/admit.rs
+index 3b755ce..779c17f 100644
+--- a/haetty/crates/haetty-daemon/src/tailnet/admit.rs
++++ b/haetty/crates/haetty-daemon/src/tailnet/admit.rs
+@@ -1,6 +1,7 @@
+ use std::net::IpAddr;
+ 
+ use super::localapi::{ApiError, Status, Whois};
++use super::Right;
+ 
+ #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+ pub enum Reason {
+@@ -27,6 +28,12 @@ impl Reason {
+     }
+ }
+ 
++#[derive(Clone, Debug, PartialEq, Eq)]
++pub struct Admitted {
++    pub node: String,
++    pub right: Right,
++}
++
+ #[derive(Clone, Debug, PartialEq, Eq)]
+ pub struct Denied {
+     pub reason: Reason,
+@@ -54,9 +61,10 @@ fn denied(reason: Reason, node: Option<&str>) -> Denied {
+     Denied { reason, node: node.map(str::to_string) }
+ }
+ 
+-fn entry_admits(entry: &str, w: &Whois) -> bool {
++fn entry_admits(entry: &str, w: &Whois) -> Option<Right> {
+     let (name, pin) = super::split_entry(entry);
+-    (name == w.short_name() || name == w.name) && pin.is_none_or(|id| !w.stable_id.is_empty() && id == w.stable_id)
++    let named = name == w.short_name() || name == w.name;
++    (named && pin.is_none_or(|id| !w.stable_id.is_empty() && id == w.stable_id)).then(|| super::entry_right(entry))
+ }
+ 
+ pub fn admit(
+@@ -64,7 +72,7 @@ pub fn admit(
+     local: IpAddr,
+     peer: IpAddr,
+     whois: impl FnOnce() -> Result<Whois, ApiError>,
+-) -> Result<String, Denied> {
++) -> Result<Admitted, Denied> {
+     if !p.bound.contains(&local) {
+         return Err(denied(Reason::WhoisFailed, None));
+     }
+@@ -86,10 +94,10 @@ pub fn admit(
+     if me == 0 || w.user != me || w.profile != me {
+         return Err(denied(Reason::OtherUser, node));
+     }
+-    if !p.allow.iter().any(|a| entry_admits(a, &w)) {
++    let Some(right) = p.allow.iter().filter_map(|a| entry_admits(a, &w)).min() else {
+         return Err(denied(Reason::NotAllowed, node));
+-    }
+-    Ok(w.short_name().to_string())
++    };
++    Ok(Admitted { node: w.short_name().to_string(), right })
+ }
+ 
+ #[cfg(test)]
+@@ -127,7 +135,7 @@ mod tests {
+         local: &str,
+         peer: &str,
+         w: Result<Whois, ApiError>,
+-    ) -> (Result<String, Denied>, bool) {
++    ) -> (Result<Admitted, Denied>, bool) {
+         let allow: Vec<String> = allow.iter().map(|a| a.to_string()).collect();
+         let bound = [ip("100.64.0.1")];
+         let p = Policy { status: st, allow: &allow, bound: &bound, ranges: true };
+@@ -139,7 +147,11 @@ mod tests {
+         (r, asked)
+     }
+ 
+-    fn refused(r: (Result<String, Denied>, bool)) -> (Reason, Option<String>) {
++    fn input(node: &str) -> Admitted {
++        Admitted { node: node.into(), right: Right::Input }
++    }
++
++    fn refused(r: (Result<Admitted, Denied>, bool)) -> (Reason, Option<String>) {
+         let d = r.0.unwrap_err();
+         (d.reason, d.node)
+     }
+@@ -147,10 +159,10 @@ mod tests {
+     #[test]
+     fn the_person_s_own_allowed_node_is_accepted_by_its_short_name() {
+         let (r, asked) = run(&status(), &["pauli"], "100.64.0.1", "100.64.0.2", Ok(whois()));
+-        assert_eq!(r, Ok("pauli".into()));
++        assert_eq!(r, Ok(input("pauli")));
+         assert!(asked);
+         let (r, _) = run(&status(), &["pauli.tail1.ts.net"], "100.64.0.1", "100.64.0.2", Ok(whois()));
+-        assert_eq!(r, Ok("pauli".into()), "the full name matches too");
++        assert_eq!(r, Ok(input("pauli")), "the full name matches too");
+     }
+ 
+     #[test]
+@@ -234,9 +246,9 @@ mod tests {
+     #[test]
+     fn step_6_an_entry_pinned_to_a_stable_id_admits_only_the_node_that_has_it() {
+         let (r, _) = run(&status(), &["pauli=nPauliCNTRL"], "100.64.0.1", "100.64.0.2", Ok(whois()));
+-        assert_eq!(r, Ok("pauli".into()));
++        assert_eq!(r, Ok(input("pauli")));
+         let (r, _) = run(&status(), &["pauli.tail1.ts.net=nPauliCNTRL"], "100.64.0.1", "100.64.0.2", Ok(whois()));
+-        assert_eq!(r, Ok("pauli".into()), "the full name matches a pinned entry too");
++        assert_eq!(r, Ok(input("pauli")), "the full name matches a pinned entry too");
+     }
+ 
+     #[test]
+@@ -269,7 +281,35 @@ mod tests {
+         let mut w = whois();
+         w.stable_id = "nOtherCNTRL".into();
+         let (r, _) = run(&status(), &["pauli"], "100.64.0.1", "100.64.0.2", Ok(w));
+-        assert_eq!(r, Ok("pauli".into()));
++        assert_eq!(r, Ok(input("pauli")));
++    }
++
++    #[test]
++    fn step_6_the_right_of_the_entry_comes_with_the_admission_and_a_bare_entry_is_input() {
++        let rights = |allow: &[&str]| run(&status(), allow, "100.64.0.1", "100.64.0.2", Ok(whois())).0.map(|a| a.right);
++        assert_eq!(rights(&["pauli"]), Ok(Right::Input));
++        assert_eq!(rights(&["pauli/input"]), Ok(Right::Input));
++        assert_eq!(rights(&["pauli/view"]), Ok(Right::View));
++        assert_eq!(rights(&["pauli=nPauliCNTRL/view"]), Ok(Right::View));
++        assert_eq!(rights(&["pauli.tail1.ts.net=nPauliCNTRL/view"]), Ok(Right::View));
++        assert_eq!(rights(&["pauli=nPauliCNTRL"]), Ok(Right::Input));
++    }
++
++    #[test]
++    fn step_6_a_view_entry_with_the_wrong_pin_or_name_admits_nobody() {
++        let rights =
++            |allow: &[&str]| run(&status(), allow, "100.64.0.1", "100.64.0.2", Ok(whois())).0.map_err(|d| d.reason);
++        assert_eq!(rights(&["pauli=nOtherCNTRL/view"]), Err(Reason::NotAllowed));
++        assert_eq!(rights(&["dirac/view"]), Err(Reason::NotAllowed));
++        assert_eq!(rights(&["pauli/edit"]), Err(Reason::NotAllowed));
++    }
++
++    #[test]
++    fn step_6_when_two_entries_match_the_node_the_lesser_right_wins() {
++        let right = |allow: &[&str]| run(&status(), allow, "100.64.0.1", "100.64.0.2", Ok(whois())).0.map(|a| a.right);
++        assert_eq!(right(&["pauli", "pauli=nPauliCNTRL/view"]), Ok(Right::View));
++        assert_eq!(right(&["pauli/view", "pauli"]), Ok(Right::View));
++        assert_eq!(right(&["pauli=nOtherCNTRL/view", "pauli"]), Ok(Right::Input));
+     }
+ 
+     #[test]
+@@ -289,11 +329,11 @@ mod tests {
+         let allow = vec!["pauli".to_string()];
+         let bound = [ip("127.0.0.2")];
+         let p = Policy { status: &st, allow: &allow, bound: &bound, ranges: false };
+-        assert_eq!(admit(&p, ip("127.0.0.2"), ip("127.0.0.3"), || Ok(whois())), Ok("pauli".into()));
++        assert_eq!(admit(&p, ip("127.0.0.2"), ip("127.0.0.3"), || Ok(whois())), Ok(input("pauli")));
+         assert_eq!(refused_of(admit(&p, ip("127.0.0.2"), ip("127.0.0.2"), || Ok(whois()))), Reason::OwnAddress);
+     }
+ 
+-    fn refused_of(r: Result<String, Denied>) -> Reason {
++    fn refused_of(r: Result<Admitted, Denied>) -> Reason {
+         r.unwrap_err().reason
+     }
+ 
+diff --git a/haetty/crates/haetty-daemon/src/tailnet/listener.rs b/haetty/crates/haetty-daemon/src/tailnet/listener.rs
+index b54b8b4..21fb687 100644
+--- a/haetty/crates/haetty-daemon/src/tailnet/listener.rs
++++ b/haetty/crates/haetty-daemon/src/tailnet/listener.rs
+@@ -7,9 +7,9 @@ use std::time::Duration;
+ 
+ use crossbeam_channel::{Receiver, Sender};
+ use haetty_proto::transport::Stream;
+-use haetty_proto::wire::{write_msg, DaemonMsg, Via};
++use haetty_proto::wire::{write_msg, DaemonMsg, Role, Via};
+ 
+-use super::{admit, readiness, whois, Mode, Policy, Readiness, Settings, Status};
++use super::{admit, readiness, role_refusal, whois, Mode, Policy, Readiness, Refusal, Right, Settings, Status};
+ use crate::{client_reader, ClientId, Ev};
+ 
+ const REREAD: Duration = Duration::from_secs(30);
+@@ -64,6 +64,7 @@ impl Drop for Slot {
+ 
+ pub(crate) struct Door {
+     node: String,
++    right: Right,
+     observe_only: bool,
+     sock: TcpStream,
+     slot: Option<Slot>,
+@@ -79,8 +80,8 @@ impl Door {
+         Via::Tailnet { node: self.node.clone() }
+     }
+ 
+-    pub(crate) fn observe_only(&self) -> bool {
+-        self.observe_only
++    pub(crate) fn refusal(&self, role: Role) -> Option<Refusal> {
++        role_refusal(self.right, self.observe_only, role)
+     }
+ 
+     pub(crate) fn refused(&self, reason: &str) {
+@@ -217,10 +218,16 @@ fn connection(id: ClientId, tcp: TcpStream, peer: SocketAddr, slot: Slot, shared
+             log::warn!("tailnet: refused ({}): {}", d.node.as_deref().unwrap_or("unknown"), d.reason.text());
+             refuse(tcp, d.reason.text());
+         }
+-        Ok(node) => {
++        Ok(admitted) => {
+             let (Ok(sock), Ok(stream)) = (tcp.try_clone(), Stream::tcp(tcp)) else { return };
+             let _ = sock.set_read_timeout(Some(HELLO_WITHIN));
+-            let door = Door { node, observe_only: cur.settings.mode == Mode::Observe, sock, slot: Some(slot) };
++            let door = Door {
++                node: admitted.node,
++                right: admitted.right,
++                observe_only: cur.settings.mode == Mode::Observe,
++                sock,
++                slot: Some(slot),
++            };
+             client_reader(id, stream, shared.tx.clone(), Some(door));
+         }
+     }
+diff --git a/haetty/crates/haetty-gui/src/app.rs b/haetty/crates/haetty-gui/src/app.rs
+index be15c3b..93739df 100644
+--- a/haetty/crates/haetty-gui/src/app.rs
++++ b/haetty/crates/haetty-gui/src/app.rs
+@@ -309,9 +309,14 @@ impl Tab {
+         self.name_from(Some(self.snap.as_ref().map_or("", |s| s.title.as_str())))
+     }
+ 
++    fn view_only(&self) -> bool {
++        self.remote.as_ref().is_some_and(|r| r.view)
++    }
++
+     fn bar_host(&self) -> Option<String> {
+         let h = self.host_label()?;
+-        Some(crate::tsway::host_mark(&h, self.remote.as_ref().is_some_and(|r| r.ts)))
++        let ts = self.remote.as_ref().is_some_and(|r| r.ts);
++        Some(crate::tsway::host_mark(&h, ts, self.view_only()))
+     }
+ 
+     fn host_label(&self) -> Option<String> {
+@@ -1083,6 +1088,18 @@ impl Win {
+         &self.tab().session.handle
+     }
+ 
++    fn view_blocks(&mut self, say: bool) -> bool {
++        if !self.tab().view_only() {
++            return false;
++        }
++        if say {
++            let host = self.tab().remote.as_ref().map(|r| r.host.clone()).unwrap_or_default();
++            let text = crate::tsway::view_hint(&host, &self.last.found.me);
++            self.show_hint(text);
++        }
++        true
++    }
++
+     fn open_tab(&mut self, cwd: Option<String>) -> Result<(), String> {
+         let platform = crate::newtab::Shell { program: self.command.0.clone(), args: self.command.1.clone() };
+         let (shell, note) = if self.explicit_command {
+@@ -1469,7 +1486,7 @@ impl Win {
+         let n = self.tabs.len();
+         let grids: Vec<GridSize> = self.tabs.iter().map(|t| self.term_grid_for(t.integrated, n)).collect();
+         for (t, g) in self.tabs.iter_mut().zip(grids) {
+-            if t.size != g && t.exited.is_none() {
++            if t.size != g && t.exited.is_none() && !t.view_only() {
+                 log::debug!("resize session {} to {}x{}", t.session.id, g.cols, g.rows);
+                 t.session.handle.resize(g);
+                 t.size = g;
+@@ -2018,7 +2035,7 @@ impl Win {
+             Action::Copy => self.copy_selection(app_select::Target::Clipboard),
+             Action::Paste => {
+                 if let Some(text) = self.clipboard.get() {
+-                    if self.tab().exited.is_some() || self.sidebar_keys() {
++                    if self.tab().exited.is_some() || self.sidebar_keys() || self.view_blocks(true) {
+                     } else if origin == Origin::Program && self.tab().asking() {
+                         self.show_hint("not sent: a permission dialog is open or was just answered — type it".into());
+                     } else {
+@@ -2899,6 +2916,9 @@ impl Win {
+         if ev.state == ElementState::Pressed && self.cfg.selection_clear_on_typing && !input::is_modifier(code) {
+             self.clear_selection();
+         }
++        if self.view_blocks(ev.state == ElementState::Pressed && !input::is_modifier(code)) {
++            return;
++        }
+         log_key(&k);
+         self.handle().key(Origin::Human, k);
+     }
+@@ -3125,7 +3145,7 @@ impl Win {
+                     p.selected = 0;
+                     self.recompose();
+                 } else if self.diff_keys() || self.sidebar_keys() {
+-                } else if !text.is_empty() && self.tab().exited.is_none() {
++                } else if !text.is_empty() && self.tab().exited.is_none() && !self.view_blocks(true) {
+                     self.handle().key(Origin::Human, KeyInput::press(Key::Unidentified).with_text(text));
+                 }
+             }
+@@ -4156,7 +4176,7 @@ mod tests {
+             t.snap = Some(Snapshot { pwd: pwd.into(), ..Default::default() });
+             t.place()
+         };
+-        let far = || Some(Remote { host: "kramers".into(), live: true, known: true, ts: false });
++        let far = || Some(Remote { host: "kramers".into(), live: true, known: true, ts: false, view: false });
+         assert_eq!(place(far(), "file://kramers/w/proj").as_deref(), Some("/w/proj"));
+         assert_eq!(place(far(), "file://kramers/c").as_deref(), Some("/c"));
+         assert_eq!(place(far(), "file://kramers/home/u/my%20dir").as_deref(), Some("/home/u/my dir"));
+@@ -4180,7 +4200,7 @@ mod tests {
+             Tab::new(RemoteSession::unreachable("s1"), spec, GridSize::new(80, 24), false, remote)
+         };
+         assert_eq!(tab(None).task_in(&tasks), Some(("t1".to_string(), "fix".to_string())));
+-        let far = Some(Remote { host: "pauli".into(), live: true, known: true, ts: false });
++        let far = Some(Remote { host: "pauli".into(), live: true, known: true, ts: false, view: false });
+         assert_eq!(tab(far).task_in(&tasks), None);
+     }
+ }
+diff --git a/haetty/crates/haetty-gui/src/app_remote.rs b/haetty/crates/haetty-gui/src/app_remote.rs
+index da0cc3f..cc546ad 100644
+--- a/haetty/crates/haetty-gui/src/app_remote.rs
++++ b/haetty/crates/haetty-gui/src/app_remote.rs
+@@ -17,6 +17,7 @@ pub(super) struct Remote {
+     pub live: bool,
+     pub known: bool,
+     pub ts: bool,
++    pub view: bool,
+ }
+ 
+ pub(super) enum TsStart {
+@@ -125,7 +126,7 @@ impl Win {
+         let known = id.is_some();
+         let id = id.unwrap_or_else(|| format!("pending-{}", self.remote_seq));
+         let size = self.term_grid_for(false, self.tabs.len() + 1);
+-        let remote = Remote { host: host.to_string(), live: false, known, ts: false };
++        let remote = Remote { host: host.to_string(), live: false, known, ts: false, view: false };
+         self.push_tab(RemoteSession::unreachable(&id), spec, size, false, Some(remote))
+     }
+ 
+@@ -310,6 +311,7 @@ impl Win {
+                 continue;
+             }
+             let ts = self.link_of(host).is_some_and(Link::by_ts);
++            let view = self.link_of(host).is_some_and(Link::by_view);
+             let old = self.tabs[i].session.id.clone();
+             let running = still_running(r.known, &old, live);
+             if r.known && !running {
+@@ -325,7 +327,7 @@ impl Win {
+                     log::info!("remote {short}: tab {} = session {} there", i + 1, session.id);
+                     let t = &mut self.tabs[i];
+                     t.session = session;
+-                    t.remote = Some(Remote { live: true, known: true, ts, ..r });
++                    t.remote = Some(Remote { live: true, known: true, ts, view, ..r });
+                     t.size = GridSize { cols: 0, rows: 0, cell_width: 0, cell_height: 0 };
+                     t.exited = None;
+                 }
+diff --git a/haetty/crates/haetty-gui/src/app_select.rs b/haetty/crates/haetty-gui/src/app_select.rs
+index 116a462..a73e4de 100644
+--- a/haetty/crates/haetty-gui/src/app_select.rs
++++ b/haetty/crates/haetty-gui/src/app_select.rs
+@@ -432,7 +432,7 @@ impl Win {
+ 
+     fn paste_primary(&mut self) {
+         let Some(text) = self.clipboard.get_primary() else { return };
+-        if self.tab().exited.is_some() || text.is_empty() {
++        if self.tab().exited.is_some() || text.is_empty() || self.view_blocks(true) {
+             return;
+         }
+         self.handle().paste(haetty_proto::wire::Origin::Human, text);
+diff --git a/haetty/crates/haetty-gui/src/bridges.rs b/haetty/crates/haetty-gui/src/bridges.rs
+index 8618e12..3f054ee 100644
+--- a/haetty/crates/haetty-gui/src/bridges.rs
++++ b/haetty/crates/haetty-gui/src/bridges.rs
+@@ -161,6 +161,10 @@ impl Link {
+         self.went == Way::Ts
+     }
+ 
++    pub fn by_view(&self) -> bool {
++        self.up().is_some_and(|c| c.role == Role::View)
++    }
++
+     pub fn summary(&self) -> &'static str {
+         match &self.state {
+             State::Up => "connected",
+diff --git a/haetty/crates/haetty-gui/src/config.rs b/haetty/crates/haetty-gui/src/config.rs
+index 7a4a31a..2cb0176 100644
+--- a/haetty/crates/haetty-gui/src/config.rs
++++ b/haetty/crates/haetty-gui/src/config.rs
+@@ -944,7 +944,7 @@ pub const SETTINGS: &[Setting] = &[
+         kind: Kind::Choice(&["off", "on", "observe"]),
+         default: "off",
+         default_note: None,
+-        doc: "`off` / `on` / `observe` — on a machine that runs the daemon: accept window connections on this node's own Tailscale address (the daemon then stays running while it is on). Only nodes of your own Tailscale user that `tailnet-allow` names are accepted, never a tagged or shared node, and only while tailscaled is running with a TUN device; `observe` accepts the Observe role only. `haetty status` says whether it listens and why not (file only)",
++        doc: "`off` / `on` / `observe` — on a machine that runs the daemon: accept window connections on this node's own Tailscale address (the daemon then stays running while it is on). Only nodes of your own Tailscale user that `tailnet-allow` names are accepted, never a tagged or shared node, and only while tailscaled is running with a TUN device; `observe` accepts the Observe and View roles only. `haetty status` says whether it listens and why not (file only)",
+         line: "Whether this daemon accepts connections on the tailnet.",
+         group: Group::Advanced,
+         when: When::NextStart,
+@@ -968,7 +968,7 @@ pub const SETTINGS: &[Setting] = &[
+         kind: Kind::Text { empty_ok: true },
+         default: "",
+         default_note: Some("empty: nobody"),
+-        doc: "the node names (as Tailscale shows them, without the tailnet suffix) that may connect, separated by commas or spaces, or `NAME=STABLEID` to accept only the device with that StableID (`haetty tailnet allow NAME` writes it); empty accepts nobody, so a listener with no names is never used (file only)",
++        doc: "the node names (as Tailscale shows them, without the tailnet suffix) that may connect, separated by commas or spaces, or `NAME=STABLEID` to accept only the device with that StableID (`haetty tailnet allow NAME` writes it); a suffix `/view` (`NAME/view`, `NAME=STABLEID/view`) lets the device only watch, no suffix or `/input` also lets it type (`haetty tailnet allow NAME --view` or `--input`); empty accepts nobody, so a listener with no names is never used (file only)",
+         line: "The Tailscale nodes that may connect to this daemon.",
+         group: Group::Advanced,
+         when: When::NextStart,
+diff --git a/haetty/crates/haetty-gui/src/help.rs b/haetty/crates/haetty-gui/src/help.rs
+index 5f569d3..65aefe1 100644
+--- a/haetty/crates/haetty-gui/src/help.rs
++++ b/haetty/crates/haetty-gui/src/help.rs
+@@ -39,10 +39,10 @@ pub const SUBS: &[Sub] = &[
+     },
+     Sub {
+         name: "tailnet",
+-        usage: "haetty tailnet allow NAME | deny NAME | list",
++        usage: "haetty tailnet allow NAME [--view | --input] | deny NAME | list",
+         about: "change or show which Tailscale nodes may connect to this machine's daemon (the `tailnet-allow` line of this instance's config; allow and deny show the new line and act on a bare Enter)",
+         options: &[
+-            ("allow NAME", "add a node name"),
++            ("allow NAME", "add a node name; --view lets it watch only, --input (the default) lets it type too"),
+             ("deny NAME", "remove a node name"),
+             ("list", "the names and whether tailnet-listen is on"),
+         ],
+diff --git a/haetty/crates/haetty-gui/src/reftest.rs b/haetty/crates/haetty-gui/src/reftest.rs
+index 30da32e..aad6b45 100644
+--- a/haetty/crates/haetty-gui/src/reftest.rs
++++ b/haetty/crates/haetty-gui/src/reftest.rs
+@@ -810,13 +810,28 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
+         None,
+         None,
+     ));
+-    let (bar, panel, s7) = remote_tab_marked(&theme(), g, COLS, ROWS, &crate::tsway::host_mark("pauli", true));
++    let (bar, panel, s7) = remote_tab_marked(&theme(), g, COLS, ROWS, &crate::tsway::host_mark("pauli", true, false));
+     out.push((
+         "remote-tab-ts",
+         Compose { tab_bar: Some(bar.clone()), panel: Some(panel.clone()), ..compose(&s7) }.build(),
+         None,
+         None,
+     ));
++    let (view_bar, view_panel, s8) =
++        remote_tab_marked(&theme(), g, COLS, ROWS, &crate::tsway::host_mark("pauli", true, true));
++    out.push((
++        "remote-tab-view",
++        Compose { tab_bar: Some(view_bar.clone()), panel: Some(view_panel.clone()), ..compose(&s8) }.build(),
++        None,
++        None,
++    ));
++    let view_hint = crate::tsway::view_hint("pauli", "winpc");
++    out.push((
++        "remote-tab-view-hint",
++        Compose { tab_bar: Some(view_bar), panel: Some(view_panel), hint: Some(&view_hint), ..compose(&s8) }.build(),
++        None,
++        None,
++    ));
+     let refused = link_line(
+         crate::bridges::State::Stopped(crate::tsway::failure_text(
+             "pauli",
+diff --git a/haetty/crates/haetty-gui/src/tailnetcli.rs b/haetty/crates/haetty-gui/src/tailnetcli.rs
+index 64b06c8..28e191f 100644
+--- a/haetty/crates/haetty-gui/src/tailnetcli.rs
++++ b/haetty/crates/haetty-gui/src/tailnetcli.rs
+@@ -2,22 +2,25 @@ use std::io::{BufRead, Write};
+ use std::path::Path;
+ 
+ use haetty_cc::json::Json;
+-use haetty_daemon::tailnet::split_entry;
++use haetty_daemon::tailnet::{entry_right, entry_text, split_entry, Right};
+ 
+ use crate::config_edit::{read_value, ConfigFile};
+ 
+-pub const TAILNET_USAGE: &str = "usage: haetty tailnet allow NAME | deny NAME | list";
++pub const TAILNET_USAGE: &str = "usage: haetty tailnet allow NAME [--view | --input] | deny NAME | list";
+ 
+ const KEY: &str = "tailnet-allow";
+ 
+ #[derive(Debug, PartialEq, Eq)]
+ pub enum Action {
+-    Allow(String),
++    Allow(String, Right),
+     Deny(String),
+     List,
+ }
+ 
+ pub fn node_name(word: &str) -> Result<String, String> {
++    if word.starts_with('-') {
++        return Err(format!("{word:?}: give one node name, as Tailscale shows it"));
++    }
+     let names = haetty_daemon::tailnet::parse_allow(word);
+     match names.as_slice() {
+         [one] if !word.contains(|c: char| c == ',' || c == '=' || c.is_whitespace()) => Ok(one.clone()),
+@@ -25,10 +28,21 @@ pub fn node_name(word: &str) -> Result<String, String> {
+     }
+ }
+ 
++fn right_flag(word: &str) -> Option<Right> {
++    match word {
++        "--view" => Some(Right::View),
++        "--input" => Some(Right::Input),
++        _ => None,
++    }
++}
++
+ pub fn parse(args: &[String]) -> Result<Action, String> {
+     match args {
+         [c] if c == "list" => Ok(Action::List),
+-        [c, n] if c == "allow" => node_name(n).map(Action::Allow),
++        [c, n] if c == "allow" => node_name(n).map(|n| Action::Allow(n, Right::Input)),
++        [c, n, f] | [c, f, n] if c == "allow" && right_flag(f).is_some() && right_flag(n).is_none() => {
++            node_name(n).map(|n| Action::Allow(n, right_flag(f).unwrap_or(Right::Input)))
++        }
+         [c, n] if c == "deny" => node_name(n).map(Action::Deny),
+         _ => Err(TAILNET_USAGE.into()),
+     }
+@@ -80,7 +94,7 @@ pub fn pin_of(entry: &str) -> Option<&str> {
+ pub fn changed(names: &[String], action: &Action, entry: &str) -> Option<Vec<String>> {
+     let mut next = names.to_vec();
+     match action {
+-        Action::Allow(n) => {
++        Action::Allow(n, _) => {
+             next.retain(|x| entry_name(x) != n);
+             next.push(entry.to_string());
+         }
+@@ -99,9 +113,14 @@ pub fn list_text(text: &str, path: &Path) -> String {
+     } else {
+         names
+             .iter()
+-            .map(|n| match pin_of(n) {
+-                Some(id) => format!("  {}  pinned to StableID {id}\n", entry_name(n)),
+-                None => format!("  {n}  not pinned: any device of your own with this name\n"),
++            .map(|n| {
++                let right = entry_right(n).word();
++                match pin_of(n) {
++                    Some(id) => format!("  {}  {right}  pinned to StableID {id}\n", entry_name(n)),
++                    None => {
++                        format!("  {}  {right}  not pinned: any device of your own with this name\n", entry_name(n))
++                    }
++                }
+             })
+             .collect()
+     };
+@@ -148,14 +167,14 @@ pub fn run_with(
+             let _ = write!(out, "{}", list_text(&text, path));
+             return 0;
+         }
+-        Action::Allow(n) => ("allow", n),
++        Action::Allow(n, _) => ("allow", n),
+         Action::Deny(n) => ("deny", n),
+     };
+     let mut note = String::new();
+     let entry = match &action {
+-        Action::Allow(n) => {
++        Action::Allow(n, right) => {
+             let held = names.iter().find(|x| entry_name(x) == n);
+-            match (status().map_or(Found::NotThere, |t| lookup(&t, n)), held) {
++            let pin = match (status().map_or(Found::NotThere, |t| lookup(&t, n)), held) {
+                 (Found::Several, _) => {
+                     let _ = writeln!(out, "haetty tailnet allow {n}: more than one device in `tailscale status` has this name; remove the old one in the Tailscale admin console first");
+                     return 1;
+@@ -164,13 +183,14 @@ pub fn run_with(
+                     let _ = writeln!(out, "haetty tailnet allow {n}: {n} is allowed with another StableID than the device that has this name now; if the old device is gone, `haetty tailnet deny {n}` first");
+                     return 1;
+                 }
+-                (Found::One(id), _) => format!("{n}={id}"),
+-                (Found::NotThere, Some(h)) => h.clone(),
++                (Found::One(id), _) => Some(id),
++                (Found::NotThere, Some(h)) => pin_of(h).map(str::to_string),
+                 (Found::NotThere, None) => {
+                     note = format!("\n  {n} is not in `tailscale status` on this machine (offline or unknown), so the entry is NOT pinned: any device of your own that gets this name would be accepted. Run this again when {n} is online to pin it.");
+-                    n.clone()
++                    None
+                 }
+-            }
++            };
++            entry_text(n, pin.as_deref(), *right)
+         }
+         Action::Deny(n) => n.clone(),
+         Action::List => String::new(),
+@@ -244,7 +264,7 @@ mod tests {
+ 
+     #[test]
+     fn the_words_are_parsed_and_names_are_lower_cased() {
+-        assert_eq!(parse(&args(&["allow", "Pauli."])), Ok(Action::Allow("pauli".into())));
++        assert_eq!(parse(&args(&["allow", "Pauli."])), Ok(Action::Allow("pauli".into(), Right::Input)));
+         assert_eq!(parse(&args(&["deny", "dirac"])), Ok(Action::Deny("dirac".into())));
+         assert_eq!(parse(&args(&["list"])), Ok(Action::List));
+         for bad in [
+@@ -335,7 +355,7 @@ mod tests {
+         assert_eq!(std::fs::read_to_string(&p).unwrap(), "tailnet-allow = dirac\n");
+         let (code, shown) = go(&["list"], &p, "");
+         assert_eq!(code, 0);
+-        assert!(shown.contains("tailnet-listen: off") && shown.contains("  dirac  not pinned"), "{shown}");
++        assert!(shown.contains("tailnet-listen: off") && shown.contains("  dirac  input  not pinned"), "{shown}");
+         std::fs::write(&p, "tailnet-listen = observe\n").unwrap();
+         let (_, shown) = go(&["list"], &p, "");
+         assert!(shown.contains("tailnet-listen: observe") && shown.contains("nobody may connect"), "{shown}");
+@@ -419,8 +439,87 @@ mod tests {
+         std::fs::write(&p, "tailnet-allow = dirac, pauli=nPauli1CNTRL\n").unwrap();
+         let (code, shown) = go(&["list"], &p, "");
+         assert_eq!(code, 0);
+-        assert!(shown.contains("  dirac  not pinned"), "{shown}");
+-        assert!(shown.contains("  pauli  pinned to StableID nPauli1CNTRL\n"), "{shown}");
++        assert!(shown.contains("  dirac  input  not pinned"), "{shown}");
++        assert!(shown.contains("  pauli  input  pinned to StableID nPauli1CNTRL\n"), "{shown}");
++    }
++
++    #[test]
++    fn the_right_is_a_flag_before_or_after_the_name_and_without_one_it_is_input() {
++        assert_eq!(parse(&args(&["allow", "Pauli", "--view"])), Ok(Action::Allow("pauli".into(), Right::View)));
++        assert_eq!(parse(&args(&["allow", "--view", "pauli"])), Ok(Action::Allow("pauli".into(), Right::View)));
++        assert_eq!(parse(&args(&["allow", "pauli", "--input"])), Ok(Action::Allow("pauli".into(), Right::Input)));
++        assert_eq!(parse(&args(&["allow", "--input", "pauli"])), Ok(Action::Allow("pauli".into(), Right::Input)));
++        assert_eq!(parse(&args(&["allow", "pauli"])), Ok(Action::Allow("pauli".into(), Right::Input)));
++        for bad in [
++            &["allow", "pauli", "--edit"][..],
++            &["allow", "--view", "--input"],
++            &["allow", "--view"],
++            &["allow", "pauli", "--view", "--input"],
++            &["deny", "pauli", "--view"],
++            &["list", "--view"],
++        ] {
++            assert!(parse(&args(bad)).is_err(), "{bad:?}");
++        }
++        assert!(TAILNET_USAGE.contains("[--view | --input]"));
++    }
++
++    #[test]
++    fn allow_with_view_writes_the_pinned_view_entry_and_list_shows_the_right() {
++        let d = dir("view");
++        let p = d.join("config");
++        std::fs::write(
++            &p,
++            "tailnet-allow = dirac
++",
++        )
++        .unwrap();
++        let (code, shown) = go_with(&["allow", "pauli", "--view"], &p, "\n", Some(STATUS));
++        assert_eq!(code, 0, "{shown}");
++        assert!(shown.contains("writes:  tailnet-allow = dirac, pauli=nPauli1CNTRL/view"), "{shown}");
++        assert_eq!(std::fs::read_to_string(&p).unwrap(), "tailnet-allow = dirac, pauli=nPauli1CNTRL/view\n");
++        let (_, shown) = go(&["list"], &p, "");
++        assert!(shown.contains("  dirac  input  not pinned"), "{shown}");
++        assert!(shown.contains("  pauli  view  pinned to StableID nPauli1CNTRL\n"), "{shown}");
++        let (code, shown) = go_with(&["allow", "pauli", "--view"], &p, "\n", Some(STATUS));
++        assert_eq!(code, 0);
++        assert!(shown.contains("already allowed"), "{shown}");
++    }
++
++    #[test]
++    fn allow_with_input_replaces_a_view_entry_and_keeps_its_pin() {
++        let d = dir("upgrade-right");
++        let p = d.join("config");
++        std::fs::write(&p, "tailnet-allow = pauli=nPauli1CNTRL/view\n").unwrap();
++        let (code, shown) = go_with(&["allow", "pauli", "--input"], &p, "\n", None);
++        assert_eq!(code, 0, "{shown}");
++        assert_eq!(std::fs::read_to_string(&p).unwrap(), "tailnet-allow = pauli=nPauli1CNTRL\n");
++        let (code, _) = go_with(&["allow", "pauli", "--view"], &p, "\n", None);
++        assert_eq!(code, 0);
++        assert_eq!(std::fs::read_to_string(&p).unwrap(), "tailnet-allow = pauli=nPauli1CNTRL/view\n");
++    }
++
++    #[test]
++    fn an_unpinned_view_entry_is_written_with_the_note_and_deny_removes_a_view_entry_by_name() {
++        let d = dir("view-unpinned");
++        let p = d.join("config");
++        let (code, shown) = go_with(&["allow", "phone", "--view"], &p, "\n", None);
++        assert_eq!(code, 0, "{shown}");
++        assert!(shown.contains("NOT pinned"), "{shown}");
++        assert_eq!(std::fs::read_to_string(&p).unwrap(), "tailnet-allow = phone/view\n");
++        let (code, _) = go(&["deny", "phone"], &p, "\n");
++        assert_eq!(code, 0);
++        assert!(allowed(&std::fs::read_to_string(&p).unwrap()).is_empty());
++    }
++
++    #[test]
++    fn a_cancelled_view_allow_writes_nothing() {
++        let d = dir("view-cancel");
++        let p = d.join("config");
++        std::fs::write(&p, "tailnet-allow = dirac\n").unwrap();
++        let (code, shown) = go_with(&["allow", "pauli", "--view"], &p, "n\n", Some(STATUS));
++        assert_eq!(code, 1);
++        assert!(shown.contains("cancelled"), "{shown}");
++        assert_eq!(std::fs::read_to_string(&p).unwrap(), "tailnet-allow = dirac\n");
+     }
+ 
+     #[test]
+diff --git a/haetty/crates/haetty-gui/src/tsway.rs b/haetty/crates/haetty-gui/src/tsway.rs
+index b90976e..71fdd2e 100644
+--- a/haetty/crates/haetty-gui/src/tsway.rs
++++ b/haetty/crates/haetty-gui/src/tsway.rs
+@@ -31,14 +31,25 @@ pub fn first_ipv4(ips: &[String]) -> Option<Ipv4Addr> {
+     ips.iter().find_map(|s| s.parse::<Ipv4Addr>().ok())
+ }
+ 
+-pub fn host_mark(host: &str, ts: bool) -> String {
+-    if ts {
+-        format!("{host} ts")
+-    } else {
+-        host.to_string()
++pub fn host_mark(host: &str, ts: bool, view: bool) -> String {
++    match (ts, view) {
++        (true, true) => format!("{host} ts view"),
++        (true, false) => format!("{host} ts"),
++        (false, _) => host.to_string(),
+     }
+ }
+ 
++pub fn view_hint(host: &str, me: &str) -> String {
++    let me = if me.is_empty() { "THIS" } else { me };
++    let short = crate::hosts::short(host);
++    let name = if short.parse::<std::net::IpAddr>().is_ok() { short } else { short.split('.').next().unwrap_or(short) };
++    format!("view only · on {name}: haetty tailnet allow {me} --input")
++}
++
++pub fn retry_as_view(reason: &str) -> bool {
++    reason == haetty_daemon::tailnet::VIEW_ONLY || reason == haetty_daemon::tailnet::OBSERVE_ONLY
++}
++
+ #[derive(Clone, Debug, PartialEq, Eq)]
+ pub enum Failure {
+     Refused(String),
+@@ -46,13 +57,20 @@ pub enum Failure {
+ }
+ 
+ pub fn connect(target: &Target) -> Result<Client, Failure> {
++    match connect_as(target, Role::Control) {
++        Err(Failure::Refused(r)) if retry_as_view(&r) => connect_as(target, Role::View),
++        other => other,
++    }
++}
++
++fn connect_as(target: &Target, role: Role) -> Result<Client, Failure> {
+     let addr = SocketAddr::from((target.addr, target.port));
+     let tcp = TcpStream::connect_timeout(&addr, CONNECT_WITHIN).map_err(|e| Failure::NoAnswer(io_words(&e)))?;
+     let _ = tcp.set_nodelay(true);
+     let _ = tcp.set_read_timeout(Some(ANSWER_WITHIN));
+     let control = tcp.try_clone().map_err(|e| Failure::NoAnswer(io_words(&e)))?;
+     let stream = Stream::tcp(tcp).map_err(|e| Failure::NoAnswer(io_words(&e)))?;
+-    match Client::over(stream, Role::Control, "gui") {
++    match Client::over(stream, role, "gui") {
+         Ok(client) => {
+             let _ = control.set_read_timeout(None);
+             Ok(client)
+@@ -94,7 +112,7 @@ pub fn stops(reason: &str) -> bool {
+     let fixed = ["tagged", "shared", "other user", "not allowed"];
+     fixed.contains(&reason)
+         || reason.starts_with("remote haetty ")
+-        || reason.starts_with("this daemon carries Observe only")
++        || reason.starts_with("this daemon carries Observe and View only")
+         || reason.starts_with("Report is not accepted")
+ }
+ 
+@@ -202,9 +220,9 @@ mod tests {
+         for s in ["tagged", "shared", "other user", "not allowed", "remote haetty 0.7.0 (protocol 24)"] {
+             assert!(stops(s), "{s}");
+         }
+-        assert!(stops("this daemon carries Observe only on the tailnet (tailnet-listen = observe)"));
++        assert!(stops("this daemon carries Observe and View only on the tailnet (tailnet-listen = observe)"));
+         assert!(stops("Report is not accepted through the tailnet"));
+-        for s in ["whois failed", "own address", "expected Hello", ""] {
++        for s in ["whois failed", "own address", "expected Hello", "view only", ""] {
+             assert!(!stops(s), "{s}");
+         }
+         assert_eq!(text_stops("refused by pauli: not allowed"), Some(true));
+@@ -262,8 +280,106 @@ mod tests {
+ 
+     #[test]
+     fn the_tab_bar_marks_a_host_reached_through_the_tailnet() {
+-        assert_eq!(host_mark("pauli", true), "pauli ts");
+-        assert_eq!(host_mark("pauli", false), "pauli");
++        assert_eq!(host_mark("pauli", true, false), "pauli ts");
++        assert_eq!(host_mark("pauli", false, false), "pauli");
++    }
++
++    #[test]
++    fn a_view_only_tab_has_view_after_ts_and_nothing_without_the_tailnet() {
++        assert_eq!(host_mark("pauli", true, true), "pauli ts view");
++        assert_eq!(host_mark("pauli", false, true), "pauli");
++    }
++
++    #[test]
++    fn the_hint_of_a_view_only_tab_names_the_host_and_the_command_to_run_there() {
++        assert_eq!(
++            view_hint("kim@pauli.tail1.ts.net", "winpc"),
++            "view only · on pauli: haetty tailnet allow winpc --input"
++        );
++        assert_eq!(view_hint("pauli", ""), "view only · on pauli: haetty tailnet allow THIS --input");
++    }
++
++    #[test]
++    fn only_view_only_and_the_observe_mode_text_make_the_window_ask_again_as_view() {
++        assert!(retry_as_view("view only"));
++        assert!(retry_as_view(haetty_daemon::tailnet::OBSERVE_ONLY));
++        for r in ["not allowed", "tagged", "other user", "whois failed", "View only", "view only ", ""] {
++            assert!(!retry_as_view(r), "{r:?}");
++        }
++    }
++
++    type Seen = std::sync::Arc<std::sync::Mutex<Vec<Role>>>;
++
++    fn serve(l: std::net::TcpListener, answers: Vec<haetty_proto::DaemonMsg>) -> (Seen, std::thread::JoinHandle<()>) {
++        let seen: Seen = Default::default();
++        let log = seen.clone();
++        let h = std::thread::spawn(move || {
++            for with in answers {
++                let (mut s, _) = l.accept().unwrap();
++                let hello: haetty_proto::ClientMsg = haetty_proto::wire::read_msg(&mut s).unwrap();
++                let haetty_proto::ClientMsg::Hello { role, .. } = hello else { panic!("no Hello") };
++                log.lock().unwrap().push(role);
++                haetty_proto::wire::write_msg(&mut s, &with).unwrap();
++                let mut rest = [0u8; 64];
++                let _ = std::io::Read::read(&mut s, &mut rest);
++            }
++        });
++        (seen, h)
++    }
++
++    fn welcome() -> haetty_proto::DaemonMsg {
++        haetty_proto::DaemonMsg::Welcome { version: haetty_proto::wire::VERSION, daemon_pid: 9 }
++    }
++
++    fn refused(why: &str) -> haetty_proto::DaemonMsg {
++        haetty_proto::DaemonMsg::Refused { reason: why.into() }
++    }
++
++    #[test]
++    fn a_daemon_that_says_view_only_is_asked_again_once_as_view() {
++        let (l, t) = listening();
++        let (seen, h) = serve(l, vec![refused("view only"), welcome()]);
++        let c = connect(&t).expect("welcome as View");
++        assert_eq!((c.role, c.daemon_pid), (Role::View, 9));
++        drop(c);
++        h.join().unwrap();
++        assert_eq!(*seen.lock().unwrap(), [Role::Control, Role::View]);
++    }
++
++    #[test]
++    fn a_daemon_in_observe_mode_is_asked_again_as_view_too() {
++        let (l, t) = listening();
++        let (seen, h) = serve(l, vec![refused(haetty_daemon::tailnet::OBSERVE_ONLY), welcome()]);
++        let c = connect(&t).expect("welcome as View");
++        assert_eq!(c.role, Role::View);
++        drop(c);
++        h.join().unwrap();
++        assert_eq!(*seen.lock().unwrap(), [Role::Control, Role::View]);
++    }
++
++    #[test]
++    fn the_second_ask_is_the_last_and_its_refusal_is_the_answer() {
++        let (l, t) = listening();
++        let (seen, h) = serve(l, vec![refused("view only"), refused("view only")]);
++        assert_eq!(connect(&t).err(), Some(Failure::Refused("view only".into())));
++        h.join().unwrap();
++        assert_eq!(*seen.lock().unwrap(), [Role::Control, Role::View], "never a third connection");
++    }
++
++    #[test]
++    fn a_daemon_that_welcomes_control_or_refuses_for_another_reason_is_asked_once() {
++        let (l, t) = listening();
++        let (seen, h) = serve(l, vec![welcome()]);
++        let c = connect(&t).expect("welcome as Control");
++        assert_eq!(c.role, Role::Control);
++        drop(c);
++        h.join().unwrap();
++        assert_eq!(*seen.lock().unwrap(), [Role::Control]);
++        let (l, t) = listening();
++        let (seen, h) = serve(l, vec![refused("not allowed")]);
++        assert_eq!(connect(&t).err(), Some(Failure::Refused("not allowed".into())));
++        h.join().unwrap();
++        assert_eq!(*seen.lock().unwrap(), [Role::Control]);
+     }
+ 
+     #[test]
+diff --git a/haetty/crates/haetty-gui/src/ui.rs b/haetty/crates/haetty-gui/src/ui.rs
+index 2f3ef9d..3cbf0e4 100644
+--- a/haetty/crates/haetty-gui/src/ui.rs
++++ b/haetty/crates/haetty-gui/src/ui.rs
+@@ -994,6 +994,7 @@ impl Compose<'_> {
+                 }
+             }
+         }
++        let cursor = cursor.filter(|c| (c.x as usize) < cols && (c.y as usize) < rows.saturating_sub(bottom));
+         Snapshot {
+             cols: self.cols,
+             rows: self.rows,
+@@ -1082,7 +1083,7 @@ mod tests {
+     #[test]
+     fn a_tab_reached_through_the_tailnet_has_a_dim_ts_after_its_host() {
+         let g = Greys::from(FG, BG);
+-        let tab = |ts| TabView {
++        let tab = |ts, view| TabView {
+             name: "kim@pauli: ~/src",
+             exited: false,
+             attention: Attention::None,
+@@ -1090,13 +1091,13 @@ mod tests {
+             clear: false,
+             mail: false,
+             console_host: false,
+-            host: Some(crate::tsway::host_mark("pauli", ts)),
++            host: Some(crate::tsway::host_mark("pauli", ts, view)),
+         };
+         let text = |row: &[Cell]| -> String {
+             row.iter().map(|c| if c.text.is_empty() { " " } else { c.text.as_str() }).collect()
+         };
+-        let plain = tab_bar(&[tab(false)], 0, 50, g);
+-        let marked = tab_bar(&[tab(true)], 0, 50, g);
++        let plain = tab_bar(&[tab(false, false)], 0, 50, g);
++        let marked = tab_bar(&[tab(true, false)], 0, 50, g);
+         assert!(text(&plain).contains("kim@pauli: ~/src pauli") && !text(&plain).contains(" ts"), "{:?}", text(&plain));
+         assert!(text(&marked).contains("kim@pauli: ~/src pauli ts"), "{:?}", text(&marked));
+         let at = text(&marked).find("pauli ts").unwrap() + "pauli ".len();
+@@ -1105,6 +1106,28 @@ mod tests {
+         assert!(ts.iter().all(|c| c.fg == Some(g.dim)), "dim, not an accent colour");
+     }
+ 
++    #[test]
++    fn a_view_only_tab_has_a_dim_view_after_ts() {
++        let g = Greys::from(FG, BG);
++        let tab = TabView {
++            name: "~/src",
++            exited: false,
++            attention: Attention::None,
++            observed: false,
++            clear: false,
++            mail: false,
++            console_host: false,
++            host: Some(crate::tsway::host_mark("pauli", true, true)),
++        };
++        let bar = tab_bar(&[tab], 0, 60, g);
++        let text: String = bar.iter().map(|c| if c.text.is_empty() { " " } else { c.text.as_str() }).collect();
++        assert!(text.contains("~/src pauli ts view"), "{text:?}");
++        let at = text.find("ts view").unwrap();
++        let word: Vec<&Cell> = bar.iter().skip(at).take(7).collect();
++        assert_eq!(word.iter().map(|c| c.text.as_str()).collect::<String>(), "ts view");
++        assert!(word.iter().all(|c| c.fg == Some(g.dim)), "dim, not an accent colour");
++    }
++
+     #[test]
+     fn a_tab_in_windows_own_console_host_has_one_dim_mark_and_other_tabs_none() {
+         let g = Greys::from(FG, BG);
+@@ -1311,6 +1334,78 @@ mod tests {
+         assert_eq!((s.cols, s.rows), (6, 4));
+     }
+ 
++    fn shown(session: (u16, u16), window: (u16, u16), cursor: (u16, u16)) -> Snapshot {
++        let mut s = Snapshot { cols: session.0, rows: session.1, default_fg: FG, default_bg: BG, ..Default::default() };
++        s.cells = (0..usize::from(session.0) * usize::from(session.1))
++            .map(|i| Cell { text: char::from(b'a' + (i % 26) as u8).to_string(), ..Default::default() })
++            .collect();
++        s.cursor = Some(Cursor { x: cursor.0, y: cursor.1, shape: haetty_core::CursorShape::Block, blinking: false });
++        Compose {
++            dock: 0,
++            screen: &s,
++            accents: &haetty_core::theme::Theme::base().palette,
++            cols: window.0,
++            rows: window.1,
++            tab_bar: None,
++            status: None,
++            panel: None,
++            diff: None,
++            palette: None,
++            hint: None,
++            link: None,
++            settings: None,
++            gear: None,
++        }
++        .build()
++    }
++
++    #[test]
++    fn a_session_larger_than_the_window_is_clipped_at_the_right_and_bottom() {
++        let out = shown((12, 6), (8, 4), (3, 2));
++        assert_eq!((out.cols, out.rows, out.cells.len()), (8, 4, 32));
++        for y in 0..4usize {
++            for x in 0..8usize {
++                let want = char::from(b'a' + ((y * 12 + x) % 26) as u8).to_string();
++                assert_eq!(out.cells[y * 8 + x].text, want, "{x},{y}");
++                assert!(out.cells[y * 8 + x].flags.0 & CellFlags::HAETTY_UI == 0, "program cell {x},{y}");
++            }
++        }
++        assert_eq!(out.cursor.map(|c| (c.x, c.y)), Some((3, 2)), "a cursor inside the window stays");
++    }
++
++    #[test]
++    fn a_cursor_outside_the_clipped_window_is_not_drawn() {
++        assert!(shown((12, 6), (8, 4), (9, 1)).cursor.is_none(), "right of the window");
++        assert!(shown((12, 6), (8, 4), (2, 5)).cursor.is_none(), "below the window");
++        assert!(shown((12, 6), (8, 4), (8, 3)).cursor.is_none(), "the first column outside");
++        assert!(shown((12, 6), (8, 4), (7, 3)).cursor.is_some(), "the last cell inside");
++    }
++
++    #[test]
++    fn a_session_smaller_than_the_window_is_padded_with_blank_cells_at_the_right_and_bottom() {
++        let out = shown((6, 3), (10, 6), (5, 2));
++        assert_eq!((out.cols, out.rows, out.cells.len()), (10, 6, 60));
++        for y in 0..6usize {
++            for x in 0..10usize {
++                let cell = &out.cells[y * 10 + x];
++                if x < 6 && y < 3 {
++                    assert_eq!(cell.text, char::from(b'a' + ((y * 6 + x) % 26) as u8).to_string(), "{x},{y}");
++                } else {
++                    assert!(cell.text.is_empty(), "padding {x},{y} is blank");
++                    assert!(cell.flags.0 & CellFlags::HAETTY_UI != 0, "padding {x},{y} is not the program's");
++                }
++            }
++        }
++        assert_eq!(out.cursor.map(|c| (c.x, c.y)), Some((5, 2)));
++    }
++
++    #[test]
++    fn a_session_of_the_windows_size_is_shown_as_it_is() {
++        let out = shown((8, 4), (8, 4), (0, 0));
++        assert_eq!((out.cols, out.rows), (8, 4));
++        assert!(out.cells.iter().all(|c| c.flags.0 & CellFlags::HAETTY_UI == 0));
++    }
++
+     #[test]
+     fn compose_puts_screen_below_the_tab_bar_and_moves_the_cursor() {
+         let mut s = Snapshot { cols: 4, rows: 2, default_fg: FG, default_bg: BG, ..Default::default() };
+diff --git a/haetty/crates/haetty-gui/tests/reference/linux/remote-tab-view-hint.ccrf b/haetty/crates/haetty-gui/tests/reference/linux/remote-tab-view-hint.ccrf
+new file mode 100644
+index 0000000000000000000000000000000000000000..90c615cfcc3ac42b5c91367787603c456e3567d7
+GIT binary patch
+literal 53694
+zcmeI5SGZ+GmB*`YBPcSaksv{uZp0=-lR*W#5fLzf3X&8vf*6os0JDN33Mxi0Vip4i
+zz>EnLeVvzipYNNu$uINGH~;&q|DjIZUAs=5dv7;9^nJQ#pW0QcR{ht1ty;DAKASh6
+zb?V`3kKTCL+KoqT-0{9A>o10HeB&E2{Qd8LkKyAV|M=!Gy!Nl@+VRI9AH!8wT@}OH
+zwQKiC*N!{xIA2@0Zrx)e_g;JLweIidKmYlTmHv)O*EVn7yj>di#v5;Zbfw+t>Do(Q
+z`qDLN+`|t)-0hzI>}Px2U3cB}xYVw=c5=G5@4oxS@SNv7Cx$n?;SIh+A0L;#ojIfb
+zN$n0i@W2?}{`R-W@ROhXB!<8I<u5VZd+)t5eCku5is6J4PWXq^ZsyD%pW5xc_uiJ}
+z$3OmY3=cf;Kn%b9<u7A+*Sp>o!ybF=v3F`WQ$uH_b_X1AfcqQK&=XR-6Hh$R?e^Mh
+zul>@sn$}+V%2&pq!DBe=u)~(EHR0+}X?_3t*T2Sa$|<Mpl!h$SWFVp9pZ)A-zT?xM
+z{`9)kIHOZ2IVW8!=IaiMxm}jptzW->+0uXPV;_s*b+3C}42brWr#vNwQ%^lLhCl!L
+z&xZGBKJ%H{jCN0h@3PA-F?{oz-*n^8eeQEH9DD4sG3>tk?lByF^wBYV=R4o=w<n!+
+z(mq>yzR!5ZGh%r4t6v?%+ursz8^p;cpS&iGyYtRF$8hA4N5*jBg%`%~rZ>GQhPS@;
+ztuegnRj-Oc_ii_(Q<-E8Z+zn$V|dG3-V(zrUh#?;jyU27ca=#Y_jkn=SHy7HWtZ6+
+zHJWV;y}&+S`N~&n>WowBy!qyvt*}4+=}%q{I7b7SOT=Lo<N42jz8hm!Kls59V))H(
+zeiOr4XPsr!r5B8tMR~ysUf?^v@P#kLpcQmiGI4)_N*MCXU;eVMAr&_Bi(mZ00Qux6
+zKN-W*p7ykbB>ir??G^(~zWUX#S`27J6dA+&-uJ#3_St72H_o&C+Sk73Yd73*gGc+`
+z_rB+)C`{u~X`n(8+ox-S?Lsod%P+s&X7#LRJ<F!S++OpV*BBO;TyjYa`nDGqgEf~U
+z@HMb@{`u!y+`?)tnpoM~E*>{43s>7GzCYuPGu#!HJc2rd1{DKGEu)9T-f&qO+?p(g
+zwAP;b)ThSqq8Gi$pvFG1eJLm3MiUD@aUBOG6}Op2YLDUIgAcatqwy=RyfTJoKJ%IG
+ze#3?hF}&m@FEQOn8`F)Mf^5)@p%xsPw2M2Af$8tR|Nb$cCOHu|&eq6`SOwTDGv-l8
+z9rfQ+IKAhddyKVryyG2plY}iYCV&6?-^ZZ-JY)evuVA*u2OoUUaMXWm5-?x<;upsN
+z<w6DGk{B2R%D_ne_{TrS@a8wa*`j^$gC8_AWJ8osHVb_5i(j-X!qE0<3^9$bZCwL{
+zC-drO%hSqOpt)8*FKC~s)k3CPKww+w1D9ce&EP9CS%OJn&HWVthV2r2V`=d&Pk;K;
+zV*r!K9CJ(z_zKhn(Vl(w*?3}G-V0y&LY!BZ<;kxae=mF4%Wy!}2HbSP1s8Y$vi-`i
+zcSyF7^{oHg3zjSiY%bSbcb(z*yWjmT2F;^xF7JKsd)@B0zx^#?fG3kFyymw=^)V2_
+z;;1kU;W>spF1jL$Bs4`~7hQCb!ze6t;;n3SC}Qo}wK06)10V1;q7m8=D`Q*4fAU}i
+zq;~X3@VCGH&78v>%QB`~xNnuTy_HDDOQFS!LEfsqpn37Oh>;X{d1Ar~CJs|?+_=%W
+zQk)$FRIl*2VGyt*ZbxCjG-Codm=Lc)_li~A6>eMMOqVUlIk@Ldn>N|`%MdLomPa6`
+zA?=eDu=rcN3wHkc*T3FztT1FTva<KvZ$FQLft`2WdH<D^!@a-<D9bMMp2?i8(QJ8b
+zt01%jdUxG*m(2>@UwrY!{)l~GYH|d269k&_I58;bwZG&)t`(NzUSxim9&9P+o_ntQ
+z!!$5#EKi#_&qLnSO;*h`yuR6W$YEH|nO?KYZ?9!utu102BT%u&A!<>aW5wneB%>+M
+zNKud-#-*2D8iUq%NnE!OvLPON=%H3S42RdnaBwWxpt!xuQnFsM(cz*&ov>@`0X{Nu
+zPX_A|ioG)2Aq%iW!*ua^q5?N*EyaH(!+`)W90DK>=`dNlXk+sJ`|memNg_y-UET$B
+zG9&y4W3bm{9(-hD!k+2&+i#y`NBD)B9o>5Ct)6d|lx+sf^ZoCCe}@#H5mT?OPZ=0a
+zrq^stSaRRedZk<IW{4KMo!$`4>()Y!S06u(^9SBYPb{U~yL+kG5qAiQYZjf7SsqF0
+z0IYFa-b`V6G&$suLyUXbN0%LqcpL)>=Or&bZQ`;X`xLN&BF;JI9FMCorDFm9W2xb=
+zJJE7G`<ByBe1Yr879aqxmi4^<{qK+A&O7gPvJe%I#AdeN?|%2Yo}hSbI$qO;$RDv<
+z_Id0PpZnbB`ipEm3MJj2(ogP>BnLK~^9Q6NxTbGw5!t|cv>r9L(_T<ZkoV%5UI`|0
+zhJb0olXK)TE%*pt9A#uTf$0_>8|DJ|g+GtM&KgEngh!%mA)I#FY2-FZ9UPpXm%Fd!
+zn)9B7U_vgz8p0rS%_`0ek|QJ1RA@*}#J9D`=--#x0{ax*VRxKufju@5%>nr7r=M<X
+zY)51ro&;N9Ujg9op)6V6;3L}AS6^-H7M{cyM`2{o)t|3{D;cprGKNB-7~rd~fBowN
+z`^dW|Vo}<$1IoLsY$P|`bdv=lo>W4-7Ni<OS#_dPLod&W4rD?Wh@3~ZOXd0=n^r4(
+zro7u>Q?1~s11fGpJOoq@I_Mx@LoaMIve7AAFuh8X4MzpP(4Ty$k97(-+A|S_vpK^@
+zkua5yYFHUNdg3*;vvvs#*);GiD#07P_O-8#fe24gWS70+)nIvCCG#L0%n3ClMK2;A
+z?+plr2vbNZ$_A}O?2=R+ouUI23l-1{i;OX~jPu{pa__n4o(_PNqTVT8E9}zaW?JX$
+zi5v=J2(0b^L(G}BUc1B^u}i#_5aCtGsWnBG-rjuaOJ6eIW4~Am_bN^tnA(|Vp6T0u
+z{p(-bj<RiuPo1cMF^7{e6Rx&dfi+o$Q>+|}fNWvI%AN}mKme5B9JHV@usk>nVy<j&
+zXblv<{N*nvxngA(@tXOW%ow5pE`?>&;pI#a+9Z``b{2w}E1^~!(mm(g97c@M5e~}i
+zIqbyztfnj<b`F=YjCf9FF4H|Qfm-u*VqY3E*JV~=74kU*8^!D@C&7*nk?5Jm5VxW#
+zj#n%dDrOtbSr$oSxP*2hM&qi(IJLX$GEUUQ4h>t#+36J<C+hsfCq7~8A?JbXP#6^h
+z2`0q?F<`6sM()U_3k$%?zxvg$V!+9fLs7EE3WMtygUudI`1ri%J#S#sXcwBJzx(dH
+zF9w_(9-HZB6Q?mON|q$&{<p5h*T9vXYah4_8ji%VUqHyA3P741cR6GtZwugPhY_Pr
+zmPh=uLptOVdDu+xdFTr5a);8ry`c8?Ci{3g5ZZ0n#gOh4W9QftgJoPK!0YDoOO_Ek
+z%6?GX?!ZAnx<1u@07o63`p5;;4dLix{2b>9w%aezj)B<mk+~ye;-FNu0frf4^mY39
+z)M;T0wZZRSl>XMmEX0kAi?ZY5e^;d$iS;f`y%hhQkSMK)iyutakPkDERX9+>IdDzO
+zeROIkyY%Uo7TJMU(Qb2Uhoxu=XQYo%8ePe1pPa50w|TjX?#;FY`HCalm1g7!YG$QL
+z@7xSRmJ#q%0Rb^WEt4{cbxCkM6O$Ry!Ct8y{jo_`2kX<ddG+E5v>0-W=*1N&unO@#
+zQI&S;rfZo?3`C{m!$cnYRJ5@nUE_oe4QY+sj<}PJ2~ib^H&L!@I)uN|(!B*#tjWIV
+zAC@}E@K*87Kc#C0yggMI?uS48Az_d4N4WaYkA8G?ZVQXmG5!|6MOcfs;`~?jAXJsO
+zFhOYAYSS`15+dTaK(QRIzmOf-bY;%=3#=*&#T4+3*c+P_?L%Yu!yo<-13O{p3kOc|
+z7oi{5@Wk*Hbw-SfC#D0Mkmh3`3=D8(ij)_!K-diMA$g0Rrc=s}6pXnYF)RIPC+usW
+z>GPleyw|b-jqRw=f#XRMYILQ2)RPik2u`>rpW^=Tp|{*}OAM$9dSHTbMRuRuq51>w
+z<M9TxBWsn5jfjhHyY04xz~B__$gy~#aAS1Ec6dS=KCx@xJ5ztXl3Et+Vq#E+&jo~F
+zgP4K;WG>b{5iL9kUf>9Dpy<Ilg>2aDAy_RSaQEGJ!vY;k>n6oA)+o}~lnaU>4}`4}
+zqfeyIKE->N!t1*F=@C{SRr6{w!4?WaT!9PX_Hq}#)=JE_|Dg|kC<eAc=n87)5Q)_X
+zi6pErUBxuU#<#xptr$M?k&nc5poK|tFATiI?6Db+=NSk-ps|?7{V^mA%-)`ukj9Kl
+zW1aH2@w^03i&Yu~fa&79Wl>fbz7epBWL)!vkOb;5gV@n*f!5yr?srq5?89dogFl^7
+zc^+5=bAvZvZvtG-yOs5GJ9bZW%4ic(Fl>8!=~Hp<6pT9Z%2+a+DR4!85*%<+tyT3r
+z@D*?bDyAK~4(c6IgrX{Elrm)yGr-Dt-HZrD>m7)wnL&*=+zvKFaFv_HRLw$??c3k}
+zb_@uq88ygbs~2_ENrB}iMa|whXEfV<0M@Wy{6413M=SskvfKIahd&&Hf-K_z>n1di
+z)p}7_<Qg9+4`Q=|s($*@pV~rkHuy${+){S#!AW~jB`*nF27AXHcev)51PKujX(eqV
+zZ5q%aiV#Gn<Acey$0S1LBb1@=*F%z}V{SyH*n%Q%lM%MSk|7ZLT4mY2MJevEU!5py
+z+G<CKRBRgqQI*KZYeYH=Nwb+^jaWcV3lm#RBFlk=>R8MZREfDC4d9NM%Q&ZT;vv{$
+z3(uYcK%Y#ZW|vL~5!T{U9$|H41N&toLF_nLEd!)&y5de-<2&E^P9FWRhTvyX8$_EV
+zO;{NaCRgsoV~bZaSnc@SBukL(96lf#){fcR48?yQd^L>NXje$`=u~+jF${SSK^ch<
+z;cFN+sw4Tx!prwqi9kiMo_zo@HP`aFDJD+b4&U=FUI^2Wi?#*S?j6y_w1wuuv8cRl
+zA#~1$$WkZ}@x4$kcB%BX69L&vDm3sKaYBjAaM)_wATlf5w^We6WUg6WK0q-T6uQ_N
+zAD+6jY-$z*PDH1wjGNQS2->6#&kaQo+lsTDFG2UTljV7NFvOabDgJX4c3G?-Q9Zp-
+zdH@`WB8jvz$6|hpP*&gQh{s_D;x)VwZj68rE+$ciCIvW8fyO9SBx6&9so5yzXOb{o
+z&N?)iX(PG*`s;lghf-)m1mOH6-4mm~=RNQ729^Drda-E~w|Qy%lvo#oLk5-n`&$Ih
+zwu&rT1%FFefy@da2DX|{bO>f?M@oLRZ51b?C~b+%4O@K}Yu~bQnl~UkR094`lg<JS
+zi|mSOIj!srN6i!@a^}DoD{+RziS(lCz!((5TH~Z0vR%S@%p*f!i4S0lN0X5Zvme)^
+z)R7dD{E_2l9)-Zli23P70lj76qqI?Td^W4e*3xkVr?1?m1ej4=_&l4{$fWDzGGEc5
+zzn%CGGuMiJ9>mB}w3OY5JBtNyJK~7BeBL9hGHzg79Dt%GoCq5+*h0XpDaW*)6Gt5e
+zMzJ}$5e8c39+7RNl6D3NSkvRS7Kk%BAeyZV_rx_NQhXc500hE0+#(-AJB5h7Nh0sY
+zsKF&(6NA_^NKeq8_^J+m+$Vb06zWD-1kCQaxNX|#MifyWobCE#OJThfyC+|xm}i+A
+zK=}`skLKWH=6cisXO=3~$nALUj>toSaBUtn|27?WvQUq(ioBYIdTtmUnHX}ka(7<e
+z6}v#PJ%n#m%wVQ-rFMyeNLQj$Vq1b#)el*EwwqWUl)>hVpb|$w3M88@`*Z9A?@UI7
+zT?}Vb*ju(=5XNKD?A2uAwFutVilZJIG0q<cBo!NQ938Q%%o%IkJB-Pj0c0~v49sKX
+z)FeR%*u`|Il+fnUDxo-%{2E_y)WfEq=g*murte*EZ>N2FULv?B%{GI%k<$lo9NMz4
+zVDWOO%NMK>)Xc{vX<VKB?3A)#d4tLZ8l95k<_kzhM?%(1-|9EmVu%RO7sWC`;wIu8
+z4)s8LM^;xre;DcsA4p0BLpT<J(2kGu83fO@TY`X#ztH4d&RVSE=lsccLInUAVCKVJ
+zg7Vt-m8WpPE_mUXO=U+Gmr_=CMTEo{9Vfw15L-8~fE#mmM_06CZ-rZg|3m<W0I<#S
+zp&{)DGx20?7zYIlxQq$y;ue({v?UWs^B^zfqufSj7D*KYTLOlZu{(M|aNV(xj?UpQ
+zC6g==XF!-UozfpG$OI|zl`NL3-Bq7Dml(U}Mg*TvMp-DNB6F-D!K*+POv;V{V`nKa
+z7ZvOd&UIORVza#Z+HG5cnG4!jvXMo$kW{JULu$aqPOkTu7ng-|ePkCJ{!5|)(u;sq
+zdhvqh0t>my&8Zza09^7e8`3rSKma}>ePq5emz&c^xzE}`_%5lejHDvt=C?A4ZN0vQ
+z1e;QSL=+rI%XjaeuHhym!N&BF(?d*1d$qP0yCyL>uON<PrNJ7GCC3|uESIN&Ci~h$
+z(npG%Kn^^a{VySj%(N}b-bt2XpxaZ=1U9%uVigodFrk&XB{dn*^SPCxy<Et5b{et>
+z_^f+rw_TPO)4dw^fb<{nI6}f}2+2o9BkPlp#X!@M5vw(lnYbd|%ho9GHE<nN^yp~S
+zyaDB6c?1~n3k%9_QSD5E0EEB>b7pXTy!ata?w@8vRS9TEaA3yLQsph*eNeiis0+F_
+zUE^RAI;0?ssDOZvGA5LxCny}wkeTIp1$HEuB>-aI14Sy4=UGw&L+T2w4W-|Zq{q#2
+zuN;t9Rqn1KbIxt5XLBd>r5BYRxL}BKcg9uN<Di$r>`__r!fPJ(YOMkv51vDfnZ;zj
+zBU=x?XIK?xMQGu3=~@kmzE-r$N^~lbx+=UbaD<k?l{n0vgn%l05&&0}I~f8q1$TeM
+zqOEeaB_YIU;g}WHszLL7*(njAu`h!ii7lk!-qD<tAXdRHGbTAm13B0cAtH9pK;nDP
+zoQO>NGYB&_W`fXnK-XZL3?!H&z>v@LJlMJsR$!~dth9p)L;#irZr8U9=~X=JykyS*
+zn{1!xhE0g1w>QNaXI7~=Lz?H-TS$f0GKN~UQJ!ixNyX?j3#g^81{MGg$d*CAJP^QI
+zD#|s&`igl5X3&~~dnU_-AH+cdF8B)Dhq$%AmKmv9<x|#uUrm-JV4-j^RFlHqC<2&4
+zn_84!37nSG8I>z4GWc<%QntrsG?jC>XN;5iN(Xjw>@~1%sweO`+OM|h+Mycvav%t@
+z(J6r!k0vuW4dlVG8J>dRK`fjDjd?GGqI%1mpK-##6gc>8M^vb(16vPHQ@a@BZ)V-d
+zz-D@jjh5KVuzqM&EhUGNP&nx^t(%oIvx;V5A474iu(_&t00^d`%!#Rr6cXf{&yLA&
+zAhWPx66CgFU64^sPKG8K0+<WLsQAS*=ZO|%W<3BpUJ|;_Pk`!P2SB1%r(J0$qcdzr
+zVi12ze}Gj;bTt(p0lMHg&F#p-b{L*qJoHIX)e>~J4whobJf6=rMyqI+z;UEH#zwa~
+z?5z;YlV)0<{p@GGC`(Qc*>#9$2Ot~~(!I=8v@%j&V;kgUd{VZjpAX@*=F@Q0F3`)3
+zm4Qx0+!hG;1W(Ex`x+R^_#>L*Ht>=klGj>JGb>nQ#|N_tQeDgnF;bX7(EtuZ^lHlk
+zj&fdh$3z)iTYQyK!XLF(OJWP0@JN+F9fYH&*GoW{37{w*Syd3K=wcd#ST|yfltv6d
+zI3lF|!m^4pydDG?q}xVHON=4x16*lk)-0CunxGUJO`}tu-LWXU1a2d3&3tj{!k_PG
+z`FLX-f+8r_ZEgH{Tw-~Wp80W1k}#@-o{oXF!!QVWixwbUtd2<_Wd94divX;v`I)d6
+zgf)^;c-{bEaoFA!$Bu$<q^@89!Vw`2!oE@lJ0+qopjXse7;8kE`ocRZRzaHd`euL5
+zB4>}N@WZ%j?XCQ<5+o>Z--gsbrri!i3$EaMpd!cO<>8|Oz6Pa{=^)-v<l);Sz2`gg
+z*mw~CWnbHiupCQG!jDGi$4(BlkDTx4DL73q3a*^aQaJ7TvhZ|YbGSoEeOs%5!2(U7
+z;sC9vD{wCy`mpoTF2-=2+-7WG=M;9pVGyGl8(i%alG4IfY;j`ZfjBFI%|v~*c4nFk
+z>LO{kbAltifI3lH9fU<(w~#0e{|1HQopJu`dwASiQdvWN$CRspNfa@12Hrp?);RO@
+zx*wvPlgvEB9nfJ*dTSE+VD_yO{3Y0(PE@e-Zyl$5Ah-#EfUTI?FLPaVXn|aTw#Z8c
+zGTL+L0UgL--Ht$xs2ODws<EXl^1C$@y8~iJ5=@9e@&aY^1xU<~ffnY{HUozSeXr-S
+zEEAHR4tploV!#Zr8K_UI^?%9K*vFHDC$WW)s95P3^8o?w$Z4OKr?yGzCGPg=un;yl
+zszt?phr2dn94RC?<Z;h(=Go`KKH7q#?3u^fOAu?*AbMz>G5a>GLRnbXRbhw(JNN*p
+zX-W4s2ry1#RFcoES;p+p^7)JcNQ+jW*xi#Iq@?dhKl+g$mm<U=Yo++PcCXD!74d$<
+zhUogDgh|Oay#Z{!{>HsbfbKYv2ujJ2h4iBitiEzuyC*l1Q>@aTf5ByP;yGAkHTma<
+zq&l_I!IA0P;=pqLUJgsW%shTvcF(QjN9SY;z2r&fqsH2QCnl8?xeUj##WnA{3q#yB
+zO`6@i9KqW3u{gCnK3yxix*=T?N;am!MQ-K@&C-}G?pUTk>(W5Q(O^xWJySb&V_1|x
+zJ#89zNoL8n`e<!%9?ETaAwWnwYOTc7XI7@_fK(4z9Gbpu>9jV5bJJ~X3OUEY&a=!T
+zhm)2WdLX&N$r+h)qB$z<NTf*cTxXfrXvKp2eK*-{v&e+H&<H#5BC@p1<czf4G}UKY
+zRbsj=sR>1kl8+j_v{~&PM~FoSCM{TM<kb<DbgnV*1|w&DmKkpk)}Vh#n$#(%lMPy7
+z;1mZ=V8f0Is7zj2F&&nT4Cz@G)?-J|lGHON25y~^dPXfJx=Cv^&$n2fxz^VmkWJy)
+zT=p(4OnS?W;h<*-5A3!kv#Ci1&LkA9H<(B3pwFvS>tL?aw2au+Xoe5*#>}HPH>TEr
+ztSJ!>l^htmssr=m_tOCGI4SItz?v+eY=!l8;3@PScDnIgYVQ-nxuDu2_pO^F1zbno
+z_JQ3F$gB3(K0p%8HOrGL;CI-l7_))hJgt$lyT-j(BNm#^)n@kRY0W%;^TvezZ|kx3
+zX*>_l>D<fA(M+l}0MESF8_LO%q$gNY&djbnnKu4L7Rr%tcK&+6#j>=Z=PeIgbE>%5
+z=H}M{7V|i@0<#>obaCwPIIe-P_IX*x+OSj4ymh2zY_K2H`G+}-dWI#AUI%V=%&q<!
+z7;4>SNk`5R{cT$jt?s)ZHPoNc1QH2<6|?rEi5QsljzT}{Wn>DctQ=Cqltm3vzSeu(
+zmBBUa-im0Qh#6eOggK!`er*Z3^3&R_{u<zF-DWZR&Idh4uZCLVcA;*lSZD2V*0@jQ
+zsV!BD!@PaH=9+6vM%vHxF89e>3x9SK?Srol)J@LDyz?4)zINIzYM)~In%rxqE{+hb
+zut^hlKXRz&#_h>Wy7Hk#+pCR&K_RSPU6QNJiao4TVYw_%16leJ`L^1c`_QL$3e~aF
+z#X*(fGxGt?`ob4oSt=6Ugl{_I^MV%bJY?(C%}r_(EV^pEytbtX8+Oa~EkTiX^<;3V
+zcp;^kYX^c`4F}WvBO=<46P=b`?10#~&ph;T<G$zk>hS3s$g>=t&iRYJUMz0k$(b7y
+zxA!WxPmHdu;E=SIiCAlh^b-e>+L{~LeRFF=*<BT9MKL+P4w%($n|T6bx83UAO<0fC
+zA&uM3d|qt{c0K8t-J2~&4$XRnG!pwxwcL275~mHPr6EV_wS{Uez!I=}wBp3c*9v;|
+zHJySw#gHFDpE;vV4~1K`!;;#yyB5zdcuo7A58c~)ZO3%}kyDAQ`<iwDw?wqwA<Zw4
+zCCBreDzIOm1bOlR?7B4RA~WIWrU<Ay-k#no?!*65bDVXDVz=%)$$O=;byM<Bc7dhU
+z@ru7FlIi9bwmg$;x8Ie`nFCJ_@u(k(8B$2(6M1-tY{j-$ipPM4axDp(Y@N?o?G!bL
+z$mV*bc&{DV!{S)By<Xa0V<wT+0(vJYCl3hmgYjO$zEc1X4lG)y9=1^4u))p&3}MOC
+zF!#M)x*s6qT6mkmwpR_u^jd$`NE>{wFKI){gdW+i8tz(iYO?V0)Bz~zZnPJ!eBcst
+zvG3@EHQQcK>(pP))x+(eNr?c5OqA-iUQgTh@!MW~y7=>Q=v0`jg`qwGrJ9Q8_q9d#
+zZ{a+$UwukSbXLeoB?r+Lb3+l^UaR?Vy;iep$+o?%(Z9I?SVx}bsKs2~pl+qNHTJHh
+z12ncvq=hNgQcaN~yk192T&K;M`<pz)9>ccx`o(}Yq+*{M^<^NZLu_f+kjif<K;xV_
+zkd9f_d;Qwp*`8_Ji{4_;(+KUfrg2|n484Lyu8*+R4xE@(X-F^a%v_%(fOxd}4j0IA
+z>*2eVyy&fl1HTc7Lmwp7zT1)(h1;7`Lap_duUahc*Cnm)%e-m>`At(Rd|g+qXIB~*
+z+PH2}8%x5TS{8QOwfc{PZqv&)y#zgJu?+_gpAPm~JmooML94J~k<DuV?Y6i^F+loM
+zIV!9@I$hIqS!)8<^m?94D%T!ex!3*SY`9m?V4YWKw_T;bV=C7kRk?OprN7OUYey|!
+zW9GG49-Ho9Lq3`1rIl;Fv)n7)%d>s-rw#rNm1}!cu01JTD^_9qbghuDcCW7$?L2OA
+ztygRNR^)r!;x#mRc15b1*4C$X1rAoCq1r50qK(_O%~H_~w$D4ecoae#1luJ~@`GYw
+zXd$)Z<s@7aN7ybYf@TAw!|@oXh~j}?ov!EGVo(#~nPWTkvQz4mJU`hZUIWagl_#52
+z^1miE$r$2C+9{!>rktcPzuC?UL6}Sdc~6E1K6rD1US#EK{PrW0kw9x#Sr*TYEgoY~
+zYrr$Dld{1W^in}jkONB|1>;3vNXq+PRHz;U@9to3SrH;t-^)8fRVnLf71OuIi*++I
+zpln3b6B$@{47vN3p1rCwWwt;qfOra&RUnI=g>v`BwV0M?<}yAuwJYwOQ`|yVH3l~B
+z`*h_A&Z`5%XQqlROR?rP=Jz~Wrq;Gq6NQvhv*diQ!v)cUSHDk9?qH_5c)pZ7={eVh
+z0E+p|FuiSXpS1eL3T_cGysCL_Lu>Sm3M7I~e5i2>ZDQ=aS`-s!GCH#IREvPXlgV$E
+z=9zDDP?U0!po2isB>nOJ91*f1Kq0u^*<cAcfJccuHq7JlyyAppA+NSj=;z7g`EsPj
+z`yClKM?7bpb(V!JFzLzgxH9~wF|0(6?ch4STypQUf?GhU0U>K;VxT;PS7o3u<}1hN
+z`I3jzJ8NQ~CY8i0jUjUy^T5%vsJRwYc2RRn_sbEy4^3XxywW4FZSP9|Lt5#gKi}J@
+z_L_Zk(RGLZmame>r)l*~p=K#H_V!f!tirBx#O%%EBi~w}8t3%czVVlNyk%u30K!3x
+ziB~OAi_Lpx3D6V}tWP@KN>UBDZpiI5Tgdw(Gb_|WOrto~opRvIJIVEP2Q>h@XI@DH
+zPf8nB6W1u^;@wo4g2YJfO7HKCL40Znpm0W0_+bf%D5w=uh&`C97J0fIqp7~6hEorT
+z?_rioo%&u}0*o%0*&u4s=Bmjz;PxC?<JDBeX0|1qCUDrgoIRr0x>Pe)--sx<)4Wk!
+z>s=#9|HZw=&_rQ1uy(QS$jl9uWleSG#0L}6YUpgR=uFg^KwAc87Hu`LRBh5~D<`w)
+z5YN-5hHdHWX+sZBu6Rgw5K~TYnZyVMv5`<{<#_--e1P7sQp1|nsS2hT^v(-^<b~s6
+zpM}6%1>hm}23R*wS>b>f5}(2t@;HV!KP#c&*!>ZY!<g(emvDr3PqsX^+)7#awj$KE
+zRnSB|dxAg(`BduD;KUUQG+;trK+8Nb5_w#iYv_*`*4=T(9p1Xt{KDu;7c;L#w1Z^u
+zP>I%QTb7Z9kBbZ6ONSjRQ)5EkHX>gQtX;%7RD_{2?^K_V%zi|^8bllH*v8+yR%V`@
+z_cqI%5nD?qjOs7b<_P#r@DK$iDb+dsuFz$>L~i=lViecBv|CuT<#VhFfRreS09X%W
+zCs&}<X=4i90Y!=g*985ykhDQ<H@y%O^2~fr8iQD}0n{;~Q@u9997{4-Bx7|_9Y_;O
+z$LX|Vz6H~G3OQh5e@<6qjuA+t-yqr*N;M$b9H{eCF-(v*jUpAV5k;|77_bk(De)}~
+ztRi<4z`WY%;@u&Id$hSkYXM|V8lJg$H7+*W_Q||#Y97_qywf-S`ox`+sXG8Xzpc)3
+zM;A$tYBG~_+i=KeVoaizRVC>ai`HSL8RN3}oFOoIh$0<H(^dA8`q&_8$W70>+3fjc
+z7Jf2_S7eFc7XrU;#V;x<{Pk#U&%P2GCSOdpf?O`F$CAklIVHcs!3S(x^X%E3aLlG%
+zz9EXjGQAQgAs?^yVdi8+M$XVyMz3vICTr<HslZEZM{iiPG;Yo*x-t`v$g=u8*_xK+
+z8<AyB670ZLuYJsHS5uS4ZBc>UY$m)mc8jQVL(h)BgUH%Lb{Ir~rc7i`;<E~5+K4+z
+z{V8g0a2TghY|YiqKqqeEFpNjq_(&d|$G!O>JS7ZF1-vtJuH5EOO<p|G>hOV1ek==*
+z5;G5E;ahcJHd~Fs2b7j`Je&Y3L1N@!DN64+z9P;>piF5z&c!w5%zYc><gjw)wPLC@
+zUi0*8+1d__cSu?+{9_WlC-opPC>F2;wQD1bVnQkIm?pdt)z!?|h%MCQb{*57Ik#!*
+z8<DDk$(mHXNSw>I`Wn~tw;Vbg#l4sz28xn;bDKjGACT|pXuT#>z-+*T{GJ2*JjhMI
+z9%ek(5(X57@W3V9DUyzXO||9`0~tfHo~OY3$S`qeiPumQy5MUmhLVdhtH_S5I(p{g
+zl2iSBDAhu?7nH3kr%N~8bQ8}^*;42Qsr2%#b;+DpZSVm_qEk)<$!cU}>*wICCL9o~
+z$AiJBljHyq9=w)mle2sfM)?^UVo~@#0ycY@JBK=`E$zw(bS~-p;Num{=XC51q!+K?
+z=oiJ(I>$I{?C$#nuTh4@7;3klOID}|=NbB@Fv}oD=P{R6%w_C-jcdB^S8<MBTQ=wj
+zB_E4%ppV~z%*i6^{B8Xzg|#hN%m;Is_z>O%xKwO8)Xh;9te3OIg3k^qSE?aBIKbo~
+zTSyvOf`^C{v`=<BK(mCK@a&ACM7IZLrP=C3S`d`jEC&6;s&(HYb3=grIqyouYcPhM
+zbu$<!E<mw-p^(_CwZg#%WUk7o81O0Rg#$rtGdvGv{A1vkxG3>us)Uy+FpB}{HFG!S
+zu{pY;9R)rpVp1C0o_Tg1c?GSFWd_1?Nk0=MmY%Q-_@FSBM<{83JG!b*Og1>usa4W9
+zkB0t6u;x2jVD-|jP&r0j-#pqVX@6^RJB(zev0LVu?P_ZG(N;^bzAZEQh#`8u*cM4e
+zYytKWPr6>dV7*lw+_3F6>=6`m00nzrl+aGu8{DY?=%jQlD?%^Uxu(+Y?n=AOm23Mh
+zUSqTi)3?+RK&2{kIk|Gj)s=SlRNA#iyI`spf*8^wdYema$g9R0&p+<@sVjas5i;VJ
+b;PkUAn<`Vda;)*amByp<z2$LwhVB0WQ<$Yy
+
+literal 0
+HcmV?d00001
+
+diff --git a/haetty/crates/haetty-gui/tests/reference/linux/remote-tab-view.ccrf b/haetty/crates/haetty-gui/tests/reference/linux/remote-tab-view.ccrf
+new file mode 100644
+index 0000000000000000000000000000000000000000..2ae8966cec177e0b1d51e392d8369318a3dc4b21
+GIT binary patch
+literal 44059
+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
+aZOU9-vZ$VUmg?F6ZJi~GQ&-<x2>pLuh0PWK
+
+literal 0
+HcmV?d00001
+
+diff --git a/haetty/crates/haetty-gui/tests/tailnet.rs b/haetty/crates/haetty-gui/tests/tailnet.rs
+index 49106a7..d42c492 100644
+--- a/haetty/crates/haetty-gui/tests/tailnet.rs
++++ b/haetty/crates/haetty-gui/tests/tailnet.rs
+@@ -60,6 +60,8 @@ fn standard_fixtures() -> HashMap<String, Fixture> {
+     f.insert("127.0.0.10".into(), Fixture::Garbage);
+     f.insert("127.0.0.11".into(), whois("stranger", 7, 7, 0, false));
+     f.insert("127.0.0.12".into(), whois_id("kramers", "nReAddedKramersCNTRL", 7, 7, 0, false));
++    f.insert("127.0.0.13".into(), whois("viewer", 7, 7, 0, false));
++    f.insert("127.0.0.14".into(), whois("writer", 7, 7, 0, false));
+     f
+ }
+ 
+@@ -587,7 +589,7 @@ fn tailnet_listen_observe_accepts_observe_only_and_an_observer_sees_a_reduced_li
+     let local = rig.local();
+     local.create(spec("sh", &["-c", "sleep 30"])).unwrap();
+     assert!(!local.list_sessions().unwrap()[0].program.is_empty());
+-    assert!(rig.refused_with("127.0.0.3", Role::Control).contains("Observe only"));
++    assert!(rig.refused_with("127.0.0.3", Role::Control).contains("Observe and View only"));
+     let mut s = rig.welcomed("127.0.0.3", Role::Observe);
+     write_msg(&mut s, &ClientMsg::ListSessions).unwrap();
+     let DaemonMsg::Sessions(list) = read_msg::<DaemonMsg>(&mut s).unwrap() else { panic!("no list") };
+@@ -755,3 +757,240 @@ fn a_refused_connection_is_told_why_before_it_is_closed() {
+     let r = rig.over_or_refused("127.0.0.5");
+     assert!(matches!(r, Err(ConnectError::Refused(ref why)) if why == "other user"), "{:?}", r.err());
+ }
++
++const RIGHTS: &str =
++    "tailnet-listen = on\ntailnet-allow = viewer=nviewerCNTRL/view, writer=nwriterCNTRL, kramers=nkramersCNTRL/view\n";
++
++fn rights_rig(name: &str) -> Rig {
++    let mut plan = Plan::new(name);
++    plan.config = RIGHTS.into();
++    let rig = start(plan);
++    rig.listening();
++    rig
++}
++
++fn read_shell() -> haetty_proto::wire::CreateSpec {
++    spec("sh", &["-c", "read x; echo GOT-$x; sleep 30"])
++}
++
++fn text_of(c: &Client, id: &str) -> String {
++    let s = c.attach(id, None).unwrap();
++    let _ = s.events.recv_timeout(Duration::from_millis(300));
++    s.handle.snapshot().map(|snap| snap.text()).unwrap_or_default()
++}
++
++#[test]
++fn a_view_entry_gets_a_welcome_as_view_and_view_only_as_control_and_observe() {
++    let rig = rights_rig("ts-view-entry");
++    drop(rig.welcomed("127.0.0.13", Role::View));
++    assert_eq!(rig.refused_with("127.0.0.13", Role::Control), "view only");
++    assert_eq!(rig.refused_with("127.0.0.13", Role::Observe), "view only");
++    rig.wait_log("tailnet: refused (viewer): view only");
++    rig.wait_log("connected as View through the tailnet (viewer)");
++    assert_no_identity_in(&rig);
++}
++
++#[test]
++fn an_input_entry_gets_a_welcome_as_control_and_as_view_and_a_bare_entry_is_input() {
++    let rig = rights_rig("ts-input-entry");
++    drop(rig.welcomed("127.0.0.14", Role::Control));
++    drop(rig.welcomed("127.0.0.14", Role::View));
++    let mut bare = Plan::new("ts-bare-entry");
++    bare.config = "tailnet-listen = on\ntailnet-allow = kramers\n".into();
++    let rig = start(bare);
++    rig.listening();
++    drop(rig.welcomed("127.0.0.3", Role::Control));
++    drop(rig.welcomed("127.0.0.3", Role::View));
++}
++
++#[test]
++fn a_view_entry_is_pinned_like_any_other_and_a_renamed_node_is_not_allowed() {
++    let rig = rights_rig("ts-view-pin");
++    assert_eq!(rig.refused_with("127.0.0.12", Role::View), "not allowed");
++    assert_eq!(rig.refused_with("127.0.0.11", Role::View), "not allowed");
++    drop(rig.welcomed("127.0.0.3", Role::View));
++}
++
++#[test]
++fn a_view_hello_on_the_local_socket_or_through_a_bridge_is_refused() {
++    let rig = start(Plan::new("ts-view-local"));
++    let _ = rig.local();
++    let hello =
++        || ClientMsg::Hello { magic: MAGIC, version: VERSION, role: Role::View, name: "view".into(), via: Via::Direct };
++    let mut s = match haetty_proto::transport::dial(&rig.ep, Duration::from_secs(2)) {
++        haetty_proto::transport::Dial::Connected(s) => s,
++        _ => panic!("no daemon"),
++    };
++    write_msg(&mut s, &hello()).unwrap();
++    let DaemonMsg::Refused { reason } = read_msg::<DaemonMsg>(&mut s).unwrap() else { panic!("not refused") };
++    assert_eq!(reason, "View is accepted only through the tailnet");
++    let (input, mut to_bridge) = std::io::pipe().unwrap();
++    let (from_bridge, output) = std::io::pipe().unwrap();
++    let ep = rig.ep.clone();
++    let bridge = std::thread::spawn(move || haetty_proto::bridge::serve(input, output, &ep, false, vec![], false));
++    write_msg(&mut to_bridge, &hello()).unwrap();
++    let mut from_bridge = from_bridge;
++    let DaemonMsg::Refused { reason } = read_msg::<DaemonMsg>(&mut from_bridge).unwrap() else { panic!("not refused") };
++    assert_eq!(reason, "View is accepted only through the tailnet");
++    assert!(matches!(bridge.join().unwrap().unwrap(), haetty_proto::bridge::End::Refused(_)));
++    assert!(matches!(
++        Client::connect(&rig.ep, Role::View, "view"),
++        Err(ConnectError::Refused(ref r)) if r == "View is accepted only through the tailnet"
++    ));
++}
++
++#[test]
++fn a_view_client_lists_every_session_attaches_and_gets_frames_but_its_input_reaches_nothing() {
++    let rig = rights_rig("ts-view-reads");
++    let local = rig.local();
++    let id = local.create(read_shell()).unwrap();
++    let hidden = local.create(ticking()).unwrap();
++    let mut s = rig.welcomed("127.0.0.13", Role::View);
++    write_msg(&mut s, &ClientMsg::ListSessions).unwrap();
++    let DaemonMsg::Sessions(list) = read_msg::<DaemonMsg>(&mut s).unwrap() else { panic!("no list") };
++    assert_eq!(list.len(), 2);
++    assert!(list.iter().all(|i| !i.program.is_empty() && !i.observable), "every session in full: {list:?}");
++    write_msg(&mut s, &ClientMsg::Attach { session: hidden.clone() }).unwrap();
++    let (frames, other) = frames_within(&mut s, &hidden, Duration::from_secs(3));
++    assert!(frames >= 2, "a session that is not observable streams to a View client: {frames}");
++    assert!(!other.iter().any(|m| matches!(m, DaemonMsg::Denied { .. })), "{other:?}");
++    let before = local.list_sessions().unwrap().into_iter().find(|i| i.id == id).unwrap();
++    let press = MouseInput::at_pixel(MouseAction::Press, Some(MouseButton::Left), 30.0, 40.0);
++    let key = haetty_proto::wire::WireKey {
++        key: 0,
++        action: 1,
++        mods: 0,
++        consumed_mods: 0,
++        text: Some("x".into()),
++        unshifted: None,
++        composing: false,
++    };
++    let grid = haetty_proto::wire::Grid { cols: 30, rows: 5, cell_width: 9, cell_height: 18 };
++    let session = id.clone();
++    let inputs = vec![
++        ClientMsg::Key { session: session.clone(), origin: Origin::Human, key },
++        ClientMsg::Paste { session: session.clone(), origin: Origin::Human, text: Secret("hello\r".into()) },
++        ClientMsg::Write { session: session.clone(), origin: Origin::Human, bytes: Secret(b"hello\r".to_vec()) },
++        ClientMsg::Mouse { session: session.clone(), origin: Origin::Human, mouse: WireMouse::from(&press) },
++        ClientMsg::Wheel { session: session.clone(), origin: Origin::Human, lines: 3, col: 1, row: 1, mods: 0 },
++        ClientMsg::Focus { session: session.clone(), focused: true },
++        ClientMsg::Resize { session: session.clone(), size: grid },
++        ClientMsg::Scroll { session: session.clone(), to: haetty_proto::wire::WireScroll::Top },
++        ClientMsg::SetColorScheme { session: session.clone(), scheme: 1 },
++        ClientMsg::SetObservable { session: session.clone(), on: true },
++        ClientMsg::Create { req: 1, spec: spec("sh", &["-c", "sleep 5"]) },
++        ClientMsg::Close { session: session.clone() },
++        ClientMsg::EndProcess { req: 2, session: session.clone(), origin: Origin::Human, pid: 1, start: 1 },
++        ClientMsg::ReadEvents { cursor: 0, follow: false },
++        ClientMsg::GetScreen { session: session.clone() },
++    ];
++    for m in inputs {
++        let name = format!("{m:?}");
++        assert!(
++            !taken_over(&mut s, m),
++            "{} was taken from a View client",
++            &name[..name.find(' ').unwrap_or(name.len())]
++        );
++    }
++    std::thread::sleep(Duration::from_millis(500));
++    assert!(!text_of(&local, &id).contains("GOT-"), "nothing a View client sent reached the shell");
++    let after = local.list_sessions().unwrap().into_iter().find(|i| i.id == id).unwrap();
++    assert_eq!((after.cols, after.rows), (before.cols, before.rows), "a View client does not resize");
++    assert_eq!(local.list_sessions().unwrap().len(), 2, "no Create, no Close");
++    assert!(!local.list_sessions().unwrap().iter().any(|i| i.observable), "no SetObservable");
++    let log = rig.log();
++    for kind in
++        ["Key", "Paste", "Write", "Mouse", "Wheel", "Focus", "Resize", "Scroll", "SetObservable", "Create", "Close"]
++    {
++        assert!(log.contains(&format!("denied {kind} as View")), "no denial of {kind}:\n{log}");
++    }
++    let typed = local.attach(&id, None).unwrap();
++    typed.handle.write(Origin::Human, b"real\r".to_vec());
++    let end = Instant::now() + Duration::from_secs(20);
++    while Instant::now() < end && !text_of(&local, &id).contains("GOT-real") {
++        std::thread::sleep(Duration::from_millis(100));
++    }
++    assert!(text_of(&local, &id).contains("GOT-real"), "the session itself takes input from a Control client");
++}
++
++#[test]
++fn a_view_client_made_by_the_library_sends_no_input_and_no_resize() {
++    let rig = rights_rig("ts-view-handle");
++    let local = rig.local();
++    let id = local.create(read_shell()).unwrap();
++    let before = local.list_sessions().unwrap().into_iter().find(|i| i.id == id).unwrap();
++    let s = rig.dial("127.0.0.13");
++    s.set_read_timeout(Some(Duration::from_secs(15))).unwrap();
++    let view = Client::over(Stream::tcp(s).unwrap(), Role::View, "view").unwrap();
++    assert_eq!(view.role, Role::View);
++    let remote = view.attach(&id, None).unwrap();
++    let h = &remote.handle;
++    h.write(Origin::Human, b"hello\r".to_vec());
++    h.paste(Origin::Human, "hello\r");
++    h.key(Origin::Human, haetty_core::KeyInput::press(haetty_core::Key::Unidentified).with_text("x"));
++    h.resize(haetty_core::GridSize { cols: 20, rows: 4, cell_width: 9, cell_height: 18 });
++    h.focus(true);
++    h.scroll(haetty_core::ScrollTo::Top);
++    h.wheel(Origin::Human, 3, 1, 1, haetty_core::Mods::empty());
++    h.set_color_scheme(haetty_core::ColorSchemePref::Light);
++    assert_eq!(view.list_sessions().unwrap().len(), 1, "a round trip after the calls");
++    std::thread::sleep(Duration::from_millis(300));
++    assert!(!rig.log().contains("denied"), "the handle never sent what the daemon would deny:\n{}", rig.log());
++    let after = local.list_sessions().unwrap().into_iter().find(|i| i.id == id).unwrap();
++    assert_eq!((after.cols, after.rows), (before.cols, before.rows));
++    assert!(!text_of(&local, &id).contains("GOT-"));
++    let snap = remote.handle.snapshot();
++    assert!(
++        snap.is_some_and(|sn| (sn.cols, sn.rows) == (before.cols, before.rows)),
++        "the snapshot is at the session's size"
++    );
++}
++
++#[test]
++fn a_permission_question_is_not_answerable_from_a_view_client() {
++    let rig = rights_rig("ts-view-permission");
++    let (local, id) = fake_claude(&rig);
++    hook(&rig, &id, "UserPromptSubmit", r#"{"session_id":"s"}"#);
++    hook(&rig, &id, "PermissionRequest", r#"{"session_id":"s","tool_name":"Bash"}"#);
++    let attention = || local.list_sessions().unwrap().into_iter().find(|s| s.id == id).unwrap().attention;
++    assert_eq!(attention(), Attention::Ask);
++    let mut view = rig.welcomed("127.0.0.13", Role::View);
++    write_msg(&mut view, &ClientMsg::Attach { session: id.clone() }).unwrap();
++    let write = |origin| ClientMsg::Write { session: id.clone(), origin, bytes: Secret(b"y\r".to_vec()) };
++    assert!(!taken_over(&mut view, write(Origin::Human)), "the person's own typing from a View client is refused");
++    assert!(!taken_over(&mut view, write(Origin::Program)));
++    let paste = ClientMsg::Paste { session: id.clone(), origin: Origin::Human, text: Secret("y".into()) };
++    assert!(!taken_over(&mut view, paste));
++    let press = MouseInput::at_pixel(MouseAction::Press, Some(MouseButton::Left), 30.0, 40.0);
++    let click = ClientMsg::Mouse { session: id.clone(), origin: Origin::Human, mouse: WireMouse::from(&press) };
++    assert!(!taken_over(&mut view, click));
++    assert!(!taken_over(&mut view, ClientMsg::ClearAttention { session: id.clone() }));
++    assert!(!taken_over(
++        &mut view,
++        ClientMsg::IdeAnswer { session: id.clone(), origin: Origin::Human, id: 1, accept: true }
++    ));
++    assert_eq!(attention(), Attention::Ask, "nothing a View client sent answered the question");
++    let mut window = rig.welcomed("127.0.0.14", Role::Control);
++    let click = ClientMsg::Mouse { session: id.clone(), origin: Origin::Human, mouse: WireMouse::from(&press) };
++    assert!(taken_over(&mut window, click), "a Control client of the person answers");
++    assert_eq!(attention(), Attention::None);
++}
++
++#[test]
++fn the_observe_mode_admits_a_view_client_which_sees_every_session_and_refuses_control_with_the_new_text() {
++    let mut plan = Plan::new("ts-observe-view");
++    plan.config = "tailnet-listen = observe\ntailnet-allow = writer=nwriterCNTRL, viewer=nviewerCNTRL/view\n".into();
++    let rig = start(plan);
++    rig.listening();
++    let local = rig.local();
++    local.create(ticking()).unwrap();
++    assert!(rig.refused_with("127.0.0.14", Role::Control).contains("Observe and View only"));
++    let mut s = rig.welcomed("127.0.0.14", Role::View);
++    write_msg(&mut s, &ClientMsg::ListSessions).unwrap();
++    let DaemonMsg::Sessions(list) = read_msg::<DaemonMsg>(&mut s).unwrap() else { panic!("no list") };
++    assert!(!list[0].program.is_empty() && !list[0].observable, "a View client gets the full row: {:?}", list[0]);
++    drop(rig.welcomed("127.0.0.14", Role::Observe));
++    assert_eq!(rig.refused_with("127.0.0.13", Role::Control), "view only");
++    assert_eq!(rig.refused_with("127.0.0.13", Role::Observe), "view only");
++    drop(rig.welcomed("127.0.0.13", Role::View));
++}
+diff --git a/haetty/crates/haetty-proto/src/client.rs b/haetty/crates/haetty-proto/src/client.rs
+index 152378c..22720fb 100644
+--- a/haetty/crates/haetty-proto/src/client.rs
++++ b/haetty/crates/haetty-proto/src/client.rs
+@@ -55,6 +55,7 @@ struct Shared {
+     answers: Mutex<Option<AnswerFn>>,
+     awaited: Mutex<Vec<u32>>,
+     outgoing: Mutex<Option<OutgoingFn>>,
++    view: bool,
+ }
+ 
+ type AnswerFn = Box<dyn Fn(u32, crate::query::Answer) + Send>;
+@@ -112,6 +113,7 @@ impl Client {
+             answers: Mutex::new(None),
+             awaited: Mutex::new(Vec::new()),
+             outgoing: Mutex::new(None),
++            view: role == Role::View,
+         });
+         let (rtx, rrx) = unbounded();
+         let sh = shared.clone();
+@@ -624,6 +626,7 @@ impl RemoteSession {
+             answers: Mutex::new(None),
+             awaited: Mutex::new(Vec::new()),
+             outgoing: Mutex::new(None),
++            view: false,
+         });
+         let (_, events) = unbounded();
+         RemoteSession { id: id.to_owned(), handle: RemoteHandle { id: id.to_owned(), shared, pid: None }, events }
+@@ -643,6 +646,11 @@ impl RemoteHandle {
+             log::debug!("send to daemon: {e}");
+         }
+     }
++    fn input(&self, msg: ClientMsg) {
++        if !self.shared.view {
++            self.send(msg);
++        }
++    }
+     pub fn id(&self) -> &str {
+         &self.id
+     }
+@@ -653,28 +661,28 @@ impl RemoteHandle {
+         self.pid
+     }
+     pub fn write(&self, origin: Origin, bytes: impl Into<Vec<u8>>) {
+-        self.send(ClientMsg::Write { session: self.id.clone(), origin, bytes: Secret(bytes.into()) });
++        self.input(ClientMsg::Write { session: self.id.clone(), origin, bytes: Secret(bytes.into()) });
+     }
+     pub fn key(&self, origin: Origin, k: KeyInput) {
+-        self.send(ClientMsg::Key { session: self.id.clone(), origin, key: WireKey::from(&k) });
++        self.input(ClientMsg::Key { session: self.id.clone(), origin, key: WireKey::from(&k) });
+     }
+     pub fn mouse(&self, origin: Origin, m: MouseInput) {
+-        self.send(ClientMsg::Mouse { session: self.id.clone(), origin, mouse: WireMouse::from(&m) });
++        self.input(ClientMsg::Mouse { session: self.id.clone(), origin, mouse: WireMouse::from(&m) });
+     }
+     pub fn wheel(&self, origin: Origin, lines: i32, col: u16, row: u16, mods: Mods) {
+-        self.send(ClientMsg::Wheel { session: self.id.clone(), origin, lines, col, row, mods: mods.bits() });
++        self.input(ClientMsg::Wheel { session: self.id.clone(), origin, lines, col, row, mods: mods.bits() });
+     }
+     pub fn paste(&self, origin: Origin, text: impl Into<String>) {
+-        self.send(ClientMsg::Paste { session: self.id.clone(), origin, text: Secret(text.into()) });
++        self.input(ClientMsg::Paste { session: self.id.clone(), origin, text: Secret(text.into()) });
+     }
+     pub fn focus(&self, focused: bool) {
+-        self.send(ClientMsg::Focus { session: self.id.clone(), focused });
++        self.input(ClientMsg::Focus { session: self.id.clone(), focused });
+     }
+     pub fn resize(&self, size: GridSize) {
+-        self.send(ClientMsg::Resize { session: self.id.clone(), size: size.into() });
++        self.input(ClientMsg::Resize { session: self.id.clone(), size: size.into() });
+     }
+     pub fn scroll(&self, to: ScrollTo) {
+-        self.send(ClientMsg::Scroll { session: self.id.clone(), to: to.into() });
++        self.input(ClientMsg::Scroll { session: self.id.clone(), to: to.into() });
+     }
+     pub fn set_color_scheme(&self, s: ColorSchemePref) {
+         let scheme = match s {
+@@ -682,10 +690,10 @@ impl RemoteHandle {
+             ColorSchemePref::Light => 1,
+             ColorSchemePref::Unknown => 2,
+         };
+-        self.send(ClientMsg::SetColorScheme { session: self.id.clone(), scheme });
++        self.input(ClientMsg::SetColorScheme { session: self.id.clone(), scheme });
+     }
+     pub fn set_colors(&self, c: haetty_core::TermColors) {
+-        self.send(ClientMsg::SetTheme { session: self.id.clone(), colors: c.into() });
++        self.input(ClientMsg::SetTheme { session: self.id.clone(), colors: c.into() });
+     }
+     pub fn claude(&self) -> Option<Arc<ClaudeInfo>> {
+         self.shared.mirrors.lock().unwrap_or_else(|p| p.into_inner()).get(&self.id)?.claude.clone()
+@@ -696,7 +704,7 @@ impl RemoteHandle {
+     }
+ 
+     pub fn ide_answer(&self, origin: Origin, id: u64, accept: bool) {
+-        self.send(ClientMsg::IdeAnswer { session: self.id.clone(), origin, id, accept });
++        self.input(ClientMsg::IdeAnswer { session: self.id.clone(), origin, id, accept });
+     }
+ 
+     pub fn snapshot(&self) -> Option<Snapshot> {
+diff --git a/haetty/crates/haetty-proto/src/wire.rs b/haetty/crates/haetty-proto/src/wire.rs
+index cf705db..a4eadfc 100644
+--- a/haetty/crates/haetty-proto/src/wire.rs
++++ b/haetty/crates/haetty-proto/src/wire.rs
+@@ -8,7 +8,7 @@ use haetty_core::{
+ use serde::{Deserialize, Serialize};
+ 
+ pub const MAGIC: [u8; 4] = *b"CCTM";
+-pub const VERSION: u32 = 32;
++pub const VERSION: u32 = 33;
+ pub const MAX_FRAME: usize = 32 << 20;
+ 
+ pub type SessionId = String;
+@@ -68,6 +68,7 @@ pub enum Role {
+     Observe,
+     Report,
+     Task,
++    View,
+ }
+ 
+ #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, Default)]
+@@ -1265,7 +1266,7 @@ mod tests {
+         let HelloOf24::Hello { version, .. } = read_msg::<HelloOf24>(&mut &buf[..]).unwrap();
+         assert_eq!(version, VERSION, "a daemon of version 24 reads the version of a new Hello and refuses it");
+ 
+-        for older in [25, 26, 27, 28, 29, 30, 31] {
++        for older in [25, 26, 27, 28, 29, 30, 31, 32] {
+             let mut buf = vec![];
+             let hello = ClientMsg::Hello {
+                 magic: MAGIC,
+@@ -1278,7 +1279,7 @@ mod tests {
+             assert_eq!(
+                 read_hello(&mut &buf[..]).unwrap(),
+                 HelloRead::Version(older),
+-                "0.8.0 (25), T1·P-R1 (26), R3 (27), TS (28), FL (29), R8 (30), D1 (31) and this ({VERSION}) refuse each other"
++                "0.8.0 (25), T1·P-R1 (26), R3 (27), TS (28), FL (29), R8 (30), D1 (31), DF3 (32) and this ({VERSION}) refuse each other"
+             );
+         }
+ 
+diff --git a/haetty/docs/HANDOFF.md b/haetty/docs/HANDOFF.md
+index 794db7d..261e267 100644
+--- a/haetty/docs/HANDOFF.md
++++ b/haetty/docs/HANDOFF.md
+@@ -74,6 +74,7 @@ Stages:
+   - R8, AD, P9: frames, Windows load and memory, `dispatch.ps1`, R8's tests on Windows: `windows/2026-12-18-parity`
+     ([history/2026-12-18-parity.md](history/2026-12-18-parity.md)). Left: `remote-messages.ps1`'s first window run, the gate on the tip (`tests/relay.rs` needs `windows/2026-12-17-install`).
+   - TV1: frame `fleet-tailnet` (Fleet's lines for refused and unanswered devices); its Windows frame is still to make.
++  - TV2: frames `remote-tab-view`, `remote-tab-view-hint`; their Windows frames are still to make.
+   - D1: frame `workers-held`; unverified: `tests/mcp.rs` task tests (unix only), `held.sh`, `Role::Task` on pipes.
+   - Real devices: a Linux remote from a Windows window (R6), Windows' own OpenSSH server, a host that asks a password
+     or OTP, the real Tailscale, a real Claude Code with `HOME` ≠ `USERPROFILE`.
+diff --git a/haetty/docs/code/haetty-daemon.md b/haetty/docs/code/haetty-daemon.md
+index ed32165..34b10c4 100644
+--- a/haetty/docs/code/haetty-daemon.md
++++ b/haetty/docs/code/haetty-daemon.md
+@@ -143,9 +143,10 @@ Role check and input rules (protected area; DESIGN.md §3.7; moved here from `li
+ - `Sync` is allowed for every role.
+ - Any other message from a `Report` client is refused.
+ - `ReadEvents` and `GetScreen` are allowed for `Role::Observe` alone (DESIGN.md §6.1), and the daemon serves only sessions the person made observable.
+-- Read-only requests are allowed for Control and Observe: `ListSessions`, `GetHealth`, `GetClaude`, `GetSessionLog`, `GetRows` (a selection's rows; stage PX, approved), `GetPatches` (the inline diff's edits; stage PD, PQ's rule for read-only queries), `Query`, `GetMessages`, `Attach`, `Detach`, `NextFrame`. An observe-only client gets observable sessions only for the queries (`GetClaude`, `GetSessionLog`, `GetRows`, `GetPatches`, `GetMessages`, `GetScreen`); through a bridge or the tailnet (`Via::is_remote`) its `ListSessions` is reduced and its `Attach` of a session that is not observable is `Denied` ("not observable"), and turning observing off ends such a client's subscription to that session (`set_observable` in `lib.rs`; stage TV0). A local observer may attach any session (`haetty status --screen`).
++- Read-only requests are allowed for Control, Observe and View: `ListSessions`, `GetHealth`, `GetClaude`, `GetSessionLog`, `GetRows` (a selection's rows; stage PX, approved), `GetPatches` (the inline diff's edits; stage PD, PQ's rule for read-only queries), `Query`, `GetMessages`, `Attach`, `Detach`, `NextFrame`. An observe-only client gets observable sessions only for the queries (`GetClaude`, `GetSessionLog`, `GetRows`, `GetPatches`, `GetMessages`, `GetScreen`); through a bridge or the tailnet (`Via::is_remote`) its `ListSessions` is reduced and its `Attach` of a session that is not observable is `Denied` ("not observable"), and turning observing off ends such a client's subscription to that session (`set_observable` in `lib.rs`; stage TV0). A local observer may attach any session (`haetty status --screen`).
+ - `Role::Task` (stage D1, protected area, approved: R2 approval 6) is allowed `CreateHeld` and `Sync`; every other message, `ListSessions` included, is refused. The spec of its `CreateHeld` gets the daemon's own environment, as a remote `Create` does. It is refused through a bridge or the tailnet.
+-- Everything else, `SetTheme` and `SetObservable` included, is `Role::Control`'s alone. Observe may list and watch but not type.
++- `Role::View` (stage TV2, protected area; design/20 §20.3.4) is allowed the read-only set above and `Sync`, for every session whether observable or not (`ListSessions` is the full row, `Attach` and the queries are not limited to observable sessions), and nothing else: no `Key`, `Paste`, `Write`, `Mouse`, `Wheel`, `Focus`, `Resize`, `Scroll`, `SetColorScheme`, `SetTheme`, `Create`, `CreateHeld`, `StartHeld`, `Close`, `SetObservable`, `EndProcess`, `IdeAnswer`, `ClearAttention`, `SendMessage` and its relatives, `GetEdit`, `ReadEvents`, `GetScreen`. So it can never answer a permission question. It does not count in a session's `attached`, gets no `Ide` proposal, and its `Query` answers carry no command lines (`commands` is Control's). `roles::allowed(&ClientMsg, Role)` is the table, a plain function; `roles_view.rs` walks every `ClientMsg` variant (the list is checked against the enum's source, so a new message fails the test until it is classified).
++- Everything else, `SetTheme` and `SetObservable` included, is `Role::Control`'s alone. Observe and View may list and watch but not type.
+ 
+ `Daemon::input` handles the session input messages (`Key`, `Mouse`, `Wheel`, `Paste`, `Write` carry an `Origin`; `Focus`, `Resize`, `Scroll`, `SetColorScheme`, `SetTheme` do not):
+ - A key a person types or answers with (a press or a repeat of a key that is not a modifier on its own), a paste, a raw write, or a mouse button press is input that can answer a permission dialog (`answers`). Mouse motion, releases, the wheel (its own message, or buttons 4 to 7), focus and resize are not an answer. A button press counts because it can pick a dialog option (the GUI forwards it while the program tracks the mouse) (K1 follow-up, P1b).
+@@ -158,7 +159,8 @@ Role check and input rules (protected area; DESIGN.md §3.7; moved here from `li
+ 
+ The daemon on the tailnet (stage TS, design/14 §14.14): the settings, what makes this node ready to listen, and the rule for who is accepted. Off by default.
+ 
+-- Settings: `tailnet-listen` (on: Control and Observe; observe: Observe only), `tailnet-port` (default `DEFAULT_PORT` 47501, decision 33a) and `tailnet-allow` (node names, lower case; empty accepts nobody, decision 33c). `parse_allow` reads entries separated by commas or spaces. An entry is `NAME` or `NAME=STABLEID` (item 33 (b), approved 2026-12-24): the name is lower case without a final dot, the StableID keeps its case (it is compared exactly), and `=` never occurs in a node name, so `split_entry` reads it unambiguously. An entry with an empty name, an empty StableID or a second `=` is dropped, so a mistyped pin never becomes a bare name.
++- Settings: `tailnet-listen` (on: Control, View and Observe; observe: Observe and View only), `tailnet-port` (default `DEFAULT_PORT` 47501, decision 33a) and `tailnet-allow` (node names, lower case; empty accepts nobody, decision 33c). `parse_allow` reads entries separated by commas or spaces. An entry is `NAME` or `NAME=STABLEID` (item 33 (b), approved 2026-12-24): the name is lower case without a final dot, the StableID keeps its case (it is compared exactly), and `=` never occurs in a node name, so `split_entry` reads it unambiguously. An entry with an empty name, an empty StableID or a second `=` is dropped, so a mistyped pin never becomes a bare name.
++- The right of an entry (stage TV2, design/20 §20.3.4): `NAME`, `NAME=STABLEID` and `NAME/input`, `NAME=STABLEID/input` are `Right::Input` (the bare entries written before keep their meaning); `NAME/view` and `NAME=STABLEID/view` are `Right::View`. The suffix after the last `/` is read first (`view` or `input`, any case); node names and StableIDs contain no `/`, so it is unambiguous, and any other suffix, a second one or an empty name drops the entry. `split_entry` returns the name and pin without the suffix, `entry_right` the right, `entry_text` writes an entry back, and `parse_allow` writes `/view` in lower case and leaves `/input` out. `admit` returns `Admitted { node, right }`; when two entries match one node the lesser right (`View < Input`) wins. `role_refusal(right, observe_only, role)` is the Hello rule: a View role is always taken (the listener already refused every node it must refuse); a `view` entry refuses any other role with `view only`; with `tailnet-listen = observe` Control (and the roles refused before) get the text `this daemon carries Observe and View only on the tailnet (tailnet-listen = observe)`. The window asks again as View after either text (`tsway::retry_as_view`). A View `Hello` through the local socket or a bridge is refused (`View is accepted only through the tailnet`): the right belongs to a device's entry, and a local client is the same OS user who could ask for Control anyway.
+ - `test_var`: an environment variable of the tests, read only when `HAETTY_TEST_TMP` is set. `HAETTY_TEST_TAILNET_ADDRS` (space or comma separated) puts addresses in place of the status's; `ranges_apply` is then false, so a peer need not lie in the tailnet's ranges.
+ - `bind_list`: the addresses a listener may bind are this node's own that lie in the tailnet's two ranges. Never `0.0.0.0`, `::`, loopback or an address of another interface.
+ - `readiness_of`: listening needs `tailnet-allow` not empty, `BackendState = Running`, `TUN = true` and an untagged node with an address in the tailnet's ranges. `Readiness::NotReady` carries one line, without any address or name of a peer. `readiness` is `readiness_of` with tailscaled's LocalAPI and the test override. `status_line` is `haetty status`'s line for the listener.
+diff --git a/haetty/docs/code/haetty-gui.md b/haetty/docs/code/haetty-gui.md
+index 11424af..04ce77a 100644
+--- a/haetty/docs/code/haetty-gui.md
++++ b/haetty/docs/code/haetty-gui.md
+@@ -956,12 +956,13 @@ Tailscale on the Hosts screen (stage T1, design/14 §14.11, decision 14): what t
+ 
+ ### `crates/haetty-gui/src/tailnetcli.rs`
+ 
+-`haetty tailnet allow NAME | deny NAME | list` (stage TV1; pinning: item 33 (b), DESIGN §20.3.2, decision Q1 = B): the person on the listening machine changes which Tailscale nodes may connect. It never goes through the network and touches only this instance's config file (`config::file_path`), only its `tailnet-allow` line.
++`haetty tailnet allow NAME [--view | --input] | deny NAME | list` (stage TV1, rights in stage TV2; pinning: item 33 (b), DESIGN §20.3.2, decision Q1 = B): the person on the listening machine changes which Tailscale nodes may connect. It never goes through the network and touches only this instance's config file (`config::file_path`), only its `tailnet-allow` line.
+ 
+ - `allow` and `deny` show the file, the list before and the line they would write, and act only on a bare Enter (anything else, or end of input, cancels and writes nothing). A name already allowed, or a denied name that is not in the list, changes nothing and says so.
+ - Names are read as the daemon reads them (`parse_allow`: lower case, trailing dot dropped, sorted, no duplicates); `NAME` is one node name. The line is written with `ConfigFile::write`, the settings panel's path (DESIGN §3.16): other lines and their order stay, one backup is made. An empty list stays a line (`tailnet-allow = `), which accepts nobody.
+ - `allow NAME` looks NAME up in this machine's `tailscale status --json` (`tsfind::read_status`): a peer whose `DNSName` first label or full name (or its `HostName` when it has no DNS name) is NAME, and its `ID` field, which is Tailscale's `ipnstate.PeerStatus.ID`, the node's `StableNodeID`, the same value as whois's `Node.StableID`. It writes `NAME=STABLEID`. A bare entry already in the list is pinned this way; an entry pinned to another StableID is not replaced (`deny NAME` first); a name that two peers have is refused. A device that is not in the status (offline or unknown) is written as the bare name, only after the Enter, and the shown text says the entry is NOT pinned. `deny NAME` removes the entry of that name in either form; a `NAME=ID` argument is not a node name. `lookup` and `run_with` (which takes the status as a function) are what the tests use.
+-- `list` prints the names, which of them are pinned (and to which StableID), whether `tailnet-listen` is `off`, `on` or `observe`, and the file's path; nothing secret.
++- `--view` or `--input` (before or after the name; none means `--input`, as every entry written before TV2) sets the right: the entry is written `NAME=STABLEID/view` or without a suffix. A name already in the list gets the new right and keeps its pin; `allow` of the same name and right changes nothing.
++- `list` prints the names, their right (`view` or `input`), which of them are pinned (and to which StableID), whether `tailnet-listen` is `off`, `on` or `observe`, and the file's path; nothing secret.
+ - The daemon's listener thread builds its settings again every 30 s (`REREAD` in `haetty-daemon/src/tailnet/listener.rs`) and each admission uses the snapshot taken then, so a change applies within 30 s, with no restart; the command says so.
+ 
+ ### `crates/haetty-gui/src/tailnet_setup.rs`
+@@ -1037,11 +1038,12 @@ The tailnet way to a remote daemon (design/14 §14.14.5, stage TS).
+ - `connect`: the connect waits `CONNECT_WITHIN`, the answer `ANSWER_WITHIN` (the daemon asks tailscaled before it reads the `Hello`).
+ - `dial`: `connect` plus the remote daemon's running sessions, what a tab needs to attach.
+ - `Failure::Refused` carries the daemon's reason; `Failure::NoAnswer` means nothing listened, nothing answered in time, or the connection ended before an answer.
+-- `stops`: a refusal that will not change until the person acts: another user's device, a tagged or shared one, one `tailnet-allow` does not name, a daemon of another version, or one that carries Observe only.
++- `stops`: a refusal that will not change until the person acts: another user's device, a tagged or shared one, one `tailnet-allow` does not name, a daemon of another version, or one that carries Observe and View only (the window asked as View already).
+ - `failure_text`: `refused by HOST: REASON` (a version refusal as the bridge says it, with both versions), else that nothing answered. `text_stops` tells whether such a text stops the retries.
+ - `first` (decision 33b): the tailnet way for an online device with a Tailscale IPv4 address; else what the row did before (the ssh bridge for a host with `ssh-host.NAME.daemon = yes`, else a plain ssh tab).
+ - `then`: after a failed tailnet way, the ssh bridge when the host has one, whatever the failure; else, for a device that did not answer (no haetty listener), the plain ssh tab; a refusal stays on the tab's line.
+-- `host_mark`: `HOST`, or `HOST ts` (the `ts` dim) for a host reached through the tailnet.
++- `host_mark(host, ts, view)`: `HOST`, or `HOST ts` (the `ts` dim) for a host reached through the tailnet, or `HOST ts view` (both dim) when the link is a `Role::View` client (stage TV2). `view_hint` is the line of a view-only tab when a key is typed or text pasted: `view only · on HOST: haetty tailnet allow THIS --input` (THIS is this machine's name from the last `tailscale status` the window read, or the word `THIS` before it read one).
++- `connect` asks as `Role::Control`; a refusal that is `view only` or the observe-mode text (`retry_as_view`) is answered with one more connection as `Role::View`, never a third. `Link::by_view` and `Remote::view` say whether a tab's link is a View client; such a tab does not send `Resize` (`relayout`), its keys and pastes are not sent (`App::view_blocks` shows the hint; the client library drops every other input as well) and its session is drawn by `Compose::build` at the session's size, clipped at the right and bottom or padded with blank cells; a cursor outside the clipped part is not drawn.
+ 
+ ### `crates/haetty-gui/src/ui.rs`
+ 
+diff --git a/haetty/docs/code/haetty-proto.md b/haetty/docs/code/haetty-proto.md
+index 0468f97..7475a52 100644
+--- a/haetty/docs/code/haetty-proto.md
++++ b/haetty/docs/code/haetty-proto.md
+@@ -115,6 +115,8 @@ Local transport (DESIGN.md §3.5): a Unix socket on Linux, a per-user named pipe
+ 
+ ### `crates/haetty-proto/src/wire.rs`
+ 
++Protocol 33 (stage TV2, design/20 §20.3.4): `Role::View`, the last variant of `Role`. A View client lists every session, attaches, gets frames and the Claude state, and sends no input, no resize, no focus, no create, no close; the daemon decides (`roles::allowed`), and it takes a View `Hello` only through the tailnet. `RemoteHandle` of a client that said `Role::View` sends none of `write`, `key`, `mouse`, `wheel`, `paste`, `focus`, `resize`, `scroll`, `set_color_scheme`, `set_colors` or `ide_answer` (the daemon would answer `Denied`); `snapshot` still asks for the next frame.
++
+ Protocol 31 (stage D1): `Role::Task`, `SessionState::Held`, `CreateHeld { req, spec, by }` (answered `Created` or `CreateFailed`) and `StartHeld { session, origin }` (no answer; the state shows in `ListSessions`). Control may send both; `StartHeld` also needs `Origin::Human`. `Role::Task` may send only `CreateHeld` (and `Sync`). `Client::start_held` sends `StartHeld` and a `Sync` and waits for it: a `Denied` before the `Synced` is the error (a program that cannot start removes the session and answers `Denied`).
+ 
+ Protocol 30 (stage R8): `SendMessage` has `host` and `depth`; `SetReceive` has `session: Option` and `host: Option` (exactly one); `Relay { host, on }` and `RelayResult { id, result }` are new, and `DaemonMsg::Outgoing` carries an outgoing message to its relay. `WireMessage` has `depth` and `remote: Option<RemoteMark>`. See `docs/code/haetty-daemon.md` for what each does. `Client` has `send_remote`, `relay_in`, `relay`, `relay_result`, `on_outgoing` and `set_receive_host`; `ping` no longer drains the replies while a request waits. `relay(host, true)` and `relay_result` wait for the daemon's `Synced` (a refusal comes back as their own error, and is not left for the next request on a shared link to find); `relay(host, false)` is fire and forget. `relay_in` and the other senders share one private `post`.
+@@ -124,7 +126,7 @@ Wire types and framing (DESIGN.md §3.6).
+ - A frame is a `u32` little-endian length followed by a postcard-encoded message. `MAX_FRAME` is 32 MiB; a bigger length closes the connection. `read_msg` gives `UnexpectedEof` at a frame boundary when the peer closed the connection.
+ - postcard encodes enum variants by index and a receiver cannot skip one it does not know: any new variant or field bumps `VERSION` (an older daemon refuses the newer client in `Hello`, which the GUI explains). `read_hello` reads the first frame: a `Hello` of this version, `HelloRead::Version` of another one (its fields after the version are not read), or something else.
+ - Text that came from the user or a program (pastes, hook payloads, file contents) is wrapped in `Secret`, whose `Debug` shows only its size. Message, screen, row, patch, link and file text is never logged; event-log lines carry derived fields only.
+-- Roles: `Task` is a tool that makes tasks (`TaskClient`, stage D1). `Control` is the local GUI (input and session management); `Observe` is read-only (lists and frames, never input); `Report` is for hook and status-line processes and may send only `Hook` and `StatusLine`.
++- Roles: `Task` is a tool that makes tasks (`TaskClient`, stage D1). `Control` is the local GUI (input and session management); `Observe` is read-only (lists and frames, never input); `Report` is for hook and status-line processes and may send only `Hook` and `StatusLine`. `View` (version 33) is the person's window on another machine's session that may only watch: the read-only set of `Control`, never input.
+ - `Via` (version 25; design/14 §14.5, §14.14): a client always says `Direct`; `haetty bridge` replaces it with `Bridge` and its own environment; the daemon's tailnet listener sets `Tailnet` itself (version 28). A `Hello` that claims `Tailnet` anywhere else is refused. `Via::is_remote` is the one question every rule that treats a remote client differently asks. It is the last field of `Hello`, so an older daemon still reads the version and refuses.
+ - `Origin` (DESIGN.md §3.7): while a session waits for a Claude Code permission answer, only `Human` input is accepted.
+ - `CreateSpec`: the environment is used for the child only and never written to disk (DESIGN.md §3.6). `palette` is the theme's colours 0–15 (empty: the daemon's default; 16–255 are never themed; version 5); `engine` is `ghostty` or `native` (empty: the daemon's default; DESIGN.md §10.4; version 9); `shell_integration` (version 17, DESIGN.md §13.8) and `ide_integration` (version 18, DESIGN.md §13.9) as named; `program_status` answers OSC 7501's probe (version 26).
+diff --git a/haetty/docs/design/01-principles-and-outer.md b/haetty/docs/design/01-principles-and-outer.md
+index e6bc63d..56cf213 100644
+--- a/haetty/docs/design/01-principles-and-outer.md
++++ b/haetty/docs/design/01-principles-and-outer.md
+@@ -192,6 +192,13 @@ away. Functions stay; what changes is when they are visible.
+   `tagged`, `shared`, `other user`); on a host without an ssh bridge another version says `HOST: remote haetty X
+   (protocol N), here haetty Y (protocol M) · update haetty on HOST` instead of offering `haetty remote install`.
+   Reference frames `remote-tab-ts`, `remote-tab-refused`, `remote-tab-update`, `hosts-ts-row`.
++- View-only tabs (stage TV2, DESIGN §2 change; design/20 §20.3.4): a tab whose link to the device is a `View` client
++  (the device allows this window to watch, not to type) shows a second dim word after `ts` in the tab bar (`pauli ts
++  view`, no accent). A key typed in it, or a paste, is not sent and the hint says `view only · on HOST: haetty tailnet
++  allow THIS --input` (THIS is this machine's tailnet name; the command is run on HOST by the person). The session is
++  drawn at the session's own size, clipped at the right and bottom or padded with blank cells; the window never
++  resizes it. Nothing else changes: no accent colour, no pop-up, no sound. Reference frames `remote-tab-view`,
++  `remote-tab-view-hint`.
+ - Processes (stage TM, DESIGN §2 change, approved TM-2 by the person 2026-12-13; design/16 §16.5): the palette's
+   `Processes`, Ctrl+Shift+K or a click on the sidebar's `processes` line opens an overlay over the terminal, like the
+   Connections screen, grey only: a head line (the tab, the count), a keys line, one reserved line for what `x` did, a

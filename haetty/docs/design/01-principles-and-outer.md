@@ -73,6 +73,36 @@ away. Functions stay; what changes is when they are visible.
   dock. Each session whose area changes gets one resize per act of the person (a split, a close, a move, a window
   resize, Ctrl+Shift+S), none on an event; the layout is saved in tab sets. Reference frames `panes-two`, `panes-rows`,
   `panes-narrow`, `panes-empty` (each in the three themes).
+  **Tab widths** (stage TABW, 2026-12-26; the person's waiting items 56–60, design/24): each tab in a tab row is as
+  wide as its number, marks, name, host and `/clear` hint need (a wide character counts two cells), at most
+  `tab-max-width` (60) columns, and the rest of the row stays empty; when the row is short the widest tabs give way
+  first, never below 6 cells, and the tabs past the row's end are cut off as before. Each pane's row is laid out over
+  its own width. Widths are measured again only on the person's acts (a tab opened, closed or moved, a split, a
+  resize, a rename, the observe toggle, a new maximum, a width set by hand); switching tabs only widens, and a
+  program's title or a mark never moves a tab (the name is cut with `…` until the next act). Dragging a tab's right
+  edge (its last cell and the next tab's first) gives it a width of its own, a double press there makes it automatic
+  again, and the pointer is the column-resize cursor over that edge; the tab's body still selects it and the free row
+  still drags and maximizes the window. Reference frames `tabs`, `integrated-tabs`, `ssh-tab-lost`, the six
+  `remote-tab-*`, `processes-list`, `processes-sidebar` and `panes-two`, `panes-rows`, `panes-narrow` (those three in each of the three themes)
+  changed.
+- The git strip and the sidebar's panel (stage LY, DESIGN §2 change, approved by the person 2026-12-25, waiting
+  items 36–42; design/25; both `off` until the person turns them on): with `git-strip = auto` a strip at the window's
+  left shows the active tab's commit graph in the dim grey, `git-strip-width` (12) columns with its line, graph only,
+  or `git-strip-wide-width` (40) with short ids and subjects; the person chooses narrow or wide (Ctrl+Shift+[ / ], or
+  a drag of its line, one resize on release) and hides it (Ctrl+Shift+B, kept per user). It shows only while the chat
+  keeps 80 columns (two column panes: 80 each, 161) and the sidebar is docked or hidden by the person; as the window
+  narrows it loses its subjects, then hides, before the diff dock, the sidebar and the panes (design/25 §25.3); its
+  width never follows the graph. A click on a commit opens the Git screen there. With `sidebar-panel = on` the
+  sidebar's bottom `sidebar-panel-rows` (14) rows, under a dim line, are a panel showing one view the person chooses
+  for the window (Ctrl+Shift+J): Workflow (default: a goal line and the steps as a tree; Enter opens its graph over
+  the terminal), To-do, Diagram, or a program view named in the person's config file. Its height, fold and view
+  change only by the person (drag, `+`/`-` with the sidebar focused, Ctrl+Shift+H folds or unfolds it in every tab);
+  in `auto` a built-in view folds at a tab's first frame when it has nothing to show, never later, that tab keeps the
+  decision (a tab switch shows it), a program view is never folded by it, and a folded title row names what arrived
+  since. Where the window is too short for the sidebar's top sections and the panel together, the panel gives up rows
+  first (down to 5, then it folds), computed from the window size only; a top section that still cannot show a row
+  shows its title with a dim count, never an empty title. With the sidebar focused, a step and its agent mark each
+  other in the strong grey; the selected line keeps the only `›`. Reference frames `layout-*`.
 - Events never change the layout. An edit, a finished worker or a pending
   permission shows an indicator in the status line or on the tab
   ("3 files changed · Ctrl+Shift+D"; plain Ctrl+D belongs to Claude Code, §3.10); only the user opens panes. Reason: every
@@ -209,6 +239,13 @@ away. Functions stay; what changes is when they are visible.
   `tagged`, `shared`, `other user`); on a host without an ssh bridge another version says `HOST: remote haetty X
   (protocol N), here haetty Y (protocol M) · update haetty on HOST` instead of offering `haetty remote install`.
   Reference frames `remote-tab-ts`, `remote-tab-refused`, `remote-tab-update`, `hosts-ts-row`.
+- View-only tabs (stage TV2, DESIGN §2 change; design/20 §20.3.4): a tab whose link to the device is a `View` client
+  (the device allows this window to watch, not to type) shows a second dim word after `ts` in the tab bar (`pauli ts
+  view`, no accent). A key typed in it, or a paste, is not sent and the hint says `view only · on HOST: haetty tailnet
+  allow THIS --input` (THIS is this machine's tailnet name; the command is run on HOST by the person). The session is
+  drawn at the session's own size, clipped at the right and bottom or padded with blank cells; the window never
+  resizes it. Nothing else changes: no accent colour, no pop-up, no sound. Reference frames `remote-tab-view`,
+  `remote-tab-view-hint`.
 - The sudo confirmation line (stage KC2, DESIGN §2 change, approved by the person 2026-12-27: the line as drawn;
   design/22 §22.4 and §22.8): while a `haetty sudo` request waits for the tab that is shown, the bottom row's hint
   place shows one line, right-aligned, where any hint shows (no row is added; it is painted over a hint):
@@ -289,7 +326,10 @@ away. Functions stay; what changes is when they are visible.
   closes. The window reads only while the screen is open: every 2 s, one question at a time for each machine, and
   never opens a connection or a login. No accent colour, no sound, no pop-up; a tab never shown the screen is
   unchanged, so existing frames are unchanged. Reference frames `fleet-list`, `fleet-waiting`, `fleet-as-of`,
-  `fleet-folded`.
+  `fleet-folded`. With `tailnet-discover = on`, a device of the person that refused or did not answer is one more
+  heading line, grey, with no rows, ending in `not allowed · on NAME: haetty tailnet allow THIS`, `haetty X (protocol
+  N) · update haetty on NAME` or `no haetty answered on the tailnet` (stage TV1, the person 2026-12-24, item 33 (a);
+  frame `fleet-tailnet`).
 - Choosing a machine (stage AD, DESIGN §2 change, approved AD-1 by the person 2026-12-14; design/16 §16.4): three small
   additions and nothing else. (1) The sidebar's Log section gets one line when `haetty task new` or `haetty handoff`
   with `--host any:A,B` started something from that tab: `chose pauli: 1 worker, load 0.2`, grey like the other Log
@@ -454,7 +494,8 @@ away. Functions stay; what changes is when they are visible.
   line. No shadows, gradients or rounded boxes inside the window. The sidebar has the terminal's own background and
   a 1 px low-contrast line on its left; section titles one step brighter (bold), items in the normal or dim grey; its
   only colours are state: an agent waiting for a permission answer shows `?` in colour 9, usage ≥ 80 % / ≥ 95 % as in
-  the status line. Nothing in it blinks or animates; running agents' elapsed times change once a second.
+  the status line. Nothing in it blinks or animates (a program view's cells are the program's, below); running
+  agents' elapsed times change once a second.
 - Tab bar: on the terminal's own background (no band); the active tab's
   text in the foreground colour with a thin line of that colour under its
   whole share (the font's stroke: 1 px at 100 %, 2 px at 200 %), other tabs'
@@ -486,14 +527,29 @@ away. Functions stay; what changes is when they are visible.
   the target (which stays in view) says so. A link's text and its target
   can differ, so the target is always shown before a click can open it
   (E5, as above).
-- No sounds, pop-ups or animations. Notifications: tab marker, and an OS
-  notification only when the window is unfocused.
+- No sounds, pop-ups or animations in haetty's own cells. Notifications: tab marker, and an OS
+  notification only when the window is unfocused. One exception the person chooses (stage LY5, approved 2026-12-25,
+  design/25 §25.5.5): a program view of the sidebar's panel exists only when the person's own config file names its
+  command (`panel-view.NAME.command`, file only) and runs only after the person's Enter on a line showing that
+  command. Its cells are that program's, drawn as it sends them like a tab's terminal (§2.5), so they may move; the
+  panel's title row, its line and every other cell stay haetty's. The program cannot sound (BEL ignored), notify
+  (OSC 9/777/99 dropped), set a title, write the clipboard (OSC 52), open a link, resize or open anything, or change
+  the layout. It is drawn at most `panel-view.NAME.fps` (10, at most 30) times a second and not at all while the
+  panel is folded or covered, the sidebar is hidden or undocked, or the window is minimised or occluded where the
+  platform reports it (X11 and macOS; Windows by its 0×0 size); on Wayland, which reports neither, the capped rate
+  continues while minimised. With no program view (the default) nothing in the window moves on an idle screen, as
+  before.
 - Numbers: fixed width, right-aligned, consistent units, no needless decimals.
 
 ### 2.3 Checks (report after implementation)
 - Layout changes without user input: 0.
 - Accent colours on an idle screen: 0.
-- With one tab: no element besides the terminal and the status line (or, from `sidebar-min-cols`, the sidebar).
+- With one tab: no element besides the terminal and the status line (or, from `sidebar-min-cols`, the sidebar; with
+  `git-strip = auto`, from 134 columns, the strip).
+- Strip and panel (stage LY): the chat's grid never changes with an event (`outer_layout::plan` takes only the
+  window, the settings and the person's state); with no program view, 0 cells change on an idle screen; with one,
+  only its cells, at most its fps, and 0 while hidden (a minimised window on Wayland is not seen as hidden: there at
+  most its fps).
 - Sidebar (stage PH): the terminal's grid never changes with an event (`sidebar::docked_cols` takes only the window
   and the settings); greys only on an idle screen and while agents run, the one exception a waiting agent's `?`
   (`sidebar` unit tests; reference frames `claude-sidebar`, `workers`).

@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 set -u
+msg=${1:-}
+[ -z "$msg" ] || [ ! -f "$msg" ] || msg=$(cd "$(dirname "$msg")" && pwd)/$(basename "$msg")
 top=$(git rev-parse --show-toplevel 2> /dev/null) || exit 0
 [ -z "${GIT_DIR:-}" ] || export GIT_WORK_TREE=$top
 cd "$top/haetty" 2> /dev/null || exit 0
@@ -32,5 +34,7 @@ fi
 if [ $rust = 1 ]; then
   bash tools/heavy.sh --label "pre-commit fmt+clippy $PWD" -- env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_PREFIX bash tools/hooks/cargo-checks.sh commit || fail=1
 fi
+echo "== pre-commit: protected areas"
+bash tools/hooks/protected.sh "$msg" || fail=1
 [ $fail = 0 ] || echo "pre-commit: NOT COMMITTED. Fix what is listed and commit again; never git commit --no-verify."
 exit $fail

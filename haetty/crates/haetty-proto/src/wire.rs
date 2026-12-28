@@ -68,6 +68,7 @@ pub enum Role {
     Observe,
     Report,
     Task,
+    View,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, Default)]
@@ -190,6 +191,7 @@ pub struct SessionInfo {
     pub scrollback: u64,
     pub messages: MessageMarks,
     pub pty: String,
+    pub program_mark: Option<ProgramMark>,
 }
 
 impl SessionInfo {
@@ -216,6 +218,7 @@ impl SessionInfo {
             scrollback: 0,
             messages: MessageMarks::default(),
             pty: String::new(),
+            program_mark: None,
         }
     }
 
@@ -443,6 +446,7 @@ pub struct ScreenView {
     pub text: Secret<String>,
     pub cursor: Option<(u16, u16)>,
     pub claude: Option<ObservedClaude>,
+    pub program_mark: Option<ProgramMark>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -508,6 +512,115 @@ pub enum Attention {
     None,
     Wait,
     Ask,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProgramKind {
+    Agy,
+    OpenCode,
+    Codex,
+}
+
+impl ProgramKind {
+    pub const ALL: [ProgramKind; 3] = [ProgramKind::Agy, ProgramKind::OpenCode, ProgramKind::Codex];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            ProgramKind::Agy => "agy",
+            ProgramKind::OpenCode => "opencode",
+            ProgramKind::Codex => "codex",
+        }
+    }
+
+    pub fn short(self) -> &'static str {
+        match self {
+            ProgramKind::Agy => "agy",
+            ProgramKind::OpenCode => "oc",
+            ProgramKind::Codex => "cx",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<ProgramKind> {
+        ProgramKind::ALL.into_iter().find(|k| k.name() == name)
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProgramState {
+    Working,
+    Waiting,
+    Asking,
+    Done,
+    Error,
+}
+
+impl ProgramState {
+    pub fn word(self) -> &'static str {
+        match self {
+            ProgramState::Working => "working",
+            ProgramState::Waiting => "waits",
+            ProgramState::Asking => "asks",
+            ProgramState::Done => "done",
+            ProgramState::Error => "error",
+        }
+    }
+
+    pub fn attention(self) -> Attention {
+        match self {
+            ProgramState::Asking => Attention::Ask,
+            ProgramState::Waiting | ProgramState::Done | ProgramState::Error => Attention::Wait,
+            ProgramState::Working => Attention::None,
+        }
+    }
+
+    pub fn busy(self) -> bool {
+        self == ProgramState::Working
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProgramSource {
+    Osc,
+    Hooks,
+    Events,
+}
+
+impl ProgramSource {
+    pub fn name(self) -> &'static str {
+        match self {
+            ProgramSource::Osc => "osc",
+            ProgramSource::Hooks => "hooks",
+            ProgramSource::Events => "events",
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ProgramMark {
+    pub program: ProgramKind,
+    pub state: ProgramState,
+    pub source: ProgramSource,
+    pub since_ms: u64,
+}
+
+#[derive(Clone, Default, PartialEq, Eq)]
+pub struct ProgramActivity {
+    pub model: Option<String>,
+    pub mode: Option<String>,
+    pub commands: Vec<String>,
+    pub files: Vec<String>,
+}
+
+impl ProgramActivity {
+    pub fn is_empty(&self) -> bool {
+        self.model.is_none() && self.mode.is_none() && self.commands.is_empty() && self.files.is_empty()
+    }
+}
+
+impl std::fmt::Debug for ProgramActivity {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "<activity: {} commands, {} files>", self.commands.len(), self.files.len())
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -790,42 +903,115 @@ pub enum WireEvent {
     ClipboardWrite(String),
     Notification { title: Option<String>, body: String },
     Progress(WireProgress),
-    ProgramStatus { state: String, kind: Option<String> },
+    ProgramStatus { state: String, kind: Option<String>, app: Option<String> },
     Exited { code: Option<u32>, signal: Option<String> },
     Error(String),
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub enum DaemonMsg {
-    Welcome { version: u32, daemon_pid: u32 },
-    Refused { reason: String },
+    Welcome {
+        version: u32,
+        daemon_pid: u32,
+    },
+    Refused {
+        reason: String,
+    },
     Sessions(Vec<SessionInfo>),
-    Created { req: u32, session: SessionId },
-    CreateFailed { req: u32, error: String },
+    Created {
+        req: u32,
+        session: SessionId,
+    },
+    CreateFailed {
+        req: u32,
+        error: String,
+    },
     Frame(Frame),
-    Event { session: SessionId, event: WireEvent },
-    Denied { what: String },
-    NoSession { session: SessionId },
-    Claude { session: SessionId, info: Box<ClaudeInfo> },
-    Edit { session: SessionId, edit: Option<Box<EditView>> },
+    Event {
+        session: SessionId,
+        event: WireEvent,
+    },
+    Denied {
+        what: String,
+    },
+    NoSession {
+        session: SessionId,
+    },
+    Claude {
+        session: SessionId,
+        info: Box<ClaudeInfo>,
+    },
+    Edit {
+        session: SessionId,
+        edit: Option<Box<EditView>>,
+    },
     Synced,
-    Events { events: Vec<LogEvent>, cursor: u64 },
+    Events {
+        events: Vec<LogEvent>,
+        cursor: u64,
+    },
     Screen(Box<ScreenView>),
-    ClaudeState { session: SessionId, info: Box<ClaudeInfo> },
-    SessionLog { session: SessionId, events: Vec<LogEvent> },
+    ClaudeState {
+        session: SessionId,
+        info: Box<ClaudeInfo>,
+    },
+    SessionLog {
+        session: SessionId,
+        events: Vec<LogEvent>,
+    },
     Health(DaemonHealth),
-    Rows { session: SessionId, rows: Secret<WireTextRows> },
-    Patches { session: SessionId, gen: u64, patches: Secret<Vec<WirePatch>> },
-    Ide { session: SessionId, proposal: Option<Box<IdeProposal>> },
-    MessageResult { req: u32, result: Result<u64, String> },
-    Messages { session: Option<SessionId>, messages: Vec<WireMessage> },
+    Rows {
+        session: SessionId,
+        rows: Secret<WireTextRows>,
+    },
+    Patches {
+        session: SessionId,
+        gen: u64,
+        patches: Secret<Vec<WirePatch>>,
+    },
+    Ide {
+        session: SessionId,
+        proposal: Option<Box<IdeProposal>>,
+    },
+    MessageResult {
+        req: u32,
+        result: Result<u64, String>,
+    },
+    Messages {
+        session: Option<SessionId>,
+        messages: Vec<WireMessage>,
+    },
     Outgoing(Box<WireMessage>),
-    Answer { req: u32, answer: crate::query::Answer },
-    ProcessEnd { req: u32, result: Result<EndSignal, String> },
+    Answer {
+        req: u32,
+        answer: crate::query::Answer,
+    },
+    ProcessEnd {
+        req: u32,
+        result: Result<EndSignal, String>,
+    },
+    Program {
+        session: SessionId,
+        mark: Option<ProgramMark>,
+    },
+    ProgramActivity {
+        session: SessionId,
+        model: Option<String>,
+        mode: Option<String>,
+        commands: Secret<Vec<String>>,
+        files: Secret<Vec<String>>,
+    },
     SudoAsk(Box<SudoAsk>),
-    SudoGone { id: u64 },
-    SudoGrant { id: u64 },
-    SudoResult { req: u32, outcome: SudoOutcome },
+    SudoGone {
+        id: u64,
+    },
+    SudoGrant {
+        id: u64,
+    },
+    SudoResult {
+        req: u32,
+        outcome: SudoOutcome,
+    },
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -1262,9 +1448,11 @@ pub fn event_to_wire(e: &SessionEvent) -> Option<WireEvent> {
             Progress::Indeterminate => WireProgress::Indeterminate,
             Progress::Paused(n) => WireProgress::Paused(n),
         }),
-        SessionEvent::ProgramStatus(p) => {
-            WireEvent::ProgramStatus { state: p.state.name().into(), kind: p.kind.map(|k| k.name().into()) }
-        }
+        SessionEvent::ProgramStatus(p) => WireEvent::ProgramStatus {
+            state: p.state.name().into(),
+            kind: p.kind.map(|k| k.name().into()),
+            app: p.app.map(|a| a.name().into()),
+        },
         SessionEvent::Exited(s) => WireEvent::Exited { code: s.code, signal: s.signal.clone() },
         SessionEvent::Error(e) => WireEvent::Error(e.clone()),
         SessionEvent::Wakeup | SessionEvent::Reply(_) => return None,
@@ -1285,10 +1473,12 @@ pub fn wire_to_event(e: WireEvent) -> SessionEvent {
             WireProgress::Indeterminate => Progress::Indeterminate,
             WireProgress::Paused(n) => Progress::Paused(n),
         }),
-        WireEvent::ProgramStatus { state, kind } => match ProgramStatus::from_names(&state, kind.as_deref()) {
-            Some(p) => SessionEvent::ProgramStatus(p),
-            None => SessionEvent::Error(format!("unknown program status {state}")),
-        },
+        WireEvent::ProgramStatus { state, kind, app } => {
+            match ProgramStatus::from_names(&state, kind.as_deref(), app.as_deref()) {
+                Some(p) => SessionEvent::ProgramStatus(p),
+                None => SessionEvent::Error(format!("unknown program status {state}")),
+            }
+        }
         WireEvent::Exited { code, signal } => SessionEvent::Exited(haetty_core::ExitStatus { code, signal }),
         WireEvent::Error(e) => SessionEvent::Error(e),
     }
@@ -1301,6 +1491,19 @@ mod tests {
     #[derive(Serialize, Deserialize, Debug, PartialEq)]
     enum HelloOf24 {
         Hello { magic: [u8; 4], version: u32, role: Role, name: String },
+    }
+
+    #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
+    enum RoleOfG5 {
+        Control,
+        Observe,
+        Report,
+        Task,
+    }
+
+    #[derive(Serialize, Deserialize, Debug, PartialEq)]
+    enum HelloOfG5 {
+        Hello { magic: [u8; 4], version: u32, role: RoleOfG5, name: String, via: Via },
     }
 
     #[test]
@@ -1327,7 +1530,7 @@ mod tests {
         let HelloOf24::Hello { version, .. } = read_msg::<HelloOf24>(&mut &buf[..]).unwrap();
         assert_eq!(version, VERSION, "a daemon of version 24 reads the version of a new Hello and refuses it");
 
-        for older in [25, 26, 27, 28, 29, 30, 31, 32, 33] {
+        for older in [25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36] {
             let mut buf = vec![];
             let hello = ClientMsg::Hello {
                 magic: MAGIC,
@@ -1340,7 +1543,7 @@ mod tests {
             assert_eq!(
                 read_hello(&mut &buf[..]).unwrap(),
                 HelloRead::Version(older),
-                "0.8.0 (25), T1·P-R1 (26), R3 (27), TS (28), FL (29), R8 (30), D1 (31), DF3 (32), TV2 (33) and G5 ({VERSION}) refuse each other"
+                "0.8.0 (25), T1·P-R1 (26), R3 (27), TS (28), FL (29), R8 (30), D1 (31), DF3 (32), TV2's branch before main (33), G5 with TV2 (34), RD1 (35), RD2 (36) and programs ({VERSION}) refuse each other"
             );
         }
 
@@ -1356,8 +1559,113 @@ mod tests {
     }
 
     #[test]
+    fn program_names_words_and_attention() {
+        for k in ProgramKind::ALL {
+            assert_eq!(ProgramKind::from_name(k.name()), Some(k));
+        }
+        assert_eq!(ProgramKind::from_name("claude"), None);
+        assert_eq!(ProgramKind::OpenCode.short(), "oc");
+        assert_eq!(ProgramKind::Codex.short(), "cx");
+        assert_eq!(ProgramKind::Agy.short(), "agy");
+        let words: Vec<_> = [
+            ProgramState::Working,
+            ProgramState::Waiting,
+            ProgramState::Asking,
+            ProgramState::Done,
+            ProgramState::Error,
+        ]
+        .map(|s| (s.word(), s.attention(), s.busy()))
+        .into();
+        assert_eq!(
+            words,
+            vec![
+                ("working", Attention::None, true),
+                ("waits", Attention::Wait, false),
+                ("asks", Attention::Ask, false),
+                ("done", Attention::Wait, false),
+                ("error", Attention::Wait, false),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_program_mark_travels_in_the_new_fields() {
+        let mark = ProgramMark {
+            program: ProgramKind::Codex,
+            state: ProgramState::Asking,
+            source: ProgramSource::Hooks,
+            since_ms: 7,
+        };
+        let msg = DaemonMsg::Program { session: "s".into(), mark: Some(mark) };
+        let mut buf = vec![];
+        write_msg(&mut buf, &msg).unwrap();
+        assert_eq!(read_msg::<DaemonMsg>(&mut &buf[..]).unwrap(), msg);
+        let info = SessionInfo { program_mark: Some(mark), ..SessionInfo::reduced("s".into()) };
+        let mut buf = vec![];
+        write_msg(&mut buf, &info).unwrap();
+        assert_eq!(read_msg::<SessionInfo>(&mut &buf[..]).unwrap().program_mark, Some(mark));
+        assert_eq!(SessionInfo::reduced("s".into()).program_mark, None);
+        let ev = WireEvent::ProgramStatus { state: "idle".into(), kind: None, app: Some("opencode".into()) };
+        let back = wire_to_event(ev);
+        assert!(matches!(
+            back,
+            SessionEvent::ProgramStatus(ProgramStatus { app: Some(haetty_core::StatusApp::OpenCode), .. })
+        ));
+    }
+
+    #[test]
+    fn program_activity_travels_as_the_last_daemon_message_and_prints_no_text() {
+        let msg = DaemonMsg::ProgramActivity {
+            session: "s".into(),
+            model: Some("m".into()),
+            mode: None,
+            commands: Secret(vec!["secret-command".into()]),
+            files: Secret(vec!["secret-file".into()]),
+        };
+        let mut buf = vec![];
+        write_msg(&mut buf, &msg).unwrap();
+        assert_eq!(read_msg::<DaemonMsg>(&mut &buf[..]).unwrap(), msg);
+        let shown = format!("{msg:?}");
+        assert!(!shown.contains("secret"), "{shown}");
+        let a = ProgramActivity { commands: vec!["secret-command".into()], ..Default::default() };
+        assert!(!format!("{a:?}").contains("secret") && !a.is_empty() && ProgramActivity::default().is_empty());
+    }
+
+    #[test]
     fn the_protocol_of_kc2_is_38() {
         assert_eq!(VERSION, 38);
+    }
+
+    #[test]
+    fn view_is_the_last_role_so_a_g5_peer_reads_every_older_role_alike_and_refuses_a_view_hello() {
+        let pairs = [
+            (Role::Control, RoleOfG5::Control),
+            (Role::Observe, RoleOfG5::Observe),
+            (Role::Report, RoleOfG5::Report),
+            (Role::Task, RoleOfG5::Task),
+        ];
+        for (now, g5) in pairs {
+            assert_eq!(postcard::to_stdvec(&now).unwrap(), postcard::to_stdvec(&g5).unwrap(), "{now:?}");
+            let mut buf = vec![];
+            let hello =
+                ClientMsg::Hello { magic: MAGIC, version: VERSION, role: now, name: "gui".into(), via: Via::Direct };
+            write_msg(&mut buf, &hello).unwrap();
+            let read = read_msg::<HelloOfG5>(&mut &buf[..]).unwrap();
+            assert_eq!(
+                read,
+                HelloOfG5::Hello { magic: MAGIC, version: VERSION, role: g5, name: "gui".into(), via: Via::Direct }
+            );
+        }
+        assert_eq!(postcard::to_stdvec(&Role::View).unwrap(), [4]);
+        let mut buf = vec![];
+        let view =
+            ClientMsg::Hello { magic: MAGIC, version: VERSION, role: Role::View, name: "gui".into(), via: Via::Direct };
+        write_msg(&mut buf, &view).unwrap();
+        assert!(read_msg::<HelloOfG5>(&mut &buf[..]).is_err(), "a G5 daemon cannot take View for another role");
+        assert_eq!(
+            read_hello(&mut &buf[..]).unwrap(),
+            HelloRead::Hello { role: Role::View, name: "gui".into(), via: Via::Direct }
+        );
     }
 
     fn sudo_messages() -> (Vec<ClientMsg>, Vec<DaemonMsg>) {

@@ -344,6 +344,24 @@ mod tests {
         std::fs::write(dir.join("config"), text).unwrap();
     }
 
+    fn link_dir(target: &Path, link: &Path) {
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(target, link).unwrap();
+        #[cfg(windows)]
+        {
+            let out =
+                std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(link).arg(target).output().unwrap();
+            assert!(out.status.success(), "mklink /J: {out:?}");
+        }
+    }
+
+    fn unlink_dir(link: &Path) {
+        #[cfg(unix)]
+        let _ = std::fs::remove_file(link);
+        #[cfg(windows)]
+        let _ = std::fs::remove_dir(link);
+    }
+
     #[test]
     fn a_list_key_takes_its_last_line_trimmed_without_empties_and_ignores_other_keys() {
         let t = "git-repos = /a, /b\nmcp-task-repos = /m\ngit-repos =  /c ,, /d ,\nfont = /x, /y\n";
@@ -409,14 +427,14 @@ mod tests {
         assert_eq!(resolve(&s(&base_dir.join("missing")), &l), same, "a folder that does not exist");
         assert_eq!(resolve(&s(&base_dir), &l), same, "no repository");
         assert_eq!(resolve(&"/a".repeat(3000), &l), same, "too long");
-        #[cfg(unix)]
-        {
-            std::os::unix::fs::symlink(&other, r.join("out")).unwrap();
-            assert_eq!(resolve(&s(&r.join("out")), &l), same, "a symlink out of the repository");
-            let link = base_dir.join("alias");
-            std::os::unix::fs::symlink(&r, &link).unwrap();
-            assert_eq!(resolve(&s(&link), &l), Ok(r.clone()), "a symlink to the listed repository resolves to it");
-        }
+        let out = r.join("out");
+        link_dir(&other, &out);
+        assert_eq!(resolve(&s(&out), &l), same, "a symlink out of the repository");
+        let link = base_dir.join("alias");
+        link_dir(&r, &link);
+        assert_eq!(resolve(&s(&link), &l), Ok(r.clone()), "a symlink to the listed repository resolves to it");
+        unlink_dir(&out);
+        unlink_dir(&link);
         haetty_testkit::remove_dir_all(&base_dir);
     }
 
@@ -630,18 +648,32 @@ mod tests {
         assert!(e.starts_with("git status"), "the subcommand is named, not the guard: {e}");
     }
 
-    #[cfg(unix)]
     #[test]
     fn status_changes_and_tree_never_run_the_repositorys_fsmonitor_program() {
         let base_dir = haetty_testkit::run_dir("gitq-fsmonitor");
         let Some(r) = repo(&base_dir, "repo") else { return };
         let marker = base_dir.join("fsmonitor-ran");
-        let hook = base_dir.join("hook.sh");
-        haetty_testkit::executable_script(
-            &hook,
-            format!("#!/bin/sh\necho ran >> '{}'\nprintf '\\0'\n", marker.display()),
-        );
-        assert!(sh(&r, &["config", "core.fsmonitor", &s(&hook)]));
+        #[cfg(unix)]
+        let hook = {
+            let hook = base_dir.join("hook.sh");
+            haetty_testkit::executable_script(
+                &hook,
+                format!("#!/bin/sh\necho ran >> '{}'\nprintf '\\0'\n", marker.display()),
+            );
+            hook
+        };
+        #[cfg(windows)]
+        let hook = {
+            let hook = base_dir.join("hook.exe");
+            let script = format!(
+                "[IO.File]::WriteAllText('{}', 'ran')\n[Console]::OpenStandardOutput().WriteByte(0)\n",
+                marker.display()
+            );
+            haetty_testkit::fake::named(&hook, &script);
+            hook
+        };
+        let hook_cfg = s(&hook).replace('\\', "/");
+        assert!(sh(&r, &["config", "core.fsmonitor", &hook_cfg]));
         std::fs::write(r.join("a.txt"), "two\n").unwrap();
         let _ = run_git(&r, &["status", "--porcelain=v1"], Instant::now() + TIME);
         assert!(marker.exists(), "the repository's own setting does start the program");
