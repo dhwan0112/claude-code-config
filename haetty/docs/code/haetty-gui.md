@@ -1664,7 +1664,10 @@ Tailscale on the Hosts screen (stage T1, design/14 §14.11, decision 14): what t
 - `haetty tailnet deny NAME` prints that the device's open connections end within 30 s (`deny_note`): the daemon closes the connections of a node that the new list no longer admits, and a closed remote tab takes the usual lost-link path (`link_lost`, retry steps `bridges::backoff`; the refusal `not allowed` then stops the retries, `view only` makes the next try a View).
 - `device_step` (TV2, RULES #154) comes after the unit steps: it asks which device may connect (a node name; empty or end of input skips) and what it may do (a bare Enter, `input` or `i` gives `--input`, `view` or `v` gives `--view`, any other answer writes nothing and exits 1), then hands both to `tailnetcli::run_with` as `allow NAME --input|--view`, the same code as `haetty tailnet allow` (StableID pinned from `tailscale status`, or the NOT pinned warning), which shows the `tailnet-allow` line and writes it only on a bare Enter. `plan_text` says the config changes only in this step. RULES #154 names this step (waiting item 39, the person 2026-12-26). `--uninstall` is not changed.
 - The unit's name is one per instance (`unit_name`), so a dev instance never touches the stable one's unit.
-- Windows (a Task Scheduler entry at logon) is not written yet.
+- Windows (records `history/2026-12-18-windows-tailnet.md`, `history/2026-12-29-windows-tailnet-run.md`): a Task Scheduler task instead of the unit, one per instance (`task_name`: `haetty-daemon`, `haetty-daemon-dev`). `task_xml` is its definition: a logon trigger and principal of this user's SID (`LeastPrivilege`, `InteractiveToken`, no password, no elevation), `IgnoreNew`, no time limit, restart on failure three times a minute apart, and the action `haetty.exe daemon` (for an instance `cmd.exe /d /s /c "set HAETTY_INSTANCE=NAME&& "EXE" daemon"`, refused when the path has a character cmd.exe would read). `run_task` reads whether the task exists (`schtasks /Query /TN NAME /XML`, which is also its old definition, kept as `NAME.task.bak.xml` in the state folder), shows the plan and the definition, and on a bare Enter writes the definition as UTF-16 (`utf16_file`) to a new file in the temp folder, runs `schtasks /Create /TN NAME /XML FILE /F` and `schtasks /Run /TN NAME`, and removes the file even when it failed. `schtasks` is `%SystemRoot%\System32\schtasks.exe`; the tests name another with `HAETTY_TEST_SCHTASKS` (read only with `HAETTY_TEST_TMP`).
+- On Windows `run_task` asks the same `device_step` after `/Run`, so the `tailnet-allow` line is written there too, on its own bare Enter.
+- `--uninstall` (Windows; on Linux it prints the two manual steps and exits 2): shows `schtasks /Delete /TN NAME /F` and runs it on a bare Enter; no task, nothing to do. A running daemon is not stopped.
+- `task_machine_steps` prints what stays the person's: the config lines, that the daemon must run as the Windows user who uses Tailscale, and that Windows Defender Firewall may ask about `haetty.exe`. haetty runs no firewall command.
 
 ### `crates/haetty-gui/src/tasks.rs`
 
@@ -2080,7 +2083,7 @@ Shell integration (DESIGN.md §13.8, stage PI): a zsh or bash shell tab keeps th
 
 ### `crates/haetty-gui/tests/tailnet.rs`
 
-Unix only. Stage TS: the daemon on the tailnet (design/14 §14.14.7). A real `haetty daemon` (dev instance in a test run folder, settings in a config file there) listens on 127.0.0.2; a fake LocalAPI (a Unix socket answering `status` and `whois` from fixtures chosen by the peer's address) stands for tailscaled; each client binds a source address of its own (127.0.0.3 and on), so one address is one kind of peer. Never a real tailscaled.
+Linux and Windows. Stage TS: the daemon on the tailnet (design/14 §14.14.7). A real `haetty daemon` (dev instance in a test run folder, settings in a config file there) listens on 127.0.0.2; a fake LocalAPI (a Unix socket, on Windows a named pipe of the test's own, answering `status` and `whois` from fixtures chosen by the peer's address) stands for tailscaled; each client binds a source address of its own (127.0.0.3 and on), so one address is one kind of peer. Never a real tailscaled. The module `sock` binds a client's source address, resets a connection and shrinks a receive buffer (libc, WinSock); `run` gives a session's program as a `sh` script and as the same Windows PowerShell script.
 
 Measurement, ignored in a normal run: `input_latency_local_socket_tailnet_and_bridge` starts three Control clients on the
 rig's daemon (the local socket, a TCP connection from `127.0.0.3` with `TCP_NODELAY` as `tsway` sets it, an in-process
@@ -2092,6 +2095,10 @@ timing from the send to the first wake-up whose snapshot has a moved cursor, 50 
 ### `crates/haetty-gui/tests/tailnet_setup.rs`
 
 Unix only. `haetty remote tailnet-setup` (stage TS, decision 33d): shows the unit and the commands and runs them only on a bare Enter; `loginctl` is never run. A fake `systemctl` and `loginctl` first on `PATH` record what was asked; the home is the test's own.
+
+### `crates/haetty-gui/tests/tailnet_setup_windows.rs`
+
+Windows only. The twin of `tailnet_setup.rs`: a fake `schtasks.exe` (`haetty_testkit::fake::named`, named by `HAETTY_TEST_SCHTASKS`) logs its arguments and copies the imported file; nothing is written or run without a bare Enter; Enter gives `/Query`, `/Create` with a UTF-16 file for this user's SID without elevation, `/Run`, the file removed and an old definition kept; a failing `/Create` is reported and nothing is run; `--uninstall` asks first and runs only `/Delete`.
 
 ### `crates/haetty-gui/tests/threads.rs`
 
