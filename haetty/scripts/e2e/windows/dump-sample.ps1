@@ -392,12 +392,13 @@ function Read-ScreenUtf8([string]$SessionId) {
             return ""
         }
         if (-not ($text.Wait(5000) -and $errText.Wait(5000))) { Bad "haetty screen" "its output did not end 5 s after it"; return "" }
+        $screenText = [string]$text.Result
         if ($cli.ExitCode -ne 0 -or $errText.Result.Trim()) {
             $script:LastScreenErr = $errText.Result.Trim()
         } else {
             $script:LastScreenErr = ""
         }
-        [string]$text.Result
+        $screenText
     } finally {
         $cli.Dispose()
     }
