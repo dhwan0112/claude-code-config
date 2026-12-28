@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use super::store::HostKey;
 
+pub const SSH: &str = "ssh.exe";
 const KEYSCAN: &str = "ssh-keyscan.exe";
 const ASK_FOR: &str = "10";
 const LIMIT: Duration = Duration::from_secs(25);
@@ -318,8 +319,10 @@ cat "$FAKE_DIR/keyscan.out"
     fn the_programs_come_from_the_system_folder_windows_names_and_from_no_variable() {
         let sys = system_dir().expect("the system directory");
         assert!(sys.is_absolute() && sys.join("kernel32.dll").is_file(), "{sys:?}");
-        if let Some(p) = program(KEYSCAN) {
-            assert_eq!(p, sys.join("OpenSSH").join(KEYSCAN));
+        for name in [SSH, KEYSCAN] {
+            if let Some(p) = program(name) {
+                assert_eq!(p, sys.join("OpenSSH").join(name));
+            }
         }
         assert_eq!(program("no-such-program.exe"), None);
         let code = include_str!("scan.rs");

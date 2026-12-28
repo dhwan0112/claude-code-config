@@ -72,6 +72,8 @@ mod app_sessions;
 mod app_settings;
 #[path = "app_sidebar.rs"]
 mod app_sidebar;
+#[path = "app_sudo.rs"]
+mod app_sudo;
 
 const CONFIRM: Duration = Duration::from_secs(3);
 const PROFILE_WAIT: Duration = Duration::from_millis(1500);
@@ -120,6 +122,7 @@ pub enum UserEvent {
     HostSessions(String, Option<Vec<SessionInfo>>),
     Git(crate::gitscreen::Event),
     Keychain(app_keychain::KcDone),
+    Sudo(crate::sudo::window::In),
 }
 
 #[derive(Debug)]
@@ -503,6 +506,7 @@ struct Win {
     cfg: crate::config::Config,
     settings_panel: Option<crate::settings::SettingsPanel>,
     kc: app_keychain::KcState,
+    sudo: app_sudo::SudoState,
     cfg_file: crate::config_edit::ConfigFile,
     font_list: Option<Vec<String>>,
     finder: crate::shells::Finder,
@@ -748,6 +752,7 @@ impl App {
             cfg: self.opts.config.clone(),
             settings_panel: None,
             kc: Default::default(),
+            sudo: Default::default(),
             cfg_file: crate::config_edit::ConfigFile::new(crate::config::file_path()),
             font_list: None,
             finder: crate::shells::Finder::start(),
@@ -2657,6 +2662,7 @@ impl Win {
         .build();
         self.inline_paint(&mut next);
         self.mark_selection(&mut next);
+        self.sudo_paint(&mut next);
         self.sidebar_hits = new_hits;
         if self.composed.as_ref().is_some_and(|s| (s.cols, s.rows) != (next.cols, next.rows)) {
             self.full = true;
@@ -2765,6 +2771,13 @@ impl Win {
             self.gear_away(false);
         }
         let plain_escape = code == Some(KeyCode::Escape) && self.mods.is_empty();
+        if ev.repeat && plain_escape && self.swallowed.contains(&KeyCode::Escape) {
+            return;
+        }
+        if ev.state == ElementState::Pressed && self.sudo_key(code, plain_escape) {
+            self.swallowed.insert(KeyCode::Escape);
+            return;
+        }
         if ev.state == ElementState::Pressed
             && plain_escape
             && self.sel.is_some()
@@ -3301,7 +3314,8 @@ impl Win {
         let hint = self.hint.as_ref().filter(|_| !self.daemon_lost).map(|(_, t)| *t + CONFIRM);
         let select = self.select_tick(now);
         let links = self.links_tick(now);
-        [hint, relayout, update, sidebar, dock, procs, fleet, beat, select, links].into_iter().flatten().min()
+        let sudo = self.sudo_tick(now);
+        [hint, relayout, update, sidebar, dock, procs, fleet, beat, select, links, sudo].into_iter().flatten().min()
     }
 }
 
@@ -3497,6 +3511,10 @@ impl ApplicationHandler<UserEvent> for App {
             }
             UserEvent::Keychain(d) => {
                 win.kc_done(d);
+                return;
+            }
+            UserEvent::Sudo(e) => {
+                win.sudo_event(e);
                 return;
             }
         };

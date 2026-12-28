@@ -34,6 +34,10 @@ impl std::fmt::Debug for KcDone {
 }
 
 impl Win {
+    pub(super) fn kc_busy(&self) -> bool {
+        self.kc.worker.is_some()
+    }
+
     pub(super) fn kc_refresh(&mut self) {
         let available = keychain::platform().available();
         let (made, items, broken) = match Store::load(&Store::path()) {
@@ -177,7 +181,7 @@ impl Win {
 }
 
 #[cfg(windows)]
-fn window_handle(w: &winit::window::Window) -> isize {
+pub(super) fn window_handle(w: &winit::window::Window) -> isize {
     use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
     match w.window_handle().map(|h| h.as_raw()) {
         Ok(RawWindowHandle::Win32(h)) => h.hwnd.get(),
@@ -186,6 +190,6 @@ fn window_handle(w: &winit::window::Window) -> isize {
 }
 
 #[cfg(not(windows))]
-fn window_handle(_: &winit::window::Window) -> isize {
+pub(super) fn window_handle(_: &winit::window::Window) -> isize {
     0
 }

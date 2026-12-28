@@ -1,3 +1,7 @@
+pub mod line;
+pub mod plan;
+pub mod window;
+
 use crate::keychain::{plain_name, MAX_HOST, MAX_USER};
 
 pub fn target(text: &str) -> Result<(Option<&str>, &str), &'static str> {
