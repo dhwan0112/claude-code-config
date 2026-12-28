@@ -964,6 +964,34 @@ $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File panes.ps1 -Exe C:\.
   `efac9f67`) without that commit.
 - Not ported: section (3) pointer click focus checks (skipped with an `INFO` line in quiet mode) and the frame PNG
   dumps.
+### `scripts/e2e/windows/settings-look.ps1`
+
+Captures the 13 keyboard-driven settings-panel, status-row, narrow-layout, and theme PNG dumps from `HAETTY_DUMP_FRAME`
+on Windows (of the 14 in Linux `settings-look.sh`). Runs while the PC is in use on a quiet desktop (`Start-Quiet`,
+`Quiet-Chord`, and `Quiet-Keys` from `quiet.ps1`); no pointer input is sent and the desktop in use is untouched.
+
+```text
+$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; $env:HAETTY_KEEP_RUN = "1"
+pwsh -File settings-look.ps1 -Exe C:\...\haetty.exe
+```
+
+- Copies `-Exe` (and `haetty-headless.exe` if beside it) into `$W\bin\` before running, passes `--observe-new-tabs true`
+  so `haetty screen` can confirm each tab rendered before dumping, writes `ps-*.png` into `$W\out` by default (kept
+  after a passing run when `HAETTY_KEEP_RUN=1` or when `HAETTY_RUN` was pre-created; an explicit `-Out` is checked with
+  `Assert-HaettyPath`, which requires a path inside `$env:HAETTY_RUN`), locates `"Claude Code session id"` by name in
+  `last.tsv`'s `Columns:` header line, reads CLI stdout asynchronously before bounded `WaitForExit`, holds
+  `[Diagnostics.Process]` handles (`$script:OwnedByPid`, opening `.Handle` before checking `HasExited`, `StartTime`,
+  path, or `ParentProcessId`) for every owned window, daemon, and child process across all six window launches, and ends
+  with `exit (Get-HaettyFailed)`.
+- Verifies and dumps 13 multi-colour PNGs: `ps-1-claude-gear-no-status-yet.png`, `ps-2-claude-gear-with-status.png`
+  (checking `statusline` reached `last.tsv` and changed the frame), `ps-3-panel-{appearance,font,window,terminal,claude-code,advanced}.png`
+  (checking `settings: opened` and `settings: closed` in `gui.log` and that each `Tab` press changed the rendered frame
+  from the preceding frame), `ps-4-shell-pointer-away.png`, `ps-6-panel-narrow.png` (`46x14`, narrower than the `80x14`
+  dump, also checking `settings: closed`), and `ps-7-theme-{ibm-5153-cga,ibm-5153-cga-black,haetty-classic}.png` (all
+  three pairwise distinct, each checking `settings: closed`).
+- Skipped (`INFO`): `ps-5-shell-pointer-at-corner.png`, because by code reading of Win32 and `winit` (not measured by
+  this script) `TrackMouseEvent` posts `WM_MOUSELEAVE` when the real cursor is outside a quiet-desktop window, which
+  triggers `CursorLeft` -> `gear_away(true)` and clears the hover gear before the frame dump.
 
 ### `scripts/e2e/windows/held.ps1`
 
