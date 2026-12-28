@@ -17,6 +17,20 @@
   §14.15.9 (W1 to W4, waiting item 128). Until then README's "bridge-only" sentence and the refusal stay as they are;
   the refusal's wording is fixed separately on `windows/2026-12-19-choices` (`fddeafe2`).
 
+## The person's answer to item 128 (W1 to W4)
+
+- Asked by the coordinator as its item 82, with the Korean text of each option and its cost, and with its notes that
+  W1 (a) may bite on a `git push` from a remote tab (no stored credentials in a key login) and that (b) can be added
+  later, and that W2 (i)'s `--activate` from afar changes the Start menu's version on that PC, shown before Enter. The
+  question, verbatim: "결재 82에서 W1 (a), W2 (i), W3 (i), W4 (i)로 진행하고, kramers의 programs 세션이
+  `haetty/remote-install-win` 가지를 origin에 push해도 될까요?"
+- The answer, verbatim, typed in the coordinator's window and relayed under the person's standing instruction:
+  "전부 승인. 푸쉬도 승인".
+- Decided: W1 (a), the bridge starts the daemon as today, its limits named in the plan and README; W2 (i), the PC's
+  own `%LOCALAPPDATA%\Programs\haetty` and `current`; W3 (i), recognised by `ssh-host.NAME.shell = cmd | powershell`,
+  with a hint when the POSIX probe fails the way cmd does; W4 (i), an administrator account is installed, with the
+  plan's line on the elevated daemon. And this session pushes `haetty/remote-install-win` to origin (not main).
+
 ## Sources read for the design
 
 - The code at `f3ff0553`: `crates/haetty-gui/src/remote_install.rs`, `remote.rs`, `bridges.rs`, `hostrun.rs`,

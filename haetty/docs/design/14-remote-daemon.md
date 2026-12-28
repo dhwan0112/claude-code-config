@@ -1052,6 +1052,9 @@ kramers; the Windows PC adds the real checks.
 
 ### 14.15.9 What the person decides
 
+**Decided (the person, 2026-12-29, "전부 승인"): W1 (a), W2 (i), W3 (i), W4 (i)**
+([history/2026-12-29-remote-install-win.md](../history/2026-12-29-remote-install-win.md)).
+
 W1. **What keeps the daemon on a Windows host:** (a) the bridge, as today, its limits named; (b) the logon task of
     33d, offered by the install; (c) an `HKCU` Run entry. **Recommendation: (a)**, with (b) left to `tailnet-setup`.
 
