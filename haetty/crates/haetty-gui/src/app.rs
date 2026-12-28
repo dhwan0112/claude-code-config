@@ -324,8 +324,16 @@ impl Tab {
         self.program_mark.filter(|_| self.claude.is_none() && self.exited.is_none())
     }
 
+    fn shell_pid(&self) -> Option<u32> {
+        running_only(self.exited, self.session.handle.pid())
+    }
+
+    fn outside_integration(&self) -> bool {
+        self.claude.is_none() && running_only(self.exited, Some(self.unintegrated)) == Some(true)
+    }
+
     fn program_id(&self) -> Option<ProgramId> {
-        if self.claude.is_some() || haetty_cc::settings::is_claude(&self.spec.program) || self.unintegrated {
+        if self.claude.is_some() || haetty_cc::settings::is_claude(&self.spec.program) || self.outside_integration() {
             return Some(ProgramId::Claude);
         }
         if let Some(m) = self.program_mark() {
@@ -3533,6 +3541,10 @@ impl Win {
     }
 }
 
+fn running_only<T>(exited: Option<Option<u32>>, of: Option<T>) -> Option<T> {
+    of.filter(|_| exited.is_none())
+}
+
 fn attach_remote_on(
     client: &Client,
     id: &str,
@@ -4314,6 +4326,16 @@ fn diff_key(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn an_ended_tab_has_no_process_to_look_at_and_keeps_no_claude_mark() {
+        use super::running_only;
+        assert_eq!(running_only(None, Some(4242)), Some(4242), "a running shell");
+        for ended in [None, Some(0), Some(1)] {
+            assert_eq!(running_only(Some(ended), Some(4242)), None, "the id may be another program's by now");
+            assert_eq!(running_only(Some(ended), Some(true)), None, "what the last look saw ended with the tab");
+        }
+    }
+
     #[test]
     fn a_local_tab_knows_its_shells_process_and_a_remote_one_does_not() {
         use haetty_proto::paths::Endpoint;
