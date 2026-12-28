@@ -2037,6 +2037,7 @@ impl Config {
     }
 
     pub fn apply_file(&mut self, text: &str, keys: &mut crate::keymap::Keymap) -> Vec<String> {
+        let text = text.strip_prefix('\u{feff}').unwrap_or(text);
         let mut bad = vec![];
         for (n, kv) in theme::lines(text) {
             let r = kv.and_then(|(k, v)| match k {
@@ -2605,6 +2606,32 @@ mod tests {
         let (c, _) = read("background = #000001\ntheme = haetty classic\nbackground = #000002\n");
         assert_eq!(c.value("background").as_deref(), Some("#000002"));
         assert_eq!(c.colors.len(), 2);
+    }
+
+    #[test]
+    fn apply_file_skips_one_leading_byte_order_mark() {
+        let read = |text: &str| {
+            let mut c = Config::default();
+            let bad = c.apply_file(text, &mut crate::keymap::Keymap::default());
+            (c, bad)
+        };
+        let (c, bad) = read("\u{feff}observe-new-tabs = yes\r\nnew-tab-program = pwsh -NoLogo\r\n");
+        assert!(bad.is_empty(), "{bad:?}");
+        assert!(c.observe_new_tabs);
+        assert_eq!(c.new_tab_program, "pwsh -NoLogo");
+
+        let (c, bad) = read("\u{feff}new-tab-program = pwsh -NoLogo\n");
+        assert!(bad.is_empty(), "{bad:?}");
+        assert_eq!(c.new_tab_program, "pwsh -NoLogo");
+
+        let (c, bad) = read("\u{feff}\u{feff}observe-new-tabs = yes\n");
+        assert!(!c.observe_new_tabs);
+        assert_eq!(bad, vec!["line 1: unknown setting \"\\u{feff}observe-new-tabs\""]);
+
+        let (c, bad) = read("observe-new-tabs = yes\n\u{feff}restore-tabs = no\n");
+        assert!(c.observe_new_tabs);
+        assert!(c.restore_tabs);
+        assert_eq!(bad, vec!["line 2: unknown setting \"\\u{feff}restore-tabs\""]);
     }
 
     #[test]

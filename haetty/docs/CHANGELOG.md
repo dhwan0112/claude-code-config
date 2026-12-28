@@ -62,6 +62,10 @@ about 300 ms after the first frame, and keys typed in between are dropped (the p
 at the same moment: creating the lock file while the other writer deleted it gave "access denied", which ended the
 write instead of waiting for the lock (`windows/2026-12-24-wincheck`).
 
+**Fixed: a config file saved with a UTF-8 byte-order mark keeps its first line.** Editors and commands on Windows that
+start a UTF-8 file with U+FEFF (Notepad, Windows PowerShell 5.1's `Set-Content -Encoding utf8`) no longer lose line 1
+as `unknown setting "\u{feff}…"` (`windows/2026-12-28-config-bom`).
+
 **Checks:**
 - `scripts/e2e/windows/daemon-crash.ps1` and `daemon-kill-shells.ps1` open their window on a desktop of their own too
   (`quiet.ps1`), so they run while the PC is in use.
