@@ -333,3 +333,12 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
    - OQ1: unchanged; no screen. The task title `qN: <title>` already shows the item in the sidebar. design/27
      §27.13.3 lists the screen candidates (the Workers words, a brake key) with recommendations.
 
+128. **A Windows host as a `remote install` target: W1 to W4** (2026-12-29, decision 7 reopened,
+   `history/2026-12-29-remote-install-win.md`, `design/14-remote-daemon.md` §14.15.9).
+   - Needed: W1, what keeps the daemon on a Windows host (recommended: (a) the bridge, as today, its limits named);
+     W2, where it installs (recommended: (i) the PC's own `%LOCALAPPDATA%\Programs\haetty` and `current`); W3, how a
+     Windows host is recognised (recommended: (i) `ssh-host.NAME.shell = cmd | powershell`, with a hint); W4, an
+     administrator account (recommended: (i) install, with a plan line on the elevated daemon).
+   - Follows: the code, unit tests and the fake-ssh e2e on `haetty/remote-install-win` as §14.15.4 to §14.15.7 say,
+     with the answers chosen; no protected file. Then the Windows PC's real checks (the record's list of eight).
+

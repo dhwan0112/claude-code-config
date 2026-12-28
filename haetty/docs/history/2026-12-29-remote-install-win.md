@@ -1,0 +1,51 @@
+# Windows as a `remote install` target: decision 7 reopened (2026-12-29)
+
+## The reopening
+
+- Decision 7 of [2026-12-19-decisions.md](2026-12-19-decisions.md) (§8, row C7): "A Windows machine as a `remote
+  install` target: bridge-only"; nothing was built, and README says a Windows host is bridge-only.
+- On 2026-12-29 the coordinating session (개발총괄) asked this session to build a Windows remote install. This session
+  stopped, because that would reverse decision 7, and asked for the person's word. The coordinator then put the
+  question to the person as its item 81, in these words: "결정 7을 다시 열지 여부 … 바꾸지 않음 (권고): 설계 기록과
+  거절 문구 정리만 합니다. … 바꿈: haetty/remote-install-win 가지에 설계, 코드, 단위 시험, 가짜 ssh 시험을
+  만듭니다(보호 영역과 실제 호스트 없이)."
+- The person's answer, verbatim, typed to the coordinator and relayed here: "바꾸는 방향으로 설계 재고 승인".
+- Read as: decision 7 is reopened towards the change, and the work starts with the design thought through again. The
+  coordinator told the person this reading so that they can correct it.
+- What follows: the design is [design/14 §14.15](../design/14-remote-daemon.md), on branch `haetty/remote-install-win`
+  from main `f3ff0553`. Code, unit tests and the fake-ssh e2e follow on the same branch after the person answers its
+  §14.15.9 (W1 to W4, waiting item 128). Until then README's "bridge-only" sentence and the refusal stay as they are;
+  the refusal's wording is fixed separately on `windows/2026-12-19-choices` (`fddeafe2`).
+
+## Sources read for the design
+
+- The code at `f3ff0553`: `crates/haetty-gui/src/remote_install.rs`, `remote.rs`, `bridges.rs`, `hostrun.rs`,
+  `crates/haetty-update/src/{layout,exact,flow,archive,manifest}.rs`, `crates/haetty-proto/src/{client,bridge,
+  transport,paths,product}.rs`, `crates/haetty-daemon/src/lib.rs` (the proxy folder, idle exit), `tools/release.sh`,
+  `tools/install-stable.ps1` (read only), `scripts/e2e/remote-install.sh`, `scripts/e2e/windows/remote-install.ps1`.
+- Win32-OpenSSH's source (PowerShell/openssh-portable, branch `latestw_all`): `w32-doexec.c` (the shell's command
+  line, the session job with `KILL_ON_JOB_CLOSE | BREAKAWAY_OK`), `win32_usertoken_utils.c` (key login as an S4U
+  network logon), `pwd.c` (DefaultShell), `contrib/win32/openssh/sshd_config` (the sftp subsystem,
+  `administrators_authorized_keys`).
+- Microsoft Learn: OpenSSH server configuration and key management; MS-TSCH task registration checks (a standard user
+  may register a logon trigger for themselves); `TASK_LOGON_TYPE`; named pipe security and kernel object namespaces
+  (pipes have no per-session namespace); the `Run` and `RunOnce` keys; the 8191-character cmd line limit.
+- Win32-OpenSSH issues #1032 (breakaway) and #1195 (children killed with the session, by design).
+- Nothing was connected to; no Windows host, no credential.
+
+## Checks on a real Windows host
+
+Only the Windows PC can run these, against Windows' own OpenSSH server (a system install, the person's):
+
+1. `LOCALAPPDATA`, `USERPROFILE` and `APPDATA` are set in a non-interactive key-login session (`ssh HOST set`).
+2. A file sent through stdin to `powershell -NoProfile -NonInteractive -EncodedCommand …` arrives byte for byte (a
+   sha256 round trip), with DefaultShell cmd and with DefaultShell PowerShell.
+3. A junction made and renamed from such a session (`current.new.<n>` to `current`), and read by the person's window.
+4. A daemon started by `haetty bridge` over ssh survives the end of the ssh connection.
+5. The person's own window on that PC reaches that daemon, and the reverse: a bridge reaches the daemon the window
+   started.
+6. The same with an administrator account: whether the window (medium integrity) can open the pipe of a daemon
+   started over ssh (high integrity).
+7. `haetty.exe bridge` (a GUI-subsystem exe) carries the protocol over Windows OpenSSH's stdio with `shell = cmd` and
+   `shell = powershell` (README: "not yet verified against a real Windows server").
+8. The first start of the copied `haetty.exe` brings no SmartScreen prompt; Defender's scan time.
