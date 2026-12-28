@@ -335,8 +335,9 @@ function Invoke-FilledCase([string]$HelperExe, [int]$Tabs) {
     $sep = [string][char]0x1f
     $savedArgs = "fill${sep}12000"
     $sb = New-Object System.Text.StringBuilder
+    $dirField = $W.Replace('\', '\\'); $exeField = $HelperExe.Replace('\', '\\')
     for ($idx = 2; $idx -le $Tabs; $idx++) {
-        [void]$sb.Append("tab$idx`t$W`t$HelperExe`t$savedArgs`t`t0`t0`n")
+        [void]$sb.Append("tab$idx`t$dirField`t$exeField`t$savedArgs`t`t0`t0`n")
     }
     Write-Lf "$W\state\tabs\last.tsv" $sb.ToString()
     $env:HAETTY_LOG = "info"
@@ -377,6 +378,10 @@ function Invoke-FilledCase([string]$HelperExe, [int]$Tabs) {
     $st = Status-Obj
     $sessCount = if ($st -and $st.sessions) { @($st.sessions).Count } else { 0 }
     Write-Host "  sessions $sessCount; GUI $gCpuMs ms CPU, PrivateBytes $gPrivKb kB; daemon $dCpuMs ms CPU, PrivateBytes $dPrivKb kB, $dThreads threads"
+    if ($sessCount -ne $Tabs) {
+        Write-Host "  measure.ps1: $sessCount session(s) where $Tabs were asked for; the numbers above are not for $Tabs tab(s)"
+        $script:missing++
+    }
     Stop-Case $gid
 }
 

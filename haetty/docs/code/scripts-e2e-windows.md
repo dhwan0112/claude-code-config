@@ -989,7 +989,8 @@ pwsh -NoProfile -File scripts\e2e\windows\measure.ps1 -Exe C:\...\haetty.exe [-L
   `/proc/self/status` for `RssAnon` and spawns `sh -c`); (4) `SKIP` line for `claude 1` (stays isolated from the real
   Claude Code login per RULES 150) followed by 1, 2, and 4 scrollback-filled 120x36 tabs reporting 30 s idle CPU ms,
   `PrivateMemorySize64` kB, and daemon thread count; (5) 120x36 `HAETTY_LOG=trace` typing draw median / p95 / max ms.
-- Exits non-zero if a build, measurement child, or leftover-process teardown fails.
+- Exits non-zero if a build, measurement child, or leftover-process teardown fails, or if a filled case has another
+  number of sessions than tabs asked for.
 
 Quiet mode (`lib.ps1`): with `HAETTY_E2E_QUIET=1`, `Start-Gui` and `kit.ps1`'s `Open-Gui` start the window on the
 desktop `haetty-e2e-quiet-PID` (`Start-Quiet` of `quiet.ps1`), `Require-Idle` does not wait for an idle desktop,
