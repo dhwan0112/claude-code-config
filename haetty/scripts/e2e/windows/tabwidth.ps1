@@ -489,8 +489,8 @@ function Start-TabWidthGui([string[]]$ExtraArgs) {
     Remove-Item -LiteralPath "$W\f.ppm" -Force -ErrorAction SilentlyContinue
     $words = @($Exe) + $ExtraArgs + (Engine-Args) + @($EchoExe)
     $guiProc = Start-Quiet $words "$W\work"
+    $gid = [int]$guiProc.Id
     Track-Proc $guiProc $Exe
-    $gid = $guiProc.Id
     $up = Wait-For 20 {
         (Has-Window $gid) -and ((Daemon-Pid) -gt 0) -and (@(Sessions-Ordered).Count -ge 1) -and
         ([TabWidthPpmPng]::HashComplete("$W\f.ppm") -ne "") -and (Read-Geom $gid)
