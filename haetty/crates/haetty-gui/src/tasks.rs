@@ -418,13 +418,18 @@ mod tests {
         let dir = r.parent().unwrap().join("tasks");
         let top = r.to_string_lossy().into_owned();
         let draft = |n: usize| Draft { title: format!("job {n}"), ..Default::default() };
+        let make = |n: usize| {
+            let end = Instant::now() + Duration::from_secs(60);
+            loop {
+                match create_by(&dir, &draft(n), &top, "main", "bot", Some(3)) {
+                    Err(e) if e == "another task is being made: try again" && Instant::now() < end => {}
+                    r => return r.unwrap(),
+                }
+            }
+        };
         let made: Vec<Task> = std::thread::scope(|s| {
-            let hs: Vec<_> = (0..2)
-                .map(|n| {
-                    let (dir, top, d) = (&dir, &top, draft(n));
-                    s.spawn(move || create_by(dir, &d, top, "main", "bot", Some(3)).unwrap())
-                })
-                .collect();
+            let make = &make;
+            let hs: Vec<_> = (0..2).map(|n| s.spawn(move || make(n))).collect();
             hs.into_iter().map(|h| h.join().unwrap()).collect()
         });
         assert_ne!(made[0].id, made[1].id);
