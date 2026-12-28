@@ -461,7 +461,7 @@ function Measure-TopThreeRows {
 }
 
 try {
-    Write-Lf "$W\cfg\config" "observe-new-tabs = true`n"
+    Write-Lf "$cfgDir\config" "observe-new-tabs = true`n"
     $ptArg = $Pt.ToString([Globalization.CultureInfo]::InvariantCulture)
     $words = @($Exe, "--restore-tabs", "false", "--start-folder", "launch", "--font-size", $ptArg, "--cols", "40", "--rows", "6") + (Engine-Args) + @($SampleProgExe)
     $guiProc = Start-Quiet $words $W
