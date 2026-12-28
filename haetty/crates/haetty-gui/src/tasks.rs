@@ -132,7 +132,7 @@ fn git(top: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
 }
 
 const LOCK_STALE: Duration = Duration::from_secs(60);
-const LOCK_WAIT: Duration = Duration::from_secs(15);
+const LOCK_WAIT: Duration = if cfg!(test) { Duration::from_secs(1) } else { Duration::from_secs(15) };
 const DENIED_WAIT: Duration = Duration::from_secs(1);
 
 pub struct Lock(PathBuf);
@@ -171,13 +171,13 @@ pub fn lock(dir: &Path) -> Result<Lock, String> {
                     .ok()
                     .and_then(|t| t.elapsed().ok())
                     .is_some_and(|age| age > LOCK_STALE);
-                if old || holder_ended(&path) {
-                    let _ = std::fs::remove_file(&path);
-                } else if Instant::now() >= end {
-                    return Err("another task is being made: try again".into());
-                } else {
-                    std::thread::sleep(Duration::from_millis(50));
+                if (old || holder_ended(&path)) && std::fs::remove_file(&path).is_ok() {
+                    continue;
                 }
+                if Instant::now() >= end {
+                    return Err("another task is being made: try again".into());
+                }
+                std::thread::sleep(Duration::from_millis(50));
             }
             Err(e) if held_while_deleted(&e) && denied.get_or_insert_with(Instant::now).elapsed() < DENIED_WAIT => {
                 std::thread::sleep(Duration::from_millis(10));
@@ -452,6 +452,27 @@ mod tests {
         let l = lock(&dir).unwrap();
         drop(l);
         assert!(!p.exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_old_lock_that_cannot_be_removed_ends_in_the_error_after_the_wait() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = haetty_testkit::run_dir("tasks-stuck-lock").join("tasks");
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join(".lock");
+        std::fs::write(&p, "1\n").unwrap();
+        let old = std::time::SystemTime::now() - Duration::from_secs(600);
+        std::fs::File::options().write(true).open(&p).unwrap().set_modified(old).unwrap();
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o555)).unwrap();
+        let t0 = Instant::now();
+        let r = lock(&dir);
+        let took = t0.elapsed();
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(r.is_err());
+        assert!(took >= LOCK_WAIT && took < LOCK_WAIT + Duration::from_secs(3), "{took:?}");
+        assert!(p.exists());
+        haetty_testkit::remove_dir_all(dir.parent().unwrap());
     }
 
     #[test]
