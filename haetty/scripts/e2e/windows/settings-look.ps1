@@ -311,9 +311,19 @@ function Run-CliUtf8([string[]]$Arguments, [string]$Stdin = $null, [hashtable]$E
     try {
         if ($null -ne $Stdin) { $cli.StandardInput.Write($Stdin) }
         $cli.StandardInput.Close()
-        $txt = $cli.StandardOutput.ReadToEnd()
-        [void]$cli.WaitForExit(10000)
-        [string]$txt
+        $outTask = $cli.StandardOutput.ReadToEndAsync()
+        $ended = $cli.WaitForExit(30000)
+        if (-not $ended) {
+            try { $cli.Kill() } catch {}
+            [void]$cli.WaitForExit(5000)
+            Bad "haetty cli" "timed out after 30 s ($($Arguments -join ' '))"
+            return ""
+        }
+        if ($outTask.Wait(5000)) {
+            return [string]$outTask.Result
+        }
+        Bad "haetty cli" "stdout stayed open for 5 s ($($Arguments -join ' '))"
+        ""
     } finally {
         $cli.Dispose()
     }
@@ -386,6 +396,13 @@ function Win-Logged([string]$Sub) {
     if ($script:WinLogStart -ge $all.Count) { return 0 }
     @($all[$script:WinLogStart..($all.Count - 1)] | Where-Object { $_.Contains($Sub) }).Count
 }
+function Session-Column([string[]]$Lines) {
+    $mark = [string][char]35
+    $head = @($Lines | Where-Object { $_.StartsWith($mark) -and $_.Contains("Columns: ") } | Select-Object -First 1)
+    if (-not $head.Count) { return -1 }
+    $names = @($head[0].Substring($head[0].IndexOf("Columns: ") + 9) -split ', ')
+    [Array]::IndexOf($names, "Claude Code session id")
+}
 function Last-HasSessionId([string]$WantId) {
     $lastFile = "$W\state\tabs\last.tsv"
     if (-not (Test-Path -LiteralPath $lastFile)) { return $false }
@@ -393,10 +410,14 @@ function Last-HasSessionId([string]$WantId) {
         $fs = [IO.File]::Open($lastFile, "Open", "Read", "ReadWrite, Delete")
         try {
             $txt = (New-Object IO.StreamReader $fs, ([Text.Encoding]::UTF8)).ReadToEnd()
-            foreach ($ln in @($txt -split "`r?`n")) {
-                if (-not $ln -or $ln.StartsWith(([string][char]35))) { continue }
+            $lines = @($txt -split "`r?`n")
+            $at = Session-Column $lines
+            if ($at -lt 0) { return $false }
+            $mark = [string][char]35
+            foreach ($ln in $lines) {
+                if (-not $ln -or $ln.StartsWith($mark)) { continue }
                 $cols = $ln -split "`t"
-                if ($cols.Count -gt 6 -and $cols[6] -ceq $WantId) { return $true }
+                if ($cols.Count -gt $at -and $cols[$at] -ceq $WantId) { return $true }
             }
             $false
         } finally { $fs.Dispose() }
@@ -448,7 +469,7 @@ function Send-ClaudeStatus([string]$SessTag) {
 function Start-LookWindow([int]$Cols, [int]$Rows, [string]$ProgExe, [string]$WantText) {
     $script:WinLogStart = @(Log-Lines).Count
     Remove-Item -LiteralPath "$W\f.ppm" -Force -ErrorAction SilentlyContinue
-    $words = @($Exe, "--restore-tabs", "false", "--start-folder", "launch", "--cols", "$Cols", "--rows", "$Rows") + (Engine-Args) + @($ProgExe)
+    $words = @($Exe, "--restore-tabs", "false", "--observe-new-tabs", "true", "--start-folder", "launch", "--cols", "$Cols", "--rows", "$Rows") + (Engine-Args) + @($ProgExe)
     $guiProc = Start-Quiet $words $W
     Track-Proc $guiProc $Exe
     $gid = $guiProc.Id
@@ -518,7 +539,7 @@ try {
     $wShell = 0
     $png4 = Dump-Png "4-shell-pointer-away" ([ref]$wShell)
     if ($png4) { Ok "dumped multi-colour ps-4-shell-pointer-away.png" } else { Bad "dump 4" "missing or single-colour shell frame" }
-    Write-Host "INFO skipped ps-5-shell-pointer-at-corner.png: on the quiet desktop Windows follows a posted WM_MOUSEMOVE with WM_MOUSELEAVE (TrackMouseEvent), which triggers CursorLeft -> gear_away(true) and clears the hover gear before the frame dump"
+    Write-Host "INFO skipped ps-5-shell-pointer-at-corner.png: by code inspection of Win32/winit (not measured by this script), TrackMouseEvent posts WM_MOUSELEAVE after a posted WM_MOUSEMOVE on the quiet desktop, which triggers CursorLeft -> gear_away(true) and clears the hover gear before the frame dump"
     Stop-WindowAndDaemon $g
 
     $g = Start-LookWindow 46 14 $FakeClaudeExe "fix the parser"
@@ -530,7 +551,8 @@ try {
     } else {
         Bad "dump 6 narrow" "opened=$openedNarrow file='$png6' wNarrow=$wNarrow wWide=$wWide"
     }
-    [void](Close-Panel $g)
+    $closedNarrow = Close-Panel $g
+    if (-not $closedNarrow) { Bad "close panel narrow" "settings: closed not logged" }
     Stop-WindowAndDaemon $g
 
     $themes = @(
@@ -554,7 +576,8 @@ try {
         } else {
             Bad "theme $($th.Slug)" "status=$thStatus open=$thOpen file='$pngTh'"
         }
-        [void](Close-Panel $g)
+        $thClosed = Close-Panel $g
+        if (-not $thClosed) { Bad "close theme $($th.Slug)" "settings: closed not logged" }
         Stop-WindowAndDaemon $g
     }
     if ((Frames-Differ $themePngs["ibm-5153-cga"] $themePngs["ibm-5153-cga-black"]) -and
