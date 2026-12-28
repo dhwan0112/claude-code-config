@@ -1,5 +1,33 @@
 # Changelog
 
+## After 0.13.0, on `main`, not released: a tray balloon on Windows when the window is unfocused (2026-12-19)
+
+- When a tab starts waiting or asking while the window is not focused, Windows shows a balloon from a notification-area
+  icon with the texts of the Linux notification (`<product> — <tab>`, "Claude Code is waiting for you" or "Claude Code
+  asks you something"); the taskbar flash stays. The icon exists only while the balloon does: it is removed after 8 s,
+  when the window is focused again and when haetty ends. `notifications = false` turns it off, as it does
+  `notify-send`. No new crate (`windows-sys` features only; `Cargo.lock` is unchanged). The person decided on
+  2026-12-19 (waiting 9 (a)). The notice of an agent program that ends its turn (`agy is waiting for you`) uses the
+  same balloon. The text and the icon's lifetime are tested on Windows; the balloon itself can only be seen and is the
+  person's check (`docs/history/2026-12-19-windows-choices.md`).
+
+## After 0.13.0, on `main`, not released: copy-on-select copies to the clipboard on Windows (2026-12-19)
+
+- On Windows `copy-on-select = true` (the default) now copies a finished mouse selection to the clipboard; it copied
+  nothing, because Windows has no primary selection. `clipboard` copies to the clipboard as before, `false` copies
+  nothing until Ctrl+Shift+C. Linux is unchanged. The person decided on 2026-12-19 (C 9): to the clipboard, as on Linux.
+  Each finished selection replaces what the clipboard holds. A middle click still pastes nothing on Windows. The
+  decision is a pure function, tested on Windows too; `scripts/e2e/windows/select.ps1`, changed to expect the clipboard,
+  was not run (it writes the person's clipboard).
+
+## After 0.13.0, on `main`, not released: `remote install` to a Windows host says what holds (2026-12-19)
+
+- `haetty remote install HOST` to a Windows host (`uname` MINGW, MSYS, Cygwin, Windows) says
+  `HOST: a Windows host is reached by the bridge only: nothing is installed`; it said `a Windows remote: not yet (PW)`,
+  which read as if it were coming. The person decided on 2026-12-19 (C 7) that a Windows host stays bridge-only. The
+  refusal is as before (before the plan, nothing copied). The person reopened C 7 on 2026-12-29, so this text
+  may change again with the new design.
+
 ## After 0.13.0, on `main`, not released: a queue of tasks, `haetty orch` (stage OQ1, off by default)
 
 No protocol change, no screen. Records `docs/history/2026-12-25-orch.md` and design/27 (design/22 on its branch);

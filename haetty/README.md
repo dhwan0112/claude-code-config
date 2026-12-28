@@ -136,8 +136,8 @@ the program gets. The behaviour follows Ghostty's.
   background; more than 16 MiB is cut there, and a line says so.
 - `copy-on-select`: `true` (default) puts a finished selection into the primary selection, `clipboard` into the
   primary selection and the clipboard, `false` into neither until Ctrl+Shift+C. Windows has no primary selection:
-  there `true` copies nothing (the default does not write every mouse selection over the clipboard), `clipboard`
-  copies to the clipboard, and a middle click pastes nothing.
+  there `true` and `clipboard` both copy to the clipboard (each finished mouse selection replaces what the clipboard
+  holds; `false` stops that) and a middle click pastes nothing.
 - New output does not move a selection off its text. It goes with a click outside it, Esc (by default not sent to
   the program; `selection-esc = clear-and-send` sends it as well, so the first Esc also reaches Claude Code),
   typing (`selection-clear-on-typing = false` keeps it), the program rewriting a selected row, a size change, or the
@@ -391,7 +391,7 @@ keybind = ctrl+shift+n=new_tab
 | `git-strip` | `off` / `auto` — auto: a narrow strip of the git graph on the left of the window (Ctrl+Shift+B shows or hides it, Ctrl+Shift+[ narrow, Ctrl+Shift+] wide with the subjects, a drag of its line sets the width), only while the chat keeps 80 columns and the sidebar is docked or hidden by you; a click on a commit opens the Git screen; off: nothing changes | `off` |
 | `sidebar-panel` | `off` / `on` — on: the bottom of the docked sidebar becomes a free panel under a dim split row, showing the Workflow (goal and steps) or the To-do list of the active tab (Ctrl+Shift+J next view, Ctrl+Shift+H fold or unfold, `+`/`-` with the sidebar focused or a drag of the split row set its height); the views are registered with `panel-view.NAME.*` and `panel-view-order` in your own config file only; off: nothing changes | `off` |
 | `scrollback-limit` | bytes of scrollback per session, as in Ghostty (plain bytes, `_` allowed; rows of 120 columns take ~1.1 KB, the default keeps ~11 000 of them) | `12000000` |
-| `copy-on-select` | `true` / `false` / `clipboard` — what a finished mouse selection is copied to, as in Ghostty: `true` the primary selection (pasted with a middle click; Linux), `clipboard` the primary selection and the clipboard, `false` nothing until Ctrl+Shift+C ([Selecting and copying](#selecting-and-copying)); Windows has no primary selection: `true` copies nothing there | `true` |
+| `copy-on-select` | `true` / `false` / `clipboard` — what a finished mouse selection is copied to, as in Ghostty: `true` the primary selection (pasted with a middle click; Linux), `clipboard` the primary selection and the clipboard, `false` nothing until Ctrl+Shift+C ([Selecting and copying](#selecting-and-copying)); Windows has no primary selection: `true` and `clipboard` both copy to the clipboard there | `true` |
 | `selection-clear-on-typing` | `true` / `false` — a key that types something clears the selection (Esc and a click outside it always do) | `true` |
 | `selection-esc` | `clear` / `clear-and-send` — Esc while text is selected: `clear` only clears the selection (the program does not see the key); `clear-and-send` clears it and sends the Esc to the program too, so one press also stops Claude Code | `clear` |
 | `selection-word-chars` | the characters that end a word for a double click, besides spaces and tabs (always); Ghostty's default list | `'"│`|:;,()[]{}<>$` |
@@ -457,7 +457,7 @@ keybind = ctrl+shift+n=new_tab
 | `orch-max-attempts` | how often an item may start before a requeue or a recovery gives up on it (`gave_up`); haetty never retries by itself (a whole number from 1 to 20) (file only) | `3` |
 | `orch-start-grace` | seconds a started worker may go without a turn before the queue lists it as `no_turn_yet` (a whole number from 10 to 3600) (file only) | `120` |
 | `orch-resource.NAME` | how many units of the resource NAME the queue's items (`--needs NAME:N`) and `haetty orch slot run` may hold at once (a whole number from 0 to 64; `heavy` is 2 unless set; one line per resource) (file only) | `2` |
-| `notifications` | `true` / `false` — desktop notification (Linux `notify-send`) when Claude Code waits and the window is unfocused | `true` |
+| `notifications` | `true` / `false` — desktop notification (Linux `notify-send`; Windows a tray balloon) when Claude Code waits and the window is unfocused | `true` |
 | `observe-new-tabs` | `true` / `false` — new tabs start observable by `haetty screen` / `haetty events` ([Observing a tab](#observing-a-tab-read-only)) | `false` |
 | `observe-workers` | `true` / `false` — worker tabs ("New task", `haetty task new`) start observable, so a coordinating session can read them with `haetty screen` and `haetty wait event` | `false` |
 | `token-status` | `true` / `false` — the sidebar shows the tokens of the active tab and of each worker, read from the Claude Code transcripts ([`haetty tokens`](docs/tokens/README.md)) | `false` |
@@ -908,10 +908,11 @@ a new conversation.
 
 **Notifications.** When the window is unfocused and a tab starts waiting or
 asking: the taskbar flashes (Windows) or the urgency hint is set (X11), and
-on Linux `notify-send` shows a notification when it is installed. The text
-names the tab and says that Claude Code is waiting or asks something; never
-session content. `notifications = false` turns off the `notify-send`
-notification; the taskbar/urgency hint stays.
+on Linux `notify-send` shows a notification when it is installed, and on Windows a balloon from a
+notification-area (tray) icon appears. The icon exists only while the balloon does: it goes after 8 s, when the
+window is focused again, and when haetty ends. The text names the tab and says that Claude Code is waiting or asks
+something; never session content. `notifications = false` turns off the `notify-send` notification and the balloon;
+the taskbar/urgency hint stays.
 
 ### Other agent programs (agy, OpenCode, Codex)
 
@@ -1402,8 +1403,8 @@ never writes it, never handles a key, password or passphrase, never turns on age
   in it arrives as `\"`, which `cmd.exe` does not read as a quote: write it without double quotes there, or use
   `powershell`. A Windows host
   behind a POSIX sshd (MSYS, Cygwin) has no `/bin/sh` for a remote tab either: not served. A Windows host is
-  bridge-only: `haetty remote install` installs only on Linux x86_64 and refuses any other host, so install haetty
-  on a Windows host yourself. On Windows, when haetty has no console of its own, `haetty remote check` runs ssh without a
+  bridge-only: `haetty remote install` installs only on Linux x86_64 and refuses any other host (a Windows host: `a Windows host
+  is reached by the bridge only: nothing is installed`), so install haetty on a Windows host yourself. On Windows, when haetty has no console of its own, `haetty remote check` runs ssh without a
   window and so cannot ask a passphrase, a password or a host key: it gives up after 30 s and says to connect once
   with `ssh HOST` in a terminal, or to use ssh-agent.
 - **The remote shell** gets `COLORTERM=truecolor` and `TERM_PROGRAM=haetty` without any server setting: haetty's
@@ -1473,7 +1474,8 @@ right daemon and tab.
   Bash is missing; haetty then passes a path without spaces (8.3 short path
   or a copy, DESIGN.md §3.13). A machine without Git Bash was not
   available for testing (`docs/person-checks.md`, check 23).
-- Windows: no toast notifications; only the taskbar flash.
+- Windows: no toast notifications (they need an app registration); the notice is a tray balloon, which Focus Assist
+  or the notification settings can hide, next to the taskbar flash.
 - The sidebar's reset times are in UTC.
 - `scrollback-limit` takes plain bytes; suffixes such as `10MB` are not
   parsed.
