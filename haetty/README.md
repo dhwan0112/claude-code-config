@@ -896,16 +896,14 @@ is each program's own hooks or output; haetty reads nothing else.
 | Row | Claude | agy | Codex | OpenCode | Grok / Cursor |
 |---|---|---|---|---|---|
 | state and time | its own hooks and status line | hooks (`haetty program-hook agy`) | hooks (`haetty program-hook codex`) | OSC 7501 (and the optional event stream) | not shown: only recognised by the tab's program name (the colour mark) |
-| model | yes (model and effort, from its status line) | not on this branch | `model` of every hook | no | no |
-| mode | only `bypass permissions` | not on this branch | `permission_mode` of every hook | no | no |
-| commands | no (its Agents and Log sections show its work) | not on this branch | `tool_input.command` of the shell tool | no | no |
-| files | yes (the files it edited, with their changes) | not on this branch | paths of the edit tools and `apply_patch` | no | no |
+| model | yes (model and effort, from its status line) | `modelName` of every hook (or `--model` of the tab's `agy`) | `model` of every hook | no | no |
+| mode | only `bypass permissions` | effort from `modelName`, or `--mode` of the tab's `agy` / hook mode field | `permission_mode` of every hook | no | no |
+| commands | no (its Agents and Log sections show its work) | `toolCall.args.CommandLine` of `run_command` | `tool_input.command` of the shell tool | no | no |
+| files | yes (the files it edited, with their changes) | `toolCall.args.Path` of the file tools (`edit_file`, `write_file`, `read_file`) | paths of the edit tools and `apply_patch` | no | no |
 | git | no (its Files section lists what it edited) | branch and changed files | branch and changed files | branch and changed files | branch and changed files |
 
-"Not on this branch" means agy's own integration (its model, commands and files) comes from the separate agy branch
-and is not part of this one: an agy tab here shows its state and time, plus the Git line. OpenCode's model, mode and
-recent lines stay hidden because its event stream needs a password that haetty does not send. The Git line is what
-haetty already reads for any tab's folder; it is the same line a plain shell tab shows.
+OpenCode's model, mode and recent lines stay hidden because its event stream needs a password that haetty does not send.
+The Git line is what haetty already reads for any tab's folder; it is the same line a plain shell tab shows.
 
 The commands and file names are shown to you and nowhere else: they travel from haetty's background process to your
 own windows only (never to an observer, a remote viewer, the MCP server or `haetty fleet`), are kept in memory, at most
@@ -929,9 +927,10 @@ own clear and is not checked this way.
 
 #### agy
 
-agy has hooks, and `haetty program-hook agy` is the command they run (it is the same observe-only reporter as
-`haetty hook`: it reads the hook's JSON on standard input, prints nothing, always exits 0, and does nothing unless
-`programs = on` and the command runs inside a haetty tab). Add this to **`~/.gemini/config/hooks.json`** (your global
+agy has hooks, and `haetty program-hook agy` is the command they run (it is an observe-only reporter: it reads the
+hook's JSON on standard input, prints `{}` on standard output as agy's hook contract expects, always exits 0, and
+reports nothing to the daemon unless `programs = on`, the command runs inside a haetty tab and no Claude Code child
+marker is set). Add this to **`~/.gemini/config/hooks.json`** (your global
 file; or `<project>/.agents/hooks.json` for one project), merging it with what the file already has:
 
 ```json
@@ -961,8 +960,9 @@ it), so an agy tab never shows `?`, and `haetty wait event SESSION --permission`
 its end: the state goes when the tab's program exits.
 
 What is never read: agy's transcript, conversations, settings and login files under `~/.gemini`, its status line, the
-prompt and the tool arguments in the hook's JSON (only the event's name and the `error` and `fullyIdle` fields are
-looked at, and nothing is stored but the state, its time and where it came from).
+prompt, the file contents and the tool output in the hook's JSON (only the event's name, `error`, `fullyIdle`,
+`modelName` and the command line or file path of `run_command`, `edit_file`, `write_file` and `read_file` are looked
+at; commands and file names stay in memory for your own windows only and are never written to a log or a file).
 
 #### Codex
 

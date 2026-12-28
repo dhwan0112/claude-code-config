@@ -819,6 +819,61 @@ fn agy_commands_reach_a_control_client_only_and_leave_no_trace_in_logs_or_files(
     haetty_testkit::remove_dir_all(&dir);
 }
 
+const FAKE_AGY_FILE: &str = "private-agy-design-notes-rm58.md";
+
+#[test]
+fn agy_files_reach_a_control_client_only_and_leave_no_trace_in_logs_or_files() {
+    let _ = log::set_logger(&CAPTURE);
+    log::set_max_level(log::LevelFilter::Trace);
+    let dir = tmp("agy-files");
+    let ep = start(&dir);
+    let gui = Client::connect(&ep, Role::Control, "gui").unwrap();
+    let id = gui.create(sleeper()).unwrap();
+    gui.set_observable(&id, true).unwrap();
+    let control = gui.attach(&id, None).unwrap();
+    let watcher = Client::connect(&ep, Role::Observe, "watcher").unwrap();
+    let observed = watcher.attach(&id, None).unwrap();
+    let rep = Client::connect(&ep, Role::Report, "hook").unwrap();
+
+    report(
+        &rep,
+        &id,
+        "agy:SessionStart",
+        r#"{"hookEventName":"SessionStart","conversationId":"c1","modelName":"Gemini Carbon (High)"}"#,
+    );
+    let edit_pre = format!(
+        r#"{{"hookEventName":"PreToolUse","conversationId":"c1","toolCall":{{"id":"af1","name":"edit_file","args":{{"Path":"/w/{FAKE_AGY_FILE}","Target":"x","Replacement":"y"}}}}}}"#
+    );
+    let edit_post = format!(
+        r#"{{"hookEventName":"PostToolUse","conversationId":"c1","toolCall":{{"id":"af1","name":"edit_file","args":{{"Path":"/w/{FAKE_AGY_FILE}"}}}},"result":"ok"}}"#
+    );
+    let write_pre = r#"{"hookEventName":"PreToolUse","conversationId":"c1","toolCall":{"id":"af2","name":"write_file","args":{"Path":"/w/src/lib.rs","Content":"pub fn f() {}"}}}"#;
+    report(&rep, &id, "agy:PreToolUse", &edit_pre);
+    report(&rep, &id, "agy:PostToolUse", &edit_post);
+    report(&rep, &id, "agy:PreToolUse", write_pre);
+
+    haetty_testkit::wait_until("the Control client's agy files", Duration::from_secs(20), || {
+        activity_of(&control).is_some_and(|a| a.files.len() == 2)
+    });
+    let a = activity_of(&control).unwrap();
+    assert_eq!(a.files, ["/w/src/lib.rs", &format!("/w/{FAKE_AGY_FILE}")]);
+
+    assert!(watcher.sync(Duration::from_secs(5)));
+    assert_eq!(activity_of(&observed), None, "an Observe client is sent no agy files");
+    let listed = format!("{:?}", info(&watcher, &id));
+    assert!(!listed.contains(FAKE_AGY_FILE) && !listed.contains("rm58"));
+
+    let text = tree_text(&dir);
+    for secret in [FAKE_AGY_FILE, "rm58"] {
+        assert!(!text.contains(secret), "{secret} reached a file under the daemon's folders");
+        assert!(!CAPTURE.0.lock().unwrap().contains(secret), "{secret} reached the daemon log");
+    }
+
+    gui.close(&id).unwrap();
+    assert!(gui.sync(Duration::from_secs(5)));
+    haetty_testkit::remove_dir_all(&dir);
+}
+
 #[cfg(unix)]
 mod ended_program {
     use super::*;

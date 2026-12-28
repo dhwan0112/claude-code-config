@@ -12,6 +12,20 @@ const SEEN: usize = 16;
 pub const SHELL_TOOLS: [&str; 4] = ["bash", "shell", "local_shell", "exec_command"];
 pub const AGY_SHELL_TOOLS: [&str; 5] = ["run_command", "bash", "shell", "local_shell", "exec_command"];
 pub const FILE_TOOLS: [&str; 5] = ["apply_patch", "edit", "write", "multiedit", "read"];
+pub const AGY_FILE_TOOLS: [&str; 12] = [
+    "edit_file",
+    "write_file",
+    "read_file",
+    "view_file",
+    "multi_edit",
+    "replace_file_content",
+    "multi_replace_file_content",
+    "apply_patch",
+    "edit",
+    "write",
+    "multiedit",
+    "read",
+];
 pub const PATCH_HEADS: [&str; 4] = ["*** Add File: ", "*** Update File: ", "*** Delete File: ", "*** Move to: "];
 pub const AGY_EFFORTS: [&str; 7] = ["none", "low", "medium", "high", "xhigh", "extra", "max"];
 const AGY_MODE_KEYS: [&str; 5] = ["mode", "approvalMode", "permissionMode", "toolPermission", "permission_mode"];
@@ -263,6 +277,24 @@ fn agy_command_text(args: &Json) -> Option<String> {
     None
 }
 
+fn agy_input_files(args: &Json) -> Vec<String> {
+    let mut out = vec![];
+    for key in ["Path", "TargetFile", "file_path", "path", "file"] {
+        out.extend(field(args, key));
+    }
+    for key in ["Paths", "paths"] {
+        if let Some(list) = args.get(key).and_then(Json::arr) {
+            out.extend(list.iter().filter_map(Json::str).filter_map(flat));
+        }
+    }
+    for key in ["CommandLine", "commandLine", "command", "input", "patch"] {
+        if let Some(text) = args.get(key).and_then(Json::str) {
+            out.extend(patch_files(text));
+        }
+    }
+    out
+}
+
 pub fn agy_note(event: &str, json: &Json, current_mode: Option<&str>, cli: Option<&AgyCli>) -> Note {
     let event = if event.is_empty() { event_name(json).unwrap_or("") } else { event };
     let raw_model = agy_raw_model(json).or_else(|| cli.and_then(|c| c.model.clone()));
@@ -312,6 +344,8 @@ pub fn agy_note(event: &str, json: &Json, current_mode: Option<&str>, cli: Optio
         json.at(&["toolCall", "id"]).and_then(Json::str).and_then(flat).or_else(|| field(json, "tool_use_id"));
     if AGY_SHELL_TOOLS.contains(&tool.as_str()) {
         note.command = agy_command_text(args);
+    } else if AGY_FILE_TOOLS.contains(&tool.as_str()) {
+        note.files = agy_input_files(args);
     }
     note
 }
@@ -473,5 +507,67 @@ mod tests {
             None,
         );
         assert_eq!(non_tool.command, None);
+    }
+
+    #[test]
+    fn agy_file_tools_extract_paths_from_pascal_and_snake_fields_and_deduplicate() {
+        let agy_tool = |ev: &str, tool: &str, id: &str, args: &str| {
+            parse(&format!(
+                r#"{{"hookEventName":"{ev}","modelName":"Gemini Carbon (High)","toolCall":{{"id":"{id}","name":"{tool}","args":{args}}}}}"#
+            ))
+        };
+        let n1 = agy_note(
+            "PreToolUse",
+            &agy_tool("PreToolUse", "edit_file", "f1", r#"{"Path":"/repo/src/lib.rs","Target":"a","Replacement":"b"}"#),
+            None,
+            None,
+        );
+        assert_eq!(n1.files, ["/repo/src/lib.rs"]);
+        assert_eq!(n1.command, None);
+
+        let n2 = agy_note(
+            "PreToolUse",
+            &agy_tool("PreToolUse", "write_file", "f2", r#"{"Path":"C:\\proj\\main.rs","Content":"fn main() {}"}"#),
+            None,
+            None,
+        );
+        assert_eq!(n2.files, [r"C:\proj\main.rs"]);
+
+        let n3 = agy_note(
+            "PreToolUse",
+            &agy_tool("PreToolUse", "read_file", "f3", r#"{"Path":"/repo/Cargo.toml"}"#),
+            None,
+            None,
+        );
+        assert_eq!(n3.files, ["/repo/Cargo.toml"]);
+
+        let patch = "*** Begin Patch\\n*** Update File: src/x.rs\\n*** Add File: src/y.rs\\n*** End Patch";
+        let n4 = agy_note(
+            "PreToolUse",
+            &agy_tool("PreToolUse", "apply_patch", "f4", &format!(r#"{{"patch":"{patch}"}}"#)),
+            None,
+            None,
+        );
+        assert_eq!(n4.files, ["src/x.rs", "src/y.rs"]);
+
+        let mut tracker = Tracker::default();
+        assert!(tracker.note(n1));
+        assert!(!tracker.note(agy_note(
+            "PostToolUse",
+            &agy_tool("PostToolUse", "edit_file", "f1", r#"{"Path":"/repo/src/lib.rs"}"#),
+            None,
+            None,
+        )));
+        assert!(tracker.note(n2));
+        assert!(tracker.note(n3));
+        assert_eq!(tracker.view().files, ["/repo/Cargo.toml", r"C:\proj\main.rs", "/repo/src/lib.rs"]);
+
+        let other = agy_note(
+            "PreToolUse",
+            &agy_tool("PreToolUse", "invoke_subagent", "f5", r#"{"Role":"Reader","Prompt":"p"}"#),
+            None,
+            None,
+        );
+        assert!(other.files.is_empty() && other.command.is_none());
     }
 }

@@ -788,7 +788,7 @@ haetty statusline        (run by Claude Code)
 - Windows AppUserModelID is `io.github.dhwan0112.haetty` (a dev instance `....haetty.dev`), so the taskbar groups haetty windows and keeps a pinned icon whatever path the executable runs from. Set before any window exists.
 
 Tests check: argument parsing of `wait`, `run`, `log`, `--version`; `--tab-max-width N` and `--tab-max-width=N` within 12–120, refused outside it, as a fraction or a word, and without a value; reserved subcommand names are errors as the first word, also after options and with arguments, but a program again after `--`; near misses (`claude`, `statusx`, `Status`, `gui2`, `./run`) stay programs; errors are not mistaken for usage or version output (those exit 0).
-- `haetty program-hook PROGRAM [EVENT]` (stage programs; `HOOK_PROGRAMS` is `agy` and `codex`): run by those programs' hooks. Another program, or `programs` not `on` in the config file, exits 0 without connecting; otherwise it calls `haetty_cc::report::main(Kind::Hook("PROGRAM:EVENT"))`, the observe-only reporter of `haetty hook` (no output, exit 0, the 1 s deadline, `HAETTY_SESSION_ID` required). An EVENT that is not a plain word (letters, digits, `.`, `_`, `-`, at most 64) is sent empty, so the daemon reads the name from the JSON (`hook_event_name` / `hookEventName`). It is in `SUBCOMMANDS`, `IMPLEMENTED` and `help.rs`; `tests/program_hook.rs` runs it.
+- `haetty program-hook PROGRAM [EVENT]` (stage programs; `HOOK_PROGRAMS` is `agy` and `codex`, plus one-release aliases `haetty hook --agy [EVENT]` and `haetty statusline --agy`): run by those programs' hooks through `haetty_cc::programs::agy::report_program_hook`. For `agy` it always emits `{}\n` on stdout and exits 0 (including when `programs` is not `on`, `HAETTY_SESSION_ID` is unset or a Claude Code child marker is present); for `codex` and other names stdout stays empty. An EVENT that is not a plain word (letters, digits, `.`, `_`, `-`, at most 64) is sent empty, so the daemon reads the name from the JSON (`hook_event_name` / `hookEventName`). It is in `SUBCOMMANDS`, `IMPLEMENTED` and `help.rs`; `tests/program_hook.rs` runs it.
 
 ### `crates/haetty-gui/src/mcp.rs`
 
@@ -1594,7 +1594,7 @@ Linux only. The processes of a session (stage TM, design/16 §16.5) against a re
 
 `haetty program-hook` as a process, with the config file in a test folder (`HAETTY_CONFIG_DIR`), an isolated home and, where needed, a real daemon.
 
-- It prints nothing and exits 0 with no session id, an unknown session, no or one argument, an unknown program (`gemini`, `claude`), a payload that is not JSON or empty, an event that is not a word, `programs` off and absent, and with no daemon.
+- It prints `{}\n` for `agy` (`program-hook agy`, `hook --agy`, `statusline --agy`) and nothing for `codex` or unknown programs, exiting 0 in every case: no session id, an unknown session, no or one argument, an unknown program (`gemini`, `claude`), a payload that is not JSON or empty, an event that is not a word, `programs` off and absent, a Claude Code child marker (`CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT`), and with no daemon.
 - With `programs = on` a report of `agy` reaches the session list as its mark (and one with an empty event, the name read from the JSON); `gemini`, `opencode` and a call with no tab change nothing; with `programs = off` the daemon is told nothing.
 - `haetty program-hook --help` prints its usage.
 
