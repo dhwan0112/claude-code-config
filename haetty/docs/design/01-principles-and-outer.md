@@ -209,6 +209,31 @@ away. Functions stay; what changes is when they are visible.
   `tagged`, `shared`, `other user`); on a host without an ssh bridge another version says `HOST: remote haetty X
   (protocol N), here haetty Y (protocol M) · update haetty on HOST` instead of offering `haetty remote install`.
   Reference frames `remote-tab-ts`, `remote-tab-refused`, `remote-tab-update`, `hosts-ts-row`.
+- The sudo confirmation line (stage KC2, DESIGN §2 change, approved by the person 2026-12-27: the line as drawn;
+  design/22 §22.4 and §22.8): while a `haetty sudo` request waits for the tab that is shown, the bottom row's hint
+  place shows one line, right-aligned, where any hint shows (no row is added; it is painted over a hint):
+  `sudo on HOST as USER: COMMAND WORDS · touch the key to run · Esc: refuse`, with ` in FOLDER` after the user when
+  the request comes from a remote tab without `--host`. `HOST` is the stored item's host word: the name ssh
+  connects to, with `:PORT` when the port is not 22 (`sudo on testhost:2222 as tester: …`; approved by the person
+  2026-12-27). `sudo on HOST as USER` and its colon are in the question
+  colour, the command in the strong grey, the folder and the keys in the normal grey, on the bar grey. The command
+  is shown word for word as it would run, quoted where a shell needs it, and never cut: when the one line does not
+  fit, the row above takes `sudo on HOST as USER · touch the key to run · Esc: refuse` (right-aligned) and the bottom
+  row the command alone from the left edge; a command that does not fit that row either gets no line and is refused.
+  No key of the keyboard confirms (no `y`, no Enter): Windows' security-key window opens after the line has been
+  seen for half a second in the focused window, and is taken back when the line is no longer drawn (another tab, a
+  panel, the palette). Esc refuses. In a window without focus the line ends `· waiting for this window` (normal
+  grey) and the key is not asked. While the command runs the line ends `· running` (normal grey; Esc does not stop
+  it). After the end the line stays, dim, until the next key: `· ran, exit N`, `· ran, exit code not read` (the
+  command's end was seen and its code was not), `· refused`, `· not confirmed in 2 minutes`, `· may have started; its
+  end was not seen` (a run that was cut short; the recorded word is `interrupted`), `· the stored password was
+  refused` with those words in the question colour, or one of the failures that are known only after the touch (texts
+  approved by the person 2026-12-27): `· HOST cannot be reached`, `· cannot log in to HOST without a question`, `· the
+  login to HOST was not finished in 60 seconds (touch the security key when it blinks)`, `· no host key is stored
+  for HOST yet`, or `· the host key of HOST is not the stored one` with those words in the question colour; no other
+  result takes that colour. Every other failure of a run ends the line `· refused`. A request that is refused before
+  the touch draws nothing. No sound, no pop-up of haetty's own and no animation; no reference frame is recorded yet. In this version a shipped build ends the request after the key's
+  answer as `· refused` (design/22 §22.4, "The state of the run").
 - Processes (stage TM, DESIGN §2 change, approved TM-2 by the person 2026-12-13; design/16 §16.5): the palette's
   `Processes`, Ctrl+Shift+K or a click on the sidebar's `processes` line opens an overlay over the terminal, like the
   Connections screen, grey only: a head line (the tab, the count), a keys line, one reserved line for what `x` did, a
