@@ -69,6 +69,8 @@ mod settings;
 mod shells;
 mod shells_windows;
 mod sidebar;
+mod sudo;
+mod sudocli;
 mod syntax;
 mod tabnames;
 mod tabsets;
@@ -145,6 +147,7 @@ pub const SUBCOMMANDS: &[&str] = &[
     "ssh",
     "bridge",
     "remote",
+    "sudo",
 ];
 pub const IMPLEMENTED: &[&str] = &[
     "gui",
@@ -179,6 +182,7 @@ pub const IMPLEMENTED: &[&str] = &[
     "ssh",
     "bridge",
     "remote",
+    "sudo",
 ];
 
 #[derive(Debug)]
@@ -217,6 +221,7 @@ pub enum Command {
     Hosts(Vec<String>),
     Mcp(Option<String>),
     McpAdmin(mcp::Admin),
+    Sudo(sudocli::Sudo),
 }
 
 fn parse_command(args: Vec<String>) -> Result<Command, String> {
@@ -428,6 +433,7 @@ fn parse_command(args: Vec<String>) -> Result<Command, String> {
         Some("ask") => msgcli::parse_ask(&args[1..]).map(Command::Ask),
         Some("handoff") => msgcli::parse_handoff(&args[1..]).map(Command::Handoff),
         Some("merge") => mergecli::parse_merge(&args[1..]).map(Command::Merge),
+        Some("sudo") => sudocli::parse(&args[1..]).map(Command::Sudo),
         Some("lesson") if args.len() > 1 => Ok(Command::Lesson(args[1..].to_vec())),
         Some("lesson") => Err(lessoncli::LESSON_USAGE.into()),
         Some("install-layout") => Ok(Command::InstallLayout(args[1..].to_vec())),
@@ -989,6 +995,10 @@ fn main() {
             init_log(None);
             let (text, code) = msgcli::send(&c);
             exit_with(&text, code)
+        }
+        Command::Sudo(s) => {
+            init_log(None);
+            sudocli::run(&s)
         }
         Command::Ask(a) => {
             init_log(None);

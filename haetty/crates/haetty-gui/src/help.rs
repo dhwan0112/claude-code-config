@@ -199,6 +199,14 @@ pub const SUBS: &[Sub] = &[
         options: &[],
     },
     Sub {
+        name: "sudo",
+        usage: "haetty sudo [--host HOST] -- COMMAND WORDS…",
+        about: "ask the window that shows this tab to run one command with sudo on a host: the request carries no password and gets none back, only the command's output and exit code or `refused` with the reason; everything after `--` is the command, word for word; the window shows the command on a line and the person confirms each run with the security key (design/22); in this version the window asks the key and then ends the request as refused with `the run is not opened yet`, so no command is run",
+        options: &[
+            ("--host HOST", "the host, as HOST or USER@HOST (default: the machine this command runs on)"),
+        ],
+    },
+    Sub {
         name: "lesson",
         usage: "haetty lesson add TEXT [--group NAME] [--incident] [--at FILE[:A-B]] [--commit HASH] | list [--json] | show ID | drop ID | move ID GROUP | encode GROUP [--model MODEL] | encoded GROUP --by CHECK [--rule N]",
         about: "notes on corrections, kept in the repository's .haetty/lessons.tsv: add one (the tab's correction candidate is attached), list them by group, hand a group to a worker that makes its check (encode), or record a check made by hand (encoded)",
