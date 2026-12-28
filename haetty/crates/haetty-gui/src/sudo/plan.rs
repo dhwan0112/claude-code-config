@@ -10,6 +10,13 @@ pub const KEYS: &str = "touch the key to run · Esc: refuse";
 
 pub const NO_ITEM: &str = haetty_proto::client::NO_SUDO_FIT;
 
+pub const TOO_LONG: &str = "the command is too long to show";
+const TAB_NAME: &str = "the host of this tab is not a name haetty sudo takes";
+const NO_FOLDER: &str = "the folder of the request cannot be shown as a path of that host";
+const NO_STORE: &str = "the password store has not been made";
+const USERS_OF_THAT_HOST: &str = "more than one sudo user is stored for that host; name one with --host USER@HOST";
+const THAT_HOST: &str = "that host";
+
 const MAX_WORD: usize = 4096;
 
 pub struct Asked<'a> {
@@ -48,6 +55,64 @@ impl Unfit {
             Unfit::NoHost => SUDO_NO_HOST,
             Unfit::WindowsHost => SUDO_WINDOWS_HOST,
             Unfit::TabName | Unfit::Folder | Unfit::NoStore | Unfit::NoItem | Unfit::Users | Unfit::NotBound => NO_ITEM,
+        }
+    }
+}
+
+pub struct Notice {
+    full: String,
+    bare: Option<String>,
+}
+
+impl Notice {
+    pub fn only(text: &str) -> Notice {
+        Notice { full: text.to_string(), bare: None }
+    }
+
+    fn about(host: Option<&str>, say: impl Fn(&str) -> String) -> Notice {
+        match host {
+            Some(host) => Notice { full: say(host), bare: Some(say(THAT_HOST)) },
+            None => Notice::only(&say(THAT_HOST)),
+        }
+    }
+
+    pub fn rows(&self, cols: usize) -> Option<Vec<Row>> {
+        let fit = |text: &str| {
+            let row = Row::right(vec![(Tone::Dim, text.to_string())]);
+            row.fits(cols).then(|| vec![row])
+        };
+        fit(&self.full).or_else(|| self.bare.as_deref().and_then(fit))
+    }
+}
+
+impl Unfit {
+    pub fn shows(self, a: &Asked<'_>) -> Notice {
+        let named = a.host.or(a.link).and_then(|named| target(named).ok());
+        let user = named.and_then(|(user, _)| user);
+        let host = named.and_then(|(_, host)| host_word(host));
+        let host = host.as_deref();
+        match self {
+            Unfit::Words | Unfit::HostName | Unfit::NotWindows | Unfit::NoSsh | Unfit::NoHost => {
+                Notice::only(self.says())
+            }
+            Unfit::TabName => Notice::only(TAB_NAME),
+            Unfit::Folder => Notice::only(NO_FOLDER),
+            Unfit::NoStore => Notice::only(NO_STORE),
+            Unfit::WindowsHost => {
+                Notice::about(host, |h| format!("sudo runs on Linux or a Mac, and {h} is set as a Windows host"))
+            }
+            Unfit::NoItem => match user {
+                Some(user) => Notice::about(host, |h| format!("no sudo password is stored for {user} on {h}")),
+                None => Notice::about(host, |h| format!("no sudo password is stored for {h}")),
+            },
+            Unfit::Users => match host {
+                Some(h) => Notice {
+                    full: format!("more than one sudo user is stored for {h}; name one with --host USER@{h}"),
+                    bare: Some(USERS_OF_THAT_HOST.to_string()),
+                },
+                None => Notice::only(USERS_OF_THAT_HOST),
+            },
+            Unfit::NotBound => Notice::about(host, |h| format!("no host key is stored for {h} yet")),
         }
     }
 }

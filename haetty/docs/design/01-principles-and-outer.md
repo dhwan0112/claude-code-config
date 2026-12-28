@@ -232,8 +232,30 @@ away. Functions stay; what changes is when they are visible.
   login to HOST was not finished in 60 seconds (touch the security key when it blinks)`, `· no host key is stored
   for HOST yet`, or `· the host key of HOST is not the stored one` with those words in the question colour; no other
   result takes that colour. Every other failure of a run ends the line `· refused`. A request that is refused before
-  the touch draws nothing. No sound, no pop-up of haetty's own and no animation; no reference frame is recorded yet. In this version a shipped build ends the request after the key's
+  the touch draws the notice row below or nothing. No sound, no pop-up of haetty's own and no animation; no
+  reference frame is recorded yet. In this version a shipped build ends the request after the key's
   answer as `· refused` (design/22 §22.4, "The state of the run").
+- The sudo notice row (stage KC2, DESIGN §2 change, approved by the person 2026-12-27: the row, its sentences and
+  the form without the host's name; design/22 §22.4, "What a refusal says, and to whom"): when a window refuses a
+  `haetty sudo` request before the touch, the place of the confirmation line shows one sentence that says why, for
+  the person: right-aligned on the bottom row of the tab that asked, all of it in the dim grey on the bar grey, no
+  `sudo on …` head, no command and no keys. It asks nothing, opens no security-key window and takes no key: the
+  next key in that tab takes the row away and goes to the tab's program as it is, Esc included. It has no time
+  limit. A request that fits replaces it with the confirmation line, and a later refused request replaces its
+  sentence. It is not drawn while a confirmation line or its result is shown (that request's line stays), under a
+  panel, the palette or an overlay, or in another tab. The sentences: `sudo runs on Linux or a Mac; name a host with
+  --host`, `the host of the request is not a name haetty sudo takes`, `the host of this tab is not a name haetty sudo
+  takes`, `sudo runs on Linux or a Mac, and HOST is set as a Windows host`, `this machine has no system ssh`, `haetty
+  sudo starts from a window on Windows only, for now`, `the command cannot be shown as it would run`, `the folder of
+  the request cannot be shown as a path of that host`, `the password store has not been made`, `no sudo password is
+  stored for HOST`, `no sudo password is stored for USER on HOST`, `more than one sudo user is stored for HOST; name
+  one with --host USER@HOST`, `no host key is stored for HOST yet`, `the command is too long to show`. A sentence is
+  never cut and a name is never shortened: where a sentence with the host's name does not fit the window's width,
+  the row says it without the name (`… and that host is set as a Windows host`, `no sudo password is stored for
+  that host`, `no sudo password is stored for USER on that host`, `more than one sudo user is stored for that host;
+  name one with --host USER@HOST`, `no host key is stored for that host yet`), and where that does not fit either,
+  nothing is drawn. A request that the daemon refuses before it asks a window shows nothing in any window. No accent
+  colour, no sound, no animation; no reference frame is recorded yet.
 - Processes (stage TM, DESIGN §2 change, approved TM-2 by the person 2026-12-13; design/16 §16.5): the palette's
   `Processes`, Ctrl+Shift+K or a click on the sidebar's `processes` line opens an overlay over the terminal, like the
   Connections screen, grey only: a head line (the tab, the count), a keys line, one reserved line for what `x` did, a

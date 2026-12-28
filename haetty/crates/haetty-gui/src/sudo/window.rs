@@ -144,8 +144,10 @@ impl Desk {
                 let passed = self.line.ask(now, &ask, &here);
                 let accepted = passed.is_empty();
                 send(&port, passed);
-                if accepted {
+                if accepted || self.line.noted() == Some(ask.id) {
                     self.link = link;
+                }
+                if accepted {
                     self.port = Some(port);
                 }
                 vec![]
@@ -226,6 +228,7 @@ pub fn paint(frame: &mut Snapshot, rows: &[Row], g: Greys) -> bool {
 #[cfg(test)]
 mod tests {
     use super::super::plan::tests::plan;
+    use super::super::plan::Notice;
     use super::*;
 
     fn frame(cols: u16, rows: u16) -> Snapshot {
@@ -281,6 +284,24 @@ mod tests {
         let mut f = frame(100, 1);
         assert!(!paint(&mut f, &p.with("running", Tone::Normal, Tone::Normal, 20), g), "two rows on a one-row window");
         assert!(!paint(&mut frame(100, 4), &[], g));
+    }
+
+    #[test]
+    fn a_notice_is_one_dim_row_at_the_right_of_the_last_row_whole_or_not_at_all() {
+        let g = greys();
+        let said = "the password store has not been made";
+        let cols = said.chars().count() + 24;
+        let rows = Notice::only(said).rows(cols).unwrap();
+        assert_eq!(rows.len(), 1);
+        let mut f = frame(cols as u16, 3);
+        assert!(paint(&mut f, &rows, g));
+        assert_eq!(text(&f, 2), format!("{} {said} ", "x".repeat(22)));
+        assert_eq!(text(&f, 1), "x".repeat(cols), "no row is added, the row above is the program's");
+        let at = |x: usize| f.cells[2 * cols + x].clone();
+        assert_eq!((at(23).fg, at(cols - 2).fg, at(22).bg), (Some(g.dim), Some(g.dim), Some(g.bar)));
+        assert!(at(22).flags.has(CellFlags::HAETTY_UI) && !at(21).flags.has(CellFlags::HAETTY_UI));
+        assert!(Notice::only(said).rows(said.chars().count() + 2).is_some());
+        assert!(Notice::only(said).rows(said.chars().count() + 1).is_none(), "a sentence is never cut");
     }
 
     #[test]

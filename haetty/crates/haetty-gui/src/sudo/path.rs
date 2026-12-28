@@ -411,7 +411,9 @@ fn esc_a_late_confirmation_an_unknown_host_a_refusing_key_and_a_wrong_value_each
     assert_eq!(b.refused("elsewhere", &["id"]), said(NO_ITEM));
     assert_eq!(b.refused("root@testhost", &["id"]), said(NO_ITEM));
     assert_eq!(b.refused("testhost", &["echo", "a\u{202e}b"]), said(SUDO_WORDS));
-    assert_eq!(b.window.shown(), Shown { lines: None, key_asked: 1 }, "a request the window passes on shows no line");
+    let row = b.window.says("the command cannot be shown as it would run");
+    assert_eq!(row.lines, Some(vec![SUDO_WORDS.to_string()]), "the person reads why in one row");
+    assert_eq!(row.key_asked, 1, "a request the window passes on asks no key");
 
     b.window.send(Tell::Seen(Seen { focused: false, ..HERE }));
     let done = b.asks("testhost", &["id"]);
@@ -492,19 +494,25 @@ fn a_refusal_before_the_touch_reads_the_same_byte_for_byte_unless_it_is_one_of_t
     let reads = |cause: &str, got: String, own: &str| assert_eq!(got.as_bytes(), said(own).as_bytes(), "{cause}");
     let tab = Some(b.session.as_str());
     let in_the_store = [
-        ("no item for the host", "nowhere"),
-        ("another user", "root@testhost"),
-        ("two users and none named", "two"),
-        ("a user no item names", "c@two"),
-        ("another port", "testhost:2222"),
-        ("no host key", "openhost"),
-        ("no host key, the user named", "tester@openhost"),
+        ("no item for the host", "nowhere", "no sudo password is stored for nowhere"),
+        ("another user", "root@testhost", "no sudo password is stored for root on testhost"),
+        ("two users and none named", "two", "more than one sudo user is stored for two; name one with --host USER@two"),
+        ("a user no item names", "c@two", "no sudo password is stored for c on two"),
+        ("another port", "testhost:2222", "no sudo password is stored for testhost:2222"),
+        ("no host key", "openhost", "no host key is stored for openhost yet"),
+        ("no host key, the user named", "tester@openhost", "no host key is stored for openhost yet"),
     ];
-    for (cause, host) in in_the_store {
+    let row = |cause: &str, text: &str| {
+        let shown = b.window.wait(cause, |s| s.lines.as_ref().is_some_and(|l| l[0] == text));
+        assert_eq!((shown.lines.map(|l| l.len()), shown.key_asked), (Some(1), 0), "one row and no key: {cause}");
+    };
+    for (cause, host, shows) in in_the_store {
         same(cause, b.refused(host, &["id"]));
+        row(cause, shows);
     }
     same("no tab", b.refused_from(None, Some("testhost"), &["id"]));
     same("a tab the daemon does not have", b.refused_from(Some("no-such-tab"), Some("testhost"), &["id"]));
+    row("what no window was asked changes no row", "no host key is stored for openhost yet");
 
     let name = "the host of the request is not a name haetty sudo takes";
     let malformed =
@@ -512,28 +520,35 @@ fn a_refusal_before_the_touch_reads_the_same_byte_for_byte_unless_it_is_one_of_t
     for (cause, host) in malformed {
         reads(cause, b.refused(host, &["id"]), name);
         reads(cause, b.refused(&format!("tester@{host}"), &["id"]), name);
+        row(cause, name);
     }
     let words = "the command cannot be shown as it would run";
     reads("a word that cannot be shown", b.refused("testhost", &["echo", "a\u{202e}b"]), words);
     reads("the same for a host nothing is stored for", b.refused("nowhere", &["echo", "a\u{202e}b"]), words);
+    row("a word that cannot be shown", words);
     reads("no command", b.refused_from(tab, Some("testhost"), &[""]), "no command was given");
     reads("an empty host", b.refused_from(tab, Some(""), &["id"]), "the host name is empty or too long");
     assert_eq!((SUDO_WORDS, SUDO_HOST_NAME), (words, name));
     let no_host = "sudo runs on Linux or a Mac; name a host with --host";
     let windows_host = "sudo runs on Linux or a Mac, and that host is set as a Windows host";
+    row("the daemon's own refusals change no row", words);
     reads("no host from a tab of this machine", b.refused_from(tab, None, &["id"]), no_host);
+    row("no host from a tab of this machine", no_host);
     reads("a host that is set as a Windows host", b.refused("winhost", &["id"]), windows_host);
     reads("the same with a user", b.refused("tester@winhost", &["id"]), windows_host);
     assert_eq!((SUDO_NO_HOST, SUDO_WINDOWS_HOST), (no_host, windows_host));
-    assert_eq!(b.window.shown(), Shown { lines: None, key_asked: 0 }, "none of them drew a row or asked the key");
+    row(
+        "the row names the host, the requester's sentence does not",
+        "sudo runs on Linux or a Mac, and winhost is set as a Windows host",
+    );
 
     b.window.send(Tell::Seen(Seen { cols: 30, ..HERE }));
     std::thread::sleep(Duration::from_millis(100));
     let long = ["echo", "a command that a window of thirty columns cannot show whole"];
     same("too long to show", b.refused("testhost", &long));
+    assert_eq!(b.window.shown().lines, None, "a row that does not fit thirty columns is not drawn cut");
     b.window.send(Tell::Seen(HERE));
-    std::thread::sleep(Duration::from_millis(100));
-    assert_eq!(b.window.shown(), Shown { lines: None, key_asked: 0 });
+    row("too long to show", "the command is too long to show");
 
     b.window.key_will(|| key().answering(FakeAnswer::WaitForCancel));
     let waiting = b.asks("testhost", &["id"]);
@@ -734,6 +749,11 @@ fn no_shipped_code_path_starts_a_program_for_a_sudo_request_and_nothing_but_the_
     let says = &plan[plan.find("    pub fn says(self) -> &'static str {").expect("what a cause says")..];
     let says = &says[..says.find("\n    }\n").expect("the end of the item")];
     assert_eq!(says.matches("=> ").count(), 7, "six sentences of a cause's own, and one arm for the rest");
+    assert_eq!(live.matches(".shows(").count(), 1, "what the row says is made in one place, beside the pass");
+    assert_eq!(live.matches(".notice").count(), 1, "and it is read in one place");
+    assert!(live.contains("return self.noted.as_ref().and_then(|n| n.notice.rows(cols));"), "by the row");
+    assert!(plan.contains("\n\npub struct Notice {\n    full: String,\n    bare: Option<String>,\n}"));
+    assert!(!plan.contains("]\npub struct Notice"), "the row's sentence can be printed nowhere else");
     assert!(daemon.contains(
         "SudoStep::Done(\n                SudoOutcome::Ran { .. }\n                | SudoOutcome::PasswordRefused\n                | SudoOutcome::Interrupted\n                | SudoOutcome::Failed { .. },\n            ) if runs != Some(c) => {}"
     ));

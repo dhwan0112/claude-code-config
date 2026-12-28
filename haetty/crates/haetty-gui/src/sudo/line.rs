@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 use haetty_proto::client::SUDO_LINE_TAKEN;
 use haetty_proto::wire::{Secret as Hidden, SudoAsk, SudoOutcome, SudoStep};
 
-use super::plan::{Asked, Plan, Row, Tone, Unfit, NO_ITEM};
+use super::plan::{Asked, Notice, Plan, Row, Tone, Unfit, NO_ITEM, TOO_LONG};
 
 pub const WAIT: Duration = haetty_proto::sudo_time::LINE;
 pub const SEEN_FOR: Duration = Duration::from_millis(500);
@@ -78,8 +78,15 @@ struct Cur {
     stage: Stage,
 }
 
+struct Noted {
+    id: u64,
+    session: String,
+    notice: Notice,
+}
+
 pub struct Line {
     cur: Option<Cur>,
+    noted: Option<Noted>,
     run_open: bool,
     turns: u32,
 }
@@ -105,12 +112,12 @@ fn done(id: u64, outcome: SudoOutcome) -> Effect {
 
 impl Line {
     pub fn closed() -> Line {
-        Line { cur: None, run_open: false, turns: 0 }
+        Line { cur: None, noted: None, run_open: false, turns: 0 }
     }
 
     #[cfg(test)]
     pub fn open() -> Line {
-        Line { cur: None, run_open: true, turns: 0 }
+        Line { cur: None, noted: None, run_open: true, turns: 0 }
     }
 
     fn live(&self) -> Option<&Cur> {
@@ -118,7 +125,12 @@ impl Line {
     }
 
     pub fn session(&self) -> Option<&str> {
-        self.cur.as_ref().map(|c| c.session.as_str())
+        let noted = self.noted.as_ref().map(|n| n.session.as_str());
+        self.cur.as_ref().map(|c| c.session.as_str()).or(noted)
+    }
+
+    pub fn noted(&self) -> Option<u64> {
+        self.noted.as_ref().map(|n| n.id)
     }
 
     #[cfg(test)]
@@ -141,6 +153,7 @@ impl Line {
         };
         match Plan::resolve(&asked) {
             Ok(plan) => {
+                self.noted = None;
                 self.cur = Some(Cur {
                     id: ask.id,
                     session: ask.session.clone(),
@@ -150,7 +163,12 @@ impl Line {
                 });
                 vec![]
             }
-            Err(why) => vec![pass(ask.id, why.says())],
+            Err(why) => {
+                if self.cur.is_none() {
+                    self.noted = Some(Noted { id: ask.id, session: ask.session.clone(), notice: why.shows(&asked) });
+                }
+                vec![pass(ask.id, why.says())]
+            }
         }
     }
 
@@ -166,7 +184,9 @@ impl Line {
                 vec![done(id, SudoOutcome::TimedOut)]
             }
             Stage::Waiting { .. } if !fits => {
+                let session = std::mem::take(&mut c.session);
                 self.cur = None;
+                self.noted = Some(Noted { id, session, notice: Notice::only(TOO_LONG) });
                 vec![pass(id, NO_ITEM)]
             }
             Stage::Waiting { ref mut seen_since } if seen.focused && seen.shown => {
@@ -276,6 +296,7 @@ impl Line {
     }
 
     pub fn key(&mut self, esc: bool) -> (bool, Vec<Effect>) {
+        self.noted = None;
         let Some(c) = self.cur.as_mut() else { return (false, vec![]) };
         let id = c.id;
         if matches!(c.stage, Stage::Over { .. }) {
@@ -307,7 +328,9 @@ impl Line {
     }
 
     pub fn rows(&self, focused: bool, cols: usize) -> Option<Vec<Row>> {
-        let c = self.cur.as_ref()?;
+        let Some(c) = self.cur.as_ref() else {
+            return self.noted.as_ref().and_then(|n| n.notice.rows(cols));
+        };
         match &c.stage {
             Stage::Waiting { .. } if !focused => Some(c.plan.with(SAYS_WAITING, Tone::Normal, Tone::Normal, cols)),
             Stage::Waiting { .. } | Stage::Opening { .. } => c.plan.waiting(cols),
@@ -450,7 +473,8 @@ pub mod tests {
         let mut line = opening(t0);
         assert_eq!(line.tick(at(t0, 700), Seen { cols: 20, ..HERE }), [Effect::CancelOpen], "too narrow to draw");
         assert_eq!(line.tick(at(t0, 800), Seen { cols: 20, ..HERE }), [pass(7, NO_ITEM)]);
-        assert_eq!((says(&line, HERE), line.session()), (None, None), "a request that was passed leaves no row");
+        assert_eq!(says(&line, Seen { cols: 20, ..HERE }), None, "the row does not fit there either");
+        assert_eq!(says(&line, HERE), Some(vec!["the command is too long to show".to_string()]));
     }
 
     #[test]
@@ -616,10 +640,13 @@ pub mod tests {
         let mut line = waiting(t0);
         assert_eq!(line.tick(t0, Seen { cols: 5, ..HERE }), [pass(7, NO_ITEM)]);
         assert_eq!(line.tick(at(t0, 5_000), HERE), []);
+        assert_eq!(says(&line, Seen { cols: 5, ..HERE }), None, "a row that does not fit is not drawn cut");
+        assert_eq!(says(&line, HERE), Some(vec!["the command is too long to show".to_string()]));
+        assert_eq!((line.noted(), line.id(), line.session()), (Some(7), None, Some("s-1")));
     }
 
     #[test]
-    fn a_request_the_window_does_not_take_is_passed_with_the_one_sentence_or_one_of_six_and_leaves_no_row() {
+    fn a_request_the_window_does_not_take_is_passed_with_the_one_sentence_or_one_of_six_and_a_row_says_why() {
         let t0 = Instant::now();
         let items = vec![
             ("sudo tester@testhost".to_string(), true),
@@ -643,73 +670,209 @@ pub mod tests {
         let not_windows = Here { machine: Some(Unfit::NotWindows), ..here(None, Some(&items)) };
         let words = "the command cannot be shown as it would run";
         let name = "the host of the request is not a name haetty sudo takes";
+        let no_host = "sudo runs on Linux or a Mac; name a host with --host";
+        let no_ssh_says = "this machine has no system ssh";
+        let not_windows_says = "haetty sudo starts from a window on Windows only, for now";
         let causes = [
-            (
-                "no host is named",
-                ask(None, &["id"], None),
-                here(None, None),
-                "sudo runs on Linux or a Mac; name a host with --host",
-            ),
+            ("no host is named", ask(None, &["id"], None), here(None, None), no_host, no_host),
             (
                 "a tab whose own name is no host name",
                 ask(None, &["id"], None),
                 here(Some("a,b"), Some(&items)),
                 NO_ITEM,
+                "the host of this tab is not a name haetty sudo takes",
             ),
             (
                 "a Windows host",
                 ask(Some("elsewhere"), &["id"], None),
                 Here { windows_host: true, ..here(None, None) },
                 "sudo runs on Linux or a Mac, and that host is set as a Windows host",
+                "sudo runs on Linux or a Mac, and elsewhere is set as a Windows host",
             ),
             (
                 "a folder that is no path there",
                 ask(None, &["id"], Some("C:\\x")),
                 here(Some("testhost"), Some(&items)),
                 NO_ITEM,
+                "the folder of the request cannot be shown as a path of that host",
             ),
-            ("no store", ask(Some("testhost"), &["id"], None), here(None, None), NO_ITEM),
-            ("no item", ask(Some("elsewhere"), &["id"], None), here(None, Some(&items)), NO_ITEM),
-            ("another user", ask(Some("root@testhost"), &["id"], None), here(None, Some(&items)), NO_ITEM),
-            ("two users and none named", ask(Some("two"), &["id"], None), here(None, Some(&items)), NO_ITEM),
-            ("no host key", ask(Some("openhost"), &["id"], None), here(None, Some(&items)), NO_ITEM),
-            ("not a host name", ask(Some("a,b"), &["id"], None), here(None, None), name),
-            ("not a port", ask(Some("testhost:0"), &["id"], None), here(None, None), name),
-            ("no word", ask(Some("testhost"), &[], None), here(None, None), words),
-            ("a word that cannot be shown", ask(Some("testhost"), &["a\nb"], None), here(None, None), words),
-            ("no ssh", ask(Some("testhost"), &["id"], None), no_ssh, "this machine has no system ssh"),
+            (
+                "no store",
+                ask(Some("testhost"), &["id"], None),
+                here(None, None),
+                NO_ITEM,
+                "the password store has not been made",
+            ),
+            (
+                "no item",
+                ask(Some("elsewhere"), &["id"], None),
+                here(None, Some(&items)),
+                NO_ITEM,
+                "no sudo password is stored for elsewhere",
+            ),
+            (
+                "no item for that port",
+                ask(Some("testhost:2222"), &["id"], None),
+                here(None, Some(&items)),
+                NO_ITEM,
+                "no sudo password is stored for testhost:2222",
+            ),
+            (
+                "another user",
+                ask(Some("root@testhost"), &["id"], None),
+                here(None, Some(&items)),
+                NO_ITEM,
+                "no sudo password is stored for root on testhost",
+            ),
+            (
+                "two users and none named",
+                ask(Some("two"), &["id"], None),
+                here(None, Some(&items)),
+                NO_ITEM,
+                "more than one sudo user is stored for two; name one with --host USER@two",
+            ),
+            (
+                "no host key",
+                ask(Some("openhost"), &["id"], None),
+                here(None, Some(&items)),
+                NO_ITEM,
+                "no host key is stored for openhost yet",
+            ),
+            (
+                "no host key, from a tab on that host",
+                ask(None, &["id"], Some("/srv")),
+                here(Some("openhost"), Some(&items)),
+                NO_ITEM,
+                "no host key is stored for openhost yet",
+            ),
+            ("not a host name", ask(Some("a,b"), &["id"], None), here(None, None), name, name),
+            ("not a port", ask(Some("testhost:0"), &["id"], None), here(None, None), name, name),
+            ("no word", ask(Some("testhost"), &[], None), here(None, None), words, words),
+            ("a word that cannot be shown", ask(Some("testhost"), &["a\nb"], None), here(None, None), words, words),
+            ("no ssh", ask(Some("testhost"), &["id"], None), no_ssh, no_ssh_says, no_ssh_says),
             (
                 "a window that is not on Windows",
                 ask(Some("testhost"), &["id"], None),
                 not_windows,
-                "haetty sudo starts from a window on Windows only, for now",
+                not_windows_says,
+                not_windows_says,
             ),
         ];
         let mut line = Line::open();
-        for (cause, asked, here, reads) in &causes {
+        for (cause, asked, here, reads, shows) in &causes {
             assert_eq!(line.ask(t0, asked, here), [pass(9, reads)], "{cause}");
-            assert_eq!((says(&line, HERE), says(&line, AWAY), line.session()), (None, None, None), "{cause}");
-            assert_eq!((line.tick(at(t0, 5_000), HERE), line.next_wake(t0)), (vec![], None), "{cause}");
+            let row = Some(vec![shows.to_string()]);
+            assert_eq!((says(&line, HERE), says(&line, AWAY)), (row.clone(), row), "one row, focused or not: {cause}");
+            assert_eq!((line.session(), line.noted(), line.id()), (Some("s-1"), Some(9), None), "{cause}");
+            assert_eq!(
+                (line.tick(at(t0, 200_000), HERE), line.next_wake(t0)),
+                (vec![], None),
+                "it asks nothing: {cause}"
+            );
+            let tones: Vec<Tone> = line.rows(true, 160).unwrap()[0].parts.iter().map(|(t, _)| *t).collect();
+            assert_eq!(tones, [Tone::Dim], "{cause}");
         }
+        assert_eq!(line.gone(9), [], "the daemon's end of the request takes no row away");
+        assert_eq!(says(&line, HERE), Some(vec![not_windows_says.to_string()]));
+        assert_eq!(line.key(false), (false, vec![]), "the next key takes the row away and is not swallowed");
+        assert_eq!((says(&line, HERE), line.session(), line.noted()), (None, None, None));
+        let (_, request, place, reads, _) = &causes[5];
+        assert_eq!(line.ask(t0, request, place), [pass(9, reads)]);
+        assert_eq!(line.key(true), (false, vec![]), "Esc too, and nothing is answered");
+        assert_eq!(says(&line, HERE), None);
+        assert_eq!(line.ask(t0, request, place), [pass(9, reads)]);
         assert_eq!(line.ask(t0, &ask(Some("testhost"), &["id"], None), &stored), [], "the one that fits");
-        for (cause, asked, here, _) in &causes {
+        assert_eq!(says(&line, HERE), Some(vec![format!("sudo on testhost as tester: id · {KEYS}")]), "takes the row");
+        assert_eq!(line.noted(), None);
+        for (cause, asked, here, _, _) in &causes {
             assert_eq!(
                 line.ask(t0, asked, here),
                 [pass(9, "another sudo request is waiting in this window")],
                 "the line is taken, whatever else is wrong: {cause}"
             );
+            assert_eq!(line.noted(), None, "and the line that asks for a touch stays: {cause}");
         }
         assert_eq!(line.key(true).1.len(), 1);
-        for (cause, asked, here, reads) in &causes {
+        for (cause, asked, here, reads, _) in &causes {
             assert_eq!(line.ask(t0, asked, here), [pass(9, reads)], "{cause}");
             assert_eq!(
-                says(&line, HERE),
-                Some(vec!["sudo on testhost as tester: id · refused".to_string()]),
+                (says(&line, HERE), line.noted()),
+                (Some(vec!["sudo on testhost as tester: id · refused".to_string()]), None),
                 "a result that is still shown stays: {cause}"
             );
         }
         let mut line = Line::open();
         assert_eq!(line.ask(t0, &ask(None, &["id"], Some("/srv/app")), &tab), [], "a tab on the host");
+    }
+
+    #[test]
+    fn a_row_that_does_not_fit_is_drawn_without_the_host_name_and_never_cut() {
+        let t0 = Instant::now();
+        let long = format!("{}.example", "a-long-host-name".repeat(6));
+        let items = vec![
+            (format!("sudo tester@{long}"), false),
+            (format!("sudo a@b.{long}"), true),
+            (format!("sudo b@b.{long}"), true),
+        ];
+        let ask = |host: &str| SudoAsk {
+            id: 9,
+            session: "s-1".into(),
+            host: Hidden(Some(host.to_string())),
+            words: Hidden(v(&["id"])),
+            cwd: Hidden(None),
+        };
+        let cases = [
+            (
+                long.clone(),
+                here(None, Some(&items)),
+                format!("no host key is stored for {long} yet"),
+                "no host key is stored for that host yet".to_string(),
+            ),
+            (
+                format!("c.{long}"),
+                here(None, Some(&items)),
+                format!("no sudo password is stored for c.{long}"),
+                "no sudo password is stored for that host".to_string(),
+            ),
+            (
+                format!("root@{long}"),
+                here(None, Some(&items)),
+                format!("no sudo password is stored for root on {long}"),
+                "no sudo password is stored for root on that host".to_string(),
+            ),
+            (
+                format!("b.{long}"),
+                here(None, Some(&items)),
+                format!("more than one sudo user is stored for b.{long}; name one with --host USER@b.{long}"),
+                "more than one sudo user is stored for that host; name one with --host USER@HOST".to_string(),
+            ),
+            (
+                long.clone(),
+                Here { windows_host: true, ..here(None, None) },
+                format!("sudo runs on Linux or a Mac, and {long} is set as a Windows host"),
+                "sudo runs on Linux or a Mac, and that host is set as a Windows host".to_string(),
+            ),
+        ];
+        let width = |text: &str| text.chars().count() + 2;
+        for (host, here, full, bare) in &cases {
+            let mut line = Line::open();
+            assert_eq!(line.ask(t0, &ask(host), here).len(), 1, "{host}");
+            let at = |cols: usize| says(&line, Seen { cols, ..HERE });
+            assert_eq!(at(width(full)), Some(vec![full.clone()]), "the whole sentence where it fits");
+            assert_eq!(at(width(full) - 1), Some(vec![bare.clone()]), "else the one without the host's name");
+            assert_eq!(at(width(bare)), Some(vec![bare.clone()]));
+            assert_eq!(at(width(bare) - 1), None, "and nothing where that does not fit either");
+            assert!(!bare.contains(&long) && full.contains(&long));
+        }
+        let mut line = Line::open();
+        let plain = "the password store has not been made";
+        assert_eq!(line.ask(t0, &ask("testhost"), &here(None, None)).len(), 1);
+        assert_eq!(says(&line, Seen { cols: width(plain), ..HERE }), Some(vec![plain.to_string()]));
+        assert_eq!(
+            says(&line, Seen { cols: width(plain) - 1, ..HERE }),
+            None,
+            "a sentence without a name has one form"
+        );
     }
 
     #[test]
