@@ -29,6 +29,8 @@ fn tv(name: &str) -> TabView<'_> {
         mail: false,
         console_host: false,
         host: None,
+        program: None,
+        program_colour: None,
     }
 }
 

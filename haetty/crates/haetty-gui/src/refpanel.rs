@@ -150,6 +150,7 @@ fn side(t: &Theme, shot: &Shot, info: &ClaudeInfo) -> Option<Vec<Vec<Cell>>> {
     let log = log();
     let m = crate::sidebar::Model {
         claude: Some(info),
+        program: None,
         folder: "~/work".into(),
         root: "/work".into(),
         branch: Some("main".into()),

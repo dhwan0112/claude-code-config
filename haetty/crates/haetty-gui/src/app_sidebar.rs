@@ -65,11 +65,7 @@ impl Win {
             Some(rest) if !home.is_empty() => format!("~{rest}"),
             _ => folder,
         };
-        let branch = tab
-            .git_name
-            .as_deref()
-            .and_then(|n| n.split_once(':').map(|x| x.1.to_string()))
-            .or_else(|| tab.git_branch.clone());
+        let branch = tab.sidebar_branch();
         let workers = match &tab.remote {
             Some(r) => self.host_worker_rows(&r.host, false),
             None => {
@@ -90,6 +86,8 @@ impl Win {
         .collect();
         let tokens = self.token_line_of(tab);
         let host = tab.host_label();
+        let now = now_ms();
+        let lead = tab.program_header(now);
         let lessons = self.lessons_model();
         let procs = self.procs_line();
         let m = sidebar::Model {
@@ -106,14 +104,19 @@ impl Win {
             hidden: &hidden,
             tokens: tokens.as_deref(),
             lessons: lessons.as_ref(),
-            tools: tab.tools.as_deref(),
+            tools: tab.tools.as_deref().filter(|_| tab.shows_tools()),
             mark: self.open_candidate().is_some(),
-            now_ms: now_ms(),
+            now_ms: now,
             selected: self.sidebar_sel.filter(|_| self.sidebar_keys() || self.graph_beside()),
             keys: self.sidebar_keys() || self.graph_beside(),
             host: host.as_deref(),
             bridged: tab.remote.is_some(),
             status_only: tab.remote.is_none() && tab.program_status.is_some(),
+            program: lead.as_ref().map(|(t, a)| sidebar::ProgramLead {
+                header: t.as_str(),
+                attention: *a,
+                fields: tab.program_fields(),
+            }),
             processes: procs.as_ref().map(|(c, a)| (c.as_str(), a.as_deref())),
         };
         let (mut rows, hits) = self.sidebar_with_panel(m, w, h, g);

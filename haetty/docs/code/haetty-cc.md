@@ -167,6 +167,49 @@ A session's edits in the shape Claude Code draws them, for the inline diff (stag
 - `Span` is a range of characters, end excluded. `changed_words` gives the ranges of both texts, in characters, that a word diff marks as changed (the deeper tint of a changed line).
 - `WirePatch.turn` (stage DF3): the count of `Stop` and `StopFailure` events `Patches` has seen when the edit first arrived, the same count as `ClaudeInfo.turns` (a test feeds both through `state::Claude`). A turn's edits are those with `turn` equal to `turns` while Claude Code is busy, `turns - 1` once it stopped.
 
+### `crates/haetty-cc/src/programs.rs`
+
+The pure tables that turn what agy, OpenCode and Codex report into a `ProgramState` (stage programs; the shared model, `docs/code/haetty-proto.md` protocol 37). No I/O, no Claude state: the daemon feeds it events and applies the `Step`.
+
+- `Step` is `Set(ProgramState)`, `Clear` or `Keep`. `next(kind, source, prev, event, json)` dispatches: source `Osc` reads `event` as OSC 7501's state name (`json` may carry `kind`) for any program; `Hooks` goes to `agy::step` or `codex::step`; `Events` goes to `opencode::step`; any other pair is `Keep`.
+- `osc_step(ProgramStatus)`: idle is Waiting, working is Working, blocked (any kind) is Asking, done is Done, error is Error, clear is Clear. `OSC_ROWS` prints it.
+- `event_name(json)` reads `hook_event_name` (Codex) or `hookEventName` (agy); an empty or non-string value is `None`.
+- Each program file has `ROWS`, a table of (event, condition, result) rows for the docs and a completeness test (`rows(kind, source)` picks the table). All three tables are filled in (`agy::step`, `codex::step`, `opencode::step`).
+- Tests: the OSC mapping, the event name spellings, non-empty tables, `next` reaching agy's table (and not agy's for another source), `next` routing Codex hooks to the Codex table, and a source a program does not use keeping the state.
+
+### `crates/haetty-cc/src/programs/activity.rs`
+
+What a Codex hook tells the sidebar beyond the state: model, mode, recent commands and recent files (stage programs, the person 2026-12-27). Pure: no I/O, nothing logged, nothing written; the daemon keeps one `Tracker` per session in memory.
+
+- `codex_note(event, json) -> Note`: `model` and `permission_mode` of any event (the payload's own fields, flattened to one line, cut at 300 characters); on `PreToolUse` and `PostToolUse` also `tool_use_id`, and by `tool_name` (case-insensitive) either the command or the files. `SHELL_TOOLS` (`bash`, `shell`, `local_shell`, `exec_command`) give `tool_input.command` (a string, or an array joined by spaces); `FILE_TOOLS` (`apply_patch`, `edit`, `write`, `multiedit`, `read`) give `tool_input.file_path`, `path`, `file`, `paths[]` and, from a patch text in `command`, `input` or `patch`, the names after `PATCH_HEADS` (`*** Add File: `, `*** Update File: `, `*** Delete File: `, `*** Move to: `). Any other tool, and every other event, gives neither. The prompt, the tool output and the last answer are never read.
+- `Tracker::note(Note) -> bool` (true when the view changed) keeps `KEEP` (5) commands and 5 files, newest first, a repeated one moved to the front. A tool's `Pre` and `Post` carry one `tool_use_id`; the last 16 ids are remembered so the second of them adds nothing. `view()` is the `haetty_proto::wire::ProgramActivity` that is sent.
+- The slot names are the merge point for agy: a later `haetty-agy` fills the same four slots (`model`, `mode`, `commands`, `files`) through its own `Note` producer and `Tracker`; nothing here parses agy's `toolCall.args`.
+- Tests: shell and edit tools, patch headers, other tools and events, the five-newest rule with the Pre/Post pairing, the 300-character cut.
+
+### `crates/haetty-cc/src/programs/agy.rs`
+
+Antigravity CLI hooks (camelCase stdin, `hookEventName`). `ROWS`: SessionStart is Waiting; PreInvocation, PreToolUse, PostToolUse and PostInvocation are Working; Stop is Error when `error` is a non-empty value, else Done when `fullyIdle` is true, else Working (`continuationActive`). agy has no hook for a permission question, so Asking never comes from agy. No ended event: the tab's exit clears the mark.
+
+- `EVENTS` lists the six documented events; `step(prev, event, json)` is the table in code. `error` counts when it is a non-empty string, array or object, `true` or a number (an empty string, `null`, `false`, `{}` and `[]` do not); `fullyIdle` counts only as the JSON boolean `true` (the string `"true"` does not). Any other event name (`UserPromptSubmit`, `Notification`, `PermissionRequest`, `SessionEnd`) is `Keep`. `prev` is not read: every row is a plain result, so a repeated state changes nothing.
+- Tests (fake payloads in agy's camelCase): every event in `EVENTS` has a row and a step and every row names an event in `EVENTS`; SessionStart; the four Working events from any previous state; a tool's own `error` in PostToolUse is not a program error; Stop with an error of each shape, with an empty one, `fullyIdle` true, `fullyIdle` false, absent and a string; unknown events; no payload ever gives Asking (the status line's `tool_confirmation_pending` is ignored).
+
+### `crates/haetty-cc/src/programs/codex.rs`
+
+Codex hooks (`hook_event_name`, snake_case stdin; rows from the Codex hooks documentation, `map-codex-docs.md` §3). `EVENTS` lists the 14 documented events; a test checks `ROWS` names exactly those.
+
+- `ROWS`: SessionStart is Waiting, except `source = compact` (Codex fires it after an automatic compaction: Keep, and the turn's failure is not forgotten); UserPromptSubmit, PreToolUse, PostToolUse, PreModelRequest, PreCompact and PostCompact are Working (and leave Asking); PermissionRequest is Asking (it fires only when Codex is about to ask, and the next tool event ends the asking); PostModelRequest with `status = failed` stays Working but marks the turn failed; Stop is Error after a failed request in that turn, else Done; Interrupt is Waiting; SessionEnd is Clear; SubagentStart and SubagentStop are Keep, so a subagent never ends the main turn. Any other event, and a payload with no event name, is Keep.
+- `CodexTurn { failed: bool, ended: Option<String> }` is the only memory: whether a main-thread model request failed in the current turn, and the `turn_id` of the last Stop. Hooks run `async`, so they can arrive in any order: after a Stop, a PreToolUse, PostToolUse, PreModelRequest, PostModelRequest, PreCompact, PostCompact or PermissionRequest with the same `turn_id` is Keep, except that a main-thread PostModelRequest with `status = failed` turns Done into Error. UserPromptSubmit, Interrupt, SessionStart and SessionEnd forget `ended`; a Stop with no `turn_id` sets none. `codex_step(&mut CodexTurn, prev, event, json) -> Step` is the real function. The daemon's `program_report` keeps one `CodexTurn` per session (the `codex_turn` field of the session record, `CodexTurn::default()` when the session is made, dropped with it) and calls `codex_step(&mut turn, prev_state, event, &json)` for each `codex:EVENT` report, then applies the `Step` as for any program. An empty `event` falls back to `hook_event_name` in the JSON. `failed` is set by a failed PostModelRequest without `agent_id` (a subagent's failure is not the main turn's) and cleared by UserPromptSubmit, Stop, Interrupt, SessionStart and SessionEnd.
+- `step(prev, event, json)` is the stateless form `programs::next` calls: it uses a fresh `CodexTurn`, so it never reports Error. The daemon must call `codex_step`.
+- Only the state is kept: the prompt, tool input, tool response and last assistant message in the payload are never read.
+- Tests: unit tests in the file (each event alone, sequences, failure scope, subagents, unknown event, malformed JSON, `ROWS` completeness, late events of a finished turn, a late failure, compaction's SessionStart); `crates/haetty-cc/tests/codex_hooks.rs` runs the fake payloads in `tests/data/codex-hooks/` (one per event, plus `PostModelRequest-failed.json`) through the same function.
+
+### `crates/haetty-cc/src/programs/opencode.rs`
+
+OpenCode's event stream (option d), a pure function over one parsed event envelope `{id, created, type, location:{directory}, data:{sessionID, ...}}` (`docs/code/haetty-daemon.md`, `opencode.rs`, reads the stream). `ROWS` is the table: session.status busy or retry is Working, idle is Waiting; session.idle is Waiting (both Keep while the previous state is Done or Error, so the idle OpenCode sends after a turn does not undo the end of the turn); session.execution.started is Working, succeeded Done, failed Error, interrupted Waiting; permission.asked and form.created are Asking; permission.replied, form.replied and form.cancelled are Working.
+- `event_type` and `directory` read `type` and `location.directory` (empty or not a string: none). `relevant` is true for an event name that has a row, so the daemon looks up no tab for the others (message parts and the like).
+- `session_id(envelope)` is `data.sessionID`, or `data.form.sessionID` (the shape of `form.created`), non-empty. `step(prev, event, envelope)` is `Keep` unless `session_id` finds one; an unknown event, an unknown `status.type` and any other shape also give `Keep`. Only the idle rows read `prev`. `status` may be an object with `type` or a bare string. `step_of` takes the event name from the envelope's `type`.
+- OpenCode's OSC 7501 (`app=opencode`) goes through `programs::osc_step`, not through here. A sub-session's events carry its own `sessionID` and the same directory; the daemon remembers the session that set the mark per tab and tells them apart (`docs/code/haetty-daemon.md`, `opencode.rs`).
+
 ### `crates/haetty-cc/src/proxy.rs`
 
 The `claude` proxy (stage PH, H1; `docs/DESIGN.md` §3.13): `claude` typed in a shell tab becomes a Claude Code tab.
@@ -379,6 +422,9 @@ person's text: a caller that sends them anywhere wraps them in `Secret`.
   `toolUseResult.task.id` shape and `TaskUpdate`'s result are assumptions until a run is recorded.
   The Agent hook path is tested on `tests/data/h0-run1.jsonl`, whose agent ids equal those `agents.rs` makes; the
   transcript tests build their records in the recorded shape (no fixture file of a transcript yet).
+### `crates/haetty-cc/tests/codex_hooks.rs`
+
+Runs the made-up Codex hook payloads in `tests/data/codex-hooks/` (one file per documented event, plus `PostModelRequest-failed.json`) through `codex_step`: each fixture has the common fields, the turn-scoped ones carry `turn_id` and `permission_mode` where documented, each event alone gives its row, and the sequences (prompt, tools, Stop is Done; a failed request then Stop is Error and the next turn is Done; Interrupt waits; SessionEnd clears; a subagent never makes Done; an unknown event and broken JSON keep the state) end where the table says. No real Codex runs.
 
 ### `crates/haetty-cc/tests/gitview_cases.rs`
 

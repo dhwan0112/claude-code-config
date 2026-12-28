@@ -1,5 +1,5 @@
 use haetty_core::{Cell, Rgb};
-use haetty_proto::wire::{ClaudeInfo, LogEvent, Worker};
+use haetty_proto::wire::{Attention, ClaudeInfo, LogEvent, Worker};
 
 use crate::ui::{blank, fit, fit_left, put, width, Greys};
 
@@ -84,6 +84,63 @@ pub struct LessonsModel {
 
 pub use haetty_proto::query::GitSummary;
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ProgramFields<'a> {
+    pub model: Option<&'a str>,
+    pub mode: Option<&'a str>,
+    pub commands: &'a [String],
+    pub files: &'a [String],
+}
+
+impl ProgramFields<'_> {
+    pub fn is_empty(&self) -> bool {
+        self.model.is_none() && self.mode.is_none() && self.commands.is_empty() && self.files.is_empty()
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ProgramLead<'a> {
+    pub header: &'a str,
+    pub attention: Attention,
+    pub fields: ProgramFields<'a>,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Fold {
+    tab: Option<crate::panes::TabId>,
+    folded: bool,
+}
+
+impl Fold {
+    pub fn folded(&self) -> bool {
+        self.folded
+    }
+
+    pub fn forget(&mut self) {
+        self.tab = None;
+    }
+
+    pub fn settle(&mut self, on: bool, active: crate::panes::TabId, empty: impl FnOnce() -> bool) -> bool {
+        if self.tab != Some(active) {
+            self.tab = Some(active);
+            self.folded = on && empty();
+        }
+        if !on {
+            self.folded = false;
+        }
+        self.folded
+    }
+}
+
+pub fn clock(ms: u64) -> String {
+    let s = ms / 1000;
+    match s {
+        s if s >= 3600 => format!("{}h {:02}m", s / 3600, s % 3600 / 60),
+        s if s >= 60 => format!("{}m {:02}s", s / 60, s % 60),
+        s => format!("{s}s"),
+    }
+}
+
 pub struct Model<'a> {
     pub claude: Option<&'a ClaudeInfo>,
     pub folder: String,
@@ -106,6 +163,7 @@ pub struct Model<'a> {
     pub host: Option<&'a str>,
     pub bridged: bool,
     pub status_only: bool,
+    pub program: Option<ProgramLead<'a>>,
     pub processes: Option<(&'a str, Option<&'a str>)>,
 }
 
@@ -115,6 +173,10 @@ pub fn docked_cols(window_cols: u16, auto: bool, min_cols: u16, width: u16, show
     } else {
         0
     }
+}
+
+pub fn status_panel_docks(folded: bool, wide: bool) -> bool {
+    wide && !folded
 }
 
 pub fn narrow(window_cols: u16, auto: bool, min_cols: u16, width: u16, shown: bool) -> bool {
@@ -481,6 +543,52 @@ fn git_line(o: &mut Out, m: &Model) {
     }
 }
 
+fn program_head(o: &mut Out, p: &ProgramLead) {
+    let g = o.g;
+    let color = match p.attention {
+        Attention::Ask => g.ask,
+        Attention::None => g.normal,
+        Attention::Wait => g.dim,
+    };
+    o.line(0, &[(p.header, color, p.attention == Attention::Ask)], None, None);
+    let f = &p.fields;
+    let line = match (f.model, f.mode) {
+        (Some(a), Some(b)) => Some(("model", format!("{a} · {b}"))),
+        (Some(a), None) => Some(("model", a.to_string())),
+        (None, Some(b)) => Some(("mode", b.to_string())),
+        (None, None) => None,
+    };
+    if let Some((label, value)) = line {
+        o.line(0, &[(label, g.dim, false), (" ", g.dim, false), (&value, g.normal, false)], None, None);
+    }
+}
+
+fn program_recent(o: &mut Out, f: &ProgramFields, root: &str) {
+    let g = o.g;
+    if !f.commands.is_empty() {
+        o.gap();
+        o.line(0, &[("commands", g.dim, false)], None, None);
+        for c in f.commands.iter().take(PROGRAM_RECENT) {
+            o.line(2, &[(c, g.normal, false)], None, None);
+        }
+    }
+    if !f.files.is_empty() {
+        o.gap();
+        o.line(0, &[("files", g.dim, false)], None, None);
+        let root = root.trim_end_matches(['/', '\\']);
+        for p in f.files.iter().take(PROGRAM_RECENT) {
+            let shown = match p.strip_prefix(root) {
+                Some(rest) if !root.is_empty() && rest.starts_with(['/', '\\']) => &rest[1..],
+                _ => p.as_str(),
+            };
+            let cut = fit_left(shown, o.w.saturating_sub(5));
+            o.line(2, &[(&cut, g.normal, false)], None, None);
+        }
+    }
+}
+
+pub const PROGRAM_RECENT: usize = 5;
+
 fn shell_lead(o: &mut Out, m: &Model) {
     let g = o.g;
     if let (Some(h), true) = (m.host, m.bridged) {
@@ -503,10 +611,16 @@ fn shell_lead(o: &mut Out, m: &Model) {
     }
     let name = m.folder.rsplit('/').next().filter(|s| !s.is_empty()).unwrap_or(&m.folder);
     o.line(0, &[(name, g.strong, true)], None, Some(Hit::Sessions));
+    if let Some(p) = &m.program {
+        program_head(o, p);
+    }
     if let Some(b) = &m.branch {
         o.line(0, &[(b, g.dim, false)], None, None);
     }
     git_line(o, m);
+    if let Some(p) = &m.program {
+        program_recent(o, &p.fields, &m.root);
+    }
     if m.unintegrated {
         o.gap();
         o.line(0, &[("claude is running without", g.normal, false)], None, None);
@@ -643,6 +757,15 @@ fn log_text(e: &LogEvent, now_ms: u64) -> Option<(String, String)> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn status_panel_flips_the_dock_only_when_a_docked_sidebar_can_show() {
+        use super::status_panel_docks;
+        assert!(status_panel_docks(false, true));
+        assert!(!status_panel_docks(true, true), "a folded tab opens the overlay and leaves the saved choice alone");
+        assert!(!status_panel_docks(false, false));
+        assert!(!status_panel_docks(true, false));
+    }
+
     use super::*;
     use haetty_proto::wire::FileStat;
 
@@ -688,6 +811,7 @@ mod tests {
             host: None,
             bridged: false,
             status_only: false,
+            program: None,
             processes: None,
         }
     }
@@ -730,6 +854,131 @@ mod tests {
             updated_ms: 58_000,
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn a_program_tab_has_one_lead_line_with_an_accent_only_when_it_asks() {
+        let g = greys();
+        let lead = |line: &str, attention| {
+            let mut m = model(None, 0);
+            m.program = Some(ProgramLead { header: line, attention, fields: ProgramFields::default() });
+            let (rows, _) = draw(&m, 42, 20, g);
+            let at = rows.iter().position(|r| r.iter().map(|c| c.text.as_str()).collect::<String>().contains(line));
+            (
+                text(&rows),
+                at.map(|y| rows[y].iter().find(|c| c.text == line.chars().next().unwrap().to_string()).cloned()),
+            )
+        };
+        let (shown, cell) = lead("codex · asks · hooks", Attention::Ask);
+        assert!(shown.contains("codex · asks · hooks"), "{shown}");
+        assert_eq!(cell.flatten().and_then(|c| c.fg), Some(g.ask));
+        let (shown, cell) = lead("agy · waits · hooks", Attention::Wait);
+        assert!(shown.contains("agy · waits · hooks"), "{shown}");
+        assert_eq!(cell.flatten().and_then(|c| c.fg), Some(g.dim), "no accent on idle");
+        let (_, cell) = lead("oc · working · osc", Attention::None);
+        assert_eq!(cell.flatten().and_then(|c| c.fg), Some(g.normal));
+        let (plain, _) = draw(&model(None, 0), 42, 20, g);
+        assert!(!text(&plain).contains("hooks"), "{}", text(&plain));
+    }
+
+    fn strings(v: &[&str]) -> Vec<String> {
+        v.iter().map(|s| s.to_string()).collect()
+    }
+
+    fn program_text(header: &str, fields: ProgramFields, width: usize) -> String {
+        let mut m = model(None, 0);
+        m.program = Some(ProgramLead { header, attention: Attention::None, fields });
+        text(&draw(&m, width, 30, greys()).0)
+    }
+
+    #[test]
+    fn a_program_tab_draws_the_header_the_model_line_the_recent_lines_and_the_git_line_in_that_order() {
+        let commands = strings(&["cargo test -p haetty-gui", "git status"]);
+        let files = strings(&["/home/u/projects/demo/src/a.rs", "/elsewhere/b.rs"]);
+        let fields =
+            ProgramFields { model: Some("gpt-5-codex"), mode: Some("acceptEdits"), commands: &commands, files: &files };
+        let shown = program_text("codex · working · 2m 10s", fields, 42);
+        let at = |needle: &str| {
+            shown.lines().position(|l| l.contains(needle)).unwrap_or_else(|| panic!("{needle} in\n{shown}"))
+        };
+        assert!(at("demo") < at("codex · working · 2m 10s"));
+        assert!(at("codex · working") < at("model gpt-5-codex · acceptEdits"));
+        assert!(at("model gpt-5") < at("main"));
+        assert!(at("main") < at("commands"));
+        assert!(at("commands") < at("cargo test -p haetty-gui"));
+        assert!(at("cargo test") < at("git status"), "newest first, in the order given");
+        assert!(at("git status") < at("files"));
+        assert!(shown.contains("src/a.rs") && !shown.contains("/home/u/projects/demo/src/a.rs"), "{shown}");
+        assert!(shown.contains("/elsewhere/b.rs"), "a path outside the folder keeps its whole name");
+    }
+
+    #[test]
+    fn a_field_without_data_is_not_drawn_and_not_even_its_label() {
+        let shown = program_text("agy · waits · 5s", ProgramFields::default(), 42);
+        for label in ["model", "mode", "commands", "files"] {
+            assert!(!shown.contains(label), "{label} drawn without data:\n{shown}");
+        }
+        let commands = strings(&["ls"]);
+        let only_commands = ProgramFields { commands: &commands, ..ProgramFields::default() };
+        let shown = program_text("codex · waits · 5s", only_commands, 42);
+        assert!(shown.contains("commands") && !shown.contains("files") && !shown.contains("model"), "{shown}");
+        let mode_only = ProgramFields { mode: Some("default"), ..ProgramFields::default() };
+        let shown = program_text("codex · waits · 5s", mode_only, 42);
+        assert!(shown.contains("mode default") && !shown.contains("model"), "{shown}");
+    }
+
+    #[test]
+    fn at_most_five_commands_and_five_files_are_drawn_and_a_long_one_is_cut_to_the_width() {
+        let commands: Vec<String> = (0..8).map(|i| format!("command-{i} {}", "x".repeat(60))).collect();
+        let files: Vec<String> = (0..8).map(|i| format!("/home/u/projects/demo/d/{i}-{}.rs", "y".repeat(40))).collect();
+        let fields = ProgramFields { commands: &commands, files: &files, ..ProgramFields::default() };
+        let shown = program_text("codex · working · 1s", fields, 30);
+        assert_eq!(shown.matches("command-").count(), 5, "{shown}");
+        assert!(!shown.contains("command-5"));
+        assert_eq!(shown.matches(".rs").count(), 5, "{shown}");
+        assert!(shown.lines().all(|l| l.chars().count() <= 30), "{shown}");
+        assert!(shown.lines().any(|l| l.contains("command-0") && l.ends_with('…')), "{shown}");
+    }
+
+    #[test]
+    fn the_clock_reads_seconds_then_minutes_with_seconds_then_hours() {
+        assert_eq!(clock(0), "0s");
+        assert_eq!(clock(59_999), "59s");
+        assert_eq!(clock(130_000), "2m 10s");
+        assert_eq!(clock(3_900_000), "1h 05m");
+    }
+
+    #[test]
+    fn the_fold_is_decided_when_a_tab_becomes_active_and_never_by_what_happens_in_it() {
+        let mut f = Fold::default();
+        assert!(f.settle(true, 1, || true), "an empty program tab folds when it becomes active");
+        for empty in [false, true, false, false] {
+            assert!(f.settle(true, 1, || empty), "an event in the active tab never unfolds it");
+        }
+        assert!(!f.settle(true, 2, || false), "a tab with a field shows its sidebar");
+        for empty in [true, true, false] {
+            assert!(!f.settle(true, 2, || empty), "and an event in it never folds it");
+        }
+        assert!(f.settle(true, 3, || true));
+        assert!(!f.settle(true, 2, || false), "switching back decides again");
+        let mut asked = false;
+        f.settle(true, 2, || {
+            asked = true;
+            true
+        });
+        assert!(!asked, "an unchanged tab is not even asked");
+    }
+
+    #[test]
+    fn the_fold_never_happens_while_the_setting_is_off_and_a_change_of_the_setting_is_decided_afresh() {
+        let mut f = Fold::default();
+        for tab in [1, 2, 1] {
+            assert!(!f.settle(false, tab, || true), "off: nothing folds");
+        }
+        assert!(!f.settle(true, 1, || true), "the same tab stays as it was until the person acts");
+        f.forget();
+        assert!(f.settle(true, 1, || true));
+        assert!(!f.settle(false, 1, || true), "turned off, it unfolds at once");
     }
 
     #[test]

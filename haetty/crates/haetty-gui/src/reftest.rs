@@ -331,6 +331,8 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
             mail: false,
             console_host: false,
             host: None,
+            program: None,
+            program_colour: None,
         },
         TabView {
             name: "Claude Code",
@@ -341,6 +343,8 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
             mail: false,
             console_host: false,
             host: None,
+            program: None,
+            program_colour: None,
         },
         TabView {
             name: "vim main.rs",
@@ -351,6 +355,8 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
             mail: false,
             console_host: false,
             host: None,
+            program: None,
+            program_colour: None,
         },
         TabView {
             name: "cargo test",
@@ -361,6 +367,8 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
             mail: false,
             console_host: false,
             host: None,
+            program: None,
+            program_colour: None,
         },
     ];
     let bar = ui::tab_bar(&ui::Bar::auto(&tabs, 0, COLS as usize), COLS as usize, g);
@@ -385,6 +393,8 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
         mail: false,
         console_host: false,
         host: None,
+        program: None,
+        program_colour: None,
     }];
     let span = titlebar::layout(COLS as usize, &b).tabs.len();
     let c = titlebar::Chrome { title: "~/projects/haetty", buttons: &b, hover: None, maximized: false };
@@ -401,6 +411,8 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
             mail: false,
             console_host: false,
             host: None,
+            program: None,
+            program_colour: None,
         },
     ];
     let c = titlebar::Chrome { title: "", buttons: &b, hover: Some(Button::Close), maximized: false };
@@ -432,6 +444,7 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
             host: None,
             bridged: false,
             status_only: false,
+            program: None,
             processes: None,
         };
         crate::sidebar::draw(&m, PANEL_COLS, h, g).0
@@ -478,6 +491,8 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
             mail: false,
             console_host: false,
             host: None,
+            program: None,
+            program_colour: None,
         },
         TabView {
             name: &format!("{} Port the tests", W::Running.glyph()),
@@ -488,6 +503,8 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
             mail: false,
             console_host: false,
             host: None,
+            program: None,
+            program_colour: None,
         },
         TabView {
             name: &format!("{} Update docs", W::Blocked.glyph()),
@@ -498,6 +515,8 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
             mail: false,
             console_host: false,
             host: None,
+            program: None,
+            program_colour: None,
         },
     ];
     let bar = ui::tab_bar(&ui::Bar::auto(&tabs, 0, COLS as usize), COLS as usize, g);
@@ -616,6 +635,7 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
         host: None,
         bridged: false,
         status_only: false,
+        program: None,
         processes: None,
     };
     let panel = crate::sidebar::draw(&m, PANEL_COLS, area, g).0;
@@ -658,6 +678,7 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
         host: None,
         bridged: false,
         status_only: false,
+        program: None,
         processes: None,
     };
     let panel = crate::sidebar::draw(&m, PANEL_COLS, area, g).0;
@@ -750,6 +771,7 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
         host: None,
         bridged: false,
         status_only: false,
+        program: None,
         processes: None,
     };
     let area = ROWS as usize;
@@ -1011,6 +1033,7 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
         host: None,
         bridged: false,
         status_only: false,
+        program: None,
         processes: None,
     };
     let panel = crate::sidebar::draw(&m, PANEL_COLS, ROWS as usize, g).0;
@@ -1232,6 +1255,7 @@ fn dock_scene(t: &Theme, window: u16, pref: crate::diffview::DiffLayoutPref) -> 
         host: None,
         bridged: false,
         status_only: false,
+        program: None,
         processes: None,
     };
     let panel = crate::sidebar::draw(&m, DOCK_SIDEBAR as usize, rows as usize, g).0;
@@ -1709,6 +1733,8 @@ fn update_mark_dumps() {
             mail: false,
             console_host: false,
             host: None,
+            program: None,
+            program_colour: None,
         },
         TabView {
             name: "logs",
@@ -1719,6 +1745,8 @@ fn update_mark_dumps() {
             mail: false,
             console_host: false,
             host: None,
+            program: None,
+            program_colour: None,
         },
     ];
     let keys = crate::keymap::Keymap::default();
@@ -1934,6 +1962,7 @@ fn update_connections_dumps() {
             host: None,
             bridged: false,
             status_only: false,
+            program: None,
             processes: None,
         };
         let (cols, rows_n) = (90u16, 20u16);
@@ -2003,6 +2032,481 @@ fn update_tailnet_dumps() {
             Compose { tab_bar: Some(bar), panel: Some(panel), ..compose(&s, &t.palette) },
         );
     }
+}
+
+fn shell_tab() -> TabView<'static> {
+    TabView {
+        name: "~/src/shell",
+        exited: false,
+        attention: Attention::None,
+        observed: false,
+        clear: false,
+        mail: false,
+        console_host: false,
+        host: None,
+        program: None,
+        program_colour: None,
+    }
+}
+
+fn program_tab(program: haetty_proto::wire::ProgramKind, state: haetty_proto::wire::ProgramState) -> TabView<'static> {
+    TabView { name: "~/src/app", attention: state.attention(), program: Some(program.short()), ..shell_tab() }
+}
+
+fn programs_parts(
+    t: &Theme,
+    g: Greys,
+    cols: u16,
+    rows: u16,
+    tabs: &[TabView],
+    lead: (&str, Attention),
+) -> (Vec<Cell>, Vec<Vec<Cell>>, Snapshot) {
+    let bar = ui::tab_bar(&ui::Bar::auto(tabs, 0, cols as usize), cols as usize, g);
+    let m = crate::sidebar::Model {
+        claude: None,
+        folder: "~/src/app".into(),
+        root: "/home/u/src/app".into(),
+        branch: Some("main".into()),
+        git: None,
+        workers: &[],
+        log: &[],
+        unintegrated: false,
+        proxy_missing: false,
+        folded: &[],
+        hidden: &[],
+        tokens: None,
+        lessons: None,
+        tools: None,
+        mark: false,
+        now_ms: NOW_MS,
+        selected: None,
+        keys: false,
+        host: None,
+        bridged: false,
+        status_only: false,
+        program: Some(crate::sidebar::ProgramLead {
+            header: lead.0,
+            attention: lead.1,
+            fields: crate::sidebar::ProgramFields::default(),
+        }),
+        processes: None,
+    };
+    let area = rows as usize - 1;
+    let panel = crate::sidebar::draw(&m, PANEL_COLS, area, g).0;
+    let lines = ["$ codex", "", "> add a --json flag to the report command", "", "* Editing src/report.rs"];
+    let s = screen_in(t, cols - PANEL_COLS as u16, area as u16, &lines, None);
+    (bar, panel, s)
+}
+
+#[test]
+#[ignore]
+fn update_programs_dumps() {
+    use haetty_proto::wire::{ProgramKind, ProgramState};
+    let Some(dir) = std::env::var_os("HAETTY_LOOK_DIR").map(PathBuf::from) else { return };
+    let Ok(fonts) = Fonts::load(None) else { return };
+    let mut painter = Painter::new(fonts, PX);
+    let states =
+        [ProgramState::Working, ProgramState::Waiting, ProgramState::Asking, ProgramState::Done, ProgramState::Error];
+    for (theme_name, slug) in [
+        ("haetty classic", "haetty-classic"),
+        ("IBM 5153 CGA", "ibm-5153-cga"),
+        ("IBM 5153 CGA (Black)", "ibm-5153-cga-black"),
+    ] {
+        let t = Theme::builtin(theme_name).expect("built in");
+        let g = Greys::new(t.foreground, t.background, &t.palette);
+        painter.set_look(Look::of(&t));
+        let (cols, rows_n) = (100u16, 16u16);
+        let mut shoot = |name: String, c: Compose| {
+            let cv = render(&mut painter, &Compose { cols, rows: rows_n, ..c }.build(), None, None);
+            std::fs::write(dir.join(name), png_wh(cv.width, cv.height, &rgba(&cv.pixels))).unwrap();
+        };
+        for state in states {
+            let tabs = [
+                shell_tab(),
+                program_tab(ProgramKind::Agy, state),
+                program_tab(ProgramKind::OpenCode, state),
+                program_tab(ProgramKind::Codex, state),
+            ];
+            let lead = format!("{} · {} · 2m 10s", ProgramKind::Codex.name(), state.word());
+            let (bar, panel, s) = programs_parts(&t, g, cols, rows_n, &tabs, (lead.as_str(), state.attention()));
+            shoot(
+                format!("programs-{}-{slug}.png", state.word()),
+                Compose { tab_bar: Some(bar), panel: Some(panel), ..compose(&s, &t.palette) },
+            );
+        }
+        let mixed = [
+            shell_tab(),
+            program_tab(ProgramKind::Agy, ProgramState::Working),
+            program_tab(ProgramKind::OpenCode, ProgramState::Waiting),
+            program_tab(ProgramKind::Codex, ProgramState::Asking),
+            program_tab(ProgramKind::Agy, ProgramState::Done),
+            program_tab(ProgramKind::OpenCode, ProgramState::Error),
+        ];
+        let lead = "opencode · asks · osc".to_string();
+        let (bar, panel, s) = programs_parts(&t, g, cols, rows_n, &mixed, (lead.as_str(), Attention::Ask));
+        shoot(
+            format!("programs-all-{slug}.png"),
+            Compose { tab_bar: Some(bar), panel: Some(panel), ..compose(&s, &t.palette) },
+        );
+    }
+}
+
+const LOOK_PANEL_COLS: usize = 32;
+
+const MARK_NAMES: [&str; 7] = ["app", "api", "docs", "web", "cli", "lab", "~"];
+
+fn kind_colour(id: Option<crate::programcolour::ProgramId>, variant_b: bool, bg: Rgb) -> Option<Rgb> {
+    let id = id?;
+    if variant_b {
+        let (_, dark, light) = crate::programcolour::OPENCODE_CANDIDATES[1];
+        return Some(if crate::programcolour::light(bg) { light } else { dark });
+    }
+    Some(crate::programcolour::colour(id, bg))
+}
+
+fn marks_tabs(bg: Rgb, grok: Option<Rgb>) -> Vec<TabView<'static>> {
+    use crate::programcolour::ProgramId;
+    use haetty_proto::wire::ProgramKind;
+    let specs: [(Option<ProgramId>, bool, Option<&'static str>, Attention); 7] = [
+        (Some(ProgramId::Claude), false, None, Attention::Wait),
+        (Some(ProgramId::Agy), false, Some(ProgramKind::Agy.short()), Attention::Ask),
+        (Some(ProgramId::Codex), false, Some(ProgramKind::Codex.short()), Attention::None),
+        (Some(ProgramId::OpenCode), false, Some(ProgramKind::OpenCode.short()), Attention::Wait),
+        (Some(ProgramId::OpenCode), true, Some(ProgramKind::OpenCode.short()), Attention::None),
+        (Some(ProgramId::Grok), false, None, Attention::None),
+        (None, false, None, Attention::None),
+    ];
+    specs
+        .into_iter()
+        .zip(MARK_NAMES)
+        .map(|((id, b, program, attention), name)| {
+            let colour = match id {
+                Some(ProgramId::Grok) => grok.or_else(|| kind_colour(id, b, bg)),
+                _ => kind_colour(id, b, bg),
+            };
+            TabView { name, attention, program, program_colour: colour, ..shell_tab() }
+        })
+        .collect()
+}
+
+fn shoot_canvas(painter: &mut Painter, c: Compose) -> Canvas {
+    render(painter, &c.build(), None, None)
+}
+
+fn join_canvases(parts: &[Canvas], across: bool) -> (u32, u32, Vec<u32>) {
+    let gap = 10u32;
+    let fill = parts.first().and_then(|c| c.pixels.first().copied()).unwrap_or(0);
+    let n = parts.len() as u32;
+    if across {
+        let h = parts.iter().map(|c| c.height).max().unwrap_or(0);
+        let w = parts.iter().map(|c| c.width).sum::<u32>() + gap * n.saturating_sub(1);
+        let mut out = vec![fill; (w * h) as usize];
+        let mut x0 = 0;
+        for c in parts {
+            for y in 0..c.height {
+                let from = (y * c.width) as usize;
+                let to = (y * w + x0) as usize;
+                out[to..to + c.width as usize].copy_from_slice(&c.pixels[from..from + c.width as usize]);
+            }
+            x0 += c.width + gap;
+        }
+        (w, h, out)
+    } else {
+        let w = parts.iter().map(|c| c.width).max().unwrap_or(0);
+        let h = parts.iter().map(|c| c.height).sum::<u32>() + gap * n.saturating_sub(1);
+        let mut out = vec![fill; (w * h) as usize];
+        let mut y0 = 0;
+        for c in parts {
+            for y in 0..c.height {
+                let from = (y * c.width) as usize;
+                let to = ((y0 + y) * w) as usize;
+                out[to..to + c.width as usize].copy_from_slice(&c.pixels[from..from + c.width as usize]);
+            }
+            y0 += c.height + gap;
+        }
+        (w, h, out)
+    }
+}
+
+fn write_joined(dir: &Path, name: &str, parts: &[Canvas], across: bool) {
+    let (w, h, pixels) = join_canvases(parts, across);
+    std::fs::write(dir.join(name), png_wh(w, h, &rgba(&pixels))).unwrap();
+}
+
+fn marks_canvas(
+    painter: &mut Painter,
+    t: &Theme,
+    style: crate::config::ProgramColour,
+    cols: u16,
+    grok: Option<Rgb>,
+    note: &str,
+) -> Canvas {
+    let g = Greys::new(t.foreground, t.background, &t.palette).with_colour_mark(style);
+    let tabs = marks_tabs(t.background, grok);
+    let bar = ui::tab_bar(&ui::Bar::auto(&tabs, 2, cols as usize), cols as usize, g);
+    let lines = [note, "tab 3 active; marks on 1, 2, 4"];
+    let s = screen_in(t, cols, 3, &lines, None);
+    shoot_canvas(painter, Compose { cols, rows: 4, tab_bar: Some(bar), ..compose(&s, &t.palette) })
+}
+
+fn light_theme() -> Theme {
+    Theme::parse("background = #fafafa\nforeground = #202020\npalette = 3=#a16207\npalette = 9=#b91c1c\n").0
+}
+
+fn mark_themes() -> Vec<(String, Theme)> {
+    let mut out: Vec<(String, Theme)> = [
+        ("haetty classic", "haetty-classic"),
+        ("IBM 5153 CGA", "ibm-5153-cga"),
+        ("IBM 5153 CGA (Black)", "ibm-5153-cga-black"),
+    ]
+    .into_iter()
+    .map(|(n, slug)| (slug.to_string(), Theme::builtin(n).expect("built in")))
+    .collect();
+    out.push(("light-fafafa".to_string(), light_theme()));
+    out
+}
+
+struct ProgramCase<'a> {
+    lead: &'a str,
+    fields: crate::sidebar::ProgramFields<'a>,
+    shown_git: bool,
+    folded: bool,
+    label: &'a str,
+}
+
+fn program_case_canvas(
+    painter: &mut Painter,
+    t: &Theme,
+    kind: haetty_proto::wire::ProgramKind,
+    case: &ProgramCase,
+) -> Canvas {
+    use crate::programcolour::ProgramId;
+    let (cols, rows_n) = (76u16, 22u16);
+    let g = Greys::new(t.foreground, t.background, &t.palette).with_colour_mark(crate::config::ProgramColour::Dot);
+    let colour = kind_colour(Some(ProgramId::of_kind(kind)), false, t.background);
+    let mut shell = shell_tab();
+    shell.name = "~";
+    let tabs = [
+        shell,
+        TabView {
+            name: "app",
+            program: Some(kind.short()),
+            program_colour: colour,
+            attention: Attention::None,
+            ..shell_tab()
+        },
+    ];
+    let bar = ui::tab_bar(&ui::Bar::auto(&tabs, 1, cols as usize), cols as usize, g);
+    let summary = haetty_proto::query::GitSummary {
+        top: "/home/u/src/app".into(),
+        files: vec![("src/report.rs".into(), 12, 3), ("README.md".into(), 4, 0)],
+        untracked: 1,
+    };
+    let m = crate::sidebar::Model {
+        claude: None,
+        folder: "~/src/app".into(),
+        root: "/home/u/src/app".into(),
+        branch: case.shown_git.then(|| "main".to_string()),
+        git: case.shown_git.then_some(&summary),
+        workers: &[],
+        log: &[],
+        unintegrated: false,
+        proxy_missing: false,
+        folded: &[],
+        hidden: &[],
+        tokens: None,
+        lessons: None,
+        tools: None,
+        mark: false,
+        now_ms: NOW_MS,
+        selected: None,
+        keys: false,
+        host: None,
+        bridged: false,
+        status_only: false,
+        program: Some(crate::sidebar::ProgramLead {
+            header: case.lead,
+            attention: Attention::None,
+            fields: case.fields,
+        }),
+        processes: None,
+    };
+    let area = rows_n as usize - 1;
+    let name = format!("$ {}", kind.name());
+    let lines =
+        [name.as_str(), "", "> add a --json flag to the report command", "", "* Editing src/report.rs", "", case.label];
+    if case.folded {
+        let s = screen_in(t, cols, area as u16, &lines, None);
+        return shoot_canvas(painter, Compose { cols, rows: rows_n, tab_bar: Some(bar), ..compose(&s, &t.palette) });
+    }
+    let panel = crate::sidebar::draw(&m, LOOK_PANEL_COLS, area, g).0;
+    let s = screen_in(t, cols - LOOK_PANEL_COLS as u16, area as u16, &lines, None);
+    shoot_canvas(
+        painter,
+        Compose { cols, rows: rows_n, tab_bar: Some(bar), panel: Some(panel), ..compose(&s, &t.palette) },
+    )
+}
+
+fn window_canvas(painter: &mut Painter, t: &Theme, style: crate::config::ProgramColour, cols: u16) -> Canvas {
+    use crate::programcolour::ProgramId;
+    use haetty_proto::wire::ProgramKind;
+    let rows_n = 14u16;
+    let g = Greys::new(t.foreground, t.background, &t.palette).with_colour_mark(style);
+    let bg = t.background;
+    let tab = |name, program, id: Option<ProgramId>| TabView {
+        name,
+        program,
+        program_colour: kind_colour(id, false, bg),
+        attention: Attention::None,
+        ..shell_tab()
+    };
+    let tabs = [
+        tab("app", None, Some(ProgramId::Claude)),
+        tab("api", Some(ProgramKind::Agy.short()), Some(ProgramId::Agy)),
+        tab("docs", Some(ProgramKind::Codex.short()), Some(ProgramId::Codex)),
+        tab("~", None, None),
+    ];
+    let bar = ui::tab_bar(&ui::Bar::auto(&tabs, 2, cols as usize), cols as usize, g);
+    let commands = vec!["cargo test -p report".to_string(), "git status".to_string()];
+    let files = vec!["/home/u/src/app/src/report.rs".to_string()];
+    let summary = haetty_proto::query::GitSummary {
+        top: "/home/u/src/app".into(),
+        files: vec![("src/report.rs".into(), 12, 3)],
+        untracked: 0,
+    };
+    let m = crate::sidebar::Model {
+        claude: None,
+        folder: "~/src/app".into(),
+        root: "/home/u/src/app".into(),
+        branch: Some("main".into()),
+        git: Some(&summary),
+        workers: &[],
+        log: &[],
+        unintegrated: false,
+        proxy_missing: false,
+        folded: &[],
+        hidden: &[],
+        tokens: None,
+        lessons: None,
+        tools: None,
+        mark: false,
+        now_ms: NOW_MS,
+        selected: None,
+        keys: false,
+        host: None,
+        bridged: false,
+        status_only: false,
+        program: Some(crate::sidebar::ProgramLead {
+            header: "codex · working · 2m 10s",
+            attention: Attention::None,
+            fields: crate::sidebar::ProgramFields {
+                model: Some("gpt-5-codex"),
+                mode: Some("acceptEdits"),
+                commands: &commands,
+                files: &files,
+            },
+        }),
+        processes: None,
+    };
+    let area = rows_n as usize - 1;
+    let panel = crate::sidebar::draw(&m, LOOK_PANEL_COLS, area, g).0;
+    let lines = ["$ codex", "", "> add a --json flag to the report command", "", "* Editing src/report.rs"];
+    let s = screen_in(t, cols - LOOK_PANEL_COLS as u16, area as u16, &lines, None);
+    shoot_canvas(
+        painter,
+        Compose { cols, rows: rows_n, tab_bar: Some(bar), panel: Some(panel), ..compose(&s, &t.palette) },
+    )
+}
+
+#[test]
+#[ignore]
+fn update_program_marks_dumps() {
+    use crate::config::ProgramColour;
+    use haetty_proto::wire::ProgramKind;
+    let Some(dir) = std::env::var_os("HAETTY_LOOK_DIR").map(PathBuf::from) else { return };
+    let Ok(fonts) = Fonts::load(None) else { return };
+    let mut painter = Painter::new(fonts, PX);
+    let white = Rgb { r: 255, g: 255, b: 255 };
+    let styles = [("dot", ProgramColour::Dot), ("line", ProgramColour::Line)];
+    for (slug, t) in mark_themes() {
+        painter.set_look(Look::of(&t));
+        let is_light = slug.starts_with("light");
+        for (variant, style) in styles {
+            for cols in [100u16, 40] {
+                let note = format!("{variant} {cols} {slug}");
+                let mut parts = vec![marks_canvas(&mut painter, &t, style, cols, None, &note)];
+                if is_light {
+                    let note = format!("{variant} {cols}: Grok in white");
+                    parts.push(marks_canvas(&mut painter, &t, style, cols, Some(white), &note));
+                }
+                write_joined(&dir, &format!("program-marks-{variant}-{cols}-{slug}.png"), &parts, false);
+            }
+        }
+        let commands =
+            vec!["cargo test -p haetty-gui".to_string(), "git status".to_string(), "rg --files src".to_string()];
+        let files = vec!["/home/u/src/app/src/report.rs".to_string(), "/home/u/src/app/README.md".to_string()];
+        let empty = crate::sidebar::ProgramFields::default();
+        let full_codex = crate::sidebar::ProgramFields {
+            model: Some("gpt-5-codex"),
+            mode: Some("acceptEdits"),
+            commands: &commands,
+            files: &files,
+        };
+        let few_codex = crate::sidebar::ProgramFields { model: Some("gpt-5-codex"), ..empty };
+        for (kind, full, few) in [
+            (ProgramKind::Agy, empty, empty),
+            (ProgramKind::Codex, full_codex, few_codex),
+            (ProgramKind::OpenCode, empty, empty),
+        ] {
+            let name = kind.name();
+            let cases = [
+                ProgramCase {
+                    lead: &format!("{name} · working · 2m 10s"),
+                    fields: full,
+                    shown_git: true,
+                    folded: false,
+                    label: "full fields",
+                },
+                ProgramCase {
+                    lead: &format!("{name} · waits · 5s"),
+                    fields: few,
+                    shown_git: false,
+                    folded: false,
+                    label: "few fields",
+                },
+                ProgramCase {
+                    lead: &format!("{name} · waits · 5s"),
+                    fields: empty,
+                    shown_git: false,
+                    folded: true,
+                    label: "folded: sidebar-fold-empty on, nothing to show",
+                },
+            ];
+            let parts: Vec<Canvas> = cases.iter().map(|c| program_case_canvas(&mut painter, &t, kind, c)).collect();
+            write_joined(&dir, &format!("program-sidebar-{name}-{slug}.png"), &parts, false);
+        }
+    }
+    for (name, slug) in [
+        ("haetty classic", "haetty-classic"),
+        ("IBM 5153 CGA", "ibm-5153-cga"),
+        ("IBM 5153 CGA (Black)", "ibm-5153-cga-black"),
+    ] {
+        let t = Theme::builtin(name).expect("built in");
+        painter.set_look(Look::of(&t));
+        for (variant, style) in
+            [("off", ProgramColour::Off), ("dot", ProgramColour::Dot), ("line", ProgramColour::Line)]
+        {
+            let cv = window_canvas(&mut painter, &t, style, 100);
+            write_joined(&dir, &format!("program-colour-window-{variant}-{slug}.png"), &[cv], false);
+        }
+    }
+    let t = Theme::builtin("IBM 5153 CGA").expect("built in");
+    painter.set_look(Look::of(&t));
+    let strip: Vec<Canvas> = [ProgramColour::Off, ProgramColour::Dot, ProgramColour::Line]
+        .into_iter()
+        .map(|style| window_canvas(&mut painter, &t, style, 68))
+        .collect();
+    write_joined(&dir, "program-colour-window-compare.png", &strip, true);
 }
 
 #[test]
@@ -2205,6 +2709,8 @@ fn processes_sidebar_parts(
         mail: false,
         console_host: false,
         host: None,
+        program: None,
+        program_colour: None,
     };
     let bar = ui::tab_bar(&ui::Bar::auto(&[tab], 0, cols as usize), cols as usize, g);
     let m = crate::sidebar::Model {
@@ -2229,6 +2735,7 @@ fn processes_sidebar_parts(
         host: None,
         bridged: false,
         status_only: false,
+        program: None,
         processes: Some(processes),
     };
     let area = rows as usize - 1;
@@ -2285,6 +2792,8 @@ fn ssh_status_parts(t: &Theme, g: Greys, cols: u16, rows: u16) -> (Vec<Cell>, Ve
         mail: false,
         console_host: false,
         host: host.map(String::from),
+        program: None,
+        program_colour: None,
     };
     let tabs = [
         tab("kim@atlas: ~/run", Attention::None, Some("atlas")),
@@ -2314,6 +2823,7 @@ fn ssh_status_parts(t: &Theme, g: Greys, cols: u16, rows: u16) -> (Vec<Cell>, Ve
         host: Some("atlas"),
         bridged: false,
         status_only: true,
+        program: None,
         processes: None,
     };
     let area = rows as usize - 1;
@@ -2337,6 +2847,8 @@ fn remote_tab_marked(t: &Theme, g: Greys, cols: u16, rows: u16, mark: &str) -> (
         mail: false,
         console_host: false,
         host: host.map(String::from),
+        program: None,
+        program_colour: None,
     };
     let tabs = [tab("bash", None), tab("kim@pauli: ~/src", Some(mark))];
     let bar = ui::tab_bar(&ui::Bar::auto(&tabs, 1, cols as usize), cols as usize, g);
@@ -2362,6 +2874,7 @@ fn remote_tab_marked(t: &Theme, g: Greys, cols: u16, rows: u16, mark: &str) -> (
         host: Some("pauli"),
         bridged: true,
         status_only: false,
+        program: None,
         processes: None,
     };
     let area = rows as usize - 1;
@@ -2386,6 +2899,8 @@ fn remote_sidebar_parts(t: &Theme, g: Greys, cols: u16, rows: u16) -> (Vec<Cell>
         mail: false,
         console_host: false,
         host: host.map(String::from),
+        program: None,
+        program_colour: None,
     };
     let tabs = [tab("bash", None), tab("kim@pauli: ~/src/parser", Some("pauli"))];
     let bar = ui::tab_bar(&ui::Bar::auto(&tabs, 1, cols as usize), cols as usize, g);
@@ -2442,6 +2957,7 @@ fn remote_sidebar_parts(t: &Theme, g: Greys, cols: u16, rows: u16) -> (Vec<Cell>
         host: Some("pauli"),
         bridged: true,
         status_only: false,
+        program: None,
         processes: None,
     };
     let area = rows as usize - 1;
@@ -2462,6 +2978,8 @@ fn ssh_tab_parts(t: &Theme, g: Greys, cols: u16, rows: u16) -> (Vec<Cell>, Vec<V
         mail: false,
         console_host: false,
         host: host.map(String::from),
+        program: None,
+        program_colour: None,
     };
     let tabs = [tab("bash", false, None), tab("kim@pauli: ~ [exited 255]", true, Some("pauli"))];
     let bar = ui::tab_bar(&ui::Bar::auto(&tabs, 1, cols as usize), cols as usize, g);
@@ -2487,6 +3005,7 @@ fn ssh_tab_parts(t: &Theme, g: Greys, cols: u16, rows: u16) -> (Vec<Cell>, Vec<V
         host: Some("pauli"),
         bridged: false,
         status_only: false,
+        program: None,
         processes: None,
     };
     let area = rows as usize - 1;
@@ -2668,6 +3187,8 @@ fn update_lessons_dumps() {
                 mail: true,
                 console_host: false,
                 host: None,
+                program: None,
+                program_colour: None,
             },
             TabView {
                 name: "logs",
@@ -2678,6 +3199,8 @@ fn update_lessons_dumps() {
                 mail: false,
                 console_host: false,
                 host: None,
+                program: None,
+                program_colour: None,
             },
         ];
         for (size, cols, panel_cols) in [("wide", 110u16, 36usize), ("narrow", 64u16, PANEL_COLS)] {
@@ -2705,6 +3228,7 @@ fn update_lessons_dumps() {
                 host: None,
                 bridged: false,
                 status_only: false,
+                program: None,
                 processes: None,
             };
             let panel = crate::sidebar::draw(&m, panel_cols, area, g).0;

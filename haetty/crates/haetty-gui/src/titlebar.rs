@@ -319,6 +319,8 @@ mod tests {
             mail: false,
             console_host: false,
             host: None,
+            program: None,
+            program_colour: None,
         }];
         let b = ButtonLayout::default();
         let c = Chrome { title: "haetty", buttons: &b, hover: Some(Button::Close), maximized: false };
@@ -342,6 +344,8 @@ mod tests {
                 mail: false,
                 console_host: false,
                 host: None,
+                program: None,
+                program_colour: None,
             },
         ];
         let c = Chrome { title: "x", buttons: &b, hover: None, maximized: true };

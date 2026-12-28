@@ -309,6 +309,8 @@ fn tabs<'a>(names: &[&'a str]) -> Vec<TabView<'a>> {
             mail: false,
             console_host: false,
             host: None,
+            program: None,
+            program_colour: None,
         })
         .collect()
 }
@@ -767,6 +769,7 @@ fn side_rows(
     let log = if notes { vec![] } else { log_events() };
     let m = sidebar::Model {
         claude: (!notes).then_some(info),
+        program: None,
         folder: if notes { "~/notes".into() } else { "~/projects/claude-code-config/haetty".into() },
         root: if notes { "/work/notes".into() } else { "/work/haetty".into() },
         branch: (!notes).then(|| "haetty/layout".into()),

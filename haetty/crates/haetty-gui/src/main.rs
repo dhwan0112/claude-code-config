@@ -63,6 +63,7 @@ mod panelview;
 mod panes;
 mod procview;
 mod profiles;
+mod programcolour;
 mod ps;
 #[cfg(test)]
 mod reftest;
@@ -129,6 +130,7 @@ pub const SUBCOMMANDS: &[&str] = &[
     "gui",
     "daemon",
     "hook",
+    "program-hook",
     "statusline",
     "run",
     "headless",
@@ -166,6 +168,7 @@ pub const IMPLEMENTED: &[&str] = &[
     "status",
     "install-desktop",
     "hook",
+    "program-hook",
     "statusline",
     "events",
     "screen",
@@ -839,6 +842,24 @@ fn parse_exit_code(args: &[String], msg: &str) -> i32 {
     }
 }
 
+pub const HOOK_PROGRAMS: &[&str] = &["agy", "codex"];
+
+fn hook_event_word(event: &str) -> &str {
+    if event.len() <= 64 && event.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-')) {
+        event
+    } else {
+        ""
+    }
+}
+
+fn program_hook(program: String, event: String) -> ! {
+    if !HOOK_PROGRAMS.contains(&program.as_str()) || !config::programs_on() {
+        std::process::exit(0);
+    }
+    let what = format!("{program}:{}", hook_event_word(&event));
+    haetty_cc::report::main(haetty_cc::report::Kind::Hook(what))
+}
+
 fn main() {
     let argv0 = std::env::args_os().next().map(std::path::PathBuf::from).unwrap_or_default();
     if argv0.file_stem().is_some_and(|n| n == "claude") {
@@ -850,11 +871,12 @@ fn main() {
         haetty_cc::proxy::main(std::env::args().skip(2).collect());
     }
     match argv.next().as_deref() {
-        Some(s @ ("hook" | "statusline")) if help => {
+        Some(s @ ("hook" | "program-hook" | "statusline")) if help => {
             init_log(None);
             exit_with(&help::sub_help(s).unwrap_or_default(), 0)
         }
         Some("hook") => haetty_cc::report::main(haetty_cc::report::Kind::Hook(argv.next().unwrap_or_default())),
+        Some("program-hook") => program_hook(argv.next().unwrap_or_default(), argv.next().unwrap_or_default()),
         Some("statusline") => haetty_cc::report::main(haetty_cc::report::Kind::StatusLine),
         _ => {}
     }
@@ -1314,6 +1336,17 @@ mod tests {
         assert_eq!(o.command.args, vec!["status"]);
         let e = args(&["hook"]).unwrap_err();
         assert!(!e.starts_with("usage") && !e.starts_with("haetty "));
+    }
+
+    #[test]
+    fn the_program_hook_word_is_a_plain_event_name() {
+        for ok in ["Stop", "PreToolUse", "session.start", "A-b_1", ""] {
+            assert_eq!(hook_event_word(ok), ok);
+        }
+        for bad in ["Stop now", "a:b", "x/y", "ev\n", &"x".repeat(65)] {
+            assert_eq!(hook_event_word(bad), "", "{bad:?}");
+        }
+        assert_eq!(HOOK_PROGRAMS, ["agy", "codex"]);
     }
 
     #[test]

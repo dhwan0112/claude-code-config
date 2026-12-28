@@ -106,6 +106,7 @@ pub struct Config {
     pub sidebar_files: bool,
     pub sidebar_workers: bool,
     pub sidebar_log: bool,
+    pub sidebar_fold_empty: bool,
     pub observe_new_tabs: bool,
     pub observe_workers: bool,
     pub token_status: bool,
@@ -116,6 +117,8 @@ pub struct Config {
     pub shell_integration: bool,
     pub ide_integration: bool,
     pub program_status: bool,
+    pub programs: bool,
+    pub program_colour: ProgramColour,
     pub copy_on_select: CopyOnSelect,
     pub selection_clear_on_typing: bool,
     pub selection_esc: SelectionEsc,
@@ -152,6 +155,7 @@ pub struct Config {
     pub inline_min_cols: u16,
     pub tailnet: haetty_daemon::tailnet::Settings,
     pub tailnet_discover: bool,
+    pub opencode: haetty_daemon::opencode::Settings,
 }
 
 impl Default for Config {
@@ -179,6 +183,7 @@ impl Default for Config {
             sidebar_files: true,
             sidebar_workers: true,
             sidebar_log: true,
+            sidebar_fold_empty: false,
             observe_new_tabs: false,
             observe_workers: false,
             token_status: false,
@@ -189,6 +194,8 @@ impl Default for Config {
             shell_integration: true,
             ide_integration: false,
             program_status: false,
+            programs: false,
+            program_colour: ProgramColour::Off,
             copy_on_select: CopyOnSelect::Primary,
             selection_clear_on_typing: true,
             selection_esc: SelectionEsc::Clear,
@@ -225,6 +232,7 @@ impl Default for Config {
             inline_min_cols: 110,
             tailnet: haetty_daemon::tailnet::Settings::default(),
             tailnet_discover: false,
+            opencode: haetty_daemon::opencode::Settings::default(),
         }
     }
 }
@@ -308,6 +316,13 @@ pub enum CopyOnSelect {
     Off,
     Primary,
     Both,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum ProgramColour {
+    #[default]
+    Off,
+    Dot,
+    Line,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SelectionEsc {
@@ -712,6 +727,18 @@ pub const SETTINGS: &[Setting] = &[
         cli: true,
     },
     Setting {
+        key: "sidebar-fold-empty",
+        kind: Kind::Choice(&["off", "on"]),
+        default: "off",
+        default_note: None,
+        doc: "`off` / `on` — with `on`, the sidebar of a tab running agy, OpenCode, Codex or Grok folds away when it has no model, mode, command, file or Git field to show, so the terminal gets the width. It is decided only when you switch to the tab or a window opens, never by something that happens in the tab you are in: a field that arrives later does not unfold it, and the next switch decides again. Ctrl+Shift+S still opens the sidebar over the terminal",
+        line: "Fold the sidebar of a program tab that has nothing to show (decided on switching tabs).",
+        group: Group::Sidebar,
+        when: When::Live,
+        panel: true,
+        cli: true,
+    },
+    Setting {
         key: "diff-view",
         kind: Kind::Choice(&["auto", "split", "stacked"]),
         default: "auto",
@@ -880,6 +907,30 @@ pub const SETTINGS: &[Setting] = &[
         cli: true,
     },
     Setting {
+        key: "programs",
+        kind: Kind::Choice(&["off", "on"]),
+        default: "off",
+        default_note: None,
+        doc: "`on` / `off` — tabs running agy, OpenCode or Codex show their state (working, waits, asks, done, error) in the tab bar, the sidebar, Fleet and `haetty wait event`. agy and Codex report it through `haetty program-hook PROGRAM`, a hook line you add to the program's own config by hand ([Other agent programs](#other-agent-programs-agy-opencode-codex)); OpenCode reports it through OSC 7501 (`app=opencode`), which new tabs answer when this is on. Observation only: nothing is answered, sent, held or run because of a state, and no program's login, token or password is read",
+        line: "Tabs running agy, OpenCode or Codex show their state (observation only).",
+        group: Group::Claude,
+        when: When::NextStart,
+        panel: true,
+        cli: true,
+    },
+    Setting {
+        key: "program-colour",
+        kind: Kind::Choice(&["off", "dot", "line"]),
+        default: "off",
+        default_note: None,
+        doc: "`off` / `dot` / `line` — a colour at the left of each tab that says which program runs there: orange Claude Code, blue agy, green Codex, violet OpenCode (candidate A, until you pick one), white Grok and Cursor (a dark grey on a light theme, where white would vanish); a plain shell tab gets none. `dot` is a small dot before the tab number, `line` a 2 px bar at the tab's left edge that takes no width. The colour names the program kind only and is kept apart from the state marks (`●`, `?`); a program is known by the tab's Claude state, by its program mark or by its file name. The colours are one table in `programcolour.rs`. Nothing is read from the program",
+        line: "A colour at the left of each tab names the program that runs there (dot or line).",
+        group: Group::Claude,
+        when: When::Live,
+        panel: true,
+        cli: true,
+    },
+    Setting {
         key: "worker-command",
         kind: Kind::Text { empty_ok: false },
         default: "claude",
@@ -1042,6 +1093,30 @@ pub const SETTINGS: &[Setting] = &[
         default_note: None,
         doc: "the TCP port of the tailnet listener (file only)",
         line: "The port of the tailnet listener.",
+        group: Group::Advanced,
+        when: When::NextStart,
+        panel: false,
+        cli: false,
+    },
+    Setting {
+        key: "opencode-events",
+        kind: Kind::Choice(&["off", "on"]),
+        default: "off",
+        default_note: None,
+        doc: "`off` / `on` — on a machine that runs the daemon, and only with `programs = on` too: read OpenCode's event stream on 127.0.0.1 (`GET /api/event`, never another address) to mark the tab that runs OpenCode in the folder the event names. haetty sends no password: OpenCode's server answers 401 when it wants one, and the stream then stays off until the daemon starts again (file only)",
+        line: "Whether the daemon reads OpenCode's local event stream.",
+        group: Group::Advanced,
+        when: When::NextStart,
+        panel: false,
+        cli: false,
+    },
+    Setting {
+        key: "opencode-port",
+        kind: num(1.0, 65535.0, 1.0, true, false),
+        default: if cfg!(windows) { "28894" } else { "49374" },
+        default_note: Some("`49374` (Windows: `28894`)"),
+        doc: "the port of OpenCode's local server on 127.0.0.1: 49374 on Linux and macOS, 28894 on Windows (file only)",
+        line: "The port of OpenCode's local server.",
         group: Group::Advanced,
         when: When::NextStart,
         panel: false,
@@ -1667,6 +1742,7 @@ impl Config {
             "sidebar-files" => self.sidebar_files = flag(),
             "sidebar-workers" => self.sidebar_workers = flag(),
             "sidebar-log" => self.sidebar_log = flag(),
+            "sidebar-fold-empty" => self.sidebar_fold_empty = text() == "on",
             "diff-view" => {
                 self.diff_view = match text().as_str() {
                     "split" => DiffViewSetting::Split,
@@ -1690,6 +1766,14 @@ impl Config {
             "shell-integration" => self.shell_integration = text() == "auto",
             "ide-integration" => self.ide_integration = flag(),
             "program-status" => self.program_status = text() == "on",
+            "programs" => self.programs = text() == "on",
+            "program-colour" => {
+                self.program_colour = match text().as_str() {
+                    "dot" => ProgramColour::Dot,
+                    "line" => ProgramColour::Line,
+                    _ => ProgramColour::Off,
+                }
+            }
             "copy-on-select" => {
                 self.copy_on_select = match text().as_str() {
                     "false" => CopyOnSelect::Off,
@@ -1723,6 +1807,8 @@ impl Config {
             }
             "tailnet-port" => self.tailnet.port = int() as u16,
             "tailnet-discover" => self.tailnet_discover = text() == "on",
+            "opencode-events" => self.opencode.on = text() == "on",
+            "opencode-port" => self.opencode.port = int() as u16,
             "tailnet-allow" => self.tailnet.allow = haetty_daemon::tailnet::parse_allow(&text()),
             "notifications" => self.notifications = flag(),
             "window-padding-balance" => self.padding_balance = flag(),
@@ -1852,6 +1938,7 @@ impl Config {
             "sidebar-files" => b(self.sidebar_files),
             "sidebar-workers" => b(self.sidebar_workers),
             "sidebar-log" => b(self.sidebar_log),
+            "sidebar-fold-empty" => (if self.sidebar_fold_empty { "on" } else { "off" }).into(),
             "diff-view" => match self.diff_view {
                 DiffViewSetting::Auto => "auto",
                 DiffViewSetting::Split => "split",
@@ -1869,6 +1956,13 @@ impl Config {
             "shell-integration" => (if self.shell_integration { "auto" } else { "off" }).into(),
             "ide-integration" => b(self.ide_integration),
             "program-status" => (if self.program_status { "on" } else { "off" }).into(),
+            "programs" => (if self.programs { "on" } else { "off" }).into(),
+            "program-colour" => match self.program_colour {
+                ProgramColour::Off => "off",
+                ProgramColour::Dot => "dot",
+                ProgramColour::Line => "line",
+            }
+            .into(),
             "copy-on-select" => match self.copy_on_select {
                 CopyOnSelect::Off => "false",
                 CopyOnSelect::Primary => "true",
@@ -1893,6 +1987,8 @@ impl Config {
             .into(),
             "tailnet-port" => self.tailnet.port.to_string(),
             "tailnet-discover" => (if self.tailnet_discover { "on" } else { "off" }).into(),
+            "opencode-events" => if self.opencode.on { "on" } else { "off" }.into(),
+            "opencode-port" => self.opencode.port.to_string(),
             "tailnet-allow" => self.tailnet.allow.join(", "),
             "notifications" => b(self.notifications),
             "observe-new-tabs" => b(self.observe_new_tabs),
@@ -2105,6 +2201,10 @@ pub fn file_path() -> std::path::PathBuf {
 
 pub fn file_mtime() -> Option<std::time::SystemTime> {
     std::fs::metadata(file_path()).and_then(|m| m.modified()).ok()
+}
+
+pub fn programs_on() -> bool {
+    reread(&[]).0.programs
 }
 
 pub fn reread(settings: &[(String, String)]) -> (Config, Vec<String>) {
@@ -2462,6 +2562,13 @@ mod tests {
     }
 
     #[test]
+    fn the_opencode_port_row_reads_the_same_on_every_platform() {
+        let row = SETTINGS.iter().find(|s| s.key == "opencode-port").unwrap();
+        assert_eq!(row.shown_default(), "`49374` (Windows: `28894`)");
+        assert!(row.default == "49374" || row.default == "28894");
+    }
+
+    #[test]
     fn readme_config_table_is_generated() {
         let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../README.md");
         let Ok(readme) = std::fs::read_to_string(path) else {
@@ -2512,6 +2619,35 @@ mod tests {
     }
 
     #[test]
+    fn program_colour_parses_rejects_and_round_trips() {
+        let mut c = Config::default();
+        assert_eq!(c.program_colour, ProgramColour::Off);
+        assert_eq!(c.value("program-colour").as_deref(), Some("off"));
+        for (text, want) in [("dot", ProgramColour::Dot), ("line", ProgramColour::Line), ("off", ProgramColour::Off)] {
+            c.set("program-colour", text).unwrap();
+            assert_eq!(c.program_colour, want);
+            assert_eq!(c.value("program-colour").as_deref(), Some(text));
+        }
+        c.set("program-colour", "dot").unwrap();
+        assert!(c.set("program-colour", "bar").unwrap_err().starts_with("invalid value"));
+        assert_eq!(c.program_colour, ProgramColour::Dot, "a rejected value changes nothing");
+    }
+
+    #[test]
+    fn sidebar_fold_empty_parses_rejects_and_round_trips() {
+        let mut c = Config::default();
+        assert!(!c.sidebar_fold_empty);
+        assert_eq!(c.value("sidebar-fold-empty").as_deref(), Some("off"));
+        c.set("sidebar-fold-empty", "on").unwrap();
+        assert!(c.sidebar_fold_empty);
+        assert_eq!(c.value("sidebar-fold-empty").as_deref(), Some("on"));
+        assert!(c.set("sidebar-fold-empty", "yes").unwrap_err().starts_with("invalid value"));
+        assert!(c.sidebar_fold_empty, "a rejected value changes nothing");
+        c.set("sidebar-fold-empty", "off").unwrap();
+        assert!(!c.sidebar_fold_empty);
+    }
+
+    #[test]
     fn selection_esc_parses_rejects_and_round_trips() {
         let mut c = Config::default();
         assert_eq!(c.selection_esc, SelectionEsc::Clear);
@@ -2551,6 +2687,7 @@ mod tests {
             sidebar_files: true,
             sidebar_workers: true,
             sidebar_log: true,
+            sidebar_fold_empty: false,
             observe_new_tabs: false,
             observe_workers: false,
             token_status: false,
@@ -2561,6 +2698,8 @@ mod tests {
             shell_integration: true,
             ide_integration: false,
             program_status: false,
+            programs: false,
+            program_colour: ProgramColour::Off,
             copy_on_select: CopyOnSelect::Primary,
             selection_clear_on_typing: true,
             selection_esc: SelectionEsc::Clear,
@@ -2597,6 +2736,7 @@ mod tests {
             inline_min_cols: 110,
             tailnet: haetty_daemon::tailnet::Settings::default(),
             tailnet_discover: false,
+            opencode: haetty_daemon::opencode::Settings::default(),
         };
         assert_eq!(Config::default(), defaults);
         let read = |text: &str| {
@@ -2636,6 +2776,7 @@ mod tests {
             sidebar_files: true,
             sidebar_workers: true,
             sidebar_log: true,
+            sidebar_fold_empty: false,
             observe_new_tabs: true,
             token_status: true,
             clear_hint: 0,
@@ -2939,6 +3080,29 @@ mod tests {
         assert_eq!(c.value("mcp-task-repos").unwrap(), "/a/one, /b/two with space");
         assert!(c.set("mcp-task-start", "sometimes").is_err());
         assert!(!is_cli_key("mcp-task-repos") && !is_cli_key("mcp-task-start"), "file only");
+    }
+
+    #[test]
+    fn the_opencode_keys_default_to_off_and_the_local_port_and_read_back_as_written() {
+        let mut c = Config::default();
+        assert_eq!((c.opencode.on, c.opencode.port), (false, if cfg!(windows) { 28894 } else { 49374 }));
+        assert_eq!(c.value("opencode-events").unwrap(), "off");
+        c.set("opencode-events", "on").unwrap();
+        c.set("opencode-port", "4096").unwrap();
+        assert_eq!((c.opencode.on, c.opencode.port), (true, 4096));
+        assert_eq!(c.value("opencode-events").unwrap(), "on");
+        assert_eq!(c.value("opencode-port").unwrap(), "4096");
+        let kept = c.opencode;
+        for bad in ["opencode-events = yes", "opencode-port = 0", "opencode-port = 70000", "opencode-port = x"] {
+            let mut t = Config::default();
+            t.apply_file(bad, &mut crate::keymap::Keymap::default());
+            assert_eq!(t.opencode, haetty_daemon::opencode::Settings::default(), "{bad}");
+        }
+        for host in ["10.0.0.5:49374", "localhost", "0.0.0.0", "::1", "http://host:1"] {
+            assert!(c.set("opencode-port", host).is_err(), "{host}");
+        }
+        assert_eq!(c.opencode, kept);
+        assert!(!is_cli_key("opencode-events") && !is_cli_key("opencode-port"), "file only");
     }
 
     #[test]

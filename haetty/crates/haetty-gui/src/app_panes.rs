@@ -235,6 +235,7 @@ impl Win {
     }
 
     pub(super) fn relayout(&mut self) {
+        let _ = self.settle_fold();
         let (g, f) = (self.geo(), self.frame());
         let grids: Vec<Option<GridSize>> =
             self.tabs.iter().map(|t| grid_with(&g, f, self.pane_or_focus(t.uid), t.integrated)).collect();
@@ -343,6 +344,8 @@ impl Win {
             mail: t.claude.as_ref().is_some_and(|c| c.messages.queued > 0),
             console_host: t.console_host,
             host: t.bar_host(),
+            program: t.program_label(),
+            program_colour: self.tab_colour(t, self.bar_background()),
         }
     }
 
