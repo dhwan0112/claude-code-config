@@ -1,5 +1,9 @@
 # Changelog
 
+## After 0.13.0, on `main`, not released: a program started beside a remote tab's `ssh.exe` no longer keeps its link open (2026-12-19)
+
+- Windows. `Console::start` makes the three ends of ssh's pipes inheritable for the moment between its `SetHandleInformation` and its `CreateProcessW`. A `std::process::Command` spawn on another thread of the window in that moment (a host probe, a link, the daemon start, another tab's bridge) got those ends too and kept the link's standard output and error from ending until it ended itself (measured 235 of 2,000 rounds with `examples/console_inherit.rs`). `Console::start` and the window's own starts (`Spawned::start_with`, the daemon start, the Hosts probes, links, new windows, the updater's start, git, `gh` and the shell search) now take one process-wide lock (`haetty_pty::starting`, `SpawnSerial::spawn_serial`) for that moment. Tested on Windows (`a_program_started_at_the_same_time_does_not_keep_the_link_open`, `a_console_start_waits_for_a_start_that_is_under_way`); a real remote tab is not. Unix: unchanged.
+
 ## After 0.13.0, on `main`, not released: a queue of tasks, `haetty orch` (stage OQ1, off by default)
 
 No protocol change, no screen. Records `docs/history/2026-12-25-orch.md` and design/27 (design/22 on its branch);
@@ -1250,7 +1254,7 @@ host answers). Git's MSYS `ssh.exe` first on `PATH` cannot show its questions on
 `haetty remote check` cannot ask a passphrase, password or host-key question. A Windows host behind a POSIX sshd
 (MSYS, Cygwin) gets no remote tabs. A hook or statusline payload with a byte order mark (Windows PowerShell 5.1) is
 refused. A program that the window starts at the instant a remote tab's `ssh.exe` starts can keep that tab's
-link from ending until the program ends (measured with `examples/console_inherit.rs`, not fixed).
+link from ending until the program ends (measured with `examples/console_inherit.rs`; since 2026-12-19 the window's starts are serialised, not yet run on Windows).
 
 ## 0.9.0 (2026-12-12, candidate)
 

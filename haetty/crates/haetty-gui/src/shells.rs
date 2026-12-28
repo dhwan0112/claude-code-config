@@ -176,7 +176,7 @@ impl Facts for System {
             .stderr(std::process::Stdio::null());
         crate::hosts::without_console_window(&mut command);
         let started = Instant::now();
-        let mut child = command.spawn().ok()?;
+        let mut child = haetty_core::SpawnSerial::spawn_serial(&mut command).ok()?;
         let out = child.stdout.take()?;
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
