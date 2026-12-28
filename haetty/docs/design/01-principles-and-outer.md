@@ -73,7 +73,7 @@ away. Functions stay; what changes is when they are visible.
   dock. Each session whose area changes gets one resize per act of the person (a split, a close, a move, a window
   resize, Ctrl+Shift+S), none on an event; the layout is saved in tab sets. Reference frames `panes-two`, `panes-rows`,
   `panes-narrow`, `panes-empty` (each in the three themes).
-  **Tab widths** (stage TABW, 2026-12-26; the person's waiting items 56–60, design/21): each tab in a tab row is as
+  **Tab widths** (stage TABW, 2026-12-26; the person's waiting items 56–60, design/24): each tab in a tab row is as
   wide as its number, marks, name, host and `/clear` hint need (a wide character counts two cells), at most
   `tab-max-width` (60) columns, and the rest of the row stays empty; when the row is short the widest tabs give way
   first, never below 6 cells, and the tabs past the row's end are cut off as before. Each pane's row is laid out over
