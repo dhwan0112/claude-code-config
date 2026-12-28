@@ -157,7 +157,7 @@ public static class FakeClaudeTui {
     IntPtr ho = GetStdHandle(-11); uint mo;
     if (GetConsoleMode(ho, out mo)) SetConsoleMode(ho, mo | 0x0004);
     IntPtr hi = GetStdHandle(-10); uint mi;
-    if (GetConsoleMode(hi, out mi)) SetConsoleMode(hi, (mi & ~0x0006u) | 0x0200u);
+    if (GetConsoleMode(hi, out mi)) SetConsoleMode(hi, (mi & ~0x0007u) | 0x0200u);
     string nf = Environment.GetEnvironmentVariable("CLAUDE_CODE_NO_FLICKER") ?? "0";
     string key = Environment.GetEnvironmentVariable("ANTHROPIC_API_KEY") ?? "";
     string cwd = Environment.CurrentDirectory;
