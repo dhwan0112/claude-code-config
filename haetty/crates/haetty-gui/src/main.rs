@@ -18,6 +18,10 @@ mod dispatchrun;
 mod dispatchstate;
 mod emoji;
 mod fgproc;
+#[cfg(any(windows, test))]
+mod fgwalk;
+#[cfg(windows)]
+mod fgwin;
 mod fleetcli;
 mod fleetview;
 mod font;
