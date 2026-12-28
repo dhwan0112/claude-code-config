@@ -57,3 +57,12 @@ On kramers, 2026-12-29, branch on `main` `f3ff055`, release build of that tip, u
 - `bash -n` and `shellcheck -S warning -x -P SCRIPTDIR` clean; `cell-pattern.py` on a synthetic frame (a right-aligned
   line found with `=` and `^`, a wrong sentence missing, `--differ` refusing a nested pattern and passing the four
   sentences); the file ends on `end`, which `tools/check-e2e-exit.sh` of `haetty/e2e-exit-code` `e44c193` accepts.
+
+## After the read for batch 4
+
+The programs session's read (otherwise a pass) found that the leftover check read `/proc/PID/environ` of every process
+the user owns, which would read the environments of the person's other programs, tokens included; the project's own
+process code avoids exactly that (`the_tree_listing_reads_no_environment`). The check now takes the remote daemon's pid
+from `status --json` and its children with `pgrep -P` before the stop, and afterwards wants none of them alive and no
+command line naming the run folder (`pgrep -f -- "$W/"`); no environment is read. One run at the same build:
+`TOTAL remotestart: 34 passed, 0 failed` (the new check: the daemon's pid with 2 tab processes).

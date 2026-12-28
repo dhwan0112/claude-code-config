@@ -414,7 +414,9 @@ the window's own log line; the words themselves are covered by the unit tests of
 - with the cause back, the Git screen still reads the host; `f`, `p` and `t` on the remote repository are each refused,
   the screen stays, no tab is made, and a line's cell pattern matches `test-r: cannot start …` (the note line); with the
   cause removed `f` opens the fetch tab;
-- no process of the remote side is left, and `/bin/sh` outside is the same file as before.
+- no process of the remote side is left (the remote daemon's pid and its children, taken from `status --json` and
+  `pgrep -P` before the stop, and no command line naming the run folder; no process's environment is read), and
+  `/bin/sh` outside is the same file as before.
 
 Run as `bash scripts/e2e/remote-start-refused.sh` inside `xvfb.sh`; not yet in `run-all.sh`.
 

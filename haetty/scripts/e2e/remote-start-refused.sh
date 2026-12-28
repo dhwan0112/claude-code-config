@@ -191,12 +191,15 @@ shot rs-4-fetch-tab
 
 grep -q -E "$RREPO" $W/gui.log && bad "gui log names" "$(grep -E "$RREPO" $W/gui.log | head -2)" || ok "the window's log names no remote repository"
 
+DP=$( (export ${REMOTE_ENV?} HOME=$W/rhome; HAETTY_LOG=warn "$BIN" status --json 2>/dev/null) | sed -n 's/.*"daemon_pid":\([0-9][0-9]*\).*/\1/p')
+KIDS=$( [ -n "$DP" ] && pgrep -P "$DP")
+[ -n "$DP" ] && ok "the remote daemon is pid $DP with $(echo $KIDS | wc -w) tab process(es)" || bad "remote daemon" "no pid from status"
 kill $GP; haetty_reap 20 $GP
 haetty_stop_daemon "$BIN"
 ( export ${REMOTE_ENV?} HOME=$W/rhome; haetty_stop_daemon "$BIN" )
 CH2=$(pgrep -P $SP); kill $SP $CH2 2>/dev/null; haetty_reap 10 $SP
-left() { for p in $(pgrep -u "$(id -u)"); do tr '\0' '\n' < /proc/$p/environ 2>/dev/null | grep -qx "HAETTY_SOCKET=$W/rrt/d.sock" && echo $p; done; }
+left() { for p in $DP $KIDS; do kill -0 "$p" 2>/dev/null && echo "$p"; done; pgrep -f -- "$W/"; }
 n=0; while [ -n "$(left)" ] && [ $n -le 40 ]; do n=$((n+1)); sleep 0.25; done
-[ -z "$(left)" ] && ok "no process of the remote side (its daemon, bridges, tab shells) is left" || bad "leftover" "$(for p in $(left); do tr '\0' ' ' < /proc/$p/cmdline; echo; done | head -3)"
+[ -z "$(left)" ] && ok "no process of the remote side is left (its daemon, its tab processes, nothing naming the run folder)" || bad "leftover" "$(for p in $(left); do ps -o pid=,comm= -p "$p"; done | head -3)"
 [ "$(sh_id)" = "$SH0" ] && ok "after the run, outside the namespace /bin/sh is still executable and the same file (inode, mode and sha256 as before)" || bad "host /bin/sh" "$SH0 -> $(sh_id)"
 end
