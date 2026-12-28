@@ -1,4 +1,5 @@
 param([Parameter(Mandatory = $true)][string]$Exe, [switch]$NoWindow)
+$env:HAETTY_E2E_QUIET = "1"
 . (Join-Path $PSScriptRoot "lib.ps1")
 . (Join-Path $PSScriptRoot "kit.ps1")
 $W = New-HaettyRun "conn" -NoDesktop:$NoWindow

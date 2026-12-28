@@ -10,7 +10,7 @@ regenerate the files after a design change.
 | --- | --- |
 | `haetty.svg` | The master drawing (256×256 canvas). |
 | `png/haetty-N.png` | Renders of `haetty.svg` at N = 16, 20, 24, 32, 40, 48, 64, 128, 256, 512 px (8-bit RGBA, transparent margins). |
-| `windows/haetty.svg` | The Windows drawing: `haetty.svg` with the background `#000000` instead of `#23140E`, nothing else changed. |
+| `windows/haetty.svg` | The Windows drawing: the same design as `haetty.svg`, larger on its canvas and with the background `#000000` instead of `#23140E`. |
 | `windows/png/haetty-N.png` | Renders of `windows/haetty.svg` at N = 16, 20, 24, 32, 40, 48, 64, 256 px. |
 | `haetty.ico` | Windows icon with the sizes 16, 20, 24, 32, 40, 48, 64, 256 (PNG-compressed entries), made from `windows/png/`. |
 | `tools/pngio.py` | Minimal PNG reader/writer (Python standard library only). |
@@ -62,6 +62,12 @@ below was made again from it with the commands below.
 gets a black background. `windows/haetty.svg` is `haetty.svg` with the one fill `#23140E` changed to `#000000`
 (`sed 's/fill="#23140E"/fill="#000000"/' haetty.svg > windows/haetty.svg`); the bar, the `>`, the underscore and the
 faint outline are the same. Linux keeps `haetty.svg` and `png/`: nothing of theirs changed.
+
+2026-12-27, at the person's request ("아이콘 사이즈 조금키워 윈도우용만"): the Windows drawing fills more of its canvas.
+The window is 256×224 instead of 232×184 (the full width, 12 % margins at the top and bottom together instead of 28 %),
+the `>` and the underscore are 7 to 25 % larger, colours are the same. The window's edges and the bar's lower edge lie
+on multiples of 16 units, so they are sharp at 16, 32 and 48 px. `windows/haetty.svg` is no longer made from
+`haetty.svg` by the `sed` line above. Linux's files are unchanged.
 
 ## Tools and versions
 

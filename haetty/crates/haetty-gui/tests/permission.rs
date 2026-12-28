@@ -98,41 +98,79 @@ fn fake_claude(name: &str) -> (std::path::PathBuf, Endpoint, Client, String) {
 #[test]
 fn permission_request_is_in_the_daemon_before_the_hook_exits() {
     let (dir, ep, gui, id) = fake_claude("permission");
-    let path = |p: &Path| p.to_string_lossy().replace('\\', r"\\");
-    let mut times = vec![];
     hook(&ep, &id, "PreToolUseAll", r#"{"session_id":"s","tool_name":"Bash","tool_use_id":"t1"}"#);
-    times.push(hook(&ep, &id, "PermissionRequest", r#"{"session_id":"s","tool_name":"Bash","tool_use_id":"t1"}"#));
+    hook(&ep, &id, "PermissionRequest", r#"{"session_id":"s","tool_name":"Bash","tool_use_id":"t1"}"#);
     let i = info(&gui, &id);
     assert_eq!(i.attention, Attention::Ask, "the question is known before the dialog");
     assert_eq!(i.claude_session, "s");
     hook(&ep, &id, "PreToolUseAll", r#"{"session_id":"s","tool_name":"Read"}"#);
     assert_eq!(info(&gui, &id).attention, Attention::Ask);
-    gui.send(&ClientMsg::Write { session: id.clone(), origin: Origin::Human, bytes: Secret(b"1".to_vec()) }).unwrap();
-    assert!(gui.sync(Duration::from_secs(5)));
-    assert_eq!(info(&gui, &id).attention, Attention::None);
-    hook(&ep, &id, "PostToolUse", r#"{"session_id":"s","tool_name":"Bash","tool_use_id":"t1"}"#);
-    hook(&ep, &id, "Stop", r#"{"session_id":"s"}"#);
+    answer_and_end_the_turn(&ep, &gui, &id);
     assert_eq!(info(&gui, &id).attention, Attention::Wait);
+    let pre = edit_pre(&dir);
+    hook(&ep, &id, "PreToolUse", &pre);
+    for _ in 0..8 {
+        hook(&ep, &id, "PermissionRequest", r#"{"session_id":"s","tool_name":"Bash"}"#);
+        assert_eq!(info(&gui, &id).attention, Attention::Ask, "each request is in before its hook exits");
+    }
+    gui.close(&id).unwrap();
+    assert!(gui.sync(Duration::from_secs(5)));
+    haetty_testkit::remove_dir_all(&dir);
+}
+
+const HOOK_BUDGET: Duration = Duration::from_millis(if cfg!(windows) { 1000 } else { 250 });
+const BUDGET_ROUNDS: usize = 1;
+
+fn edit_pre(dir: &Path) -> String {
     let f = dir.join("a.txt");
     std::fs::write(&f, "x\n").unwrap();
-    let pre = format!(
-        r#"{{"session_id":"s","tool_name":"Edit","tool_use_id":"t2","tool_input":{{"file_path":"{}","old_string":"x","new_string":"y"}}}}"#,
-        path(&f)
-    );
-    times.push(hook(&ep, &id, "PreToolUse", &pre));
-    for _ in 0..8 {
-        times.push(hook(&ep, &id, "PermissionRequest", r#"{"session_id":"s","tool_name":"Bash"}"#));
+    format!(
+        r#"{{"session_id":"s","tool_name":"Edit","tool_use_id":"t2","tool_input":{{"file_path":{:?},"old_string":"x","new_string":"y"}}}}"#,
+        f.to_string_lossy()
+    )
+}
+
+fn answer_and_end_the_turn(ep: &Endpoint, gui: &Client, id: &str) {
+    gui.send(&ClientMsg::Write { session: id.to_owned(), origin: Origin::Human, bytes: Secret(b"1".to_vec()) })
+        .unwrap();
+    assert!(gui.sync(Duration::from_secs(5)));
+    assert_eq!(info(gui, id).attention, Attention::None);
+    hook(ep, id, "PostToolUse", r#"{"session_id":"s","tool_name":"Bash","tool_use_id":"t1"}"#);
+    hook(ep, id, "Stop", r#"{"session_id":"s"}"#);
+}
+
+#[test]
+fn synchronous_hooks_stay_within_their_time_budget() {
+    let (dir, ep, gui, id) = fake_claude("permission-budget");
+    let pre = edit_pre(&dir);
+    let mut rounds: Vec<Vec<Duration>> = vec![];
+    for _ in 0..BUDGET_ROUNDS {
+        let mut times = vec![];
+        hook(&ep, &id, "PreToolUseAll", r#"{"session_id":"s","tool_name":"Bash","tool_use_id":"t1"}"#);
+        times.push(hook(&ep, &id, "PermissionRequest", r#"{"session_id":"s","tool_name":"Bash","tool_use_id":"t1"}"#));
+        answer_and_end_the_turn(&ep, &gui, &id);
+        times.push(hook(&ep, &id, "PreToolUse", &pre));
+        for _ in 0..8 {
+            times.push(hook(&ep, &id, "PermissionRequest", r#"{"session_id":"s","tool_name":"Bash"}"#));
+        }
+        answer_and_end_the_turn(&ep, &gui, &id);
+        rounds.push(times);
     }
-    times.sort();
+    let best: Vec<Duration> =
+        (0..rounds[0].len()).map(|i| rounds.iter().map(|r| r[i]).min().unwrap_or_default()).collect();
+    let mut all: Vec<Duration> = rounds.iter().flatten().copied().collect();
+    all.sort();
+    let worst_best = best.iter().max().copied().unwrap_or_default();
     eprintln!(
-        "synchronous hook processes ({}, with a daemon): median {:.1} ms, max {:.1} ms (n={})",
+        "synchronous hook processes ({}, with a daemon): median {:.1} ms, max {:.1} ms (n={}); \
+         each hook's best of {BUDGET_ROUNDS}: max {:.1} ms",
         std::env::consts::OS,
-        times[times.len() / 2].as_secs_f64() * 1000.0,
-        times[times.len() - 1].as_secs_f64() * 1000.0,
-        times.len()
+        all[all.len() / 2].as_secs_f64() * 1000.0,
+        all[all.len() - 1].as_secs_f64() * 1000.0,
+        all.len(),
+        worst_best.as_secs_f64() * 1000.0
     );
-    let bound = Duration::from_millis(if cfg!(windows) { 1000 } else { 250 });
-    assert!(times[times.len() - 1] < bound, "{times:?}");
+    assert!(worst_best < HOOK_BUDGET, "each hook's best of {BUDGET_ROUNDS}: {best:?}; every round: {rounds:?}");
     gui.close(&id).unwrap();
     assert!(gui.sync(Duration::from_secs(5)));
     haetty_testkit::remove_dir_all(&dir);

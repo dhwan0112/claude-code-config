@@ -144,7 +144,7 @@ pub fn folder_key(path: &str) -> String {
     path.to_string()
 }
 
-fn first_prompt(j: &Json) -> Option<String> {
+pub(crate) fn first_prompt(j: &Json) -> Option<String> {
     if j.get("isSidechain").and_then(Json::bool) == Some(true)
         || j.get("isMeta").and_then(Json::bool) == Some(true)
         || j.get("isCompactSummary").and_then(Json::bool) == Some(true)
@@ -170,7 +170,7 @@ fn first_prompt(j: &Json) -> Option<String> {
     Some(one_line(t, PROMPT_CHARS))
 }
 
-fn one_line(s: &str, max: usize) -> String {
+pub(crate) fn one_line(s: &str, max: usize) -> String {
     let line = s.lines().find(|l| !l.trim().is_empty()).unwrap_or("").trim();
     let mut out: String = line.chars().filter(|c| !c.is_control()).take(max).collect();
     if line.chars().count() > max {

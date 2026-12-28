@@ -795,10 +795,12 @@ mod tests {
         let not_hidden = [
             ("app.rs", "notify", "notify-send, Linux only"),
             ("coord.rs", "window_command", "haetty.exe, a program with a window of its own"),
-            ("githubs.rs", "terminate", "kill, Unix only: the process group of a gh or glab past its time limit"),
+            ("githubs.rs", "end", "kill, Unix only: the process group of a gh or glab past its time limit"),
             ("links.rs", "open", "the program the tests name in HAETTY_LINK_OPENER"),
             ("links.rs", "open_default", "xdg-open, not on Windows"),
             ("mcp.rs", "admin", "the real claude, started on the person's answer to a question on the command line"),
+            ("refstrip.rs", "git", "a test fixture of the reference frames, never in a build"),
+            ("orchcli.rs", "slot_run", "the command given to haetty orch slot run, on that command line's own console"),
             ("remote.rs", "bridge_command", "remote::check hides it; the window starts it on a console of its own"),
             ("tailnet_setup.rs", "run_systemctl", "systemctl, Linux only: the command returns before it on Windows"),
             ("titlebar.rs", "run", "Linux only"),

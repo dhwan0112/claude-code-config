@@ -1,4 +1,5 @@
 param([Parameter(Mandatory = $true)][string]$Exe, [switch]$NoWindow, [int]$Count = 500, [int]$BigMB = 20)
+$env:HAETTY_E2E_QUIET = "1"
 . (Join-Path $PSScriptRoot "lib.ps1")
 . (Join-Path $PSScriptRoot "kit.ps1")
 if ($Count -lt 10 -or $Count -gt 60000) { throw "sessions.ps1: -Count must be 10 to 60000" }

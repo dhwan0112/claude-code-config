@@ -6,6 +6,7 @@ n=$((100 + $$ % 800))
 while [ -e /tmp/.X11-unix/X$n ] || [ -e /tmp/.X$n-lock ] || grep -q "@/tmp/.X11-unix/X$n\b" /proc/net/unix 2>/dev/null; do
   n=$((n + 1))
 done
+export HAETTY_XVFB=:$n
 if command -v Xvfb > /dev/null && [ -w /tmp/.X11-unix ]; then
   Xvfb :$n -screen 0 1600x1000x24 -dpi 96 -nolisten tcp > "$HAETTY_RUN/xvfb.log" 2>&1 &
   XP=$!

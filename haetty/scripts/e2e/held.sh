@@ -92,7 +92,7 @@ config $W/bin/claude "mcp-task-start = at-once
 worker-command = $W/bin/claude --dangerously-skip-permissions"
 openwin
 mk "Third job"
-WT4=$W/proj-tasks/t3-third-job
+WT4=$W/proj-tasks/t4-third-job
 sleep 6
 in_state $WT4 held && ok "at-once is ignored for a bypassing worker command: still held" || bad "bypass" "$(J)"
 mk "Fourth job"

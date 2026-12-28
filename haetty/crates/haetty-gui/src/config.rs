@@ -2,6 +2,8 @@ use std::path::Path;
 
 use haetty_core::theme::{self, Theme};
 
+use crate::tabwidth;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PaddingColor {
     Background,
@@ -22,6 +24,12 @@ pub enum WindowSystem {
     Windows,
     X11,
     Wayland,
+}
+
+impl WindowSystem {
+    pub fn opens_tabs_after_first_frame(self) -> bool {
+        matches!(self, WindowSystem::Wayland | WindowSystem::Windows)
+    }
 }
 
 impl Decorations {
@@ -61,6 +69,46 @@ pub fn reserved_host_name(name: &str) -> bool {
     matches!(name, "auto" | "any") || name.starts_with("any:")
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Orch {
+    pub on: bool,
+    pub active: u32,
+    pub open: u32,
+    pub per_hour: u32,
+    pub max_attempts: u32,
+    pub start_grace_s: u64,
+    pub resources: std::collections::BTreeMap<String, u32>,
+}
+
+pub const ORCH_HEAVY: (&str, u32) = ("heavy", 2);
+
+impl Default for Orch {
+    fn default() -> Self {
+        Orch {
+            on: false,
+            active: 3,
+            open: 6,
+            per_hour: 12,
+            max_attempts: 3,
+            start_grace_s: 120,
+            resources: [(ORCH_HEAVY.0.to_string(), ORCH_HEAVY.1)].into_iter().collect(),
+        }
+    }
+}
+
+pub fn limits_from_config(c: &Config) -> haetty_orch::model::Limits {
+    let o = &c.orch;
+    haetty_orch::model::Limits {
+        active: o.active,
+        open: o.open,
+        per_hour: o.per_hour,
+        resources: o.resources.iter().map(|(k, v)| (k.clone(), *v)).collect(),
+        hosts: Vec::new(),
+        start_grace_ms: o.start_grace_s.saturating_mul(1000),
+        max_attempts: o.max_attempts,
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SshHost {
     pub dir: String,
@@ -93,10 +141,14 @@ pub struct Config {
     pub sidebar_width: u16,
     pub sidebar_min_cols: u16,
     pub pane_min_cols: u16,
+    pub tab_max_width: usize,
+    pub git_strip: bool,
+    pub sidebar_panel: bool,
     pub sidebar_agents: bool,
     pub sidebar_files: bool,
     pub sidebar_workers: bool,
     pub sidebar_log: bool,
+    pub sidebar_fold_empty: bool,
     pub observe_new_tabs: bool,
     pub observe_workers: bool,
     pub token_status: bool,
@@ -107,6 +159,8 @@ pub struct Config {
     pub shell_integration: bool,
     pub ide_integration: bool,
     pub program_status: bool,
+    pub programs: bool,
+    pub program_colour: ProgramColour,
     pub copy_on_select: CopyOnSelect,
     pub selection_clear_on_typing: bool,
     pub selection_esc: SelectionEsc,
@@ -123,6 +177,7 @@ pub struct Config {
     pub git_github_hosts: Vec<String>,
     pub git_gitlab_hosts: Vec<String>,
     pub mcp_task_at_once: bool,
+    pub orch: Orch,
     pub notifications: bool,
     pub theme: String,
     pub colors: Vec<(String, String)>,
@@ -144,6 +199,7 @@ pub struct Config {
     pub tailnet: haetty_daemon::tailnet::Settings,
     pub tailnet_discover: bool,
     pub desktop_input: bool,
+    pub opencode: haetty_daemon::opencode::Settings,
 }
 
 impl Default for Config {
@@ -164,10 +220,14 @@ impl Default for Config {
             sidebar_width: 42,
             sidebar_min_cols: 121,
             pane_min_cols: crate::panes::MIN_COLS_DEFAULT,
+            tab_max_width: tabwidth::DEFAULT_MAX,
+            git_strip: false,
+            sidebar_panel: false,
             sidebar_agents: true,
             sidebar_files: true,
             sidebar_workers: true,
             sidebar_log: true,
+            sidebar_fold_empty: false,
             observe_new_tabs: false,
             observe_workers: false,
             token_status: false,
@@ -178,6 +238,8 @@ impl Default for Config {
             shell_integration: true,
             ide_integration: false,
             program_status: false,
+            programs: false,
+            program_colour: ProgramColour::Off,
             copy_on_select: CopyOnSelect::Primary,
             selection_clear_on_typing: true,
             selection_esc: SelectionEsc::Clear,
@@ -195,6 +257,7 @@ impl Default for Config {
             git_github_hosts: vec![],
             git_gitlab_hosts: vec![],
             mcp_task_at_once: false,
+            orch: Orch::default(),
             notifications: true,
             theme: theme::DEFAULT_THEME.to_string(),
             colors: vec![],
@@ -215,6 +278,7 @@ impl Default for Config {
             tailnet: haetty_daemon::tailnet::Settings::default(),
             tailnet_discover: false,
             desktop_input: false,
+            opencode: haetty_daemon::opencode::Settings::default(),
         }
     }
 }
@@ -299,6 +363,13 @@ pub enum CopyOnSelect {
     Primary,
     Both,
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum ProgramColour {
+    #[default]
+    Off,
+    Dot,
+    Line,
+}
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SelectionEsc {
     Clear,
@@ -308,6 +379,22 @@ const U64_MAX: f64 = u64::MAX as f64;
 const fn num(min: f64, max: f64, step: f64, int: bool, clamp: bool) -> Kind {
     Kind::Number { min, max, step, int, clamp }
 }
+
+const TAB_MAX_DEFAULT: &str = {
+    const N: usize = tabwidth::DEFAULT_MAX;
+    const DIGITS: [u8; 3] = [b'0' + (N / 100 % 10) as u8, b'0' + (N / 10 % 10) as u8, b'0' + (N % 10) as u8];
+    const SKIP: usize = if N >= 100 {
+        0
+    } else if N >= 10 {
+        1
+    } else {
+        2
+    };
+    match std::str::from_utf8(DIGITS.split_at(SKIP).1) {
+        Ok(t) => t,
+        Err(_) => "",
+    }
+};
 
 const PADDING_DOC: &str = "the same, left/right or top/bottom only";
 const COLOR_DOC: &str = "a colour (`#rrggbb`, `rrggbb`, an X11 name) — on top of the theme";
@@ -406,6 +493,42 @@ pub const SETTINGS: &[Setting] = &[
         line: "The narrowest a pane may be beside another (Ctrl+Shift+\\ splits the window).",
         group: Group::Window,
         when: When::NextStart,
+        panel: true,
+        cli: true,
+    },
+    Setting {
+        key: "tab-max-width",
+        kind: num(tabwidth::MAX_LOW as f64, tabwidth::MAX_HIGH as f64, 4.0, true, true),
+        default: TAB_MAX_DEFAULT,
+        default_note: None,
+        doc: "columns (12–120): the widest a tab grows to show its whole name; tabs are as wide as their names need up to this, and the widest give way first when the row is short",
+        line: "The widest a tab grows to show its whole name, in columns.",
+        group: Group::Window,
+        when: When::Live,
+        panel: true,
+        cli: true,
+    },
+    Setting {
+        key: "git-strip",
+        kind: Kind::Choice(&["off", "auto"]),
+        default: "off",
+        default_note: None,
+        doc: "`off` / `auto` — auto: a narrow strip of the git graph on the left of the window (Ctrl+Shift+B shows or hides it, Ctrl+Shift+[ narrow, Ctrl+Shift+] wide with the subjects, a drag of its line sets the width), only while the chat keeps 80 columns and the sidebar is docked or hidden by you; a click on a commit opens the Git screen; off: nothing changes",
+        line: "A git graph strip on the left of the window (Ctrl+Shift+B shows or hides it).",
+        group: Group::Window,
+        when: When::Live,
+        panel: true,
+        cli: true,
+    },
+    Setting {
+        key: "sidebar-panel",
+        kind: Kind::Choice(&["off", "on"]),
+        default: "off",
+        default_note: None,
+        doc: "`off` / `on` — on: the bottom of the docked sidebar becomes a free panel under a dim split row, showing the Workflow (goal and steps) or the To-do list of the active tab (Ctrl+Shift+J next view, Ctrl+Shift+H fold or unfold, `+`/`-` with the sidebar focused or a drag of the split row set its height); the views are registered with `panel-view.NAME.*` and `panel-view-order` in your own config file only; off: nothing changes",
+        line: "A Workflow and To-do panel at the bottom of the sidebar (Ctrl+Shift+J, Ctrl+Shift+H).",
+        group: Group::Window,
+        when: When::Live,
         panel: true,
         cli: true,
     },
@@ -650,6 +773,18 @@ pub const SETTINGS: &[Setting] = &[
         cli: true,
     },
     Setting {
+        key: "sidebar-fold-empty",
+        kind: Kind::Choice(&["off", "on"]),
+        default: "off",
+        default_note: None,
+        doc: "`off` / `on` — with `on`, the sidebar of a tab running agy, OpenCode, Codex or Grok folds away when it has no model, mode, command, file or Git field to show, so the terminal gets the width. It is decided only when you switch to the tab or a window opens, never by something that happens in the tab you are in: a field that arrives later does not unfold it, and the next switch decides again. Ctrl+Shift+S still opens the sidebar over the terminal",
+        line: "Fold the sidebar of a program tab that has nothing to show (decided on switching tabs).",
+        group: Group::Sidebar,
+        when: When::Live,
+        panel: true,
+        cli: true,
+    },
+    Setting {
         key: "diff-view",
         kind: Kind::Choice(&["auto", "split", "stacked"]),
         default: "auto",
@@ -814,6 +949,30 @@ pub const SETTINGS: &[Setting] = &[
         line: "SSH tabs get their marks from the program's OSC 7501 reports (observation only).",
         group: Group::Claude,
         when: When::NextStart,
+        panel: true,
+        cli: true,
+    },
+    Setting {
+        key: "programs",
+        kind: Kind::Choice(&["off", "on"]),
+        default: "off",
+        default_note: None,
+        doc: "`on` / `off` — tabs running agy, OpenCode or Codex show their state (working, waits, asks, done, error) in the tab bar, the sidebar, Fleet and `haetty wait event`. agy and Codex report it through `haetty program-hook PROGRAM`, a hook line you add to the program's own config by hand ([Other agent programs](#other-agent-programs-agy-opencode-codex)); OpenCode reports it through OSC 7501 (`app=opencode`), which new tabs answer when this is on. Observation only: nothing is answered, sent, held or run because of a state, and no program's login, token or password is read",
+        line: "Tabs running agy, OpenCode or Codex show their state (observation only).",
+        group: Group::Claude,
+        when: When::NextStart,
+        panel: true,
+        cli: true,
+    },
+    Setting {
+        key: "program-colour",
+        kind: Kind::Choice(&["off", "dot", "line"]),
+        default: "off",
+        default_note: None,
+        doc: "`off` / `dot` / `line` — a colour at the left of each tab that says which program runs there: orange Claude Code, blue agy, green Codex, violet OpenCode (candidate A, until you pick one), white Grok and Cursor (a dark grey on a light theme, where white would vanish); a plain shell tab gets none. `dot` is a small dot before the tab number, `line` a 2 px bar at the tab's left edge that takes no width. The colour names the program kind only and is kept apart from the state marks (`●`, `?`); a program is known by the tab's Claude state, by its program mark or by its file name. The colours are one table in `programcolour.rs`. Nothing is read from the program",
+        line: "A colour at the left of each tab names the program that runs there (dot or line).",
+        group: Group::Claude,
+        when: When::Live,
         panel: true,
         cli: true,
     },
@@ -1010,6 +1169,30 @@ pub const SETTINGS: &[Setting] = &[
         cli: false,
     },
     Setting {
+        key: "opencode-events",
+        kind: Kind::Choice(&["off", "on"]),
+        default: "off",
+        default_note: None,
+        doc: "`off` / `on` — on a machine that runs the daemon, and only with `programs = on` too: read OpenCode's event stream on 127.0.0.1 (`GET /api/event`, never another address) to mark the tab that runs OpenCode in the folder the event names. haetty sends no password: OpenCode's server answers 401 when it wants one, and the stream then stays off until the daemon starts again (file only)",
+        line: "Whether the daemon reads OpenCode's local event stream.",
+        group: Group::Advanced,
+        when: When::NextStart,
+        panel: false,
+        cli: false,
+    },
+    Setting {
+        key: "opencode-port",
+        kind: num(1.0, 65535.0, 1.0, true, false),
+        default: if cfg!(windows) { "28894" } else { "49374" },
+        default_note: Some("`49374` (Windows: `28894`)"),
+        doc: "the port of OpenCode's local server on 127.0.0.1: 49374 on Linux and macOS, 28894 on Windows (file only)",
+        line: "The port of OpenCode's local server.",
+        group: Group::Advanced,
+        when: When::NextStart,
+        panel: false,
+        cli: false,
+    },
+    Setting {
         key: "tailnet-allow",
         kind: Kind::Text { empty_ok: true },
         default: "",
@@ -1100,6 +1283,90 @@ pub const SETTINGS: &[Setting] = &[
         default_note: None,
         doc: "`held` / `at-once` — a worker that a tool made through `haetty mcp --tasks` starts held: its session exists and the sidebar's Workers shows `held · by NAME · click to start`, but claude runs only after your click or Enter. `at-once` lets your window start it without the click; that is done only when the worker command is the plain `claude` and its arguments carry no `--dangerously-skip-permissions`, `--allow-dangerously-skip-permissions`, `--permission-mode` other than `default` or `plan`, `--settings`, `--allowedTools` or `--allowed-tools`, otherwise the worker stays held and the line says `at-once ignored`. A permission default set in Claude Code's own settings is not read by haetty and not seen: with such a default (for example bypass or auto), `at-once` runs an outside brief without questions (file only)",
         line: "Whether a worker made by an outside tool waits for your click.",
+        group: Group::Advanced,
+        when: When::NextStart,
+        panel: false,
+        cli: false,
+    },
+    Setting {
+        key: "orch",
+        kind: Kind::Choice(&["off", "on"]),
+        default: "off",
+        default_note: None,
+        doc: "`off` / `on` — whether `haetty orch run` may start the queue's items (design/27); every other `haetty orch` command works while it is off. Only items the person added start by themselves; an item a Claude Code tab added waits for `haetty orch approve` (file only)",
+        line: "Whether haetty orch run starts the queue.",
+        group: Group::Advanced,
+        when: When::NextStart,
+        panel: false,
+        cli: false,
+    },
+    Setting {
+        key: "orch-active",
+        kind: num(1.0, 64.0, 1.0, true, false),
+        default: "3",
+        default_note: None,
+        doc: "how many of the queue's workers may start or run at once (a whole number from 1 to 64) (file only)",
+        line: "How many queue workers run at once.",
+        group: Group::Advanced,
+        when: When::NextStart,
+        panel: false,
+        cli: false,
+    },
+    Setting {
+        key: "orch-open",
+        kind: num(1.0, 256.0, 1.0, true, false),
+        default: "6",
+        default_note: None,
+        doc: "how many of the queue's workers may be open at once, waiting ones included (a whole number from 1 to 256) (file only)",
+        line: "How many queue workers may be open at once.",
+        group: Group::Advanced,
+        when: When::NextStart,
+        panel: false,
+        cli: false,
+    },
+    Setting {
+        key: "orch-per-hour",
+        kind: num(1.0, 1000.0, 1.0, true, false),
+        default: "12",
+        default_note: None,
+        doc: "how many of the queue's items may start within an hour (a whole number from 1 to 1000) (file only)",
+        line: "How many queue starts an hour.",
+        group: Group::Advanced,
+        when: When::NextStart,
+        panel: false,
+        cli: false,
+    },
+    Setting {
+        key: "orch-max-attempts",
+        kind: num(1.0, 20.0, 1.0, true, false),
+        default: "3",
+        default_note: None,
+        doc: "how often an item may start before a requeue or a recovery gives up on it (`gave_up`); haetty never retries by itself (a whole number from 1 to 20) (file only)",
+        line: "How many starts before the queue gives up on an item.",
+        group: Group::Advanced,
+        when: When::NextStart,
+        panel: false,
+        cli: false,
+    },
+    Setting {
+        key: "orch-start-grace",
+        kind: num(10.0, 3600.0, 1.0, true, false),
+        default: "120",
+        default_note: None,
+        doc: "seconds a started worker may go without a turn before the queue lists it as `no_turn_yet` (a whole number from 10 to 3600) (file only)",
+        line: "Seconds before a queue worker without a turn is listed.",
+        group: Group::Advanced,
+        when: When::NextStart,
+        panel: false,
+        cli: false,
+    },
+    Setting {
+        key: "orch-resource.NAME",
+        kind: num(0.0, 64.0, 1.0, true, false),
+        default: "2",
+        default_note: None,
+        doc: "how many units of the resource NAME the queue's items (`--needs NAME:N`) and `haetty orch slot run` may hold at once (a whole number from 0 to 64; `heavy` is 2 unless set; one line per resource) (file only)",
+        line: "How many units of a queue resource may be held at once.",
         group: Group::Advanced,
         when: When::NextStart,
         panel: false,
@@ -1247,7 +1514,7 @@ pub const SETTINGS: &[Setting] = &[
         key: "font-family",
         kind: Kind::Font,
         default: "",
-        default_note: Some("a monospaced font of the system (Linux: DejaVu Sans Mono, Noto Sans Mono, …; Windows: Cascadia Mono, Consolas, …)"),
+        default_note: Some("IBM Plex Mono when installed, else a monospaced font of the system (Linux: DejaVu Sans Mono, Noto Sans Mono, …; Windows: Cascadia Mono, Consolas, …)"),
         doc: "a font family installed on the system (`--font` on the command line); a missing one falls back to the default",
         line: "The font family (empty: the platform's monospaced default).",
         group: Group::Font,
@@ -1592,6 +1859,12 @@ impl Config {
         if let Some(rest) = key.strip_prefix("profile.") {
             return self.set_profile(rest, value);
         }
+        if let Some(e) = crate::panelview::not_from_file(key) {
+            return Err(e.to_string());
+        }
+        if let Some(name) = key.strip_prefix("orch-resource.") {
+            return self.set_orch_resource(name, value);
+        }
         let Some(s) = Setting::find(key) else { return Err(format!("unknown setting {key:?}")) };
         if s.kind == Kind::Repeat && key == "keybind" {
             return Err(format!("unknown setting {key:?}"));
@@ -1631,10 +1904,14 @@ impl Config {
             "sidebar-width" => self.sidebar_width = int() as u16,
             "sidebar-min-cols" => self.sidebar_min_cols = int() as u16,
             "pane-min-cols" => self.pane_min_cols = int() as u16,
+            "tab-max-width" => self.tab_max_width = int() as usize,
+            "git-strip" => self.git_strip = text() == "auto",
+            "sidebar-panel" => self.sidebar_panel = text() == "on",
             "sidebar-agents" => self.sidebar_agents = flag(),
             "sidebar-files" => self.sidebar_files = flag(),
             "sidebar-workers" => self.sidebar_workers = flag(),
             "sidebar-log" => self.sidebar_log = flag(),
+            "sidebar-fold-empty" => self.sidebar_fold_empty = text() == "on",
             "diff-view" => {
                 self.diff_view = match text().as_str() {
                     "split" => DiffViewSetting::Split,
@@ -1658,6 +1935,14 @@ impl Config {
             "shell-integration" => self.shell_integration = text() == "auto",
             "ide-integration" => self.ide_integration = flag(),
             "program-status" => self.program_status = text() == "on",
+            "programs" => self.programs = text() == "on",
+            "program-colour" => {
+                self.program_colour = match text().as_str() {
+                    "dot" => ProgramColour::Dot,
+                    "line" => ProgramColour::Line,
+                    _ => ProgramColour::Off,
+                }
+            }
             "copy-on-select" => {
                 self.copy_on_select = match text().as_str() {
                     "false" => CopyOnSelect::Off,
@@ -1692,6 +1977,8 @@ impl Config {
             "tailnet-port" => self.tailnet.port = int() as u16,
             "tailnet-discover" => self.tailnet_discover = text() == "on",
             "desktop-input" => self.desktop_input = text() == "on",
+            "opencode-events" => self.opencode.on = text() == "on",
+            "opencode-port" => self.opencode.port = int() as u16,
             "tailnet-allow" => self.tailnet.allow = haetty_daemon::tailnet::parse_allow(&text()),
             "notifications" => self.notifications = flag(),
             "window-padding-balance" => self.padding_balance = flag(),
@@ -1759,6 +2046,12 @@ impl Config {
             "git-github-hosts" => self.git_github_hosts = host_list(text()),
             "git-gitlab-hosts" => self.git_gitlab_hosts = host_list(text()),
             "mcp-task-start" => self.mcp_task_at_once = text() == "at-once",
+            "orch" => self.orch.on = text() == "on",
+            "orch-active" => self.orch.active = int() as u32,
+            "orch-open" => self.orch.open = int() as u32,
+            "orch-per-hour" => self.orch.per_hour = int() as u32,
+            "orch-max-attempts" => self.orch.max_attempts = int() as u32,
+            "orch-start-grace" => self.orch.start_grace_s = int(),
             "profile-order" => {
                 self.profile_order =
                     text().split(',').map(|n| n.trim().to_ascii_lowercase()).filter(|n| !n.is_empty()).collect()
@@ -1814,10 +2107,14 @@ impl Config {
             "sidebar-width" => self.sidebar_width.to_string(),
             "sidebar-min-cols" => self.sidebar_min_cols.to_string(),
             "pane-min-cols" => self.pane_min_cols.to_string(),
+            "tab-max-width" => self.tab_max_width.to_string(),
+            "git-strip" => (if self.git_strip { "auto" } else { "off" }).into(),
+            "sidebar-panel" => (if self.sidebar_panel { "on" } else { "off" }).into(),
             "sidebar-agents" => b(self.sidebar_agents),
             "sidebar-files" => b(self.sidebar_files),
             "sidebar-workers" => b(self.sidebar_workers),
             "sidebar-log" => b(self.sidebar_log),
+            "sidebar-fold-empty" => (if self.sidebar_fold_empty { "on" } else { "off" }).into(),
             "diff-view" => match self.diff_view {
                 DiffViewSetting::Auto => "auto",
                 DiffViewSetting::Split => "split",
@@ -1835,6 +2132,13 @@ impl Config {
             "shell-integration" => (if self.shell_integration { "auto" } else { "off" }).into(),
             "ide-integration" => b(self.ide_integration),
             "program-status" => (if self.program_status { "on" } else { "off" }).into(),
+            "programs" => (if self.programs { "on" } else { "off" }).into(),
+            "program-colour" => match self.program_colour {
+                ProgramColour::Off => "off",
+                ProgramColour::Dot => "dot",
+                ProgramColour::Line => "line",
+            }
+            .into(),
             "copy-on-select" => match self.copy_on_select {
                 CopyOnSelect::Off => "false",
                 CopyOnSelect::Primary => "true",
@@ -1860,6 +2164,8 @@ impl Config {
             "tailnet-port" => self.tailnet.port.to_string(),
             "tailnet-discover" => (if self.tailnet_discover { "on" } else { "off" }).into(),
             "desktop-input" => (if self.desktop_input { "on" } else { "off" }).into(),
+            "opencode-events" => if self.opencode.on { "on" } else { "off" }.into(),
+            "opencode-port" => self.opencode.port.to_string(),
             "tailnet-allow" => self.tailnet.allow.join(", "),
             "notifications" => b(self.notifications),
             "observe-new-tabs" => b(self.observe_new_tabs),
@@ -1883,6 +2189,15 @@ impl Config {
             "git-gitlab-hosts" => self.git_gitlab_hosts.join(", "),
             "profile-order" => self.profile_order.join(", "),
             "mcp-task-start" => (if self.mcp_task_at_once { "at-once" } else { "held" }).into(),
+            "orch" => (if self.orch.on { "on" } else { "off" }).into(),
+            "orch-active" => self.orch.active.to_string(),
+            "orch-open" => self.orch.open.to_string(),
+            "orch-per-hour" => self.orch.per_hour.to_string(),
+            "orch-max-attempts" => self.orch.max_attempts.to_string(),
+            "orch-start-grace" => self.orch.start_grace_s.to_string(),
+            k if k.starts_with("orch-resource.") => {
+                self.orch.resources.get(&k["orch-resource.".len()..]).map(u32::to_string)?
+            }
             k if theme::KEYS.contains(&k) && k != "palette" => {
                 self.colors.iter().rev().find(|(ck, _)| ck == k).map(|(_, v)| v.clone()).unwrap_or_default()
             }
@@ -2035,6 +2350,17 @@ impl Config {
         Ok(())
     }
 
+    fn set_orch_resource(&mut self, name: &str, value: &str) -> Result<(), String> {
+        haetty_orch::queue::check_name("resource", name).map_err(|e| format!("orch-resource.{name}: {e}"))?;
+        match value.trim().parse::<u32>() {
+            Ok(n) if n <= 64 => {
+                self.orch.resources.insert(name.to_string(), n);
+                Ok(())
+            }
+            _ => Err(format!("orch-resource.{name} is a whole number from 0 to 64, not {:?}", value.trim())),
+        }
+    }
+
     pub fn ssh_host(&self, name: &str) -> SshHost {
         self.ssh_hosts.get(name).cloned().unwrap_or_default()
     }
@@ -2049,6 +2375,7 @@ impl Config {
     }
 
     pub fn apply_file(&mut self, text: &str, keys: &mut crate::keymap::Keymap) -> Vec<String> {
+        let text = text.strip_prefix('\u{feff}').unwrap_or(text);
         let mut bad = vec![];
         for (n, kv) in theme::lines(text) {
             let r = kv.and_then(|(k, v)| match k {
@@ -2059,6 +2386,7 @@ impl Config {
                 k if k.starts_with("profile.") && k.ends_with(".command") => {
                     self.set(k, words_as_written(text, n).unwrap_or(v))
                 }
+                k if crate::panelview::is_panel_key(k) => Ok(()),
                 _ => self.set(k, v),
             });
             if let Err(e) = r {
@@ -2081,6 +2409,10 @@ pub fn file_path() -> std::path::PathBuf {
 
 pub fn file_mtime() -> Option<std::time::SystemTime> {
     std::fs::metadata(file_path()).and_then(|m| m.modified()).ok()
+}
+
+pub fn programs_on() -> bool {
+    reread(&[]).0.programs
 }
 
 pub fn reread(settings: &[(String, String)]) -> (Config, Vec<String>) {
@@ -2341,6 +2673,39 @@ mod tests {
     }
 
     #[test]
+    fn the_sidebar_panel_is_off_until_the_person_says_on_and_its_views_come_from_the_file_only() {
+        let mut c = Config::default();
+        assert!(!c.sidebar_panel);
+        assert_eq!(c.value("sidebar-panel").as_deref(), Some("off"));
+        c.set("sidebar-panel", "on").unwrap();
+        assert!(c.sidebar_panel);
+        assert!(c.set("sidebar-panel", "auto").is_err());
+        assert!(c.sidebar_panel, "a refused value changes nothing");
+        assert!(c.set("panel-view.x.kind", "workflow").unwrap_err().contains("own config file"));
+        assert!(c.set("panel-view-order", "todo").is_err());
+        let mut keys = crate::keymap::Keymap::default();
+        let bad = c.apply_file("panel-view.x.kind = todo\npanel-view-order = x\nsidebar-panel = off\n", &mut keys);
+        assert!(bad.is_empty(), "{bad:?}");
+        assert!(!c.sidebar_panel);
+    }
+
+    #[test]
+    fn the_git_strip_is_off_until_the_person_says_auto() {
+        let mut c = Config::default();
+        assert!(!c.git_strip);
+        assert_eq!(c.value("git-strip").as_deref(), Some("off"));
+        c.set("git-strip", "auto").unwrap();
+        assert!(c.git_strip);
+        assert_eq!(c.value("git-strip").as_deref(), Some("auto"));
+        assert!(c.set("git-strip", "on").is_err());
+        assert!(c.git_strip, "a refused value changes nothing");
+        c.set("git-strip", "off").unwrap();
+        assert!(!c.git_strip);
+        let s = Setting::find("git-strip").unwrap();
+        assert_eq!((s.default, s.when, s.cli), ("off", When::Live, true));
+    }
+
+    #[test]
     fn settings_table_and_parser_agree() {
         let mut seen = std::collections::HashSet::new();
         let mut c = Config::default();
@@ -2405,6 +2770,13 @@ mod tests {
     }
 
     #[test]
+    fn the_opencode_port_row_reads_the_same_on_every_platform() {
+        let row = SETTINGS.iter().find(|s| s.key == "opencode-port").unwrap();
+        assert_eq!(row.shown_default(), "`49374` (Windows: `28894`)");
+        assert!(row.default == "49374" || row.default == "28894");
+    }
+
+    #[test]
     fn readme_config_table_is_generated() {
         let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../README.md");
         let Ok(readme) = std::fs::read_to_string(path) else {
@@ -2455,6 +2827,35 @@ mod tests {
     }
 
     #[test]
+    fn program_colour_parses_rejects_and_round_trips() {
+        let mut c = Config::default();
+        assert_eq!(c.program_colour, ProgramColour::Off);
+        assert_eq!(c.value("program-colour").as_deref(), Some("off"));
+        for (text, want) in [("dot", ProgramColour::Dot), ("line", ProgramColour::Line), ("off", ProgramColour::Off)] {
+            c.set("program-colour", text).unwrap();
+            assert_eq!(c.program_colour, want);
+            assert_eq!(c.value("program-colour").as_deref(), Some(text));
+        }
+        c.set("program-colour", "dot").unwrap();
+        assert!(c.set("program-colour", "bar").unwrap_err().starts_with("invalid value"));
+        assert_eq!(c.program_colour, ProgramColour::Dot, "a rejected value changes nothing");
+    }
+
+    #[test]
+    fn sidebar_fold_empty_parses_rejects_and_round_trips() {
+        let mut c = Config::default();
+        assert!(!c.sidebar_fold_empty);
+        assert_eq!(c.value("sidebar-fold-empty").as_deref(), Some("off"));
+        c.set("sidebar-fold-empty", "on").unwrap();
+        assert!(c.sidebar_fold_empty);
+        assert_eq!(c.value("sidebar-fold-empty").as_deref(), Some("on"));
+        assert!(c.set("sidebar-fold-empty", "yes").unwrap_err().starts_with("invalid value"));
+        assert!(c.sidebar_fold_empty, "a rejected value changes nothing");
+        c.set("sidebar-fold-empty", "off").unwrap();
+        assert!(!c.sidebar_fold_empty);
+    }
+
+    #[test]
     fn selection_esc_parses_rejects_and_round_trips() {
         let mut c = Config::default();
         assert_eq!(c.selection_esc, SelectionEsc::Clear);
@@ -2487,10 +2888,14 @@ mod tests {
             sidebar_width: 42,
             sidebar_min_cols: 121,
             pane_min_cols: 80,
+            tab_max_width: tabwidth::DEFAULT_MAX,
+            git_strip: false,
+            sidebar_panel: false,
             sidebar_agents: true,
             sidebar_files: true,
             sidebar_workers: true,
             sidebar_log: true,
+            sidebar_fold_empty: false,
             observe_new_tabs: false,
             observe_workers: false,
             token_status: false,
@@ -2501,6 +2906,8 @@ mod tests {
             shell_integration: true,
             ide_integration: false,
             program_status: false,
+            programs: false,
+            program_colour: ProgramColour::Off,
             copy_on_select: CopyOnSelect::Primary,
             selection_clear_on_typing: true,
             selection_esc: SelectionEsc::Clear,
@@ -2517,6 +2924,7 @@ mod tests {
             git_github_hosts: vec![],
             git_gitlab_hosts: vec![],
             mcp_task_at_once: false,
+            orch: Orch::default(),
             notifications: true,
             theme: "IBM 5153 CGA".into(),
             colors: vec![],
@@ -2538,6 +2946,7 @@ mod tests {
             tailnet: haetty_daemon::tailnet::Settings::default(),
             tailnet_discover: false,
             desktop_input: false,
+            opencode: haetty_daemon::opencode::Settings::default(),
         };
         assert_eq!(Config::default(), defaults);
         let read = |text: &str| {
@@ -2570,10 +2979,14 @@ mod tests {
             sidebar_width: 42,
             sidebar_min_cols: 121,
             pane_min_cols: 80,
+            tab_max_width: tabwidth::DEFAULT_MAX,
+            git_strip: false,
+            sidebar_panel: false,
             sidebar_agents: true,
             sidebar_files: true,
             sidebar_workers: true,
             sidebar_log: true,
+            sidebar_fold_empty: false,
             observe_new_tabs: true,
             token_status: true,
             clear_hint: 0,
@@ -2616,6 +3029,82 @@ mod tests {
         let (c, _) = read("background = #000001\ntheme = haetty classic\nbackground = #000002\n");
         assert_eq!(c.value("background").as_deref(), Some("#000002"));
         assert_eq!(c.colors.len(), 2);
+    }
+
+    #[test]
+    fn apply_file_skips_one_leading_byte_order_mark() {
+        let read = |text: &str| {
+            let mut c = Config::default();
+            let bad = c.apply_file(text, &mut crate::keymap::Keymap::default());
+            (c, bad)
+        };
+        let (c, bad) = read("\u{feff}observe-new-tabs = yes\r\nnew-tab-program = pwsh -NoLogo\r\n");
+        assert!(bad.is_empty(), "{bad:?}");
+        assert!(c.observe_new_tabs);
+        assert_eq!(c.new_tab_program, "pwsh -NoLogo");
+
+        let (c, bad) = read("\u{feff}new-tab-program = pwsh -NoLogo\n");
+        assert!(bad.is_empty(), "{bad:?}");
+        assert_eq!(c.new_tab_program, "pwsh -NoLogo");
+
+        let (c, bad) = read("\u{feff}\u{feff}observe-new-tabs = yes\n");
+        assert!(!c.observe_new_tabs);
+        assert_eq!(bad, vec!["line 1: unknown setting \"\\u{feff}observe-new-tabs\""]);
+
+        let (c, bad) = read("observe-new-tabs = yes\n\u{feff}restore-tabs = no\n");
+        assert!(c.observe_new_tabs);
+        assert!(c.restore_tabs);
+        assert_eq!(bad, vec!["line 2: unknown setting \"\\u{feff}restore-tabs\""]);
+    }
+
+    #[test]
+    fn tab_max_width_reads_rejects_round_trips_and_measures_the_row_again() {
+        let s = Setting::find("tab-max-width").unwrap();
+        assert_eq!((s.panel, s.cli, s.when, s.group), (true, true, When::Live, Group::Window));
+        assert_eq!(s.default, tabwidth::DEFAULT_MAX.to_string());
+        assert_eq!(Config::default().tab_max_width, tabwidth::DEFAULT_MAX);
+        assert_eq!(s.range_text(), format!("a whole number from {} to {}", tabwidth::MAX_LOW, tabwidth::MAX_HIGH));
+        let mut c = Config::default();
+        for v in ["12", "60", "120", " 80 "] {
+            c.set("tab-max-width", v).unwrap();
+            assert_eq!(c.tab_max_width.to_string(), v.trim());
+            let back = c.value("tab-max-width").unwrap();
+            let mut again = Config::default();
+            again.set("tab-max-width", &back).unwrap();
+            assert_eq!(again.tab_max_width, c.tab_max_width, "{v}");
+        }
+        for bad in ["11", "121", "0", "-1", "40.5", "wide", ""] {
+            assert!(c.set("tab-max-width", bad).is_err(), "{bad:?}");
+            assert_eq!(s.check_strict(bad).unwrap_err(), "a whole number from 12 to 120", "{bad:?}");
+        }
+        assert_eq!(c.tab_max_width, 80, "a refused value changes nothing");
+        let read = |text: &str| {
+            let mut c = Config::default();
+            let bad = c.apply_file(text, &mut crate::keymap::Keymap::default());
+            (c.tab_max_width, bad.len())
+        };
+        assert_eq!(read("tab-max-width = 72\n"), (72, 0));
+        assert_eq!(read("tab-max-width = 200\n"), (tabwidth::DEFAULT_MAX, 1), "out of range: skipped, reported");
+        assert_eq!(tabwidth::clamp_max(500), tabwidth::MAX_HIGH);
+        assert_eq!(tabwidth::clamp_max(0), tabwidth::MAX_LOW);
+
+        let shape = |c: &Config| tabwidth::Shape {
+            ids: vec![1, 2, 3],
+            names: vec![None; 3],
+            observed: vec![false; 3],
+            fixed: vec![None; 3],
+            span: 300,
+            max: tabwidth::clamp_max(c.tab_max_width),
+        };
+        let needs = [10, 70, 90];
+        let mut memo = tabwidth::Memo::default();
+        c.set("tab-max-width", "40").unwrap();
+        assert_eq!(memo.update(shape(&c), Some(1), &needs), [10, 40, 40]);
+        assert_eq!(memo.update(shape(&c), Some(1), &[10, 100, 100]), [10, 40, 40], "same shape: a title does not move");
+        c.set("tab-max-width", "80").unwrap();
+        assert_eq!(memo.update(shape(&c), Some(1), &needs), [10, 70, 80], "a new maximum measures the row again");
+        c.set("tab-max-width", "12").unwrap();
+        assert_eq!(memo.update(shape(&c), Some(1), &needs), [10, 12, 12]);
     }
 
     #[test]
@@ -2685,6 +3174,9 @@ mod tests {
             assert_eq!(D::Integrated.effective(W::X11), D::Integrated, "Linux: integrated on request");
             assert_eq!(D::Integrated.effective(W::Windows), D::Native, "not on Windows yet");
             assert_eq!((D::None.effective(W::Wayland), D::Native.effective(W::Wayland)), (D::None, D::Native));
+            assert!(W::Wayland.opens_tabs_after_first_frame(), "the scale is known only once shown");
+            assert!(W::Windows.opens_tabs_after_first_frame(), "the default-size Resized passes first");
+            assert!(!W::X11.opens_tabs_after_first_frame());
         }
         assert!(c.set("worker-command", " ").is_err());
         c.set("worker-command", "/opt/claude --model x").unwrap();
@@ -2824,6 +3316,79 @@ mod tests {
         assert_eq!(c.value("mcp-task-repos").unwrap(), "/a/one, /b/two with space");
         assert!(c.set("mcp-task-start", "sometimes").is_err());
         assert!(!is_cli_key("mcp-task-repos") && !is_cli_key("mcp-task-start"), "file only");
+    }
+
+    #[test]
+    fn the_opencode_keys_default_to_off_and_the_local_port_and_read_back_as_written() {
+        let mut c = Config::default();
+        assert_eq!((c.opencode.on, c.opencode.port), (false, if cfg!(windows) { 28894 } else { 49374 }));
+        assert_eq!(c.value("opencode-events").unwrap(), "off");
+        c.set("opencode-events", "on").unwrap();
+        c.set("opencode-port", "4096").unwrap();
+        assert_eq!((c.opencode.on, c.opencode.port), (true, 4096));
+        assert_eq!(c.value("opencode-events").unwrap(), "on");
+        assert_eq!(c.value("opencode-port").unwrap(), "4096");
+        let kept = c.opencode;
+        for bad in ["opencode-events = yes", "opencode-port = 0", "opencode-port = 70000", "opencode-port = x"] {
+            let mut t = Config::default();
+            t.apply_file(bad, &mut crate::keymap::Keymap::default());
+            assert_eq!(t.opencode, haetty_daemon::opencode::Settings::default(), "{bad}");
+        }
+        for host in ["10.0.0.5:49374", "localhost", "0.0.0.0", "::1", "http://host:1"] {
+            assert!(c.set("opencode-port", host).is_err(), "{host}");
+        }
+        assert_eq!(c.opencode, kept);
+        assert!(!is_cli_key("opencode-events") && !is_cli_key("opencode-port"), "file only");
+    }
+
+    #[test]
+    fn the_orch_keys_default_to_off_and_the_design_limits_and_read_back_as_written() {
+        let c = Config::default();
+        assert!(!c.orch.on);
+        assert_eq!(limits_from_config(&c), haetty_orch::model::Limits::default());
+        for (k, v) in [
+            ("orch", "off"),
+            ("orch-active", "3"),
+            ("orch-open", "6"),
+            ("orch-per-hour", "12"),
+            ("orch-max-attempts", "3"),
+            ("orch-start-grace", "120"),
+            ("orch-resource.heavy", "2"),
+        ] {
+            assert_eq!(c.value(k).as_deref(), Some(v), "{k}");
+            assert!(!is_cli_key(k), "{k}: file only");
+        }
+        let mut c = Config::default();
+        let bad = c.apply_file(
+            "orch = on\norch-active = 2\norch-open = 4\norch-per-hour = 30\norch-max-attempts = 5\n\
+             orch-start-grace = 45\norch-resource.heavy = 1\norch-resource.gpu = 0\norch-resource.disk-io = 3\n",
+            &mut crate::keymap::Keymap::default(),
+        );
+        assert!(bad.is_empty(), "{bad:?}");
+        assert!(c.orch.on);
+        let l = limits_from_config(&c);
+        assert_eq!((l.active, l.open, l.per_hour, l.max_attempts, l.start_grace_ms), (2, 4, 30, 5, 45_000));
+        assert_eq!(l.resources, [("disk-io".to_string(), 3), ("gpu".to_string(), 0), ("heavy".to_string(), 1)]);
+        assert!(l.hosts.is_empty());
+        assert_eq!(c.value("orch").as_deref(), Some("on"));
+        assert_eq!(c.value("orch-resource.gpu").as_deref(), Some("0"));
+        assert_eq!(c.value("orch-resource.none"), None);
+        for (k, v) in [
+            ("orch", "yes"),
+            ("orch-active", "0"),
+            ("orch-active", "65"),
+            ("orch-open", "257"),
+            ("orch-per-hour", "0"),
+            ("orch-max-attempts", "21"),
+            ("orch-start-grace", "9"),
+            ("orch-start-grace", "3601"),
+            ("orch-resource.heavy", "65"),
+            ("orch-resource.heavy", "-1"),
+            ("orch-resource.a b", "1"),
+            ("orch-resource.", "1"),
+        ] {
+            assert!(c.clone().set(k, v).is_err(), "{k} = {v}");
+        }
     }
 
     #[test]

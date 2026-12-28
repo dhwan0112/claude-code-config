@@ -3,8 +3,10 @@ $ErrorActionPreference = "Continue"
 . (Join-Path $PSScriptRoot "..\..\test-guard.ps1")
 . (Join-Path $PSScriptRoot "sshd.ps1")
 $Exe = (Resolve-Path -LiteralPath $Exe).ProviderPath
+$env:HAETTY_E2E_QUIET = "1"
 . (Join-Path $PSScriptRoot "lib.ps1")
 . (Join-Path $PSScriptRoot "kit.ps1")
+. (Join-Path $PSScriptRoot "own.ps1")
 if (-not $NoKeys) { Require-Idle }
 $script:RealNames = @($env:USERNAME, $env:COMPUTERNAME)
 function Plain([string]$Text) {
@@ -90,7 +92,8 @@ public static class QuietStart {
 function Open-Quiet([string]$Cwd) {
     [IO.File]::WriteAllText("$W\state\tabs\last.tsv", "# remote-messages -NoKeys`n" + (@("test-r", "", "cmd.exe", "/d", "", "1", "", "", "test-r", "", "") -join "`t") + "`n", (New-Object Text.UTF8Encoding $false))
     $line = (@($Exe, "--cols", "150", "--rows", "30") + (Engine-Args) + (Cmd-Tab-Args) | ForEach-Object { if ($_ -match '[\s"]') { '"' + ($_ -replace '"', '\"') + '"' } else { $_ } }) -join ' '
-    $script:Gui = Get-Process -Id ([QuietStart]::OnOwnDesktop($line, $Cwd, "haetty-e2e-rmsg-$PID"))
+    $script:Gui = Hold-Process ([QuietStart]::OnOwnDesktop($line, $Cwd, "haetty-e2e-rmsg-$PID")) -Path $Exe
+    if (-not $script:Gui) { throw "remote-messages.ps1: the quiet window is not a running process of $(Plain $Exe)" }
     Start-Sleep 3
     $fg = [HW]::GetForegroundWindow(); $fp = 0; [void][HW]::GetWindowThreadProcessId($fg, [ref]$fp)
     Write-Host "INFO -NoKeys: the window runs on a desktop of its own (haetty-e2e-rmsg-$PID), never the input desktop; no key or pointer move is sent to any window"
@@ -178,8 +181,8 @@ try {
     }
 
     $g = $script:Gui
-    Stop-Process -Id $g.Id -ErrorAction SilentlyContinue
-    [void]$g.WaitForExit(20000)
+    if ($g -and -not $g.HasExited) { $g.Kill() }
+    if ($g) { [void]$g.WaitForExit(20000) }
     $r = Here-Cli @("send", "test-r:t1", "nobody holds the link")
     if ($r.rc -eq 1 -and $r.all.Contains("test-r: not connected (no window holds its link)")) { Ok "the window closed: the sender gets 'not connected' at once" } else { Bad "closed" (Show $r) }
     $leak = Log-Has @("hello far", "hello near", "nobody holds")
