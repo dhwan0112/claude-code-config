@@ -1819,6 +1819,8 @@ fn msg_name(m: &ClientMsg) -> &'static str {
         ClientMsg::RelayResult { .. } => "RelayResult",
         ClientMsg::Query { .. } => "Query",
         ClientMsg::EndProcess { .. } => "EndProcess",
+        ClientMsg::SudoRequest { .. } => "SudoRequest",
+        ClientMsg::SudoAnswer { .. } => "SudoAnswer",
     }
 }
 

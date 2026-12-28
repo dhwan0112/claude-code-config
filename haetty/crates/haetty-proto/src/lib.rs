@@ -4,6 +4,7 @@ pub mod observer;
 pub mod paths;
 pub mod product;
 pub mod query;
+pub mod sudo_time;
 pub mod taskclient;
 pub mod transport;
 pub mod wire;
