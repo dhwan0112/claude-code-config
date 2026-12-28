@@ -134,7 +134,7 @@ write instead of waiting for the lock (`windows/2026-12-24-wincheck`).
 
 ## After 0.13.0, on `main`, not released: tab widths (stage TABW)
 
-**New: tab widths** (stage TABW, the person 2026-12-26: "세 가지 다 만들어줘", build all three; design/21). Record
+**New: tab widths** (stage TABW, the person 2026-12-26: "세 가지 다 만들어줘", build all three; design/24). Record
 `docs/history/2026-12-26-tabwidth.md`. Not in 0.13.0 (the person, 2026-12-27: tab widths go to 0.14.0); the look of the tab row is a DESIGN §2 change, approved by the person on 2026-12-26 (waiting items
 56–60), with its reference frames recorded.
 - Automatic width: each tab is as wide as its number, marks, name, host and `/clear` need (a wide character such as
