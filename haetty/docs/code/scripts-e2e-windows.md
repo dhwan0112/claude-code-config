@@ -1216,6 +1216,29 @@ $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File remote-start-refuse
 - Skips #6, #9, and the "remote tab starts and runs a command" half of #7 with `INFO` lines because a Windows remote
   daemon unconditionally refuses `/bin/sh` today.
 
+### `scripts/e2e/windows/record-claude.ps1`
+
+Windowless `haetty-headless --raw-log` TUI recorder and credential/path scrubber on Windows (Linux `record-claude.sh`).
+Starts no GUI window and sends no key or pointer input to the desktop in use.
+
+```text
+$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"
+pwsh -File record-claude.ps1 -Exe C:\...\haetty.exe [-Claude C:\...\claude.exe] [-Out C:\...\out]
+```
+
+- Copies `-Exe` and `haetty-headless.exe` into `$W\bin\`, writes `$W\out\claude-{fullscreen,default}.raw` by default (an
+  explicit `-Out` is guarded inside `$env:HAETTY_RUN` via `Assert-HaettyPath`), isolates `HOME`, `USERPROFILE`, and
+  `CLAUDE_CONFIG_DIR` inside `$W\home`, holds `[Diagnostics.Process]` handles (`own.ps1`), reads child stdout/stderr
+  asynchronously before bounded `WaitForExit`, and ends with `exit (Get-HaettyFailed)`.
+- Without `-Claude` (the default for automated runs), compiles a deterministic C# fake TUI in `$W\bin\fake-claude-tui.exe`
+  so the real Claude Code installation and login are never touched; with an explicit `-Claude` path, records that binary
+  inside the isolated home (or prints `SKIP` and exits `0` when the path is absent).
+- Drives `fullscreen` (`CLAUDE_CODE_NO_FLICKER=1`) and `default` passes at `120x36` with Hangul (`안녕`, `한글`), emoji
+  (`🎉`), `/`, `?`, `Escape`, `ctrl+u`, and double `ctrl+c`, scrubs every occurrence of the made-up `ANTHROPIC_API_KEY`
+  (`sk-ant-fake-not-a-real-key-FAKEKEY0000`) and `$W` (backslash and forward-slash forms) from both `.raw` files,
+  verifies zero leaked bytes and strict run-folder isolation (opening no path under the real user profile), and checks
+  zero leftover processes.
+
 Quiet mode (`lib.ps1`): with `HAETTY_E2E_QUIET=1`, `Start-Gui` and `kit.ps1`'s `Open-Gui` start the window on the
 desktop `haetty-e2e-quiet-PID` (`Start-Quiet` of `quiet.ps1`), `Require-Idle` does not wait for an idle desktop,
 input of the person does not stop the script, and `Keys` and `Palette` post their keys to that window (`Quiet-Keys`).
