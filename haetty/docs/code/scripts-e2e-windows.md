@@ -224,7 +224,7 @@ The fake `claude.exe` writes, per process, `$W\fake\in\<pid>.args` (one argument
 
 `mouseprog.exe`: the alternate screen with SGR mouse reports (`select-prog.py` of `select.sh`), the bytes it reads in `$W\fake\mouse.bin`, its first row rewritten when `$W\fake\rewrite` appears, ended by `$W\fake\quit`.
 
-Nothing here reads or writes the clipboard; `Clip-Seq` reads only its sequence number, which changes whenever any program writes it.
+Nothing here reads or writes the clipboard; `Clip-Seq` reads only its sequence number, which changes whenever any program writes it. `Require-TestClipboard` stops a script before its first drag over text when the window's log does not say that its clipboard is its own memory (a build without `HAETTY_TEST_CLIPBOARD`).
 
 ### `scripts/e2e/windows/lessons.ps1`
 
@@ -499,9 +499,9 @@ $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File select.ps1 -Exe C:\
 ```
 
 - `haetty-headless.exe` must be beside haetty.exe (claude typed in the tab runs through the proxy).
-- A cmd tab showing a file: drag, a wide character from either cell, double click (a word), triple click (the whole wrapped line), Shift+click, Alt+drag (a rectangle) are checked by the byte count haetty logs for each finished selection ("copied N bytes to Primary": copy-on-select's default, which on Windows has no target and writes nothing). Esc and typing clear a selection (the frame is the one before); a middle click pastes nothing; the grid never changes; no selected text in the log.
-- A program with mouse reporting on the alternate screen (`mouseprog.exe` of `kit.ps1`, through ConPTY) gets a plain drag, not a Shift+drag, and a Shift+drag selects there. A selection inside the diff overlay of a Claude Code tab. A drag onto the tab bar scrolls into the scrollback. The clipboard's sequence number is the same at the end.
-- Left out, with a SKIP line each: Ctrl+Shift+C, Ctrl+Shift+V, OSC 52 and copy-on-select = clipboard (they would read or write the person's real clipboard; Windows has one per session), the primary selection and its middle-click paste (Windows has none: README), the selection kept while output scrolls and gone when a program rewrites its row (both observed through a copy only).
+- A cmd tab showing a file: drag, a wide character from either cell, double click (a word), triple click (the whole wrapped line), Shift+click, Alt+drag (a rectangle) are checked by the byte count haetty logs for each finished selection ("copied N bytes to Clipboard": copy-on-select's default, which on Windows goes to the clipboard since 2026-12-19, here the window's own test clipboard). Esc and typing clear a selection (the frame is the one before); a middle click pastes nothing; the grid never changes; no selected text in the log.
+- A program with mouse reporting on the alternate screen (`mouseprog.exe` of `kit.ps1`, through ConPTY) gets a plain drag, not a Shift+drag, and a Shift+drag selects there. A selection inside the diff overlay of a Claude Code tab. A drag onto the tab bar scrolls into the scrollback. The system clipboard's sequence number is unchanged at the end: the window keeps its clipboard in memory (`HAETTY_TEST_CLIPBOARD`, set by `lib.ps1`).
+- Left out, with a SKIP line each: Ctrl+Shift+C, Ctrl+Shift+V, OSC 52 (it would read or write the person's real clipboard; Windows has one per session), the primary selection and its middle-click paste (Windows has none: README), the selection kept while output scrolls and gone when a program rewrites its row (both observed through a copy only).
 
 ### `scripts/e2e/windows/sessions.ps1`
 

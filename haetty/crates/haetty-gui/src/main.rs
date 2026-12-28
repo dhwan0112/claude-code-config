@@ -2,6 +2,7 @@
 
 mod agentview;
 mod app;
+mod balloon;
 mod bridges;
 mod chrome;
 mod cli;
