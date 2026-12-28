@@ -343,8 +343,8 @@ function Invoke-FilledCase([string]$HelperExe, [int]$Tabs) {
     $env:HAETTY_LOG_FILE = "$W\gui-filled-$Tabs.log"
     $words = @($BinExe) + $engArgs + @("--cols", "120", "--rows", "36", "--start-folder", "launch", $HelperExe, "fill", "12000")
     $guiProc = Start-Quiet $words $W
-    Track-Proc $guiProc $BinExe
     $gid = $guiProc.Id
+    Track-Proc $guiProc $BinExe
     $up = Wait-For 20 { ((Quiet-Size $gid)[0] -gt 0) -and ((Daemon-Pid) -gt 0) }
     try { Track-RunProcs } catch {}
     Capture-Children
@@ -441,8 +441,8 @@ try {
     Remove-Item -LiteralPath "$W\draw.log" -Force -ErrorAction SilentlyContinue
     $drawWords = @($BinExe) + $engArgs + @("--cols", "120", "--rows", "36", "--restore-tabs", "false", "--start-folder", "launch", $HelperExe, "echo-input")
     $drawGui = Start-Quiet $drawWords $W
-    Track-Proc $drawGui $BinExe
     $drawId = $drawGui.Id
+    Track-Proc $drawGui $BinExe
     $drawUp = Wait-For 20 { ((Quiet-Size $drawId)[0] -gt 0) -and ((Daemon-Pid) -gt 0) }
     try { Track-RunProcs } catch {}
     Capture-Children
