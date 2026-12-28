@@ -326,7 +326,7 @@ pub fn agy_cli_from_args(args: &[String]) -> AgyCli {
         let Some(clean) = val.and_then(flat) else { continue };
         match key {
             "--model" => out.model = Some(clean),
-            "--effort" => out.effort = Some(clean.to_ascii_lowercase()),
+            "--effort" => out.effort = Some(clean.to_ascii_lowercase()).filter(|e| AGY_EFFORTS.contains(&e.as_str())),
             "--mode" => out.mode = Some(clean),
             _ => {}
         }
@@ -648,6 +648,29 @@ mod tests {
         t2.note(agy_note("SessionStart", &start, t2.view(), Some(&effort_only)));
         t2.note(agy_note("PreInvocation", &inv, t2.view(), Some(&effort_only)));
         assert_eq!((t2.view().model.as_deref(), t2.view().mode.as_deref()), (Some("Gemini Carbon"), Some("high")));
+    }
+
+    #[test]
+    fn agy_cli_effort_is_kept_only_when_it_is_a_known_level() {
+        for level in AGY_EFFORTS {
+            let spaced = agy_cli_from_command(&format!("agy --effort {}", level.to_ascii_uppercase()));
+            assert_eq!(spaced.effort.as_deref(), Some(level));
+            let joined = agy_cli_from_command(&format!("agy --effort={level}"));
+            assert_eq!(joined.effort.as_deref(), Some(level));
+        }
+        for word in ["plan", "highest", "hi", "(high)", "high low", "ultra"] {
+            let args: Vec<String> = ["--model", "X", "--effort", word].into_iter().map(String::from).collect();
+            let cli = agy_cli_from_args(&args);
+            assert_eq!((cli.model.as_deref(), cli.effort), (Some("X"), None), "{word}");
+        }
+        assert_eq!(agy_cli_from_command("agy --effort=ultra --mode plan").effort, None);
+        assert_eq!(agy_cli_from_command("agy --effort high --effort ultra").effort, None);
+
+        let unknown = agy_cli_from_command("agy --model X --effort plan");
+        let mut t = Tracker::default();
+        let start = parse(r#"{"hookEventName":"SessionStart","conversationId":"c1"}"#);
+        assert!(t.note(agy_note("SessionStart", &start, t.view(), Some(&unknown))));
+        assert_eq!((t.view().model.as_deref(), t.view().mode.as_deref()), (Some("X"), None));
     }
 
     #[test]

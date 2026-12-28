@@ -852,6 +852,128 @@ fn agy_cli_persists_across_hooks_clears_stale_effort_and_rebuilds_mode_on_fast_r
     haetty_testkit::remove_dir_all(&dir);
 }
 
+struct HeldAgy {
+    bin: PathBuf,
+    started: PathBuf,
+    running: PathBuf,
+}
+
+fn held_agy(dir: &Path, run: &str) -> HeldAgy {
+    let started = dir.join(format!("{run}.started"));
+    let running = dir.join(format!("{run}.running"));
+    std::fs::write(&running, "").unwrap();
+    #[cfg(unix)]
+    let bin = {
+        let bin = dir.join(run).join("agy");
+        std::fs::create_dir_all(bin.parent().unwrap()).unwrap();
+        haetty_testkit::executable_script(
+            &bin,
+            format!(
+                "#!/bin/sh\necho > '{}'\nwhile [ -e '{}' ]; do sleep 0.2; done\n",
+                started.display(),
+                running.display()
+            ),
+        );
+        bin
+    };
+    #[cfg(windows)]
+    let bin = {
+        let bin = dir.join(run).join("agy.exe");
+        let q = |p: &Path| p.display().to_string().replace('\'', "''");
+        haetty_testkit::fake::named(
+            &bin,
+            &format!(
+                "Set-Content -LiteralPath '{}' -Value x\n\
+                 while (Test-Path -LiteralPath '{}') {{ Start-Sleep -Milliseconds 200 }}\n",
+                q(&started),
+                q(&running)
+            ),
+        );
+        bin
+    };
+    HeldAgy { bin, started, running }
+}
+
+fn shell_running_agy_one_then_agy_two(dir: &Path) -> (CreateSpec, HeldAgy, HeldAgy) {
+    let (one, two) = (held_agy(dir, "one"), held_agy(dir, "two"));
+    #[cfg(unix)]
+    let script = format!(
+        "'{}' --model 'Gemini One' --mode plan; '{}' --model 'Gemini Two'; sleep 60",
+        one.bin.display(),
+        two.bin.display()
+    );
+    #[cfg(windows)]
+    let script = {
+        let q = |p: &Path| p.display().to_string().replace('\'', "''");
+        format!(
+            "& '{}' --model 'Gemini One' --mode plan; & '{}' --model 'Gemini Two'; Start-Sleep 60",
+            q(&one.bin),
+            q(&two.bin)
+        )
+    };
+    (spec(&script), one, two)
+}
+
+fn until_agy_shows(watch: &haetty_proto::RemoteSession, what: &str, model: &str, mode: Option<&str>) {
+    haetty_testkit::wait_until(what, Duration::from_secs(30), || {
+        activity_of(watch).is_some_and(|a| a.model.as_deref() == Some(model) && a.mode.as_deref() == mode)
+    });
+}
+
+#[test]
+fn agy_arguments_are_read_again_on_session_start_while_the_mark_stays() {
+    let dir = tmp("agy-cli-reread");
+    let ep = start(&dir);
+    let gui = Client::connect(&ep, Role::Control, "gui").unwrap();
+    let rep = Client::connect(&ep, Role::Report, "hook").unwrap();
+    let (sp, one, two) = shell_running_agy_one_then_agy_two(&dir);
+    let id = gui.create(sp).unwrap();
+    let watch = gui.attach(&id, None).unwrap();
+
+    haetty_testkit::wait_until("the first agy to run", Duration::from_secs(30), || one.started.exists());
+    report(&rep, &id, "agy:PreInvocation", r#"{"hookEventName":"PreInvocation","conversationId":"c1"}"#);
+    until_agy_shows(&watch, "the first agy's arguments, read from the tab's process tree", "Gemini One", Some("plan"));
+
+    std::fs::remove_file(&one.running).unwrap();
+    haetty_testkit::wait_until("the second agy to run", Duration::from_secs(30), || two.started.exists());
+    report(&rep, &id, "agy:SessionStart", r#"{"hookEventName":"SessionStart","conversationId":"c2"}"#);
+    until_agy_shows(&watch, "the second agy's arguments on its SessionStart", "Gemini Two", None);
+    let lines = program_lines(&dir);
+    assert!(lines.iter().all(|l| !l.contains("state=clear")), "the mark never cleared in between: {lines:?}");
+
+    std::fs::remove_file(&two.running).unwrap();
+    gui.close(&id).unwrap();
+    assert!(gui.sync(Duration::from_secs(5)));
+    haetty_testkit::remove_dir_all(&dir);
+}
+
+#[test]
+fn agy_arguments_are_forgotten_when_another_program_takes_the_mark() {
+    let dir = tmp("agy-cli-forget");
+    let ep = start(&dir);
+    let gui = Client::connect(&ep, Role::Control, "gui").unwrap();
+    let rep = Client::connect(&ep, Role::Report, "hook").unwrap();
+    let (sp, one, two) = shell_running_agy_one_then_agy_two(&dir);
+    let id = gui.create(sp).unwrap();
+    let watch = gui.attach(&id, None).unwrap();
+
+    haetty_testkit::wait_until("the first agy to run", Duration::from_secs(30), || one.started.exists());
+    report(&rep, &id, "agy:PreInvocation", r#"{"hookEventName":"PreInvocation","conversationId":"c1"}"#);
+    until_agy_shows(&watch, "the first agy's arguments, read from the tab's process tree", "Gemini One", Some("plan"));
+
+    report(&rep, &id, "codex:SessionStart", &codex_payload("SessionStart", ""));
+    until_mark(&gui, &id, Some((CODEX, ProgramState::Waiting, HOOKS)));
+    std::fs::remove_file(&one.running).unwrap();
+    haetty_testkit::wait_until("the second agy to run", Duration::from_secs(30), || two.started.exists());
+    report(&rep, &id, "agy:PreInvocation", r#"{"hookEventName":"PreInvocation","conversationId":"c2"}"#);
+    until_agy_shows(&watch, "the second agy's arguments on a hook that is not SessionStart", "Gemini Two", None);
+
+    std::fs::remove_file(&two.running).unwrap();
+    gui.close(&id).unwrap();
+    assert!(gui.sync(Duration::from_secs(5)));
+    haetty_testkit::remove_dir_all(&dir);
+}
+
 const FAKE_AGY_COMMAND: &str = "invoke-secret-agy-build --token kp73";
 
 #[test]

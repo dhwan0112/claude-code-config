@@ -47,7 +47,7 @@
   time and Git only; Grok and Cursor are recognised by name only. agy fills model, mode, commands and files from
   its hooks (the README's table "What the sidebar shows per program" lists every field read) and, for `--model`,
   `--effort`, `--mode` and `--dangerously-skip-permissions`, from the arguments of the tab's own `agy` process, read
-  once per run of agy; Codex fills model (`model`), mode
+  once per run of agy (an `--effort` that is not one of agy's levels is not shown); Codex fills model (`model`), mode
   (`permission_mode`), commands (`tool_input.command` of the shell tool) and files (paths of the edit tools and
   `apply_patch`) from its hooks, kept in the daemon's memory per session (five of each), sent only to your own windows
   as `DaemonMsg::ProgramActivity` (appended last, protocol stays 37), dropped when the session ends or the mark clears,
