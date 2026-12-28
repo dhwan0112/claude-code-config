@@ -21,3 +21,4 @@ for s in 1 1.25 1.5 2; do
   [ -n "$dp" ] && kill "$dp" 2> /dev/null
 done
 echo "TOTAL scalerun: $P passed, $F failed"
+exit $((F > 0))

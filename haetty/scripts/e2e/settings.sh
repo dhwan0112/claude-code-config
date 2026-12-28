@@ -136,3 +136,4 @@ stop
 
 [ "$(real_stamp)" = "$REAL0" ] && ok "the real config file is untouched" || bad "real config" "$REAL0 -> $(real_stamp)"
 echo "TOTAL settings.sh: $P passed, $F failed"
+exit $((F > 0))
