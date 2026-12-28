@@ -1,6 +1,6 @@
 ## haetty-orch
 
-The orchestration layer's core (stage OQ0, extended in stage OQ1, 2026-12-25; `docs/design/22-orchestration-layer.md`):
+The orchestration layer's core (stage OQ0, extended in stage OQ1, 2026-12-25; `docs/design/27-orchestration-layer.md`):
 a durable queue of tasks with dependencies, slots, a deterministic choice of what starts next, decisions for the
 person, events, and recovery. The model has no clock (every function takes `now` in milliseconds), no threads and no
 daemon. Two files touch the disk: `store.rs` (snapshot, journal and locks) and `cell.rs` (the locked read and write

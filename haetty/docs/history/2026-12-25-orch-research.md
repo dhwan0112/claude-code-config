@@ -1,33 +1,33 @@
-# 2026-12-25: orchestration tools compared, for design/22
+# 2026-12-25: orchestration tools compared, for design/27
 
 Work chosen on the branch while the person slept ("다른 오케스트레이션 도구를 조사해 비교하고 권고를 정리하세요",
-message of 2026-12-25). It is input to [design/22](../design/22-orchestration-layer.md), not a decision: every
-recommendation below that changes design/22 is listed there or in `docs/waiting-for-person.md` before it is built.
+message of 2026-12-25). It is input to [design/27](../design/27-orchestration-layer.md), not a decision: every
+recommendation below that changes design/27 is listed there or in `docs/waiting-for-person.md` before it is built.
 
 ## How the research was done
 
 One research agent, web only (WebSearch and WebFetch), on 2026-12-25; nothing downloaded or run. Pages that could not
 be fetched are marked "(from memory, unverified)" in the report. The report follows unchanged.
 
-## What it found that design/22 keeps
+## What it found that design/27 keeps
 
 - Several runners answer or skip permission prompts on purpose (claude-squad `--autoyes`, `uzi auto`, vibe-kanban's
-  default profile, OpenHands headless). design/22 §22.5 keeps the opposite: haetty answers nothing, and its start
+  default profile, OpenHands headless). design/27 §27.5 keeps the opposite: haetty answers nothing, and its start
   command carries no permission flag.
 - The schedulers that retry by default (Temporal activities, Nomad's `restart`) assume idempotent work; an agent's
-  run edits a worktree and is not. design/22 §22.7.5 keeps no automatic retry, with `max_attempts` on requeues
+  run edits a worktree and is not. design/27 §27.7.5 keeps no automatic retry, with `max_attempts` on requeues
   (report, recommendation 6).
 
 ---
 
-## Report: Orchestration tools for many coding-agent sessions: a comparison for haetty design/22
+## Report: Orchestration tools for many coding-agent sessions: a comparison for haetty design/27
 
-Written 2026-12-25 for `docs/design/22-orchestration-layer.md` (branch `haetty/orch`), mainly §22.2 (where the layer
-sits) and §22.3 (items and statuses). Sources were read with WebSearch and WebFetch on 2026-12-25. They are listed at
+Written 2026-12-25 for `docs/design/27-orchestration-layer.md` (branch `haetty/orch`), mainly §27.2 (where the layer
+sits) and §27.3 (items and statuses). Sources were read with WebSearch and WebFetch on 2026-12-25. They are listed at
 the end and cited inline as [S1], [S2] and so on. A claim marked **(from memory, unverified)** comes from prior
 knowledge because the page could not be fetched (gnu.org returned nothing) or was silent on the point.
 
-What haetty must keep (design/22 §22.1, §22.5, design/01): no model inside haetty; nobody answers permission questions
+What haetty must keep (design/27 §27.1, §27.5, design/01): no model inside haetty; nobody answers permission questions
 (not the coordinator, not a worker, not haetty); Rust only at run time; lightweight; nothing runs in the background
 that the person cannot see; Claude Code's behaviour is never changed behind the person's back.
 
@@ -114,7 +114,7 @@ person or an LLM); interface.
 - Permission evaluation order: hooks, deny rules, ask rules, the mode, allow rules, then the `canUseTool` callback.
 - In `default` mode, a call that needs approval is denied unless something approves it. `dontAsk` turns every prompt
   into a denial.
-- An SDK host *is* the approver. That is the harness level in §22.2's table, one level above haetty.
+- An SDK host *is* the approver. That is the harness level in §27.2's table, one level above haetty.
 
 #### 1.2 Third-party session runners
 
@@ -302,14 +302,14 @@ What the table shows:
 - Several runners **answer or bypass permission prompts by design**: claude-squad, uzi, vibe-kanban, OpenHands
   headless. That is the line haetty must not cross.
 - Claude Code's own agent view, subagents and teams all route prompts to a person, and agent teams state that an
-  agent's message cannot answer for the person. This matches §22.5.
+  agent's message cannot answer for the person. This matches §27.5.
 
 ### 3. Recommendations for haetty
 
-Each recommendation names the section of design/22 it applies to, and each keeps haetty's rules: no answering
+Each recommendation names the section of design/27 it applies to, and each keeps haetty's rules: no answering
 permission prompts, Rust only at run time, lightweight, no background work the person cannot see.
 
-1. **Keep the "never" list and add a negative test for the auto-yes family (§22.5, §22.3.1).**
+1. **Keep the "never" list and add a negative test for the auto-yes family (§27.5, §27.3.1).**
    - Adopt from Claude Code: the agent teams rule that a message "can't answer a permission prompt on your behalf",
      and agent view's rule that a reply from the peek panel does not answer a dialog [S3][S4].
    - Avoid claude-squad's `--autoyes`, `uzi auto`, vibe-kanban's DEFAULT `dangerously_skip_permissions` and OpenHands'
@@ -320,26 +320,26 @@ permission prompts, Rust only at run time, lightweight, no background work the p
    - Add a test that no code path writes into a worker's PTY except the ordinary `send` with a non-human origin. No
      "continue" nudge either: that is OpenHands' fake user under another name.
    - If a permission mode is ever proposed, take agent view's cap: never more permissive than the session that added
-     the item [S3]. Put that in §22.15 rather than building it.
+     the item [S3]. Put that in §27.15 rather than building it.
 
 2. **Treat `asks` as "attach to answer", the same as agent view's Needs input, and mirror its grouping
-   (§22.3.2, §22.4.3).**
+   (§27.3.2, §27.4.3).**
    - Agent view groups rows as Needs input, Ready for review, Working and Completed [S3]. haetty's `decisions` list is
      the same idea with finer causes.
    - Keep the finer `what` words, but word `asks` and `no_turn_yet` as "attach to its tab" (agent view's verb).
    - Propose the order `asks`, `no_turn_yet`, `held`, then the review kinds. A permission question blocks a held
-     resource (§22.3.2: `holds_needs` includes asks), so it costs the most while it waits.
+     resource (§27.3.2: `holds_needs` includes asks), so it costs the most while it waits.
 
-3. **Observe Claude Code and never install hooks into it (§22.7.2).**
+3. **Observe Claude Code and never install hooks into it (§27.7.2).**
    - `Notification` matchers such as `permission_prompt` and `agent_needs_input`, and `Stop` and `SessionEnd`, would
      be tempting wake sources [S6]. But adding them means editing the person's Claude Code settings, against
      NORTH-STAR.md:19.
    - A `PermissionRequest` hook can approve, so even a "read-only" hook installer is a footgun.
-   - Keep §22.7.2's daemon Observe follow and the poke. If the person already has such hooks, haetty may read their
+   - Keep §27.7.2's daemon Observe follow and the poke. If the person already has such hooks, haetty may read their
      effects but never write the hooks.
 
 4. **Keep "limits gate starts only" and the active/open split; add Workflow-style advisories, not caps
-   (§22.6.1, §22.6.4).**
+   (§27.6.1, §27.6.4).**
    - GitHub concurrency groups [S28] and Kubernetes `parallelism` [S26] gate starts. Kubernetes `suspend` and
      GitHub `cancel-in-progress` kill running work; haetty must not copy those (design/15:69).
    - The defaults (3 active, 6 open) are right for whole interactive sessions. Workflow's 16 and the subagent cap of
@@ -348,16 +348,16 @@ permission prompts, Rust only at run time, lightweight, no background work the p
      "8 items queued, about 8 sessions' quota", shown when the ready and pending items exceed `orch-per-hour`. It
      changes nothing.
 
-5. **Add an observed usage-limit hold-back reason, not an automatic brake (§22.6.4, §22.6.5).**
+5. **Add an observed usage-limit hold-back reason, not an automatic brake (§27.6.4, §27.6.5).**
    - Workflow pauses new starts while any agent waits at a usage limit and continues after the reset [S5]. haetty
      cannot read the quota (design/01:27), but it can observe that a worker is waiting at Claude Code's usage-limit
      screen (or its `quota_auto_resume_*` state, if the observation layer exposes one).
    - Propose a `pick::Why` reason "a worker waits for the usage limit". It is derived from observation each step and
      never journaled as a brake, so it clears itself and needs nobody's grade. It stops the runner from starting
      sessions straight into a limit.
-   - This is new. Put it in §22.15 as a question, since it needs a reliable observed word.
+   - This is new. Put it in §27.15 as a question, since it needs a reliable observed word.
 
-6. **Keep "no automatic retry", and cite the evidence (§22.7.5).**
+6. **Keep "no automatic retry", and cite the evidence (§27.7.5).**
    - Every scheduler that retries assumes idempotent work: Temporal activities by default [S29], Kubernetes
      `backoffLimit` (which warns that a program "may sometimes be started twice") [S26], Nomad reschedule [S27], GNU
      parallel `--retries`.
@@ -368,61 +368,61 @@ permission prompts, Rust only at run time, lightweight, no background work the p
        `decisions`, never acted on automatically.
      - Workflow's visible attempt marker: `orch list` and `decisions` show "attempt 2" when `attempts > 1`.
 
-7. **Make the journal the joblog; recover from the token link, not from the presence of output (§22.7.3,
-   §22.7.4, §22.4.4).**
+7. **Make the journal the joblog; recover from the token link, not from the presence of output (§27.7.3,
+   §27.7.4, §27.4.4).**
    - SWE-agent's `redo_existing=false` [S23], OpenHands' finished-instance filter, `make`'s up-to-date targets and GNU
      parallel's `--resume` all recover by checking the output. For a session the "output" (a branch, a worktree) can
      exist half-done, so haetty's two-step start with the `qN:token` link written *before* the session (Q10, side file
      `tasks/tN.orch`) is the stronger design. Keep it.
    - Adopt GNU parallel's joblog *shape*: `orch events` already carries `seq`, item, attempt and token. Add the
      elapsed time and the final status word on `orch_status` lines to `done`, `cancelled` and `lost`, so that one
-     `orch events` read answers "what ran, how long, how did it end" with ids and numbers only (§22.4.4's rule).
+     `orch events` read answers "what ran, how long, how did it end" with ids and numbers only (§27.4.4's rule).
 
-8. **Keep the runner a visible foreground process; do not copy agent view's hidden supervisor (§22.7.1, §22.8).**
+8. **Keep the runner a visible foreground process; do not copy agent view's hidden supervisor (§27.7.1, §27.8).**
    - Claude Code's supervisor keeps sessions running after the terminal closes and restarts them [S3].
      Tmux-Orchestrator's agents schedule their own wake-ups with background sleeps [S13]. Both run work the person
      cannot see, against design/14:511-514 and §16.4.
    - Option B (`haetty orch run` in a named tab) is the right choice. Adopt agent view's *recovery wording* instead:
      after a reboot, an orchestrated worker that was running shows as `lost` with "restore its tab", like agent view's
      "failed, restartable from its conversation". Never self-start it.
-   - No self-scheduled check-ins: the runner's only timers are §22.7.2's deadlines.
+   - No self-scheduled check-ins: the runner's only timers are §27.7.2's deadlines.
 
 9. **Dependencies: keep `after` plus `accept`, show stuck states, and add a deterministic critical-path tie-break
-   (§22.3.1, §22.6.5).**
+   (§27.3.1, §27.6.5).**
    - Agent teams auto-unblock dependents when a teammate marks its task complete, and list as a limitation that
      "teammates sometimes fail to mark tasks as completed, which blocks dependent tasks" [S4].
    - haetty's Done needs a `verified` report with evidence, or the person's or plan's `accept`. Waiting(no_report) and
      `stuck_dep` make the stall visible instead of silent. Keep that.
-   - Celery's chord semantics (the callback fails when a header fails [S31]) match §22.3.3, where a cancelled or
+   - Celery's chord semantics (the callback fails when a header fails [S31]) match §27.3.3, where a cancelled or
      stopped dependency leaves dependents Pending with `stuck_dep`. Keep that; never auto-cancel dependents.
    - Taskwarrior raises tasks that block others [S30]. Propose an optional, still pure, tie-break in `pick::next`:
      among equal `priority`, prefer the item with more transitive dependents, then `added_ms`, then id. It shortens the
-     critical path (q2 before q6 in §22.10) without a model. It is reversible and testable with the existing
+     critical path (q2 before q6 in §27.10) without a model. It is reversible and testable with the existing
      shuffled-state determinism test.
 
 10. **Stay one level above MCP and below the harness; let a worker run a Workflow, and never expose "send prompt"
-    over MCP (§22.2, §22.4.5).**
+    over MCP (§27.2, §27.4.5).**
     - The Workflow tool [S5] is the harness-level answer for fan-out *inside* one session. Its "no mid-run user
       input" rule is why it does not cover the person's example: an item that waits for its commit check, a review,
       a question.
-    - Write in §22.2 that an item may itself run a Workflow, and that haetty does not model `agent()` calls. The
+    - Write in §27.2 that an item may itself run a Workflow, and that haetty does not model `agent()` calls. The
       Workflow view of design/21 already shows them.
     - Conductor's hosted MCP offers "sending prompts, canceling sessions" as write tools [S15]. haetty's MCP adapter
       at grade propose (held start, review accept, no send or answer tools) is deliberately narrower. Keep the
       `the_tools_only_read_and_their_schemas_parse` test with its one more named exception (`orch_add`) and nothing
       else.
 
-11. **Never delete a worktree or a branch as a side effect (§22.4.1 `cancel`, §22.7.4).**
+11. **Never delete a worktree or a branch as a side effect (§27.4.1 `cancel`, §27.7.4).**
     - Agent view's delete removes the worktree "including uncommitted changes" [S3], `uzi kill all` removes the
       branches [S10], and Sculptor's delete loses unmerged work [S21].
-    - haetty's `cancel` already lets a started worker go on, and §22.7.4 leaves an unlinked worktree for the person.
-      State in §22.4.1 that no `orch` command removes a worktree, a branch or a task record. Clean-up stays the
+    - haetty's `cancel` already lets a started worker go on, and §27.7.4 leaves an unlinked worktree for the person.
+      State in §27.4.1 that no `orch` command removes a worktree, a branch or a task record. Clean-up stays the
       person's, through the existing `haetty merge` and task tools.
 
 What not to adopt at all:
 - A container per item (Sculptor): heavy, and a Docker dependency.
 - A kanban web GUI (vibe-kanban, which is sunsetting anyway).
-- Cross-machine queues or rescheduling to another node (Nomad): §22.8 already rules that out.
+- Cross-machine queues or rescheduling to another node (Nomad): §27.8 already rules that out.
 - Temporal-style durable code replay: the pure `pick` and the journal replay already give determinism at a fraction
   of the weight.
 - LLM-written orchestration scripts executed by haetty: that is the harness's job.

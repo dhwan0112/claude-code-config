@@ -1,5 +1,32 @@
 # Changelog
 
+## After 0.13.0, on `main`, not released: a queue of tasks, `haetty orch` (stage OQ1, off by default)
+
+No protocol change, no screen. Records `docs/history/2026-12-25-orch.md` and design/27 (design/22 on its branch);
+the open questions are waiting items 120 to 127.
+
+**New: `haetty orch`, a queue that starts registered tasks in order** (the person's approval of 2026-12-25: only the
+person's items start by themselves, built on `haetty/orch` and off by default).
+- `haetty orch add|list|show|edit|cancel|skip|approve|accept|requeue|pause|resume|stop [--close]|decisions|status|
+  run [--once]|wait|log [--follow]|slot run`: items with dependencies, slots and resources, a brake, and a runner
+  `haetty orch run` in the foreground, one per machine, that looks every 2 s and starts an item with the code of
+  `task new`. Every command but the runner's starts works while it is off.
+- New settings, in your own config file only: **`orch`** (`off` / `on`, default `off`), `orch-active` (3),
+  `orch-open` (6), `orch-per-hour` (12), `orch-max-attempts` (3), `orch-start-grace` (120 s) and `orch-resource.NAME`.
+- A command run inside a Claude Code session acts at grade plan: its items wait for the person's
+  `haetty orch approve qN --seen V`, and an item changed after its approval waits again. haetty answers no
+  permission question or dialog for anyone and adds no permission flag.
+- The queue lives in `<state>/orch/` (`queue.json`, a journal, `events.log`); a damaged middle journal line refuses
+  every write until the person looks.
+
+**Changed with the queue off too: `haetty task new` and the task lock.**
+- A task lock whose holder has ended is taken over at once instead of after a minute.
+- A task id whose `task/tN-*` branch or `tN-*` folder is left over is skipped (up to 100 ids).
+- On Windows, a lock file being deleted while a new task is made is waited on as busy (up to 1 s), not refused
+  (`windows/2026-12-27-tasks-lock`).
+- An old lock that cannot be removed (a read-only folder) no longer spins: it ends in "another task is being made:
+  try again" after the usual wait.
+
 ## After 0.13.0, on `main`, not released: the window layout's git strip and sidebar panel (stage LY)
 
 No protocol change; both new settings are off by default, so no existing frame changes. Records

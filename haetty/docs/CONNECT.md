@@ -61,13 +61,13 @@ haetty wait worker any --until verified,blocked,needs_review
 - The line `chose pauli: 1 worker, load 0.2; dirac: excluded (max-workers 2 reached)` comes first on standard error; the remote's own answer (task id, `--json`) is on standard output, so a script reads it as it reads `task new --host HOST`.
 - Rank: fewest running workers, then load per CPU (one decimal; memory under 1 GiB counts as full; an unknown load, such as a Windows host's, ranks after the known ones), then `ssh-host.NAME.priority` (higher first), then the name. The same input gives the same answer.
 - Left out, each with its reason: ssh that needs a question (BatchMode), a host without `daemon = yes`, the repository or the base commit missing there, another haetty version, `ssh-host.NAME.max-workers` reached, a "not now" mark.
-- With no fitting host the command exits 1 and lists every reason. `task new` queues and retries nothing, never moves a task and starts nothing later; a queue is `haetty orch` (design/22, off by default: config `orch = on`), which starts work only while `haetty orch run` runs.
+- With no fitting host the command exits 1 and lists every reason. `task new` queues and retries nothing, never moves a task and starts nothing later; a queue is `haetty orch` (design/27, off by default: config `orch = on`), which starts work only while `haetty orch run` runs.
 - A host gets a "not now" mark when a worker it was given sent no report for 10 minutes (Claude Code not logged in there, for example). Only the person lifts it: the palette's "Dispatch to HOST again" or `haetty hosts --dispatch-again HOST`.
 
 ## The queue: `haetty orch`
 
 A queue of tasks that haetty starts in order, with dependencies and slots (stage OQ1, 2026-12-25,
-`docs/design/22-orchestration-layer.md`). Built on branch `haetty/orch` only, not merged into main. It is not an
+`docs/design/27-orchestration-layer.md`). Built on branch `haetty/orch`, on main from the second merge batch (2026-12-28), off by default (`orch = on`). It is not an
 observer surface: `haetty orch` is a local command line that writes the queue, and `haetty mcp` has no queue tool.
 
 **Off by default.** The config file's `orch = on` turns it on; haetty reads the file and never writes it. Every

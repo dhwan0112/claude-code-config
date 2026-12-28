@@ -1253,7 +1253,7 @@ pub const SETTINGS: &[Setting] = &[
         kind: Kind::Choice(&["off", "on"]),
         default: "off",
         default_note: None,
-        doc: "`off` / `on` — whether `haetty orch run` may start the queue's items (design/22); every other `haetty orch` command works while it is off. Only items the person added start by themselves; an item a Claude Code tab added waits for `haetty orch approve` (file only)",
+        doc: "`off` / `on` — whether `haetty orch run` may start the queue's items (design/27); every other `haetty orch` command works while it is off. Only items the person added start by themselves; an item a Claude Code tab added waits for `haetty orch approve` (file only)",
         line: "Whether haetty orch run starts the queue.",
         group: Group::Advanced,
         when: When::NextStart,
