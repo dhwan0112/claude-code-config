@@ -7,6 +7,7 @@ mod messages;
 mod procs;
 mod queries;
 mod roles;
+mod sudo;
 pub mod tailnet;
 
 pub use messages::{HostPolicy, Policy};

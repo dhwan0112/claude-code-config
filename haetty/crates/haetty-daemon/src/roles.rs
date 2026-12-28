@@ -18,8 +18,10 @@ impl Daemon {
             (ClientMsg::Hook { .. } | ClientMsg::StatusLine { .. } | ClientMsg::ClaudeArgs { .. }, _) => false,
             (ClientMsg::Sync, _) => true,
             (_, Role::Report) => false,
-            (ClientMsg::CreateHeld { .. }, Role::Task) => true,
+            (ClientMsg::CreateHeld { .. } | ClientMsg::SudoRequest { .. }, Role::Task) => true,
             (_, Role::Task) => false,
+            (ClientMsg::SudoRequest { .. } | ClientMsg::SudoAnswer { .. }, Role::Control) => true,
+            (ClientMsg::SudoRequest { .. } | ClientMsg::SudoAnswer { .. }, _) => false,
             (ClientMsg::ReadEvents { .. } | ClientMsg::GetScreen { .. }, Role::Observe) => true,
             (ClientMsg::ReadEvents { .. } | ClientMsg::GetScreen { .. }, _) => false,
             (
@@ -270,6 +272,10 @@ impl Daemon {
                 self.event(&kind, "", &refs);
             }
             ClientMsg::IdeAnswer { session, origin, id, accept } => self.ide_answer(c, session, origin, id, accept),
+            ClientMsg::SudoRequest { req, session, host, words, cwd } => {
+                self.sudo_request(c, req, session, host, words, cwd)
+            }
+            ClientMsg::SudoAnswer { id, step } => self.sudo_answer(c, id, step),
             input => {
                 let held = held_target(&input)
                     .filter(|id| self.sessions.get(*id).is_some_and(|s| s.held.is_some() || s.session.live().is_none()))
