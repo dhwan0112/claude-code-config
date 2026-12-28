@@ -74,7 +74,7 @@ if command -v xterm > /dev/null; then
   sleep 3
   t_hidden=$(( $(ticks $GP) - g0 ))
   [ "$t_hidden" -lt $(( t_open / 2 + 2 )) ] && ok "covered, drawing stops (GUI ticks in 3 s: $t_open uncovered, $t_hidden covered)" || bad "hidden ticks" "$t_open uncovered, $t_hidden covered"
-  kill $XT 2> /dev/null; wait $XT 2> /dev/null
+  kill $XT 2> /dev/null; haetty_reap 5 $XT
   sleep 1
   grep -q "occluded false" $W/gui.log && ok "uncovered again, the window is reported visible" || bad "uncovered" "no occluded false line"
   xdotool windowfocus --sync $GW 2> /dev/null
