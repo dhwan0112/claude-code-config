@@ -154,7 +154,7 @@ $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File focus-probe.ps1 -Ex
 
 ### `scripts/e2e/windows/git.ps1`
 
-The Git screen end to end (Linux `git.sh`; stages G1 to G4). G5's `git-remote.sh` has no twin here yet.
+The Git screen end to end (Linux `git.sh`; stages G1 to G4). G5's `git-remote.sh` has its twin in `git-remote.ps1`.
 
 ```text
 $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File git.ps1 -Exe C:\...\haetty.exe [-Part list|stage|branches|sync|hubs]
@@ -165,6 +165,18 @@ $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File git.ps1 -Exe C:\...
 - `list`: the repositories and their states, the log, a commit's diff, a new tab, a fetch tab. `stage`: a hunk of a CRLF file is refused and the index left alone, a hunk of an LF file is staged, a file is staged and unstaged, commit and amend. `branches`: switch, create, delete, a refused delete, worktrees. `sync`: push and pull tabs, a branch without an upstream, a merge conflict in a CRLF file, an aborted rebase. `hubs`: a fake `gh` and `glab` (never the real ones), a checkout, a pull request tab, no auth argument.
 - Every part: no Git log line names a repository, branch, remote, host, file or folder, and no panic is in the log.
 - Exit code: of a part, the number of failed checks (2: stopped); of the whole, the number of failed parts.
+
+### `scripts/e2e/windows/git-remote.ps1`
+
+The Git screen's remote repositories (Linux `git-remote.sh`; stage G5), against the test sshd of `sshd.ps1`, on the script's own desktop (`quiet.ps1`).
+
+```text
+$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File git-remote.ps1 -Exe C:\...\haetty.exe [-GitRoot <Git for Windows>]
+```
+
+- The remote is a Windows host whose login runs cmd.exe (`test-w`, `ssh-host.test-w.shell = cmd`, as in `fleet.ps1`) with a haetty.exe of its own and one repository and a worktree of it in its `git-repos`. A recording `git.exe` in the remote's bin folder writes each run's folder and arguments and hands on to the real one; a check says that it was the one that ran.
+- The checks are `git-remote.sh`'s but for the fetch: `f` on a repository of a cmd host opens no tab, because a remote tab in a folder needs a posix shell there (`remote_tab_spec`). So the script checks that no tab and no session came, that the screen stays and that no fetch ran; that the key arrived shows in the changed frame.
+- Without Git for Windows' `sshd.exe`: SKIP, exit 0. Frames in the run folder: `host-rows`, `remote-commit`, `remote-tree`, `before-p`, `after-p`, `fetch-refused`, `link-down`, `relinked`.
 
 ### `scripts/e2e/windows/ide.ps1`
 
