@@ -76,7 +76,7 @@ The Connections screen and the sidebar's Tools section (stage P5). Claude Code's
 The Windows half of the sidebar's "claude is running without haetty's integration" line and the session browser's `integration off` state (stage WIO). Nothing here runs on the UI thread but the bookkeeping.
 
 - `fg_scan` collects the window's local shell tabs (no Claude Code state, no exit, no remote machine, a program that is not claude), starts one thread `haetty-fg` with their process ids and sends `SidebarEvent::Unintegrated(session id, flag)` for each. One scan at a time (`fg_scan_busy`; a scan unanswered for 30 s is given up); a thread that cannot start leaves the flags as they were.
-- `fg_scan_tick` runs from `sidebar_tick` on Windows every `FG_EVERY` (2 s) while the sidebar shows; `open_sessions` starts one scan too, so the browser does not wait for the sidebar. `fg_scanned` stores the flags in `Tab.unintegrated` and rebuilds the browser's rows when one changed.
+- `fg_scan_tick` runs from `sidebar_tick` on Windows every `FG_EVERY` (2 s) while the sidebar shows; `open_sessions` starts one scan too, so the browser does not wait for the sidebar. `next_look` gives the window's loop the next time to wake: always later than now, none when no shell tab is left and no scan runs (a time in the past would make the loop spin). `fg_scanned` stores the flags in `Tab.unintegrated` and rebuilds the browser's rows when one changed.
 - `tab_unintegrated` is what the browser asks for each tab: on Windows the stored flag (the last scan), elsewhere the live check of `fgproc` as before.
 
 ### `crates/haetty-gui/src/app_hosts.rs`

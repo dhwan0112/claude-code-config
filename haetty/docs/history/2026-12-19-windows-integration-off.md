@@ -98,3 +98,5 @@ Branch `windows/2026-12-29-intoff-r`: `main` at `f3ff0553` with this branch merg
   Windows yet).
 - Not run: `sessions.ps1` (the state in the session browser's window), the time of a snapshot in a release build, the
   npm form of Claude Code (a `node` image).
+- Fixed after a review: once the last plain local shell tab was gone, `fg_scan_tick` kept returning a time in the past, so
+  the window's loop did not sleep while the sidebar showed. `next_look` never returns a past time; it has a unit test.

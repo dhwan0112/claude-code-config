@@ -1,8 +1,17 @@
 use std::time::{Duration, Instant};
 
+use super::app_sidebar::FG_EVERY;
 use super::{SidebarEvent, Tab, UserEvent, Win};
 
 const STALE: Duration = Duration::from_secs(30);
+
+fn next_look(scanned: Option<Instant>, busy: bool, now: Instant) -> Option<Instant> {
+    match scanned.map(|t| t + FG_EVERY) {
+        Some(t) if t > now => Some(t),
+        _ if busy => Some(now + FG_EVERY),
+        _ => None,
+    }
+}
 
 impl Win {
     pub(super) fn tab_unintegrated(&self, t: &Tab, live: &[haetty_proto::SessionInfo]) -> bool {
@@ -23,11 +32,11 @@ impl Win {
     }
 
     pub(super) fn fg_scan_tick(&mut self, now: Instant) -> Option<Instant> {
-        let due = self.fg_scan_at.is_none_or(|t| now.duration_since(t) >= super::app_sidebar::FG_EVERY);
+        let due = self.fg_scan_at.is_none_or(|t| now.duration_since(t) >= FG_EVERY);
         if due {
             self.fg_scan(now);
         }
-        self.fg_scan_at.map(|t| t + super::app_sidebar::FG_EVERY)
+        next_look(self.fg_scan_at, self.fg_scan_busy, now)
     }
 
     pub(super) fn fg_scan(&mut self, now: Instant) {
@@ -67,5 +76,27 @@ impl Win {
             self.sessions_again();
             self.full = true;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_next_look_is_never_due_already() {
+        let start = Instant::now();
+        for ms in [0, 1, 1999, 2000, 2001, 29_999, 30_000, 600_000] {
+            let now = start + Duration::from_millis(ms);
+            for busy in [false, true] {
+                for scanned in [None, Some(start)] {
+                    let next = next_look(scanned, busy, now);
+                    assert!(next.is_none_or(|t| t > now), "{ms} ms after the scan, busy {busy}: {next:?}");
+                    assert!(!busy || next.is_some(), "a scan that hangs is looked at again");
+                }
+            }
+        }
+        assert_eq!(next_look(Some(start), false, start), Some(start + FG_EVERY));
+        assert_eq!(next_look(Some(start), false, start + FG_EVERY), None, "no shell tab left: nothing to wake for");
     }
 }
