@@ -335,7 +335,9 @@ try {
 
     $tabsBeforeGit = (Count-Matches 'remote test-r: tab \d+: ')
     $gitReady0 = Count-Matches 'git screen: remote'
-    Send-Quiet { Quiet-Chord $pr.Id "ctrl+shift+g" 800 }
+    Send-Quiet { Quiet-Chord $pr.Id "ctrl+shift+p" 400 }
+    Send-Quiet { Quiet-Keys $pr.Id "Git (repositories" 300 }
+    Send-Quiet { Quiet-Chord $pr.Id "enter" 800 }
     [void](Wait-For 20 { (Count-Matches 'git screen: remote') -gt $gitReady0 })
     Start-Sleep -Milliseconds 300
     $gitNote0 = Read-RowPattern "$W\frame.ppm" $Cols $Rows 3
@@ -352,7 +354,7 @@ try {
     } else {
         Bad "git screen refusal" "logs $g0 -> $g1, tabs $tabsBeforeGit -> $tabsAfterGit, noteHasText=$(Pattern-HasText $gitNote1), changed=$($gitNote1 -ne $gitNote0)"
     }
-    Send-Quiet { Quiet-Chord $pr.Id "escape" 300 }
+    Send-Quiet { Quiet-Chord $pr.Id "esc" 300 }
 
     Write-Host "INFO skipped check (9/10): Git screen fetch control after cause removed is not checked on Windows (/bin/sh refused today)"
 
