@@ -4,8 +4,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use haetty_core::theme::Theme;
-use haetty_core::TermColors;
 use haetty_core::{GridSize, Key, KeyInput, MouseAction, MouseButton, MouseInput, SessionEvent, Snapshot};
+use haetty_core::{Rgb, TermColors};
 use haetty_proto::paths::{osc7_remote_folder, Endpoint};
 use haetty_proto::query::{GitAnswer, GitScope, Query};
 use haetty_proto::wire::{rgb, Attention, ClaudeInfo, CreateSpec, SessionInfo, SessionState};
@@ -30,6 +30,7 @@ use crate::gitview;
 use crate::input::{self, RawKey, Wheel};
 use crate::keymap::{Action, Chord, Keymap};
 use crate::links;
+use crate::programcolour::{self, ProgramId};
 use crate::render::paint::{Look, Painter};
 use crate::render::soft::SoftRenderer;
 use crate::render::{PaddingStyle, Preedit, Renderer, Scene};
@@ -190,6 +191,8 @@ struct Tab {
     patches: app_inline::TabPatches,
     remote: Option<app_remote::Remote>,
     program_status: Option<haetty_core::ProgramStatus>,
+    program_mark: Option<haetty_proto::wire::ProgramMark>,
+    activity: Option<haetty_proto::wire::ProgramActivity>,
 }
 
 impl Tab {
@@ -236,6 +239,8 @@ impl Tab {
             patches: Default::default(),
             remote,
             program_status: None,
+            program_mark: None,
+            activity: None,
         }
     }
 
@@ -301,7 +306,79 @@ impl Tab {
         self.claude.as_ref().map_or(Attention::None, |c| c.attention)
     }
 
+    fn program_mark(&self) -> Option<haetty_proto::wire::ProgramMark> {
+        self.program_mark.filter(|_| self.claude.is_none() && self.exited.is_none())
+    }
+
+    fn program_id(&self) -> Option<ProgramId> {
+        if self.claude.is_some() || haetty_cc::settings::is_claude(&self.spec.program) || self.unintegrated {
+            return Some(ProgramId::Claude);
+        }
+        if let Some(m) = self.program_mark() {
+            return Some(ProgramId::of_kind(m.program));
+        }
+        programcolour::of_program(&self.spec.program)
+    }
+
+    fn program_colour(&self, background: Rgb) -> Option<Rgb> {
+        self.program_id().map(|id| programcolour::colour(id, background))
+    }
+
+    fn program_title(&self, title: &str) -> Option<&'static str> {
+        let id = self.program_id().filter(|id| *id != ProgramId::Claude)?;
+        ui::path_title(title, &self.spec.program).then(|| id.name())
+    }
+
+    fn program_label(&self) -> Option<&'static str> {
+        self.program_mark().map(|m| m.program.short())
+    }
+
+    fn program_header(&self, now: u64) -> Option<(String, Attention)> {
+        let m = self.program_mark()?;
+        let since = crate::sidebar::clock(now.saturating_sub(m.since_ms));
+        Some((format!("{} · {} · {}", m.program.name(), m.state.word(), since), m.state.attention()))
+    }
+
+    fn program_fields(&self) -> crate::sidebar::ProgramFields<'_> {
+        match self.activity.as_ref().filter(|_| self.program_mark().is_some()) {
+            Some(a) => crate::sidebar::ProgramFields {
+                model: a.model.as_deref(),
+                mode: a.mode.as_deref(),
+                commands: &a.commands,
+                files: &a.files,
+            },
+            None => crate::sidebar::ProgramFields::default(),
+        }
+    }
+
+    fn sidebar_branch(&self) -> Option<String> {
+        self.git_name
+            .as_deref()
+            .and_then(|n| n.split_once(':').map(|x| x.1.to_string()))
+            .or_else(|| self.git_branch.clone())
+    }
+
+    fn has_git_field(&self) -> bool {
+        self.claude.is_none()
+            && (self.sidebar_branch().is_some() || self.git_sum.as_ref().is_some_and(|g| !g.files.is_empty()))
+    }
+
+    fn is_other_program(&self) -> bool {
+        self.remote.is_none() && self.program_id().is_some_and(|id| id != ProgramId::Claude)
+    }
+
+    fn shows_tools(&self) -> bool {
+        self.program_id().is_none_or(|id| id == ProgramId::Claude)
+    }
+
+    fn folds_when_empty(&self) -> bool {
+        self.is_other_program() && self.program_fields().is_empty() && !self.has_git_field()
+    }
+
     fn mark(&self) -> Attention {
+        if let Some(m) = self.program_mark() {
+            return m.state.attention();
+        }
         if self.claude.is_some() || self.remote.is_some() || self.host_label().is_none() || self.exited.is_some() {
             return self.attention();
         }
@@ -370,7 +447,9 @@ impl Tab {
             _ if !session_name.is_empty() => session_name,
             _ if self.git_name.is_some() => self.git_name.clone().unwrap_or_default(),
             (Some(n), Some(t)) if t.trim().is_empty() => n.clone(),
-            (_, t) => ui::tab_name(t.unwrap_or_default(), &self.program),
+            (_, t) => t
+                .and_then(|t| self.program_title(t))
+                .map_or_else(|| ui::tab_name(t.unwrap_or_default(), &self.program), str::to_string),
         };
         match self.exited {
             Some(code) => format!("{name} [exited{}]", code.map(|c| format!(" {c}")).unwrap_or_default()),
@@ -455,6 +534,8 @@ struct Win {
     shell_integration: bool,
     ide_integration: bool,
     program_status: bool,
+    programs: bool,
+    program_colour: crate::config::ProgramColour,
     restore_claude: bool,
     restore_claude_args: bool,
     notifications: bool,
@@ -471,6 +552,7 @@ struct Win {
     saving_mode: bool,
     context_window: u64,
     sidebar_shown: bool,
+    fold: crate::sidebar::Fold,
     panel_width: u16,
     sidebar_overlay: bool,
     folded: Vec<crate::sidebar::Section>,
@@ -743,11 +825,14 @@ impl App {
             shell_integration: self.opts.config.shell_integration,
             ide_integration: self.opts.config.ide_integration,
             program_status: self.opts.config.program_status,
+            programs: self.opts.config.programs,
+            program_colour: self.opts.config.program_colour,
             restore_claude: self.opts.config.restore_claude,
             restore_claude_args: self.opts.config.restore_claude_args,
             notifications: self.opts.config.notifications,
             observe_new_tabs: self.opts.config.observe_new_tabs,
             sidebar_shown: ui_state.shown,
+            fold: Default::default(),
             panel_width: ui_state.width.unwrap_or(self.opts.config.sidebar_width).clamp(24, 80),
             sidebar_overlay: false,
             folded: ui_state.folded,
@@ -968,6 +1053,9 @@ impl Win {
     }
 
     fn panel_cols(&self) -> u16 {
+        if self.fold.folded() {
+            return 0;
+        }
         self.split_docks(crate::sidebar::docked_cols(
             self.grid.cols,
             self.cfg.sidebar_auto,
@@ -975,6 +1063,12 @@ impl Win {
             self.panel_width,
             self.sidebar_shown,
         ))
+    }
+
+    fn settle_fold(&mut self) -> bool {
+        let Some(t) = self.tabs.get(self.active) else { return false };
+        let (uid, empty, before) = (t.uid, t.folds_when_empty(), self.fold.folded());
+        self.fold.settle(self.cfg.sidebar_fold_empty, uid, || empty) != before
     }
 
     fn sidebar_wide(&self) -> bool {
@@ -1273,9 +1367,14 @@ impl Win {
         let added = self.add_tab(s.id.clone(), spec, size, integrated);
         self.clear_slot();
         added?;
+        let programs = self.programs;
         if let Some(t) = self.tabs.iter_mut().find(|t| t.session.id == s.id) {
             t.observable = s.observable;
             t.console_host = s.system_console_host();
+            if programs {
+                t.session.handle.seed_program_mark(s.program_mark);
+                t.program_mark = s.program_mark;
+            }
         }
         if let Some(t) = self.tabs.iter().find(|t| t.session.id == s.id) {
             t.session.handle.set_colors(TermColors::of(&self.theme));
@@ -1496,7 +1595,7 @@ impl Win {
             shell_integration: self.shell_integration,
             ide_integration: self.ide_integration && !spec.plain,
             engine: self.engine.name().into(),
-            program_status: self.program_status,
+            program_status: self.program_status || self.programs,
         };
         let id = self.client.create(create).map_err(|e| e.to_string())?;
         let spec = TabSpec { cwd, once: vec![], ..spec };
@@ -1687,6 +1786,17 @@ impl Win {
 
     fn worker_tab(&self, task: &str) -> Option<&Tab> {
         self.tabs.iter().find(|x| x.task.as_ref().is_some_and(|(id, _)| id.as_str() == task))
+    }
+
+    fn tab_colour(&self, tab: &Tab, background: Rgb) -> Option<Rgb> {
+        match self.program_colour {
+            crate::config::ProgramColour::Off => None,
+            _ => tab.program_colour(background),
+        }
+    }
+
+    fn bar_background(&self) -> Rgb {
+        self.tab().snap.as_ref().map_or(self.theme.background, |s| s.default_bg)
     }
 
     fn clear_mark(&self, tab: &Tab) -> bool {
@@ -2238,7 +2348,7 @@ impl Win {
             }
             Action::StatusPanel => {
                 self.sidebar_focus = false;
-                if self.sidebar_wide() {
+                if crate::sidebar::status_panel_docks(self.fold.folded(), self.sidebar_wide()) {
                     self.sidebar_shown = !self.sidebar_shown;
                     self.save_ui();
                     self.relayout();
@@ -2465,6 +2575,22 @@ impl Win {
                 self.save_last();
             }
         }
+        let activity = if self.programs { self.tabs[i].session.handle.program_activity() } else { None };
+        if activity != self.tabs[i].activity {
+            self.tabs[i].activity = activity;
+            self.recompose();
+        }
+        let program = if self.programs { self.tabs[i].session.handle.program_mark() } else { None };
+        if program != self.tabs[i].program_mark {
+            let before = self.tabs[i].program_mark();
+            self.tabs[i].program_mark = program;
+            log::debug!("tab {}: program mark {:?}", i + 1, program.map(|m| (m.program.name(), m.state.word())));
+            let after = self.tabs[i].program_mark();
+            if let Some(body) = program_notice(before, after) {
+                self.program_noticed(i, body);
+            }
+            self.recompose();
+        }
         if i == self.active {
             self.select_follow();
             self.ide_sync();
@@ -2527,6 +2653,16 @@ impl Win {
         }
     }
 
+    fn program_noticed(&mut self, i: usize, body: &str) {
+        if self.focused {
+            return;
+        }
+        self.window.request_user_attention(Some(winit::window::UserAttentionType::Informational));
+        if self.notifications {
+            notify(&self.tabs[i].name(), body);
+        }
+    }
+
     fn seen(&self) {
         let t = self.tab();
         if t.attention() == Attention::Wait {
@@ -2538,6 +2674,10 @@ impl Win {
 
     fn recompose(&mut self) {
         if self.tabs.is_empty() {
+            return;
+        }
+        if self.settle_fold() {
+            self.relayout();
             return;
         }
         self.measure_tabs();
@@ -2557,7 +2697,8 @@ impl Win {
         let empty = Snapshot { default_fg: fg, default_bg: bg, ..Default::default() };
         self.inline_update();
         let screen = self.tab().snap.as_ref().unwrap_or(&empty);
-        let g = ui::Greys::new(screen.default_fg, screen.default_bg, &self.theme.palette);
+        let g = ui::Greys::new(screen.default_fg, screen.default_bg, &self.theme.palette)
+            .with_colour_mark(self.program_colour);
         let names: Vec<String> = self.tabs.iter().map(Tab::name).collect();
         let bar = (self.top() > 0).then(|| {
             let views: Vec<TabView> = if self.panes.is_split() {
@@ -3364,6 +3505,17 @@ pub(crate) fn now_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
 
+fn program_notice(
+    before: Option<haetty_proto::wire::ProgramMark>,
+    after: Option<haetty_proto::wire::ProgramMark>,
+) -> Option<&'static str> {
+    use haetty_proto::wire::{ProgramKind, ProgramState};
+    let after = after.filter(|m| m.program == ProgramKind::Agy)?;
+    let was_working = before.is_some_and(|m| m.program == ProgramKind::Agy && m.state == ProgramState::Working);
+    let ended = matches!(after.state, ProgramState::Done | ProgramState::Waiting | ProgramState::Error);
+    (was_working && ended).then_some("agy is waiting for you")
+}
+
 fn notify(tab: &str, body: &str) {
     #[cfg(all(unix, not(target_os = "macos")))]
     {
@@ -3573,7 +3725,9 @@ impl ApplicationHandler<UserEvent> for App {
                 win.clipboard.set(text);
             }
             SessionEvent::ProgramStatus(p) => {
-                win.tabs[i].program_status = Some(p);
+                if win.program_status {
+                    win.tabs[i].program_status = Some(p);
+                }
                 log::debug!("tab {} ({sid}): program status {}, mark {:?}", i + 1, p.state.name(), win.tabs[i].mark());
                 win.recompose();
             }
@@ -3980,6 +4134,25 @@ fn diff_key(
 #[cfg(test)]
 mod tests {
     #[test]
+    fn only_an_agy_turn_that_ends_gives_the_agy_notice() {
+        use super::program_notice;
+        use haetty_proto::wire::{ProgramKind, ProgramMark, ProgramSource, ProgramState};
+        let mark = |program, state| Some(ProgramMark { program, state, source: ProgramSource::Hooks, since_ms: 1 });
+        let working = mark(ProgramKind::Agy, ProgramState::Working);
+        for end in [ProgramState::Done, ProgramState::Waiting, ProgramState::Error] {
+            assert_eq!(program_notice(working, mark(ProgramKind::Agy, end)), Some("agy is waiting for you"), "{end:?}");
+        }
+        assert_eq!(program_notice(None, mark(ProgramKind::Agy, ProgramState::Waiting)), None, "a start is no turn end");
+        assert_eq!(program_notice(working, mark(ProgramKind::Agy, ProgramState::Working)), None);
+        assert_eq!(program_notice(working, None), None, "a cleared mark gives no notice");
+        let codex = mark(ProgramKind::Codex, ProgramState::Working);
+        assert_eq!(program_notice(codex, mark(ProgramKind::Codex, ProgramState::Done)), None, "Codex: not approved");
+        let oc = mark(ProgramKind::OpenCode, ProgramState::Working);
+        assert_eq!(program_notice(oc, mark(ProgramKind::OpenCode, ProgramState::Done)), None, "OpenCode: not approved");
+        assert_eq!(program_notice(codex, mark(ProgramKind::Agy, ProgramState::Done)), None, "another program's turn");
+    }
+
+    #[test]
     fn closing_ends_a_local_session_and_only_detaches_a_remote_one() {
         use super::{close_ends_session, detached_hint};
         assert!(close_ends_session(false));
@@ -4247,7 +4420,7 @@ mod tests {
     #[test]
     fn an_osc_7501_record_is_a_mark_only() {
         use haetty_core::{ProgramStatus, StatusKind, StatusState};
-        let p = |state, kind| Some(ProgramStatus { state, kind });
+        let p = |state, kind| Some(ProgramStatus { state, kind, app: None });
         assert_eq!(status_mark(None), Attention::None);
         assert_eq!(status_mark(p(StatusState::Blocked, Some(StatusKind::Permission))), Attention::Ask);
         assert_eq!(status_mark(p(StatusState::Done, None)), Attention::Wait);
@@ -4259,6 +4432,7 @@ mod tests {
         let asking = &src[src.find("    fn asking(&self) -> bool {").unwrap()..];
         let asking = &asking[..asking.find("\n    }\n").unwrap()];
         assert!(!asking.contains("program_status"), "the input hold never reads a program's record");
+        assert!(!asking.contains("program_mark"), "the input hold never reads a program's state either");
         assert!(!after_edit_allowed(true, false, Attention::None, true));
     }
 
@@ -4315,5 +4489,181 @@ mod tests {
         assert_eq!(tab(None).task_in(&tasks), Some(("t1".to_string(), "fix".to_string())));
         let far = Some(Remote { host: "pauli".into(), live: true, known: true, ts: false, view: false, refused: None });
         assert_eq!(tab(far).task_in(&tasks), None);
+    }
+
+    #[test]
+    fn a_program_mark_gives_a_tab_its_mark_label_and_lead_line_but_never_the_input_hold() {
+        use super::{Tab, TabSpec};
+        use haetty_core::GridSize;
+        use haetty_proto::wire::{ProgramKind, ProgramMark, ProgramSource, ProgramState};
+        use haetty_proto::RemoteSession;
+        let tab = |state: Option<ProgramState>, kind| {
+            let mut t =
+                Tab::new(RemoteSession::unreachable("s1"), TabSpec::default(), GridSize::new(80, 24), false, None);
+            t.program_mark =
+                state.map(|state| ProgramMark { program: kind, state, source: ProgramSource::Hooks, since_ms: 1 });
+            t
+        };
+        let cases = [
+            (ProgramState::Working, Attention::None),
+            (ProgramState::Waiting, Attention::Wait),
+            (ProgramState::Asking, Attention::Ask),
+            (ProgramState::Done, Attention::Wait),
+            (ProgramState::Error, Attention::Wait),
+        ];
+        for (state, mark) in cases {
+            let t = tab(Some(state), ProgramKind::Codex);
+            assert_eq!(t.mark(), mark, "{state:?}");
+            assert_eq!(t.program_label(), Some("cx"));
+            assert_eq!(t.attention(), Attention::None, "the Claude attention stays as it was");
+            assert!(!t.asking(), "{state:?}: the input hold is Claude's alone");
+        }
+        let t = tab(Some(ProgramState::Asking), ProgramKind::Codex);
+        assert_eq!(t.program_header(131_000), Some(("codex · asks · 2m 10s".to_string(), Attention::Ask)));
+        assert_eq!(
+            t.program_header(0),
+            Some(("codex · asks · 0s".to_string(), Attention::Ask)),
+            "a clock that went back"
+        );
+        for (kind, short) in [(ProgramKind::Agy, "agy"), (ProgramKind::OpenCode, "oc"), (ProgramKind::Codex, "cx")] {
+            assert_eq!(tab(Some(ProgramState::Done), kind).program_label(), Some(short));
+        }
+        let none = tab(None, ProgramKind::Agy);
+        assert_eq!((none.mark(), none.program_label(), none.program_header(5)), (Attention::None, None, None));
+        let mut gone = tab(Some(ProgramState::Asking), ProgramKind::Agy);
+        gone.exited = Some(Some(0));
+        assert_eq!((gone.mark(), gone.program_label()), (Attention::None, None), "an exited tab shows nothing");
+    }
+
+    #[test]
+    fn the_tools_line_is_drawn_only_on_claude_tabs_and_plain_shells() {
+        use super::{Tab, TabSpec};
+        use haetty_core::GridSize;
+        use haetty_proto::wire::{ProgramKind, ProgramMark, ProgramSource, ProgramState};
+        use haetty_proto::RemoteSession;
+        let tab = |program: &str, kind: Option<ProgramKind>| {
+            let spec = TabSpec { program: program.into(), ..TabSpec::default() };
+            let mut t = Tab::new(RemoteSession::unreachable("s1"), spec, GridSize::new(80, 24), false, None);
+            t.program_mark = kind.map(|program| ProgramMark {
+                program,
+                state: ProgramState::Working,
+                source: ProgramSource::Hooks,
+                since_ms: 1,
+            });
+            t
+        };
+        assert!(tab("bash", None).shows_tools(), "a plain shell keeps it");
+        assert!(tab("powershell.exe", None).shows_tools());
+        assert!(tab("claude", None).shows_tools());
+        assert!(tab("/usr/bin/claude.exe", None).shows_tools());
+        for (program, kind) in [
+            ("agy", None),
+            ("C:\\bin\\agy.exe", None),
+            ("opencode", None),
+            ("codex", None),
+            ("/home/u/.grok/bin/agent", None),
+            ("cursor-agent", None),
+            ("powershell.exe", Some(ProgramKind::Agy)),
+            ("bash", Some(ProgramKind::OpenCode)),
+            ("zsh", Some(ProgramKind::Codex)),
+        ] {
+            assert!(!tab(program, kind).shows_tools(), "{program} {kind:?}");
+        }
+        let mut gone = tab("powershell.exe", Some(ProgramKind::Agy));
+        gone.exited = Some(Some(0));
+        assert!(gone.shows_tools(), "an exited tab has no program mark any more");
+    }
+
+    #[test]
+    fn a_program_tab_fills_its_fields_from_the_activity_and_folds_only_with_no_field_at_all() {
+        use super::{Tab, TabSpec};
+        use haetty_core::GridSize;
+        use haetty_proto::wire::{ProgramActivity, ProgramKind, ProgramMark, ProgramSource, ProgramState};
+        use haetty_proto::RemoteSession;
+        let tab = |program: &str, kind: Option<ProgramKind>| {
+            let spec = TabSpec { program: program.into(), ..TabSpec::default() };
+            let mut t = Tab::new(RemoteSession::unreachable("s1"), spec, GridSize::new(80, 24), false, None);
+            t.program_mark = kind.map(|program| ProgramMark {
+                program,
+                state: ProgramState::Working,
+                source: ProgramSource::Hooks,
+                since_ms: 1,
+            });
+            t
+        };
+        let mut codex = tab("zsh", Some(ProgramKind::Codex));
+        assert!(codex.program_fields().is_empty());
+        assert!(codex.folds_when_empty(), "a program tab with no field folds when the setting is on");
+        codex.activity =
+            Some(ProgramActivity { model: Some("m".into()), mode: None, commands: vec!["ls".into()], files: vec![] });
+        let f = codex.program_fields();
+        assert_eq!((f.model, f.mode, f.commands, f.files.len()), (Some("m"), None, &["ls".to_string()][..], 0));
+        assert!(!codex.folds_when_empty());
+        codex.activity = None;
+        codex.git_branch = Some("main".into());
+        assert!(!codex.folds_when_empty(), "a Git branch is a field");
+        assert!(!tab("bash", None).folds_when_empty(), "a plain shell tab never folds");
+        assert!(!tab("claude", None).folds_when_empty(), "nor does a Claude tab");
+        let mut gone = tab("zsh", Some(ProgramKind::Codex));
+        gone.activity = Some(ProgramActivity { commands: vec!["ls".into()], ..Default::default() });
+        gone.exited = Some(Some(0));
+        assert!(gone.program_fields().is_empty(), "an exited tab shows no activity");
+    }
+
+    #[test]
+    fn a_program_tab_with_a_path_title_is_named_by_the_program_and_a_real_title_or_name_wins() {
+        use super::{ProgramId, Tab, TabSpec};
+        use haetty_core::GridSize;
+        use haetty_core::Rgb;
+        use haetty_proto::wire::{ProgramKind, ProgramMark, ProgramSource, ProgramState};
+        use haetty_proto::RemoteSession;
+        let ps = r"C:\WINDOWS\System32\WindowsPowerShell\v1.0\powershell.exe";
+        let tab = |program: &str, kind: Option<ProgramKind>| {
+            let spec = TabSpec { program: program.into(), ..TabSpec::default() };
+            let mut t = Tab::new(RemoteSession::unreachable("s1"), spec, GridSize::new(80, 24), false, None);
+            t.program_mark = kind.map(|program| ProgramMark {
+                program,
+                state: ProgramState::Waiting,
+                source: ProgramSource::Hooks,
+                since_ms: 1,
+            });
+            t
+        };
+        let agy = tab("powershell.exe", Some(ProgramKind::Agy));
+        assert_eq!(agy.program_id(), Some(ProgramId::Agy));
+        for title in [ps, &format!("{ps} - agy"), "", "  ", "/bin/zsh", r"c:\windows\system32\cmd.exe"] {
+            assert_eq!(agy.name_from(Some(title)), "agy", "{title:?}");
+        }
+        assert_eq!(agy.name_from(None), "powershell", "a saved name never carries the program's name");
+        assert_eq!(tab("zsh", Some(ProgramKind::Codex)).saved_name(), "zsh");
+        assert_eq!(agy.name_from(Some("fix the bug")), "fix the bug", "a title the program set stays");
+        assert_eq!(agy.name_from(Some("agy")), "agy");
+        let mut named = tab("powershell.exe", Some(ProgramKind::Agy));
+        named.custom_name = Some("mine".into());
+        assert_eq!(named.name_from(Some(ps)), "mine", "a custom name wins");
+        let mut spec_named = tab("powershell.exe", Some(ProgramKind::Codex));
+        spec_named.spec.name = Some("saved".into());
+        assert_eq!(spec_named.name_from(Some("")), "saved", "a saved name still stands in for a blank title");
+        assert_eq!(spec_named.name_from(Some(ps)), "codex");
+        let own = tab("/home/u/.local/bin/opencode", None);
+        assert_eq!(own.program_id(), Some(ProgramId::OpenCode));
+        assert_eq!(own.name_from(Some("/home/u/.local/bin/opencode")), "opencode");
+        assert_eq!(own.name_from(Some("")), "opencode");
+        let grok = tab("/home/u/.grok/bin/agent", None);
+        assert_eq!(grok.name_from(Some("")), "grok");
+        let shell = tab("powershell.exe", None);
+        assert_eq!(shell.program_id(), None);
+        assert_eq!(shell.name_from(Some(ps)), "powershell", "a plain shell tab is named by its program");
+        assert_eq!(shell.name_from(Some("~/src")), "~/src");
+        assert_eq!(shell.program_colour(Rgb { r: 20, g: 20, b: 20 }), None);
+        let claude = tab("claude", None);
+        assert_eq!(claude.program_id(), Some(ProgramId::Claude));
+        assert_eq!(claude.name_from(Some("")), "claude");
+        assert_eq!(claude.name_from(Some("fix")), "fix");
+        let dark = Rgb { r: 20, g: 20, b: 20 };
+        assert_eq!(agy.program_colour(dark), Some(crate::programcolour::colour(ProgramId::Agy, dark)));
+        let mut gone = tab("powershell.exe", Some(ProgramKind::Agy));
+        gone.exited = Some(Some(0));
+        assert_eq!(gone.name_from(Some(ps)), "powershell [exited 0]", "an exited tab has no program mark any more");
     }
 }

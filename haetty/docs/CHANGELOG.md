@@ -1,5 +1,62 @@
 # Changelog
 
+## After 0.13.0, on `main` once `haetty/programs` is merged, not released: the states of other agent programs (protocol 37)
+
+**New: the state of agy, OpenCode and Codex tabs** (the person 2026-12-27; protocol 37, after 35 and 36 kept for the remote-desktop stages; setting `programs`, default `off`).
+- With `programs = on`, a tab running one of these programs shows its state (`working`, `waits`, `asks`, `done`,
+  `error`): the short name (`agy`, `oc`, `cx`) dim before the tab's name in the tab bar, the `●` and `?` marks on the
+  tabs not in front, a lead line in the sidebar (`codex · asks · 2m 10s`), a row in `haetty fleet`, its JSON (`program`)
+  and the MCP `fleet` tool (asking rows are in "Waiting for you"), and `haetty wait event SESSION --stop|--permission`.
+  New tabs answer OSC 7501's probe when it is on.
+- agy: `haetty program-hook agy` is the command for agy's hooks (SessionStart, PreInvocation, PostInvocation,
+  PreToolUse, PostToolUse, Stop), which you add to `~/.gemini/config/hooks.json` yourself (README, "Other agent
+  programs"); haetty never writes it. agy has no hook for a permission question, so an agy tab never asks. `haetty
+  program-hook PROGRAM [EVENT]` takes `agy` and `codex`, prints nothing, always exits 0 and does nothing unless
+  `programs = on`. OpenCode's OSC 7501 records (`app=opencode`) are stored for tabs that are not Claude Code tabs.
+- The daemon keeps the state in `SessionInfo.program_mark` and `ScreenView.program_mark` (kept in the list for a
+  window that attaches later) and sends `DaemonMsg::Program`; each change is a `program` line in the event log. It
+  never touches Claude Code's state, its attention, its input hold or the delivery of messages (a program's
+  `permission_mode` is not the tab's). Nothing is answered, sent or relayed to another program, and no login, token or
+  password is read.
+- Codex: `haetty program-hook codex` is the command for Codex's hooks (SessionStart to SessionEnd, 14 events), added
+  by you to `~/.codex/hooks.json` (README). A permission request is `asks`; a failed model request in a turn makes that
+  turn's Stop `error`, else `done`; Interrupt is `waits`; SessionEnd clears the state.
+- A mark from hooks or from OpenCode's event stream now also ends when the program that set it is no longer running
+  in the tab (agy has no end hook, a killed Codex sends no SessionEnd, OpenCode's stream can drop): while a tab has
+  such a mark the daemon checks every 2 s the process names in that tab's own process tree and clears the mark after
+  two checks in a row without it (the person, 2026-12-27, waiting item 108). No process environment is read.
+- OpenCode: with `opencode-events = on` (file only, default off; `opencode-port`, 49374 or 28894 on Windows) the daemon
+  reads OpenCode's event stream on 127.0.0.1 only, sends no password (a 401 stops it until the next start) and marks the
+  one tab that runs `opencode` in the folder the event names. OSC 7501 keeps working without it.
+- Order and scope: Codex's hooks run `async`, so a tool or model event that reaches haetty after the turn's `Stop` (same
+  `turn_id`) no longer makes the tab work again, and a failed model request that arrives late still turns `done` into
+  `error`; a Codex `SessionStart` after a compaction keeps the state. OpenCode's sub-sessions do not end or restart
+  the tab's turn (their questions still show), a question (`form.created`) now asks, and the idle OpenCode sends after
+  a turn keeps `done` or `error`. A program's hook never changes the bypass judgement of messages (also in a Claude tab)
+  and stores no mark in a tab that runs Claude Code. With `programs = off` the daemon stores no mark whichever source
+  reports, so Fleet and `haetty wait` agree with the tab bar; `opencode-events` also needs `programs = on`.
+- Notifications for these tabs (the taskbar flash and `notify-send`): an agy tab whose turn ends (its mark goes from
+  working to done, waits or error) gives "agy is waiting for you" while the window is not focused (the person, waiting
+  item 106 (3)); Codex and OpenCode tabs give none.
+- Program sidebar (the person 2026-12-27): a tab running agy, OpenCode, Codex or Grok gets one sidebar template: the
+  header `codex · working · 2m 10s` (program, state, time in the state; no timer of its own), a `model` line (model and
+  mode), the last five `commands` and five `files` (newest first, cut to the width) and the tab's Git branch and changed
+  files from the reader haetty already runs for the folder. A field with no data is not drawn. agy and OpenCode show
+  state, time and Git only on this branch (agy's model, commands and files come with the separate agy branch, which
+  fills the same slots); Grok and Cursor are recognised by name only. Codex fills model (`model`), mode
+  (`permission_mode`), commands (`tool_input.command` of the shell tool) and files (paths of the edit tools and
+  `apply_patch`) from its hooks, kept in the daemon's memory per session (five of each), sent only to your own windows
+  as `DaemonMsg::ProgramActivity` (appended last, protocol stays 37), dropped when the session ends or the mark clears,
+  and never in `SessionInfo`, the event log, the daemon log, a state file, Fleet's host file or MCP.
+- New setting `sidebar-fold-empty = off | on` (default `off`, applied at once): with `on` the sidebar of a program tab
+  with no field at all folds so the terminal is wider; decided only when you switch to the tab or a window opens, never by
+  an event in the tab you are in (DESIGN §2 "events never change the layout"; recorded as a §2 question).
+- The sidebar's `Tools … connections` section reads Claude Code's own folders; it is now drawn only on Claude Code tabs
+  and plain shells, and those folders are not read for an agy, OpenCode, Codex or Grok tab. README: the table "What the
+  sidebar shows per program".
+- Tab colour (the person 2026-12-27; setting `program-colour = off | dot | line`, default `off`, applied at once): a colour at the left of each tab names its program: orange Claude Code, blue agy, green Codex, violet OpenCode (candidate A; B magenta is in the table), white Grok and Cursor's CLI, a dark grey on a light theme. A shell tab has none. `dot` is a `•` before the tab number, `line` a 2 px bar at the tab's left edge that takes no width. The state marks and badges stay as they are and a narrow tab keeps the colour before its name is cut. A program is known by Claude Code's state, its program mark or its file name; the colours are one table (`programcolour.rs`), each at least 3:1 on its backgrounds (tested). With the setting off every tab bar is as before. The DESIGN §2 sentences about accent colours wait for the person.
+- Tab names: a tab of agy, OpenCode, Codex or Grok whose title is empty, a shell's path or an `.exe` path is named `agy`, `opencode`, `codex` or `grok`; a title that is the absolute path of an `.exe` (or `...\X.exe - Y`, Windows PowerShell's title under agy 1.6.4 on 0.12.2 read `C:\WINDOWS\System3…`) now falls back to the program's name for every tab. The README gives agy's own `title` setting and a PowerShell `$PROFILE` wrapper as options of your own; haetty reads neither.
+
 ## After 0.13.0, on `main`, not released: IBM Plex as the default font, drawn marks (stage FP)
 
 No protocol change. A changed default that you see, so under SELF-HOSTING "How often, and which number" the release

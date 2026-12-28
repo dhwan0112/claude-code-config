@@ -213,6 +213,8 @@ mod tests {
             mail: false,
             console_host: false,
             host: None,
+            program: None,
+            program_colour: None,
         }
     }
 

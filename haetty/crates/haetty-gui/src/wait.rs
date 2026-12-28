@@ -1,4 +1,4 @@
-use haetty_proto::wire::{Attention, LogEvent, ScreenView};
+use haetty_proto::wire::{Attention, LogEvent, ProgramState, ScreenView};
 use haetty_proto::ObserverClient;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::PathBuf;
@@ -293,15 +293,24 @@ pub fn wait(cond: &Cond, timeout: Duration) -> (String, i32) {
             Err(f) => return (f.msg, f.code),
         };
         let Some(claude) = view.claude else {
-            return (
-                format!("haetty wait: session {s} has no Claude Code integration: no turn or permission events come from it"),
-                1,
-            );
+            let Some(mark) = view.program_mark else {
+                return (
+                    format!(
+                        "haetty wait: session {s} has no Claude Code integration and no agent program state: no turn or permission events come from it"
+                    ),
+                    1,
+                );
+            };
+            if matches!(cond, Cond::EventPermission(_)) && mark.state == ProgramState::Asking {
+                return met(&format!("session {s} waits for a permission answer"), t0);
+            }
+            let mut working = mark.state == ProgramState::Working;
+            return wait_events(&events, cond, t0, timeout, Some(&mut working));
         };
         if matches!(cond, Cond::EventPermission(_)) && claude.attention == Attention::Ask {
             return met(&format!("session {s} waits for a permission answer"), t0);
         }
-        return wait_events(&events, cond, t0, timeout);
+        return wait_events(&events, cond, t0, timeout, None);
     }
     let mut waiting = match Waiting::start(cond) {
         Ok(w) => w,
@@ -331,7 +340,13 @@ fn watch_events(session: &str) -> Result<(ScreenView, Receiver<LogEvent>), Fail>
     Ok((view, rx))
 }
 
-fn wait_events(events: &Receiver<LogEvent>, cond: &Cond, t0: Instant, timeout: Duration) -> (String, i32) {
+fn wait_events(
+    events: &Receiver<LogEvent>,
+    cond: &Cond,
+    t0: Instant,
+    timeout: Duration,
+    mut program: Option<&mut bool>,
+) -> (String, i32) {
     loop {
         let left = timeout.saturating_sub(t0.elapsed());
         if left.is_zero() {
@@ -339,7 +354,11 @@ fn wait_events(events: &Receiver<LogEvent>, cond: &Cond, t0: Instant, timeout: D
         }
         match events.recv_timeout(left) {
             Ok(e) => {
-                if let Some(what) = event_hit(&e, cond) {
+                let hit = match program.as_deref_mut() {
+                    Some(working) => program_hit(&e, cond, working),
+                    None => event_hit(&e, cond),
+                };
+                if let Some(what) = hit {
                     return met(&what, t0);
                 }
                 if let Some(session) = ended_session(&e, cond) {
@@ -378,6 +397,34 @@ fn event_hit(e: &LogEvent, cond: &Cond) -> Option<String> {
         return Some(format!("session {session} waits for a permission answer"));
     }
     None
+}
+
+fn program_hit(e: &LogEvent, cond: &Cond, working: &mut bool) -> Option<String> {
+    let (session, stop) = match cond {
+        Cond::EventStop(s) => (s.as_str(), true),
+        Cond::EventPermission(s) => (s.as_str(), false),
+        _ => return None,
+    };
+    if e.kind != "program" || e.session != session {
+        return None;
+    }
+    let state = field(e, "state")?;
+    let program = field(e, "program").unwrap_or("program");
+    match (stop, state) {
+        (_, "working") => {
+            *working = true;
+            None
+        }
+        (false, "asks") => Some(format!("session {session} waits for a permission answer ({program} asks)")),
+        (true, "waits" | "done" | "error") if *working => {
+            Some(format!("session {session} ends its turn ({program} {state})"))
+        }
+        (_, "waits" | "done" | "error") => {
+            *working = false;
+            None
+        }
+        _ => None,
+    }
 }
 
 fn ended_session(e: &LogEvent, cond: &Cond) -> Option<String> {
@@ -524,6 +571,54 @@ mod tests {
     }
 
     #[test]
+    fn a_program_event_counts_only_after_a_working_and_only_for_what_was_asked() {
+        let stop = Cond::EventStop("t1".into());
+        let ask = Cond::EventPermission("t1".into());
+        let ev = |session: &str, state: &str| event("program", session, &[("program", "codex"), ("state", state)]);
+        let mut working = false;
+        assert!(program_hit(&ev("t1", "waits"), &stop, &mut working).is_none(), "an idle state before any work");
+        assert!(program_hit(&ev("t1", "working"), &stop, &mut working).is_none() && working);
+        assert!(program_hit(&ev("t1", "asks"), &stop, &mut working).is_none(), "a question is not the end of a turn");
+        assert!(working);
+        for end in ["waits", "done", "error"] {
+            let mut w = true;
+            let hit = program_hit(&ev("t1", end), &stop, &mut w).unwrap();
+            assert!(hit.starts_with("session t1 ends its turn") && hit.contains(end), "{hit}");
+            assert!(program_hit(&ev("t2", end), &stop, &mut true).is_none(), "another tab");
+        }
+        assert!(program_hit(&ev("t1", "asks"), &ask, &mut false)
+            .unwrap()
+            .starts_with("session t1 waits for a permission"));
+        for other in ["working", "waits", "done", "error"] {
+            assert!(program_hit(&ev("t1", other), &ask, &mut true).is_none(), "{other} is not a question");
+        }
+        assert!(program_hit(&event("attention", "t1", &[("state", "done")]), &stop, &mut true).is_none());
+        assert!(program_hit(&ev("t1", "clear"), &stop, &mut true).is_none());
+    }
+
+    #[test]
+    fn a_program_event_wait_returns_after_the_turn_and_not_before_it_started() {
+        let cond = Cond::EventStop("t1".into());
+        let ev = |state: &str| event("program", "t1", &[("program", "agy"), ("state", state)]);
+        let (tx, rx) = channel();
+        for state in ["waits", "working", "working", "done"] {
+            tx.send(ev(state)).unwrap();
+        }
+        let mut working = false;
+        let (msg, code) = wait_events(&rx, &cond, Instant::now(), Duration::from_secs(5), Some(&mut working));
+        assert_eq!(code, 0, "{msg}");
+        assert!(msg.starts_with("session t1 ends its turn (agy done) after"), "{msg}");
+        let (tx2, rx2) = channel();
+        tx2.send(ev("waits")).unwrap();
+        let mut idle = false;
+        let (msg, code) = wait_events(&rx2, &cond, Instant::now(), Duration::from_millis(100), Some(&mut idle));
+        assert_eq!(code, EXIT_TIMEOUT, "{msg}");
+        let mut busy = true;
+        tx2.send(ev("error")).unwrap();
+        assert_eq!(wait_events(&rx2, &cond, Instant::now(), Duration::from_secs(5), Some(&mut busy)).1, 0);
+    }
+
+    #[test]
     fn a_failed_turn_counts_as_a_turn_end_and_an_ended_session_is_seen() {
         let stop = Cond::EventStop("t1".into());
         let failed = event("attention", "t1", &[("event", "StopFailure"), ("attention", "Wait")]);
@@ -540,15 +635,15 @@ mod tests {
         let (tx, rx) = channel();
         tx.send(event("attention", "t2", &[("event", "Stop")])).unwrap();
         tx.send(event("attention", "t1", &[("event", "Stop"), ("attention", "Wait")])).unwrap();
-        let (msg, code) = wait_events(&rx, &cond, Instant::now(), Duration::from_secs(5));
+        let (msg, code) = wait_events(&rx, &cond, Instant::now(), Duration::from_secs(5), None);
         assert_eq!(code, 0, "{msg}");
         assert!(msg.starts_with("session t1 ends its turn after"), "{msg}");
 
-        let (msg, code) = wait_events(&rx, &cond, Instant::now(), Duration::from_millis(100));
+        let (msg, code) = wait_events(&rx, &cond, Instant::now(), Duration::from_millis(100), None);
         assert_eq!(code, EXIT_TIMEOUT, "{msg}");
 
         drop(tx);
-        let (msg, code) = wait_events(&rx, &cond, Instant::now(), Duration::from_secs(5));
+        let (msg, code) = wait_events(&rx, &cond, Instant::now(), Duration::from_secs(5), None);
         assert_eq!(code, 1, "{msg}");
         assert!(msg.starts_with("haetty wait: the event stream ended"), "{msg}");
     }
@@ -558,7 +653,7 @@ mod tests {
         let cond = Cond::EventPermission("t1".into());
         let (tx, rx) = channel();
         tx.send(event("session_exited", "t1", &[("code", "0")])).unwrap();
-        let (msg, code) = wait_events(&rx, &cond, Instant::now(), Duration::from_secs(5));
+        let (msg, code) = wait_events(&rx, &cond, Instant::now(), Duration::from_secs(5), None);
         assert_eq!(code, 1, "{msg}");
         assert!(msg.starts_with("haetty wait: session t1 ended before the event"), "{msg}");
     }

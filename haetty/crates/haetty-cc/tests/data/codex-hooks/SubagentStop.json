@@ -1,0 +1,14 @@
+{
+  "session_id": "019a0000-0000-7000-8000-000000000001",
+  "transcript_path": null,
+  "cwd": "/work/demo",
+  "hook_event_name": "SubagentStop",
+  "model": "gpt-5-codex",
+  "turn_id": "t1",
+  "permission_mode": "default",
+  "agent_id": "a1",
+  "agent_type": "explorer",
+  "agent_transcript_path": null,
+  "stop_hook_active": false,
+  "last_assistant_message": "made-up"
+}

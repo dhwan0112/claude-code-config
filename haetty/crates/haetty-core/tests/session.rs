@@ -100,8 +100,8 @@ fn osc_7501_is_answered_and_reported_only_when_turned_on() {
             .collect();
         let want = if on {
             vec![
-                ProgramStatus { state: StatusState::Blocked, kind: Some(StatusKind::Permission) },
-                ProgramStatus { state: StatusState::Done, kind: None },
+                ProgramStatus { state: StatusState::Blocked, kind: Some(StatusKind::Permission), app: None },
+                ProgramStatus { state: StatusState::Done, kind: None, app: None },
             ]
         } else {
             vec![]
@@ -153,10 +153,10 @@ fn osc_7501_through_the_embedded_console_host_is_answered_and_reported_only_when
             .collect();
         let want = if on {
             vec![
-                ProgramStatus { state: StatusState::Blocked, kind: Some(StatusKind::Permission) },
-                ProgramStatus { state: StatusState::Working, kind: None },
-                ProgramStatus { state: StatusState::Done, kind: None },
-                ProgramStatus { state: StatusState::Clear, kind: None },
+                ProgramStatus { state: StatusState::Blocked, kind: Some(StatusKind::Permission), app: None },
+                ProgramStatus { state: StatusState::Working, kind: None, app: Some(StatusApp::Other) },
+                ProgramStatus { state: StatusState::Done, kind: None, app: None },
+                ProgramStatus { state: StatusState::Clear, kind: None, app: None },
             ]
         } else {
             vec![]
