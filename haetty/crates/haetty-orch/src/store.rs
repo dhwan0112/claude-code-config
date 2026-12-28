@@ -1285,12 +1285,12 @@ mod tests {
         let first = lock(&d, 1_000).unwrap();
         assert_eq!(first.path(), d.join(LOCK));
         assert_eq!(fs::read_to_string(d.join(HOLDER)).unwrap(), format!("{} 1000", std::process::id()));
-        assert_eq!(fs::read_to_string(d.join(LOCK)).unwrap(), "", "the locked file itself is never read");
         for now in [1_001, 61_001, 10 * 3_600_000] {
             assert_eq!(lock(&d, now).unwrap_err(), format!("busy (pid {})", std::process::id()));
         }
         assert_eq!(held(&d), Some(Some(std::process::id())));
         drop(first);
+        assert_eq!(fs::read_to_string(d.join(LOCK)).unwrap(), "", "the locked file itself is never read");
         assert_eq!(fs::read_to_string(d.join(HOLDER)).unwrap(), "");
         assert_eq!(held(&d), None);
         let again = lock(&d, 2_000).unwrap();
