@@ -2,7 +2,7 @@ mod common;
 
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use haetty_proto::paths::Endpoint;
 use haetty_proto::wire::{CreateSpec, Grid, Origin};
@@ -148,6 +148,8 @@ fn bash_probe() -> String {
     }
 }
 
+const WAIT: Duration = Duration::from_secs(30);
+
 struct Run {
     home: PathBuf,
     id: String,
@@ -158,6 +160,7 @@ fn shell(d: &Daemon, home: &Path, program: &str, args: &[&str], env: &[(&str, St
         ("HOME".to_string(), home.to_string_lossy().into_owned()),
         ("PATH".to_string(), base_path(program)),
         ("TERM".to_string(), "xterm-256color".to_string()),
+        ("skip_global_compinit".to_string(), "1".to_string()),
     ];
     if cfg!(windows) {
         e.push(("USERPROFILE".to_string(), home.to_string_lossy().into_owned()));
@@ -192,11 +195,7 @@ impl Run {
         let _ = std::fs::remove_file(&path);
         let s = d.client.attach(&self.id, None).unwrap();
         s.handle.write(Origin::Human, format!("{line}\r").into_bytes());
-        let end = Instant::now() + Duration::from_secs(20);
-        while !path.exists() {
-            assert!(Instant::now() < end, "{}: no {file}", self.home.display());
-            std::thread::sleep(Duration::from_millis(20));
-        }
+        haetty_testkit::wait_until(&format!("{}: {file}", self.home.display()), WAIT, || path.exists());
         let text = std::fs::read_to_string(&path).unwrap();
         let _ = d.client.detach(&self.id);
         text.lines().filter_map(|l| l.split_once('=')).map(|(k, v)| (k.to_string(), v.to_string())).collect()
@@ -211,11 +210,9 @@ impl Run {
         let _ = std::fs::remove_file(&path);
         let s = d.client.attach(&self.id, None).unwrap();
         s.handle.write(Origin::Human, b"claude\r".to_vec());
-        let end = Instant::now() + Duration::from_secs(20);
-        while std::fs::read_to_string(&path).map_or(true, |t| t.is_empty()) {
-            assert!(Instant::now() < end, "{}: claude did not run", self.home.display());
-            std::thread::sleep(Duration::from_millis(20));
-        }
+        haetty_testkit::wait_until(&format!("{}: claude ran", self.home.display()), WAIT, || {
+            std::fs::read_to_string(&path).is_ok_and(|t| !t.is_empty())
+        });
         let _ = d.client.detach(&self.id);
         std::fs::read_to_string(&path).unwrap().lines().map(String::from).collect()
     }

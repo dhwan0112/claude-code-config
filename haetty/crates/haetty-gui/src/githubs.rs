@@ -386,17 +386,61 @@ fn failure_line(text: &str) -> String {
     flagged.or_else(quiet).map(|l| clean(l.trim())).unwrap_or_default()
 }
 
-fn terminate(child: &mut std::process::Child) {
-    #[cfg(unix)]
-    {
+#[cfg(unix)]
+struct Tree(u32);
+
+#[cfg(unix)]
+impl Tree {
+    fn of(child: &std::process::Child) -> Tree {
+        Tree(child.id())
+    }
+
+    fn end(&self) {
         let _ = Command::new("kill")
             .args(["-s", "KILL", "--"])
-            .arg(format!("-{}", child.id()))
+            .arg(format!("-{}", self.0))
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .status();
     }
+}
+
+#[cfg(windows)]
+struct Tree(Option<std::os::windows::io::OwnedHandle>);
+
+#[cfg(windows)]
+impl Tree {
+    fn of(child: &std::process::Child) -> Tree {
+        use std::os::windows::io::{AsRawHandle as _, FromRawHandle as _, OwnedHandle};
+        use windows_sys::Win32::System::JobObjects::{AssignProcessToJobObject, CreateJobObjectW};
+        // SAFETY: plain Win32 calls; the new job's handle is owned from its creation on and the child's is open while
+        // the child is borrowed.
+        unsafe {
+            let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+            if job.is_null() {
+                return Tree(None);
+            }
+            let job = OwnedHandle::from_raw_handle(job);
+            let joined = AssignProcessToJobObject(job.as_raw_handle(), child.as_raw_handle()) != 0;
+            Tree(joined.then_some(job))
+        }
+    }
+
+    fn end(&self) {
+        use std::os::windows::io::AsRawHandle as _;
+        use windows_sys::Win32::System::JobObjects::TerminateJobObject;
+        if let Some(job) = &self.0 {
+            // SAFETY: the job's handle is open while self is.
+            unsafe {
+                TerminateJobObject(job.as_raw_handle(), 1);
+            }
+        }
+    }
+}
+
+fn terminate(child: &mut std::process::Child, tree: &Tree) {
+    tree.end();
     let _ = child.kill();
     let _ = child.wait();
 }
@@ -422,6 +466,7 @@ fn run(program: &OsStr, args: &[String], top: &Path, limit: Duration, keep: Keep
             RunErr::Start(e.to_string())
         }
     })?;
+    let tree = Tree::of(&child);
     let mut stdout = child.stdout.take().ok_or_else(|| RunErr::Start("no output".into()))?;
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
@@ -454,7 +499,7 @@ fn run(program: &OsStr, args: &[String], top: &Path, limit: Duration, keep: Keep
     let out = match got {
         Ok(Ok(b)) if matches!(keep, Keep::Nothing) || b.len() <= keep_cap(keep) => b,
         _ => {
-            terminate(&mut child);
+            terminate(&mut child, &tree);
             return Err(RunErr::Over);
         }
     };
@@ -462,7 +507,7 @@ fn run(program: &OsStr, args: &[String], top: &Path, limit: Duration, keep: Keep
         match child.try_wait() {
             Ok(Some(s)) => break s,
             Ok(None) if Instant::now() >= end => {
-                terminate(&mut child);
+                terminate(&mut child, &tree);
                 return Err(RunErr::Over);
             }
             Ok(None) => std::thread::sleep(Duration::from_millis(5)),
@@ -948,14 +993,25 @@ mod tests {
         haetty_testkit::run_dir(&format!("githubs-{name}-{}", N.fetch_add(1, Ordering::SeqCst)))
     }
 
-    #[cfg(unix)]
     mod fakes {
         use super::*;
 
-        fn fake(dir: &Path, name: &str, body: &str) -> OsString {
+        #[cfg(unix)]
+        fn fake(dir: &Path, name: &str, unix: &str, _windows: &str) -> OsString {
             let p = dir.join(name);
-            haetty_testkit::executable_script(&p, format!("#!/bin/sh\n{body}\n"));
+            haetty_testkit::executable_script(&p, format!("#!/bin/sh\n{unix}\n"));
             p.into_os_string()
+        }
+
+        #[cfg(windows)]
+        fn fake(dir: &Path, name: &str, _unix: &str, windows: &str) -> OsString {
+            let p = dir.join(format!("{name}.exe"));
+            haetty_testkit::fake::named(&p, windows);
+            p.into_os_string()
+        }
+
+        fn complains(text: &str, code: i32) -> String {
+            format!("[Console]::Error.Write('{}')\nexit {code}\n", text.replace('\'', "''"))
         }
 
         fn tools_with(gh: OsString) -> Tools {
@@ -978,7 +1034,11 @@ mod tests {
                 "echo \"ARGV $*\" >> '{0}'\necho \"PWD $PWD\" >> '{0}'\necho \"ENV $GH_PROMPT_DISABLED $NO_COLOR $GIT_TERMINAL_PROMPT\" >> '{0}'\ncat <<'EOF'\n{CANNED}\nEOF",
                 log.display()
             );
-            let tools = tools_with(fake(&dir, "gh", &body));
+            let windows = format!(
+                "[IO.File]::WriteAllText('{}', \"ARGV $($args -join ' ')`nPWD $($PWD.ProviderPath)`nENV $env:GH_PROMPT_DISABLED $env:NO_COLOR $env:GIT_TERMINAL_PROMPT`n\")\n[Console]::Out.Write('{CANNED}')\n",
+                log.display()
+            );
+            let tools = tools_with(fake(&dir, "gh", &body, &windows));
             let got = list(&tools, &top, &gh_hub(), Kind::Pulls).unwrap();
             assert_eq!(got.iter().map(|i| (i.number, i.draft)).collect::<Vec<_>>(), vec![(1, false), (2, true)]);
             let rec = std::fs::read_to_string(&log).unwrap();
@@ -1000,7 +1060,12 @@ mod tests {
                 "echo \"ARGV $*\" >> '{0}'\nenv | grep -c '^\\(GH_HOST\\|GH_REPO\\|GITLAB_HOST\\|GL_HOST\\|GITLAB_URI\\)=' >> '{0}'\necho '[]'",
                 log.display()
             );
-            let tools = tools_with(fake(&dir, "gh", &body));
+            let windows = format!(
+                "$n = @(Get-ChildItem env: | Where-Object {{ '{}' -split ' ' -contains $_.Name }}).Count\n[IO.File]::WriteAllText('{}', \"ARGV $($args -join ' ')`n$n`n\")\n[Console]::Out.Write('[]')\n",
+                CLEARED_ENV.join(" "),
+                log.display()
+            );
+            let tools = tools_with(fake(&dir, "gh", &body, &windows));
             for name in CLEARED_ENV {
                 std::env::set_var(name, "ghe.wrong.invalid");
             }
@@ -1010,7 +1075,12 @@ mod tests {
                 "echo \"ARGV $*\" >> '{0}'\necho \"[$GITLAB_HOST$GL_HOST$GITLAB_URI]\" >> '{0}'\necho '[]'",
                 glab_log.display()
             );
-            let glab_tools = Tools { gh: "/nonexistent/gh".into(), glab: fake(&dir, "glab", &glab_body) };
+            let glab_windows = format!(
+                "[IO.File]::WriteAllText('{}', \"ARGV $($args -join ' ')`n[$env:GITLAB_HOST$env:GL_HOST$env:GITLAB_URI]`n\")\n[Console]::Out.Write('[]')\n",
+                glab_log.display()
+            );
+            let glab_tools =
+                Tools { gh: "/nonexistent/gh".into(), glab: fake(&dir, "glab", &glab_body, &glab_windows) };
             let glab_got = list(&glab_tools, &dir, &hub(Tool::Glab, "gitlab.com", "g/s/p"), Kind::Pulls);
             for name in CLEARED_ENV {
                 std::env::remove_var(name);
@@ -1032,10 +1102,15 @@ mod tests {
         fn a_checkout_failure_shows_the_fatal_line_not_the_fetch_chatter() {
             let dir = scratch("checkout-fatal");
             let body = "echo 'From https://example.invalid/o/r' >&2\necho \" * [new ref] a -> b\" >&2\necho \"fatal: cannot lock ref\" >&2\necho 'hint: tidy up' >&2\nexit 1";
-            let tools = tools_with(fake(&dir, "gh", body));
+            let windows = complains(
+                "From https://example.invalid/o/r\n * [new ref] a -> b\nfatal: cannot lock ref\nhint: tidy up\n",
+                1,
+            );
+            let tools = tools_with(fake(&dir, "gh", body, &windows));
             assert_eq!(checkout(&tools, &dir, &gh_hub(), 8), Err(Fail::Refused("fatal: cannot lock ref".into())));
             let body = "echo 'From https://example.invalid/o/r' >&2\necho 'remote: counting' >&2\necho 'plain words' >&2\nexit 1";
-            let tools = tools_with(fake(&dir, "gh", body));
+            let windows = complains("From https://example.invalid/o/r\nremote: counting\nplain words\n", 1);
+            let tools = tools_with(fake(&dir, "gh", body, &windows));
             assert_eq!(checkout(&tools, &dir, &gh_hub(), 8), Err(Fail::Refused("plain words".into())));
             let _ = std::fs::remove_dir_all(&dir);
         }
@@ -1044,20 +1119,22 @@ mod tests {
         fn stderr_is_drained_past_the_cap_and_checkout_stdout_is_not_capped() {
             let dir = scratch("drain");
             let body = "head -c 300000 /dev/zero | tr '\\0' y\necho\nhead -c 300000 /dev/zero | tr '\\0' z >&2\necho >&2\necho 'fatal: at the end' >&2\nexit 1";
-            let tools = tools_with(fake(&dir, "gh", body));
+            let windows = "[Console]::Out.WriteLine('y' * 300000)\n[Console]::Error.WriteLine('z' * 300000)\n[Console]::Error.WriteLine('fatal: at the end')\nexit 1\n";
+            let tools = tools_with(fake(&dir, "gh", body, windows));
             assert_eq!(checkout(&tools, &dir, &gh_hub(), 8), Err(Fail::Refused("fatal: at the end".into())));
             let ok = "head -c 300000 /dev/zero | tr '\\0' y\nexit 0";
-            let tools = tools_with(fake(&dir, "gh", ok));
+            let tools = tools_with(fake(&dir, "gh", ok, "[Console]::Out.Write('y' * 300000)\nexit 0\n"));
             assert_eq!(checkout(&tools, &dir, &gh_hub(), 8), Ok(()));
             let _ = std::fs::remove_dir_all(&dir);
         }
 
+        #[cfg(unix)]
         #[test]
         fn a_checkout_timeout_names_its_limit_and_kills_the_grandchild() {
             let dir = scratch("group");
             let pid = dir.join("pid");
             let body = format!("sleep 30 &\necho $! > '{}'\nwait", pid.display());
-            let tools = tools_with(fake(&dir, "gh", &body));
+            let tools = tools_with(fake(&dir, "gh", &body, ""));
             let t = Instant::now();
             let got = checkout_in(&tools, &dir, &gh_hub(), 8, Duration::from_secs(1));
             assert_eq!(got, Err(Fail::Timeout(Tool::Gh, 1)));
@@ -1083,6 +1160,7 @@ mod tests {
                 &dir,
                 "gh",
                 "echo 'To get started with GitHub CLI, please run:  gh auth login' >&2\nexit 4",
+                &complains("To get started with GitHub CLI, please run:  gh auth login\n", 4),
             ));
             assert_eq!(list(&tools, &dir, &gh_hub(), Kind::Issues), Err(Fail::Login(Tool::Gh)));
             let _ = std::fs::remove_dir_all(&dir);
@@ -1091,7 +1169,12 @@ mod tests {
         #[test]
         fn a_plain_refusal_carries_the_last_plain_stderr_line() {
             let dir = scratch("refuse");
-            let tools = tools_with(fake(&dir, "gh", "printf '\\n  \\nGraphQL: not found\\nsecond\\n' >&2\nexit 1"));
+            let tools = tools_with(fake(
+                &dir,
+                "gh",
+                "printf '\\n  \\nGraphQL: not found\\nsecond\\n' >&2\nexit 1",
+                &complains("\n  \nGraphQL: not found\nsecond\n", 1),
+            ));
             assert_eq!(list(&tools, &dir, &gh_hub(), Kind::Pulls), Err(Fail::Refused("second".into())));
             let _ = std::fs::remove_dir_all(&dir);
         }
@@ -1099,7 +1182,10 @@ mod tests {
         #[test]
         fn a_boxed_glab_error_gives_the_404_line() {
             let dir = scratch("boxed");
-            let glab = fake(&dir, "glab", "printf '\\n\\n   ERROR  \\n\\n{\"error\":{\"message\":\"404 Not Found\"}}\\n\\n  404 Not Found.\\n' >&2\nexit 1");
+            let body = "printf '\\n\\n   ERROR  \\n\\n{\"error\":{\"message\":\"404 Not Found\"}}\\n\\n  404 Not Found.\\n' >&2\nexit 1";
+            let windows =
+                complains("\n\n   ERROR  \n\n{\"error\":{\"message\":\"404 Not Found\"}}\n\n  404 Not Found.\n", 1);
+            let glab = fake(&dir, "glab", body, &windows);
             let tools = Tools { gh: "/nonexistent/gh".into(), glab };
             let h = hub(Tool::Glab, "gitlab.com", "g/p");
             assert_eq!(
@@ -1112,7 +1198,7 @@ mod tests {
         #[test]
         fn an_unparsable_answer_is_refused() {
             let dir = scratch("bad");
-            let tools = tools_with(fake(&dir, "gh", "echo '{}'"));
+            let tools = tools_with(fake(&dir, "gh", "echo '{}'", "[Console]::Out.Write('{}')\n"));
             assert_eq!(list(&tools, &dir, &gh_hub(), Kind::Pulls), Err(Fail::Refused("unexpected answer".into())));
             let _ = std::fs::remove_dir_all(&dir);
         }
@@ -1129,11 +1215,31 @@ mod tests {
             let _ = std::fs::remove_dir_all(&dir);
         }
 
+        #[cfg(windows)]
+        #[test]
+        fn a_slow_tool_times_out_and_is_killed() {
+            let dir = scratch("slow");
+            let until_the_tool_ends = "$me = Get-CimInstance Win32_Process -Filter \"ProcessId=$PID\"\n$tool = Get-Process -Id $me.ParentProcessId -ErrorAction SilentlyContinue\nif ($tool) { [void]$tool.WaitForExit(30000) }\n";
+            let gh = fake(&dir, "gh", "", until_the_tool_ends);
+            let t = Instant::now();
+            let got =
+                list_in(&tools_with(gh.clone()), &dir, &gh_hub(), Kind::Pulls, Duration::from_millis(400), LIST_CAP);
+            assert_eq!(got, Err(Fail::Timeout(Tool::Gh, 0)));
+            assert!(t.elapsed() < Duration::from_secs(10));
+            haetty_testkit::wait_until(
+                "the killed tool's file, locked while it runs, to be removable",
+                Duration::from_secs(10),
+                || std::fs::remove_file(&gh).is_ok(),
+            );
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+
+        #[cfg(unix)]
         #[test]
         fn a_slow_tool_times_out_and_is_killed() {
             let dir = scratch("slow");
             let pid = dir.join("pid");
-            let tools = tools_with(fake(&dir, "gh", &format!("echo $$ > '{}'\nexec sleep 30", pid.display())));
+            let tools = tools_with(fake(&dir, "gh", &format!("echo $$ > '{}'\nexec sleep 30", pid.display()), ""));
             let t = Instant::now();
             let got = list_in(&tools, &dir, &gh_hub(), Kind::Pulls, Duration::from_millis(400), LIST_CAP);
             assert_eq!(got, Err(Fail::Timeout(Tool::Gh, 0)));
@@ -1147,7 +1253,8 @@ mod tests {
         #[test]
         fn output_over_the_cap_is_a_timeout() {
             let dir = scratch("cap");
-            let tools = tools_with(fake(&dir, "gh", "head -c 5000 /dev/zero | tr '\\0' x"));
+            let windows = "[Console]::Out.Write('x' * 5000)\n";
+            let tools = tools_with(fake(&dir, "gh", "head -c 5000 /dev/zero | tr '\\0' x", windows));
             let got = list_in(&tools, &dir, &gh_hub(), Kind::Pulls, Duration::from_secs(10), 1000);
             assert_eq!(got, Err(Fail::Timeout(Tool::Gh, 10)));
             let _ = std::fs::remove_dir_all(&dir);
@@ -1160,7 +1267,11 @@ mod tests {
             std::fs::create_dir_all(&top).unwrap();
             let log = dir.join("log");
             let body = format!("pwd >> '{0}'\necho \"$*\" >> '{0}'", log.display());
-            let tools = tools_with(fake(&dir, "gh", &body));
+            let windows = format!(
+                "[IO.File]::WriteAllText('{}', \"$($PWD.ProviderPath)`n$($args -join ' ')`n\")\n",
+                log.display()
+            );
+            let tools = tools_with(fake(&dir, "gh", &body, &windows));
             assert_eq!(checkout(&tools, &top, &gh_hub(), 7), Ok(()));
             let rec = std::fs::read_to_string(&log).unwrap();
             let lines: Vec<&str> = rec.lines().collect();
@@ -1177,12 +1288,116 @@ mod tests {
                 "pwd >> '{}'\necho 'error: Your local changes would be overwritten' >&2\necho second >&2\nexit 1",
                 log.display()
             );
-            let tools = tools_with(fake(&dir, "gh", &body));
+            let windows = format!(
+                "[IO.File]::WriteAllText('{}', $PWD.ProviderPath)\n{}",
+                log.display(),
+                complains("error: Your local changes would be overwritten\nsecond\n", 1)
+            );
+            let tools = tools_with(fake(&dir, "gh", &body, &windows));
             assert_eq!(
                 checkout(&tools, &dir, &gh_hub(), 7),
                 Err(Fail::Refused("error: Your local changes would be overwritten".into()))
             );
             assert!(log.exists());
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+
+    #[cfg(windows)]
+    mod trees {
+        use super::*;
+
+        fn tools_with(dir: &Path, script: &str) -> Tools {
+            let gh = dir.join("bin").join("gh.exe");
+            haetty_testkit::fake::named(&gh, script);
+            Tools { gh: gh.into_os_string(), glab: dir.join("bin").join("glab.exe").into_os_string() }
+        }
+
+        fn writes_its_id(pid: &Path) -> String {
+            format!("Set-Content -LiteralPath '{}' -Value $PID\n", pid.display().to_string().replace('\'', "''"))
+        }
+
+        fn ended(pid: &Path) -> (u32, bool) {
+            let n: u32 = haetty_testkit::wait_for(
+                "the process id of the program the tool started",
+                Duration::from_secs(20),
+                || std::fs::read_to_string(pid).ok().and_then(|t| t.trim().parse().ok()),
+            );
+            let mut ended = false;
+            for _ in 0..60 {
+                ended = matches!(crate::wait::pid_ended(n), Ok(true));
+                if ended {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            if !ended {
+                let _ = Command::new("taskkill").args(["/PID", &n.to_string(), "/F"]).output();
+            }
+            (n, ended)
+        }
+
+        #[test]
+        fn a_checkout_timeout_names_its_limit_and_ends_what_the_tool_started() {
+            let dir = scratch("tree-timeout");
+            std::fs::create_dir_all(&dir).unwrap();
+            let pid = dir.join("pid");
+            let tools = tools_with(&dir, &format!("{}Start-Sleep -Seconds 30\n", writes_its_id(&pid)));
+            let t = Instant::now();
+            let got = checkout_in(&tools, &dir, &hub(Tool::Gh, "github.com", "o/r"), 8, Duration::from_secs(5));
+            assert_eq!(got, Err(Fail::Timeout(Tool::Gh, 5)));
+            assert!(t.elapsed() < Duration::from_secs(15));
+            let (n, ended) = ended(&pid);
+            assert!(ended, "the program {n} that the tool started is still running");
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+
+        #[test]
+        fn a_tool_ended_for_its_output_takes_what_it_started_with_it() {
+            let dir = scratch("tree-cap");
+            std::fs::create_dir_all(&dir).unwrap();
+            let pid = dir.join("pid");
+            let script = format!(
+                "{}[Console]::Out.Write('x' * 5000)\n[Console]::Out.Flush()\nStart-Sleep -Seconds 30\n",
+                writes_its_id(&pid)
+            );
+            let tools = tools_with(&dir, &script);
+            let t = Instant::now();
+            let got =
+                list_in(&tools, &dir, &hub(Tool::Gh, "github.com", "o/r"), Kind::Pulls, Duration::from_secs(25), 1000);
+            assert_eq!(got, Err(Fail::Timeout(Tool::Gh, 25)));
+            assert!(t.elapsed() < Duration::from_secs(20));
+            let (n, ended) = ended(&pid);
+            assert!(ended, "the program {n} that the tool started is still running");
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+
+        #[test]
+        fn a_tool_that_ends_in_time_leaves_what_it_started() {
+            let dir = scratch("tree-kept");
+            std::fs::create_dir_all(&dir).unwrap();
+            let pid = dir.join("pid");
+            let helper = dir.join("helper.ps1");
+            haetty_testkit::fake::write_script(&helper, &format!("{}Start-Sleep -Seconds 30\n", writes_its_id(&pid)));
+            let quoted = |p: &Path| p.display().to_string().replace('\'', "''");
+            let script = format!(
+                "Start-Process -WindowStyle Hidden -FilePath '{}' -ArgumentList '-NoProfile', '-ExecutionPolicy', \
+                 'Bypass', '-File', '\"{}\"'\n[Console]::Out.Write('[]')\n",
+                quoted(&haetty_testkit::fake::powershell()),
+                quoted(&helper)
+            );
+            let tools = tools_with(&dir, &script);
+            let got =
+                list_in(&tools, &dir, &hub(Tool::Gh, "github.com", "o/r"), Kind::Pulls, Duration::from_secs(25), 1000);
+            assert_eq!(got, Ok(vec![]));
+            let n: u32 =
+                haetty_testkit::wait_for("the process id of the helper the tool left", Duration::from_secs(20), || {
+                    std::fs::read_to_string(&pid).ok().and_then(|t| t.trim().parse().ok())
+                });
+            std::thread::sleep(Duration::from_millis(500));
+            let kept = matches!(crate::wait::pid_ended(n), Ok(false));
+            let _ = Command::new("taskkill").args(["/PID", &n.to_string(), "/F"]).output();
+            assert!(kept, "the helper {n} that the tool left running was ended with it");
             let _ = std::fs::remove_dir_all(&dir);
         }
     }

@@ -17,20 +17,21 @@ CW=$(( (WIDTH - 20) / 60 )); CH=$(( (HEIGHT - 12) / 11 )); OX=$(( (WIDTH - 60*CW
 ty=$(( OY + CH/2 )); btn() { echo $(( OX + (60 - 9 + 3*$1 + 1) * CW + CW/2 )); }
 echo "  window ${WIDTH}x${HEIGHT}, cell ${CW}x${CH}, origin $OX,$OY"
 [ -n "$OUT" ] && pnmtopng $W/f.ppm > "$OUT/linux-x11-integrated-one-tab.png"
-python3 -I - $W/f.ppm $(( OX + 57*CW )) $OY $(( 3*CW )) $CH > $W/h0 <<'EOF'
+close_ink() { python3 -I - $W/f.ppm $(( OX + 57*CW )) $OY $(( 3*CW )) $CH <<'EOF'
 import sys
-d = open(sys.argv[1], "rb").read(); p = d.split(maxsplit=4); w = int(p[1]); px = p[4]
+hdr = open(sys.argv[1], "rb").read().split(b"\n", 3); w = int(hdr[1].split()[0]); px = hdr[3]
 x0, y0, cw, ch = map(int, sys.argv[2:])
-print(sum(1 for y in range(y0, y0 + ch) for x in range(x0, x0 + cw) if px[(y*w + x)*3:(y*w + x)*3 + 3] == bytes([0xce, 0xce, 0xce])))
+fg, bg = 0xce, 0x14
+dim = (fg * 135 + bg * 120) // 255
+v = [max(px[(y*w + x)*3:(y*w + x)*3 + 3]) for y in range(y0, y0 + ch) for x in range(x0, x0 + cw)]
+print(max(v), sum(1 for c in v if c > dim), bg, dim, fg)
 EOF
+}
+read -r m0 n0 BG DIM FG < <(close_ink)
 xdotool mousemove --window $GW "$(btn 2)" $ty; sleep 0.8
-python3 -I - $W/f.ppm $(( OX + 57*CW )) $OY $(( 3*CW )) $CH > $W/h1 <<'EOF'
-import sys
-d = open(sys.argv[1], "rb").read(); p = d.split(maxsplit=4); w = int(p[1]); px = p[4]
-x0, y0, cw, ch = map(int, sys.argv[2:])
-print(sum(1 for y in range(y0, y0 + ch) for x in range(x0, x0 + cw) if px[(y*w + x)*3:(y*w + x)*3 + 3] == bytes([0xce, 0xce, 0xce])))
-EOF
-[ "$(cat $W/h0)" = 0 ] && [ "$(cat $W/h1)" -gt 0 ] && ok "close glyph: dim, foreground colour under the pointer ($(cat $W/h1) px)" || bad "hover" "$(cat $W/h0) -> $(cat $W/h1)"
+read -r m1 n1 _ _ _ < <(close_ink)
+echo "  close cells: brightest $m0 unhovered, $m1 under the pointer (bg $BG, dim $DIM, fg $FG)"
+[ "$m0" -gt "$BG" ] && [ "$n0" = 0 ] && [ "$m1" -ge $(( (DIM + FG) / 2 )) ] && ok "close glyph: dim, brightens toward the foreground under the pointer ($m0 -> $m1, $n1 px above dim)" || bad "hover" "brightest $m0 -> $m1, above dim $n0 -> $n1"
 [ -n "$OUT" ] && pnmtopng $W/f.ppm > "$OUT/linux-x11-integrated-hover-close.png"
 xdotool mousemove --window $GW "$(btn 1)" "$ty" click 1; sleep 0.5
 [ "$(logged 'maximize button -> maximized true')" -ge 1 ] && ok "maximize button: set_maximized(true)" || bad "maximize" "$(grep 'title bar' $W/gui.log | tail -2)"

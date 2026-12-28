@@ -41,7 +41,8 @@ a time. A commit message file lives outside the repository.
 2. Change files in the stage worktree only. Keep the changes small; the commit message says
    what was checked.
 3. Commit with `tools/stage/c.sh MSGFILE`: on `haetty/*` the hooks and the changed crates' tests; documents only:
-   their checks and the tests that read them (the person, 2026-12-24).
+   their checks and the tests that read them (the person, 2026-12-24). A stage that only adds a crate, and
+   branch `haetty/orch`, may use a plain `git commit` with the hooks on instead (RULES #113).
 4. Once on the tip: `stage.sh gate` (`finish` refuses without it), `tools/check-range.sh --tip-only
    origin/main..HEAD`, `scripts/e2e/run-all.sh` if code changed; then `stage.sh finish`.
 5. Nobody waits for a running check: the next stage starts meanwhile.

@@ -17,6 +17,7 @@ pub struct SavedTab {
     pub remote_id: String,
     pub ts: String,
     pub pane: u8,
+    pub width: Option<u16>,
 }
 
 pub const CLOSED: &str = "closed";
@@ -85,12 +86,19 @@ pub fn format(name: &str, tabs: &[SavedTab]) -> String {
 const COLUMNS: &str = "name, folder, program, args (U+001F-separated), Claude Code session id, active, custom name, claude's arguments (U+001F-separated), host, remote session, tailnet address";
 
 pub fn format_with(name: &str, tabs: &[SavedTab], layout: Option<&str>) -> String {
-    let mut s = format!("# haetty tabs \"{name}\": {} tab(s). Columns: {COLUMNS}, pane (0 or 1)\n", tabs.len());
+    let mut s = format!(
+        "# haetty tabs \"{name}\": {} tab(s). Columns: {COLUMNS}, pane (0 or 1), session (empty here), width (empty: automatic)\n",
+        tabs.len()
+    );
     if let Some(l) = layout {
         s.push_str(&format!("#layout {l}\n"));
     }
     for t in tabs {
         s.push_str(&tab_line(t));
+        if t.width.is_some() {
+            s.push('\t');
+            s.push_str(&width_column(t));
+        }
         s.push('\n');
     }
     s
@@ -118,6 +126,10 @@ fn tab_line(t: &SavedTab) -> String {
 
 const MAX_PANE: u8 = 3;
 
+fn width_column(t: &SavedTab) -> String {
+    t.width.map(|w| format!("\t{w}")).unwrap_or_default()
+}
+
 fn parse_line(l: &str) -> Option<(SavedTab, String)> {
     if l.starts_with('#') || l.trim().is_empty() {
         return None;
@@ -143,12 +155,17 @@ fn parse_line(l: &str) -> Option<(SavedTab, String)> {
         remote_id: f.get(9).map(|h| unesc(h)).unwrap_or_default(),
         ts: f.get(10).map(|h| unesc(h)).unwrap_or_default(),
         pane: f.get(11).and_then(|p| p.trim().parse::<u8>().ok()).filter(|p| *p <= MAX_PANE).unwrap_or(0),
+        width: f.get(13).and_then(|w| parse_width(w)),
     };
     Some((tab, f.get(12).map(|s| unesc(s)).unwrap_or_default()))
 }
 
 pub fn parse(text: &str) -> Vec<SavedTab> {
     text.lines().filter_map(parse_line).map(|(t, _)| t).collect()
+}
+
+fn parse_width(w: &str) -> Option<u16> {
+    w.trim().parse::<u16>().ok().filter(|w| usize::from(*w) >= crate::tabwidth::MIN)
 }
 
 pub fn layout_of(text: &str) -> Option<String> {
@@ -298,8 +315,10 @@ pub fn alive(pid: u32) -> bool {
     pid != 0 && matches!(crate::wait::pid_ended(pid), Ok(false))
 }
 
-const LOCK_WAIT: std::time::Duration = std::time::Duration::from_secs(15);
+const LOCK_WAIT: std::time::Duration =
+    if cfg!(test) { std::time::Duration::from_secs(1) } else { std::time::Duration::from_secs(15) };
 const LOCK_STALE: std::time::Duration = std::time::Duration::from_secs(60);
+const DENIED_WAIT: std::time::Duration = std::time::Duration::from_secs(1);
 
 struct SetLock(PathBuf);
 
@@ -316,6 +335,10 @@ fn stale_lock(text: &str, age: Option<std::time::Duration>, alive: &dyn Fn(u32) 
     }
 }
 
+fn held_while_deleted(e: &io::Error) -> bool {
+    cfg!(windows) && e.kind() == io::ErrorKind::PermissionDenied
+}
+
 fn lock(dir: &Path) -> io::Result<SetLock> {
     lock_with(dir, &alive)
 }
@@ -325,6 +348,7 @@ fn lock_with(dir: &Path, alive: &dyn Fn(u32) -> bool) -> io::Result<SetLock> {
     std::fs::create_dir_all(dir)?;
     let p = dir.join(".lock");
     let end = std::time::Instant::now() + LOCK_WAIT;
+    let mut denied: Option<std::time::Instant> = None;
     loop {
         match std::fs::OpenOptions::new().write(true).create_new(true).open(&p) {
             Ok(mut f) => {
@@ -332,6 +356,7 @@ fn lock_with(dir: &Path, alive: &dyn Fn(u32) -> bool) -> io::Result<SetLock> {
                 return Ok(SetLock(p));
             }
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+                denied = None;
                 let text = std::fs::read_to_string(&p).unwrap_or_default();
                 let age = std::fs::metadata(&p).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok());
                 let unchanged = || std::fs::read_to_string(&p).unwrap_or_default() == text;
@@ -343,6 +368,12 @@ fn lock_with(dir: &Path, alive: &dyn Fn(u32) -> bool) -> io::Result<SetLock> {
                     return Err(io::Error::other(format!("tab sets are locked by process {}", text.trim())));
                 }
                 std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            Err(e)
+                if held_while_deleted(&e)
+                    && denied.get_or_insert_with(std::time::Instant::now).elapsed() < DENIED_WAIT =>
+            {
+                std::thread::sleep(std::time::Duration::from_millis(10));
             }
             Err(e) => return Err(e),
         }
@@ -426,7 +457,7 @@ pub fn parse_rows(text: &str) -> Vec<WindowRow> {
 
 pub fn format_window(set: &str, w: &SavedWindow) -> String {
     let mut s = format!(
-        "# haetty tabs \"{set}/{}\": {} tab(s). Columns: {COLUMNS}, pane (0 to 3), session\n",
+        "# haetty tabs \"{set}/{}\": {} tab(s). Columns: {COLUMNS}, pane (0 to 3), session, width (empty: automatic)\n",
         w.row.id,
         w.tabs.len()
     );
@@ -437,6 +468,7 @@ pub fn format_window(set: &str, w: &SavedWindow) -> String {
         s.push_str(&tab_line(t));
         s.push('\t');
         s.push_str(&esc(w.sessions.get(i).map(String::as_str).unwrap_or("")));
+        s.push_str(&width_column(t));
         s.push('\n');
     }
     s
@@ -836,8 +868,13 @@ pub struct Ask<'a> {
 }
 
 pub fn start(dir: &Path, ask: &Ask, pid: u32, alive: &dyn Fn(u32) -> bool) -> Start {
-    let _l = lock(dir).ok();
-    start_in(dir, ask, pid, alive)
+    match lock(dir) {
+        Ok(_l) => start_in(dir, ask, pid, alive),
+        Err(e) => {
+            log::warn!("tab sets: {e}; this window opens outside the set and does not save");
+            Start::Join { me: SavedWindow { row: WindowRow { pid, ..Default::default() }, ..Default::default() } }
+        }
+    }
 }
 
 fn claimable(row: &WindowRow, pid: u32, owner: Option<u32>, alive: &dyn Fn(u32) -> bool) -> bool {
@@ -985,6 +1022,7 @@ mod tests {
             remote_id: if name.starts_with("two") { "19aa-3".into() } else { String::new() },
             ts: if name.starts_with("two") { "100.64.0.2".into() } else { String::new() },
             pane: u8::from(name.starts_with("two")),
+            width: name.starts_with("two").then_some(44),
         }
     }
 
@@ -1014,6 +1052,7 @@ mod tests {
             remote_id: String::new(),
             ts: String::new(),
             pane: 0,
+            width: None,
         };
         let resume = format!("claude --dangerously-skip-permissions --resume {id}");
         assert_eq!(shell_resume(&tab, &projects, true), Some((work.clone(), resume)));
@@ -1086,6 +1125,7 @@ mod tests {
             scrollback: 0,
             messages: Default::default(),
             pty: String::new(),
+            program_mark: None,
         }
     }
 
@@ -1104,6 +1144,7 @@ mod tests {
             remote_id: String::new(),
             ts: String::new(),
             pane: 0,
+            width: None,
         };
         let saved = vec![
             tab("claude", "/p", "aaa"),
@@ -1175,7 +1216,11 @@ mod tests {
     fn the_pane_column_round_trips_and_the_header_names_it() {
         let tabs = vec![t("one", false), t("two", true), SavedTab { pane: 1, ..t("three", false) }];
         let text = format("last", &tabs);
-        assert!(text.lines().next().unwrap().ends_with("tailnet address, pane (0 or 1)"));
+        assert!(text
+            .lines()
+            .next()
+            .unwrap()
+            .ends_with("tailnet address, pane (0 or 1), session (empty here), width (empty: automatic)"));
         assert!(text.lines().nth(1).unwrap().ends_with("\t0"));
         assert_eq!(parse(&text).iter().map(|t| t.pane).collect::<Vec<_>>(), [0, 1, 1]);
         assert_eq!(parse(&text), tabs);
@@ -1193,6 +1238,66 @@ mod tests {
         for pane in 1..=3u8 {
             assert_eq!(parse(&eleven.replace('\n', &format!("\t{pane}\n")))[0].pane, pane);
         }
+    }
+
+    #[test]
+    fn manual_widths_round_trip_and_automatic_ones_stay_empty() {
+        let tabs = vec![
+            t("one", false),
+            SavedTab { width: Some(30), ..t("two", true) },
+            SavedTab { width: Some(u16::MAX), ..t("three", false) },
+        ];
+        let text = format("last", &tabs);
+        let lines: Vec<&str> = text.lines().skip(1).collect();
+        assert_eq!(lines.iter().map(|l| l.split('\t').count()).collect::<Vec<_>>(), [12, 14, 14], "{text}");
+        assert!(lines[0].ends_with("\t0") && lines[1].ends_with("\t1\t\t30"), "{text}");
+        assert_eq!(parse(&text), tabs);
+        assert_eq!(parse(&text).iter().map(|t| t.width).collect::<Vec<_>>(), [None, Some(30), Some(u16::MAX)]);
+        let d = haetty_testkit::run_dir("tabsets-width");
+        save_with(&d, "last", &tabs, Some(LAYOUT)).unwrap();
+        assert_eq!(rotate_last(&d), (tabs.clone(), Some(LAYOUT.to_string())));
+        assert_eq!(load(&d, "previous").unwrap(), tabs);
+        push_closed(&d, tabs[1].clone()).unwrap();
+        assert_eq!(load(&d, CLOSED).unwrap()[0].width, Some(30), "a closed tab keeps its width");
+        haetty_testkit::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_file_without_the_width_column_reads_as_automatic_and_garbage_too() {
+        let twelve = "n\t/p\tclaude\t\tsid\t1\t0\t\tme@h\tr1\t100.64.0.2\t1\n";
+        let old = parse(twelve);
+        assert_eq!((old[0].width, old[0].pane, old[0].host.as_str()), (None, 1, "me@h"));
+        assert_eq!(parse("n\t/p\tclaude\t\tsid\t1\n")[0].width, None);
+        for bad in ["", "x", "-1", "0", "5", "70000", "3.5", "1e2"] {
+            assert_eq!(parse(&twelve.replace('\n', &format!("\t\t{bad}\n")))[0].width, None, "{bad:?}");
+        }
+        assert_eq!(parse(&twelve.replace('\n', "\t\t6\n"))[0].width, Some(6));
+        assert_eq!(parse(&twelve.replace('\n', "\t\t 40 \n"))[0].width, Some(40));
+        let later = parse(&twelve.replace('\n', "\t\t40\tfuture\n"));
+        assert_eq!((later[0].width, later[0].pane), (Some(40), 1), "a column after it is ignored");
+        let mw1 = twelve.replace('\n', "\ts-1\n");
+        let (tabs, sessions, _) = parse_window(&mw1);
+        assert_eq!((tabs[0].width, sessions[0].as_str()), (None, "s-1"), "an MW1 window file: its session, no width");
+        let branch = parse_window(&twelve.replace('\n', "\t40\n"));
+        assert_eq!(branch.0[0].width, None, "the width in column 13 of the tab-width branch's own builds is not read");
+        assert_eq!(parse(&twelve.replace('\n', "\t40\n"))[0], old[0]);
+    }
+
+    #[test]
+    fn an_older_reader_by_position_sees_the_same_twelve_columns() {
+        let tabs = vec![SavedTab { width: Some(30), ..t("two", true) }];
+        let text = format("last", &tabs);
+        let line = text.lines().nth(1).unwrap();
+        let f: Vec<&str> = line.split('\t').collect();
+        let auto = format("last", &[SavedTab { width: None, ..tabs[0].clone() }]);
+        let g: Vec<&str> = auto.lines().nth(1).unwrap().split('\t').collect();
+        assert_eq!(f[..12], g[..12], "the first twelve columns do not depend on the width");
+        assert_eq!((f[11], f[12], f[13], g.len()), ("1", "", "30", 12));
+        let w = SavedWindow { row: wrow("w1", 0), tabs: tabs.clone(), sessions: vec!["s-9".into()], layout: None };
+        let text = format_window("last", &w);
+        let f: Vec<&str> = text.lines().nth(1).unwrap().split('\t').collect();
+        assert_eq!((f[12], f[13]), ("s-9", "30"), "a window file: the session in 13, the width in 14");
+        assert_eq!(parse_window(&text), (tabs.clone(), vec!["s-9".to_string()], None));
     }
 
     #[test]
@@ -1391,7 +1496,7 @@ mod tests {
         let lines: Vec<&str> = text.lines().collect();
         assert_eq!(
             lines[0],
-            format!("# haetty tabs \"last/w2\": 3 tab(s). Columns: {COLUMNS}, pane (0 to 3), session")
+            format!("# haetty tabs \"last/w2\": 3 tab(s). Columns: {COLUMNS}, pane (0 to 3), session, width (empty: automatic)")
         );
         assert_eq!(lines[1], format!("#layout {LAYOUT}"));
         assert_eq!(lines[2].split('\t').count(), 13);
@@ -1419,7 +1524,11 @@ mod tests {
         let text = format("last", &[SavedTab { pane: 4, ..t("one", false) }]);
         assert!(text.lines().nth(1).unwrap().ends_with("\t0"));
         assert_eq!(parse(&text)[0].pane, 0);
-        assert!(format("last", &tabs).lines().next().unwrap().ends_with("tailnet address, pane (0 or 1)"));
+        assert!(format("last", &tabs)
+            .lines()
+            .next()
+            .unwrap()
+            .ends_with("pane (0 or 1), session (empty here), width (empty: automatic)"));
     }
 
     #[test]
@@ -1964,6 +2073,62 @@ mod tests {
     }
 
     #[test]
+    fn a_start_that_cannot_take_the_lock_opens_outside_the_set_and_leaves_it_alone() {
+        let d = haetty_testkit::run_dir("winset-busy-lock");
+        let mut saved = win("w1", 10, &["a", "b"]);
+        saved.row.closed_ms = 50;
+        write_window(&d, LAST, &saved).unwrap();
+        let mirrored = mirror(&d, LAST);
+        let rows = read_rows(&d, LAST);
+        let outside =
+            Start::Join { me: SavedWindow { row: WindowRow { pid: 20, ..Default::default() }, ..Default::default() } };
+        let held = lock(&d).unwrap();
+        let t = std::time::Instant::now();
+        assert_eq!(st(&d, None, false, 20, &up(&[20])), outside);
+        assert!(t.elapsed() >= LOCK_WAIT, "{:?}", t.elapsed());
+        assert_eq!(st(&d, Some("w1"), true, 20, &up(&[20])), outside);
+        assert_eq!(mirror(&d, LAST), mirrored);
+        assert_eq!(read_rows(&d, LAST), rows);
+        assert!(window_path(&d, LAST, "w1").is_file());
+        drop(held);
+        assert_eq!(read_set(&d, LAST), [saved]);
+        assert!(matches!(st(&d, None, true, 20, &up(&[20])), Start::Restore { .. }));
+        haetty_testkit::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn two_starts_that_cannot_take_the_lock_both_stay_outside_the_set() {
+        let d = haetty_testkit::run_dir("winset-busy-lock-race");
+        let mut saved = win("w1", 10, &["a", "b"]);
+        saved.row.closed_ms = 50;
+        write_window(&d, LAST, &saved).unwrap();
+        let rows = read_rows(&d, LAST);
+        let held = lock(&d).unwrap();
+        let (a, b) = std::thread::scope(|s| {
+            let a = s.spawn(|| st(&d, None, true, 20, &up(&[20, 30])));
+            let b = s.spawn(|| st(&d, None, true, 30, &up(&[20, 30])));
+            (a.join().unwrap(), b.join().unwrap())
+        });
+        for (s, pid) in [(&a, 20), (&b, 30)] {
+            assert_eq!(
+                *s,
+                Start::Join { me: SavedWindow { row: WindowRow { pid, ..Default::default() }, ..Default::default() } }
+            );
+        }
+        assert_eq!(read_rows(&d, LAST), rows);
+        drop(held);
+        assert_eq!(read_set(&d, LAST), [saved]);
+        let (a, b) = std::thread::scope(|s| {
+            let a = s.spawn(|| st(&d, None, true, 20, &up(&[20, 30])));
+            let b = s.spawn(|| st(&d, None, true, 30, &up(&[20, 30])));
+            (a.join().unwrap(), b.join().unwrap())
+        });
+        let restores = [&a, &b].iter().filter(|s| matches!(s, Start::Restore { .. })).count();
+        assert_eq!(restores, 1, "{a:?} {b:?}");
+        haetty_testkit::remove_dir_all(&d);
+    }
+
+    #[test]
     fn closed_tabs_are_written_under_the_lock() {
         let d = haetty_testkit::run_dir("winset-closed-lock");
         std::fs::create_dir_all(&d).unwrap();
@@ -1982,6 +2147,28 @@ mod tests {
         assert_eq!(names(&load(&d, CLOSED).unwrap()), ["two", "one"]);
         remove_closed(&d, &load(&d, CLOSED).unwrap()[0]).unwrap();
         assert_eq!(names(&load(&d, CLOSED).unwrap()), ["one"]);
+        haetty_testkit::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_set_lock_being_deleted_is_busy_on_windows_and_nothing_else_is() {
+        assert_eq!(held_while_deleted(&io::Error::from(io::ErrorKind::PermissionDenied)), cfg!(windows));
+        assert!(!held_while_deleted(&io::Error::from(io::ErrorKind::NotFound)));
+        assert!(!held_while_deleted(&io::Error::from(io::ErrorKind::AlreadyExists)));
+    }
+
+    #[test]
+    fn writers_that_take_the_lock_in_turn_never_fail() {
+        let d = haetty_testkit::run_dir("winset-lock-turns");
+        std::fs::create_dir_all(&d).unwrap();
+        let failed: Vec<String> = std::thread::scope(|s| {
+            let writers: Vec<_> = (0..4)
+                .map(|_| s.spawn(|| (0..300).filter_map(|_| lock(&d).err().map(|e| e.to_string())).collect::<Vec<_>>()))
+                .collect();
+            writers.into_iter().flat_map(|w| w.join().unwrap()).collect()
+        });
+        assert!(failed.is_empty(), "{} of 1200: {:?}", failed.len(), failed.first());
+        assert!(!d.join(".lock").exists());
         haetty_testkit::remove_dir_all(&d);
     }
 

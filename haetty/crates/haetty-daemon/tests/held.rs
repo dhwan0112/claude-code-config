@@ -185,14 +185,23 @@ fn a_failed_start_removes_the_session_and_the_daemon_keeps_serving() {
     haetty_testkit::remove_dir_all(&dir);
 }
 
-#[cfg(unix)]
 #[test]
 fn a_task_connections_environment_never_reaches_the_worker() {
     let dir = haetty_testkit::run_dir("held-env");
     let ep = start(&dir);
     let out = dir.join("env.txt");
+    let tmp = dir.join("env.tmp");
+    let unix = format!("env > '{}' && mv '{}' '{}'; sleep 30", tmp.display(), tmp.display(), out.display());
+    let windows = format!(
+        "Get-ChildItem env: | ForEach-Object {{ \"$($_.Name)=$($_.Value)\" }} | Set-Content -LiteralPath '{}' -Encoding utf8; Move-Item -LiteralPath '{}' -Destination '{}'; Start-Sleep 30",
+        tmp.display(),
+        tmp.display(),
+        out.display()
+    );
+    let (program, args) = shell(os(&unix, &windows));
     let mut spec = marking(&dir.join("unused.txt"));
-    spec.args = vec!["-c".into(), format!("env > '{}'; sleep 30", out.display())];
+    spec.program = program;
+    spec.args = args;
     spec.env = vec![("D1_OUTSIDE_VARIABLE".into(), "yes".into())];
     let mut task = TaskClient::connect(&ep, "bot").unwrap();
     let id = task.create_held(spec, "bot").unwrap();

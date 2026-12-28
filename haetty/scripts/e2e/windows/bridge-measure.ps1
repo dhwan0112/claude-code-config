@@ -12,6 +12,7 @@ param(
 $ErrorActionPreference = "Continue"
 . (Join-Path $PSScriptRoot "..\..\test-guard.ps1")
 . (Join-Path $PSScriptRoot "sshd.ps1")
+. (Join-Path $PSScriptRoot "own.ps1")
 $repo = (Resolve-Path (Join-Path $PSScriptRoot "..\..\..")).ProviderPath
 $Exe = (Resolve-Path -LiteralPath $Exe).ProviderPath
 if (-not $Latency -or -not $Attach) {
@@ -196,22 +197,16 @@ function Run-Timed([string]$File, [string[]]$Arguments, [int]$Seconds) {
     $psi.EnvironmentVariables["HAETTY_TEST_TMP"] = $W
     $p = [Diagnostics.Process]::Start($psi)
     $o = $p.StandardOutput.ReadToEndAsync(); $e = $p.StandardError.ReadToEndAsync()
-    if (-not $p.WaitForExit($Seconds * 1000)) { Stop-Tree $p.Id; [void]$p.WaitForExit(5000); return @("timed out after $Seconds s") }
-    [void]$p.WaitForExit(5000)
+    if (-not $p.WaitForExit($Seconds * 1000)) { Stop-HeldTree $p; [void]$p.WaitForExit(5000); return @("timed out after $Seconds s") }
+    if (-not ($o.Wait(5000) -and $e.Wait(5000))) { return @("timed out: its output stayed open for 5 s") }
     @(($o.Result + $e.Result) -split "`r?`n" | Where-Object { $_ })
-}
-function Stop-Tree([int]$Id) {
-    if (-not $Id) { return }
-    $kids = @(Get-CimInstance Win32_Process -Filter "ParentProcessId=$Id" -ErrorAction SilentlyContinue)
-    Stop-Process -Id $Id -Force -ErrorAction SilentlyContinue
-    foreach ($k in $kids) { Stop-Tree ([int]$k.ProcessId) }
 }
 function Start-Daemon {
     $script:DP = Start-Hidden $Exe @("daemon")
     for ($i = 0; $i -lt 100 -and -not (Test-Pipe $env:HAETTY_SOCKET); $i++) { Start-Sleep -Milliseconds 100 }
     if (-not (Test-Pipe $env:HAETTY_SOCKET)) { throw "the dev daemon did not start" }
 }
-function Stop-Daemon { if ($script:DP) { Stop-Tree $script:DP.Id; [void]$script:DP.WaitForExit(10000); $script:DP = $null } }
+function Stop-Daemon { if ($script:DP) { Stop-HeldTree $script:DP; [void]$script:DP.WaitForExit(10000); $script:DP = $null } }
 function Start-Relay([string]$Pipe, [double]$Delay, [string[]]$Command, [string]$Capture = "", [string]$Stats = "") {
     $a = @("--listen", $Pipe, "--delay-ms", $Delay.ToString($inv))
     if ($Capture) { $a += @("--capture", $Capture) }
@@ -220,7 +215,7 @@ function Start-Relay([string]$Pipe, [double]$Delay, [string[]]$Command, [string]
     for ($i = 0; $i -lt 50 -and -not (Test-Pipe "\\.\pipe\$Pipe"); $i++) { Start-Sleep -Milliseconds 100 }
     Test-Pipe "\\.\pipe\$Pipe"
 }
-function Stop-Relay { if ($script:RP) { Stop-Tree $script:RP.Id; [void]$script:RP.WaitForExit(5000); $script:RP = $null } }
+function Stop-Relay { if ($script:RP) { Stop-HeldTree $script:RP; [void]$script:RP.WaitForExit(5000); $script:RP = $null } }
 function Rec([string]$Key, [double]$Value) { [IO.File]::AppendAllText($Res, "$RUN`t$Key`t$($Value.ToString('G6', $inv))`n") }
 function Cpu-Percent { [double](@(Get-CimInstance Win32_Processor | Measure-Object -Property LoadPercentage -Average)[0].Average) }
 function Lat([string]$Name, [string]$Socket) {

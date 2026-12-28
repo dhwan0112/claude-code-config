@@ -272,7 +272,7 @@ function Get-TestSshdConnection($Sshd) {
 function Stop-TestSshdProcess([int]$ProcId, [datetime]$Start, [int]$WaitMs = 5000) {
     $p = Get-Process -Id $ProcId -ErrorAction SilentlyContinue
     if (-not $p) { return $false }
-    try { if ($p.StartTime -ne $Start) { return $false } } catch { return $false }
+    try { [void]$p.Handle; if ($p.StartTime -ne $Start) { return $false } } catch { return $false }
     try { $p.Kill() } catch {}
     [void]$p.WaitForExit($WaitMs)
     $true

@@ -31,6 +31,7 @@ mod gitpatch;
 mod gitremote;
 mod gitrepos;
 mod gitscreen;
+mod gitstrip;
 mod gitview;
 mod help;
 mod hostrun;
@@ -41,6 +42,8 @@ mod inline_diff;
 mod input;
 mod install;
 mod keymap;
+#[cfg(test)]
+mod layoutlook;
 mod lessoncli;
 mod lessonview;
 mod links;
@@ -51,9 +54,18 @@ mod migrate;
 mod mouse_route;
 mod msgcli;
 mod newtab;
+mod orchcli;
+mod orchrun;
+mod outer_layout;
+mod paneldraw;
+mod panelprog;
+mod paneltail;
+mod paneltext;
+mod panelview;
 mod panes;
 mod procview;
 mod profiles;
+mod programcolour;
 mod ps;
 #[cfg(test)]
 mod reftest;
@@ -71,6 +83,7 @@ mod sidebar;
 mod syntax;
 mod tabnames;
 mod tabsets;
+mod tabwidth;
 mod tailnet;
 mod tailnet_setup;
 mod tailnetcli;
@@ -84,6 +97,7 @@ mod updatecli;
 mod updater;
 mod wait;
 mod winplace;
+mod workflowgraph;
 
 use std::io::Write;
 use std::sync::Mutex;
@@ -118,6 +132,7 @@ pub const SUBCOMMANDS: &[&str] = &[
     "gui",
     "daemon",
     "hook",
+    "program-hook",
     "statusline",
     "run",
     "headless",
@@ -148,6 +163,7 @@ pub const SUBCOMMANDS: &[&str] = &[
     "ssh",
     "bridge",
     "remote",
+    "orch",
 ];
 pub const IMPLEMENTED: &[&str] = &[
     "gui",
@@ -155,6 +171,7 @@ pub const IMPLEMENTED: &[&str] = &[
     "status",
     "install-desktop",
     "hook",
+    "program-hook",
     "statusline",
     "events",
     "screen",
@@ -182,6 +199,7 @@ pub const IMPLEMENTED: &[&str] = &[
     "ssh",
     "bridge",
     "remote",
+    "orch",
 ];
 
 #[derive(Debug)]
@@ -221,6 +239,7 @@ pub enum Command {
     Hosts(Vec<String>),
     Mcp(Option<String>),
     McpAdmin(mcp::Admin),
+    Orch(Box<orchcli::Cmd>),
 }
 
 fn parse_command(args: Vec<String>) -> Result<Command, String> {
@@ -428,6 +447,7 @@ fn parse_command(args: Vec<String>) -> Result<Command, String> {
         }
         Some("mcp") => mcp::parse_admin(&args[1..]).map(Command::McpAdmin),
         Some("task") => coord::parse_task(&args[1..]).map(|n| Command::TaskNew(Box::new(n))),
+        Some("orch") => orchcli::parse(&args[1..]).map(|c| Command::Orch(Box::new(c))),
         Some("send") => msgcli::parse_send(&args[1..]).map(Command::Send),
         Some("ask") => msgcli::parse_ask(&args[1..]).map(Command::Ask),
         Some("handoff") => msgcli::parse_handoff(&args[1..]).map(Command::Handoff),
@@ -828,6 +848,24 @@ fn parse_exit_code(args: &[String], msg: &str) -> i32 {
     }
 }
 
+pub const HOOK_PROGRAMS: &[&str] = &["agy", "codex"];
+
+fn hook_event_word(event: &str) -> &str {
+    if event.len() <= 64 && event.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-')) {
+        event
+    } else {
+        ""
+    }
+}
+
+fn program_hook(program: String, event: String) -> ! {
+    if !HOOK_PROGRAMS.contains(&program.as_str()) || !config::programs_on() {
+        std::process::exit(0);
+    }
+    let what = format!("{program}:{}", hook_event_word(&event));
+    haetty_cc::report::main(haetty_cc::report::Kind::Hook(what))
+}
+
 fn main() {
     let argv0 = std::env::args_os().next().map(std::path::PathBuf::from).unwrap_or_default();
     if argv0.file_stem().is_some_and(|n| n == "claude") {
@@ -839,11 +877,12 @@ fn main() {
         haetty_cc::proxy::main(std::env::args().skip(2).collect());
     }
     match argv.next().as_deref() {
-        Some(s @ ("hook" | "statusline")) if help => {
+        Some(s @ ("hook" | "program-hook" | "statusline")) if help => {
             init_log(None);
             exit_with(&help::sub_help(s).unwrap_or_default(), 0)
         }
         Some("hook") => haetty_cc::report::main(haetty_cc::report::Kind::Hook(argv.next().unwrap_or_default())),
+        Some("program-hook") => program_hook(argv.next().unwrap_or_default(), argv.next().unwrap_or_default()),
         Some("statusline") => haetty_cc::report::main(haetty_cc::report::Kind::StatusLine),
         _ => {}
     }
@@ -994,6 +1033,15 @@ fn main() {
             init_log(None);
             let (text, code) = coord::task_new(&n);
             exit_with(&text, code)
+        }
+        Command::Orch(c) => {
+            init_log(None);
+            #[cfg(windows)]
+            windows_console(false);
+            match orchcli::run(&c) {
+                (text, code) if text.is_empty() => std::process::exit(code),
+                (text, code) => exit_with(&text, code),
+            }
         }
         Command::Send(c) => {
             init_log(None);
@@ -1152,6 +1200,22 @@ mod tests {
     }
 
     #[test]
+    fn tab_max_width_is_set_on_the_command_line_with_its_range() {
+        let o = args(&["--tab-max-width", "60", "sh"]).unwrap();
+        assert_eq!(o.config.tab_max_width, 60);
+        assert_eq!(o.settings, [("tab-max-width".into(), "60".into())]);
+        assert_eq!(o.command.program, "sh");
+        assert_eq!(args(&["--tab-max-width=12"]).unwrap().config.tab_max_width, 12);
+        assert_eq!(args(&["--tab-max-width=120"]).unwrap().config.tab_max_width, 120);
+        for bad in ["11", "121", "wide", "4.5", "-3"] {
+            let e = args(&["--tab-max-width", bad]).unwrap_err();
+            assert!(e.contains("tab-max-width") && e.contains(bad), "{bad}: {e}");
+        }
+        assert_eq!(args(&["--tab-max-width"]).unwrap_err(), "--tab-max-width needs a value");
+        assert!(config::help_lines().contains("--tab-max-width"));
+    }
+
+    #[test]
     fn implemented_subcommands_come_first() {
         assert!(matches!(parse_command(vec!["daemon".into()]), Ok(Command::Daemon)));
         assert!(matches!(parse_command(vec!["status".into()]), Ok(Command::Status { json: false })));
@@ -1248,6 +1312,9 @@ mod tests {
             &["merge"],
             &["merge", "--gate", "x"],
             &["merge", "t1", "t2"],
+            &["orch"],
+            &["orch", "bogus"],
+            &["orch", "add", "--json"],
             &["daemon", "x"],
             &["--cols", "x"],
         ] {
@@ -1259,6 +1326,8 @@ mod tests {
             &["handoff", "--help"],
             &["status", "-h"],
             &["workers", "--help", "x"],
+            &["orch", "--help"],
+            &["orch", "stop", "--help"],
             &["--cols", "80", "--help"],
         ] {
             assert_eq!(code(asked), 0, "{asked:?}");
@@ -1287,6 +1356,17 @@ mod tests {
         assert_eq!(o.command.args, vec!["status"]);
         let e = args(&["hook"]).unwrap_err();
         assert!(!e.starts_with("usage") && !e.starts_with("haetty "));
+    }
+
+    #[test]
+    fn the_program_hook_word_is_a_plain_event_name() {
+        for ok in ["Stop", "PreToolUse", "session.start", "A-b_1", ""] {
+            assert_eq!(hook_event_word(ok), ok);
+        }
+        for bad in ["Stop now", "a:b", "x/y", "ev\n", &"x".repeat(65)] {
+            assert_eq!(hook_event_word(bad), "", "{bad:?}");
+        }
+        assert_eq!(HOOK_PROGRAMS, ["agy", "codex"]);
     }
 
     #[test]

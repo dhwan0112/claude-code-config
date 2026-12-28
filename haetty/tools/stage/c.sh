@@ -5,7 +5,9 @@ D="$(dirname "$0")"
 export HAETTY_TEST_TMP=${HAETTY_TEST_TMP:-$HAETTY_TEST_BASE}
 mkdir -p "$HAETTY_TEST_TMP" || exit 1
 bash "$D/msg-check.sh" "$1" || exit 1
-[ ! -f "$D/../check-protected.sh" ] || bash "$D/../check-protected.sh" --message "$1" || exit 1
+if [ -f "$D/../hooks/protected.sh" ]; then bash "$D/../hooks/protected.sh" "$1" || exit 1
+elif [ -f "$D/../check-protected.sh" ]; then bash "$D/../check-protected.sh" --message "$1" || exit 1
+fi
 git add -A . || exit 1
 index=$(git write-tree) || exit 1
 if git rev-parse -q --verify HEAD > /dev/null; then head=HEAD; else head=$(git hash-object -t tree /dev/null); fi
@@ -22,7 +24,7 @@ ok=1
 case $mode in
   documents) gm_doc_checks "${docs[@]}" || ok=0 ;;
   light)
-    [ "$(git config core.hooksPath)" = haetty/tools/hooks ] || bash tools/hooks/pre-commit.sh || ok=0
+    [ "$(git config core.hooksPath)" = haetty/tools/hooks ] || bash tools/hooks/pre-commit.sh "$1" || ok=0
     mapfile -t crates < <(printf '%s\n' "${changed[@]}" | sed -n 's|^crates/\([^/]*\)/.*|\1|p' | sort -u)
     if printf '%s\n' "${changed[@]}" | grep -qE '^(Cargo\.toml|Cargo\.lock|\.cargo/|rust-toolchain)'; then gm_cargo_test --workspace || ok=0
     elif [ ${#crates[@]} -gt 0 ]; then

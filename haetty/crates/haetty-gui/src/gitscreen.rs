@@ -375,6 +375,7 @@ pub struct GitScreen {
     pub selected: usize,
     pub focus: Focus,
     pub commit: usize,
+    want: Option<String>,
     repo_scroll: usize,
     log_scroll: usize,
     pub note: Option<String>,
@@ -520,6 +521,7 @@ impl GitScreen {
             selected: 0,
             focus: Focus::Repos,
             commit: 0,
+            want: None,
             repo_scroll: 0,
             log_scroll: 0,
             note: None,
@@ -721,6 +723,7 @@ impl GitScreen {
         if at != self.selected {
             self.selected = at;
             self.commit = 0;
+            self.want = None;
             self.log_scroll = 0;
             self.changes = None;
             self.branches = None;
@@ -1958,6 +1961,25 @@ impl GitScreen {
             }
         }
         self.logs.insert(key, r);
+        self.take_want();
+    }
+
+    pub fn select_commit(&mut self, id: &str) {
+        self.want = Some(id.to_string());
+        self.take_want();
+    }
+
+    fn take_want(&mut self) {
+        let at = match (self.want.as_deref(), self.log()) {
+            (Some(id), Some(Ok(c))) => c.iter().position(|cm| cm.id == id),
+            (Some(_), Some(Err(_))) => None,
+            _ => return,
+        };
+        self.want = None;
+        if let Some(i) = at {
+            self.commit = i;
+            self.focus = Focus::Log;
+        }
     }
 
     pub fn forget_reads(&mut self, rereading: &[String]) {
@@ -2624,6 +2646,39 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_commit_asked_for_is_selected_now_or_when_its_log_arrives() {
+        let mut v = sample();
+        v.select_commit(&"c3".repeat(8));
+        assert_eq!((v.commit, v.focus), (2, Focus::Log));
+
+        let mut v = sample();
+        v.selected = 3;
+        v.select_commit(&"f6".repeat(8));
+        assert_eq!((v.commit, v.focus), (0, Focus::Repos), "no log yet: the request waits");
+        v.set_log((None, "/home/p/src/notes".into()), Ok(vec![commit("f6", "2026-12-24", "", "x", &[])]));
+        assert_eq!(v.focus, Focus::Repos, "another repository's log does not answer it");
+        v.set_log(
+            (None, "/home/p/src/web".into()),
+            Ok(vec![commit("g7", "2026-12-24", "", "y", &["f6"]), commit("f6", "2026-12-23", "", "x", &[])]),
+        );
+        assert_eq!((v.commit, v.focus), (1, Focus::Log));
+    }
+
+    #[test]
+    fn a_commit_missing_from_the_log_or_a_moved_selection_drops_the_request() {
+        let mut v = sample();
+        v.select_commit(&"zz".repeat(8));
+        assert_eq!((v.commit, v.focus), (0, Focus::Repos));
+
+        let mut v = sample();
+        v.selected = 3;
+        v.select_commit(&"g7".repeat(8));
+        let _ = v.key("up", false, 120, 30);
+        v.set_log((None, "/home/p/src/notes".into()), Ok(vec![commit("g7", "2026-12-24", "", "y", &[])]));
+        assert_eq!((v.commit, v.focus), (0, Focus::Repos), "the person moved: the request is gone");
+    }
+
+    #[test]
     fn the_merge_row_of_the_log_shows_the_hollow_dot_in_the_dim_grey() {
         let g = greys();
         let rows = sample().draw(120, 12, g);
@@ -3239,7 +3294,7 @@ pub(crate) mod tests {
         v.type_text("g2-w");
         let line = text_of(&v.draw(120, 14, greys()), 2);
         assert!(line.contains("new worktree branch: g2-w▏ · Enter: add at "), "{line}");
-        assert!(line.contains("api-wt/g2-w"), "{line}");
+        assert!(line.contains(&format!("api-wt{}g2-w", std::path::MAIN_SEPARATOR)), "{line}");
         let k = v.key("enter", false, 120, 14);
         assert_eq!(k, Key::AddWorktree(top.clone(), "g2-w".into(), "/home/p/src/api-wt/g2-w".into()));
         v.did(Ok(()));
