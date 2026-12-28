@@ -255,9 +255,19 @@ function Run-CliUtf8([string[]]$Arguments) {
     $psi.Environment["HAETTY_LOG"] = "warn"
     $cli = [System.Diagnostics.Process]::Start($psi)
     try {
-        $txt = $cli.StandardOutput.ReadToEnd()
-        [void]$cli.WaitForExit(10000)
-        [string]$txt
+        $outTask = $cli.StandardOutput.ReadToEndAsync()
+        $ended = $cli.WaitForExit(30000)
+        if (-not $ended) {
+            try { $cli.Kill() } catch {}
+            [void]$cli.WaitForExit(5000)
+            Bad "haetty cli" "timed out after 30 s ($($Arguments -join ' '))"
+            return ""
+        }
+        if ($outTask.Wait(5000)) {
+            return [string]$outTask.Result
+        }
+        Bad "haetty cli" "stdout stayed open for 5 s ($($Arguments -join ' '))"
+        ""
     } finally {
         $cli.Dispose()
     }
@@ -345,12 +355,25 @@ function Last-TsvLines {
         try { @((New-Object IO.StreamReader $fs, ([Text.Encoding]::UTF8)).ReadToEnd() -split "`r?`n") } finally { $fs.Dispose() }
     } catch { @() }
 }
+function Width-Column([string[]]$Lines) {
+    $mark = [string][char]35
+    $head = @($Lines | Where-Object { $_.StartsWith($mark) -and $_.Contains("Columns: ") } | Select-Object -First 1)
+    if (-not $head.Count) { return 13 }
+    $names = @($head[0].Substring($head[0].IndexOf("Columns: ") + 9) -split ', ')
+    for ($idx = 0; $idx -lt $names.Count; $idx++) {
+        if ($names[$idx].StartsWith("width")) { return $idx }
+    }
+    13
+}
 function Col14([string]$TabName) {
-    foreach ($ln in @(Last-TsvLines)) {
-        if (-not $ln -or $ln.StartsWith(([string][char]35))) { continue }
+    $lines = @(Last-TsvLines)
+    $at = Width-Column $lines
+    $mark = [string][char]35
+    foreach ($ln in $lines) {
+        if (-not $ln -or $ln.StartsWith($mark)) { continue }
         $cols = $ln -split "`t"
         if ($cols[0] -ceq $TabName) {
-            if ($cols.Count -ge 14) { return $cols[13] }
+            if ($cols.Count -gt $at) { return $cols[$at] }
             return ""
         }
     }
@@ -371,7 +394,7 @@ function Scr([string]$SessionId) {
 }
 function Auto-Width5([object]$Sess) {
     $pty = if ($Sess) { "$($Sess.pty)" } else { "" }
-    $sysHost = ($pty -cne "") -and (-not $pty.StartsWith("conpty embedded")) -and ($pty -cne "unix-pty")
+    $sysHost = $pty.StartsWith("conpty in-box conhost")
     1 + 2 + 2 + $(if ($sysHost) { 2 } else { 0 }) + 5 + 1
 }
 
@@ -391,7 +414,7 @@ function Typ([int]$GuiId, [string]$Text, [int]$WaitMs = 450) {
 }
 function Pal([int]$GuiId, [string]$Query) {
     K $GuiId "ctrl+shift+p" 350
-    Typ $GuiId $Query 300
+    QK $GuiId $Query 300
     K $GuiId "enter" 600
 }
 function Name-Tab([int]$GuiId, [string]$TabName) {
@@ -419,19 +442,22 @@ function Read-Geom([int]$GuiId) {
     $padX = [int][Math]::Round(10.0 * $scaleVal, [MidpointRounding]::AwayFromZero)
     $padY = [int][Math]::Round(6.0 * $scaleVal, [MidpointRounding]::AwayFromZero)
     if ($cc -le 0 -or $rr -le 0 -or $askedW -le (2 * $padX) -or $askedH -le (2 * $padY)) { return $false }
-    $cw = [int](($askedW - (2 * $padX)) / $cc)
-    $ch = [int](($askedH - (2 * $padY)) / $rr)
+    $cw = [int][Math]::Floor(($askedW - (2 * $padX)) / [double]$cc)
+    $ch = [int][Math]::Floor(($askedH - (2 * $padY)) / [double]$rr)
     if ($cw -le 0 -or $ch -le 0) { return $false }
     $sz = Quiet-Size $GuiId
     if (-not $sz -or $sz[0] -le 0 -or $sz[1] -le 0) { return $false }
-    $ox = [int]([Math]::Max(0, $sz[0] - ($cc * $cw)) / 2)
-    $oy = [int]([Math]::Max(0, $sz[1] - ($rr * $ch)) / 2)
-    $script:CW = $cw; $script:CH = $ch; $script:OX = $ox; $script:OY = $oy; $script:TY = [int]($oy + ($ch / 2))
+    if ($sz[0] -ne $askedW -or $sz[1] -ne $askedH) {
+        throw "tabwidth.ps1: window client size $($sz[0])x$($sz[1]) px differs from asked ${askedW}x${askedH} px for ${cc}x${rr} at scale $scaleVal"
+    }
+    $ox = [int][Math]::Floor([Math]::Max(0, $sz[0] - ($cc * $cw)) / 2.0)
+    $oy = [int][Math]::Floor([Math]::Max(0, $sz[1] - ($rr * $ch)) / 2.0)
+    $script:CW = $cw; $script:CH = $ch; $script:OX = $ox; $script:OY = $oy; $script:TY = [int]($oy + [Math]::Floor($ch / 2.0))
     Write-Host "INFO window $($sz[0])x$($sz[1]) px, ${cc}x${rr} cells of ${cw}x${ch}, origin ${ox},${oy}, row0_y=$($script:TY)"
     $true
 }
 function Col-X([int]$Col) {
-    [int]($script:OX + ($Col * $script:CW) + ($script:CW / 2))
+    [int]($script:OX + ($Col * $script:CW) + [Math]::Floor($script:CW / 2.0))
 }
 function At-Col([int]$GuiId, [int]$Col, [int]$WaitMs = 350) {
     try { Quiet-Move $GuiId (Col-X $Col) $script:TY 0 $WaitMs } catch { Abort-Input "move" "col $Col -> $($_.Exception.Message)" }
@@ -498,12 +524,12 @@ try {
 
     $W1 = Auto-Width5 $sListA[0]
     $bodyCol = $W1 + 3
-    Write-Host "INFO (A) automatic width of alpha W1=$W1 cells (from session pty '$($sListA[0].pty)'); posted moves trigger WM_MOUSELEAVE on the quiet desktop, which leaves haetty's logged cursor decision intact"
+    Write-Host "INFO (A) automatic width of alpha W1=$W1 cells (from session pty '$($sListA[0].pty)'); posted moves may trigger WM_MOUSELEAVE on the quiet desktop, which leaves haetty's logged cursor decision intact"
 
     At-Col $g 4
     At-Col $g ($W1 - 1)
     if ((Logged "pointer: ColResize") -ge 1) {
-        Ok "(A) haetty's cursor decision after a posted move to tab 1's right edge: pointer: ColResize logged (WM_MOUSELEAVE follows on the quiet desktop without resetting self.cursor; real OS cursor glyph not measured)"
+        Ok "(A) haetty's cursor decision after a posted move to tab 1's right edge: pointer: ColResize logged (WM_MOUSELEAVE may follow on the quiet desktop without resetting self.cursor; real OS cursor glyph not measured)"
     } else {
         Bad "(A) cursor" (Last-PointerLog)
     }
@@ -515,12 +541,10 @@ try {
         Bad "(A) cursor back" (Last-PointerLog)
     }
 
-    $dw0 = Logged "title bar: drag_window"
-    $mx0 = Logged "double click -> maximized"
     Drag-Col $g ($W1 - 1) 6
     $baseA = Grip-Base 1
     if ($baseA -ceq "$W1") {
-        Ok "(A) haetty's grip decision after a posted press on the edge: grips tab 1 at its automatic width $W1"
+        Ok "(A) haetty's grip decision after a posted press on the edge: grips tab 1 at its automatic width $W1 (OS hit test not measured)"
     } else {
         Bad "(A) grip" "got '$baseA', want '$W1'"
     }
@@ -539,11 +563,7 @@ try {
     } else {
         Bad "(A) saved width" "column 14 of alpha: '$(Col14 'alpha')'"
     }
-    if ((Logged "title bar: drag_window") -eq $dw0) {
-        Ok "(A) the posted press on the edge did not start a window drag"
-    } else {
-        Bad "(A) window drag" "drag_window count grew from $dw0"
-    }
+    Write-Host "INFO (A) skipped on Windows: title bar: drag_window absence check after an edge press does not apply because Decorations::Integrated maps to Native on Windows (that log line is never written)"
     if ((Last-PointerLog) -cmatch 'Default') {
         Ok "(A) haetty's cursor decision after the posted release below row 0: pointer: Default logged again"
     } else {
@@ -562,14 +582,14 @@ try {
     Press-AtCol $g $bodyCol
     Typ $g "M1" 500
     if ((Scr $S1).Contains("M1")) {
-        Ok "(A) haetty's hit decision after a posted press at column $bodyCol (bravo's body before): selects the wider tab 1"
+        Ok "(A) haetty's hit decision after a posted press at column $bodyCol (bravo's body before): selects the wider tab 1 (OS hit test not measured)"
     } else {
         Bad "(A) wider select" (Scr $S2)
     }
 
     Double-AtCol $g ($W1 + 6 - 1)
     if ((Logged "tab width: tab 1 automatic (double click)") -eq 1) {
-        Ok "(A) posted double click on the edge: haetty sets tab 1 automatic again"
+        Ok "(A) posted double click on the edge: haetty sets tab 1 automatic again (OS hit test not measured)"
     } else {
         Bad "(A) double click" ((Win-Logs | Where-Object { $_.Contains("tab width:") } | Select-Object -Last 3) -join " | ")
     }
@@ -579,16 +599,12 @@ try {
     } else {
         Bad "(A) saved automatic" "column 14 of alpha: '$alphaCol14'"
     }
-    if (((Logged "double click -> maximized") -eq $mx0) -and ((Logged "title bar: drag_window") -eq $dw0)) {
-        Ok "(A) the posted double click on the edge neither maximized nor moved the window"
-    } else {
-        Bad "(A) double maximize" "mx=$(Logged 'double click -> maximized') dw=$(Logged 'title bar: drag_window')"
-    }
+    Write-Host "INFO (A) skipped on Windows: integrated title-bar double-click maximize/drag absence check on the edge does not apply because Decorations::Integrated maps to Native on Windows"
 
     Press-AtCol $g $bodyCol
     Typ $g "M2" 500
     if ((Scr $S2).Contains("M2") -and (-not (Scr $S1).Contains("M2"))) {
-        Ok "(A) column $bodyCol is bravo's again and haetty selects bravo after a posted press on its body"
+        Ok "(A) column $bodyCol is bravo's again and haetty selects bravo after a posted press on its body (OS hit test not measured)"
     } else {
         Bad "(A) body select" "S2='$(Scr $S2)' S1='$(Scr $S1)'"
     }
@@ -640,7 +656,7 @@ try {
     try { Track-RunProcs } catch {}; Capture-Children
     $sListB = @(Sessions-Ordered)
     $T1 = Sid 1; $T2 = Sid 2; $T3 = Sid 3
-    $LC = [int](($CC - 1) / 2)
+    $LC = [int][Math]::Floor(($CC - 1) / 2.0)
     $RX = $LC + 1
     $WB = Auto-Width5 $sListB[1]
     if ($T3 -and ($null -ne (Col14 "delta")) -and ($null -ne (Col14 "echo"))) {
@@ -675,7 +691,7 @@ try {
     Press-AtCol $g ($RX + 3)
     Typ $g "R2" 500
     if ((Scr $T2).Contains("R2")) {
-        Ok "(B) haetty selects delta and focuses the right pane after a posted press on delta's body"
+        Ok "(B) haetty's hit decision selects delta and focuses the right pane after a posted press on delta's body (OS hit test not measured)"
     } else {
         Bad "(B) select" (Scr $T2)
     }
