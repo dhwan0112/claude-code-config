@@ -7,3 +7,9 @@ crates/haetty-cc/src/proxy.rs
 crates/haetty-daemon/src/roles.rs
 tools/install-stable.sh
 tools/install-stable.ps1
+crates/haetty-gui/src/sudo/
+crates/haetty-gui/src/app_sudo.rs
+crates/haetty-gui/src/sudocli.rs
+crates/haetty-daemon/src/sudo.rs
+crates/haetty-gui/src/keychain/
+crates/haetty-gui/src/app_keychain.rs
