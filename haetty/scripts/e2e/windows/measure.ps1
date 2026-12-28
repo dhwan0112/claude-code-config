@@ -296,6 +296,7 @@ function Status-Obj {
 }
 function Daemon-Pid {
     $st = Status-Obj
+    if ($null -eq $st) { return -1 }
     if ($st -and $st.daemon_pid) {
         $dp = [int]$st.daemon_pid
         Track-Under $dp $script:RunStart
@@ -487,8 +488,8 @@ try {
     Stop-Case 0
     $rem = @($script:OwnedByPid.Values | Where-Object { try { -not $_.HasExited } catch { $false } })
     $liveD = Daemon-Pid
-    if ($rem.Count -gt 0 -or $liveD -gt 0) {
-        Write-Host "measure.ps1: leftover processes ($($rem.Count) owned, daemon=$liveD)"
+    if ($rem.Count -gt 0 -or $liveD -ne 0) {
+        Write-Host "measure.ps1: leftover processes ($($rem.Count) owned, daemon $(if ($liveD -lt 0) { 'unknown: haetty status could not be read' } else { $liveD }))"
         $rc = 1
     }
     foreach ($pr in @($script:OwnedByPid.Values)) {
