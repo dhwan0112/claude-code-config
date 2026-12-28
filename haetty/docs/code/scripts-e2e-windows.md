@@ -658,8 +658,9 @@ $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File strip.ps1 -Exe C:\.
 ```
 
 - `haetty-headless.exe` must be beside haetty.exe. A cmd tab in a fixture repository of four commits, a window of 200 columns; the checks and their letters (a) to (e) are `strip.sh`'s, with `mouseprog.exe` of `kit.ps1` in place of `select-prog.py`.
-- More than on Linux: in the Git screen a commit row opened, Esc goes back to the repositories and a second Esc closes it, and the frame during the drag of the line differs from the one before it.
-- Frames in the run folder: `strip-narrow.ppm`, `strip-wide.ppm`, `strip-outline.ppm`.
+- More than on Linux: in the Git screen a commit row opened, Esc goes back to the repositories and a second Esc closes it, and the frame during the drag of the line differs from the one taken right before the drag.
+- Less than on Linux: the drag goes straight to column 25; `strip.sh` goes to column 30 and comes back to 25 before the release.
+- Frames in the run folder: `strip-narrow.ppm`, `strip-wide.ppm`, `strip-before-drag.ppm`, `strip-outline.ppm`.
 
 ### `scripts/e2e/windows/tabs.ps1`
 

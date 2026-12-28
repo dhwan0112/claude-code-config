@@ -80,13 +80,14 @@ try {
     if ((Mouse-Text) -eq $m2 -and (Resizes) -eq $r0) { Ok "(d) a click on the strip's line sends nothing and resizes nothing" } else { Bad "line click" "$((Resizes) - $r0) resizes; $(Mouse-Shown)" }
 
     $script:Held = ""
+    Snap "strip-before-drag"
     Quiet-Drag $script:Gui.Id (Cell-X 11) (Cell-Y 8) (Cell-X 25) (Cell-Y 8) -WaitMs 1000 -BeforeRelease {
         Start-Sleep -Milliseconds 800
         $script:Held = "$((Resizes) - $r0) lines, $(Grid)"
         Snap "strip-outline"
     }
     if ($script:Held -eq "0 lines, 188x30") { Ok "(e) while the line is dragged only an outline moves: no resize, the grid is unchanged" } else { Bad "drag early resize" $script:Held }
-    if (Same-Left "strip-narrow" "strip-outline") { Bad "outline" "the frame during the drag is the frame before" } else { Ok "(e) the frame during the drag is not the one before it" }
+    if (Same-Left "strip-before-drag" "strip-outline") { Bad "outline" "the frame during the drag is the frame before" } else { Ok "(e) the frame during the drag is not the one right before it: the outline is drawn" }
     if (Grid-Is "174x30") { Ok "(e) released at column 25: the strip is 26 columns wide, the session has 174x30" } else { Bad "drag grid" (Grid) }
     $n = (Resizes) - $r0
     if ($n -eq 1) { Ok "(e) the drag's release: exactly one resize line" } else { Bad "drag resize" "$n" }
