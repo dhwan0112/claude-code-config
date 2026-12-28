@@ -965,6 +965,31 @@ $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File panes.ps1 -Exe C:\.
 - Not ported: section (3) pointer click focus checks (skipped with an `INFO` line in quiet mode) and the frame PNG
   dumps.
 
+### `scripts/e2e/windows/remote-start-refused.ps1`
+
+Windows quiet-desktop twin of `scripts/e2e/remote-start-refused.sh` (waiting item 93, `1ae7c60c`). Runs while the PC
+is in use on a quiet desktop (`HAETTY_E2E_QUIET=1`, `Start-Quiet`, `Quiet-Chord`, `Quiet-Type`); no key or pointer
+input is sent to the desktop in use, and no real `~/.ssh` or installed haetty is touched.
+
+```text
+$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File remote-start-refused.ps1 -Exe C:\...\haetty.exe
+```
+
+- Requires Git for Windows `sshd.exe` (`<Git>\usr\bin\sshd.exe`); exits 0 with `SKIP` when absent.
+- Copies `-Exe` (and `haetty-headless.exe` if beside it) into `$W\bin\` (`-ErrorAction Stop`), starts an isolated
+  loopback `sshd` through `sshd.ps1` (`test-r`, `dev` instance, throwaway keys, `HAETTY_SSH_CONFIG`), creates a
+  minimal git repo in `rhome\repo`, and runs with `window-padding-x = 0`, `window-padding-y = 0`,
+  `window-padding-balance = false`, and `HAETTY_DUMP_FRAME`.
+- Provokes the refused remote tab start directly via the Windows remote daemon refusing `/bin/sh` (no product change
+  and no mount namespace needed). Reads the bottom/note row from `HAETTY_DUMP_FRAME` (`P6` PPM) as a per-cell ink
+  pattern (`#` / `.`) derived from `frame.w / cols` and `frame.h / rows` (zero fixed pixels), requiring a non-empty
+  pattern that differs from the pre-refusal row.
+- Covers the 7 portable checks (#1–#5, #8, #10, plus the "Enter triggers exactly one retry" half of #7) plus the
+  zero-visible-window and leftover checks (using `own.ps1` held handles and asynchronous `ReadToEndAsync()` before
+  bounded waits; outermost `try`/`catch` and `exit (Get-HaettyFailed)`).
+- Skips #6, #9, and the "remote tab starts and runs a command" half of #7 with `INFO` lines because a Windows remote
+  daemon unconditionally refuses `/bin/sh` today.
+
 Quiet mode (`lib.ps1`): with `HAETTY_E2E_QUIET=1`, `Start-Gui` and `kit.ps1`'s `Open-Gui` start the window on the
 desktop `haetty-e2e-quiet-PID` (`Start-Quiet` of `quiet.ps1`), `Require-Idle` does not wait for an idle desktop,
 input of the person does not stop the script, and `Keys` and `Palette` post their keys to that window (`Quiet-Keys`).
