@@ -6,9 +6,10 @@ use std::time::{Duration, Instant};
 use haetty_cc::msg::Mode;
 use haetty_daemon::{Config, HostPolicy};
 use haetty_proto::paths::Endpoint;
+#[cfg(unix)]
+use haetty_proto::wire::Attention;
 use haetty_proto::wire::{
-    Attention, ClientMsg, CreateSpec, Grid, Origin, ProgramKind, ProgramSource, ProgramState, Secret, SessionInfo,
-    SessionState,
+    ClientMsg, CreateSpec, Grid, Origin, ProgramKind, ProgramSource, ProgramState, Secret, SessionInfo, SessionState,
 };
 use haetty_proto::{Client, ObserverClient, Role};
 use haetty_testkit::platform::{os, shell};
@@ -185,12 +186,14 @@ fn a_report_that_is_not_json_or_names_no_program_changes_nothing() {
     haetty_testkit::remove_dir_all(&dir);
 }
 
+#[cfg(unix)]
 fn proxy_shell() -> CreateSpec {
     let mut sp = spec(os("exec sleep 60", "Start-Sleep 60"));
     sp.claude_integration = true;
     sp
 }
 
+#[cfg(unix)]
 #[test]
 fn a_program_report_never_sets_claude_attention_or_asking_or_creates_a_claude_in_a_proxy_tab() {
     let dir = tmp("proxy");
@@ -213,14 +216,11 @@ fn a_program_report_never_sets_claude_attention_or_asking_or_creates_a_claude_in
     assert!(!events(&dir).contains("claude_started"), "no Claude started");
     assert!(!events(&dir).lines().any(|l| l.split('\t').nth(2) == Some("attention")));
 
-    #[cfg(unix)]
-    {
-        let other = gui.create(proxy_shell()).unwrap();
-        report(&rep, &other, "PermissionRequest", ask);
-        assert_eq!(info(&gui, &other).attention, Attention::Ask, "the same event without a prefix is Claude's");
-        assert!(events(&dir).contains("claude_started"));
-        gui.close(&other).unwrap();
-    }
+    let other = gui.create(proxy_shell()).unwrap();
+    report(&rep, &other, "PermissionRequest", ask);
+    assert_eq!(info(&gui, &other).attention, Attention::Ask, "the same event without a prefix is Claude's");
+    assert!(events(&dir).contains("claude_started"));
+    gui.close(&other).unwrap();
     gui.close(&id).unwrap();
     assert!(gui.sync(Duration::from_secs(5)));
     haetty_testkit::remove_dir_all(&dir);
