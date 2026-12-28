@@ -32,6 +32,17 @@
 
 - Windows. `Console::start` makes the three ends of ssh's pipes inheritable for the moment between its `SetHandleInformation` and its `CreateProcessW`. A `std::process::Command` spawn on another thread of the window in that moment (a host probe, a link, the daemon start, another tab's bridge) got those ends too and kept the link's standard output and error from ending until it ended itself (measured 235 of 2,000 rounds with `examples/console_inherit.rs`). `Console::start` and the window's own starts (`Spawned::start_with`, the daemon start, the Hosts probes, links, new windows, the updater's start, git, `gh` and the shell search) now take one process-wide lock (`haetty_pty::starting`, `SpawnSerial::spawn_serial`) for that moment. Tested on Windows (`a_program_started_at_the_same_time_does_not_keep_the_link_open`, `a_console_start_waits_for_a_start_that_is_under_way`); a real remote tab is not. Unix: unchanged.
 
+## After 0.13.0, on `main`, not released: `integration off` on Windows (2026-12-19)
+
+- A `claude` that runs under a shell tab without haetty's integration (an absolute path, an alias, another `claude`
+  first on PATH) now gets the sidebar line "claude is running without haetty's integration" and the session browser's
+  state `integration off` on Windows too. On Windows the line means "a claude runs under this tab's shell", not "in
+  front": a Toolhelp snapshot of the shell's descendants on a worker thread (nothing on the UI thread, no protocol
+  change, no new crate), the image path through the same test as everywhere, the npm form by the command line of the
+  `node`. haetty's own proxy and what it started never count. Not seen: a claude in another console window, in
+  `wsl.exe` or over `ssh`, or below a process that has ended. Linux unchanged. The decision's tests
+  pass on Windows, one of them on real processes. `sessions.ps1` was not run yet.
+
 ## After 0.13.0, on `main`, not released: a queue of tasks, `haetty orch` (stage OQ1, off by default)
 
 No protocol change, no screen. Records `docs/history/2026-12-25-orch.md` and design/27 (design/22 on its branch);
