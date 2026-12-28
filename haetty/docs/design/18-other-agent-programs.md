@@ -151,7 +151,8 @@ times out after 1 second; only some of the 14 events shown):
 **Risks to weigh.** The hook name `haetty` and the merge could collide with a name of the person's own (the plan would
 say so and stop). A new haetty path (an update) would need a rewrite; Codex would then mark the changed hook as
 untrusted until reviewed again. On Windows the command quoting for `cmd.exe` and the `commandWindows` key are unverified.
-agy's behaviour with empty stdout is inferred (upstream doc), and the environment inheritance is inferred.
+That agy needs the `{}` the command prints is inferred from the upstream doc: its behaviour with empty stdout is not
+confirmed, and item 105 decides after one run with a real agy. The environment inheritance is inferred too.
 
 **Recommendation.** Keep §18.5 point 6: the person's own lines, shown in the README. Approve §18.7 only if copying the
 lines by hand proves a burden.
