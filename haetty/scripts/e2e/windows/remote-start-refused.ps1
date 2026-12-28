@@ -279,10 +279,10 @@ try {
 
     $hostsBefore = Count-Matches 'hosts: \d+ rows'
     Send-Quiet { Quiet-Chord $pr.Id "ctrl+shift+p" 400 }
-    Send-Quiet { Quiet-Type $pr.Id "SSH: connect" 300 }
+    Send-Quiet { Quiet-Keys $pr.Id "SSH: connect" 300 }
     Send-Quiet { Quiet-Chord $pr.Id "enter" 600 }
     [void](Wait-For 20 { (Count-Matches 'hosts: \d+ rows') -gt $hostsBefore })
-    Send-Quiet { Quiet-Type $pr.Id "/" 250 }
+    Send-Quiet { Quiet-Keys $pr.Id "/" 250 }
     Send-Quiet { Quiet-Type $pr.Id "test-r" 300 }
     Send-Quiet { Quiet-Chord $pr.Id "enter" 300 }
     Send-Quiet { Quiet-Chord $pr.Id "enter" 1000 }
