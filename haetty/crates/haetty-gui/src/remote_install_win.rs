@@ -101,9 +101,17 @@ pub fn looks_like_windows(out: &str, err: &str) -> bool {
         "is not recognized as an internal or external command",
         "is not recognized as the name of a cmdlet",
         "CommandNotFoundException",
+        "is not a valid statement separator",
+        "InvalidEndOfLine",
     ]
     .iter()
     .any(|s| all.contains(s))
+}
+
+pub fn shell_maybe(host: &str) -> String {
+    format!(
+        "if {host} is Windows with its own OpenSSH, set ssh-host.{host}.shell = cmd (or powershell) in the config file"
+    )
 }
 
 pub fn shell_hint(host: &str) -> String {
@@ -111,6 +119,8 @@ pub fn shell_hint(host: &str) -> String {
         "{host}: this looks like Windows' OpenSSH: set ssh-host.{host}.shell = cmd (or powershell) in the config file: nothing is installed"
     )
 }
+
+const MOVE: &str = "function Move-Haetty($from, $to) {\n  $t = [Diagnostics.Stopwatch]::StartNew()\n  while ($true) {\n    try { [IO.Directory]::Move($from, $to); return }\n    catch {\n      $e = $_.Exception\n      while ($e.InnerException) { $e = $e.InnerException }\n      if (($e -is [UnauthorizedAccessException] -or $e -is [IO.IOException]) -and $t.ElapsedMilliseconds -lt 2000) { Start-Sleep -Milliseconds 100 } else { throw }\n    }\n  }\n}\n";
 
 fn partial(name: &str) -> String {
     format!("$p = Join-Path $root '.{name}.partial'\n")
@@ -162,7 +172,7 @@ pub fn finish(name: &str, files: &[String]) -> String {
     script(
         "finish",
         &format!(
-            "{}$d = Join-Path $root '{name}'\nforeach ($n in @({})) {{ (Get-Item -LiteralPath (Join-Path $p $n)).IsReadOnly = $true }}\nif (Test-Path -LiteralPath $d) {{ exit 4 }}\nRename-Item -LiteralPath $p -NewName '{name}'\n",
+            "{MOVE}{}$d = Join-Path $root '{name}'\nforeach ($n in @({})) {{ (Get-Item -LiteralPath (Join-Path $p $n)).IsReadOnly = $true }}\nif (Test-Path -LiteralPath $d) {{ exit 4 }}\nMove-Haetty $p $d\n",
             partial(name),
             list(&all)
         ),
@@ -178,9 +188,9 @@ pub fn link(name: &str, activate: bool) -> String {
         "$l = Join-Path $root 'current'\n$d = Join-Path $root '{name}'\n$c = Get-Item -LiteralPath $l -Force -ErrorAction SilentlyContinue\nif (-not $c) {{ New-Item -ItemType Junction -Path $l -Target $d | Out-Null; 'set'; exit 0 }}\n"
     );
     let tail = if activate {
-        "if ($c.LinkType -ne 'Junction') { 'notfile'; exit 0 }\n$n = Join-Path $root ('current.new.' + $PID)\nNew-Item -ItemType Junction -Path $n -Target $d | Out-Null\n[IO.Directory]::Delete($l)\nRename-Item -LiteralPath $n -NewName 'current'\n'set'\n"
+        format!("{MOVE}if ($c.LinkType -ne 'Junction') {{ 'notfile'; exit 0 }}\n$old = [string]($c.Target | Select-Object -First 1)\n$n = Join-Path $root ('current.new.' + $PID)\nNew-Item -ItemType Junction -Path $n -Target $d | Out-Null\n[IO.Directory]::Delete($l)\ntry {{ Move-Haetty $n $l }}\ncatch {{\n  if (-not (Test-Path -LiteralPath $l)) {{ New-Item -ItemType Junction -Path $l -Target $old | Out-Null }}\n  [IO.Directory]::Delete($n)\n  throw\n}}\n'set'\n")
     } else {
-        "'kept'\n"
+        "'kept'\n".to_string()
     };
     script("link", &format!("{head}{tail}"))
 }
@@ -297,7 +307,8 @@ mod tests {
         let f = finish(n, &files());
         assert!(f.contains("'INSTALLED'") && f.contains(".IsReadOnly = $true"), "{f}");
         let free = f.find("if (Test-Path -LiteralPath $d) { exit 4 }").unwrap();
-        assert!(free < f.find("Rename-Item").unwrap(), "{f}");
+        assert!(free < f.find("Move-Haetty $p $d").unwrap(), "{f}");
+        assert!(!f.contains("Rename-Item"), "{f}");
         assert!(discard(n).contains("Remove-Item -LiteralPath $p -Recurse -Force"));
         assert!(!discard(n).contains("Join-Path $root '0.8.0-1a2b3c4d5e6f'"));
     }
@@ -309,11 +320,30 @@ mod tests {
         let swap = link("v1", true);
         let junction = swap.find("if ($c.LinkType -ne 'Junction') { 'notfile'; exit 0 }").unwrap();
         assert!(junction < swap.find("[IO.Directory]::Delete($l)").unwrap(), "{swap}");
-        assert!(swap.contains("('current.new.' + $PID)") && swap.contains("-NewName 'current'"), "{swap}");
+        assert!(swap.contains("('current.new.' + $PID)") && swap.contains("try { Move-Haetty $n $l }"), "{swap}");
+        let restore = swap.find("New-Item -ItemType Junction -Path $l -Target $old").unwrap();
+        assert!(swap.find("$old = [string]($c.Target").unwrap() < swap.find("[IO.Directory]::Delete($l)").unwrap());
+        assert!(swap.rfind("catch {").unwrap() < restore && restore < swap.rfind("'set'").unwrap(), "{swap}");
         for s in [&keep, &swap] {
             assert!(s.contains("if (-not $c) { New-Item -ItemType Junction -Path $l -Target $d"), "{s}");
             assert!(!s.contains("-Recurse"), "{s}");
         }
+    }
+
+    #[test]
+    fn a_rename_held_by_another_process_is_tried_again_for_two_seconds_like_the_layout_s() {
+        for s in [finish("v1", &files()), link("v1", true)] {
+            assert!(s.starts_with("$haettyStep = "), "{s}");
+            assert!(s.contains("function Move-Haetty($from, $to)"), "{s}");
+            assert!(s.contains("[IO.Directory]::Move($from, $to)"), "{s}");
+            assert!(s.contains("$e -is [UnauthorizedAccessException] -or $e -is [IO.IOException]"), "{s}");
+            assert!(
+                s.contains("$t.ElapsedMilliseconds -lt 2000") && s.contains("Start-Sleep -Milliseconds 100"),
+                "{s}"
+            );
+            assert!(s.contains("} else { throw }"), "{s}");
+        }
+        assert!(!link("v1", false).contains("Move-Haetty"));
     }
 
     #[test]
@@ -372,6 +402,14 @@ mod tests {
         assert!(looks_like_windows("", "'uname' is not recognized as an internal or external command,\r\n"));
         assert!(looks_like_windows("", "uname : The term 'uname' is not recognized as the name of a cmdlet"));
         assert!(looks_like_windows("+ FullyQualifiedErrorId : CommandNotFoundException", ""));
+        let ps51 = "At line:1 char:11\r\n+ uname -sm && { getconf GNU_LIBC_VERSION 2>/dev/null || ldd --vers ...\r\n+           ~~\r\nThe token '&&' is not a valid statement separator in this version.\r\n    + CategoryInfo          : ParserError: (:) [], ParentContainsErrorRecordException\r\n    + FullyQualifiedErrorId : InvalidEndOfLine\r\n";
+        assert!(looks_like_windows("", ps51));
+        assert!(!looks_like_windows(
+            "",
+            "'uname'\u{c740}(\u{b294}) \u{b0b4}\u{bd80} \u{b610}\u{b294} \u{c678}\u{bd80} \u{ba85}\u{b839}"
+        ));
+        let m = shell_maybe("kdh02");
+        assert_eq!(m, "if kdh02 is Windows with its own OpenSSH, set ssh-host.kdh02.shell = cmd (or powershell) in the config file");
         assert!(!looks_like_windows("", "sh: 1: uname: not found"));
         assert!(!looks_like_windows("", "Permission denied (publickey)."));
         let h = shell_hint("kdh02");

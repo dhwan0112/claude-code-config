@@ -48,9 +48,28 @@ def clear(p):
         shutil.rmtree(p)
 
 
+CLIXML = (
+    '#< CLIXML\r\n<Objs Version="1.1.0.1" xmlns="http://schemas.microsoft.com/powershell/2004/04">'
+    '<S S="Error">Access to the path &apos;haetty&apos; is denied._x000D__x000A_</S>'
+    '<S S="Error">At line:12 char:1_x000D__x000A_</S></Objs>'
+)
+
+PS51 = (
+    "At line:1 char:11\r\n+ uname -sm && { getconf GNU_LIBC_VERSION 2>/dev/null || ldd --vers ...\r\n"
+    "+           ~~\r\nThe token '&&' is not a valid statement separator in this version.\r\n"
+    "    + CategoryInfo          : ParserError: (:) [], ParentContainsErrorRecordException\r\n"
+    "    + FullyQualifiedErrorId : InvalidEndOfLine\r\n"
+)
+
+KO = "'uname'\uc740(\ub294) \ub0b4\ubd80 \ub610\ub294 \uc678\ubd80 \uba85\ub839, \uc2e4\ud589\ud560 \uc218 \uc788\ub294 \ud504\ub85c\uadf8\ub7a8, \ub610\ub294\r\n\ubc30\uce58 \ud30c\uc77c\uc774 \uc544\ub2d9\ub2c8\ub2e4.\r\n"
+
+
 def play(step, script, c):
     if not c.get("localappdata", True):
         sys.exit(3)
+    if c.get("clixml_on") == step:
+        sys.stderr.write(CLIXML)
+        sys.exit(1)
     root = os.path.join(STATE, "LocalAppData", "Programs", "haetty")
     if step == "exists":
         name = one(r"Join-Path \$root '([^']+)'\) -PathType Container", script)
@@ -75,7 +94,7 @@ def play(step, script, c):
     elif step == "finish":
         for n in words(script):
             os.chmod(os.path.join(part, n), 0o444)
-        name = one(r"-NewName '([^']+)'", script)
+        name = one(r"\$d = Join-Path \$root '([^']+)'", script)
         if os.path.lexists(os.path.join(root, name)):
             sys.exit(4)
         os.rename(part, os.path.join(root, name))
@@ -91,6 +110,9 @@ def play(step, script, c):
             out("kept")
         elif not os.path.islink(cur):
             out("notfile")
+        elif c.get("swap_fail"):
+            sys.stderr.write("Access to the path 'current.new.1' is denied.\r\n")
+            sys.exit(1)
         else:
             tmp = cur + ".new.1"
             os.symlink(name, tmp)
@@ -130,6 +152,12 @@ def main(args):
         record(args, "posix")
         if c.get("cmd_shell"):
             sys.stderr.write("'uname' is not recognized as an internal or external command,\r\n")
+            sys.exit(1)
+        if c.get("ps51"):
+            sys.stderr.write(PS51)
+            sys.exit(1)
+        if c.get("ko_cmd"):
+            sys.stderr.buffer.write(KO.encode("utf-8"))
             sys.exit(1)
         sys.stderr.write("fake: not a PowerShell step\n")
         sys.exit(127)

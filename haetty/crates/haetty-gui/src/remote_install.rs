@@ -461,8 +461,33 @@ pub(crate) fn run_limited(mut c: Command, who: &str, input: Option<&[u8]>, limit
     })
 }
 
+pub fn first_error_line(err: &str) -> String {
+    let text = match err.trim_start().strip_prefix("#< CLIXML") {
+        Some(xml) => {
+            let mut text = String::new();
+            let mut rest = xml;
+            while let Some(i) = rest.find("<S S=\"Error\">") {
+                let after = &rest[i + "<S S=\"Error\">".len()..];
+                let Some(j) = after.find("</S>") else { break };
+                text.push_str(&after[..j]);
+                rest = &after[j + "</S>".len()..];
+            }
+            text.replace("_x000D__x000A_", "\n")
+                .replace("_x000A_", "\n")
+                .replace("_x000D_", "")
+                .replace("&lt;", "<")
+                .replace("&gt;", ">")
+                .replace("&quot;", "\"")
+                .replace("&apos;", "'")
+                .replace("&amp;", "&")
+        }
+        None => err.to_string(),
+    };
+    text.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("").chars().take(120).collect()
+}
+
 fn failed(host: &str, what: &str, a: &Answer) -> String {
-    let why: String = a.err.lines().next().unwrap_or("").chars().take(120).collect();
+    let why = first_error_line(&a.err);
     let why = if why.is_empty() { String::new() } else { format!(": {why}") };
     format!("{host}: {what} failed (exit {}){why}", a.code)
 }
@@ -569,7 +594,8 @@ pub fn run(
                 Probed::Linux(parse_glibc(&a.out))
             }
             Ok(a) if win::looks_like_windows(&a.out, &a.err) => return fail(out, 2, win::shell_hint(host)),
-            Ok(a) => return fail(out, 1, failed(host, "uname -sm", &a)),
+            Ok(a) if a.code == 255 => return fail(out, 1, failed(host, "uname -sm", &a)),
+            Ok(a) => return fail(out, 1, format!("{}; {}", failed(host, "uname -sm", &a), win::shell_maybe(host))),
             Err(e) => return fail(out, 1, e),
         },
         Kind::Windows => match ssh(host, &win::command(&win::probe()), None) {
@@ -817,6 +843,17 @@ mod tests {
         assert_eq!(s, [("haetty".into(), "abc123".into()), ("LICENSE".into(), "def456".into())]);
         let w = parse_sums("abc123  haetty.exe\r\ndef456  LICENSE\r\n");
         assert_eq!(w, [("haetty.exe".into(), "abc123".into()), ("LICENSE".into(), "def456".into())]);
+    }
+
+    #[test]
+    fn the_first_error_line_is_read_through_powershell_s_clixml() {
+        assert_eq!(first_error_line("\n\nfirst\nsecond\n"), "first");
+        assert_eq!(first_error_line(""), "");
+        let clixml = "#< CLIXML\r\n<Objs Version=\"1.1.0.1\" xmlns=\"http://schemas.microsoft.com/powershell/2004/04\"><S S=\"Error\">Access to the path &apos;C:\\x&apos; is denied._x000D__x000A_</S><S S=\"Error\">At line:9 char:1_x000D__x000A_</S></Objs>";
+        assert_eq!(first_error_line(clixml), "Access to the path 'C:\\x' is denied.");
+        assert_eq!(first_error_line("#< CLIXML\r\n<Objs></Objs>"), "");
+        let long = "x".repeat(300);
+        assert_eq!(first_error_line(&long).len(), 120);
     }
 
     #[test]

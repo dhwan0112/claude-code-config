@@ -16,8 +16,12 @@ No protocol change, no screen, no protected file. Design `design/14-remote-daemo
   they are. The plan says what a daemon started over ssh lacks (Windows credentials), and on an administrator
   account that it runs elevated.
 
+- A rename on the host is tried again for 2 s when another program (an antivirus scan) holds the file, and a failed
+  `--activate` swap puts the old `current` back. A PowerShell error that arrives as CLIXML is shown as its text.
+
 **Changed.**
-- With `shell = posix` on a host that answers like cmd or PowerShell, the install stops and names the setting.
+- With `shell = posix` on a host that answers like cmd or PowerShell (Windows PowerShell 5.1 included), the install
+  stops and names the setting; any other failure of that probe but ssh's own names the setting as a possibility.
 - A Windows answer to `uname -sm` (a POSIX sshd on Windows: MSYS, Cygwin) is refused as not served, no longer as
   "not yet (PW)".
 

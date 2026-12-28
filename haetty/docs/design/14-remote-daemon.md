@@ -919,8 +919,8 @@ unknown one. The socket path and the "tailnet addresses" list come from test-onl
 Decision 7 of 2026-12-19 kept a Windows host bridge-only: `haetty remote install` refuses it, and the person installs
 haetty there by hand. On 2026-12-29 the person reopened it towards the change: "바꾸는 방향으로 설계 재고 승인"
 (record: [history/2026-12-29-remote-install-win.md](../history/2026-12-29-remote-install-win.md)). This section is the
-design thought through again. Nothing is built yet; the code follows on `haetty/remote-install-win` once the person
-has answered §14.15.9.
+design thought through again. It is built on `haetty/remote-install-win` (from `279d87af`), as the person decided in
+§14.15.9.
 
 ### 14.15.1 Which Windows host
 
@@ -966,8 +966,10 @@ has answered §14.15.9.
 | Mark of the Web | none | nothing written over ssh carries `Zone.Identifier` | no SmartScreen prompt from the copy; Defender scans as usual |
 
 When `shell` is `posix` (the default) and the probe fails the way cmd or PowerShell fails ("is not recognized",
-`CommandNotFoundException`), the error names the setting: `HOST: this looks like Windows' OpenSSH: set
-ssh-host.HOST.shell = cmd (or powershell)`. Nothing else is tried.
+`CommandNotFoundException`, or Windows PowerShell 5.1's parse error on `&&`), the error names the setting: `HOST: this
+looks like Windows' OpenSSH: set ssh-host.HOST.shell = cmd (or powershell)`. Any other failure of the POSIX probe
+but ssh's own (exit 255) adds the same setting as a possibility, since a Windows in another language words its
+errors differently. Nothing else is tried.
 
 ### 14.15.4 The steps
 
@@ -982,10 +984,12 @@ any login. Then, for a host whose `shell` is `cmd` or `powershell`:
    the Start menu and the registry are not touched.` For an elevated account one more line (§14.15.5).
 6. **The copy.** The folder of that name exists: left alone, as today. Else `.NAME.partial` (a leftover one removed
    first), each file and `INSTALLED` (`source=remote-install`) through stdin, the sha256 of each compared locally,
-   the files made read-only, the folder renamed to `NAME`. Any failure removes `.NAME.partial`.
+   the files made read-only, the folder renamed to `NAME` (tried again for 2 s on access denied or a sharing violation,
+   as the in-app update does: an antivirus scan may hold a new exe for a moment). Any failure removes `.NAME.partial`.
 7. **The link** `current`. Absent: a junction to `NAME` (`set`). Present and no `--activate`: kept, with the
-   `--activate` hint (`kept`). `--activate` and a junction: replaced by the layout's swap (`set`). A real folder: not
-   touched (`notfile`, an error). A daemon already running keeps running from its own version folder: the swap never
+   `--activate` hint (`kept`). `--activate` and a junction: replaced by the layout's swap (`set`), its rename tried
+   again for 2 s like the copy's; when it still fails, the old junction is made again before the error, so the host is
+   never left without `current`. A real folder: not touched (`notfile`, an error). A daemon already running keeps running from its own version folder: the swap never
    writes over a running exe, as with the in-app updater.
 
 One ssh login per step, as today (about 5 plus one per file). The exit codes are today's: 0, 2 for the refusals, 1

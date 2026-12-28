@@ -131,6 +131,26 @@ conf '{"cmd_shell": true}'
 OUT=$(printf '\n' | inst test-p); C=$(code test-p)
 echo "$OUT" | grep -q "test-p: this looks like Windows' OpenSSH: set ssh-host.test-p.shell = cmd (or powershell) in the config file" && [ "$C" = 2 ] && [ -z "$(copied)" ] && ok "shell = posix on a cmd host: the error names the setting (exit 2)" || bad "hint" "$C / $OUT"
 
+conf '{"ps51": true}'
+OUT=$(printf '\n' | inst test-p); C=$(code test-p)
+echo "$OUT" | grep -q "test-p: this looks like Windows' OpenSSH: set ssh-host.test-p.shell" && [ "$C" = 2 ] && ok "shell = posix on a Windows PowerShell 5.1 host (its && parse error): the error names the setting (exit 2)" || bad "ps51" "$C / $OUT"
+conf '{"ko_cmd": true}'
+OUT=$(printf '\n' | inst test-p); C=$(code test-p)
+echo "$OUT" | grep -q "uname -sm failed (exit 1)" && echo "$OUT" | grep -q "if test-p is Windows with its own OpenSSH, set ssh-host.test-p.shell = cmd (or powershell)" && [ "$C" = 1 ] && [ -z "$(copied)" ] && ok "a failure in another language still names the setting (exit 1)" || bad "ko" "$C / $OUT"
+
+conf '{"clixml_on": "prepare"}'
+OUT=$(printf '\n' | inst test-w)
+echo "$OUT" | grep -q "test-w: making the folder failed (exit 1): Access to the path 'haetty' is denied.$" && ! echo "$OUT" | grep -q "CLIXML" && ok "a PowerShell error sent as CLIXML is shown as its first line of text" || bad "clixml" "$OUT"
+
+conf
+printf '\n' | inst test-w > /dev/null
+rm $ROOT/current; ln -s 0.1.0-aaaaaaaaaaaa $ROOT/current
+conf '{"swap_fail": true}'
+OUT=$(printf '\n' | inst test-w --activate)
+[ "$(readlink $ROOT/current)" = 0.1.0-aaaaaaaaaaaa ] && echo "$OUT" | grep -q "the link failed (exit 1): Access to the path 'current.new.1' is denied." && ok "a swap that fails leaves the old current in place and says why" || bad "swap fail" "$(readlink $ROOT/current) / $OUT"
+rm $ROOT/current; chmod -R u+w $ROOT; rm -rf $ROOT
+conf
+
 kill $SRV 2>/dev/null; haetty_reap 10 $SRV
 [ -z "$(ls -A $W/fake/LocalAppData/Programs/haetty 2>/dev/null)" ] && ok "the run leaves the fake host as it found it" || bad "left" "$(copied)"
 chmod -R u+w $W
