@@ -55,8 +55,10 @@ struct Shared {
     answers: Mutex<Option<AnswerFn>>,
     awaited: Mutex<Vec<u32>>,
     outgoing: Mutex<Option<OutgoingFn>>,
+    sudo: Mutex<Option<SudoFn>>,
 }
 
+type SudoFn = Box<dyn Fn(SudoEvent) + Send>;
 type AnswerFn = Box<dyn Fn(u32, crate::query::Answer) + Send>;
 type OutgoingFn = Box<dyn Fn(WireMessage) + Send>;
 
@@ -112,6 +114,7 @@ impl Client {
             answers: Mutex::new(None),
             awaited: Mutex::new(Vec::new()),
             outgoing: Mutex::new(None),
+            sudo: Mutex::new(None),
         });
         let (rtx, rrx) = unbounded();
         let sh = shared.clone();
@@ -382,6 +385,43 @@ impl Client {
         *self.shared.outgoing.lock().unwrap_or_else(|p| p.into_inner()) = Some(Box::new(f));
     }
 
+    pub fn on_sudo(&self, f: impl Fn(SudoEvent) + Send + 'static) {
+        *self.shared.sudo.lock().unwrap_or_else(|p| p.into_inner()) = Some(Box::new(f));
+    }
+
+    pub fn sudo_port(&self) -> SudoPort {
+        SudoPort(self.shared.clone())
+    }
+
+    pub fn sudo(
+        &self,
+        session: Option<&str>,
+        host: Option<&str>,
+        words: Vec<String>,
+        cwd: Option<String>,
+    ) -> io::Result<SudoOutcome> {
+        let mut g = self.request.lock().unwrap_or_else(|p| p.into_inner());
+        *g = g.wrapping_add(1);
+        let req = *g;
+        self.send(&ClientMsg::SudoRequest {
+            req,
+            session: session.map(str::to_owned),
+            host: Secret(host.map(str::to_owned)),
+            words: Secret(words),
+            cwd: Secret(cwd),
+        })?;
+        loop {
+            match self.replies.recv() {
+                Ok(DaemonMsg::SudoResult { req: r, outcome }) if r == req => return Ok(outcome),
+                Ok(DaemonMsg::Denied { what }) => {
+                    return Err(io::Error::new(io::ErrorKind::PermissionDenied, format!("denied: {what}")))
+                }
+                Ok(_) => {}
+                Err(_) => return Err(io::Error::new(io::ErrorKind::BrokenPipe, "lost the connection to the daemon")),
+            }
+        }
+    }
+
     pub fn cancel_message(&self, id: u64) -> io::Result<Result<u64, String>> {
         let mut g = self.request.lock().unwrap_or_else(|p| p.into_inner());
         *g += 1;
@@ -573,6 +613,28 @@ fn reader_loop(mut r: Stream, sh: Arc<Shared>, replies: Sender<DaemonMsg>) {
                     f(*m);
                 }
             }
+            DaemonMsg::SudoAsk(ask) => {
+                let f = sh.sudo.lock().unwrap_or_else(|p| p.into_inner());
+                match f.as_ref() {
+                    Some(f) => f(SudoEvent::Ask(ask)),
+                    None => {
+                        let step = SudoStep::Pass { reason: NO_SUDO_FIT.to_string() };
+                        let _ = sh.send(&ClientMsg::SudoAnswer { id: ask.id, step });
+                    }
+                }
+            }
+            DaemonMsg::SudoGone { id } => {
+                let f = sh.sudo.lock().unwrap_or_else(|p| p.into_inner());
+                if let Some(f) = f.as_ref() {
+                    f(SudoEvent::Gone { id });
+                }
+            }
+            DaemonMsg::SudoGrant { id } => {
+                let f = sh.sudo.lock().unwrap_or_else(|p| p.into_inner());
+                if let Some(f) = f.as_ref() {
+                    f(SudoEvent::Grant { id });
+                }
+            }
             DaemonMsg::Answer { req, answer } => {
                 let awaited = sh.awaited.lock().unwrap_or_else(|p| p.into_inner()).contains(&req);
                 let f = sh.answers.lock().unwrap_or_else(|p| p.into_inner());
@@ -590,6 +652,33 @@ fn reader_loop(mut r: Stream, sh: Arc<Shared>, replies: Sender<DaemonMsg>) {
                 let _ = replies.send(other);
             }
         }
+    }
+}
+
+pub const NO_SUDO_FIT: &str = "the request cannot be confirmed in this window";
+pub const SUDO_WORDS: &str = "the command cannot be shown as it would run";
+pub const SUDO_HOST_NAME: &str = "the host of the request is not a name haetty sudo takes";
+pub const SUDO_NOT_WINDOWS: &str = "haetty sudo starts from a window on Windows only, for now";
+pub const SUDO_NO_SSH: &str = "this machine has no system ssh";
+pub const SUDO_LINE_TAKEN: &str = "another sudo request is waiting in this window";
+pub const SUDO_NO_HOST: &str = "sudo runs on Linux or a Mac; name a host with --host";
+pub const SUDO_WINDOWS_HOST: &str = "sudo runs on Linux or a Mac, and that host is set as a Windows host";
+pub const SUDO_OWN: [&str; 7] =
+    [SUDO_WORDS, SUDO_HOST_NAME, SUDO_NOT_WINDOWS, SUDO_NO_SSH, SUDO_LINE_TAKEN, SUDO_NO_HOST, SUDO_WINDOWS_HOST];
+
+#[derive(Debug)]
+pub enum SudoEvent {
+    Ask(Box<SudoAsk>),
+    Gone { id: u64 },
+    Grant { id: u64 },
+}
+
+#[derive(Clone)]
+pub struct SudoPort(Arc<Shared>);
+
+impl SudoPort {
+    pub fn answer(&self, id: u64, step: SudoStep) -> io::Result<()> {
+        self.0.send(&ClientMsg::SudoAnswer { id, step })
     }
 }
 
@@ -624,6 +713,7 @@ impl RemoteSession {
             answers: Mutex::new(None),
             awaited: Mutex::new(Vec::new()),
             outgoing: Mutex::new(None),
+            sudo: Mutex::new(None),
         });
         let (_, events) = unbounded();
         RemoteSession { id: id.to_owned(), handle: RemoteHandle { id: id.to_owned(), shared, pid: None }, events }

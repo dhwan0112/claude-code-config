@@ -349,6 +349,7 @@ pub fn run_full(cfg: Config, settings: Option<tailnet::Provider>, policy: Option
         stops_path: cfg.state_dir.join(messages::STOPS_FILE),
         hourly: messages::load_hours(&cfg.state_dir.join(messages::HOURS_FILE), now_ms()),
         hours_path: cfg.state_dir.join(messages::HOURS_FILE),
+        sudo: sudo::Sudo::default(),
     };
     d.event("daemon_start", "", &[("pid", &std::process::id().to_string())]);
     d.run(rx, cfg.idle_exit);
@@ -528,6 +529,7 @@ struct Daemon {
     stops_path: PathBuf,
     hourly: messages::Hours,
     hours_path: PathBuf,
+    sudo: sudo::Sudo,
 }
 
 impl Daemon {
@@ -536,6 +538,9 @@ impl Daemon {
         loop {
             let busy = self.occupied();
             let mut wait = self.next_health.saturating_duration_since(Instant::now());
+            if let Some(t) = self.sudo.next_deadline() {
+                wait = wait.min(t.saturating_duration_since(Instant::now()));
+            }
             if let (false, Some(d)) = (busy, idle_exit) {
                 wait = wait.min(d.saturating_sub(idle_since.elapsed()));
             }
@@ -549,6 +554,7 @@ impl Daemon {
                 Err(crossbeam_channel::RecvTimeoutError::Timeout) => {}
                 Err(_) => return,
             }
+            self.sudo_tick(Instant::now());
             if Instant::now() >= self.next_health {
                 self.health_line();
                 self.next_health = Instant::now() + self.health_every;
@@ -712,6 +718,7 @@ impl Daemon {
                     let _ = self.cancel_message(ask, "asker_gone");
                 }
                 self.relay_gone(id);
+                self.sudo_client_gone(id);
             }
             Ev::Msg(id, m) => self.message(id, m),
             Ev::Session(sid, e) => self.session_event(sid, e),
@@ -1696,6 +1703,7 @@ impl Daemon {
                 self.log_latency(session, f);
             }
             self.event("session_closed", session, &[]);
+            self.sudo_session_gone(session);
             self.queries.forget(session);
             for cl in self.clients.values_mut() {
                 if cl.subs.remove(session).is_some() {
