@@ -12,7 +12,7 @@
   PreToolUse, PostToolUse, Stop), which you add to `~/.gemini/config/hooks.json` yourself (README, "Other agent
   programs"); haetty never writes it. agy has no hook for a permission question, so an agy tab never asks. `haetty
   program-hook PROGRAM [EVENT]` takes `agy` (printing `{}` on stdout, waiting item 105; one-release aliases `haetty
-  hook --agy`, `haetty statusline --agy`, `haetty-headless program-hook`, `haetty-headless agy-hook`) and `codex`
+  hook --agy`, `haetty-headless program-hook`, `haetty-headless agy-hook`) and `codex`
   (printing nothing), always exits 0 and reports nothing unless `programs = on` (and for `agy`, no Claude Code child
   marker is set). OpenCode's OSC 7501 records (`app=opencode`) are stored for tabs that are not Claude Code tabs.
 - The daemon keeps the state in `SessionInfo.program_mark` and `ScreenView.program_mark` (kept in the list for a

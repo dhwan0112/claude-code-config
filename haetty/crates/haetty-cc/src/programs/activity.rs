@@ -178,14 +178,11 @@ pub fn split_agy_model_effort(raw: &str) -> (String, Option<String>) {
 }
 
 fn agy_raw_model(json: &Json) -> Option<String> {
-    field(json, "modelName")
-        .or_else(|| field(json, "model"))
-        .or_else(|| json.at(&["model", "display_name"]).and_then(Json::str).and_then(flat))
-        .or_else(|| json.at(&["model", "id"]).and_then(Json::str).and_then(flat))
+    field(json, "modelName").or_else(|| field(json, "model"))
 }
 
 fn agy_raw_effort(json: &Json) -> Option<String> {
-    field(json, "effort").or_else(|| json.at(&["effort", "level"]).and_then(Json::str).and_then(flat))
+    field(json, "effort")
 }
 
 fn agy_raw_mode(json: &Json) -> Option<String> {
@@ -452,9 +449,10 @@ mod tests {
             (Some("gemini-2.5-pro-medium"), Some("auto"))
         );
 
-        let status = parse(r#"{"model":{"display_name":"Gemini Helium (Medium)"}}"#);
-        let st = agy_note("StatusLine", &status, None, None);
-        assert_eq!((st.model.as_deref(), st.mode.as_deref()), (Some("Gemini Helium"), Some("medium")));
+        let status_shape =
+            parse(r#"{"model":{"display_name":"Gemini Helium (Medium)","id":"helium"},"effort":{"level":"high"}}"#);
+        let ignored = agy_note("PreInvocation", &status_shape, None, None);
+        assert_eq!((ignored.model, ignored.mode), (None, None));
     }
 
     #[test]

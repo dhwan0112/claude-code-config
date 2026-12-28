@@ -29,17 +29,21 @@ fn runs(kind: ProgramKind, procs: &[procs::Proc]) -> bool {
     procs.iter().any(|p| is_named(kind, &p.name))
 }
 
+fn is_agy_spawn(program: &str) -> bool {
+    let base = program.rsplit(['/', '\\']).next().unwrap_or("").to_ascii_lowercase();
+    matches!(base.as_str(), "agy" | "agy.exe" | "agy.cmd")
+}
+
 fn agy_cli_of(program: &str, spawn_args: &[String], pid: Option<u32>) -> AgyCli {
-    if is_named(ProgramKind::Agy, program) || matches!(program.rsplit(['/', '\\']).next(), Some("agy.cmd" | "AGY.CMD"))
-    {
+    if is_agy_spawn(program) {
         return agy_cli_from_args(spawn_args);
     }
     let Some(root) = pid else { return AgyCli::default() };
-    procs::list(root, "", true)
+    procs::tree(root)
         .into_iter()
         .rev()
         .find(|p| is_named(ProgramKind::Agy, &p.name))
-        .and_then(|p| p.command)
+        .and_then(|p| procs::command_line(p.pid, p.start))
         .map(|cmd| agy_cli_from_command(&cmd))
         .unwrap_or_default()
 }
@@ -286,5 +290,18 @@ mod tests {
         let step = Step::Set(ProgramState::Working);
         assert_eq!(osc_target(Some(StatusApp::OpenCode), step, None), Some(ProgramKind::OpenCode));
         assert_eq!(osc_target(Some(StatusApp::Other), step, None), None);
+    }
+
+    #[test]
+    fn agy_spawn_recognizes_mixed_case_cmd_and_exe_wrappers() {
+        for prog in ["agy", "/usr/local/bin/AGY", r"C:\bin\agy.EXE", r"C:\npm\Agy.Cmd", "AGY.cmd"] {
+            assert!(is_agy_spawn(prog), "{prog}");
+            let cli = agy_cli_of(prog, &["--mode".into(), "plan".into()], None);
+            assert_eq!(cli.mode.as_deref(), Some("plan"), "{prog}");
+        }
+        for shell in ["powershell.exe", "/bin/zsh", "cmd.exe", "agy-helper"] {
+            assert!(!is_agy_spawn(shell), "{shell}");
+            assert_eq!(agy_cli_of(shell, &["--mode".into(), "plan".into()], None), AgyCli::default());
+        }
     }
 }

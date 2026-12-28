@@ -32,6 +32,13 @@ pub fn tree(root: u32) -> Vec<Proc> {
     list(root, "", false)
 }
 
+pub fn command_line(pid: u32, start: u64) -> Option<String> {
+    if pid == 0 || pid > i32::MAX as u32 {
+        return None;
+    }
+    sys::command_line(pid, start)
+}
+
 pub fn check(root: u32, session: &str, pid: u32, start: u64, daemon: u32) -> Result<(), String> {
     if pid == 0 || pid > i32::MAX as u32 {
         return Err("not a process id".into());
@@ -137,6 +144,19 @@ mod sys {
         }
         let s = String::from_utf8_lossy(&buf).replace('\0', " ");
         Some(s).filter(|s| !s.is_empty())
+    }
+
+    pub fn command_line(pid: u32, start: u64) -> Option<String> {
+        let uid = own_uid()?;
+        if !owned(pid, uid) {
+            return None;
+        }
+        let st = read_stat(pid)?;
+        if st.start != start || matches!(st.state, 'Z' | 'X') {
+            return None;
+        }
+        let cmd = command_of(pid)?;
+        (read_stat(pid)?.start == start).then_some(cmd)
     }
 
     fn pids() -> Vec<u32> {
@@ -411,6 +431,13 @@ mod sys {
         out
     }
 
+    pub fn command_line(pid: u32, start: u64) -> Option<String> {
+        let (t, h) = times_of(pid, 0)?;
+        let cmd = if t.start == start { command_of(h) } else { None };
+        unsafe { CloseHandle(h) };
+        cmd
+    }
+
     pub fn check(root: u32, _session: &str, pid: u32, start: u64) -> Result<(), String> {
         if !haetty_pty::job_processes(root).is_some_and(|ids| ids.contains(&pid)) {
             return Err("not a process of this session".into());
@@ -448,6 +475,10 @@ mod sys {
 
     pub fn list(_: u32, _: &str, _: bool, _: u32) -> Vec<Proc> {
         Vec::new()
+    }
+
+    pub fn command_line(_: u32, _: u64) -> Option<String> {
+        None
     }
 
     pub fn check(_: u32, _: &str, _: u32, _: u64) -> Result<(), String> {
@@ -511,8 +542,41 @@ mod tests {
         assert_eq!(check(me, "s-unit-a", row.pid, row.start, 0), Ok(()));
         assert!(check(me, "s-unit-a", row.pid, row.start + 1, 0).unwrap_err().contains("another process"));
         assert!(check(me, "s-unit-a", 1, 1, 0).is_err());
-        assert!(list(me, "s-unit-a", false).iter().all(|r| r.command.is_none()));
+        let without_cmds = tree(me);
+        assert!(without_cmds.iter().all(|r| r.command.is_none()));
+        assert_eq!(command_line(row.pid, row.start).as_deref(), Some("sleep 60"));
+        assert_eq!(command_line(row.pid, row.start + 1), None);
+        assert_eq!(command_line(0, row.start), None);
         reap(child);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn command_line_reads_only_the_matching_process_after_a_commandless_tree() {
+        let dir = haetty_testkit::run_dir("procs-one-cmdline");
+        let agy = dir.join(r"bin\agy.exe");
+        haetty_testkit::fake::recording(&agy);
+        let cmd = format!("& '{}' --mode plan", agy.display().to_string().replace('\'', "''"));
+        let spec = haetty_pty::CommandSpec::new(haetty_testkit::fake::powershell())
+            .args(["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", &cmd])
+            .env(haetty_testkit::fake::STAY_MS, "60000");
+        let mut spawned =
+            haetty_pty::spawn(&spec, haetty_pty::PtySize::cells(80, 24), &haetty_pty::PtyOptions::default()).unwrap();
+        let root = spawned.child.pid().expect("conpty root pid");
+        haetty_testkit::wait_until("agy.exe to start inside the session job", Duration::from_secs(30), || {
+            haetty_testkit::fake::started(&agy).is_some()
+        });
+        let rows = tree(root);
+        assert!(!rows.is_empty());
+        assert!(rows.iter().all(|r| r.command.is_none()), "tree() must leave every command unread");
+        let row = rows.iter().find(|r| r.name.eq_ignore_ascii_case("agy.exe")).expect("agy.exe listed by name");
+        let got = command_line(row.pid, row.start).expect("single pid command line");
+        assert!(got.contains("--mode plan"), "{got}");
+        assert_eq!(command_line(row.pid, row.start + 1), None);
+        assert_eq!(command_line(0, row.start), None);
+        let _ = spawned.child.kill();
+        let _ = spawned.child.wait();
+        haetty_testkit::remove_dir_all(&dir);
     }
 
     #[cfg(target_os = "linux")]

@@ -1,20 +1,12 @@
 use std::ffi::OsString;
-use std::io::{Read, Write};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::io::Write;
 
 use super::{Row, Step};
 use haetty_json::Json;
-use haetty_proto::paths::Endpoint;
-use haetty_proto::wire::{ClientMsg, ProgramState, Secret};
-use haetty_proto::{product, Client, Role};
+use haetty_proto::wire::ProgramState;
 
 pub const HOOK_PROGRAMS: &[&str] = &["agy", "codex"];
 pub const ENTRYPOINT_ENV: &str = "CLAUDE_CODE_ENTRYPOINT";
-
-const DEADLINE: Duration = Duration::from_millis(1000);
-const SYNC_DEADLINE: Duration = Duration::from_millis(250);
-const DIAL: Duration = Duration::from_millis(50);
-const MAX_STDIN: u64 = 16 << 20;
 
 pub fn hook_event_word(event: &str) -> &str {
     if event.len() <= 64 && event.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-')) {
@@ -53,53 +45,21 @@ pub fn programs_on_in(text: &str) -> bool {
     on
 }
 
-fn finish_program_hook(is_agy: bool) -> ! {
-    if is_agy {
+pub fn run_program_hook(program: &str, event: &str, programs_on: bool) -> ! {
+    std::panic::set_hook(Box::new(|_| {}));
+    if program == "agy" {
         let mut out = std::io::stdout().lock();
         let _ = out.write_all(b"{}\n");
         let _ = out.flush();
     }
-    std::process::exit(0);
-}
-
-fn now_ms() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
-}
-
-pub fn report_program_hook(program: &str, event: &str, programs_on: bool) -> ! {
-    std::panic::set_hook(Box::new(|_| {}));
-    let is_agy = program == "agy";
     if !HOOK_PROGRAMS.contains(&program) || !programs_on {
-        finish_program_hook(is_agy);
+        std::process::exit(0);
     }
-    let Some(session) = product::env("SESSION_ID").filter(|s| !s.is_empty()) else {
-        finish_program_hook(is_agy);
-    };
-    if is_agy && inside_claude_env(|k| std::env::var_os(k)) {
-        finish_program_hook(true);
+    if program == "agy" && inside_claude_env(|k| std::env::var_os(k)) {
+        std::process::exit(0);
     }
-    let word = hook_event_word(event);
-    let what = format!("{program}:{word}");
-    let deadline = if matches!(word, "PreToolUse" | "PermissionRequest") { SYNC_DEADLINE } else { DEADLINE };
-    let start = Instant::now();
-    let ts_ms = now_ms();
-    let (tx, rx) = std::sync::mpsc::channel();
-    let _ = std::thread::Builder::new().name("haetty-program-report".into()).spawn(move || {
-        let _ = send_program_hook(session, what, ts_ms, start + deadline);
-        let _ = tx.send(());
-    });
-    let _ = rx.recv_timeout(deadline.saturating_sub(start.elapsed()));
-    finish_program_hook(is_agy);
-}
-
-fn send_program_hook(session: String, event: String, ts_ms: u64, end: Instant) -> Option<()> {
-    let ep = Endpoint::default_for_user().ok()?;
-    let client = Client::connect_with(&ep, Role::Report, "hook", DIAL).ok()?;
-    let mut input = String::new();
-    std::io::stdin().lock().take(MAX_STDIN).read_to_string(&mut input).ok()?;
-    let msg = ClientMsg::Hook { session: Some(session), event, json: Secret(input), ts_ms, snapshot: None };
-    client.send(&msg).ok()?;
-    client.sync(end.saturating_duration_since(Instant::now())).then_some(())
+    let what = format!("{program}:{}", hook_event_word(event));
+    crate::report::main(crate::report::Kind::Hook(what))
 }
 
 pub const EVENTS: &[&str] = &["SessionStart", "PreInvocation", "PreToolUse", "PostToolUse", "PostInvocation", "Stop"];

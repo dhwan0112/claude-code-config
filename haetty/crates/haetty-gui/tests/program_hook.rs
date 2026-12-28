@@ -55,8 +55,7 @@ impl Setup {
         assert!(out.status.success(), "{args:?}: {out:?}");
         let is_agy = args == ["hook", "--agy"]
             || (args.len() >= 2 && args[0] == "hook" && args[1] == "--agy")
-            || (args.len() >= 2 && args[0] == "program-hook" && args[1] == "agy")
-            || (args.len() >= 2 && args[0] == "statusline" && args[1] == "--agy");
+            || (args.len() >= 2 && args[0] == "program-hook" && args[1] == "agy");
         let want: &[u8] = if is_agy { b"{}\n" } else { b"" };
         assert_eq!(out.stdout, want, "{args:?}: unexpected stdout: {out:?}");
         assert!(out.stderr.is_empty(), "{args:?}: stderr: {out:?}");
@@ -118,7 +117,6 @@ fn the_program_hook_prints_empty_json_for_agy_and_nothing_for_others_and_exits_0
     s.run(&["program-hook", "agy"], Some("no-such-session"), STOP);
     s.run(&["hook", "--agy", "Stop"], Some("no-such-session"), STOP);
     s.run(&["hook", "--agy"], None, STOP);
-    s.run(&["statusline", "--agy"], None, STOP);
     s.run(&["program-hook"], Some("s1"), STOP);
     s.run(&["program-hook", "gemini", "Stop"], Some("s1"), STOP);
     s.run(&["program-hook", "claude", "Stop"], Some("s1"), STOP);

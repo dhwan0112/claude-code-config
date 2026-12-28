@@ -840,7 +840,7 @@ fn hook_event_word(event: &str) -> &str {
 }
 
 fn program_hook(program: String, event: String) -> ! {
-    haetty_cc::programs::agy::report_program_hook(&program, &event, config::programs_on())
+    haetty_cc::programs::agy::run_program_hook(&program, &event, config::programs_on())
 }
 
 fn main() {
@@ -866,12 +866,7 @@ fn main() {
             haetty_cc::report::main(haetty_cc::report::Kind::Hook(first))
         }
         Some("program-hook") => program_hook(argv.next().unwrap_or_default(), argv.next().unwrap_or_default()),
-        Some("statusline") => {
-            if argv.next().as_deref() == Some("--agy") {
-                program_hook("agy".into(), "StatusLine".into());
-            }
-            haetty_cc::report::main(haetty_cc::report::Kind::StatusLine)
-        }
+        Some("statusline") => haetty_cc::report::main(haetty_cc::report::Kind::StatusLine),
         _ => {}
     }
     #[cfg(windows)]
