@@ -1,4 +1,4 @@
-param([string]$Refuse = "")
+param([string]$Refuse = "", [switch]$Hang)
 . (Join-Path $PSScriptRoot "count.ps1")
 . (Join-Path $PSScriptRoot "kit.ps1")
 if ($Refuse) {
@@ -42,14 +42,30 @@ public static class HW {
     Write-Host "NOT STOPPED sent $([HW]::Sent)"
     exit 0
 }
-function Check([bool]$c, [string]$m) { if ($c) { Ok $m } else { Bad $m "" } }
 $ps = Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\powershell.exe"
-function New-Child { $new = Start-Process -FilePath $ps -ArgumentList "-NoProfile", "-NonInteractive", "-Command", "Start-Sleep 60" -WindowStyle Hidden -PassThru; [void]$new.Handle; $new }
-foreach ($name in "Own-Process", "Test-Pipe", "Stop-Gui") {
-    $tree = [Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot "lib.ps1"), [ref]$null, [ref]$null)
-    $def = $tree.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name }, $true)
-    . ([scriptblock]::Create($def.Extent.Text))
+function Take-Function([string[]]$Names) {
+    foreach ($name in $Names) {
+        $tree = [Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot "lib.ps1"), [ref]$null, [ref]$null)
+        $tree.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name }, $true).Extent.Text
+    }
 }
+if ($Hang) {
+    . ([scriptblock]::Create((Take-Function "Read-Process", "Run-Haetty", "Stop-Gui") -join "`n"))
+    $Exe = $ps
+    $good = Run-Haetty @("-NoProfile", "-NonInteractive", "-Command", "[Console]::Out.Write([Console]::In.ReadToEnd().Length)") "12345"
+    $before = Get-HaettyFailed
+    $hung = Run-Haetty @("-NoProfile", "-NonInteractive", "-Command", "'part'; Start-Sleep 60") $null @{} 3000
+    Write-Host "GOOD [$good] failed $before HUNG [$hung] failed $(Get-HaettyFailed)"
+    function Test-Pipe { $true }
+    function Status { }
+    $script:Gui = $null
+    Stop-Gui
+    Write-Host "UNREAD failed $(Get-HaettyFailed)"
+    exit 0
+}
+function Check([bool]$c, [string]$m) { if ($c) { Ok $m } else { Bad $m "" } }
+function New-Child { $new = Start-Process -FilePath $ps -ArgumentList "-NoProfile", "-NonInteractive", "-Command", "Start-Sleep 60" -WindowStyle Hidden -PassThru; [void]$new.Handle; $new }
+. ([scriptblock]::Create((Take-Function "Own-Process", "Test-Pipe", "Stop-Gui", "Read-Process") -join "`n"))
 $W = Join-Path ([IO.Path]::GetTempPath()) "haetty-no-such-folder-$PID"
 $mine = New-Child; $given = New-Child; $cim = New-Child
 try {
@@ -67,7 +83,7 @@ try {
     Check ($given.WaitForExit(5000) -and $cim.WaitForExit(5000)) "Stop-All ends the two registered processes"
     Check (-not $mine.WaitForExit(1000)) "a caller's own `$extra does not reach Stop-All"
     Check ([HaettyStops]::Count -eq 0) "the list is empty afterwards"
-} finally {
+} catch { Script-Error $_ } finally {
     foreach ($child in $mine, $given, $cim) { if (-not $child.HasExited) { $child.Kill() } }
 }
 $daemon = New-Child
@@ -85,7 +101,7 @@ try {
     $env:HAETTY_INSTANCE = "dev"; $env:HAETTY_SOCKET = "\\.\pipe\haetty-e2e-kit-$PID"
     Stop-Gui
     Check ($daemon.WaitForExit(5000)) "Stop-Gui ends the daemon of the run's own pipe"
-} finally {
+} catch { Script-Error $_ } finally {
     $env:HAETTY_INSTANCE = $kept[0]; $env:HAETTY_SOCKET = $kept[1]
     if (-not $daemon.HasExited) { $daemon.Kill() }
 }
@@ -93,5 +109,24 @@ foreach ($what in "a click", "a click with Shift", "a drag", "a pointer move", "
     $said = @(& (Get-Process -Id $PID).Path -NoProfile -File $PSCommandPath -Refuse $what 6>&1 | ForEach-Object { "$_" }); $rc = $LASTEXITCODE
     if ($rc -eq 2 -and $said -contains "STOPPED sent 0") { Ok "quiet mode refuses $what before any input" } else { Bad "quiet: $what" "exit ${rc}: $($said -join ' / ')" }
 }
+function Start-Piped([string]$File, [string]$Arguments) {
+    $psi = New-Object Diagnostics.ProcessStartInfo $File, $Arguments
+    $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
+    $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
+    [Diagnostics.Process]::Start($psi)
+}
+$r = Read-Process (Start-Piped $ps "-NoProfile -NonInteractive -Command `"[Console]::Error.Write('e' * 200000); [Console]::Out.Write('o' * 200000); exit 3`"") 60000
+Check ($r.Rc -eq 3 -and $r.Out.Length -eq 200000 -and $r.Err.Length -eq 200000 -and -not $r.Why) "Read-Process: 200000 characters on each stream and the exit code"
+$one = Start-Piped $ps "-NoProfile -NonInteractive -Command `"'part'; Start-Sleep 60`""
+$r = Read-Process $one 3000
+Check ($one.HasExited -and $r.Rc -eq -1 -and $r.Out -eq "" -and $r.Why -like "still running after 3000 ms*") "Read-Process: a program that does not end is ended at the limit, and its partial output is not given"
+$one = Start-Piped $ps "-NoProfile -NonInteractive -Command `"Start-Sleep 60`""
+$r = Read-Process $one 3000 ("x" * 1000000)
+Check ($one.HasExited -and $r.Why -like "still running after 3000 ms*") "Read-Process: a program that never reads its input is ended at the limit"
+$r = Read-Process (Start-Piped (Join-Path $env:SystemRoot "System32\cmd.exe") "/d /c start /b ping.exe -n 6 127.0.0.1") 60000 "" 1000
+Check ($r.Out -eq "" -and $r.Why -like "it ended, but its output stayed open*") "Read-Process: a pipe that a program's own child keeps open does not hold the script"
+$said = @(& (Get-Process -Id $PID).Path -NoProfile -File $PSCommandPath -Hang 6>&1 | ForEach-Object { "$_" })
+if ($said -contains "GOOD [5] failed 0 HUNG [] failed 1") { Ok "Run-Haetty gives a good call's output, and counts one failure and gives nothing for a call that hangs" } else { Bad "Run-Haetty" "$($said -join ' / ')" }
+if ($said -contains "UNREAD failed 2") { Ok "Stop-Gui counts a failure when the status of the run's daemon could not be read" } else { Bad "Stop-Gui unread" "$($said -join ' / ')" }
 Write-Host "TOTAL kit.ps1: $(Get-HaettyPassed) passed, $(Get-HaettyFailed) failed"
 exit (Get-HaettyFailed)

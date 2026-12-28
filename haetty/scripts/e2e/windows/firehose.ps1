@@ -102,7 +102,7 @@ function Capture-Children {
 }
 function Daemon-Pid {
     $r = Run-Cli @("status", "--json") @{ HAETTY_LOG = "warn" } $W 10000
-    if ($r.rc -ne 0 -or -not $r.out) { return 0 }
+    if ($r.rc -ne 0 -or -not $r.out) { return -1 }
     try {
         $st = $r.out | ConvertFrom-Json
         if ($st -and $st.daemon_pid) {
@@ -110,7 +110,7 @@ function Daemon-Pid {
             Track-Pid $dp $script:RunStart "$W\"
             return $dp
         }
-    } catch {}
+    } catch { return -1 }
     0
 }
 function Stop-Firehose {
@@ -266,7 +266,7 @@ try {
     Track-RunProcs
     $rem = @($script:OwnedByPid.Values | Where-Object { try { -not $_.HasExited } catch { $false } }).Count
     $liveDaemon = Daemon-Pid
-    if ($rem -eq 0 -and $liveDaemon -eq 0) { Ok "no process of this run is left" } else { Bad "leftovers" "$rem process(es), daemon=$liveDaemon" }
+    if ($rem -eq 0 -and $liveDaemon -eq 0) { Ok "no process of this run is left" } else { Bad "leftovers" "$rem process(es), daemon $(if ($liveDaemon -lt 0) { 'unknown: haetty status could not be read' } else { $liveDaemon })" }
     foreach ($pr in @($script:OwnedByPid.Values)) {
         try { $pr.Dispose() } catch {}
     }

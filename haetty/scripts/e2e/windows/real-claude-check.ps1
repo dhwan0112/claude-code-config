@@ -2,6 +2,7 @@ param([Parameter(Mandatory = $true)][string]$Exe)
 . (Join-Path $PSScriptRoot "lib.ps1")
 . (Join-Path $PSScriptRoot "kit.ps1")
 . (Join-Path $PSScriptRoot "real-claude.ps1")
+. (Join-Path $PSScriptRoot "own.ps1")
 $W = New-HaettyRun "realcheck"
 if (-not $W) { throw "real-claude-check.ps1: no run folder (lib.ps1 failed)" }
 $VersionName = "9.9.9"
@@ -94,7 +95,10 @@ if ($raw.Count -and $raw[0].Contains("--settings")) { Ok "the raw versions\X.Y.Z
 } catch { Script-Error $_ } finally {
     Stop-All
     $linked = @(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith("$env:HAETTY_RUN\real-claude-bin\", [StringComparison]::OrdinalIgnoreCase) })
-    foreach ($leftover in $linked) { Stop-Process -Id $leftover.ProcessId -Force -ErrorAction SilentlyContinue }
+    foreach ($leftover in $linked) {
+        $held = Hold-Listed $leftover
+        if ($held) { try { Stop-Held $held } finally { $held.Dispose() } }
+    }
 }
 Total "real-claude-check (Windows)"
 Complete-HaettyRun (Get-HaettyFailed)

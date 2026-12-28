@@ -49,6 +49,19 @@ tools/check-build-shape.sh [TARGET_DIR]       (the gate runs it after its builds
 - `HAETTY_SHAPE_ELF=none`: no Linux binary is looked at (`tools\gate.ps1` in Git Bash: Windows builds none).
 - `HAETTY_SHAPE_OBJDUMP`: the objdump that reads the executables (default `x86_64-w64-mingw32-objdump`; on Windows MinGW-w64's `objdump.exe`). An executable it reads no DLL list from fails: nothing was checked.
 
+### `tools/check-child-reads.ps1`
+
+No `.ps1` under `scripts\` or `tools\` reads a child's redirected stream with the synchronous `ReadToEnd` (`StandardOutput` or `StandardError`), in PowerShell or in C# inside a string (RULES #139). Such a read returns only when the child ends, so a limit written after it is never reached for a child that hangs; two streams read one after the other can also block each other on a full pipe. Reading a file to its end is not meant and passes.
+
+It also refuses a task's `.Result` when no `if` on the same line or the three before it asks that task with `.Wait(MS)`, `.IsCompleted` or `.Status`: `.Result` of a read that is not over waits without a limit, and a read is not over while a child's own child holds the pipe. `[void]$t.Wait(MS)` before it does not help: its answer is dropped. `.Result` taken straight from a call, `.GetResult()`, `.Wait()` without a time and `WaitAll` or `WaitAny` with one argument are always refused.
+
+```text
+pwsh -NoProfile -File tools\check-child-reads.ps1 [-Root <a haetty folder>]
+```
+
+- It does not see a stream kept in a variable first, `ReadLine`, `WaitAll(a, b)` with two tasks and no time, or a program run with `&` or through `cmd /c`; and it does not check what the `if` does with the answer. Refused although they are right: `.Result` after a loop that asks (`while (-not $t.Wait(100))`), C#'s `t.Wait(ms) ? t.Result : ...`, and a property named `Result` that is no task; write an `if`.
+- Prints one line per finding (`file:line: what`). Exit code: 0 clean, 1 findings, 2 no script found.
+
 ### `tools/check-e2e-counters.ps1`
 
 The Windows end-to-end scripts count their checks in `scripts\e2e\windows\count.ps1` (a static class: `Ok` and `Bad` raise it, `Get-HaettyPassed` and `Get-HaettyFailed` read it). Until PW5 `lib.ps1` kept the counts in `$script:P` and `$script:F`, which any script statement could set: PowerShell names are case-insensitive and `lib.ps1` is dot-sourced, so `$P = "$W\p\proj"` in `connections.ps1` broke its count.
@@ -60,7 +73,9 @@ The check reads every `.ps1` in `scripts\e2e\windows` and every `.ps1` under `sc
 - `Set-Variable` and the other variable commands, or `-OutVariable` / `-PipelineVariable` and the like, naming one;
 - in a file that shares `lib.ps1`'s scope (it dot-sources `lib.ps1` or `count.ps1`, or one of them dot-sources it): a function or alias with the name of a function `count.ps1` defines, and `Ok` with more than one argument or `Bad` with more than two (`Ok ($cond) "what"`, a Check of a script's own written as `Ok`, would count a pass whatever `$cond` says);
 - an accessor of `count.ps1` passed as a bare word (`exit Get-HaettyFailed` runs it, `Complete-HaettyRun Get-HaettyFailed` passes its name);
-- `count.ps1` keeping anything in a `$script:` or `$global:` variable.
+- `count.ps1` keeping anything in a `$script:` or `$global:` variable;
+- a script whose last statement does not end it on its failure count. PowerShell gives 0 to a script that runs off its end, so `start-folder.ps1` and `daemon-crash.ps1` ended with 0 after a failed check until 2026-12-27. What passes: `exit` of `Get-HaettyFailed` or of a variable that the script raises or sets to something other than 0, an `if` on such a value whose body ends with an `exit` other than 0, and a call of the script's own function that ends in one of these. `$NoEnding` lists the files that need none, each with its reason: the dot-sourced helpers, and `soak.ps1` as a known gap. A listed file that ends on its count is a finding, and so is a listed file that is gone (without `-Root` only). The rule looks at the last statement only: it does not see an `exit 0` further up, a check that an error skipped, or a last `exit $x` whose `$x` has nothing to do with the count;
+- a `try` without a `catch` (or with an empty one) that is at the script's top level or has `Ok`, `Bad` or `Check` in it, unless it is in a function or inside another `try`, or `$ErrorActionPreference = "Stop"` holds there: the last setting before the `try` decides, `Stop` counts only when it is set at the script's top level, and loading `lib.ps1` sets it back to `Continue`. With `Continue`, an error of a .NET method in such a `try` runs the `finally` and the script goes on after it: the other checks are skipped and the total still says `0 failed`. An error outside any `try` is not seen by this rule: it skips one statement, and a check in that statement is then missing from the total.
 
 ```text
 pwsh -NoProfile -File tools\check-e2e-counters.ps1 [-Root <a haetty folder>] [-Extra <more .ps1 files>]
@@ -232,6 +247,7 @@ Steps:
 - the test guard's self-test;
 - `tools\test-worktree-claim.ps1` (the worktree claim's door in `heavy.ps1`, RULES #21, under Windows PowerShell 5.1 and PowerShell 7);
 - the e2e scripts' counts (`tools\check-e2e-counters.ps1`; its self-test `tools\test-check-e2e-counters.ps1`);
+- children's streams read with a limit (`tools\check-child-reads.ps1`, RULES #139; its self-test `tools\test-check-child-reads.ps1`);
 - the test environments (`tools\check-test-env.ps1`, RULES #150; its self-test `tools\test-check-test-env.ps1`);
 - stripped sizes;
 - the DLLs `haetty.exe` and `haetty-headless.exe` import (each must be in System32).
@@ -711,9 +727,19 @@ HAETTY_TEST_TMP=/tmp/haetty-test tools/test-check-docs.sh [TARGET_DIR]
 
 - `HAETTY_PYTHON`: the Python 3 to run `check-docs.py` with (default `python3`). `tools\gate.ps1` runs this in Git Bash with the Python it found, `HAETTY_SHAPE_ELF=none` and `HAETTY_SHAPE_OBJDUMP` (`tools/check-build-shape.sh`).
 
+### `tools/test-check-child-reads.ps1`
+
+Self-test of `tools\check-child-reads.ps1`: a made-up tree in the test run folder gets one script per form the check must refuse, one at a time, and the check must name that file and line and exit 1. Then the forms it must let pass, a tree without a script (exit 2), and this checkout itself (exit 0).
+
+```text
+pwsh -NoProfile -File tools\test-check-child-reads.ps1
+```
+
+- Exit code: the number of failed checks.
+
 ### `tools/test-check-e2e-counters.ps1`
 
-Self-test of `tools\check-e2e-counters.ps1`: a made-up tree in the test run folder (`count.ps1` copied from this checkout, a `lib.ps1` that dot-sources it) gets one script per form the check must refuse, one at a time, and the check must name that file and line and exit 1. Then the forms it must let pass, a file that does not parse (exit 2), and this checkout itself (exit 0).
+Self-test of `tools\check-e2e-counters.ps1`: a made-up tree in the test run folder (`count.ps1` copied from this checkout, a `lib.ps1` that dot-sources it) gets one script per form the check must refuse, one at a time, and the check must name that file and line and exit 1. Then the forms it must let pass, a file that does not parse (exit 2), and this checkout itself (exit 0). The case gets a right last line of its own (`exit (Get-HaettyFailed)`), except in the cases about the script's ending, so that the ending rule never stands in for the rule a case is about.
 
 ```text
 pwsh -NoProfile -File tools\test-check-e2e-counters.ps1
