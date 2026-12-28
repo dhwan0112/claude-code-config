@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use haetty_cc::programs::activity::{agy_cli_from_args, agy_cli_from_command, agy_note, codex_note, AgyCli};
+use haetty_cc::programs::activity::{agy_cli_from_args, agy_note, codex_note, AgyCli};
 use haetty_cc::programs::codex::codex_step;
 use haetty_cc::programs::{self, Step};
 use haetty_cc::Json;
@@ -43,8 +43,9 @@ fn agy_cli_of(program: &str, spawn_args: &[String], pid: Option<u32>) -> AgyCli 
         .into_iter()
         .rev()
         .find(|p| is_named(ProgramKind::Agy, &p.name))
-        .and_then(|p| procs::command_line(p.pid, p.start))
-        .map(|cmd| agy_cli_from_command(&cmd))
+        .and_then(|p| procs::argv(p.pid, p.start))
+        .filter(|argv| argv.len() > 1)
+        .map(|argv| agy_cli_from_args(&argv[1..]))
         .unwrap_or_default()
 }
 
@@ -106,14 +107,6 @@ impl Daemon {
         self.apply_program(sid, kind, ProgramSource::Hooks, step, now);
         if matches!(kind, ProgramKind::Agy | ProgramKind::Codex) && self.mark_of(sid).is_some_and(|m| m.program == kind)
         {
-            let cli = if kind == ProgramKind::Agy {
-                self.sessions
-                    .get(sid)
-                    .filter(|s| s.activity.is_empty() || event == "SessionStart")
-                    .map(|s| agy_cli_of(&s.info.program, &s.spawn_args, s.info.pid))
-            } else {
-                None
-            };
             let changed = self
                 .sessions
                 .get_mut(sid)
@@ -121,7 +114,12 @@ impl Daemon {
                 .is_some_and(|s| {
                     let note = match kind {
                         ProgramKind::Codex => codex_note(event, &j),
-                        ProgramKind::Agy => agy_note(event, &j, s.activity.view().mode.as_deref(), cli.as_ref()),
+                        ProgramKind::Agy => {
+                            if event == "SessionStart" || s.agy_cli.is_none() {
+                                s.agy_cli = Some(agy_cli_of(&s.info.program, &s.spawn_args, s.info.pid));
+                            }
+                            agy_note(event, &j, s.activity.view(), s.agy_cli.as_ref())
+                        }
                         ProgramKind::OpenCode => return false,
                     };
                     s.activity.note(note)
@@ -214,6 +212,7 @@ impl Daemon {
         let dropped = changed && !s.activity.is_empty();
         if changed {
             s.activity = Default::default();
+            s.agy_cli = None;
         }
         if new.is_none() {
             s.opencode_session = None;

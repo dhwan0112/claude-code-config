@@ -760,6 +760,98 @@ fn agy_model_and_mode_reach_a_control_client_only_without_setting_claude_state()
     haetty_testkit::remove_dir_all(&dir);
 }
 
+#[test]
+fn agy_cli_persists_across_hooks_clears_stale_effort_and_rebuilds_mode_on_fast_restart() {
+    let dir = tmp("agy-cli-lifecycle");
+    let ep = start(&dir);
+    let gui = Client::connect(&ep, Role::Control, "gui").unwrap();
+    let rep = Client::connect(&ep, Role::Report, "hook").unwrap();
+
+    #[cfg(unix)]
+    let agy_bin = {
+        let b = dir.join("bin/agy");
+        std::fs::create_dir_all(b.parent().unwrap()).unwrap();
+        haetty_testkit::executable_script(&b, "#!/bin/sh\nsleep 60\n");
+        b
+    };
+    #[cfg(windows)]
+    let agy_bin = {
+        let b = dir.join(r"bin\agy.exe");
+        haetty_testkit::fake::recording(&b);
+        b
+    };
+
+    let mut sp = sleeper();
+    sp.program = agy_bin.to_string_lossy().into_owned();
+    sp.args =
+        ["--model", "Gemini Carbon", "--mode", "plan", "--effort", "high"].into_iter().map(String::from).collect();
+    #[cfg(windows)]
+    sp.env.push((haetty_testkit::fake::STAY_MS.into(), "60000".into()));
+    let cli_tab = gui.create(sp).unwrap();
+    let cli_watch = gui.attach(&cli_tab, None).unwrap();
+
+    report(&rep, &cli_tab, "agy:SessionStart", r#"{"hookEventName":"SessionStart","conversationId":"c1"}"#);
+    haetty_testkit::wait_until("CLI model, effort and mode on SessionStart", Duration::from_secs(20), || {
+        activity_of(&cli_watch)
+            .is_some_and(|a| a.model.as_deref() == Some("Gemini Carbon (high)") && a.mode.as_deref() == Some("plan"))
+    });
+    report(
+        &rep,
+        &cli_tab,
+        "agy:PreInvocation",
+        r#"{"hookEventName":"PreInvocation","conversationId":"c1","modelName":"Gemini Carbon"}"#,
+    );
+    report(
+        &rep,
+        &cli_tab,
+        "agy:PreToolUse",
+        r#"{"hookEventName":"PreToolUse","toolCall":{"id":"t1","name":"run_command","args":{"CommandLine":"cargo test"}}}"#,
+    );
+    haetty_testkit::wait_until(
+        "CLI effort and mode preserved after untagged PreInvocation",
+        Duration::from_secs(20),
+        || {
+            activity_of(&cli_watch).is_some_and(|a| {
+                a.commands == ["cargo test"]
+                    && a.model.as_deref() == Some("Gemini Carbon (high)")
+                    && a.mode.as_deref() == Some("plan")
+            })
+        },
+    );
+
+    let shell_tab = gui.create(sleeper()).unwrap();
+    let shell_watch = gui.attach(&shell_tab, None).unwrap();
+    report(
+        &rep,
+        &shell_tab,
+        "agy:SessionStart",
+        r#"{"hookEventName":"SessionStart","modelName":"Gemini Carbon (High)","mode":"plan"}"#,
+    );
+    haetty_testkit::wait_until("run 1 explicit plan mode", Duration::from_secs(20), || {
+        activity_of(&shell_watch).is_some_and(|a| a.mode.as_deref() == Some("plan"))
+    });
+    report(
+        &rep,
+        &shell_tab,
+        "agy:SessionStart",
+        r#"{"hookEventName":"SessionStart","modelName":"Gemini Carbon (High)"}"#,
+    );
+    haetty_testkit::wait_until("fast restart SessionStart drops old plan mode", Duration::from_secs(20), || {
+        activity_of(&shell_watch)
+            .is_some_and(|a| a.model.as_deref() == Some("Gemini Carbon") && a.mode.as_deref() == Some("high"))
+    });
+    report(&rep, &shell_tab, "agy:PreInvocation", r#"{"hookEventName":"PreInvocation","modelName":"Gemini Flash"}"#);
+    haetty_testkit::wait_until("untagged model clears effort from mode slot", Duration::from_secs(20), || {
+        activity_of(&shell_watch).is_some_and(|a| a.model.as_deref() == Some("Gemini Flash") && a.mode.is_none())
+    });
+
+    for id in [cli_tab, shell_tab] {
+        gui.close(&id).unwrap();
+    }
+    assert!(gui.sync(Duration::from_secs(5)));
+    haetty_testkit::remove_dir_all(&dir);
+}
+
 const FAKE_AGY_COMMAND: &str = "invoke-secret-agy-build --token kp73";
 
 #[test]

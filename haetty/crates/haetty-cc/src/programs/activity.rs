@@ -29,6 +29,26 @@ pub const AGY_FILE_TOOLS: [&str; 12] = [
 pub const PATCH_HEADS: [&str; 4] = ["*** Add File: ", "*** Update File: ", "*** Delete File: ", "*** Move to: "];
 pub const AGY_EFFORTS: [&str; 7] = ["none", "low", "medium", "high", "xhigh", "extra", "max"];
 const AGY_MODE_KEYS: [&str; 5] = ["mode", "approvalMode", "permissionMode", "toolPermission", "permission_mode"];
+const AGY_VALUE_FLAGS: [&str; 18] = [
+    "--add-dir",
+    "--agent",
+    "--conversation",
+    "--hub-port",
+    "-i",
+    "--input-format",
+    "--json-schema",
+    "--log-file",
+    "--output-format",
+    "-p",
+    "--print",
+    "--print-timeout",
+    "--project",
+    "--prompt",
+    "--prompt-interactive",
+    "-r",
+    "--resume",
+    "--settings",
+];
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct AgyCli {
@@ -41,6 +61,8 @@ pub struct AgyCli {
 pub struct Note {
     pub model: Option<String>,
     pub mode: Option<String>,
+    pub clear_model: bool,
+    pub clear_mode: bool,
     pub tool_id: Option<String>,
     pub command: Option<String>,
     pub files: Vec<String>,
@@ -65,9 +87,13 @@ impl Tracker {
         let before = self.view.clone();
         if let Some(m) = n.model {
             self.view.model = Some(m);
+        } else if n.clear_model {
+            self.view.model = None;
         }
         if let Some(m) = n.mode {
             self.view.mode = Some(m);
+        } else if n.clear_mode {
+            self.view.mode = None;
         }
         let fresh = match &n.tool_id {
             Some(id) if self.seen.contains(id) => false,
@@ -182,35 +208,89 @@ fn agy_raw_model(json: &Json) -> Option<String> {
 }
 
 fn agy_raw_effort(json: &Json) -> Option<String> {
-    field(json, "effort")
+    field(json, "effort").map(|e| e.to_ascii_lowercase())
 }
 
 fn agy_raw_mode(json: &Json) -> Option<String> {
     AGY_MODE_KEYS.into_iter().find_map(|k| field(json, k))
 }
 
-fn split_command_words(command: &str) -> Vec<String> {
+pub fn split_windows_command_words(command: &str) -> Vec<String> {
+    let trimmed = command.trim_start_matches(|c: char| c.is_ascii_whitespace());
+    if trimmed.is_empty() {
+        return Vec::new();
+    }
     let mut words = Vec::new();
-    let mut cur = String::new();
-    let mut quote: Option<char> = None;
-    let mut chars = command.chars().peekable();
-    while let Some(c) = chars.next() {
-        match quote {
-            Some(q) if c == q => quote = None,
-            Some('"') if c == '\\' && chars.peek().is_some_and(|n| *n == '"') => {
-                cur.push(chars.next().unwrap_or('"'));
+    let mut chars = trimmed.chars().peekable();
+    let mut first = String::new();
+    if chars.peek() == Some(&'"') {
+        chars.next();
+        for c in chars.by_ref() {
+            if c == '"' {
+                break;
             }
-            Some(_) => cur.push(c),
-            None if c == '"' || c == '\'' => quote = Some(c),
-            None if c.is_whitespace() => {
-                if !cur.is_empty() {
-                    words.push(std::mem::take(&mut cur));
-                }
+            first.push(c);
+        }
+    } else {
+        while let Some(&c) = chars.peek() {
+            if c.is_ascii_whitespace() {
+                break;
             }
-            None => cur.push(c),
+            first.push(c);
+            chars.next();
         }
     }
-    if !cur.is_empty() {
+    words.push(first);
+
+    loop {
+        while chars.peek().is_some_and(|c| c.is_ascii_whitespace()) {
+            chars.next();
+        }
+        if chars.peek().is_none() {
+            break;
+        }
+        let mut cur = String::new();
+        let mut in_quotes = false;
+        while let Some(&c) = chars.peek() {
+            if c == '\\' {
+                let mut bs = 0usize;
+                while chars.peek() == Some(&'\\') {
+                    chars.next();
+                    bs += 1;
+                }
+                if chars.peek() == Some(&'"') {
+                    chars.next();
+                    for _ in 0..(bs / 2) {
+                        cur.push('\\');
+                    }
+                    if bs % 2 == 1 {
+                        cur.push('"');
+                    } else if in_quotes && chars.peek() == Some(&'"') {
+                        chars.next();
+                        cur.push('"');
+                    } else {
+                        in_quotes = !in_quotes;
+                    }
+                } else {
+                    for _ in 0..bs {
+                        cur.push('\\');
+                    }
+                }
+            } else if c == '"' {
+                chars.next();
+                if in_quotes && chars.peek() == Some(&'"') {
+                    chars.next();
+                    cur.push('"');
+                } else {
+                    in_quotes = !in_quotes;
+                }
+            } else if !in_quotes && c.is_ascii_whitespace() {
+                break;
+            } else {
+                cur.push(c);
+                chars.next();
+            }
+        }
         words.push(cur);
     }
     words
@@ -227,6 +307,12 @@ pub fn agy_cli_from_args(args: &[String]) -> AgyCli {
         }
         if a == "--dangerously-skip-permissions" && out.mode.is_none() {
             out.mode = Some("dangerously-skip-permissions".into());
+            continue;
+        }
+        if AGY_VALUE_FLAGS.contains(&a) {
+            if i < args.len() {
+                i += 1;
+            }
             continue;
         }
         let (key, val) = match a.split_once('=') {
@@ -252,7 +338,7 @@ pub fn agy_cli_from_args(args: &[String]) -> AgyCli {
 }
 
 pub fn agy_cli_from_command(command: &str) -> AgyCli {
-    let words = split_command_words(command);
+    let words = split_windows_command_words(command);
     if words.len() <= 1 {
         return AgyCli::default();
     }
@@ -292,39 +378,59 @@ fn agy_input_files(args: &Json) -> Vec<String> {
     out
 }
 
-pub fn agy_note(event: &str, json: &Json, current_mode: Option<&str>, cli: Option<&AgyCli>) -> Note {
+pub fn agy_note(event: &str, json: &Json, current: &ProgramActivity, cli: Option<&AgyCli>) -> Note {
     let event = if event.is_empty() { event_name(json).unwrap_or("") } else { event };
-    let raw_model = agy_raw_model(json).or_else(|| cli.and_then(|c| c.model.clone()));
-    let raw_effort = agy_raw_effort(json).or_else(|| cli.and_then(|c| c.effort.clone()));
+    let is_start = event == "SessionStart";
+    let hook_model = agy_raw_model(json);
+    let raw_model = match hook_model {
+        Some(m) => Some(m),
+        None if is_start || current.model.is_none() => cli.and_then(|c| c.model.clone()),
+        None => None,
+    };
+    let hook_effort = agy_raw_effort(json);
+    let cli_effort = cli.and_then(|c| c.effort.clone());
     let explicit_mode = agy_raw_mode(json).or_else(|| cli.and_then(|c| c.mode.clone()));
-    let sticky_non_effort = explicit_mode.is_none()
-        && current_mode.is_some_and(|m| !AGY_EFFORTS.contains(&m.to_ascii_lowercase().as_str()));
+    let prior_mode = if is_start { None } else { current.mode.as_deref() };
+    let sticky_non_effort =
+        explicit_mode.is_none() && prior_mode.is_some_and(|m| !AGY_EFFORTS.contains(&m.to_ascii_lowercase().as_str()));
 
-    let (model, mode) = match raw_model {
+    let (model, mode, clear_mode) = match raw_model {
         Some(raw) => {
             let (base, parsed_eff) = split_agy_model_effort(&raw);
-            let eff = raw_effort.or(parsed_eff.clone());
+            let eff = hook_effort.or_else(|| parsed_eff.clone()).or(cli_effort);
             if let Some(m) = explicit_mode {
                 let shown = match (parsed_eff.is_some(), eff) {
                     (true, _) => raw,
                     (false, Some(e)) => format!("{base} ({e})"),
                     (false, None) => base,
                 };
-                (Some(shown), Some(m))
+                (Some(shown), Some(m), false)
             } else if sticky_non_effort {
                 let shown = match (parsed_eff.is_some(), eff) {
                     (true, _) => raw,
                     (false, Some(e)) => format!("{base} ({e})"),
                     (false, None) => base,
                 };
-                (Some(shown), None)
+                (Some(shown), None, false)
             } else {
-                (Some(base), eff)
+                let clear = eff.is_none();
+                (Some(base), eff, clear)
             }
         }
-        None => (None, explicit_mode.or(raw_effort)),
+        None => {
+            let m = if explicit_mode.is_some() {
+                explicit_mode
+            } else if sticky_non_effort {
+                None
+            } else {
+                hook_effort.or(cli_effort)
+            };
+            let clear = is_start && m.is_none();
+            (None, m, clear)
+        }
     };
-    let mut note = Note { model, mode, ..Note::default() };
+    let clear_model = is_start && model.is_none();
+    let mut note = Note { model, mode, clear_model, clear_mode, ..Note::default() };
     if !matches!(event, "PreToolUse" | "PostToolUse") {
         return note;
     }
@@ -429,21 +535,24 @@ mod tests {
 
     #[test]
     fn agy_model_and_effort_split_cleanly_and_combine_with_explicit_or_cli_mode() {
+        let empty = ProgramActivity::default();
         let j = parse(r#"{"hookEventName":"SessionStart","modelName":"Gemini Carbon (High)"}"#);
-        let n = agy_note("SessionStart", &j, None, None);
+        let n = agy_note("SessionStart", &j, &empty, None);
         assert_eq!((n.model.as_deref(), n.mode.as_deref()), (Some("Gemini Carbon"), Some("high")));
 
         let cli = agy_cli_from_command(r#""C:\Users\me\AppData\Local\agy\bin\agy.exe" --mode plan"#);
         assert_eq!(cli.mode.as_deref(), Some("plan"));
-        let with_cli = agy_note("SessionStart", &j, None, Some(&cli));
+        let with_cli = agy_note("SessionStart", &j, &empty, Some(&cli));
         assert_eq!((with_cli.model.as_deref(), with_cli.mode.as_deref()), (Some("Gemini Carbon (High)"), Some("plan")));
 
+        let plan_view =
+            ProgramActivity { model: Some("Gemini Carbon (High)".into()), mode: Some("plan".into()), ..empty.clone() };
         let follow = parse(r#"{"hookEventName":"PreInvocation","modelName":"Gemini Neon (Low)"}"#);
-        let kept = agy_note("PreInvocation", &follow, Some("plan"), None);
+        let kept = agy_note("PreInvocation", &follow, &plan_view, None);
         assert_eq!((kept.model.as_deref(), kept.mode.as_deref()), (Some("Gemini Neon (Low)"), None));
 
         let explicit = parse(r#"{"hookEventName":"PreInvocation","modelName":"gemini-2.5-pro-medium","mode":"auto"}"#);
-        let exp_note = agy_note("PreInvocation", &explicit, Some("plan"), None);
+        let exp_note = agy_note("PreInvocation", &explicit, &plan_view, None);
         assert_eq!(
             (exp_note.model.as_deref(), exp_note.mode.as_deref()),
             (Some("gemini-2.5-pro-medium"), Some("auto"))
@@ -451,13 +560,14 @@ mod tests {
 
         let status_shape =
             parse(r#"{"model":{"display_name":"Gemini Helium (Medium)","id":"helium"},"effort":{"level":"high"}}"#);
-        let ignored = agy_note("PreInvocation", &status_shape, None, None);
+        let ignored = agy_note("PreInvocation", &status_shape, &empty, None);
         assert_eq!((ignored.model, ignored.mode), (None, None));
     }
 
     #[test]
     fn agy_cli_flags_extract_model_effort_and_mode_without_reading_positional_words() {
-        let cli = agy_cli_from_command("agy --model 'Gemini Carbon' --effort=High --mode accept-edits -- --mode auto");
+        let cli =
+            agy_cli_from_command(r#"agy --model "Gemini Carbon" --effort=High --mode accept-edits -- --mode auto"#);
         assert_eq!(cli.model.as_deref(), Some("Gemini Carbon"));
         assert_eq!(cli.effort.as_deref(), Some("high"));
         assert_eq!(cli.mode.as_deref(), Some("accept-edits"));
@@ -466,7 +576,95 @@ mod tests {
     }
 
     #[test]
+    fn agy_cli_handles_quoted_multiword_model_apostrophe_prompts_and_print_flag_values() {
+        let c1 = agy_cli_from_command(r#"agy --model "Gemini Carbon" --effort high"#);
+        assert_eq!(c1.model.as_deref(), Some("Gemini Carbon"));
+        assert_eq!(c1.effort.as_deref(), Some("high"));
+        assert_eq!(c1.mode, None);
+
+        let c2 = agy_cli_from_command(r#"agy "don't stop" --model X"#);
+        assert_eq!(c2.model.as_deref(), Some("X"));
+        assert_eq!(c2.mode, None);
+        let c2_bare = agy_cli_from_command("agy don't --model X");
+        assert_eq!(c2_bare.model.as_deref(), Some("X"));
+
+        let c3 = agy_cli_from_command(r#"agy -p "use --mode=foo""#);
+        assert_eq!(c3.mode, None);
+        assert_eq!(c3.model, None);
+        let c3_flag_val = agy_cli_from_command(r#"agy -p "--mode=foo""#);
+        assert_eq!(c3_flag_val.mode, None);
+        let c3_escaped = agy_cli_from_command(r#"agy -p "use \"--mode=foo\"""#);
+        assert_eq!(c3_escaped.mode, None);
+
+        let args1: Vec<String> =
+            ["agy", "--model", "Gemini Carbon", "--effort", "high"].into_iter().map(String::from).collect();
+        assert_eq!(agy_cli_from_args(&args1[1..]).model.as_deref(), Some("Gemini Carbon"));
+        let args2: Vec<String> = ["agy", "don't stop", "--model", "X"].into_iter().map(String::from).collect();
+        assert_eq!(agy_cli_from_args(&args2[1..]).model.as_deref(), Some("X"));
+        let args3: Vec<String> = ["agy", "-p", "use --mode=foo"].into_iter().map(String::from).collect();
+        assert_eq!(agy_cli_from_args(&args3[1..]).mode, None);
+    }
+
+    #[test]
+    fn agy_switching_from_effort_tagged_model_to_untagged_model_clears_effort_mode() {
+        let mut t = Tracker::default();
+        let tagged = parse(r#"{"hookEventName":"SessionStart","modelName":"Gemini Carbon (High)"}"#);
+        assert!(t.note(agy_note("SessionStart", &tagged, t.view(), None)));
+        assert_eq!((t.view().model.as_deref(), t.view().mode.as_deref()), (Some("Gemini Carbon"), Some("high")));
+
+        let tool = parse(
+            r#"{"hookEventName":"PreToolUse","toolCall":{"id":"t1","name":"run_command","args":{"CommandLine":"cargo check"}}}"#,
+        );
+        assert!(t.note(agy_note("PreToolUse", &tool, t.view(), None)));
+        assert_eq!(t.view().mode.as_deref(), Some("high"));
+
+        let untagged = parse(r#"{"hookEventName":"PreInvocation","modelName":"Gemini Flash"}"#);
+        assert!(t.note(agy_note("PreInvocation", &untagged, t.view(), None)));
+        assert_eq!((t.view().model.as_deref(), t.view().mode.as_deref()), (Some("Gemini Flash"), None));
+    }
+
+    #[test]
+    fn agy_cli_effort_and_mode_persist_across_later_untagged_hooks() {
+        let cli = agy_cli_from_command(r#"agy --model "Gemini Carbon" --mode plan --effort high"#);
+        let mut t = Tracker::default();
+        let start = parse(r#"{"hookEventName":"SessionStart","conversationId":"c1"}"#);
+        assert!(t.note(agy_note("SessionStart", &start, t.view(), Some(&cli))));
+        assert_eq!((t.view().model.as_deref(), t.view().mode.as_deref()), (Some("Gemini Carbon (high)"), Some("plan")));
+
+        let inv = parse(r#"{"hookEventName":"PreInvocation","modelName":"Gemini Carbon"}"#);
+        assert!(!t.note(agy_note("PreInvocation", &inv, t.view(), Some(&cli))));
+        assert_eq!((t.view().model.as_deref(), t.view().mode.as_deref()), (Some("Gemini Carbon (high)"), Some("plan")));
+
+        let effort_only = agy_cli_from_command(r#"agy --model "Gemini Carbon" --effort high"#);
+        let mut t2 = Tracker::default();
+        t2.note(agy_note("SessionStart", &start, t2.view(), Some(&effort_only)));
+        t2.note(agy_note("PreInvocation", &inv, t2.view(), Some(&effort_only)));
+        assert_eq!((t2.view().model.as_deref(), t2.view().mode.as_deref()), (Some("Gemini Carbon"), Some("high")));
+    }
+
+    #[test]
+    fn agy_session_start_rebuilds_mode_without_keeping_prior_run_mode() {
+        let cli_plan = agy_cli_from_command("agy --mode plan");
+        let mut t = Tracker::default();
+        let run1 = parse(r#"{"hookEventName":"SessionStart","modelName":"Gemini Carbon (High)"}"#);
+        assert!(t.note(agy_note("SessionStart", &run1, t.view(), Some(&cli_plan))));
+        assert_eq!(t.view().mode.as_deref(), Some("plan"));
+
+        let plain = AgyCli::default();
+        let run2_flash = parse(r#"{"hookEventName":"SessionStart","modelName":"Gemini Flash"}"#);
+        assert!(t.note(agy_note("SessionStart", &run2_flash, t.view(), Some(&plain))));
+        assert_eq!((t.view().model.as_deref(), t.view().mode.as_deref()), (Some("Gemini Flash"), None));
+
+        t.note(agy_note("SessionStart", &run1, t.view(), Some(&cli_plan)));
+        assert_eq!(t.view().mode.as_deref(), Some("plan"));
+        let run2_bare = parse(r#"{"hookEventName":"SessionStart","conversationId":"c2"}"#);
+        assert!(t.note(agy_note("SessionStart", &run2_bare, t.view(), Some(&plain))));
+        assert_eq!((t.view().model.as_deref(), t.view().mode.as_deref()), (None, None));
+    }
+
+    #[test]
     fn agy_run_command_extracts_flattened_command_line_and_deduplicates_by_call_id() {
+        let empty = ProgramActivity::default();
         let agy_pre = |tool: &str, id: &str, args: &str| {
             parse(&format!(
                 r#"{{"hookEventName":"PreToolUse","modelName":"Gemini Carbon (High)","toolCall":{{"id":"{id}","name":"{tool}","args":{args}}}}}"#
@@ -479,7 +677,7 @@ mod tests {
                 "call-1",
                 r#"{"CommandLine":"cargo  test\n -p haetty-daemon","WaitMsBeforeAsync":5000}"#,
             ),
-            None,
+            &empty,
             None,
         );
         assert_eq!(n.command.as_deref(), Some("cargo test -p haetty-daemon"));
@@ -491,17 +689,17 @@ mod tests {
         let post = parse(
             r#"{"hookEventName":"PostToolUse","toolCall":{"id":"call-1","name":"run_command","args":{"CommandLine":"cargo test -p haetty-daemon"}},"result":"ok"}"#,
         );
-        assert!(!tracker.note(agy_note("PostToolUse", &post, None, None)));
+        assert!(!tracker.note(agy_note("PostToolUse", &post, tracker.view(), None)));
         assert_eq!(tracker.view().commands, ["cargo test -p haetty-daemon"]);
 
-        let non_shell = agy_note("PreToolUse", &agy_pre("search_web", "call-2", r#"{"query":"rust"}"#), None, None);
+        let non_shell = agy_note("PreToolUse", &agy_pre("search_web", "call-2", r#"{"query":"rust"}"#), &empty, None);
         assert_eq!(non_shell.command, None);
         let non_tool = agy_note(
             "PreInvocation",
             &parse(
                 r#"{"hookEventName":"PreInvocation","toolCall":{"id":"c3","name":"run_command","args":{"CommandLine":"ls"}}}"#,
             ),
-            None,
+            &empty,
             None,
         );
         assert_eq!(non_tool.command, None);
@@ -509,6 +707,7 @@ mod tests {
 
     #[test]
     fn agy_file_tools_extract_paths_from_pascal_and_snake_fields_and_deduplicate() {
+        let empty = ProgramActivity::default();
         let agy_tool = |ev: &str, tool: &str, id: &str, args: &str| {
             parse(&format!(
                 r#"{{"hookEventName":"{ev}","modelName":"Gemini Carbon (High)","toolCall":{{"id":"{id}","name":"{tool}","args":{args}}}}}"#
@@ -517,7 +716,7 @@ mod tests {
         let n1 = agy_note(
             "PreToolUse",
             &agy_tool("PreToolUse", "edit_file", "f1", r#"{"Path":"/repo/src/lib.rs","Target":"a","Replacement":"b"}"#),
-            None,
+            &empty,
             None,
         );
         assert_eq!(n1.files, ["/repo/src/lib.rs"]);
@@ -526,7 +725,7 @@ mod tests {
         let n2 = agy_note(
             "PreToolUse",
             &agy_tool("PreToolUse", "write_file", "f2", r#"{"Path":"C:\\proj\\main.rs","Content":"fn main() {}"}"#),
-            None,
+            &empty,
             None,
         );
         assert_eq!(n2.files, [r"C:\proj\main.rs"]);
@@ -534,7 +733,7 @@ mod tests {
         let n3 = agy_note(
             "PreToolUse",
             &agy_tool("PreToolUse", "read_file", "f3", r#"{"Path":"/repo/Cargo.toml"}"#),
-            None,
+            &empty,
             None,
         );
         assert_eq!(n3.files, ["/repo/Cargo.toml"]);
@@ -543,7 +742,7 @@ mod tests {
         let n4 = agy_note(
             "PreToolUse",
             &agy_tool("PreToolUse", "apply_patch", "f4", &format!(r#"{{"patch":"{patch}"}}"#)),
-            None,
+            &empty,
             None,
         );
         assert_eq!(n4.files, ["src/x.rs", "src/y.rs"]);
@@ -553,7 +752,7 @@ mod tests {
         assert!(!tracker.note(agy_note(
             "PostToolUse",
             &agy_tool("PostToolUse", "edit_file", "f1", r#"{"Path":"/repo/src/lib.rs"}"#),
-            None,
+            tracker.view(),
             None,
         )));
         assert!(tracker.note(n2));
@@ -563,7 +762,7 @@ mod tests {
         let other = agy_note(
             "PreToolUse",
             &agy_tool("PreToolUse", "invoke_subagent", "f5", r#"{"Role":"Reader","Prompt":"p"}"#),
-            None,
+            &empty,
             None,
         );
         assert!(other.files.is_empty() && other.command.is_none());
