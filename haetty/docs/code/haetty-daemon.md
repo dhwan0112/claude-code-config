@@ -160,6 +160,7 @@ Role check and input rules (protected area; DESIGN.md §3.7; moved here from `li
 - `ReadEvents` and `GetScreen` are allowed for `Role::Observe` alone (DESIGN.md §6.1), and the daemon serves only sessions the person made observable.
 - Read-only requests are allowed for Control and Observe: `ListSessions`, `GetHealth`, `GetClaude`, `GetSessionLog`, `GetRows` (a selection's rows; stage PX, approved), `GetPatches` (the inline diff's edits; stage PD, PQ's rule for read-only queries), `Query`, `GetMessages`, `Attach`, `Detach`, `NextFrame`. An observe-only client gets observable sessions only for the queries (`GetClaude`, `GetSessionLog`, `GetRows`, `GetPatches`, `GetMessages`, `GetScreen`); through a bridge or the tailnet (`Via::is_remote`) its `ListSessions` is reduced and its `Attach` of a session that is not observable is `Denied` ("not observable"), and turning observing off ends such a client's subscription to that session (`set_observable` in `lib.rs`; stage TV0). A local observer may attach any session (`haetty status --screen`).
 - `Role::Task` (stage D1, protected area, approved: R2 approval 6) is allowed `CreateHeld` and `Sync`; every other message, `ListSessions` included, is refused. The spec of its `CreateHeld` gets the daemon's own environment, as a remote `Create` does. It is refused through a bridge or the tailnet.
+- `SudoRequest` (stage KC2, design/22 §22.9; protected area, approved by the person 2026-12-27) is allowed for `Role::Control` and `Role::Task` and refused for Observe and Report. `SudoAnswer` is `Role::Control`'s alone. Neither rule looks at the way a client came: a Control client asks through a bridge or the tailnet as it does locally, and a Task or Report client is still refused at `Hello` when it is remote (`lib.rs`, unchanged), so a remote Task client cannot ask. The message only asks; what happens to it is in `sudo.rs`.
 - Everything else, `SetTheme` and `SetObservable` included, is `Role::Control`'s alone. Observe may list and watch but not type.
 
 `Daemon::input` handles the session input messages (`Key`, `Mouse`, `Wheel`, `Paste`, `Write` carry an `Origin`; `Focus`, `Resize`, `Scroll`, `SetColorScheme`, `SetTheme` do not):
@@ -169,78 +170,19 @@ Role check and input rules (protected area; DESIGN.md §3.7; moved here from `li
 - A message for an unknown session is answered `NoSession`.
 - Key and paste input start the key to screen latency clock; `LATENCY_BUDGET` is 16 ms (DESIGN.md §2.3, §3.4) and a sample over the budget is logged at most every 10 s (`slow_input`); the summary is written when the session closes. The log never holds typed text. Only what a program can answer starts the clock (`starts_clock`: a paste, a key press or repeat that is not a modifier; never a key release, which the window forwards after every press). A clock older than `KEY_WINDOW` (2 s) is stale: a new key restarts it (`Latency::start`), and a screen change that finds it older gives no sample, no `slow_input` and no count in the summary (`Latency::screen_changed`).
 
-### `crates/haetty-daemon/src/tailnet.rs`
+### `crates/haetty-daemon/src/sudo.rs`
 
-The daemon on the tailnet (stage TS, design/14 §14.14): the settings, what makes this node ready to listen, and the rule for who is accepted. Off by default.
+The daemon's part of `haetty sudo` (stage KC2, design/22 §22.4): it passes a request to the windows that show the asking tab and passes one answer back. It runs nothing, opens no store and never sees a password.
 
-- Settings: `tailnet-listen` (on: Control and Observe; observe: Observe only), `tailnet-port` (default `DEFAULT_PORT` 47501, decision 33a) and `tailnet-allow` (node names, lower case; empty accepts nobody, decision 33c). `parse_allow` reads names separated by commas or spaces, lower case, without a final dot.
-- `test_var`: an environment variable of the tests, read only when `HAETTY_TEST_TMP` is set. `HAETTY_TEST_TAILNET_ADDRS` (space or comma separated) puts addresses in place of the status's; `ranges_apply` is then false, so a peer need not lie in the tailnet's ranges.
-- `bind_list`: the addresses a listener may bind are this node's own that lie in the tailnet's two ranges. Never `0.0.0.0`, `::`, loopback or an address of another interface.
-- `readiness_of`: listening needs `tailnet-allow` not empty, `BackendState = Running`, `TUN = true` and an untagged node with an address in the tailnet's ranges. `Readiness::NotReady` carries one line, without any address or name of a peer. `readiness` is `readiness_of` with tailscaled's LocalAPI and the test override. `status_line` is `haetty status`'s line for the listener.
+- `Daemon::sudo_request` refuses at once, in `SudoResult`. A malformed request is told so, and that is looked at first: `no command was given` (no first word), `the command is too long` (more than 256 words or 64 KiB of words and folder), `the host name is empty or too long` (over 255 bytes). Every other immediate refusal gives the one sentence of design/22 §22.4 (`haetty_proto::client::NO_SUDO_FIT`): no session, a session this daemon does not have, a session no window shows, 16 requests already waiting.
+- The windows are the Control clients that are attached to the session (`subs`), never the client that asked. Each gets a `SudoAsk` with the request's `id`. A client that is not one of them cannot answer: its `SudoAnswer` is dropped. **Limit:** the daemon has no other way to tell a window from another Control client (it keeps the role, the name a client gave itself, its subscriptions and the way it came), so any Control client attached to the tab is asked. One without a line passes by itself (`haetty-proto`). A hostile one can pass, refuse or take the grant of a request, which stops the run, and with the grant it can report `Done(Ran)` with output it made up, which the requester and the event log then take for a run; it gets no password and no window starts anything for it, because a window acts on a grant only after its own key answered (design/22 §22.4 point 8 and R9).
+- `Daemon::sudo_answer`, from an asked client: `Pass` takes that window out, and when none is left the request ends as `Refused`. The reason of a `Pass` is compared with `haetty_proto::client::SUDO_OWN` byte for byte: when every window that passed gave one of those sentences the requester reads the last of them, and otherwise the one sentence (`Pending::passed`, `Pending::unshown`). `Running`, once, keeps that window alone, sends `SudoGone` to the others, sends `SudoGrant` to it and gives the request the run's deadline (`sudo_time::GRANTED`, 33 minutes: the login, sudo's answer, the run and a margin). `Done(Ran)`, `Done(PasswordRefused)`, `Done(Interrupted)` and `Done(Failed)` count only from the window that holds the grant (the reason of a `Failed` is cut like that of a `Refused`); `Done(Refused)` and `Done(TimedOut)` from any asked window end the request for all of them (a person's Esc in one window ends it everywhere); the reason of such a `Refused` is passed on without control characters and at most 300 characters long.
+- The request also ends when the tab closes, when the last asked window goes away, or at its deadline (`sudo_time::UNGRANTED`, 135 s without a grant: a backstop, the 2 minutes of D7 are the window's). Without a grant that end is `Refused`, with the one sentence, or `TimedOut`; with one it is `Interrupted`. When the asking client goes away the windows hear `SudoGone`.
+- Every end writes one event `sudo_request` with the fields `host` and `outcome`, and nothing else. `host` is what follows the last `@` of the request's host, letters, digits, `.`, `-`, `_` and `:` only, at most 200 characters: never the user name. No word of the command, the folder, the output or a window's reason is in an event or a log line.
 
-### `crates/haetty-daemon/src/tailnet/admit.rs`
+### `crates/haetty-daemon/tests/sudo.rs`, `sudo_roles.rs`
 
-Who a tailnet connection may be (design/14 §14.14.4, "Who is accepted", steps 1 to 6): a pure function of what tailscaled said and the settings. Step 7, the `Hello` and its version, is the listener's.
-
-- `Reason::text` is what the `Refused` message and the log line say. A refusal carries the reason and the peer's node name when whois gave one.
-- `Policy`: `bound` is the addresses the listener is bound to; `ranges` says whether the peer must lie in the tailnet's ranges (off only under the test override).
-- `in_tailnet`: `100.64.0.0/10` or `fd7a:115c:a1e0::/48`.
-- `admit` returns the node name (without the tailnet suffix) of the peer that connected to the local address, or why not. `whois` is asked only when step 1 holds.
-
-### `crates/haetty-daemon/src/tailnet/listener.rs`
-
-The tailnet listener (design/14 §14.14.4, TS-3): bound only to this node's tailnet addresses, only while `super::readiness` says it may, moved when tailscaled's addresses change, at most `WAITING` connections in admission at once, a `Hello` within `HELLO_WITHIN`, and refusal lines with a node name and a reason only.
-
-- `REREAD` (30 s): how often tailscaled's status and the settings are read again. `WAITING` (4): connections that may wait in admission and for their `Hello` at once. `HELLO_WITHIN` (5 s): the time a connection has for its `Hello` after admission.
-- `Provider`: what the daemon asks for the listener's settings. `Handle`: the manager ends when it is dropped; `wanted` is true when the settings ask for a listener (on or observe), and the daemon then does not exit when idle.
-- `Door` is a connection the listener admitted, as `client_reader` sees it until the `Hello` is read; `settled` marks the `Hello` read (or failed): no more time limit, and the place in admission is free.
-- `start` starts the manager thread: it reads the settings and tailscaled's status now and every 30 s, and listens or not.
-
-### `crates/haetty-daemon/src/tailnet/localapi.rs`
-
-A client of tailscaled's LocalAPI (design/14 §14.14.2): `GET` over its Unix socket, `status` and `whois`. Nothing of the answer is kept but the fields the admission rule reads.
-
-- `ApiError`: `Unreachable` (no tailscaled socket could be connected to), `Http` (the answer was not 200), `Bad` (the answer was not what the API gives), `Unsupported` (a platform without the LocalAPI client).
-- `Status` is this node as `status` tells it; `Whois` a peer as `whois` tells it. `Whois.name` is `Node.Name` in lower case without its final dot; `short_name` is the name without the tailnet's suffix.
-- `parse_response` splits an HTTP/1.1 response into its status code and body (`Content-Length`, chunks or the rest up to the end).
-- `socket_paths`: the test's own when `HAETTY_TEST_TMP` is set and `HAETTY_TEST_LOCALAPI` names one.
-- `get`: `GET path` (with its query), returning the body of a 200 answer. A request may take a bounded time in all. The named pipe is Windows-only work (design/14 §14.14.6), not done on non-Unix.
-- `status` is this node's status, without the peers; `whois` tells who an `IP:PORT` is.
-
-### `crates/haetty-daemon/tests/daemon.rs`
-
-Daemon integration: a real daemon on a temporary socket (a named pipe on Windows), real sessions: `sh -c` scripts on Unix, the same as Windows PowerShell scripts on Windows. The fake `claude` is a sh script or a copy of powershell.exe named claude.exe (`haetty_testkit::fake`).
-
-- Reattach: after the client dies the program keeps printing, and frames keep coming after the reattach. Idle exit with no sessions and no clients.
-- Roles: Observe may list and watch but not type (the session gets nothing); Control input works; Report clients cannot send input and Control or Observe cannot send hooks (DESIGN.md §3.7).
-- Claude Code integration: a fake `claude` gets haetty's `--settings` file; hook and status-line reports from a Report client update the session's Claude Code state, which the GUI client receives; a pending permission question blocks Program input (through every input method of the client library) but not Human input; the person's answer clears the mark at once while the hold stays until the turn's end (`Stop`; a tool's end is not enough); a report for a session without the integration is ignored; the settings file goes with the session. `integrated` builds such a session: on Unix a shell tab (the proxy folder makes it one); on Windows a fake claude.exe, as a daemon there makes no proxy folder without `haetty-headless.exe` beside its executable (here the test executable).
-- Settings files are the user's alone (`assert_private`): mode 0600, or on Windows one access entry (full control, not inherited).
-- Friction log (DESIGN.md §3.8): a key whose screen change comes after the 16 ms budget (and within `KEY_WINDOW`, 2 s) gives `slow_input`; closing a session writes its latency summary; a GUI friction report becomes a `gui_*` line; a Report client cannot send one; no typed text in the log.
-- The native installer keeps Claude Code as `.../claude/versions/X.Y.Z` (on Windows too: a program whose name has no `.exe`). A tab started with that path is a Claude Code tab: the program starts and gets haetty's `--settings`.
-- `SetTheme`: running sessions take the new colours; a client that attaches afterwards (a restarted GUI reattaching) gets them; Observe and Report clients are refused and change nothing.
-- Unix only: the run directory follows the folder of a socket; a Windows pipe has no folder.
-- A program's own exit code is what the session's client and the session list get, 255 among them: an SSH tab reads that one as its lost connection (haetty-gui's `hosts::LOST`).
-- P-R1: a program's OSC 7501 record reaches an attached client as its state (the tab mark's input) only when the session was created with `program_status`; its `msg` never travels.
-- Stage PW: a session names the PTY backend it runs on (protocol 24). Windows: a daemon that cannot write the ConPTY it ships (a file is where its folder would be) runs its sessions in Windows' own console host; the session says so (the tab's dim mark, `haetty status`) and its program runs.
-- P1c: `GetHealth` for observe and control clients (not report); the `health` line at its interval (shortened here), with no session text in it; the idle exit without the old polling tick: not before its time after the last client leaves.
-- Unix only: the arguments count only for a shell tab with the proxy folder, which a daemon on Windows makes only with `haetty-headless.exe` beside its executable (here the test executable). Windows runs the same test against a real `haetty daemon` with that file beside it: `tests/proxy.rs` of haetty-gui.
-
-### `crates/haetty-daemon/tests/gitq.rs`
-
-`GetGit` (stage G5) against a real daemon with its own state and config folders: a repository listed in the config, one in a task record, one a live session's folder, a linked worktree, and an unlisted one, asked through a `Control` client and an `Observe` one.
-
-- `the_path_rule_answers_a_listed_repository_and_refuses_everything_else_the_same_way`: the table of folders that answer (top, trailing separator, subfolder, worktree, task repository, session folder, a link to a listed repository) and that are refused with one answer (unlisted, same-prefix sibling, `..`, relative, empty, missing, no repository, too long, a NUL byte, a link out).
-- `a_refusal_names_no_folder_and_no_repository`; `an_observer_gets_no_git_answer_for_a_listed_repository_or_for_the_list` (the role is checked before the folder); `the_repository_list_is_the_config_the_task_records_the_live_sessions_and_the_worktrees`.
-- `every_read_equals_the_same_git_run_by_hand` (the arguments of `gitargs` run by the test); `the_diffs_give_files_and_a_bad_revision_is_an_error_not_a_git_argument` (`--output=x`, `HEAD`, `-p`, an 80-character id as a revision or a parent).
-- `an_answer_echoes_the_question_and_leaves_the_repository_untouched`: after every op no `FETCH_HEAD`, the same refs and `HEAD`, the working files still there.
-- The unit tests in `gitq.rs` cover the config lists, the six subcommands and the fsmonitor guard (`four_read_subcommands_are_gated_the_two_views_run_three_more_and_every_git_is_guarded_against_fsmonitor`, `status_changes_and_tree_never_run_the_repositorys_fsmonitor_program`), the path rule, the lists, the 1 MiB limit, the snapshot of `.git` before and after (`no_operation_writes_to_the_repository_or_fetches`), missing git, the caches and the budget, the session-folder time and a non-UTF-8 path.
-
-### `crates/haetty-daemon/tests/ipcfuzz.rs`
-
-IPC fuzzing (stage S4): raw connections send bad length prefixes, broken postcard, unknown messages, wrong magic or version, truncated and mutated frames. The daemon must survive and drop only that connection: a session keeps producing output to an attached client, and new clients connect and list sessions. Deterministic (fixed seed).
-
-- The session's program takes typed control characters as plain input and never reads it (`stty -isig raw`; Windows PowerShell with `TreatControlCAsInput`). The raw connections are the Unix socket's, on Windows the named pipe's (a second thread reads, as a pipe read has no timeout).
-- Cases: huge, over-the-cap (32 MiB), zero and short length prefixes; wrong magic, old and future versions (refused with a reason); random bodies as the first frame and after a valid `Hello`; unknown message kinds and truncated frames; valid messages for the live session with mutated payloads (the variant byte is kept, so no `Create` or `Close` is ever made up); extreme sizes through a proper client (refused or clamped, never a panic); a valid client still works end to end.
+Stage KC2. `sudo_roles.rs` speaks the protocol on raw connections: Control and Task may ask and Observe and Report may not; only Control may send `SudoAnswer` (every step), and one nobody asked for does nothing; through a bridge Control asks as it does directly, Task and Report are refused at `Hello`, and a claimed `Tailnet` is refused. `sudo.rs` covers the passing: only the asked window's answers count (not another Control client's, not the asking client's own); a run's end counts only after the grant and only from the window that has it; a pass leaves the request with the other windows and the last pass refuses it; a person's refusal in one window ends it in all; each immediate refusal and what it reads, byte for byte (a malformed request its own sentence, the others the one sentence), and that a window's reason is passed on only when it is one of the five of `SUDO_OWN`; the ends when the asking client, the window or the tab goes away, before and after a grant (`interrupted`); and that no file of the daemon holds a word, the folder, the output or the user name. The two deadlines, the event's host and the choice between a cause's own sentence and the one sentence when several windows passed are unit tests in `src/sudo.rs`.
 
 ### `crates/haetty-daemon/tests/queries.rs`
 

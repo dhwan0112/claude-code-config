@@ -14,6 +14,38 @@ the person 2026-12-26).
 - Nothing is filled into sudo or ssh yet; that comes in KC2 and KC4.
 - On Linux and the Mac the row says "not on this system yet".
 
+**New, on the Windows branch `windows/2026-12-27-keychain-kc2` only: `haetty sudo`, which asks and does not run yet**
+(design/22, stage KC2, the person 2026-12-27; protocol 38 on that branch).
+- `haetty sudo [--host HOST] -- COMMAND WORDS…` asks the window that shows the tab to run one command with sudo on a
+  host. The request carries no password and gets none back.
+- The window shows the command on the tab's bottom line, word for word as it would run:
+  `sudo on HOST as USER: COMMAND · touch the key to run · Esc: refuse`. No key of the keyboard confirms. After half a
+  second Windows' security-key window opens; Esc refuses; without an answer the request is refused after 2 minutes.
+- In this version the request ends after the key's answer with `haetty sudo: refused: the run is not opened yet`.
+  No command is run: the way from the window to the remote sudo is still under review (design/22 §22.13).
+- A host needs a stored item `sudo USER@HOST` (Settings, the password store of KC1). Without one that fits, the
+  request is refused at once, and the tab's bottom line says why in one dim row until the next key.
+- A sudo or ssh item is now bound to its host's key (Windows). Adding one asks the host for its key and shows the
+  fingerprint to compare before the YubiKey's touch; `b` on a stored item binds it. The name is `USER@HOST` or
+  `USER@HOST:PORT`, with the name or address ssh is given: a short name from `~/.ssh/config` does not work.
+- The store file is version 2 after its next save. An older haetty does not open it and leaves it as it is. Items
+  stored before read `stored · not bound`, and a request for one is refused until it is bound.
+- A request that is refused before the touch for a cause in the password store reads the same to the program that
+  asked, whatever the cause: `the request cannot be confirmed in this window`. Six causes that do not depend on
+  the store are told as they are: a malformed request, a window that is not on Windows, a machine without the
+  system's ssh, another request already waiting, a tab of this machine without `--host`, a host that is set as a
+  Windows host.
+- The window shows the person the cause of a refusal before the touch: one dim sentence in the place of the
+  confirmation line, in the tab that asked (`no sudo password is stored for HOST`, `no host key is stored for HOST
+  yet` and so on). It asks nothing and the next key takes it away. Where the sentence does not fit the window it is
+  shown without the host's name (`… for that host`), never cut.
+- A name with `+`, `~`, `=` or a letter outside ASCII cannot be bound to a host key: remove the item and add it
+  again under a plain name.
+- `haetty sudo` can end with `failed`: the host was tried after the touch and could not be reached, gave no login,
+  or showed another key than the stored one. Nothing was sent and nothing ran.
+- Protocol 38: a haetty of this branch and a daemon of another version refuse each other, as with every protocol
+  change.
+
 **New: pull requests, merge requests and issues on the Git screen** (stage G4, the person 2026-12-25, the later waiting item 33).
 - `H` in the repository list opens the Hubs column: the open pull requests of the repository's GitHub remote (through
   your `gh`) or merge requests of its GitLab remote (through your `glab`), at most 30, drafts marked; `i` switches to
