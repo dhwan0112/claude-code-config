@@ -25,9 +25,9 @@ impl Win {
     fn fg_targets(&self) -> Vec<(String, u32)> {
         self.tabs
             .iter()
-            .filter(|t| t.remote.is_none() && t.exited.is_none() && t.claude.is_none())
+            .filter(|t| t.remote.is_none() && t.claude.is_none())
             .filter(|t| !haetty_cc::settings::is_claude(&t.spec.program))
-            .filter_map(|t| Some((t.session.id.clone(), t.session.handle.pid()?)))
+            .filter_map(|t| Some((t.session.id.clone(), t.shell_pid()?)))
             .collect()
     }
 

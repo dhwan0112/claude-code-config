@@ -98,7 +98,7 @@ impl Win {
             git: tab.git_sum.as_ref().filter(|_| tab.claude.is_none()),
             workers: &workers,
             log: &tab.log,
-            unintegrated: tab.unintegrated && tab.claude.is_none(),
+            unintegrated: tab.outside_integration(),
             proxy_missing: proxy_warning(self.cfg.claude_integration, proxy_missing, tab.claude.is_some()),
             folded: &self.folded,
             hidden: &hidden,
@@ -620,7 +620,7 @@ impl Win {
         } else if shell && self.tabs[i].remote.is_none() {
             if self.tabs[i].fg_at.is_none_or(|t| now.duration_since(t) >= FG_EVERY) {
                 self.tabs[i].fg_at = Some(now);
-                let pid = self.tabs[i].session.handle.pid();
+                let pid = self.tabs[i].shell_pid();
                 let fg = pid.is_some_and(|p| crate::fgproc::unintegrated_of(&[p]) == [true]);
                 if fg != self.tabs[i].unintegrated {
                     self.tabs[i].unintegrated = fg;
