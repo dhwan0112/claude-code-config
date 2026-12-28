@@ -1647,7 +1647,7 @@ impl Win {
     }
 
     fn add_tab(&mut self, id: String, spec: TabSpec, size: GridSize, integrated: bool) -> Result<(), String> {
-        let session = attach_on(&self.client, &id, id.clone(), &self.proxy)?;
+        let session = forward_events(attach_local(&self.client, &id)?, id.clone(), &self.proxy)?;
         log::info!(
             "tab {} = session {id} in daemon {}, grid {}x{}",
             self.tabs.len() + 1,
@@ -3533,13 +3533,30 @@ impl Win {
     }
 }
 
-fn attach_on(
+fn attach_remote_on(
     client: &Client,
     id: &str,
     key: String,
     proxy: &EventLoopProxy<UserEvent>,
 ) -> Result<RemoteSession, String> {
-    let session = client.attach(id, None).map_err(|e| format!("attach: {e}"))?;
+    forward_events(attach_remote(client, id)?, key, proxy)
+}
+
+fn attach_local(client: &Client, id: &str) -> Result<RemoteSession, String> {
+    let live = client.list_sessions().unwrap_or_default();
+    let pid = live.iter().find(|s| s.id == id).and_then(|s| s.pid);
+    client.attach(id, pid).map_err(|e| format!("attach: {e}"))
+}
+
+fn attach_remote(client: &Client, id: &str) -> Result<RemoteSession, String> {
+    client.attach(id, None).map_err(|e| format!("attach: {e}"))
+}
+
+fn forward_events(
+    session: RemoteSession,
+    key: String,
+    proxy: &EventLoopProxy<UserEvent>,
+) -> Result<RemoteSession, String> {
     let events = session.events.clone();
     let proxy = proxy.clone();
     std::thread::Builder::new()
@@ -4297,6 +4314,56 @@ fn diff_key(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_local_tab_knows_its_shells_process_and_a_remote_one_does_not() {
+        use haetty_proto::paths::Endpoint;
+        use haetty_proto::wire::CreateSpec;
+        use haetty_proto::{Client, Role};
+        use std::time::Duration;
+        let dir = haetty_testkit::run_dir("tabpid");
+        let endpoint = Endpoint(haetty_testkit::platform::endpoint_path(&dir));
+        drop(haetty_daemon::spawn(haetty_daemon::Config {
+            endpoint: endpoint.clone(),
+            state_dir: dir.join("state"),
+            run_dir: dir.join("rt"),
+            idle_exit: None,
+            health_every: haetty_daemon::HEALTH_EVERY,
+        }));
+        let client = haetty_testkit::wait_for("the daemon", Duration::from_secs(10), || {
+            Client::connect(&endpoint, Role::Control, "test").ok()
+        });
+        let shell = CreateSpec {
+            program: haetty_testkit::platform::os("/bin/sh", "cmd.exe").into(),
+            args: vec![],
+            cwd: None,
+            env: vec![],
+            size: haetty_core::GridSize::new(80, 24).into(),
+            scrollback_limit: 100_000,
+            default_fg: [208, 208, 208],
+            default_bg: [16, 16, 16],
+            palette: vec![],
+            cursor_color: None,
+            claude_integration: false,
+            shell_integration: false,
+            ide_integration: false,
+            engine: String::new(),
+            program_status: false,
+        };
+        let ids = [client.create(shell.clone()).unwrap(), client.create(shell).unwrap()];
+        let live = client.list_sessions().unwrap();
+        for id in &ids {
+            let known = live.iter().find(|s| s.id == *id).and_then(|s| s.pid);
+            assert!(known.is_some(), "the daemon knows the shell's process");
+            let remote = super::attach_remote(&client, id).unwrap();
+            assert_eq!(remote.handle.pid(), None, "a process id of another machine is not looked up on this one");
+            let local = super::attach_local(&client, id).unwrap();
+            assert_eq!(local.handle.pid(), known, "the sidebar looks for a claude at this process");
+        }
+        for id in &ids {
+            client.close(id).unwrap();
+        }
+    }
+
     #[test]
     fn only_an_agy_turn_that_ends_gives_the_agy_notice() {
         use super::program_notice;
