@@ -138,11 +138,11 @@ pub enum UserEvent {
     Answer(Option<String>, Box<haetty_proto::query::Answer>),
     HostSessions(String, Option<Vec<SessionInfo>>),
     Git(crate::gitscreen::Event),
+    Desktop,
     Strip(crate::gitstrip::Read),
     Panel(app_panel::PanelRead),
     PanelFile(app_panel::PanelFile),
     PanelProg(u64, crate::panelprog::Event),
-    Desktop,
 }
 
 #[derive(Debug)]
@@ -208,9 +208,9 @@ struct Tab {
     patches: app_inline::TabPatches,
     remote: Option<app_remote::Remote>,
     program_status: Option<haetty_core::ProgramStatus>,
+    desktop: Option<app_desktop::DeskTab>,
     program_mark: Option<haetty_proto::wire::ProgramMark>,
     activity: Option<haetty_proto::wire::ProgramActivity>,
-    desktop: Option<app_desktop::DeskTab>,
 }
 
 impl Tab {
@@ -257,9 +257,9 @@ impl Tab {
             patches: Default::default(),
             remote,
             program_status: None,
+            desktop: None,
             program_mark: None,
             activity: None,
-            desktop: None,
         }
     }
 
@@ -2772,8 +2772,6 @@ impl Win {
         if self.tabs.is_empty() {
             return;
         }
-        self.desk_poll();
-        self.desk_snaps();
         if self.settle_fold() {
             self.relayout();
             return;
@@ -2781,6 +2779,8 @@ impl Win {
         self.measure_tabs();
         self.panel_decide();
         self.panel_prog_sync();
+        self.desk_poll();
+        self.desk_snaps();
         let (pref, split, syntax) = (self.diff_pref(), self.cfg.diff_split_cols, self.cfg.diff_syntax);
         if let Some(d) = self.diff.as_mut() {
             d.set_layout(pref, split);

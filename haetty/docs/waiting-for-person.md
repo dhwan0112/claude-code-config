@@ -2,8 +2,7 @@
 
 What a session needs from the person, one question each: what is needed, and what follows from each answer. Work
 that is not blocked goes on meanwhile. An answered question moves, with the answer verbatim, into the record of its
-stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-12-21-decisions.md`; 24 and 25 in `history/2026-12-21-decisions-24-25.md`; 28 in `history/2026-12-23-rel121.md`; 30 in `history/2026-12-24-windows-termfolder.md`; the earlier 33 (design 20) in `history/2026-12-24-design20-decisions.md`; 32 in `history/2026-12-24-g3.md`; the later 33 (G4) in `history/2026-12-25-g4.md`; 34 in `history/2026-12-25-g5.md`; 35 (MV1) in `history/2026-12-24-mv1.md`; TV1's 33 in `history/2026-12-24-tv1.md`; TV2's 35, 39 and 61 in `history/2026-12-24-tv2.md`; 42 in `history/2026-12-24-mw1.md`; 56–60 (tab widths) in `history/2026-12-26-tabwidth.md`; 100 and 102 to 108 in `history/2026-12-27-programs.md`; stage LY's answered items (numbered 35 to 41, then 36 to 42 on its branch) in `history/2026-12-25-ly.md`; stage OQ1's answered 43 to 45 and 54 to 57 (its branch's numbers) in `history/2026-12-25-orch.md`, and its open 46 to 53 are 120 to 127 here; 81 (the Windows frames) in `history/2026-12-28-batch2.md`.
-stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-12-21-decisions.md`; 24 and 25 in `history/2026-12-21-decisions-24-25.md`; 28 in `history/2026-12-23-rel121.md`; 30 in `history/2026-12-24-windows-termfolder.md`; the earlier 33 (design 20) in `history/2026-12-24-design20-decisions.md`; 32 in `history/2026-12-24-g3.md`; the later 33 (G4) in `history/2026-12-25-g4.md`; 34 in `history/2026-12-25-g5.md`; 35 (MV1) in `history/2026-12-24-mv1.md`; TV1's 33 in `history/2026-12-24-tv1.md`; TV2's 35, 39 and 61 in `history/2026-12-24-tv2.md`; RD0's 62–65 in `history/2026-12-27-rd-decisions.md`.
+stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-12-21-decisions.md`; 24 and 25 in `history/2026-12-21-decisions-24-25.md`; 28 in `history/2026-12-23-rel121.md`; 30 in `history/2026-12-24-windows-termfolder.md`; the earlier 33 (design 20) in `history/2026-12-24-design20-decisions.md`; 32 in `history/2026-12-24-g3.md`; the later 33 (G4) in `history/2026-12-25-g4.md`; 34 in `history/2026-12-25-g5.md`; 35 (MV1) in `history/2026-12-24-mv1.md`; TV1's 33 in `history/2026-12-24-tv1.md`; TV2's 35, 39 and 61 in `history/2026-12-24-tv2.md`; 42 in `history/2026-12-24-mw1.md`; 56–60 (tab widths) in `history/2026-12-26-tabwidth.md`; 100 and 102 to 108 in `history/2026-12-27-programs.md`; stage LY's answered items (numbered 35 to 41, then 36 to 42 on its branch) in `history/2026-12-25-ly.md`; stage OQ1's answered 43 to 45 and 54 to 57 (its branch's numbers) in `history/2026-12-25-orch.md`, and its open 46 to 53 are 120 to 127 here; 81 (the Windows frames) in `history/2026-12-28-batch2.md`; RD0's 62–65 in `history/2026-12-27-rd-decisions.md`, RD1's 89 and 90 in `history/2026-12-27-rd1.md`.
 
 ## Open
 
@@ -334,44 +333,3 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
    - OQ1: unchanged; no screen. The task title `qN: <title>` already shows the item in the sidebar. design/27
      §27.13.3 lists the screen candidates (the Workers words, a brake key) with recommendations.
 
-62. **Remote desktops: which way** (2026-12-27, stage RD0, `design/22-remote-desktops.md` §22.4, §22.9 item 1, record
-   `history/2026-12-26-rd0.md`; branch `haetty/rd0`, not on `main`; numbered after 61, which another branch uses).
-   - Needed: (b) the haetty daemon on kramers and pauli captures the screen and sends it over the existing tailnet or
-     bridge link (recommended: no RDP or VNC password in haetty, one protocol for both machines, no SSH tunnel), or
-     (a) an RDP client (IronRDP) and a VNC client in haetty, attached to GNOME Remote Desktop and x11vnc, which need
-     those servers' passwords.
-   - Follows: (b): RD1 is designed as a new session kind on the link (items 63–65). (a): NORTH-STAR's "no
-     credentials" condition needs an exception the person words, then RD1 adds the two clients.
-63. **Remote desktops: a protocol change for RD1** (2026-12-27, stage RD0, design/22 §22.9 item 2).
-   - Needed: yes to a new session kind on the link in RD1, taking the next free protocol number when it merges.
-   - Follows: yes: RD1 brings its messages for review with its scope. No: (b) cannot be built.
-64. **Remote desktops: the Wayland consent on kramers** (2026-12-27, stage RD0, design/22 §22.9 item 3).
-   - Needed: haetty keeps the ScreenCast portal's restore token in its state directory, so the portal asks once
-     (recommended), or the portal asks at every opening.
-   - Follows: either way the person answers the portal's dialog on kramers once in RD1's first test.
-65. **Remote desktops: codecs in RD1** (2026-12-27, stage RD0, design/22 §22.5, §22.9 item 4).
-   - Needed: lossless changed tiles, a copy-rectangle message and JPEG for moving tiles, no H.264 (recommended:
-     software H.264 of the whole screen took 60–260 ms a frame on kramers' CPU); or OpenH264 built from source
-     (+660 KiB, BSD-2; Cisco's patent cover applies only to its own separately downloaded binary).
-   - Follows: the first: RD1 without H.264, a hardware encoder later. The second: the person judges the patent
-     question first.
-   - Also asked (no answer needed before RD1, design/22 §22.9 items 5–7): pauli's haetty daemon is 0.4.1 and needs
-     the new version; the quick wins on the machines (a VA-API driver on kramers, x11vnc without `-noxdamage` on
-     pauli), each a change the person makes; RD's place after the PV stages or earlier.
-89. **May a View connection watch a desktop?** (2026-12-27; asked as 68 in the conversation).
-   - Needed: yes or no. RD1 lets only Control open, receive and close desktops (the approved `roles.rs` arms).
-   - Follows: no (recommended) keeps it so; yes needs another `roles.rs` change, approved separately.
-90. **`scripts/e2e/desktop.sh` in `run-all.sh`** (2026-12-27; asked as 69).
-   - Needed: whether the RD1 window test (Xvfb, a fake desktop, latency from the frame's stamp) joins the full window
-     tests; it takes about a minute.
-   - Follows: yes, and you add the line (run-all is yours); no, and it runs by hand before the merge.
-92. **MW1: a window start that cannot take the tab-set lock** (2026-12-27, found on Windows on `main` `9b7a872`, record
-   `history/2026-12-24-mw1.md`; number from the Windows board's range).
-   - Seen: `start()` (`tabsets.rs:839`) goes on without the lock when `lock()` fails after its 15 s wait. With
-     `restore: false` the saved `last` set is removed and w1 is reserved under the holder, with no log line; two such
-     starts with `restore: true` both restore w1 and one window stops saving. Needs a holder stalled 15 s; not seen in
-     use.
-   - Needed: whether, on that error, the window logs a warning and opens as a plain window that touches neither `last`
-     nor the rows and does not save (recommended), or another behaviour.
-   - Follows: recommended: a fix with both cases as regression tests (the lock wait shortened in tests), written on
-     kramers in `haetty/mw1-start-lock-r` from `main` and merged as usual. Separate from `windows/2026-12-27-mw1-lock`.

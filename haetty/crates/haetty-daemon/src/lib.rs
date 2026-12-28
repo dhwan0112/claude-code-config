@@ -85,8 +85,8 @@ enum Ev {
     Gone(ClientId),
     Session(SessionId, SessionEvent),
     Ide(SessionId, ide::IdeEv),
-    Opencode(opencode::Msg),
     Desktop(String, desktop::DeskEv),
+    Opencode(opencode::Msg),
 }
 
 const MAX_HELD: usize = 8;
@@ -775,8 +775,8 @@ impl Daemon {
             Ev::Msg(id, m) => self.message(id, m),
             Ev::Session(sid, e) => self.session_event(sid, e),
             Ev::Ide(sid, e) => self.ide_event(sid, e),
-            Ev::Opencode(m) => self.opencode_msg(m),
             Ev::Desktop(desk, e) => self.desktop_event(&desk, e),
+            Ev::Opencode(m) => self.opencode_msg(m),
         }
     }
 
