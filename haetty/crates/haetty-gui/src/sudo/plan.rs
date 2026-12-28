@@ -155,7 +155,7 @@ impl Row {
     }
 
     fn fits(&self, cols: usize) -> bool {
-        crate::ui::width(&self.text()) <= cols.saturating_sub(2)
+        drawn(&self.text()) <= cols.saturating_sub(2)
     }
 }
 
@@ -185,6 +185,11 @@ fn hidden(c: char) -> bool {
                 | '\u{e0000}'..='\u{e0fff}'
         )
         || (c.is_whitespace() && c != ' ')
+        || crate::text_width(c) == 0
+}
+
+pub fn drawn(text: &str) -> usize {
+    text.chars().map(|c| crate::text_width(c).max(1)).sum()
 }
 
 fn showable(s: &str) -> bool {
@@ -501,6 +506,20 @@ pub mod tests {
     }
 
     #[test]
+    fn a_word_with_a_character_that_takes_no_column_refuses_the_request() {
+        let labels = bound(&["sudo tester@testhost"]);
+        for bad in ["cafe\u{301}", "ring\u{20dd}", "\u{1100}\u{1161}", "point\u{5bf}", "\u{301}"] {
+            assert!(bad.chars().any(|c| crate::text_width(c) == 0), "{bad:?}");
+            for words in [v(&["echo", bad]), v(&[bad]), v(&["echo", "ok", bad, "ok"])] {
+                assert_eq!(Plan::resolve(&asked(Some("testhost"), &words, &labels)), Err(Unfit::Words), "{bad:?}");
+            }
+        }
+        for fine in ["caf\u{e9}", "\u{d55c}\u{ae00}", "\u{65e5}\u{672c}"] {
+            assert!(Plan::resolve(&asked(Some("testhost"), &v(&["echo", fine]), &labels)).is_ok(), "{fine:?}");
+        }
+    }
+
+    #[test]
     fn a_word_that_cannot_be_seen_as_it_is_refuses_the_request() {
         let labels = bound(&["sudo tester@testhost"]);
         for bad in [
@@ -639,7 +658,7 @@ pub mod tests {
         let named = from_tab(Some("/home/tester/proj"), Some("other")).unwrap();
         assert_eq!((named.host.as_str(), named.cwd.0.as_deref()), ("other", None));
         assert_eq!(from_tab(None, None).map(|p| p.cwd.0), Ok(None));
-        for bad in ["relative/path", "C:\\Users\\x", "/tmp/a\nb", "/tmp/\u{202e}x", ""] {
+        for bad in ["relative/path", "C:\\Users\\x", "/tmp/a\nb", "/tmp/\u{202e}x", "/srv/cafe\u{301}", ""] {
             assert_eq!(from_tab(Some(bad), None), Err(Unfit::Folder), "{bad:?}");
         }
     }

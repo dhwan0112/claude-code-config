@@ -7,7 +7,7 @@ use haetty_proto::wire::SudoAsk;
 use haetty_proto::Client;
 
 use super::line::{Effect, Here, Line, Seen};
-use super::plan::{Row, Tone, Unfit};
+use super::plan::{drawn, Row, Tone, Unfit};
 use crate::keychain::{scan, HostKey, Job, Label, Secret, Store, Worker};
 use crate::ui::{self, Greys};
 
@@ -199,14 +199,14 @@ fn send(port: &SudoPort, effects: Vec<Effect>) {
 
 pub fn paint(frame: &mut Snapshot, rows: &[Row], g: Greys) -> bool {
     let (cols, all) = (frame.cols as usize, frame.rows as usize);
-    let fits = rows.iter().all(|r| ui::width(&r.text()) + 2 <= cols);
+    let fits = rows.iter().all(|r| drawn(&r.text()) + 2 <= cols);
     if rows.is_empty() || rows.len() > all || !fits || frame.cells.len() < cols * all {
         return false;
     }
     for (k, row) in rows.iter().enumerate() {
         let y = all - rows.len() + k;
         let cells = &mut frame.cells[y * cols..(y + 1) * cols];
-        let from = if row.from_left { 0 } else { cols - ui::width(&row.text()) - 2 };
+        let from = if row.from_left { 0 } else { cols - drawn(&row.text()) - 2 };
         cells[from..].fill(ui::blank(g.normal, g.bar));
         let mut x = from + 1;
         for (tone, text) in &row.parts {
@@ -302,6 +302,27 @@ mod tests {
         assert!(at(22).flags.has(CellFlags::HAETTY_UI) && !at(21).flags.has(CellFlags::HAETTY_UI));
         assert!(Notice::only(said).rows(said.chars().count() + 2).is_some());
         assert!(Notice::only(said).rows(said.chars().count() + 1).is_none(), "a sentence is never cut");
+    }
+
+    #[test]
+    fn a_row_is_measured_as_it_is_drawn_so_nothing_is_cut_at_the_row_s_end() {
+        let g = greys();
+        let said = "a\u{301}".repeat(10);
+        let row = || vec![Row { from_left: false, parts: vec![(Tone::Dim, said.clone())] }];
+        let mut f = frame(14, 3);
+        assert!(!paint(&mut f, &row(), g), "20 cells and the two at the sides do not fit 14 columns");
+        assert_eq!(text(&f, 2), "x".repeat(14), "and nothing was drawn");
+        let mut f = frame(21, 3);
+        assert!(!paint(&mut f, &row(), g));
+        let mut f = frame(22, 3);
+        assert!(paint(&mut f, &row(), g));
+        assert_eq!(text(&f, 2), format!(" {said} "), "every character has its cell");
+        let wide = || vec![Row { from_left: false, parts: vec![(Tone::Dim, "\u{d55c}\u{ae00}".to_string())] }];
+        let mut f = frame(6, 3);
+        assert!(paint(&mut f, &wide(), g));
+        assert_eq!(text(&f, 2), " \u{d55c} \u{ae00}  ", "a wide character has two cells");
+        let mut f = frame(5, 3);
+        assert!(!paint(&mut f, &wide(), g));
     }
 
     #[test]
