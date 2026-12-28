@@ -63,6 +63,7 @@ mod tests {
 
     fn model<'a>(log: &'a [LogEvent], folded: &'a [Section], hidden: &'a [Section]) -> Model<'a> {
         Model {
+            program: None,
             claude: None,
             folder: "~/projects/demo".into(),
             root: "/home/u/projects/demo".into(),

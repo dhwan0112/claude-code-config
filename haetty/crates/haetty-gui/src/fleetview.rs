@@ -4,7 +4,7 @@ use haetty_cc::json::Json;
 use haetty_cc::orch::WorkerState;
 use haetty_core::Cell;
 use haetty_proto::query::Task;
-use haetty_proto::wire::{Attention, SessionInfo, SessionState};
+use haetty_proto::wire::{Attention, ProgramState, SessionInfo, SessionState};
 
 use crate::cli::json_str;
 use crate::ui::{blank, fit, put, width, Greys};
@@ -92,10 +92,23 @@ impl State {
     }
 }
 
+pub fn program_state(state: ProgramState) -> State {
+    match state {
+        ProgramState::Asking => State::Asks,
+        ProgramState::Working => State::Running,
+        ProgramState::Waiting => State::NoReport,
+        ProgramState::Done => State::Verified,
+        ProgramState::Error => State::Blocked,
+    }
+}
+
 pub fn state_of(s: Option<&SessionInfo>, asked: bool) -> State {
     let alive = s.is_some_and(|s| s.state == SessionState::Running);
     if alive && (asked || s.is_some_and(|s| s.attention == Attention::Ask)) {
         return State::Asks;
+    }
+    if let Some(mark) = s.filter(|_| alive).filter(|s| !claude_state(s)).and_then(|s| s.program_mark) {
+        return program_state(mark.state);
     }
     match crate::coord::task_state(s) {
         WorkerState::Running => State::Running,
@@ -119,6 +132,7 @@ pub struct Row {
     pub question: String,
     pub summary: String,
     pub observable: bool,
+    pub program: String,
 }
 
 impl Row {
@@ -141,12 +155,17 @@ impl Row {
             question: String::new(),
             summary: String::new(),
             observable: true,
+            program: String::new(),
         }
     }
 }
 
-fn is_claude(s: &SessionInfo) -> bool {
+fn claude_state(s: &SessionInfo) -> bool {
     !s.claude_session.is_empty() || s.attention != Attention::None || s.report.is_some()
+}
+
+fn is_claude(s: &SessionInfo) -> bool {
+    claude_state(s) || s.program_mark.is_some()
 }
 
 fn cut(text: &str) -> String {
@@ -199,6 +218,11 @@ fn make(s: Option<&SessionInfo>, t: Option<&Task>, asks: &HashMap<String, String
         question: question.unwrap_or_default(),
         summary: summary_of(s, t),
         observable: s.is_none_or(|s| s.observable),
+        program: s
+            .filter(|s| !claude_state(s))
+            .and_then(|s| s.program_mark)
+            .map(|m| m.program.name().to_string())
+            .unwrap_or_default(),
     }
 }
 
@@ -315,8 +339,9 @@ impl Machine {
 
 fn row_json(r: &Row, why: bool) -> String {
     let why = if why { r.why.as_str() } else { "" };
+    let program = if r.program.is_empty() { String::new() } else { format!(r#","program":{}"#, json_str(&r.program)) };
     format!(
-        r#"{{"session":{},"task":{},"title":{},"state":{},"why":{},"cwd":{}}}"#,
+        r#"{{"session":{},"task":{},"title":{},"state":{},"why":{},"cwd":{}{program}}}"#,
         json_str(&r.session),
         json_str(&r.task),
         json_str(&r.title),
@@ -421,6 +446,7 @@ pub fn from_file(text: &str, now: Option<u64>) -> Option<Machine> {
                 question: String::new(),
                 summary: String::new(),
                 observable: true,
+                program: text(r, "program"),
             })
         })
         .collect();
@@ -811,6 +837,9 @@ impl FleetView {
 
     fn row_text(&self, m: &Machine, r: &Row) -> String {
         let mut t = format!("  {} {:<WORD_W$} {}", r.state.glyph(), r.state.word(), r.title);
+        if !r.program.is_empty() {
+            t.push_str(&format!(" · {}", r.program));
+        }
         if let Some(n) = self.procs.get(&(m.host.clone(), r.session.clone())) {
             t.push_str(&format!(" · {n} proc"));
         }
@@ -853,7 +882,8 @@ impl FleetView {
             }
             for r in &m.rows {
                 let why = if r.why.is_empty() { String::new() } else { format!(" · why: {}", r.why) };
-                out.push_str(&format!("  {} {:<WORD_W$} {}{why}\n", r.state.glyph(), r.state.word(), r.title));
+                let program = if r.program.is_empty() { String::new() } else { format!(" · {}", r.program) };
+                out.push_str(&format!("  {} {:<WORD_W$} {}{program}{why}\n", r.state.glyph(), r.state.word(), r.title));
             }
             if m.more > 0 {
                 out.push_str(&format!("  … {} more not shown\n", m.more));
@@ -940,7 +970,7 @@ fn text(rows: &mut [Vec<Cell>], y: usize, t: &str, fg: haetty_core::Rgb, bold: b
 #[cfg(test)]
 mod tests {
     use super::*;
-    use haetty_proto::wire::{Secret, WorkerReport};
+    use haetty_proto::wire::{ProgramKind, ProgramMark, ProgramSource, Secret, WorkerReport};
 
     fn info(id: &str, attention: Attention, busy: bool) -> SessionInfo {
         let mut s = SessionInfo::reduced(id.into());
@@ -979,6 +1009,81 @@ mod tests {
 
     fn marked() -> Machine {
         pauli(Link::Connected, vec![]).with_not_now(Some("a worker did not start: t7".into()))
+    }
+
+    fn program_session(id: &str, kind: ProgramKind, state: ProgramState) -> SessionInfo {
+        let mut s = SessionInfo::reduced(id.into());
+        s.title = format!("tab {id}");
+        s.cwd = format!("/w/{id}");
+        s.state = SessionState::Running;
+        s.observable = true;
+        s.program_mark = Some(ProgramMark { program: kind, state, source: ProgramSource::Hooks, since_ms: 5 });
+        s
+    }
+
+    #[test]
+    fn a_program_session_is_listed_like_a_claude_session_with_its_state_mapped() {
+        let cases = [
+            (ProgramState::Asking, State::Asks),
+            (ProgramState::Working, State::Running),
+            (ProgramState::Waiting, State::NoReport),
+            (ProgramState::Done, State::Verified),
+            (ProgramState::Error, State::Blocked),
+        ];
+        for (state, want) in cases {
+            let s = program_session("p1", ProgramKind::Codex, state);
+            assert_eq!(state_of(Some(&s), false), want, "{state:?}");
+            let rows = rows(&[s], &[], &HashMap::new());
+            assert_eq!(rows.len(), 1, "{state:?}");
+            assert_eq!((rows[0].state, rows[0].program.as_str()), (want, "codex"));
+        }
+        let mut ended = program_session("p2", ProgramKind::Agy, ProgramState::Asking);
+        ended.state = SessionState::Exited { code: Some(0) };
+        assert_eq!(state_of(Some(&ended), false), State::Ended);
+        let plain = SessionInfo::reduced("p3".into());
+        assert!(rows(&[plain], &[], &HashMap::new()).is_empty(), "a tab with no state is still not listed");
+    }
+
+    #[test]
+    fn a_claude_state_wins_over_a_program_mark_and_a_claude_row_has_no_program() {
+        let mut both = info("c1", Attention::None, true);
+        both.program_mark = Some(ProgramMark {
+            program: ProgramKind::Agy,
+            state: ProgramState::Done,
+            source: ProgramSource::Hooks,
+            since_ms: 1,
+        });
+        let r = &rows(&[both], &[], &HashMap::new())[0];
+        assert_eq!((r.state, r.program.as_str()), (State::Running, ""));
+        let json = rows_json(&local(vec![r.clone()]), true);
+        assert!(!json.contains("program"), "{json}");
+    }
+
+    #[test]
+    fn a_program_row_carries_its_program_in_the_json_the_file_the_text_and_the_waiting_list() {
+        let asking = program_session("p1", ProgramKind::Codex, ProgramState::Asking);
+        let working = program_session("p2", ProgramKind::OpenCode, ProgramState::Working);
+        let list = rows(&[asking, working], &[], &HashMap::new());
+        let m = local(list);
+        let j = Json::parse(&json(std::slice::from_ref(&m))).unwrap();
+        let workers =
+            j.at(&["hosts"]).and_then(Json::arr).unwrap()[0].get("workers").and_then(Json::arr).unwrap().to_vec();
+        let programs: Vec<(String, String)> = workers
+            .iter()
+            .map(|w| {
+                let f = |k| w.get(k).and_then(Json::str).unwrap_or("").to_string();
+                (f("session"), f("program"))
+            })
+            .collect();
+        assert_eq!(programs, vec![("p1".to_string(), "codex".to_string()), ("p2".to_string(), "opencode".to_string())]);
+        let waits = j.get("waiting").and_then(Json::arr).unwrap();
+        assert_eq!(waits.len(), 1, "Waiting for you includes an asking program row only");
+        assert_eq!(waits[0].get("session").and_then(Json::str), Some("p1"));
+        let kept = from_file(&file_text(&pauli(Link::Connected, m.rows.clone()), 1_000, true), Some(1_000)).unwrap();
+        assert_eq!(kept.rows.iter().map(|r| r.program.as_str()).collect::<Vec<_>>(), ["codex", "opencode"]);
+        let text = FleetView::plain(std::slice::from_ref(&m));
+        assert!(text.contains("asks you") && text.contains("· codex") && text.contains("· opencode"), "{text}");
+        assert!(FleetView::new(vec![m]).list().iter().any(|l| l.contains("tab p1 · codex")));
     }
 
     #[test]

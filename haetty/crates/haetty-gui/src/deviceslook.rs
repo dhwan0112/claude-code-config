@@ -80,6 +80,7 @@ fn info() -> ClaudeInfo {
 
 fn model<'a>(info: Option<&'a ClaudeInfo>, folded: &'a [Section]) -> Model<'a> {
     Model {
+        program: None,
         claude: info,
         folder: "~/projects/runs".into(),
         root: "/home/u/projects/runs".into(),

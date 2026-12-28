@@ -550,6 +550,7 @@ mod tests {
             scrollback: 0,
             messages: Default::default(),
             pty: String::new(),
+            program_mark: None,
         };
         assert_eq!(
             sync(&path, std::slice::from_ref(&t), std::slice::from_ref(&s)),

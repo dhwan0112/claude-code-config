@@ -5,6 +5,7 @@ $ErrorActionPreference = "Continue"
 if ($Window) {
     if (-not $Exe) { Write-Host "remote.ps1: -Window needs -Exe <a release haetty.exe>"; exit 2 }
     $Exe = (Resolve-Path -LiteralPath $Exe).ProviderPath
+    $env:HAETTY_E2E_QUIET = "1"
     . (Join-Path $PSScriptRoot "lib.ps1")
     . (Join-Path $PSScriptRoot "kit.ps1")
     Require-Idle

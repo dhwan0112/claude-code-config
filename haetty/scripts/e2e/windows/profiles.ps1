@@ -1,4 +1,5 @@
 param([Parameter(Mandatory = $true)][string]$Exe)
+$env:HAETTY_E2E_QUIET = "1"
 . (Join-Path $PSScriptRoot "lib.ps1")
 . (Join-Path $PSScriptRoot "kit.ps1")
 $W = New-HaettyRun "profilesrun"
@@ -10,6 +11,7 @@ function Tab-Text { (Tabs | ForEach-Object { "$($_.Program) $($_.Args)".Trim() }
 function Config([string]$Text) { [IO.File]::WriteAllText("$W\cfg\config", $Text) }
 function Start-Default([string[]]$Extra = @()) {
     $al = @("--cols", "100", "--rows", "26", "--restore-tabs", "false", "--start-folder", "launch") + (Engine-Args) + $Extra
+    if ($script:Quiet) { $script:Gui = Start-Quiet (@($Exe) + $al) $W; Quiet-Up $script:Gui.Id; Start-Sleep 2; return }
     $script:Gui = Start-Process -FilePath $Exe -ArgumentList $al -WorkingDirectory $W -PassThru
     for ($i = 0; $i -lt 60; $i++) { Start-Sleep -Milliseconds 250; $script:Gui.Refresh(); if ($script:Gui.MainWindowHandle -ne 0) { break } }
     Start-Sleep 2

@@ -40,8 +40,14 @@ impl Win {
     }
 
     pub(super) fn save_ui(&self) {
-        let st =
-            super::UiState { shown: self.sidebar_shown, width: Some(self.panel_width), folded: self.folded.clone() };
+        let st = super::UiState {
+            shown: self.sidebar_shown,
+            width: Some(self.panel_width),
+            folded: self.folded.clone(),
+            strip_shown: self.strip.shown,
+            strip: self.strip.widths,
+            panel: self.panel.saved(),
+        };
         super::save_ui_state(&st);
     }
 
@@ -59,11 +65,7 @@ impl Win {
             Some(rest) if !home.is_empty() => format!("~{rest}"),
             _ => folder,
         };
-        let branch = tab
-            .git_name
-            .as_deref()
-            .and_then(|n| n.split_once(':').map(|x| x.1.to_string()))
-            .or_else(|| tab.git_branch.clone());
+        let branch = tab.sidebar_branch();
         let workers = match &tab.remote {
             Some(r) => self.host_worker_rows(&r.host, false),
             None => {
@@ -85,6 +87,8 @@ impl Win {
         .collect();
         let tokens = self.token_line_of(tab);
         let host = tab.host_label();
+        let now = now_ms();
+        let lead = tab.program_header(now);
         let lessons = self.lessons_model();
         let procs = self.procs_line();
         let m = sidebar::Model {
@@ -101,18 +105,22 @@ impl Win {
             hidden: &hidden,
             tokens: tokens.as_deref(),
             lessons: lessons.as_ref(),
-            tools: tab.tools.as_deref(),
+            tools: tab.tools.as_deref().filter(|_| tab.shows_tools()),
             mark: self.open_candidate().is_some(),
-            now_ms: now_ms(),
-            selected: self.sidebar_sel.filter(|_| self.sidebar_keys()),
-            keys: self.sidebar_keys(),
+            now_ms: now,
+            selected: self.sidebar_sel.filter(|_| self.sidebar_keys() || self.graph_beside()),
+            keys: self.sidebar_keys() || self.graph_beside(),
             host: host.as_deref(),
             bridged: tab.remote.is_some(),
             status_only: tab.remote.is_none() && tab.program_status.is_some(),
+            program: lead.as_ref().map(|(t, a)| sidebar::ProgramLead {
+                header: t.as_str(),
+                attention: *a,
+                fields: tab.program_fields(),
+            }),
             processes: procs.as_ref().map(|(c, a)| (c.as_str(), a.as_deref())),
         };
-        let devices = self.device_rows();
-        let (mut rows, hits) = sidebar::draw_with(&m, &devices, w, h, g);
+        let (mut rows, hits) = self.sidebar_with_panel(m, w, h, g);
         if let Some(shown) = self.diff_shown() {
             for (y, hit) in &hits {
                 let sidebar::Hit::File(p) = hit else { continue };
@@ -312,7 +320,7 @@ impl Win {
         self.recompose();
     }
 
-    fn sidebar_cols(&self) -> Option<(u16, u16)> {
+    pub(super) fn sidebar_cols(&self) -> Option<(u16, u16)> {
         let w = self.panel_cols().max(self.overlay_cols());
         (w > 0).then(|| (self.grid.cols - w, self.grid.cols))
     }
@@ -383,6 +391,8 @@ impl Win {
                 self.sidebar_focus = false;
                 self.open_file_diff(&full);
             }
+            Hit::Panel => self.panel_toggle(),
+            Hit::Step(id) => self.panel_step(id),
             Hit::Note => self.open_note(),
             Hit::Lessons => self.open_lessons(),
             Hit::Summary(path) => self.open_text_file(&path),
@@ -399,6 +409,7 @@ impl Win {
         let n = self.sidebar_hits.len();
         let sel = self.sidebar_sel.unwrap_or_else(|| sidebar::start(&self.sidebar_hits)).min(n.saturating_sub(1));
         let plain = !(chord.ctrl || chord.alt || chord.sup);
+        let at = self.sidebar_hits.get(sel).map(|(_, h)| h.clone());
         match chord.key.as_str() {
             _ if !plain => {}
             "escape" => {
@@ -409,11 +420,17 @@ impl Win {
                 }
                 self.full = true;
             }
+            "+" | "=" => self.panel_resize(1),
+            "-" | "_" => self.panel_resize(-1),
+            "down" | "j" if self.panel_scrolls_at(at.as_ref(), 1) => {}
+            "up" | "k" if self.panel_scrolls_at(at.as_ref(), -1) => {}
             "down" | "j" => self.sidebar_sel = Some((sel + 1).min(n.saturating_sub(1))),
             "up" | "k" => self.sidebar_sel = Some(sel.saturating_sub(1)),
             "enter" => {
                 if let Some((_, h)) = self.sidebar_hits.get(sel).cloned() {
-                    self.sidebar_act(h);
+                    if !(matches!(h, Hit::Panel) && self.panel_reread()) {
+                        self.sidebar_act(h);
+                    }
                 }
             }
             "p" | "c" | "s" | "g" => {
@@ -477,7 +494,7 @@ impl Win {
 
     pub(super) fn agent_key(&mut self, chord: &Chord) -> bool {
         let area = self.grid.rows.saturating_sub(self.top() + self.status_rows()) as usize;
-        let w = (self.grid.cols - self.panel_cols()) as usize;
+        let w = (self.grid.cols - self.panel_cols()).saturating_sub(self.strip_cols()) as usize;
         let Some(v) = self.agent_view.as_mut() else { return false };
         let total = v.lines(w.saturating_sub(4), now_ms()).len();
         match v.key(&chord.key, chord.shift, area, total) {

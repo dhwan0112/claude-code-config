@@ -212,6 +212,7 @@ impl Win {
                     remote_id: sid.clone(),
                     ts: if self.cfg.ssh_host(host).daemon { String::new() } else { self.last.found.addr_text(host) },
                     pane: 0,
+                    width: None,
                 };
                 if self.open_saved_remote(&t) {
                     Ok(())
@@ -296,6 +297,7 @@ impl Win {
             remote_id: String::new(),
             ts: String::new(),
             pane: 0,
+            width: None,
         }
     }
 

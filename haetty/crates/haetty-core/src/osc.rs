@@ -25,9 +25,32 @@ pub enum StatusKind {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StatusApp {
+    OpenCode,
+    Other,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ProgramStatus {
     pub state: StatusState,
     pub kind: Option<StatusKind>,
+    pub app: Option<StatusApp>,
+}
+
+impl StatusApp {
+    pub fn name(self) -> &'static str {
+        match self {
+            StatusApp::OpenCode => "opencode",
+            StatusApp::Other => "other",
+        }
+    }
+
+    pub fn from_name(name: &str) -> StatusApp {
+        match name {
+            "opencode" => StatusApp::OpenCode,
+            _ => StatusApp::Other,
+        }
+    }
 }
 
 impl StatusKind {
@@ -41,7 +64,7 @@ impl StatusKind {
 }
 
 impl ProgramStatus {
-    pub fn from_names(state: &str, kind: Option<&str>) -> Option<ProgramStatus> {
+    pub fn from_names(state: &str, kind: Option<&str>, app: Option<&str>) -> Option<ProgramStatus> {
         let state = match state {
             "idle" => StatusState::Idle,
             "working" => StatusState::Working,
@@ -57,7 +80,7 @@ impl ProgramStatus {
             (StatusState::Blocked, Some("auth")) => Some(StatusKind::Auth),
             _ => None,
         };
-        Some(ProgramStatus { state, kind })
+        Some(ProgramStatus { state, kind, app: app.map(StatusApp::from_name) })
     }
 }
 
@@ -237,7 +260,7 @@ fn parse_status(rest: &str) -> Option<OscEvent> {
     if rest == "?" || rest.starts_with("?:") {
         return Some(OscEvent::ProgramStatusProbe);
     }
-    let (mut state, mut kind, mut id) = (None, None, false);
+    let (mut state, mut kind, mut app, mut id) = (None, None, None, false);
     for pair in rest.split(':') {
         let Some((k, v)) = pair.split_once('=') else { continue };
         if v.is_empty() || !v.bytes().all(|b| b.is_ascii_alphanumeric() || b"_.,+/=-".contains(&b)) {
@@ -246,6 +269,7 @@ fn parse_status(rest: &str) -> Option<OscEvent> {
         match k {
             "state" => state = Some(v),
             "kind" => kind = Some(v),
+            "app" => app = Some(v),
             "id" => id = true,
             _ => {}
         }
@@ -253,7 +277,7 @@ fn parse_status(rest: &str) -> Option<OscEvent> {
     if id {
         return None;
     }
-    ProgramStatus::from_names(state?, kind).map(OscEvent::ProgramStatus)
+    ProgramStatus::from_names(state?, kind, app).map(OscEvent::ProgramStatus)
 }
 
 fn parse_progress(p: &str) -> Option<Progress> {
@@ -313,11 +337,15 @@ mod tests {
     #[test]
     fn program_status_7501() {
         let mut s = OscScanner::new();
-        let st = |state, kind| vec![OscEvent::ProgramStatus(ProgramStatus { state, kind })];
+        let st = |state, kind| vec![OscEvent::ProgramStatus(ProgramStatus { state, kind, app: None })];
         assert_eq!(s.feed(b"\x1b]7501;?\x1b\\"), vec![OscEvent::ProgramStatusProbe]);
         assert_eq!(
             s.feed(b"\x1b]7501;state=working:app=brew:msg=SW5zdGFsbGluZyB1cGRhdGVz\x1b\\"),
-            st(StatusState::Working, None)
+            vec![OscEvent::ProgramStatus(ProgramStatus {
+                state: StatusState::Working,
+                kind: None,
+                app: Some(StatusApp::Other)
+            })]
         );
         assert_eq!(
             s.feed(b"\x1b]7501;state=blocked:kind=permission:msg=dHJ1c3QgdGhpcyBmb2xkZXI=\x07"),
@@ -339,6 +367,23 @@ mod tests {
         assert!(s.feed(b"\x1b]7501;state=wor king\x07").is_empty());
         let long = format!("\x1b]7501;state=done:msg={}\x07", "A".repeat(4100));
         assert!(s.feed(long.as_bytes()).is_empty());
+    }
+
+    #[test]
+    fn program_status_app() {
+        let mut s = OscScanner::new();
+        let app = |state, app| vec![OscEvent::ProgramStatus(ProgramStatus { state, kind: None, app })];
+        assert_eq!(s.feed(b"\x1b]7501;state=idle:app=opencode\x07"), app(StatusState::Idle, Some(StatusApp::OpenCode)));
+        assert_eq!(
+            s.feed(b"\x1b]7501;app=opencode:state=working:msg=aGk=\x1b\\"),
+            app(StatusState::Working, Some(StatusApp::OpenCode))
+        );
+        assert_eq!(s.feed(b"\x1b]7501;state=done:app=brew\x07"), app(StatusState::Done, Some(StatusApp::Other)));
+        assert_eq!(s.feed(b"\x1b]7501;state=done:app=OpenCode\x07"), app(StatusState::Done, Some(StatusApp::Other)));
+        assert_eq!(s.feed(b"\x1b]7501;state=done:app=\x07"), app(StatusState::Done, None));
+        assert_eq!(s.feed(b"\x1b]7501;state=done\x07"), app(StatusState::Done, None));
+        assert_eq!(StatusApp::OpenCode.name(), "opencode");
+        assert_eq!(StatusApp::from_name("opencode"), StatusApp::OpenCode);
     }
 
     #[test]

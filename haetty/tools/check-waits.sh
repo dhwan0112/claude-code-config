@@ -23,7 +23,7 @@ if [ -n "$found" ]; then
   echo "a loop waits for a process found by its name or command line, which also finds the waiting shell itself: wait by PID (kill -0 PID, haetty_reap SECONDS PID…, Wait-HaettyProcess)"
   exit 1
 fi
-never='\.WaitForExit\([[:space:]]*\)|\.WaitOne\([[:space:]]*\)|Start-Process[^|;]*[[:space:]]-Wait([[:space:]]|$)|Receive-Job[^|;]*[[:space:]]-Wait([[:space:]]|$)'
+never='\.Standard(Output|Error)\.ReadToEnd\([[:space:]]*\)|\.WaitForExit\([[:space:]]*\)|\.WaitOne\([[:space:]]*\)|Start-Process[^|;]*[[:space:]]-Wait([[:space:]]|$)|Receive-Job[^|;]*[[:space:]]-Wait([[:space:]]|$)'
 found=$(
   scan "$never" '*.ps1'
   scan '(Wait-Process|Wait-Job)([[:space:]]|$)' '*.ps1' | grep -vE '(Wait-Process|Wait-Job)[^|;]*-Timeout'

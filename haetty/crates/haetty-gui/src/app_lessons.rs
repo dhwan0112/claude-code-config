@@ -48,6 +48,7 @@ impl Win {
             || self.host_view.is_some()
             || self.git_view.is_some()
             || self.transfers.view.is_some()
+            || self.graph_view.is_some()
     }
 
     pub(super) fn refresh_lessons(&mut self) -> bool {

@@ -44,3 +44,7 @@ See also `libghostty-update-2026-11.md` (E5e): what a libghostty-vt update after
 
 - [`agent-programs-2026-12.md`](agent-programs-2026-12.md) (stage AR2, 2026-12-21): what Codex CLI, Gemini CLI
   and OpenCode document about OSC 7501, hooks, sessions, permission questions and login; from their official pages, nothing run.
+  Rewritten 2026-12-27 for agy, OpenCode and Codex (Gemini CLI not included), with what is confirmed and what is
+  inferred and what changed since 12-21.
+- [`agy-terms-2026-12.md`](agy-terms-2026-12.md) (2026-12-27): agy's additional terms and FAQ, paraphrased, against
+  haetty's way of observing it; the session's reading, not legal advice.
