@@ -352,11 +352,29 @@ remote-install.sh
 
 - Linux x86_64 with Enter copies the files into `~/.local/opt/haetty/<version>-<commit>/` of the fake home (sha256 equal, `INSTALLED`, read-only folder) and sets the link;
 - a second run over another link leaves it; `--activate` moves it;
-- aarch64 and a Windows answer are refused with nothing copied; a host whose glibc is older than the binary needs is refused before the plan's Enter;
+- aarch64 and a Windows answer (a POSIX sshd on Windows: not served) are refused with nothing copied; a host whose glibc is older than the binary needs is refused before the plan's Enter;
 - end of input, a letter or a space instead of Enter copies nothing;
 - a host without `daemon = yes` (or with `daemon = no`) is refused before any ssh runs;
 - a release of another version or commit is refused after `uname`;
 - no remote daemon was started or touched.
+
+### `scripts/e2e/remote-install-win.sh`
+
+```text
+remote-install-win.sh
+```
+
+`haetty remote install HOST [--activate]` to a Windows host (design/14 §14.15) with no login at all: a fake `ssh` first in `PATH` (`fake-win-ssh.py`, run with `python3 -I`) records its arguments, decodes each `-EncodedCommand`, recognises the step by its `$haettyStep` line and plays it on a fake `%LOCALAPPDATA%\Programs\haetty` under the run folder (a symlink stands for the junction); its answers (`os`, `build`, `arch`, `localappdata`, `elevated`, a file whose bytes it changes, a cmd-style failure for a POSIX probe) come from `conf.json`. The installing haetty and the signed release are `remote-install.sh`'s, with an `x86_64-windows` zip. Checks:
+
+- with Enter, the steps run in order (resolve, probe, exists, prepare, four files, sums, finish, link), the files land read-only with equal sha256 and `INSTALLED`, and `current` points at the new folder; nothing else appears under the fake `LOCALAPPDATA`;
+- the plan names the build, the folder, what stays untouched and what a daemon started over ssh lacks; no output shows a command line; every step is one `powershell -EncodedCommand` line under 8191 characters, with no ssh option of haetty's own;
+- another version's `current` stays (with the `--activate` hint), `--activate` swaps it, a real folder named `current` is never touched;
+- a file changed in transit is refused and its `.partial` folder removed;
+- `ARM64`, build 17134, no `LOCALAPPDATA` and a non-Windows answer are refused before the plan (exit 2); an administrator account is installed with the plan's line on the elevated daemon;
+- end of input or a letter instead of Enter copies nothing; a host without `daemon = yes` is refused before any ssh;
+- `shell = posix` on a host that answers like cmd ends with the setting's name (exit 2).
+
+It shows the client's side only: whether the PowerShell does on a real Windows host what the fake plays is the Windows PC's check (`history/2026-12-29-remote-install-win.md`, "Checks on a real Windows host").
 
 ### `scripts/e2e/remote-messages.sh`
 

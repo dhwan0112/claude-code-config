@@ -1,5 +1,29 @@
 # Changelog
 
+## On `haetty/remote-install-win`, not on `main`: `haetty remote install` to a Windows host
+
+No protocol change, no screen, no protected file. Design `design/14-remote-daemon.md` §14.15; record
+`docs/history/2026-12-29-remote-install-win.md` (decision 7 reopened on 2026-12-29, the person's answers W1 to W4).
+
+**New: a Windows host as a `remote install` target.**
+- For a host with Windows' own OpenSSH and `ssh-host.NAME.shell = cmd` or `powershell` (and, as for every install,
+  `ssh-host.NAME.daemon = yes`): Windows 10 1809 or later on x86_64. The release's signed `x86_64-windows` zip goes
+  into `%LOCALAPPDATA%\Programs\haetty\<version>-<commit>\` (read-only files, `INSTALLED`), the layout the in-app
+  updater and the bridge already use; `current` is set only when there is none, or with `--activate`.
+- Each step is one `powershell -EncodedCommand` line, so it works whether that OpenSSH runs commands through `cmd.exe`
+  or PowerShell; the files go through standard input and their sha256 is checked here.
+- Nothing is elevated, started, registered or stopped there, and `PATH`, the Start menu and the registry stay as
+  they are. The plan says what a daemon started over ssh lacks (Windows credentials), and on an administrator
+  account that it runs elevated.
+
+**Changed.**
+- With `shell = posix` on a host that answers like cmd or PowerShell, the install stops and names the setting.
+- A Windows answer to `uname -sm` (a POSIX sshd on Windows: MSYS, Cygwin) is refused as not served, no longer as
+  "not yet (PW)".
+
+Windows: unverified. The Linux e2e plays the Windows side with a fake ssh; the eight checks on a real Windows host
+are in the record.
+
 ## After 0.13.0, on `main`, not released: a queue of tasks, `haetty orch` (stage OQ1, off by default)
 
 No protocol change, no screen. Records `docs/history/2026-12-25-orch.md` and design/27 (design/22 on its branch);

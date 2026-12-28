@@ -72,6 +72,7 @@ mod reftest;
 mod relay;
 mod remote;
 mod remote_install;
+mod remote_install_win;
 mod render;
 mod run;
 mod selection;

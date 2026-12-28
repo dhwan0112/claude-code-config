@@ -1406,11 +1406,21 @@ The local side of `haetty bridge` (design/14 §14.4, stage R1): the `ssh` comman
 
 - Only on the person's Enter; no sudo; no daemon is stopped; nothing outside `~/.local/opt/haetty/` and that one link is touched.
 - The ssh runs are the person's own ssh (`hosts::config_args`, no `-o`). Their command lines, the files' bytes and any password are never printed or logged.
-- `TARGET` (`x86_64-linux`) is the only asset target copied. `refusal` says why a host is not installed to, from `uname -sm` (`parse_uname`).
+- `TARGET` (`x86_64-linux`) is the asset target copied to a POSIX host. `refusal` says why a host is not installed to, from `uname -sm` (`parse_uname`); a Windows answer there is a POSIX sshd on Windows (MSYS, Cygwin), not served.
 - glibc: `parse_glibc` reads the line after `uname -sm`'s, `glibc 2.39` (getconf) or the first line of `ldd --version`; none for musl or anything else. `parse_ver` takes `2.39` or `2.2.5`; anything else (`PRIVATE`, `2.x`) is none. `glibc_needed` is the highest `GLIBC_x.y` an ELF64 little-endian file needs (its `.gnu.version_r`), none when it needs no glibc. `release_glibc` is the highest over the release's ELF files, which must include `haetty`. `glibc_refusal` explains why a host cannot run it.
 - `folder_name` gives `0.8.0-1a2b3c4d5e6f`, the remote folder. `plan_text` is shown before Enter.
 - The remote steps, in order: `cmd_exists` (exit 0 when the final folder exists), `cmd_prepare` (empty `NAME.part`; an earlier unfinished one is removed), `cmd_put` (standard input as one file of `NAME.part`), `cmd_executable`, `cmd_sums` (`sha256sum` of the files, read by `parse_sums`), `cmd_finish` (read-only files and folder as `layout::put_version` leaves them, then the rename into place), `cmd_discard` (removes this run's own unfinished folder), `cmd_link` (prints `set`, `kept` or `notfile`). `installed_file` is the `INSTALLED` file's text (the layout's own).
 - `is_enter`: a bare Enter; `bytes_read` 0 is the end of the input. `run` returns the exit code; every line goes to `out`.
+- `Kind` (from `ssh-host.HOST.shell`: `posix` is `Posix`, `cmd` and `powershell` are `Windows`, design/14 §14.15) picks the command set, the asset target (`x86_64-linux` or `x86_64-windows`), the shown folder and link (`~/.local/...` or `%LOCALAPPDATA%\Programs\haetty\...`) and whether there is an executable step (POSIX only). `copy` and `link` run the same steps for both. A POSIX probe that fails the way cmd or PowerShell fails ends with `remote_install_win::shell_hint` (exit 2). `parse_sums` drops a line's trailing `\r` (PowerShell's lines end in CRLF).
+
+### `crates/haetty-gui/src/remote_install_win.rs`
+
+The Windows command set of `remote_install` (design/14 §14.15): each step is a PowerShell script sent as `command`, `powershell -NoProfile -NonInteractive -EncodedCommand <base64 of UTF-16LE>`, so the same line works when the host's OpenSSH runs it through `cmd.exe` or through PowerShell, and haetty quotes nothing for either.
+
+- Every script starts with `$haettyStep = 'NAME'`, stops on the first error, exits 3 when `LOCALAPPDATA` is empty, and works under `$env:LOCALAPPDATA\Programs\haetty` only (the layout of `install-stable.ps1` and the in-app updater). No script starts a process, a task or a service, or writes the registry or `PATH`.
+- `probe` prints `os=`, `build=`, `arch=`, `localappdata=`, `current=` (`none`, `junction NAME`, `folder`) and `elevated=`; `parse_probe` reads them, `refusal` refuses anything but Windows on `AMD64`, build `MIN_BUILD` (17763) or later, with `LOCALAPPDATA` set.
+- The steps: `exists` (exit 0 when the version folder exists), `prepare` (an empty `.NAME.partial`, an earlier one removed), `put` (standard input copied byte for byte into one file through `[Console]::OpenStandardInput()`), `sums` (`Get-FileHash`, printed as `sha256sum` prints), `finish` (the files read-only, then the rename, exit 4 when the folder appeared meanwhile), `discard`, `link` (`set`, `kept` or `notfile`; with `--activate` the junction is swapped through `current.new.<pid>`, a real folder is never touched).
+- `plan_text` is the Windows plan: the build, the folder, the rule for `current` (with `--activate`, that the Start menu's haetty follows), what stays untouched, the credentials a daemon started over ssh lacks, and for an elevated account the line on the elevated daemon. `looks_like_windows` and `shell_hint` serve the POSIX probe's failure.
 
 ### `crates/haetty-gui/src/render/boxdraw.rs`
 
