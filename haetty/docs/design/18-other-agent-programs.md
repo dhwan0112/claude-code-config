@@ -77,8 +77,9 @@ way round. Details go to `docs/code/` when the code lands.
   message to subscribers. OSC 7501's `app=` key is kept so the program can be told.
 - **Pure tables** in `crates/haetty-cc/src/programs.rs` and one file per program: an event, a condition, a result (set a
   state, clear, or keep). agy's and the OSC 7501 mapping first; Codex's and OpenCode's after.
-- **The hook command** `haetty program-hook PROGRAM [EVENT]`: observe only, no output, exit 0 always, reusing the
-  existing report path; with `programs` not `on` it does nothing.
+- **The hook command** `haetty program-hook PROGRAM [EVENT]`: observe only, exit 0 always, reusing the existing
+  report path; with `programs` not `on` it reports nothing. Its only output is the line `{}` for agy, which agy's hook
+  contract expects on standard output, written and flushed before anything else; for Codex it prints nothing.
 - **The daemon** keeps the mark per tab, apart from Claude Code's state: it never touches the Claude state, the input
   hold or an answer; the tab's exit clears it, and so does the program's own exit while the tab stays (a check of the
   tab's process names every 2 s, only while a hooks or events mark exists; no environment is read).

@@ -515,6 +515,11 @@ mod tests {
             r#"{"hook_event_name":"PostToolUse","tool_name":"Bash","tool_use_id":"u7","tool_input":{"command":"c7"}}"#,
         );
         assert!(!t.note(codex_note("PostToolUse", &again)), "the Post of a seen tool changes nothing");
+        let late = parse(
+            r#"{"hook_event_name":"PostToolUse","tool_name":"Bash","tool_use_id":"u6","tool_input":{"command":"c6"}}"#,
+        );
+        assert!(!t.note(codex_note("PostToolUse", &late)), "a late Post of a seen tool does not move it to the front");
+        assert_eq!(t.view().commands, ["c7", "c6", "c5", "c4", "c3"]);
         let repeat = pre("Bash", "u9", r#"{"command":"c5"}"#);
         assert!(t.note(codex_note("PreToolUse", &repeat)));
         assert_eq!(t.view().commands, ["c5", "c7", "c6", "c4", "c3"]);
@@ -691,6 +696,13 @@ mod tests {
         );
         assert!(!tracker.note(agy_note("PostToolUse", &post, tracker.view(), None)));
         assert_eq!(tracker.view().commands, ["cargo test -p haetty-daemon"]);
+        let between = agy_pre("run_command", "call-9", r#"{"CommandLine":"git status"}"#);
+        assert!(tracker.note(agy_note("PreToolUse", &between, tracker.view(), None)));
+        assert!(
+            !tracker.note(agy_note("PostToolUse", &post, tracker.view(), None)),
+            "the Post of a seen call, arriving after another call's Pre, does not move its command to the front"
+        );
+        assert_eq!(tracker.view().commands, ["git status", "cargo test -p haetty-daemon"]);
 
         let non_shell = agy_note("PreToolUse", &agy_pre("search_web", "call-2", r#"{"query":"rust"}"#), &empty, None);
         assert_eq!(non_shell.command, None);
@@ -757,6 +769,16 @@ mod tests {
         )));
         assert!(tracker.note(n2));
         assert!(tracker.note(n3));
+        assert_eq!(tracker.view().files, ["/repo/Cargo.toml", r"C:\proj\main.rs", "/repo/src/lib.rs"]);
+        assert!(
+            !tracker.note(agy_note(
+                "PostToolUse",
+                &agy_tool("PostToolUse", "edit_file", "f1", r#"{"Path":"/repo/src/lib.rs"}"#),
+                tracker.view(),
+                None,
+            )),
+            "the Post of a seen call, arriving after other calls, does not move its file to the front"
+        );
         assert_eq!(tracker.view().files, ["/repo/Cargo.toml", r"C:\proj\main.rs", "/repo/src/lib.rs"]);
 
         let other = agy_note(

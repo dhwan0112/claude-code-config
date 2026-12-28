@@ -896,10 +896,10 @@ is each program's own hooks or output; haetty reads nothing else.
 | Row | Claude | agy | Codex | OpenCode | Grok / Cursor |
 |---|---|---|---|---|---|
 | state and time | its own hooks and status line | hooks (`haetty program-hook agy`) | hooks (`haetty program-hook codex`) | OSC 7501 (and the optional event stream) | not shown: only recognised by the tab's program name (the colour mark) |
-| model | yes (model and effort, from its status line) | `modelName` of every hook (or `--model` of the tab's `agy`) | `model` of every hook | no | no |
-| mode | only `bypass permissions` | effort from `modelName`, or `--mode` of the tab's `agy` / hook mode field | `permission_mode` of every hook | no | no |
-| commands | no (its Agents and Log sections show its work) | `toolCall.args.CommandLine` of `run_command` | `tool_input.command` of the shell tool | no | no |
-| files | yes (the files it edited, with their changes) | `toolCall.args.Path` of the file tools (`edit_file`, `write_file`, `read_file`) | paths of the edit tools and `apply_patch` | no | no |
+| model | yes (model and effort, from its status line) | `modelName` of every hook, or a `model` field that is a string; without one, `--model` of the tab's `agy` | `model` of every hook | no | no |
+| mode | only `bypass permissions` | an execution mode from the hook (`mode`, `approvalMode`, `permissionMode`, `toolPermission`, `permission_mode`) or from `--mode` / `--dangerously-skip-permissions` of the tab's `agy`; without one, the effort: the hook's `effort`, the tag at the end of `modelName` (`(High)`, `-medium`) or `--effort` of the tab's `agy` | `permission_mode` of every hook | no | no |
+| commands | no (its Agents and Log sections show its work) | `CommandLine` (`commandLine`, `command`, `cmd`) in `toolCall.args` (or `tool_input`) of `run_command` and the shell tools (`bash`, `shell`, `local_shell`, `exec_command`), on `PreToolUse` and `PostToolUse`; `toolCall.id` (or `tool_use_id`) counts the two hooks of one call once | `tool_input.command` of the shell tool | no | no |
+| files | yes (the files it edited, with their changes) | `Path`, `TargetFile`, `file_path`, `path`, `file`, `Paths[]`, `paths[]` in `toolCall.args` (or `tool_input`) of the file tools (`edit_file`, `write_file`, `read_file`, `view_file`, `multi_edit`, `replace_file_content`, `multi_replace_file_content`, `apply_patch`, `edit`, `write`, `multiedit`, `read`), and the file names in the headers of a patch body (`*** Add File:`, `*** Update File:`, `*** Delete File:`, `*** Move to:`) | paths of the edit tools and `apply_patch` | no | no |
 | git | no (its Files section lists what it edited) | branch and changed files | branch and changed files | branch and changed files | branch and changed files |
 
 OpenCode's model, mode and recent lines stay hidden because its event stream needs a password that haetty does not send.
@@ -924,6 +924,12 @@ The daemon looks every two seconds, only while a tab has such a mark, at the nam
 process tree (`agy`, `codex`, `opencode`, with `.exe` on Windows) and clears the mark after two checks in a row that
 find none. It reads no process environment, no command line and no file of the program. A mark from OSC 7501 has its
 own clear and is not checked this way.
+
+For an agy tab there is one more read: the arguments that the tab's own `agy` process was started with, once per run
+of agy (at its first hook and again at `SessionStart`), for `--model`, `--effort`, `--mode` and
+`--dangerously-skip-permissions` only. The processes of the tab are found by name first, and the arguments of that one
+`agy` process are read; no other process's command line and no environment is read. The other words, a prompt given
+on the command line included, are not kept, shown or logged.
 
 #### agy
 

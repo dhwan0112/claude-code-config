@@ -881,13 +881,14 @@ fn agy_commands_reach_a_control_client_only_and_leave_no_trace_in_logs_or_files(
         r#"{{"hookEventName":"PostToolUse","conversationId":"c1","toolCall":{{"id":"ac1","name":"run_command","args":{{"CommandLine":"{FAKE_AGY_COMMAND}"}}}},"result":"ok"}}"#
     );
     report(&rep, &id, "agy:PreToolUse", &pre1);
-    report(&rep, &id, "agy:PostToolUse", &post1);
     report(
         &rep,
         &id,
         "agy:",
         r#"{"hookEventName":"PreToolUse","conversationId":"c1","toolCall":{"id":"ac2","name":"run_command","args":{"CommandLine":"git status --short"}}}"#,
     );
+    report(&rep, &id, "agy:PostToolUse", &post1);
+    assert!(gui.sync(Duration::from_secs(5)));
 
     haetty_testkit::wait_until("the Control client's agy commands", Duration::from_secs(20), || {
         activity_of(&control).is_some_and(|a| a.commands.len() == 2)
@@ -941,8 +942,9 @@ fn agy_files_reach_a_control_client_only_and_leave_no_trace_in_logs_or_files() {
     );
     let write_pre = r#"{"hookEventName":"PreToolUse","conversationId":"c1","toolCall":{"id":"af2","name":"write_file","args":{"Path":"/w/src/lib.rs","Content":"pub fn f() {}"}}}"#;
     report(&rep, &id, "agy:PreToolUse", &edit_pre);
-    report(&rep, &id, "agy:PostToolUse", &edit_post);
     report(&rep, &id, "agy:PreToolUse", write_pre);
+    report(&rep, &id, "agy:PostToolUse", &edit_post);
+    assert!(gui.sync(Duration::from_secs(5)));
 
     haetty_testkit::wait_until("the Control client's agy files", Duration::from_secs(20), || {
         activity_of(&control).is_some_and(|a| a.files.len() == 2)
