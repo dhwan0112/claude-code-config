@@ -1302,6 +1302,23 @@ pwsh -NoProfile -File scripts\e2e\windows\measure.ps1 -Exe C:\...\haetty.exe [-L
 - Exits non-zero if a build, measurement child, or leftover-process teardown fails, or if a filled case has another
   number of sessions than tabs asked for.
 
+### `scripts/e2e/windows/measure-panel.ps1`
+
+Chat-input latency beside the panel's program view (Linux `measure-panel.sh`; design/25 §25.5.6), through ConPTY, on the script's own desktop (`quiet.ps1`). `measure.ps1` does not call it.
+
+```text
+$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"
+pwsh -File measure-panel.ps1 -Exe C:\...\haetty.exe [-Latency C:\...\latency.exe] [-Keys 300] [-DelayMs 60] [-Rounds 1] [-Strict]
+```
+
+- One round is three windows on the same build: no panel, the panel at 30 fps, the panel folded; about 2 minutes. The moving picture and the echo program are one console program compiled in the run folder.
+- Without `latency.exe` (`cargo build --release -p haetty-daemon --example latency`) beside `-Exe` or in `-Latency`, the daemon's latency is a `SKIP` line.
+- Checks that always count: at least 9 of 10 keys are timed; the confirmed program starts once and at least 10 snapshots a second are taken with the panel; no snapshot in the baseline; none, no program start and no panel event while folded.
+- The three numeric rules of `measure-panel.sh` are printed as `within` or `OUTSIDE`, since other work on the PC moves them. They pass or fail the run only with `-Strict`, which needs a quiet PC.
+- The folded-CPU rule compares CPU cycles (`QueryProcessCycleTime`, at most 10 % apart). CPU time is printed too, but Windows counts it in steps of about 16 ms: the baseline alone read 172 to 859 ms in six rounds. Cycles vary less, yet one round can still be off: in six rounds on a PC in use the baseline took 1910 to 2180 million (median 1965) and the folded panel 1918 to 2533 million (median 2050), one of them outside the rule. Use `-Rounds 5` before calling a difference real.
+- Keys are posted one by one on a fixed clock; "typed in ms" shows whether the pace held (18000 for 300 keys at 60 ms).
+- "key to present" ends when the window has drawn the frame, not when the screen shows it.
+
 Quiet mode (`lib.ps1`): with `HAETTY_E2E_QUIET=1`, `Start-Gui` and `kit.ps1`'s `Open-Gui` start the window on the
 desktop `haetty-e2e-quiet-PID` (`Start-Quiet` of `quiet.ps1`), `Require-Idle` does not wait for an idle desktop,
 input of the person does not stop the script, and `Keys` and `Palette` post their keys to that window (`Quiet-Keys`).
