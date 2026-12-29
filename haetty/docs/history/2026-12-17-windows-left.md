@@ -29,9 +29,9 @@ nothing was run. State: `main` at `f579576` (the 0.10.0 candidate `04b1b9b` plus
 | A Windows host as a `remote install` target ("a Windows remote: not yet (PW)") | `haetty-gui/src/remote_install.rs` | medium–large | decided 2026-12-19 (C 7): bridge-only; reopened and decided anew 2026-12-29 (item 128, `9be8a192`): built on `windows/2026-12-29-remote-install-win-ps1`, not merged |
 | The integrated title and tab look on Windows (falls back to Native) | `haetty-gui/src/config.rs` ("not on Windows yet") | medium | decided 2026-12-19 (C 8): keep Native, not built; README says `integrated` means `native` on Windows |
 | Shell integration in PowerShell and cmd | `haetty-gui` shell integration, the injected environment (protected), HANDOFF PW | large | decided 2026-12-19 (C 6): say "not on Windows" now (README does: Git Bash only), build later. To do: the sidebar hint's wording for those shells (what it says today was not read) |
-| Copy-on-select on Windows copies nothing (`true` has no primary selection there) | `haetty-gui` selection, README's `copy-on-select` row | small | decided 2026-12-19 (C 9): to the clipboard, as on Linux; built on `windows/2026-12-29-choices-r`, not merged. README's row changes with it |
-| `integration off` on Windows (the line "a claude runs under this tab's shell") by a Toolhelp snapshot on a worker thread | `haetty-gui`, `haetty-pty`, DESIGN wording, a Windows frame | a stage | decided 2026-12-19 (C 13): as proposed ([2026-12-04-pw3.md](2026-12-04-pw3.md)); on `windows/2026-12-29-intoff-r`, not merged |
-| A tray balloon when the window is unfocused (`Shell_NotifyIconW` with `NIF_INFO`, no new crate, off with `notifications = false`) | `haetty-gui/src/app.rs` `notify` | small | decided 2026-12-19 (waiting 9 (a)): built on `windows/2026-12-29-choices-r`, not merged; the person looks at it (a notification can only be seen). README's "no toast notifications" stays until then |
+| Copy-on-select on Windows copies nothing (`true` has no primary selection there) | `haetty-gui` selection, README's `copy-on-select` row | small | decided 2026-12-19 (C 9): to the clipboard, as on Linux; built on `windows/2026-12-29-win-old3-fix`, not merged. README's row changes with it |
+| `integration off` on Windows (the line "a claude runs under this tab's shell") by a Toolhelp snapshot on a worker thread | `haetty-gui`, `haetty-pty`, DESIGN wording, a Windows frame | a stage | decided 2026-12-19 (C 13): as proposed ([2026-12-04-pw3.md](2026-12-04-pw3.md)); on `windows/2026-12-29-win-old3-fix`, not merged |
+| A tray balloon when the window is unfocused (`Shell_NotifyIconW` with `NIF_INFO`, no new crate, off with `notifications = false`) | `haetty-gui/src/app.rs` `notify` | small | decided 2026-12-19 (waiting 9 (a)): built on `windows/2026-12-29-win-old3-fix`, not merged; the person looks at it (a notification can only be seen). README's "no toast notifications" stays until then |
 
 ## B. To run on the Windows PC (its session)
 
@@ -54,8 +54,8 @@ nothing was run. State: `main` at `f579576` (the 0.10.0 candidate `04b1b9b` plus
       (`lib.ps1`) and `Set-HaettyClaudeGuard` (`test-guard.ps1`) do that on Windows.
     - `engine`, `engine-gui`, `engine-headless`: `HAETTY_E2E_ENGINE` (`Engine-Args`); `soak-short`: `soak.ps1 -Dur 600`;
       `xvfb`: `quiet.ps1`'s own desktop; `run-all`: a runner, no test.
-  - Pushed, not merged: `git-remote`, `panel`, `panel-prog`, `measure-panel` (`windows/2026-12-29-twin-*`). Missing:
-    `tailnet`, which waits for the Windows listener (`windows/2026-12-29-tn-r`).
+  - Since then `git-remote`, `panel` and `panel-prog` are merged. Pushed, for the next batch: `measure-panel`
+    (`windows/2026-12-29-twin-measure-panel`). Missing: `tailnet`, which waits for the Windows listener (`windows/2026-12-29-tn-r`).
 - Runs again on the tip: `tools\gate.ps1`, `sessions.ps1` (R3's empty first open, fixed in 0.9.0), `update.ps1`
   (never run), `proxy-tab.ps1` in a release build, `real-runs.ps1` without `-Real`, the `-Window` halves of
   `ssh.ps1`, `tailscale.ps1` and `remote.ps1`, `bridge-measure`'s figures, TM's Processes screen in a cmd tab

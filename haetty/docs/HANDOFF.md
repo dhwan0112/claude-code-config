@@ -50,11 +50,18 @@ Stages:
   Merged up to batch 4 ([record](history/2026-12-29-batch4.md), no Rust). On batch 3's tip `02e79e63` on
   Windows: 1900 unit and 231 integration tests, 45 e2e scripts (1155 checks), 0 failed; not run: `soak`, `update`, `remote-install`,
   `bridge-measure`, a real claude, the scripts that need the desktop in use.
-  - Reference frames: every Linux scene has its Windows frame (`392c8dd8`, `9bcce866`).
-  - Pushed, not merged: `windows/2026-12-29-` `intoff-r` (`integration off`; it shows only with
-    `window-pid`), `choices-r` (tray balloon, `copy-on-select`), `sshlink-r`, `win-old3` (these but `window-pid`,
-    stacked), `tn-r` (the tailnet listener), `remote-install-win-ps1` (a Windows host as a `remote install` target),
-    `frames-desk21`, `tasks-parallel-test`, `twin-git-remote`, `twin-panel`, `twin-panel-prog`, `twin-measure-panel`.
+  - Reference frames: every Linux scene has its Windows frame (`tabs-console-host` is Windows' own).
+  - Pushed, not merged (tips read 2026-12-29): `windows/2026-12-27-keychain-kc2` `78f5c309`;
+    `windows/2026-12-29-` `win-old3-fix` `dfa86de0` (`integration off`, the tray balloon, `copy-on-select`, the start
+    lock; holds `win-old3` and `window-pid` `6d734317`), `sshlink-r` `38baf1ad` (the start lock alone), `panel-prog-end`
+    `cbb28772`, `tn-r` `cbdeb918` (the tailnet listener), for the next batch `twin-measure-panel` `4d6ec09d` and
+    `twin-panel-prog` `85a23822` (one document line; its script is merged),
+    `remote-install-win-ps1` `cb5f8b93` (`haetty/remote-install-win` `2304d257` is one commit ahead of what it holds).
+  - Open: whether a panel program's job lets a program leave it (`panel-prog-end`); the wording of `integration off`; a
+    panel program set to 30 frames a second, of which the window takes about 21 on Windows
+    ([pitfalls.md](pitfalls.md)).
+  - Do not run haetty-pty's unit tests at `windows/2026-12-19-sshlink`, `win-old3` `9e272b10` or `sshlink-r`
+    `cdb98615`: one starts programs without a bound ([pitfalls.md](pitfalls.md)). `38baf1ad` and `dfa86de0` are bounded.
   - Twin still missing: `tailnet.sh` (after `tn-r`); which scripts need none and why:
     [windows-left](history/2026-12-17-windows-left.md) section B.
   - Left: the catch-up on a build of the final tip by the person (`windows-catchup.ps1`, which refuses to start
