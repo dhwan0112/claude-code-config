@@ -380,12 +380,23 @@ fn failed(reason: &str) -> String {
     format!("haetty sudo: failed: {reason}\n")
 }
 
+#[cfg(unix)]
+fn socket_or_fifo(e: &std::fs::DirEntry) -> bool {
+    use std::os::unix::fs::FileTypeExt;
+    e.file_type().is_ok_and(|t| t.is_socket() || t.is_fifo())
+}
+
+#[cfg(not(unix))]
+fn socket_or_fifo(_: &std::fs::DirEntry) -> bool {
+    false
+}
+
 fn files(dir: &Path, out: &mut Vec<PathBuf>) {
     for e in std::fs::read_dir(dir).unwrap().flatten() {
         let p = e.path();
         if p.is_dir() {
             files(&p, out);
-        } else {
+        } else if !socket_or_fifo(&e) {
             out.push(p);
         }
     }
