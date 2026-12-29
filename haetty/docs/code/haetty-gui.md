@@ -2337,9 +2337,11 @@ object of `haetty-pty` kills the program with the GUI; not verified on Windows).
 no session list: Fleet, MCP and `haetty ls` never see it. `Program::start` spawns it and a forwarding thread
 (`haetty-panel-program`) that owns the `Session`: on `SessionEvent::Wakeup` it marks a frame pending and asks the
 `panelview::Gate` (`Now`: one synchronous `snapshot()` on the thread, sent as `UserEvent::PanelProg(run,
-Event::Frame(snapshot))`; `At(t)`: wait until `t`; `Stopped`: wait for a visibility change), on `Exited` it sends
+Event::Frame(snapshot))`; `At(t)`: wait until `t` (`until`); `Stopped`: wait for a visibility change), on `Exited` it sends
 `Event::Ended(code)` and marks one last frame pending. Bell, titles, folders, OSC 9/777/99, progress, OSC 52 and every
-other event are dropped. Visibility is one atomic byte (`Visibility::bits`) that `Program::show` sets from the window
+other event are dropped. On Windows a timed wait of `select!` (`thread::park_timeout`) ends about 13 ms late, so `until`
+leaves the last 16 ms (`TIMER_STEP`) to `thread::sleep`, which std does with a high-resolution timer; an event or a stop
+that comes in those 16 ms is handled after them. Visibility is one atomic byte (`Visibility::bits`) that `Program::show` sets from the window
 and wakes the thread with; the engine keeps reading the PTY while hidden, so the program never blocks.
 
 `Facts` is what the window knows (panel on, sidebar shown, the running view against the chosen one, unfolded, docked,
