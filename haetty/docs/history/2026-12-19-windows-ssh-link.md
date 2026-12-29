@@ -72,6 +72,7 @@ because `Console::start` lives there and every crate depends on it.
   the PW5 figure suggests about 12 % of rounds fail, so a fail of the unlocked variant is probabilistic, not
   deterministic) and `a_console_start_waits_for_a_start_that_is_under_way` (deterministic: `Console::start` does not
   complete while a `starting()` guard is held).
+- The first of the two has another shape since 2026-12-29: see "The start-lock test, bounded" at the end.
 - No PowerShell twin: no existing e2e script measures this.
 
 ## Assumptions
@@ -99,3 +100,17 @@ Branch `windows/2026-12-29-sshlink-r`: `main` at `f3ff0553` with this branch mer
   passed but `reftest::reference_frames`, which fails on `main` too (33 `layout-*` frames not recorded for Windows yet).
 - `examples/console_inherit.rs`, late rounds of 2,000: `none` 0, `lock` 0 (764 starts beside).
 - Not run: a remote tab against a real host (point 3 of the list above).
+
+## The start-lock test, bounded, 2026-12-29 (Windows PC)
+
+`a_program_started_at_the_same_time_does_not_keep_the_link_open`, commit `20213289` on
+`windows/2026-12-29-win-old3-fix`.
+
+- Why: its three threads started a fake that lives 20 s every 5 ms, without a limit, and ended none before the test's
+  end. The slower the machine, the more there were: 1,911 of them held 14.6 GB, and 0.2 GB of commit headroom was left.
+  Do not run the older form (`3a3d166a` without `20213289`).
+- Now: in each of the 60 rounds three threads start at most 12 programs each, beside the console's start, and end them
+  with the round, also when it fails. So at most 36 live at once. The program is `ping.exe`; copies of the recording
+  fake collided on one file and crashed. At the end the test looks by process id that none is left.
+- It still finds the defect: with `spawn` in place of `spawn_serial` it failed 3 of 3 times, each in the first round;
+  with the lock 3 of 3 passed. None left in all six, and never less than 21 GB of headroom.
