@@ -12,6 +12,8 @@ $env:HAETTY_E2E_QUIET = "1"
 . (Join-Path $PSScriptRoot "kit.ps1")
 $Exe = (Resolve-Path -LiteralPath $Exe).ProviderPath
 if ($KeyCount -lt 20 -or $Rounds -lt 1 -or $DelayMs -lt 1) { throw "measure-panel.ps1: at least 20 keys, 1 round and 1 ms" }
+if ($Strict -and $Rounds -lt 3) { throw "measure-panel.ps1: -Strict needs -Rounds 3 or more" }
+if ($Latency -and -not (Test-Path -LiteralPath $Latency -PathType Leaf)) { throw "measure-panel.ps1: no $Latency" }
 if (-not $Latency) { $Latency = Join-Path (Split-Path $Exe) "latency.exe" }
 $W = New-HaettyRun "measurepanel"
 if (-not $W) { throw "measure-panel.ps1: no run folder (lib.ps1 failed)" }
@@ -23,11 +25,13 @@ Add-Type -Namespace MeasurePanel -Name Cycles -MemberDefinition '[DllImport("ker
 
 function New-Picture {
     $src = @'
-using System; using System.IO; using System.Text; using System.Threading; using System.Runtime.InteropServices;
+using System; using System.Diagnostics; using System.IO; using System.Text; using System.Threading; using System.Runtime.InteropServices;
 public static class MovingPicture {
   [DllImport("kernel32.dll")] static extern IntPtr GetStdHandle(int n);
   [DllImport("kernel32.dll")] static extern bool GetConsoleMode(IntPtr h, out uint m);
   [DllImport("kernel32.dll")] static extern bool SetConsoleMode(IntPtr h, uint m);
+  [DllImport("winmm.dll")] static extern uint timeBeginPeriod(uint ms);
+  [DllImport("winmm.dll")] static extern uint timeEndPeriod(uint ms);
   public static int Main(string[] a) {
     IntPtr o = GetStdHandle(-11); uint m; if (GetConsoleMode(o, out m)) SetConsoleMode(o, m | 0x0004);
     Stream s = Console.OpenStandardOutput();
@@ -38,12 +42,17 @@ public static class MovingPicture {
       return 0;
     }
     int fps = int.Parse(a[0]), cols = int.Parse(a[1]), rows = int.Parse(a[2]);
+    string pace = Process.GetCurrentProcess().MainModule.FileName + ".pace";
+    timeBeginPeriod(1);
+    Stopwatch clock = Stopwatch.StartNew();
     for (int step = 0; ; step++) {
       StringBuilder t = new StringBuilder(step == 0 ? "\x1b[?25l\x1b[2J\x1b[H" : "\x1b[H");
       for (int y = 0; y < rows; y++) { if (y > 0) t.Append("\r\n"); for (int x = 0; x < cols; x++) t.Append((char)('a' + (x + y + step) % 26)); }
       byte[] by = Encoding.ASCII.GetBytes(t.ToString());
-      try { s.Write(by, 0, by.Length); s.Flush(); } catch (IOException) { return 0; }
-      Thread.Sleep(1000 / fps);
+      try { s.Write(by, 0, by.Length); s.Flush(); } catch (IOException) { timeEndPeriod(1); return 0; }
+      if (step % 30 == 0) File.WriteAllText(pace, step + " " + clock.ElapsedMilliseconds);
+      long wait = (step + 1) * 1000L / fps - clock.ElapsedMilliseconds;
+      if (wait > 0) Thread.Sleep((int)wait);
     }
   }
 }
@@ -89,6 +98,7 @@ function Measure-One([string]$Kind, [int]$Round) {
     Start-Sleep 5
     $before = Read-Log
     $started = [regex]::Matches($before, "panel program started").Count
+    $span = [Diagnostics.Stopwatch]::StartNew()
     $c0 = Cpu-Ms; $m0 = Cpu-Mcycles
     $clock = [Diagnostics.Stopwatch]::StartNew()
     for ($i = 0; $i -lt $KeyCount; $i++) {
@@ -99,6 +109,7 @@ function Measure-One([string]$Kind, [int]$Round) {
     $typed = $clock.ElapsedMilliseconds
     Start-Sleep 1
     $cpu = (Cpu-Ms) - $c0; $cycles = (Cpu-Mcycles) - $m0
+    $text = (Read-Log).Substring($before.Length); $seconds = $span.Elapsed.TotalSeconds
     $memory = [int]($script:Gui.WorkingSet64 / 1KB)
     $daemon = "n/a"
     if (Test-Path -LiteralPath $Latency) {
@@ -106,7 +117,8 @@ function Measure-One([string]$Kind, [int]$Round) {
         try { $script:Exe = $Latency; $r = Run-Cli @("300") @{} $Work 120000 } finally { $script:Exe = $exeBefore }
         if ($r.rc -eq 0 -and $r.all -match 'p95 ([0-9.]+) ?ms') { $daemon = $Matches[1] } else { Bad "$name daemon latency" "exit $($r.rc), no p95" }
     }
-    $text = (Read-Log).Substring($before.Length)
+    $drawn = 0.0
+    if ($Kind -eq "panel30" -and (Test-Path -LiteralPath "$PIC.pace")) { $at = [IO.File]::ReadAllText("$PIC.pace") -split ' '; if ([int]$at[0] -gt 0) { $drawn = 1000.0 * [int]$at[0] / [int]$at[1] } }
     if (-not (Close-Window)) { Bad "$name end" "the window is still there after 12 s" }
     $snaps = @([regex]::Matches((Read-Log), 'panel program: (\d+) snapshots taken') | ForEach-Object { [int]$_.Groups[1].Value })
     Stop-Gui
@@ -118,7 +130,7 @@ function Measure-One([string]$Kind, [int]$Round) {
         Draws = $draw.Count; DrawMed = Pick $draw 50; DrawP95 = Pick $draw 95
         KeyN = $key.Count; KeyMed = Pick $key 50; KeyP95 = Pick $key 95; KeyMax = Pick $key 100
         Cpu = $cpu; Cycles = $cycles; Snaps = $(if ($snaps.Count) { $snaps[-1] } else { 0 }); Memory = $memory; Started = $started; Daemon = $daemon
-        Patched = [regex]::Matches($text, ' us \(patched\)').Count; Events = $event.Count; EventMed = Pick $event 50; EventP95 = Pick $event 95; EventMax = Pick $event 100; Typed = $typed
+        Patched = [regex]::Matches($text, ' us \(patched\)').Count; Events = $event.Count; EventMed = Pick $event 50; EventP95 = Pick $event 95; EventMax = Pick $event 100; Typed = $typed; Rate = $event.Count / $seconds; Drawn = $drawn
     }
 }
 function Rule([bool]$Good, [string]$Text) {
@@ -135,29 +147,28 @@ try {
     foreach ($n in 1..$Rounds) { foreach ($kind in "baseline", "panel30", "folded") { Measure-One $kind $n } }
 
     Write-Host ""
-    Write-Host ("run", "draw n", "draw median ms", "draw p95 ms", "key n", "key median ms", "key p95 ms", "key max ms", "GUI CPU ms", "GUI Mcycles", "panel snapshots", "GUI working set kB", "program starts", "daemon latency p95 ms", "panel events patched/all", "event median ms", "event p95 ms", "event max ms", "typed in ms" -join "`t")
+    Write-Host ("run", "draw n", "draw median ms", "draw p95 ms", "key n", "key median ms", "key p95 ms", "key max ms", "GUI CPU ms", "GUI Mcycles", "panel snapshots", "GUI working set kB", "program starts", "daemon latency p95 ms", "panel events patched/all", "event median ms", "event p95 ms", "event max ms", "typed in ms", "panel events a second", "program frames a second" -join "`t")
     foreach ($name in $Rows.Keys) {
         $r = $Rows[$name]
-        Write-Host ($name, $r.Draws, (Num $r.DrawMed), (Num $r.DrawP95), $r.KeyN, (Num $r.KeyMed), (Num $r.KeyP95), (Num $r.KeyMax), (Num $r.Cpu), (Num $r.Cycles), $r.Snaps, $r.Memory, $r.Started, $r.Daemon, "$($r.Patched)/$($r.Events)", (Num $r.EventMed), (Num $r.EventP95), (Num $r.EventMax), $r.Typed -join "`t")
+        Write-Host ($name, $r.Draws, (Num $r.DrawMed), (Num $r.DrawP95), $r.KeyN, (Num $r.KeyMed), (Num $r.KeyP95), (Num $r.KeyMax), (Num $r.Cpu), (Num $r.Cycles), $r.Snaps, $r.Memory, $r.Started, $r.Daemon, "$($r.Patched)/$($r.Events)", (Num $r.EventMed), (Num $r.EventP95), (Num $r.EventMax), $r.Typed, (Num $r.Rate), (Num $r.Drawn) -join "`t")
     }
     $base = @(1..$Rounds | ForEach-Object { $Rows["baseline.$_"] }); $panel = @(1..$Rounds | ForEach-Object { $Rows["panel30.$_"] }); $fold = @(1..$Rounds | ForEach-Object { $Rows["folded.$_"] })
 
     $few = @($Rows.Keys | Where-Object { $Rows[$_].KeyN -lt 0.9 * $KeyCount })
     if ($few.Count -eq 0) { Ok "every run timed at least 9 of 10 of its $KeyCount keys ($(($Rows.Values | ForEach-Object { $_.KeyN }) -join ', '))" } else { Bad "key samples" "$(($Rows.Keys | ForEach-Object { "$_ $($Rows[$_].KeyN)" }) -join ', ') of $KeyCount" }
-    $snaps = @($panel | ForEach-Object { $_.Snaps }); $none = ($base | Measure-Object Snaps -Sum).Sum + ($base | Measure-Object Started -Sum).Sum
-    $seconds = $KeyCount * $DelayMs / 1000
-    if (($snaps | Measure-Object -Minimum).Minimum -ge 10 * $seconds -and $none -eq 0) { Ok "panel snapshots: $($snaps -join ', ') with the panel at 30 fps, none in the baseline" } else { Bad "panel snapshots" "$($snaps -join ', ') with the panel, $none snapshots and starts in the baseline" }
+    $rates = ($panel | ForEach-Object { Num $_.Rate }) -join ', '; $none = ($base | Measure-Object Snaps -Sum).Sum + ($base | Measure-Object Started -Sum).Sum
+    if (($panel.Rate | Measure-Object -Minimum).Minimum -ge 10 -and $none -eq 0) { Ok "panel events a second while typing: $rates taken of the 30 frames a second the program draws ($(($panel | ForEach-Object { Num $_.Drawn }) -join ', ') measured), no snapshot in the baseline" } else { Bad "panel events" "$rates a second while typing, $none snapshots and starts in the baseline" }
     $starts = @($panel | Where-Object { $_.Started -ne 1 }).Count
     if ($starts -eq 0) { Ok "the confirmed program started once in every run with the panel" } else { Bad "program starts" "$($panel.Started -join ', ')" }
     $sum = ($fold | Measure-Object Snaps -Sum).Sum + ($fold | Measure-Object Started -Sum).Sum + ($fold | Measure-Object Events -Sum).Sum
     if ($sum -eq 0) { Ok "folded: no panel snapshot, program start or panel event in $Rounds round(s)" } else { Bad "folded" "$sum snapshots, starts and events" }
 
     $bp = Median $base.KeyP95; $pp = Median $panel.KeyP95
-    Rule ($pp -le $bp + 1.0) "key-to-present p95, median of $Rounds round(s): $(Num $pp) ms with the panel at 30 fps, $(Num $bp) ms baseline (at most +1.00)"
+    Rule ($pp -le $bp + 1.0) "key-to-present p95, median of $Rounds round(s): $(Num $pp) ms with the panel (program at 30 frames a second, $rates taken), $(Num $bp) ms baseline (at most +1.00)"
     $bm = ($base.KeyMax | Measure-Object -Maximum).Maximum; $pm = ($panel.KeyMax | Measure-Object -Maximum).Maximum; $limit = [Math]::Max(16.0, $bm)
     Rule ($pm -le $limit) "key-to-present worst sample: $(Num $pm) ms with the panel, $(Num $bm) ms baseline (limit $(Num $limit) ms)"
     $bc = Median $base.Cycles; $fc = Median $fold.Cycles
-    Rule ([Math]::Abs($fc - $bc) -le 0.1 * $bc) "folded CPU, median of $Rounds round(s): $(Num $fc) Mcycles, baseline $(Num $bc) (at most 10 % apart)"
+    Rule ([Math]::Abs($fc - $bc) -le 0.1 * $bc) "folded CPU, median of $Rounds round(s): $(Num $fc) Mcycles, baseline $(Num $bc) (at most 10 % apart; measure-panel.sh also allows 100 ms)"
 } catch { Script-Error $_ } finally { Stop-All }
 Total "measure-panel (Windows)"
 exit (Get-HaettyFailed)
