@@ -329,7 +329,7 @@ impl Tab {
     }
 
     fn fg_claude(&self) -> Option<&crate::fgproc::ClaudeKind> {
-        running_only(self.exited, self.fg_claude.as_ref()).filter(|_| self.claude.is_none())
+        visible_kind(self.fg_claude.as_ref(), self.exited, self.claude.is_some(), self.spec.plain)
     }
 
     fn outside_integration(&self) -> bool {
@@ -3556,6 +3556,15 @@ impl Win {
     }
 }
 
+fn visible_kind(
+    kind: Option<&crate::fgproc::ClaudeKind>,
+    exited: Option<Option<u32>>,
+    reporting: bool,
+    plain: bool,
+) -> Option<&crate::fgproc::ClaudeKind> {
+    running_only(exited, kind).filter(|_| !reporting && !plain)
+}
+
 fn running_only<T>(exited: Option<Option<u32>>, of: Option<T>) -> Option<T> {
     of.filter(|_| exited.is_none())
 }
@@ -4341,6 +4350,19 @@ fn diff_key(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_claude_in_a_tab_made_without_integration_gets_no_note_and_no_mark() {
+        use super::visible_kind;
+        use crate::fgproc::ClaudeKind;
+        for k in [ClaudeKind::Outside, ClaudeKind::Integrated, ClaudeKind::Bare("mcp".into())] {
+            assert_eq!(visible_kind(Some(&k), None, false, false), Some(&k), "an ordinary shell tab");
+            assert_eq!(visible_kind(Some(&k), None, false, true), None, "a plain tab: the proxy was never in its PATH");
+            assert_eq!(visible_kind(Some(&k), None, true, false), None, "claude's own reports win");
+            assert_eq!(visible_kind(Some(&k), Some(Some(0)), false, false), None, "an ended tab");
+        }
+        assert_eq!(visible_kind(None, None, false, false), None);
+    }
+
     #[test]
     fn an_ended_tab_has_no_process_to_look_at_and_keeps_no_claude_mark() {
         use super::running_only;

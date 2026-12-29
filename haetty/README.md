@@ -845,8 +845,9 @@ haetty's integration" (Linux). The window tells that case from two others by the
 that starts with haetty's own `--settings` file is integrated and waits for its first report, so it gets no line; a
 command the proxy leaves without haetty's settings on purpose (`remote-control`, `mcp`, `update`, `-p` and the rest of
 the proxy's list) gets one dim note, "claude <command>: haetty's integration is left out for this command", and the tab
-keeps a shell tab's look. On Windows the window cannot see the foreground program (no `/proc`), so none of the three
-shows there. A tab set keeps such a tab's conversation: when haetty starts again it opens the shell and runs
+keeps a shell tab's look. A tab haetty makes without the integration on purpose ("Add a server"'s shell, the command
+tabs of the Git and Hosts screens) says nothing about a claude in it and keeps its shell look. On Windows the window
+cannot see the foreground program (no `/proc`), so none of the three shows there. A tab set keeps such a tab's conversation: when haetty starts again it opens the shell and runs
 `claude <its arguments> --resume <id>` in it (`restore-claude = shell`: the shell only). The arguments are the ones
 `claude` was started with (`--model`, `--permission-mode`, `--add-dir`, …) without its first prompt, its resume,
 continue and session-id requests, `--settings` (injected again and merged as always) and values that look like keys

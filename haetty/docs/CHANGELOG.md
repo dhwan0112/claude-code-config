@@ -13,7 +13,9 @@ anything. A claude whose arguments start with haetty's own `--settings` file is 
 first report: no line (before, the line showed for a moment at every start). A command the proxy leaves without
 haetty's settings on purpose (`remote-control`, `mcp`, `update`, `-p` and the rest of the proxy's list) gets the dim
 note "claude <command>: haetty's integration is left out for this command" and keeps a shell tab's look, instead of a
-cause about `PATH` that was wrong for it. Any other claude keeps the three lines.
+cause about `PATH` that was wrong for it. A tab made without the integration on purpose ("Add a server"'s shell, the Git
+and Hosts screens' command tabs) says nothing about a claude in it (the person's item 108). Any other claude keeps the
+three lines.
 
 ## After 0.13.0, on `main`, not released: `claude remote-control` in a haetty tab (rcproxy)
 
