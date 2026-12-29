@@ -649,6 +649,19 @@ The probe (`Start-TestSshd`'s last step):
 
 A login's shell is MSYS bash (`/usr/bin/bash`): POSIX shell words work there, cmd and PowerShell words do not (only Windows' own sshd gives those shells). A login shell (`bash -l`) reads Git's `/etc/profile`, which puts `~/bin`, `/usr/local/bin`, `/usr/bin` and `/bin` before the PATH above and sets `LANG` from Windows' language. `/tmp` is MSYS's `usertemp` mount, kept in memory that every MSYS program of the user shares: it is the person's real temp folder whenever any Git Bash runs, so nothing on the remote side may name `/tmp` (`TMP`, `TEMP` and `TMPDIR` are in DIR). A login with a terminal (`ssh -t`; `-tt` when ssh's own input is no terminal, and the size is then 0 0) has an MSYS pty (`/dev/pty0`, `stty` works). A Windows program started there gets a pseudo console of MSYS's making: a conhost.exe and a cygwin-console-helper.exe join the fixture's job, and that console's `ESC [ 6 n` (it asks the terminal for the cursor) reaches the client before the program's output. None of it shows a window. Started from an elevated PowerShell the listener and every login are elevated.
 
+### `scripts/e2e/windows/strip.ps1`
+
+The git strip end to end (Linux `strip.sh`; stage LY1, `design/25` §25.4). The window is on the script's own desktop (`quiet.ps1`), keys and pointer messages go to it there, so it runs while the PC is in use and moves no pointer.
+
+```text
+$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File strip.ps1 -Exe C:\...\haetty.exe
+```
+
+- `haetty-headless.exe` must be beside haetty.exe. A cmd tab in a fixture repository of four commits, a window of 200 columns; the checks and their letters (a) to (e) are `strip.sh`'s, with `mouseprog.exe` of `kit.ps1` in place of `select-prog.py`.
+- More than on Linux: in the Git screen a commit row opened, Esc goes back to the repositories and a second Esc closes it, and the frame during the drag of the line differs from the one taken right before the drag.
+- Less than on Linux: the drag goes straight to column 25; `strip.sh` goes to column 30 and comes back to 25 before the release.
+- Frames in the run folder: `strip-narrow.ppm`, `strip-wide.ppm`, `strip-before-drag.ppm`, `strip-outline.ppm`.
+
 ### `scripts/e2e/windows/tabs.ps1`
 
 Stage S2 tab features end to end (Linux `tabs.sh`): repo:branch names, rename, diff views, closed tabs reopened with `--resume` (never twice), detach and attach. Run from this folder's copy with `test-guard.ps1`:
@@ -1261,6 +1274,33 @@ pwsh -File real-claude-login.ps1 -Exe C:\...\haetty.exe [-Claude C:\...\claude.e
   isolated Git repository (`observe-workers = true`), waits `$Secs` without answering, verifies `screen`, `events`,
   `workers`, isolated files under `$W\claude` and `$W\home`, strict run-folder isolation of `HOME`/`USERPROFILE`/
   `CLAUDE_CONFIG_DIR` (opening no path under the real user profile), and zero leftover processes.
+
+### `scripts/e2e/windows/measure.ps1`
+
+Key-to-frame latency, headless session throughput, multi-tab GUI/daemon idle CPU and private memory, and incremental
+typing frame-draw timings on Windows (twin of Linux `measure.sh`, printing numbers without numeric pass/fail thresholds).
+Uses a quiet desktop (`Start-Quiet` and `Quiet-Chord` from `quiet.ps1`, with process handles held via `own.ps1`) so no
+visible window or real desktop input is used, though a quiet CPU is required for meaningful numbers.
+
+```text
+$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"
+pwsh -NoProfile -File scripts\e2e\windows\measure.ps1 [-Profile dist|release] [-Engine ghostty|native] [-NoGhostty]
+pwsh -NoProfile -File scripts\e2e\windows\measure.ps1 -Exe C:\...\haetty.exe [-Latency C:\...\latency.exe]
+```
+
+- Without `-Exe`, acquires a heavy build slot (`tools\heavy.ps1`) and builds `haetty-gui`, `haetty-headless`, and
+  `haetty-daemon --example latency` for `x86_64-pc-windows-gnu` under `-Profile` (honouring `-Engine` / `ENGINE` and
+  `-NoGhostty` / `NOGHOSTTY`); with `-Exe`, copies the given binaries into `$W\bin\` without invoking Cargo.
+- Compiles a single C# helper (`$W\bin\measure-helper.exe`) that generates `lines`, `wrapped`, and `sgr` test payloads,
+  streams files to stdout (`emit`), fills 12,000 119-character scrollback rows (`fill`), and echoes raw stdin
+  (`echo-input`).
+- Sections matching `measure.sh` in order: (1) `examples\latency.exe 300`; (2) `haetty-headless.exe` throughput on
+  `lines`, `wrapped`, and `sgr`; (3) `SKIP` line for `examples/mem.rs` (`crates/haetty-core/examples/mem.rs` reads
+  `/proc/self/status` for `RssAnon` and spawns `sh -c`); (4) `SKIP` line for `claude 1` (stays isolated from the real
+  Claude Code login per RULES 150) followed by 1, 2, and 4 scrollback-filled 120x36 tabs reporting 30 s idle CPU ms,
+  `PrivateMemorySize64` kB, and daemon thread count; (5) 120x36 `HAETTY_LOG=trace` typing draw median / p95 / max ms.
+- Exits non-zero if a build, measurement child, or leftover-process teardown fails, or if a filled case has another
+  number of sessions than tabs asked for.
 
 Quiet mode (`lib.ps1`): with `HAETTY_E2E_QUIET=1`, `Start-Gui` and `kit.ps1`'s `Open-Gui` start the window on the
 desktop `haetty-e2e-quiet-PID` (`Start-Quiet` of `quiet.ps1`), `Require-Idle` does not wait for an idle desktop,

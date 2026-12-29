@@ -399,6 +399,45 @@ Work sent to another machine (stage R7, `design/14 §14.10`). The same isolated 
 - `handoff --host` keeps the summary in the remote's `<state>/handoffs/<task>.md`;
 - a Program paste (`ssh HOST haetty send`) to a remote worker that asks a permission question is held, 0 bytes delivered.
 
+### `scripts/e2e/remote-start-refused.sh`
+
+```text
+remote-start-refused.sh [PNG-DIR]
+```
+
+A remote tab whose start the remote daemon refuses, in a real window (waiting item 93,
+[record](../history/2026-12-27-remote-start-refused-test.md)). The isolated sshd and second haetty instance of
+`git-remote.sh`, but the remote's `~/.local/bin/haetty` is a wrapper that runs haetty in a user and mount namespace of
+its own (`unshare -rm --propagation private`, then `unshare -U --map-user/--map-group` back to the real uid, the nesting
+`xvfb.sh` uses) with a test file bind-mounted over `/bin/sh`. With that file at mode 644 the daemon's start of `/bin/sh`
+is refused (`cannot start "/bin/sh": Unable to spawn /bin/sh because it is not executable …`); mode 755 (it runs
+`/usr/bin/bash`, since on Ubuntu the bind covers `dash` too) removes the cause with nothing restarted. The mount exists
+only in that namespace: `/bin/sh` outside is checked before and after the run (inode, mode, sha256, executable). Without
+an `sshd` or with the namespace not allowed the script prints `SKIP` with the reason and `TOTAL remotestart: 0 passed,
+0 failed`, which `run-all.sh` counts as a failure, not a pass.
+
+The window has no text dump, so a line is not read as text: `cell-pattern.py` compares the cell pattern (each cell blank
+or inked) of the frame dump with the expected sentence's. The config sets the padding to 0, so the cells are the frame
+size divided by the grid (`cell_w`, `cell_h` from the window's log). The expected sentence is built from the reason in
+the window's own log line; the words themselves are covered by the unit tests of `app_remote.rs`. Checks:
+
+- the bottom line's cell pattern matches `test-r: <why> · Enter to retry`, and that pattern differs from, and neither
+  holds nor is held by, the other lines that place shows here (`test-r: connecting`, the not-connected note, the lost
+  line, an empty line); no `test-r: connecting` pattern in the frame;
+- nothing tries the start again by itself (3 s); x, y, space, Escape and ctrl+Return start nothing, show no note and
+  change nothing (Escape and ctrl+Return are bound to nothing, so they reach the tab);
+- with the cause removed a second tab on the host starts and the refused tab is left alone, its line unchanged after
+  alt+N; Enter tries it once and it starts, the line goes, and a command typed then runs as typed (the dropped keys
+  never reached its shell);
+- with the cause back, the Git screen still reads the host; `f`, `p` and `t` on the remote repository are each refused,
+  the screen stays, no tab is made, and a line's cell pattern matches `test-r: cannot start …` (the note line); with the
+  cause removed `f` opens the fetch tab;
+- no process of the remote side is left (the remote daemon's pid and its children, taken from `status --json` and
+  `pgrep -P` before the stop, and no command line naming the run folder; no process's environment is read), and
+  `/bin/sh` outside is the same file as before.
+
+Run as `bash scripts/e2e/remote-start-refused.sh` inside `xvfb.sh`; not yet in `run-all.sh`.
+
 ### `scripts/e2e/remote.sh`
 
 ```text
@@ -637,6 +676,22 @@ scripts/e2e/xvfb.sh CMD [ARGS]
 ```
 
 Runs `CMD` with a private Xvfb display (96 dpi, 1600x1000, no window manager). Xvfb comes from PATH when `/tmp/.X11-unix` is writable; otherwise an Xvfb unpacked without root (`$HAETTY_XROOT`: a folder holding `usr/bin/Xvfb`, `usr/bin/xkbcomp`, their libraries and misc fonts; see `scripts/e2e/README.md`) is used inside a private mount namespace where xkbcomp is overlaid on `/usr/bin` and `/tmp/.X11-unix` is writable. Exit 77: no Xvfb. Runs in a heavy-job slot (`tools/heavy.sh`). The display number is `100 + PID % 800`, chosen so nobody uses it, also not as an abstract socket (`@/tmp/.X11-unix/X<n>`): those are per network namespace, so a second private Xvfb on the same number would let X clients reach the first one (T4: an e2e run typed into a running soak). It starts from this script's PID so runs at the same time pick different ones.
+
+### `scripts/e2e/cell-pattern.py`
+
+Test tooling for `remote-start-refused.sh`: which sentences' cell patterns a frame dump shows.
+
+```text
+cell-pattern.py FRAME CELL-W CELL-H [=TEXT | ^TEXT]...
+cell-pattern.py --differ TEXT OTHER...
+```
+
+- With no TEXT: prints `grid COLSxROWS`, or `unreadable: …` (exit 2) when the frame is not a whole number of cells.
+- A cell is inked when a pixel differs from the cell's most common colour by more than 60 in a channel; a space in TEXT is
+  a blank cell, anything else an inked one. `=TEXT` needs a blank cell (or the edge) on both sides, `^TEXT` on the left
+  only (a prefix of a line that may go on). Prints `found row R col C` or `missing` per TEXT; exit 1 if one is missing.
+- `--differ`: exit 0 when TEXT's pattern is not blank and is neither equal to, nor holds, nor is held by any OTHER's.
+- Reads the frame only; writes nothing. It matches patterns, not words.
 
 ### `scripts/e2e/bridge-bytes.py`
 

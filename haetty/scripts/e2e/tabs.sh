@@ -84,3 +84,4 @@ echo "  tabs after attach: $(last)"; shot s2-5-attached
 kill $GP 2>/dev/null; haetty_reap 20 $GP
 haetty_stop_daemon "$BIN"
 echo "TOTAL tabsrun: $P passed, $F failed"
+exit $((F > 0))

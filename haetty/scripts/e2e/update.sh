@@ -114,3 +114,4 @@ kill $GP 2>/dev/null; haetty_reap 20 $GP; haetty_stop_daemon "$W/single/haetty"
 kill $SP 2>/dev/null
 [ "$(real_state)" = "$REAL0" ] && ok "the real ~/.local/opt/haetty, ~/.local/bin/haetty and stable processes are as before" || bad "real" "changed"
 echo "TOTAL update.sh: $P passed, $F failed"
+exit $((F > 0))
