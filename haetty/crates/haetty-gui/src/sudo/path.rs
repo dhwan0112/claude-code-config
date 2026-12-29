@@ -1,5 +1,5 @@
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -180,6 +180,7 @@ struct Bench {
     session: String,
     _tab: RemoteSession,
     fakes: Arc<Fakes>,
+    daemon: PathBuf,
 }
 
 fn sleeping() -> CreateSpec {
@@ -222,18 +223,23 @@ fn bench(name: &str, mode: &str, kept: &[u8], line: Line) -> Option<Bench> {
     let label = Label::parse("sudo tester@testhost").expect("a label");
     stored(Job::Add { label, secret: Secret::new(kept.to_vec()), key: Some(fakes.key.clone()) }, &store);
 
-    let dir = fakes.dir.join(format!("daemon-{name}"));
-    std::fs::create_dir_all(haetty_testkit::check(&dir)).unwrap();
+    static BENCHES: AtomicUsize = AtomicUsize::new(0);
+    let dir = haetty_testkit::run_dir(&format!("spd{}", BENCHES.fetch_add(1, Ordering::SeqCst)));
     let ep = Endpoint(haetty_testkit::platform::endpoint_path(&dir));
-    drop(haetty_daemon::spawn(haetty_daemon::Config {
+    let mut daemon = Some(haetty_daemon::spawn(haetty_daemon::Config {
         endpoint: ep.clone(),
         state_dir: dir.join("state"),
         run_dir: dir.join("rt"),
         idle_exit: Some(Duration::from_secs(120)),
         health_every: haetty_daemon::HEALTH_EVERY,
     }));
-    let control =
-        Arc::new(haetty_testkit::wait_for("the daemon", LONG, || Client::connect(&ep, Role::Control, "window").ok()));
+    let control = Arc::new(haetty_testkit::wait_for("the daemon", LONG, || {
+        if daemon.as_ref().is_some_and(|d| d.is_finished()) {
+            let end = daemon.take().map(std::thread::JoinHandle::join);
+            panic!("the daemon ended before a window reached it at {}: {end:?}", ep.0.display());
+        }
+        Client::connect(&ep, Role::Control, "window").ok()
+    }));
     let session = control.create(sleeping()).unwrap();
     let tab = control.attach(&session, None).unwrap();
     assert!(control.sync(LONG), "the daemon took the attach");
@@ -256,7 +262,7 @@ fn bench(name: &str, mode: &str, kept: &[u8], line: Line) -> Option<Bench> {
     };
     let seen = shown.clone();
     std::thread::spawn(move || drive(driver, rx, seen));
-    Some(Bench { ep, window: Window { tx, shown, key: fake_key }, control, session, _tab: tab, fakes })
+    Some(Bench { ep, window: Window { tx, shown, key: fake_key }, control, session, _tab: tab, fakes, daemon: dir })
 }
 
 impl Bench {
@@ -373,18 +379,18 @@ fn a_request_runs_only_after_the_key_s_answer_and_the_value_is_in_no_file_argume
 
     let mut all = vec![];
     files(&b.fakes.dir, &mut all);
+    files(&b.daemon, &mut all);
     let names: Vec<String> = all.iter().map(|p| p.file_name().unwrap().to_string_lossy().into_owned()).collect();
     for must in ["ssh.args", "ssh.env", "sudo.args", "sudo.env", "calls", "keychain.txt"] {
         assert!(names.iter().any(|n| n == must), "{must} was recorded: {names:?}");
     }
-    let daemon = b.fakes.dir.join("daemon-sudo-path-ran");
     let mut of_daemon = 0;
     for file in &all {
         let bytes = std::fs::read(file).unwrap();
         for form in forms(VALUE) {
             assert!(!holds(&bytes, &form), "{} holds the value", file.display());
         }
-        if file.starts_with(&daemon) {
+        if file.starts_with(&b.daemon) {
             of_daemon += 1;
             assert!(!holds(&bytes, WORD.as_bytes()), "{} holds a word of the command", file.display());
             assert!(!holds(&bytes, b"ran-as-asked"), "{} holds the output", file.display());
