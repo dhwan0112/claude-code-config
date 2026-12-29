@@ -1672,11 +1672,11 @@ Tailscale on the Hosts screen (stage T1, design/14 §14.11, decision 14): what t
 
 Windows only: what the taskbar starts when a haetty window is pinned.
 
-- `properties`: for a versioned install, the window's relaunch command (`"…\current\haetty.exe"`), display name, icon (`…\current\haetty.exe,-1`, the resource `icon::RESOURCE`) and AppUserModelID; `None` for every other form. Windows uses the command and the name only when both are set, and needs the ID on the window as well as on the process.
+- `properties`: for a versioned install, the window's relaunch command (`"…\current\haetty.exe"`), display name, icon (`…\current\haetty.exe,-1`, the resource `icon::RESOURCE`) and AppUserModelID; `None` for every other form. The path is a plain one: `layout::detect` gives `\\?\` paths, which `updater::plain_launcher` takes off. Windows uses the command and the name only when both are set, and needs the ID on the window as well as on the process.
 - `Pinned`: sets them through the window's property store and removes them when dropped, which must come before the window is destroyed (Windows does not free them otherwise): `Win` holds it before `window`. A failure is logged and the window opens without them.
 - The property store is COM, declared here by hand (`IPropertyStore`): `windows-sys` has no COM interfaces.
 
-Tests check: the values for each form; on a hidden window, that every value reads back, and that none is left after the drop.
+Tests check: the values for each form; on a hidden window, with the form that `layout::detect` finds in a test installation, that every value reads back with a plain path, and that none is left after the drop.
 
 ### `crates/haetty-gui/src/tasks.rs`
 
@@ -1826,7 +1826,7 @@ The window's updater (stage PU, DESIGN.md §2.4, §3.17): one background thread 
 - The release URL's query (download tokens) never reaches the log.
 - `dir`: `<state>/update/`. `my_name`: this version's name in the start guard, its version folder or `single`.
 - `Updater::confirm_at`: a new version's first start is confirmed at this time (`state::CONFIRM_AFTER`). `Updater::note` is set after an automatic rollback.
-- `hand_over` (Windows, before `start_guard`): a versioned install whose `current` is a newer version starts `current\haetty.exe` with the same arguments and ends, so a taskbar pin into an old version's folder opens the newest one. It returns, and this version opens as usual, when `current` is the same version or older (rolled back), has no executable or does not start; when the start came from a terminal or from another haetty window (`HAETTY_WINDOW`, `HAETTY_WINDOW_OWNER`, `HAETTY_ATTACH`: that window has written this process's pid down); and while the running daemon accepts this version's protocol (a newer version with another protocol could not reach its sessions; the newer version's protocol is not looked at, so with an equal one the older version stays too). `newer_current` compares the version numbers of the folder names without the commit.
+- `hand_over` (Windows, before `start_guard`): a versioned install whose `current` is a newer version starts `current\haetty.exe` with the same arguments and ends, so a taskbar pin into an old version's folder opens the newest one. It returns, and this version opens as usual, when `current` is the same version or older (rolled back), has no executable or does not start; when the start came from a terminal or from another haetty window (`HAETTY_WINDOW`, `HAETTY_WINDOW_OWNER`, `HAETTY_ATTACH`: that window has written this process's pid down); and unless it is clear that no daemon serves this version: `no_daemon_for_this_version` takes only "not running" and a refusal of the protocol version for that, so a busy pipe, a denied access or a broken answer keeps this version, and so does a daemon that only sessions without a window keep up (a newer version with another protocol could not reach its sessions; the newer version's protocol is not looked at, so with an equal one the older version stays too). `newer_current` compares the version numbers of the folder names without the commit.
 - `start_guard`: at start, before the window. Returns whether to watch this start, or rolls back and starts the version before in this process's place (it does not return then). The window marks that this version got as far as its window while it is made.
 - `relaunch`: starts `launcher` with this process's arguments in its place.
 - `launcher`: the link of a versioned install (it follows updates), else this executable.

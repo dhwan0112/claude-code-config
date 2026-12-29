@@ -23,6 +23,11 @@ the two changes below ("106 승인", relayed by the coordinating session).
   ends 10 s after the last window when no session is left; the next start is handed over. Limit: when both versions speak
   the same protocol a hand-over would do no harm, and the older version stays all the same, for as long as a window or a
   detached session keeps the daemon up.
+- **An unclear answer keeps the older version.** Only "no daemon" and a refusal of the protocol version hand over. A busy
+  pipe, a denied access or a broken answer may hide a daemon with the person's tabs.
+- **Plain paths.** `layout::detect` resolves the executable, so an installed form holds `\\?\C:\...`. Whether the taskbar
+  takes such a path is not known; the window and the hand-over use the plain spelling. The first version of this branch
+  missed it because its tests made the form by hand (found by the reader).
 - **A start asked by another haetty window is not handed over.** That window writes the new process's pid into the tab
   set; a process that ends at once would leave a dead pid there.
 - **A start from a terminal is not handed over.** Whoever names a version's own file there wants that version.
@@ -35,6 +40,8 @@ the two changes below ("106 승인", relayed by the coordinating session).
 - `updater::` and `taskbar::` tests on Windows: with the new behaviour switched off 5 of the 11 fail (three of the hand-over,
   two of the window properties); as committed 11 pass.
 - The properties are set on a real window that is never shown, read back, and gone after the drop.
+- After the first reading: the plain path and the unclear answers each have a test that fails without its fix (2 of 12
+  fail). The window test takes its form from `layout::detect` in a test installation.
 - At `547c5d3d`, whole workspace on Windows: clippy with warnings as errors and the build of all targets clean, unit tests
   1906 passed, 0 failed.
 - `git merge-tree` with batch 5 `85749648`: the code merges by itself; `docs/CHANGELOG.md` conflicts at its top, where both

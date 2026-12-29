@@ -1,6 +1,6 @@
 use core::ffi::c_void;
 
-use haetty_update::layout::{self, Form};
+use haetty_update::layout::Form;
 
 const RELAUNCH_COMMAND: u32 = 2;
 const RELAUNCH_ICON: u32 = 3;
@@ -89,8 +89,8 @@ fn put(window: isize, id: u32, text: Option<&str>) -> Result<(), i32> {
 }
 
 pub fn properties(form: &Form, app_id: &str, name: &str) -> Option<[(u32, String); 4]> {
-    let Form::Versioned { link, .. } = form else { return None };
-    let exe = link.join(layout::exe_name()).display().to_string();
+    let Form::Versioned { .. } = form else { return None };
+    let exe = crate::updater::plain_launcher(form).display().to_string();
     Some([
         (RELAUNCH_COMMAND, format!("\"{exe}\"")),
         (RELAUNCH_NAME, name.to_string()),
@@ -135,6 +135,7 @@ impl Drop for Pinned {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use haetty_update::layout;
     use std::path::PathBuf;
 
     #[link(name = "user32")]
@@ -213,11 +214,25 @@ mod tests {
         assert!(!window.is_null());
         // SAFETY: `window` was made above by this thread.
         assert_eq!(unsafe { IsWindowVisible(window) }, 0);
-        let p = properties(&versioned(), "io.example.haetty.test", "haetty").expect("properties");
+        let root = haetty_testkit::run_dir("taskbar-installed");
+        let opt = root.join("Programs").join("haetty");
+        let version = "0.14.0-aaaaaaaaaaaa";
+        std::fs::create_dir_all(opt.join(version)).unwrap();
+        std::fs::write(opt.join(version).join("INSTALLED"), "version=0.14.0\n").unwrap();
+        std::fs::write(opt.join(version).join(layout::exe_name()), "").unwrap();
+        let link = opt.join("current");
+        layout::activate(&opt, &link, version).unwrap();
+        let form = layout::detect(&link.join(layout::exe_name()), "");
+        let exe = link.join(layout::exe_name()).display().to_string();
+        let p = properties(&form, "io.example.haetty.test", "haetty").expect("an installed form");
         let pinned = Pinned::set(window as isize, &p).expect("set");
+        let mut read = vec![];
         for (id, text) in &p {
-            assert_eq!(get(window as isize, *id).as_ref(), Some(text), "property {id}");
+            read.extend(get(window as isize, *id));
+            assert_eq!(read.last(), Some(text), "property {id}");
         }
+        assert_eq!(read[0], format!("\"{exe}\""), "a plain path, as the taskbar writes it");
+        assert_eq!(read[2], format!("{exe},-1"));
         drop(pinned);
         for (id, _) in &p {
             assert_eq!(get(window as isize, *id), None, "property {id} after the drop");
@@ -225,5 +240,7 @@ mod tests {
         // SAFETY: `window` was made above by this thread and is destroyed once.
         assert_ne!(unsafe { DestroyWindow(window) }, 0);
         assert!(Pinned::set(window as isize, &p).is_none(), "a window that is gone");
+        std::fs::remove_dir(&link).unwrap();
+        haetty_testkit::remove_dir_all(&root);
     }
 }

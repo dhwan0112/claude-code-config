@@ -276,13 +276,28 @@ fn asked_by_a_window(var: impl Fn(&str) -> Option<std::ffi::OsString>) -> bool {
 }
 
 #[cfg(windows)]
+pub fn plain_launcher(form: &Form) -> PathBuf {
+    haetty_cc::winpath::plain_path(&launcher(form))
+}
+
+#[cfg(any(windows, test))]
+fn no_daemon_for_this_version(probe: Result<(), haetty_proto::client::ConnectError>) -> bool {
+    use haetty_proto::client::ConnectError;
+    match probe {
+        Err(ConnectError::NotRunning) => true,
+        Err(ConnectError::Refused(reason)) => reason.starts_with("protocol version"),
+        _ => false,
+    }
+}
+
+#[cfg(windows)]
 fn start_with_my_arguments(exe: &std::path::Path) -> std::io::Result<std::process::Child> {
     std::process::Command::new(exe).args(std::env::args_os().skip(1)).process_group_if_unix().spawn()
 }
 
 #[cfg(windows)]
 pub fn hand_over(from_terminal: bool) {
-    use haetty_proto::client::Client;
+    use haetty_proto::client::{Client, ConnectError};
     #[link(name = "user32")]
     extern "system" {
         fn AllowSetForegroundWindow(pid: u32) -> i32;
@@ -292,13 +307,14 @@ pub fn hand_over(from_terminal: bool) {
     }
     let form = form();
     let Some(name) = newer_current(&form) else { return };
-    let served = haetty_proto::paths::Endpoint::default_for_user()
-        .is_ok_and(|ep| Client::connect(&ep, haetty_proto::wire::Role::Control, "start").is_ok());
-    if served {
-        log::info!("start: current is {name}, but the running daemon serves this version: staying on it");
+    let probe = haetty_proto::paths::Endpoint::default_for_user()
+        .map_err(ConnectError::from)
+        .and_then(|ep| Client::connect(&ep, haetty_proto::wire::Role::Control, "start").map(drop));
+    if !no_daemon_for_this_version(probe) {
+        log::info!("start: current is {name}, but a daemon that serves this version may run: staying on it");
         return;
     }
-    let exe = launcher(&form);
+    let exe = plain_launcher(&form);
     match start_with_my_arguments(&exe) {
         Ok(child) => {
             // SAFETY: a plain Win32 call without pointers; without the right to give it does nothing.
@@ -487,7 +503,7 @@ pub fn still_running(new_protocol: u32, mine: &[&str], live: &[haetty_proto::Ses
 
 #[cfg(test)]
 mod tests {
-    use super::{asked_by_a_window, layout, newer_current, still_running, Form};
+    use super::{asked_by_a_window, layout, newer_current, no_daemon_for_this_version, still_running, Form};
     use haetty_proto::{SessionInfo, SessionState};
 
     fn session(id: &str, attached: u32, state: SessionState) -> SessionInfo {
@@ -711,5 +727,21 @@ mod tests {
         for name in ["HAETTY_WINDOW", "HAETTY_WINDOW_OWNER", "HAETTY_ATTACH"] {
             assert!(asked_by_a_window(only(name, "7")), "{name}");
         }
+    }
+    #[test]
+    fn only_a_clear_answer_says_that_no_daemon_serves_this_version() {
+        use haetty_proto::client::ConnectError;
+        use std::io::{Error, ErrorKind};
+        assert!(no_daemon_for_this_version(Err(ConnectError::NotRunning)));
+        assert!(no_daemon_for_this_version(Err(ConnectError::Refused("protocol version 33, daemon speaks 34".into()))));
+        assert!(!no_daemon_for_this_version(Ok(())), "it serves this version");
+        assert!(!no_daemon_for_this_version(Err(ConnectError::Refused("unexpected answer to Hello".into()))));
+        assert!(!no_daemon_for_this_version(Err(ConnectError::Remote("ssh".into()))));
+        for kind in [ErrorKind::PermissionDenied, ErrorKind::UnexpectedEof, ErrorKind::BrokenPipe, ErrorKind::TimedOut]
+        {
+            assert!(!no_daemon_for_this_version(Err(ConnectError::Io(Error::from(kind)))), "{kind:?}");
+        }
+        let busy = Error::from_raw_os_error(231);
+        assert!(!no_daemon_for_this_version(Err(ConnectError::Io(busy))), "ERROR_PIPE_BUSY");
     }
 }

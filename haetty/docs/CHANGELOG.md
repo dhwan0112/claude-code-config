@@ -4,7 +4,8 @@
 
 Windows only (item 106; the person's 0.11.0 pin). Record `docs/history/2026-12-29-taskbar-current.md`.
 - A haetty started from an older version's folder starts `current\haetty.exe` in its place. Not after a rollback, from
-  a terminal, from another haetty window, or while a daemon runs that the older version can use.
+  a terminal, from another haetty window, or while a daemon runs, or may run, that the older version can
+  use (a session left without a window keeps one up).
 - A window tells Windows to pin `current\haetty.exe`, not the running version's folder.
 - Pins of 0.13.0 and older versions are corrected by hand once: README, "A pin that opens an old version".
 

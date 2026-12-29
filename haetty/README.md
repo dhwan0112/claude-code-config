@@ -1655,7 +1655,8 @@ pwsh -ExecutionPolicy Bypass -File \\wsl.localhost\Ubuntu\home\<you>\projects\cl
     `current\haetty.exe` in its place when `current` is a newer version. It
     stays on its own version after a rollback, when it is started from a
     terminal or by another haetty window, and while a daemon that it can use
-    still runs (your tabs are there);
+    runs or may run (your tabs are there; a session left without a window
+    keeps that daemon up too);
   - a window tells Windows to start `current\haetty.exe` when it is pinned
     (not checked with a real pin yet).
 
