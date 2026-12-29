@@ -103,3 +103,4 @@ grep -q "sessions:" $W/gui.log && ! grep -q "make the parser faster\|Conversatio
 kill $GP 2>/dev/null; haetty_reap 20 $GP
 haetty_stop_daemon "$BIN"
 echo "TOTAL sessrun: $P passed, $F failed"
+exit $((F > 0))

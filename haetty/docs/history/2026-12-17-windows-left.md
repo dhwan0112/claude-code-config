@@ -43,7 +43,7 @@ nothing was run. State: `main` at `f579576` (the 0.10.0 candidate `04b1b9b` plus
   `1d46e12`, `19e1141`; a real night of `tools/overnight-soak.ps1`.
 - Twins that do not exist: `processes.ps1` (TM), a twin of `fleet.sh` (FL), `ide` (STAGES asks for it). 31 Linux
   e2e scripts have no `.ps1` of the same name; most are Linux tools (`xvfb`, `engine*`, `leftovers`, `run-all`) and
-  need none. State on 2026-12-29 (`main` `5b0ea439`): `processes.ps1`, `fleet.ps1` and `ide.ps1` exist, and 16 Linux
+  need none. State on 2026-12-29 (`main` `ba35c06d`): `processes.ps1`, `fleet.ps1` and `ide.ps1` exist, and 14 Linux
   scripts have no `.ps1` of the same name.
   - Nothing to build:
     - `titlebar`: `Decorations::effective` makes `integrated` `native` on Windows and there are no title buttons
@@ -54,8 +54,8 @@ nothing was run. State: `main` at `f579576` (the 0.10.0 candidate `04b1b9b` plus
       (`lib.ps1`) and `Set-HaettyClaudeGuard` (`test-guard.ps1`) do that on Windows.
     - `engine`, `engine-gui`, `engine-headless`: `HAETTY_E2E_ENGINE` (`Engine-Args`); `soak-short`: `soak.ps1 -Dur 600`;
       `xvfb`: `quiet.ps1`'s own desktop; `run-all`: a runner, no test.
-  - Pushed, not merged: `strip`, `git-remote`, `measure`. Missing: `panel`, `panel-prog`, `measure-panel`, and `tailnet`,
-    which waits for the Windows listener (`windows/2026-12-29-tn-r`).
+  - Pushed, not merged: `git-remote`, `panel`, `panel-prog`, `measure-panel` (`windows/2026-12-29-twin-*`). Missing:
+    `tailnet`, which waits for the Windows listener (`windows/2026-12-29-tn-r`).
 - Runs again on the tip: `tools\gate.ps1`, `sessions.ps1` (R3's empty first open, fixed in 0.9.0), `update.ps1`
   (never run), `proxy-tab.ps1` in a release build, `real-runs.ps1` without `-Real`, the `-Window` halves of
   `ssh.ps1`, `tailscale.ps1` and `remote.ps1`, `bridge-measure`'s figures, TM's Processes screen in a cmd tab

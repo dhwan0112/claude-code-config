@@ -32,7 +32,7 @@ Stages:
   TV1 with TV2), TV2, MW1 (merged 12-27, `9b7a872`); 0.13.0's candidate `efac9f6` passed
   ([record](history/2026-12-27-rel130.md)); batches 1 and 1.5 merged 12-28 ([record](history/2026-12-27-batch1.md));
   batch 2 (layout, orch) merged 12-28 ([record](history/2026-12-28-batch2.md)); batch 3 (rcproxy, close-noresize,
-  G6A) 12-29 ([record](history/2026-12-29-batch3.md)).
+  G6A) 12-29 ([record](history/2026-12-29-batch3.md)); batch 4 12-29 ([record](history/2026-12-29-batch4.md)).
   Fixes to a released version: SELF-HOSTING "Releases". Open for the person:
   [waiting-for-person.md](waiting-for-person.md), "Open".
 - **Done:** every stage up to TS, then D29, B29, TM, REL10 (0.10.0), NC, D1 ([record](history/2026-12-16-d1.md)),
@@ -47,14 +47,15 @@ Stages:
   10. **PW** below: moved to now by the person (2026-12-02), on the Windows PC; kramers merges its branches.
   Versions: each candidate takes the next number.
 - **PW: what is left on Windows** (the Windows PC; branches `windows/<date>-<stage>`, merged by kramers).
-  Merged up to batch 3 ([record](history/2026-12-29-batch3.md)). On its tip `02e79e63` on Windows: 1900 unit and 231
-  integration tests, 45 e2e scripts (1155 checks), 0 failed; not run: `soak`, `update`, `remote-install`,
+  Merged up to batch 4 ([record](history/2026-12-29-batch4.md), no Rust). On batch 3's tip `02e79e63` on
+  Windows: 1900 unit and 231 integration tests, 45 e2e scripts (1155 checks), 0 failed; not run: `soak`, `update`, `remote-install`,
   `bridge-measure`, a real claude, the scripts that need the desktop in use.
   - Reference frames: every Linux scene has its Windows frame (`392c8dd8`, `9bcce866`).
   - Pushed, not merged: `windows/2026-12-29-` `intoff-r` (`integration off`), `choices-r` (tray balloon,
-    `copy-on-select`), `sshlink-r`, `tn-r` (the tailnet listener), `twin-strip`, `twin-git-remote`.
-  - Twins still missing: `panel.sh`, `panel-prog.sh`, `measure-panel.sh`, `tailnet.sh` (after `tn-r`); which scripts need
-    none and why: [windows-left](history/2026-12-17-windows-left.md) section B.
+    `copy-on-select`), `sshlink-r`, `tn-r` (the tailnet listener), `twin-git-remote`,
+    `twin-panel`, `twin-panel-prog`, `twin-measure-panel`.
+  - Twin still missing: `tailnet.sh` (after `tn-r`); which scripts need none and why:
+    [windows-left](history/2026-12-17-windows-left.md) section B.
   - Left: the catch-up on a build of the final tip by the person (`windows-catchup.ps1`, which refuses to start
     under Claude Code); a display scale other than 100 %; `handoff --to new-window` in a window; a real night of `tools/overnight-soak.ps1` (a major candidate only); a soak's `band:` grid against `status
     --json`'s.
