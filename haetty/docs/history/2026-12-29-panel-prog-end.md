@@ -81,8 +81,19 @@ behaves as it did, also the "what outlived a closed tab lives on" rule.
   | a session without the option, both | the client, the bridge, the daemon | ran on, left by itself after 10 s |
 
   What stays: in a panel program's session any program that asks to leave the job is outside it, so it is neither
-  ended 4 s after the fold nor with a window that is killed; before this branch a fold left it too and, by
-  reading, a killed window did not. Not checked: a window that itself runs inside a job of something else (by Windows' rule for nested jobs
+  ended 4 s after the fold nor with a window that is killed; before this branch a fold left it too and a killed
+  window did not. The Cygwin and MSYS runtimes ask for every program they start (`2026-12-04-pw3.md`, row 10), so
+  this holds for everything a Git Bash script starts. Measured in a window (quiet desktop; a panel program that
+  starts one child on its console and one without a console; counted 5 s after the end; 2 rounds a cell, all equal):
+
+  | build | plain program, folded | plain program, window killed | Git Bash script, folded | Git Bash script, window killed |
+  |---|---|---|---|---|
+  | `main` `5b0ea439` | 1 left | 0 | 1 left | 0 |
+  | `158a85ef` (built at `65e4eaae`, the same product code) | 0 | 0 | 0 | 0 |
+  | `cbb28772` | 0 | 0 | 1 left | 1 left |
+
+  What was left was the child without a console each time. Which of the two the branch ends on is the person's
+  decision and is not made here. Not checked: a window that itself runs inside a job of something else (by Windows' rule for nested jobs
   the child then leaves only the jobs that allow it).
 - **4 s, the sum the end steps already promise.** A program that holds its close event was ended by the console host
   after 5 s; it is now ended after 4 s.
@@ -115,6 +126,9 @@ behaves as it did, also the "what outlived a closed tab lives on" rule.
   missed the close and what it started in the job are ended after the grace; what asked to leave runs on and is
   outside the job; in a session without a grace it is inside). With the new limit switched off it failed, the other
   16 passed, and no helper was left. Then haetty-pty 17 passed, 0 failed.
+- At `cbb28772`: `cargo test --workspace --lib --bins` 1904 passed, 0 failed, 18 ignored; clippy of the workspace;
+  `panel-prog-race.ps1` 2 runs, 96 rounds, 15 seen alive at their start, 0 left, no console host left;
+  `panel-prog.ps1` 34 passed, 0 failed, twice.
 
 ## Not done
 
@@ -124,4 +138,8 @@ behaves as it did, also the "what outlived a closed tab lives on" rule.
 - Linux: the option is not read there. Nothing was run on Linux by this session; only haetty-pty and haetty-testkit
   were type-checked for it (clippy for `x86_64-unknown-linux-gnu`), not haetty-gui.
 - The script run was `panel-prog.ps1`; this PC has no other panel script.
-- The measurement of a tab closed in its first moments through a daemon is not part of this branch.
+- A tab closed in its first moments, measured again and not changed (build `cbb28772`, a dev daemon, no window, a
+  stand-in client: create, attach, wait 0, 20, 100 or 500 ms, close; 576 closes in three runs): an idle `cmd` 0 of
+  288 left; `cmd /c ping` 0 shells left, and the ping it had started left 2 times of 288, each with its
+  `OpenConsole.exe`, still there after the client and after the daemon had left. The daemon answers `create` 54 to
+  103 ms after the request, so no close came sooner than that after the start.
