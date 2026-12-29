@@ -276,6 +276,11 @@ fn asked_by_a_window(var: impl Fn(&str) -> Option<std::ffi::OsString>) -> bool {
 }
 
 #[cfg(windows)]
+fn start_with_my_arguments(exe: &std::path::Path) -> std::io::Result<std::process::Child> {
+    std::process::Command::new(exe).args(std::env::args_os().skip(1)).process_group_if_unix().spawn()
+}
+
+#[cfg(windows)]
 pub fn hand_over(from_terminal: bool) {
     use haetty_proto::client::Client;
     #[link(name = "user32")]
@@ -294,7 +299,7 @@ pub fn hand_over(from_terminal: bool) {
         return;
     }
     let exe = launcher(&form);
-    match std::process::Command::new(&exe).args(std::env::args_os().skip(1)).process_group_if_unix().spawn() {
+    match start_with_my_arguments(&exe) {
         Ok(child) => {
             // SAFETY: a plain Win32 call without pointers; without the right to give it does nothing.
             unsafe { AllowSetForegroundWindow(child.id()) };
