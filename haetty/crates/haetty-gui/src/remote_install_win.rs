@@ -189,7 +189,7 @@ pub fn link(name: &str, activate: bool) -> String {
         "$l = Join-Path $root 'current'\n$d = Join-Path $root '{name}'\n$c = Get-Item -LiteralPath $l -Force -ErrorAction SilentlyContinue\nif (-not $c) {{ New-Item -ItemType Junction -Path $l -Target $d | Out-Null; 'set'; exit 0 }}\n"
     );
     let tail = if activate {
-        format!("{MOVE}if ($c.LinkType -ne 'Junction') {{ 'notfile'; exit 0 }}\n$old = [string]($c.Target | Select-Object -First 1)\n$n = Join-Path $root ('current.new.' + $PID)\nNew-Item -ItemType Junction -Path $n -Target $d | Out-Null\n[IO.Directory]::Delete($l)\ntry {{ Move-Haetty $n $l }}\ncatch {{\n  $first = $_\n  try {{ if (-not (Test-Path -LiteralPath $l)) {{ Retry-Haetty {{ New-Item -ItemType Junction -Path $l -Target $old | Out-Null }} }} }} catch {{ }}\n  try {{ if (Test-Path -LiteralPath $n) {{ [IO.Directory]::Delete($n) }} }} catch {{ }}\n  throw $first\n}}\n'set'\n")
+        format!("{MOVE}if ($c.LinkType -ne 'Junction') {{ 'notfile'; exit 0 }}\n$old = [string]($c.Target | Select-Object -First 1)\n$n = Join-Path $root ('current.new.' + $PID)\nNew-Item -ItemType Junction -Path $n -Target $d | Out-Null\ntry {{ Retry-Haetty {{ [IO.Directory]::Delete($l) }} }} catch {{ try {{ [IO.Directory]::Delete($n) }} catch {{ }}; throw }}\ntry {{ Move-Haetty $n $l }}\ncatch {{\n  $first = $_\n  try {{ if (-not (Test-Path -LiteralPath $l)) {{ Retry-Haetty {{ New-Item -ItemType Junction -Path $l -Target $old | Out-Null }} }} }} catch {{ }}\n  try {{ if (Test-Path -LiteralPath $n) {{ [IO.Directory]::Delete($n) }} }} catch {{ }}\n  throw $first\n}}\n'set'\n")
     } else {
         "'kept'\n".to_string()
     };
@@ -329,6 +329,9 @@ mod tests {
             swap.contains("Retry-Haetty { New-Item -ItemType Junction -Path $l -Target $old | Out-Null }"),
             "{swap}"
         );
+        let removal = "try { Retry-Haetty { [IO.Directory]::Delete($l) } } catch { try { [IO.Directory]::Delete($n) } catch { }; throw }";
+        assert!(swap.contains(removal), "{swap}");
+        assert!(swap.find(removal).unwrap() < swap.find("try { Move-Haetty $n $l }").unwrap(), "{swap}");
         assert!(
             swap.contains("try { if (Test-Path -LiteralPath $n) { [IO.Directory]::Delete($n) } } catch { }"),
             "{swap}"
