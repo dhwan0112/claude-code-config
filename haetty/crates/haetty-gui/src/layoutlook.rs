@@ -1138,7 +1138,7 @@ fn render(painter: &mut Painter, snap: &Snapshot) -> Canvas {
     let (ox, oy) = layout.origin(w, h, snap.cols, snap.rows);
     cv.fill(cv.bounds(), snap.default_bg);
     let dirty = vec![true; snap.rows as usize];
-    let scene = Scene { snap, dirty: &dirty, full: true, focused: true, preedit: None, hover_link: None };
+    let scene = Scene { snap, dirty: &dirty, full: true, focused: true, preedit: None, hover_link: None, images: &[] };
     for y in 0..snap.rows {
         painter.paint_row(&mut cv, (ox as i32, oy as i32), &scene, y, pad);
     }

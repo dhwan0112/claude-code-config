@@ -12,6 +12,7 @@ mod connview;
 mod convos;
 mod coord;
 mod damage;
+mod deskview;
 mod devices;
 mod devicestore;
 mod diffview;

@@ -241,7 +241,7 @@ impl Win {
             self.tabs.iter().map(|t| grid_with(&g, f, self.pane_or_focus(t.uid), t.integrated)).collect();
         for (t, g) in self.tabs.iter_mut().zip(grids) {
             let Some(g) = g else { continue };
-            if t.size != g && t.exited.is_none() && !t.view_only() {
+            if t.size != g && t.exited.is_none() && !t.view_only() && !t.is_desktop() {
                 log::debug!("resize session {} to {}x{}", t.session.id, g.cols, g.rows);
                 t.session.handle.resize(g);
                 t.size = g;
@@ -253,7 +253,7 @@ impl Win {
         self.recompose();
     }
 
-    fn body_in(&self, g: &Geo, pane: usize) -> Option<Rect> {
+    pub(super) fn body_in(&self, g: &Geo, pane: usize) -> Option<Rect> {
         let r = g.rect(pane)?;
         let integrated =
             self.panes.active_of(pane).and_then(|u| self.index_of(u)).is_some_and(|i| self.tabs[i].integrated);
@@ -539,7 +539,8 @@ impl Win {
             && self.settings_panel.is_none();
         let lines = input::wheel_lines(n, tracking);
         log::debug!("wheel {delta:?} -> {n} notches, {lines} lines at {col},{row}");
-        self.tabs[i].session.handle.wheel(Origin::Human, lines, col, row, input::mods(self.mods));
+        let Some(handle) = self.tabs[i].input_handle() else { return };
+        handle.wheel(Origin::Human, lines, col, row, input::mods(self.mods));
     }
 
     pub(super) fn pane_column(&self, i: usize) -> u8 {

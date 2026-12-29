@@ -43,6 +43,8 @@ use haetty_cc::orch::{self, WorkerState};
 
 #[path = "app_conn.rs"]
 mod app_conn;
+#[path = "app_desktop.rs"]
+mod app_desktop;
 #[path = "app_devices.rs"]
 mod app_devices;
 #[path = "app_fleet.rs"]
@@ -141,6 +143,7 @@ pub enum UserEvent {
     HostSessions(String, Option<Vec<SessionInfo>>),
     Git(crate::gitscreen::Event),
     Transfer(crate::transferrun::Event),
+    Desktop,
     Strip(crate::gitstrip::Read),
     Panel(app_panel::PanelRead),
     PanelFile(app_panel::PanelFile),
@@ -211,6 +214,7 @@ struct Tab {
     patches: app_inline::TabPatches,
     remote: Option<app_remote::Remote>,
     program_status: Option<haetty_core::ProgramStatus>,
+    desktop: Option<app_desktop::DeskTab>,
     program_mark: Option<haetty_proto::wire::ProgramMark>,
     activity: Option<haetty_proto::wire::ProgramActivity>,
 }
@@ -259,6 +263,7 @@ impl Tab {
             patches: Default::default(),
             remote,
             program_status: None,
+            desktop: None,
             program_mark: None,
             activity: None,
         }
@@ -417,6 +422,9 @@ impl Tab {
     }
 
     fn name(&self) -> String {
+        if let Some(d) = &self.desktop {
+            return d.view.title();
+        }
         self.name_from(Some(self.snap.as_ref().map_or("", |s| s.title.as_str())))
     }
 
@@ -425,6 +433,9 @@ impl Tab {
     }
 
     fn bar_host(&self) -> Option<String> {
+        if self.desktop.is_some() {
+            return None;
+        }
         let h = self.host_label()?;
         let ts = self.remote.as_ref().is_some_and(|r| r.ts);
         Some(crate::tsway::host_mark(&h, ts, self.view_only()))
@@ -1290,6 +1301,12 @@ impl Win {
     }
 
     fn view_blocks(&mut self, say: bool) -> bool {
+        if self.tab().is_desktop() {
+            if say {
+                self.desk_key();
+            }
+            return true;
+        }
         if !self.tab().view_only() {
             return false;
         }
@@ -1725,6 +1742,19 @@ impl Win {
     }
 
     fn close_tab(&mut self, i: usize) {
+        if self.tabs[i].is_desktop() {
+            self.desk_close(i);
+            let t = self.tabs.remove(i);
+            self.panes.remove(t.uid);
+            drop(t);
+            if self.tabs.is_empty() {
+                self.quit = Some(0);
+                self.save_last();
+                return;
+            }
+            self.after_removal(i);
+            return;
+        }
         let far = self.tabs[i].remote.as_ref().map(|r| r.host.clone());
         let end = close_ends_session(far.is_some());
         if end && !self.shutting_down && !self.daemon_lost {
@@ -1761,6 +1791,10 @@ impl Win {
     }
 
     fn end_remote_session(&mut self) {
+        if self.tab().is_desktop() {
+            self.show_hint("a desktop has no session; Close tab closes it".to_string());
+            return;
+        }
         let remote = self.tab().remote.is_some();
         if !ends_on_host(remote, self.tab().view_only()) {
             if remote {
@@ -2212,7 +2246,8 @@ impl Win {
             return;
         }
         let id = self.tab().session.id.clone();
-        let asks = close_asks_again(self.tab().exited.is_none(), self.tab().remote.is_some());
+        let asks =
+            !self.tab().is_desktop() && close_asks_again(self.tab().exited.is_none(), self.tab().remote.is_some());
         let confirmed = close_confirmed(self.pending_close.as_ref(), &id, Instant::now());
         if !asks || confirmed {
             self.pending_close = None;
@@ -2232,6 +2267,21 @@ impl Win {
 
     fn run(&mut self, a: Action, origin: Origin) {
         log::debug!("action {}", a.name());
+        if self.tab().is_desktop()
+            && matches!(
+                a,
+                Action::DetachTab
+                    | Action::MoveTabToNewWindow
+                    | Action::StopMessages
+                    | Action::ReceiveMessages
+                    | Action::ToggleObserve
+                    | Action::DiffView
+                    | Action::MessageWorker
+            )
+        {
+            self.show_hint("a desktop tab is for looking; Close tab closes it".to_string());
+            return;
+        }
         if self.focused_empty() && app_panes::on_current_tab(a) {
             return;
         }
@@ -2750,6 +2800,8 @@ impl Win {
         self.measure_tabs();
         self.panel_decide();
         self.panel_prog_sync();
+        self.desk_poll();
+        self.desk_snaps();
         let (pref, split, syntax) = (self.diff_pref(), self.cfg.diff_split_cols, self.cfg.diff_syntax);
         if let Some(d) = self.diff.as_mut() {
             d.set_layout(pref, split);
@@ -2975,11 +3027,12 @@ impl Win {
     }
 
     fn mouse_event(&self, action: MouseAction, button: Option<MouseButton>) {
+        let Some(handle) = self.tab().input_handle() else { return };
         let Some((x, y)) = self.pane_px() else { return };
         let mut m = MouseInput::at_pixel(action, button, x, y);
         m.mods = input::mods(self.mods);
         m.any_pressed = !self.held.is_empty();
-        self.handle().mouse(Origin::Human, m);
+        handle.mouse(Origin::Human, m);
     }
 
     fn keyboard(&mut self, ev: &KeyEvent) {
@@ -3470,21 +3523,41 @@ impl Win {
         if self.dirty.len() != snap.rows as usize {
             self.dirty = vec![true; snap.rows as usize];
         }
-        let scene = Scene {
-            snap,
-            dirty: &self.dirty,
-            full: self.full,
-            focused: self.focused,
-            preedit: self.preedit.as_ref(),
-            hover_link: self.link_hover.as_deref(),
-        };
+        let places = self.desk_places();
+        let placed: Vec<app_desktop::Placed> = places
+            .iter()
+            .filter_map(|(i, rect)| {
+                let d = self.tabs[*i].desktop.as_ref()?;
+                Some(app_desktop::Placed {
+                    desk: d.handle.as_ref()?,
+                    rect: *rect,
+                    dirty: d.dirty(),
+                    full: d.full() || !d.shown(),
+                })
+            })
+            .collect();
+        let drawn: Vec<usize> = places.iter().map(|(i, _)| *i).collect();
         let t0 = Instant::now();
-        if let Err(e) = self.renderer.render(&scene) {
-            log::error!("render: {e}");
-        }
+        app_desktop::nest(&placed, vec![], &mut |images| {
+            let scene = Scene {
+                snap,
+                dirty: &self.dirty,
+                full: self.full,
+                focused: self.focused,
+                preedit: self.preedit.as_ref(),
+                hover_link: self.link_hover.as_deref(),
+                images,
+            };
+            if let Err(e) = self.renderer.render(&scene) {
+                log::error!("render: {e}");
+            }
+        });
+        drop(placed);
+        let shown_seq = snap.seq;
+        self.desk_after_draw(&drawn);
         let took = t0.elapsed();
         log::trace!("frame drawn in {} us (full {})", took.as_micros(), self.full);
-        if let Some((at, _)) = self.key_at.filter(|(_, seq)| snap.seq > *seq) {
+        if let Some((at, _)) = self.key_at.filter(|(_, seq)| shown_seq > *seq) {
             self.key_at = None;
             let us = at.elapsed().as_micros();
             if us < 1_000_000 {
@@ -3553,8 +3626,9 @@ impl Win {
         let hint = self.hint.as_ref().filter(|_| !self.daemon_lost).map(|(_, t)| *t + CONFIRM);
         let select = self.select_tick(now);
         let links = self.links_tick(now);
+        let desk = self.desk_tick(now);
         let strip = if self.daemon_lost { None } else { self.strip_tick(now) };
-        [hint, relayout, geometry, update, sidebar, dock, procs, fleet, beat, select, links, strip]
+        [hint, relayout, geometry, update, sidebar, dock, procs, fleet, beat, select, links, strip, desk]
             .into_iter()
             .flatten()
             .min()
@@ -3820,6 +3894,12 @@ impl ApplicationHandler<UserEvent> for App {
             }
             UserEvent::Transfer(ev) => {
                 win.transfer_event(ev);
+                return;
+            }
+            UserEvent::Desktop => {
+                if win.desk_poll() {
+                    win.recompose();
+                }
                 return;
             }
             UserEvent::Strip(read) => {

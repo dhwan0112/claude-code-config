@@ -18,6 +18,7 @@ impl Win {
             .unwrap_or_else(|| "~/.ssh/config".into());
         let mut view = HostView::new(config, false);
         view.daemon_hosts = self.cfg.ssh_hosts.iter().filter(|(_, s)| s.daemon).map(|(n, _)| n.clone()).collect();
+        view.desktop_hosts = self.cfg.ssh_hosts.iter().filter(|(_, s)| s.desktop).map(|(n, _)| n.clone()).collect();
         view.sudo = self.tailscale_sudo;
         view.ts_hosts = self.ts_last.clone();
         self.host_view = Some(view);
@@ -169,6 +170,18 @@ impl Win {
             hostview::Key::Transfer { host, send } => {
                 self.transfer_open(Some(&host), send, vec![]);
                 return true;
+            }
+            hostview::Key::Desktop { host } => {
+                let row = self.host_view.as_ref().and_then(|v| v.hosts().iter().find(|h| h.name == host).cloned());
+                let opened = row.ok_or_else(|| "no such host".to_string()).and_then(|h| self.open_desktop(&h));
+                match opened {
+                    Ok(()) => self.host_view = None,
+                    Err(e) => {
+                        if let Some(v) = self.host_view.as_mut() {
+                            v.note = Some(format!("not opened: {e}"));
+                        }
+                    }
+                }
             }
             hostview::Key::Close => self.host_view = None,
             hostview::Key::Pin(name) => {

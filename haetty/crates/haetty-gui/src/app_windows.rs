@@ -1,7 +1,7 @@
 use std::cell::Cell;
 use std::time::{Duration, Instant};
 
-use super::Win;
+use super::{Tab, Win};
 use crate::geom::Layout;
 use crate::keymap::Action;
 use crate::tabsets::{self, SavedTab, SavedWindow, Start, WindowRow, LAST};
@@ -284,6 +284,10 @@ pub(super) fn close_plan(tabs: &[(String, bool)], live: Option<&[SessionInfo]>) 
         .collect()
 }
 
+pub(super) fn saved_tab_indices(tabs: &[Tab]) -> Vec<usize> {
+    (0..tabs.len()).filter(|&i| tabs[i].exited.is_none() && !tabs[i].spec.plain && !tabs[i].is_desktop()).collect()
+}
+
 impl Win {
     pub(super) fn close_all_tabs(&mut self) {
         self.close_row();
@@ -489,7 +493,7 @@ impl Win {
     }
 
     pub(super) fn saved_indices(&self) -> Vec<usize> {
-        (0..self.tabs.len()).filter(|&i| self.tabs[i].exited.is_none() && !self.tabs[i].spec.plain).collect()
+        saved_tab_indices(&self.tabs)
     }
 
     fn this_window(&self, id: &str) -> SavedWindow {

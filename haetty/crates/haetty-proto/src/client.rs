@@ -49,7 +49,8 @@ struct Mirror {
     tx: Sender<SessionEvent>,
 }
 
-struct Shared {
+pub(crate) struct Shared {
+    pub(crate) desks: crate::deskclient::Desks,
     mirrors: Mutex<HashMap<SessionId, Mirror>>,
     writer: Mutex<Stream>,
     lost: std::sync::atomic::AtomicBool,
@@ -64,7 +65,7 @@ type AnswerFn = Box<dyn Fn(u32, crate::query::Answer) + Send>;
 type OutgoingFn = Box<dyn Fn(WireMessage) + Send>;
 
 impl Shared {
-    fn send(&self, msg: &ClientMsg) -> io::Result<()> {
+    pub(crate) fn send(&self, msg: &ClientMsg) -> io::Result<()> {
         let mut w = self.writer.lock().unwrap_or_else(|p| p.into_inner());
         write_msg(&mut *w, msg)
     }
@@ -116,11 +117,21 @@ impl Client {
             awaited: Mutex::new(Vec::new()),
             outgoing: Mutex::new(None),
             view: role == Role::View,
+            desks: crate::deskclient::Desks::default(),
         });
         let (rtx, rrx) = unbounded();
         let sh = shared.clone();
         std::thread::Builder::new().name("haetty-client-reader".into()).spawn(move || reader_loop(reader, sh, rtx))?;
         Ok(Client { shared, replies: rrx, request: Mutex::new(0), daemon_pid, role })
+    }
+
+    pub fn open_desktop(
+        &self,
+        source: crate::desktop::Source,
+        wake: Arc<dyn Fn() + Send + Sync>,
+    ) -> Result<crate::deskclient::Desktop, String> {
+        let role = if self.shared.view { Role::View } else { self.role };
+        self.shared.desks.open(&self.shared, role, source, wake)
     }
 
     pub fn heard(&self) -> Instant {
@@ -530,6 +541,8 @@ fn reader_loop(mut r: Stream, sh: Arc<Shared>, replies: Sender<DaemonMsg>) {
                     let _ = m.tx.send(SessionEvent::Exited(haetty_core::ExitStatus { code: None, signal: None }));
                 }
                 ms.clear();
+                drop(ms);
+                sh.desks.lost();
                 return;
             }
         };
@@ -602,6 +615,9 @@ fn reader_loop(mut r: Stream, sh: Arc<Shared>, replies: Sender<DaemonMsg>) {
                 }
                 let _ = replies.send(DaemonMsg::NoSession { session });
             }
+            DaemonMsg::DesktopOpened { req, opened } => sh.desks.opened(req, opened),
+            DaemonMsg::DesktopUpdate(u) => sh.desks.update(u),
+            DaemonMsg::DesktopClosed { desk, reason } => sh.desks.closed(&desk, reason),
             DaemonMsg::Outgoing(m) => {
                 let f = sh.outgoing.lock().unwrap_or_else(|p| p.into_inner());
                 if let Some(f) = f.as_ref() {
@@ -660,6 +676,7 @@ impl RemoteSession {
             awaited: Mutex::new(Vec::new()),
             outgoing: Mutex::new(None),
             view: false,
+            desks: crate::deskclient::Desks::default(),
         });
         let (_, events) = unbounded();
         RemoteSession { id: id.to_owned(), handle: RemoteHandle { id: id.to_owned(), shared, pid: None }, events }

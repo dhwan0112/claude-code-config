@@ -1,5 +1,17 @@
 # Changelog
 
+## After 0.13.0, not released (branch `haetty/rd1`): a Linux machine's desktop in a tab, view only (protocol 39)
+
+**New: the desktop of a Linux machine in a tab, view only** (stage RD1, design/28; the person's decisions 62 to 65 of
+2026-12-27, record `docs/history/2026-12-27-rd1.md`). With `ssh-host.NAME.desktop = yes` (file only, default `no`) the
+Hosts screen has a `desktop` row under the host; Enter opens that machine's screen in a tab. No key and no mouse is
+sent to it. The daemon there captures the screen itself (X11; Wayland through the screen-sharing portal, where the
+person at that machine consents once) and sends changed tiles (lz4), moved areas and, for moving parts, JPEG. Only a
+Control connection may open a desktop; View is refused (waiting item 89). At most two desktops per daemon.
+- Protocol 39: 35 on its branch; programs' 37 reached `main` first and 38 is KC2's. 38 and older refuse it.
+- Checks: `scripts/e2e/desktop.sh` joins `run-all.sh` (waiting item 90).
+- Windows: a desktop tab against a Windows machine shows the daemon's refusal; the window side is unverified there.
+
 ## After 0.13.0, on `main`, not released: `claude remote-control` in a haetty tab (rcproxy)
 
 **Fixed: `claude remote-control` stopped in a haetty tab** with "--settings before remote-control is not carried over" (the person's report from KDH02, 2026-12-26, branch `haetty/rcproxy`): haetty no longer puts its `--settings` before `remote-control` and its aliases `rc`, `remote`, `bridge`, nor before `accept-program`, `daemon`, `sandbox`, `project`, in a shell tab (the proxy) or in a tab started as `claude remote-control`; `claude --remote-control NAME` is a conversation and keeps haetty's settings.

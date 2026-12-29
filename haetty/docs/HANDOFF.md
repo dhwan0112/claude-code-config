@@ -34,8 +34,7 @@ Stages:
   batch 2 (layout, orch) merged 12-28 ([record](history/2026-12-28-batch2.md)); batch 3 (rcproxy, close-noresize,
   G6A) 12-29 ([record](history/2026-12-29-batch3.md)); batch 4 12-29 ([record](history/2026-12-29-batch4.md)).
   Fixes to a released version: SELF-HOSTING "Releases". Open for the person: 2, 3, 10, 11, 23, 26, 27, 29, 31, 37, 38.
-- **Done:** every stage up to TS, then D29, B29, TM, REL10 (0.10.0), NC, D1 ([record](history/2026-12-16-d1.md)),
-  FC (C open: [record](history/2026-12-18-fc.md)), F ([record](history/2026-12-18-f-timing-tests.md)), G1–G5.
+- **Done:** to TS, D29 to F, G1–G5 ([list](history/2026-12-27-handoff-done.md)).
 - **Order** (stage bundle PQ, the person's text of 2026-11-21: [STAGES.md](STAGES.md), "PQ", its common rules and
   each stage's "Added in PQ"; PD and PT are under PQ). "Next stage" is the first one below that is not done; at a
   stage's end its line moves to "Done" (`docs/OPERATING.md`).
@@ -63,6 +62,7 @@ Stages:
   - R8, AD, P9: frames, Windows load and memory, `dispatch.ps1`, R8's tests on Windows: `windows/2026-12-18-parity`
     ([history/2026-12-18-parity.md](history/2026-12-18-parity.md)). Left: the gate on the tip (`tests/relay.rs` needs `windows/2026-12-17-install`).
   - TV1, TV2 (new): `fleet-tailnet`, `remote-tab-view`, `remote-tab-view-hint`.
+  - RD1, new: `desk-tab-cga` `desk-tab-hint-cga` `desk-opening-cga` `desk-consent-cga` `desk-closed-cga` `desk-pane-cga` `desk-hosts-cga` `desk-tab-classic` `desk-tab-hint-classic` `desk-opening-classic` `desk-consent-classic` `desk-closed-classic` `desk-pane-classic` `desk-hosts-classic` `desk-tab-black` `desk-tab-hint-black` `desk-opening-black` `desk-consent-black` `desk-closed-black` `desk-pane-black` `desk-hosts-black`.
   - D1: frame `workers-held`; unverified: `tests/mcp.rs` task tests (unix only), `held.sh`, `Role::Task` on pipes.
   - Real devices: a Linux remote from a Windows window (R6), Windows' own OpenSSH server, a host that asks a password
     or OTP, the real Tailscale, a real Claude Code with `HOME` ≠ `USERPROFILE`.
