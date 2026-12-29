@@ -3,8 +3,10 @@
 ## On `windows/2026-12-29-panel-fps`, not on `main`: the panel's program view keeps its rate on Windows
 
 **Fixed: on Windows a program view drew fewer frames than `panel-view.NAME.fps` asks for**, about 21 a second at 30 and
-16 at 20: each wait for the next frame ended about 13 ms late. No setting changes, and no system timer is raised. The rate
-and the CPU of the fixed build are not measured yet.
+16 at 20: each wait for the next frame ended about 13 ms late. It now draws 29.7 at 30, 19.9 at 20 and 10.0 at 10. No
+setting changes, and no system timer is raised. The window's CPU with an open program view goes from about 1.2 to 1.3 % of
+one core at 10 (the default) and from 2.4 to 3.2 % at 30; folded, minimised and without the panel it stays as it was, and
+so do the daemon's CPU and the time from a key to the screen.
 
 ## After 0.13.0, on `main`, not released: `claude remote-control` in a haetty tab (rcproxy)
 
