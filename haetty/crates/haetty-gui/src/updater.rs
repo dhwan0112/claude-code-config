@@ -295,7 +295,7 @@ pub fn hand_over(from_terminal: bool) {
     let served = haetty_proto::paths::Endpoint::default_for_user()
         .is_ok_and(|ep| Client::connect(&ep, haetty_proto::wire::Role::Control, "start").is_ok());
     if served {
-        log::info!("start: current is {name}, but this version's daemon still runs: staying on this version");
+        log::info!("start: current is {name}, but the running daemon serves this version: staying on it");
         return;
     }
     let exe = launcher(&form);

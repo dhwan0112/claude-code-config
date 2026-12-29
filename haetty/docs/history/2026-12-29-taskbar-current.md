@@ -18,9 +18,11 @@ the two changes below ("106 승인", relayed by the coordinating session).
 
 ## Choices made
 
-- **The older version stays while its own daemon answers.** Not in the approved wording. Handing over then would swap a
-  window with its tabs for "old daemon still running", because a newer protocol is refused. It ends 10 s after the last
-  window without sessions; the next start is handed over.
+- **The older version stays while the running daemon accepts its protocol.** Not in the approved wording. Handing over
+  then could swap a window with its tabs for "old daemon still running", because another protocol is refused. The daemon
+  ends 10 s after the last window when no session is left; the next start is handed over. Limit: when both versions speak
+  the same protocol a hand-over would do no harm, and the older version stays all the same, for as long as a window or a
+  detached session keeps the daemon up.
 - **A start asked by another haetty window is not handed over.** That window writes the new process's pid into the tab
   set; a process that ends at once would leave a dead pid there.
 - **A start from a terminal is not handed over.** Whoever names a version's own file there wants that version.
