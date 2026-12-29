@@ -261,7 +261,8 @@ away. Functions stay; what changes is when they are visible.
   seen for half a second in the focused window, and is taken back when the line is no longer drawn (another tab, a
   panel, the palette). Esc refuses. In a window without focus the line ends `· waiting for this window` (normal
   grey) and the key is not asked. After a request ended without a touch that counted (its requester went away,
-  2 minutes passed, Esc, or the security-key window ended without an answer), the next request in that window
+  2 minutes passed, Esc, the security-key window ended without an answer, or the request was dropped because its
+  line did not fit the window, item 102, approved by the person 2026-12-29), the next request in that window
   within 10 minutes, whichever tab asks, is drawn at once and ends `· a new command · the key is asked in N s ·
   Esc: refuse` (normal grey) in the place of the keys, in the row above as well when the line takes two rows: the
   security-key window opens only after that line has been seen in the focused window for the whole time without a
