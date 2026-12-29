@@ -354,57 +354,87 @@ mod tests {
         haetty_testkit::remove_dir_all(&dir);
     }
 
+    struct Ended<'a>(Vec<std::process::Child>, &'a NoneLeft);
+
+    impl Drop for Ended<'_> {
+        fn drop(&mut self) {
+            for child in &mut self.0 {
+                self.1 .0.lock().unwrap_or_else(|p| p.into_inner()).push(child.id());
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+        }
+    }
+
+    struct NoneLeft(Mutex<Vec<u32>>);
+
+    impl Drop for NoneLeft {
+        fn drop(&mut self) {
+            let mine = std::mem::take(self.0.get_mut().unwrap_or_else(|p| p.into_inner()));
+            let mut left = haetty_testkit::platform::started_by(std::process::id());
+            left.retain(|(pid, _)| mine.contains(pid));
+            println!("programs started beside: {}, left: {}", mine.len(), left.len());
+            assert!(left.is_empty() || std::thread::panicking(), "still running: {left:?}");
+        }
+    }
+
+    struct StopAtEnd<'a>(&'a AtomicBool);
+
+    impl Drop for StopAtEnd<'_> {
+        fn drop(&mut self) {
+            self.0.store(true, Ordering::SeqCst);
+        }
+    }
+
     #[test]
     fn a_program_started_at_the_same_time_does_not_keep_the_link_open() {
         use crate::SpawnSerial;
         let dir = haetty_testkit::run_dir("console-link-held");
         let exe = dir.join("asking.exe");
         fake::asking(&exe);
-        let stay = dir.join("stay.exe");
-        fake::recording(&stay);
-        let stop = Arc::new(AtomicBool::new(false));
-        let others: Vec<_> = (0..3)
-            .map(|_| {
-                let (stop, stay) = (stop.clone(), stay.clone());
-                std::thread::spawn(move || {
-                    let mut kept = Vec::new();
-                    while !stop.load(Ordering::SeqCst) {
-                        let mut other = std::process::Command::new(&stay);
-                        other
-                            .env(fake::STAY_MS, "20000")
-                            .stdin(std::process::Stdio::null())
-                            .stdout(std::process::Stdio::null())
-                            .stderr(std::process::Stdio::null());
-                        if let Ok(child) = other.spawn_serial() {
-                            kept.push(child);
-                        }
-                        std::thread::sleep(Duration::from_millis(5));
-                    }
-                    for mut child in kept {
-                        let _ = child.kill();
-                        let _ = child.wait();
-                    }
-                })
-            })
-            .collect();
+        let stays = std::path::PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join("System32").join("ping.exe");
+        const BESIDE: usize = 3;
+        const EACH: usize = 12;
         let [own, _] = hosts(&dir);
+        let none_left = NoneLeft(Mutex::new(Vec::new()));
         for round in 0..60 {
             let (console, out, _keys) = Console::open(PtySize::cells(120, 30), &own).unwrap();
             let _shown = Shown::of(out);
             let spec =
                 CommandSpec::new(&exe).args(["--secret", "s", "--prompt", "passphrase for key: ", "--slow", "30"]);
-            let Piped { program, stdin: _stdin, stdout, stderr } = console.start(&spec).unwrap();
-            assert!(program.end(Duration::from_secs(10)), "round {round}: ended by its handle");
-            let asked = Instant::now();
-            assert_eq!(next(&stdout, 1, 5), Some(vec![]), "round {round}: its output ends with it");
-            assert_eq!(next(&stderr, 1, 5), Some(vec![]), "round {round}: and its error");
-            assert!(asked.elapsed() < Duration::from_secs(3), "round {round}: {:?}", asked.elapsed());
+            let stop = AtomicBool::new(false);
+            let under_way = std::sync::Barrier::new(BESIDE + 1);
+            std::thread::scope(|threads| {
+                for _ in 0..BESIDE {
+                    threads.spawn(|| {
+                        let mut kept = Ended(Vec::new(), &none_left);
+                        under_way.wait();
+                        while kept.0.len() < EACH && !stop.load(Ordering::SeqCst) {
+                            let mut other = std::process::Command::new(&stays);
+                            other
+                                .args(["-n", "20", "127.0.0.1"])
+                                .stdin(std::process::Stdio::null())
+                                .stdout(std::process::Stdio::null())
+                                .stderr(std::process::Stdio::null());
+                            kept.0.push(other.spawn_serial().unwrap());
+                        }
+                        while !stop.load(Ordering::SeqCst) {
+                            std::thread::sleep(Duration::from_millis(5));
+                        }
+                    });
+                }
+                let _stop = StopAtEnd(&stop);
+                under_way.wait();
+                let Piped { program, stdin: _stdin, stdout, stderr } = console.start(&spec).unwrap();
+                assert!(program.end(Duration::from_secs(10)), "round {round}: ended by its handle");
+                let asked = Instant::now();
+                assert_eq!(next(&stdout, 1, 5), Some(vec![]), "round {round}: its output ends with it");
+                assert_eq!(next(&stderr, 1, 5), Some(vec![]), "round {round}: and its error");
+                assert!(asked.elapsed() < Duration::from_secs(3), "round {round}: {:?}", asked.elapsed());
+            });
             drop(console);
         }
-        stop.store(true, Ordering::SeqCst);
-        for t in others {
-            t.join().unwrap();
-        }
+        drop(none_left);
         haetty_testkit::remove_dir_all(&dir);
     }
 
