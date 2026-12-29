@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 use haetty_core::theme::Theme;
 use haetty_proto::wire::ClaudeInfo;
 
-use super::{compose, png_wh, render, rgba, screen_in, NOW_MS, PX};
+use super::{compose, png_wh, render, rgba, screen_in, Snapshot, NOW_MS, PX};
 use crate::devices::{self, DeviceState, Facts, Input, LOOK, LOOK_GREY};
 use crate::font::Fonts;
 use crate::render::paint::{Look, Painter};
@@ -106,20 +106,30 @@ fn model<'a>(info: Option<&'a ClaudeInfo>, folded: &'a [Section]) -> Model<'a> {
     }
 }
 
-fn save(dir: &Path, name: &str, painter: &mut Painter, c: Compose) {
-    let cv = render(painter, &c.build(), None, None);
+const WIDE: (u16, u16) = (124, 30);
+const SHORT: (u16, u16) = (124, 20);
+const SHORTER: (u16, u16) = (124, 15);
+const STATES: [(&str, &str); 5] = [
+    ("dv-transfer-pick", "pick"),
+    ("dv-transfer-typing", "typing"),
+    ("dv-transfer-question", "question"),
+    ("dv-transfer-running", "running"),
+    ("dv-transfer-list", "list"),
+];
+
+fn save(dir: &Path, name: &str, painter: &mut Painter, snap: &Snapshot) {
+    let cv = render(painter, snap, None, None);
     std::fs::write(dir.join(format!("{name}.png")), png_wh(cv.width, cv.height, &rgba(&cv.pixels))).unwrap();
 }
 
-fn sidebar_shot(t: &Theme, g: Greys, painter: &mut Painter, dir: &Path, name: &str, size: (u16, u16), grey: bool) {
+fn sidebar_scene(t: &Theme, g: Greys, size: (u16, u16), grey: bool) -> Snapshot {
     let (cols, rows_n) = size;
     let info = info();
     let m = model(Some(&info), &[]);
     let devs = rows(grey);
     let panel = sidebar::draw_with(&m, &devs, SIDEBAR, rows_n as usize, g).0;
     let s = screen_in(t, cols - SIDEBAR as u16, rows_n, &CHAT, Some((2, 8)));
-    let c = Compose { cols, rows: rows_n, panel: Some(panel), ..compose(&s, &t.palette) };
-    save(dir, name, painter, c);
+    Compose { cols, rows: rows_n, panel: Some(panel), ..compose(&s, &t.palette) }.build()
 }
 
 fn running(id: u64, now: Instant) -> Row {
@@ -180,7 +190,7 @@ fn form(now: Instant, state: &str) -> TransferView {
     v
 }
 
-fn transfer_shot(t: &Theme, g: Greys, painter: &mut Painter, dir: &Path, name: &str, state: &str, cols: u16) {
+fn transfer_scene(t: &Theme, g: Greys, state: &str, cols: u16) -> Snapshot {
     let rows_n = 20u16;
     let now = Instant::now();
     let view = if state == "list" {
@@ -191,26 +201,42 @@ fn transfer_shot(t: &Theme, g: Greys, painter: &mut Painter, dir: &Path, name: &
         form(now, state)
     };
     let s = screen_in(t, cols, rows_n, &["$ ", ""], Some((2, 0)));
-    let c = Compose {
+    Compose {
         cols,
         rows: rows_n,
         settings: Some((view.draw_at(cols as usize, rows_n as usize, g, now), None)),
         ..compose(&s, &t.palette)
-    };
-    save(dir, name, painter, c);
+    }
+    .build()
 }
 
-fn hosts_shot(t: &Theme, g: Greys, painter: &mut Painter, dir: &Path, name: &str, cols: u16) {
+fn hosts_scene(t: &Theme, g: Greys, cols: u16) -> Snapshot {
     let rows_n = 16u16;
     let view = super::hosts_sample();
     let s = screen_in(t, cols, rows_n, &["$ ", ""], Some((2, 0)));
-    let c = Compose {
+    Compose {
         cols,
         rows: rows_n,
         settings: Some((view.draw(cols as usize, rows_n as usize, g), None)),
         ..compose(&s, &t.palette)
-    };
-    save(dir, name, painter, c);
+    }
+    .build()
+}
+
+pub fn scenes() -> Vec<(&'static str, Snapshot)> {
+    let t = Theme::default();
+    let g = Greys::new(t.foreground, t.background, &t.palette);
+    let mut out = vec![
+        ("dv-sidebar-wide", sidebar_scene(&t, g, WIDE, true)),
+        ("dv-sidebar-short", sidebar_scene(&t, g, SHORT, true)),
+        ("dv-sidebar-shorter", sidebar_scene(&t, g, SHORTER, true)),
+        ("dv-sidebar-wide-color", sidebar_scene(&t, g, WIDE, false)),
+    ];
+    out.extend(STATES.iter().map(|&(name, state)| (name, transfer_scene(&t, g, state, 100))));
+    out.push(("dv-transfer-running-narrow", transfer_scene(&t, g, "running", 64)));
+    out.push(("dv-hosts-wide", hosts_scene(&t, g, 110)));
+    out.push(("dv-hosts-narrow", hosts_scene(&t, g, 64)));
+    out
 }
 
 pub(super) fn dump(dir: &Path) -> usize {
@@ -221,20 +247,21 @@ pub(super) fn dump(dir: &Path) -> usize {
         let t = Theme::builtin(theme_name).expect("built in");
         let g = Greys::new(t.foreground, t.background, &t.palette);
         painter.set_look(Look::of(&t));
+        let mut shot = |name: String, snap: Snapshot| {
+            save(dir, &name, &mut painter, &snap);
+            n += 1;
+        };
         for (colors, grey) in [("color", false), ("grey", true)] {
-            for (size, dims) in [("wide", (124u16, 30u16)), ("short", (124, 20)), ("shorter", (124, 15))] {
-                sidebar_shot(&t, g, &mut painter, dir, &format!("dv-sidebar-{size}-{colors}-{slug}"), dims, grey);
-                n += 1;
+            for (size, dims) in [("wide", WIDE), ("short", SHORT), ("shorter", SHORTER)] {
+                shot(format!("dv-sidebar-{size}-{colors}-{slug}"), sidebar_scene(&t, g, dims, grey));
             }
         }
-        for state in ["pick", "typing", "question", "running", "list"] {
-            transfer_shot(&t, g, &mut painter, dir, &format!("dv-transfer-{state}-{slug}"), state, 100);
-            n += 1;
+        for (name, state) in STATES {
+            shot(format!("{name}-{slug}"), transfer_scene(&t, g, state, 100));
         }
-        transfer_shot(&t, g, &mut painter, dir, &format!("dv-transfer-running-narrow-{slug}"), "running", 64);
-        hosts_shot(&t, g, &mut painter, dir, &format!("dv-hosts-wide-{slug}"), 110);
-        hosts_shot(&t, g, &mut painter, dir, &format!("dv-hosts-narrow-{slug}"), 64);
-        n += 3;
+        shot(format!("dv-transfer-running-narrow-{slug}"), transfer_scene(&t, g, "running", 64));
+        shot(format!("dv-hosts-wide-{slug}"), hosts_scene(&t, g, 110));
+        shot(format!("dv-hosts-narrow-{slug}"), hosts_scene(&t, g, 64));
     }
     n
 }
