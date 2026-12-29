@@ -54,3 +54,4 @@ key ctrl+shift+t
 [ "$(starts fakeb)" = 2 ] && [ "$(starts fakea)" = 0 ] && ok "a window started with a program keeps opening that program" || bad "explicit program" "a=$(starts fakea) b=$(starts fakeb)"
 finish
 echo "TOTAL newtabrun: $P passed, $F failed"
+exit $((F > 0))

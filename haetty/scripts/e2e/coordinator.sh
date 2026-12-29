@@ -87,3 +87,4 @@ HAETTY_LOG=warn $BIN screen $S2 > /dev/null && ok "haetty screen reads the worke
 kill $GP 2>/dev/null; haetty_reap 20 $GP
 haetty_stop_daemon "$BIN"
 echo "TOTAL coordrun: $P passed, $F failed"
+exit $((F > 0))

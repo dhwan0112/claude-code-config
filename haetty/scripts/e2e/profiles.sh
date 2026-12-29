@@ -74,3 +74,4 @@ key ctrl+alt+7
 [ "$(all)" = "a=0 b=1 c=1 f=0" ] && ok "another chord can be bound to profile:1" || bad "rebound" "$(all)"
 finish
 echo "TOTAL profilesrun: $P passed, $F failed"
+exit $((F > 0))
