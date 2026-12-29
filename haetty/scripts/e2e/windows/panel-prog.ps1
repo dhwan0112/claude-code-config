@@ -53,27 +53,12 @@ public static class MovingPicture {
     & $ps5 -NoProfile -NonInteractive -Command "Add-Type -TypeDefinition ([IO.File]::ReadAllText('$W\picture.cs')) -OutputAssembly '$PIC' -OutputType ConsoleApplication" | Out-Null
     if (-not (Test-Path -LiteralPath $PIC)) { throw "panel-prog.ps1: the program was not built" }
 }
-Add-Type -TypeDefinition @'
-using System; using System.Collections.Generic; using System.IO; using System.Threading;
-public static class FrameWatch {
-  static readonly List<DateTime> at = new List<DateTime>();
-  static volatile bool on;
-  static Thread t;
-  public static void Start(string path) {
-    at.Clear(); on = true; DateTime last = File.GetLastWriteTimeUtc(path);
-    t = new Thread(() => { while (on) { DateTime n = File.GetLastWriteTimeUtc(path); if (n != last) { last = n; lock (at) at.Add(DateTime.UtcNow); } Thread.Sleep(5); } });
-    t.IsBackground = true; t.Start();
-  }
-  public static void Stop() { on = false; t.Join(2000); }
-  public static int Between(DateTime a, DateTime b) { int n = 0; lock (at) foreach (DateTime d in at) if (d >= a && d < b) n++; return n; }
-}
-'@
-
 function Starts([string]$View = "video") { Log-Count "panel program started, view $View," }
 function Last-Program([string]$View = "video") {
     $m = @(Select-String -LiteralPath "$W\gui.log" -Pattern "panel program started, view $View, pid (\d+)" -ErrorAction SilentlyContinue)
     if ($m.Count) { Own-Process ([int]$m[-1].Matches[0].Groups[1].Value) }
 }
+function Drawn-Frames { Log-Count "panel event handled in" }
 function Alive($P) { $null -ne $P -and -not $P.HasExited }
 function Gone($P, [int]$Seconds) { $null -ne $P -and $P.WaitForExit($Seconds * 1000) }
 function Id-Of($P) { if ($P) { $P.Id } else { "none" } }
@@ -83,12 +68,23 @@ function Write-Config([string]$Words, [switch]$Slow) {
     if ($Slow) { $t += "panel-view.slow.kind = program`npanel-view.slow.command = $PIC slow`n" }
     [IO.File]::WriteAllText("$W\cfg\config", $t)
 }
-function Open-Prog {
+function Open-Prog([string]$Level = "debug") {
+    $env:HAETTY_LOG = $Level
     foreach ($k in $Leaks.Keys) { Set-Item "env:$k" $Leaks[$k] }
     try { Open-Gui 130 36 "cmd.exe" @("/d", "/k") $Work } finally { foreach ($k in $Leaks.Keys) { Remove-Item "env:$k" -ErrorAction SilentlyContinue } }
     if (-not (Wait-Until { (Log-Count "app_query: git:") -ge 1 } 30000)) { throw "the window did not finish its start in 30 s" }
 }
 function Confirm-Run { Keys "^+e"; Keys ("{DOWN}" * 30) 500; Keys "{ENTER}"; Keys "{ESC}" }
+function Start-Minimised([int]$Ms) {
+    $ps = [powershell]::Create()
+    [void]$ps.AddScript('param($Desk, $Id, $Ms, $Limit) [QuietKeys]::Pointer($Desk, $Id, [uint32[]]@(0x0112, 0x0112), [int[]]@(0xF020, 0xF120), [int[]]@(0, 0), [int[]]@(0, 0), [int[]]@(0, $Ms), $Limit)')
+    foreach ($x in (Quiet-Desktop), $script:Gui.Id, $Ms, $script:QuietLimitMs) { [void]$ps.AddArgument($x) }
+    [pscustomobject]@{ Shell = $ps; Call = $ps.BeginInvoke() }
+}
+function Wait-Restored($M) {
+    if ($M.Call.AsyncWaitHandle.WaitOne(30000)) { $M.Shell.EndInvoke($M.Call) -join ' ' } else { "no answer in 30 s" }
+}
+function Win-Width { (Quiet-Size $script:Gui.Id)[0] }
 function Close-Tab { Keys "^+w"; if (Alive $script:Gui) { Keys "^+w" } }
 function Close-Last([string]$Good) {
     Keys "^+w"
@@ -104,7 +100,7 @@ try {
     New-Picture
     Write-Config "30 30 8"
     [IO.File]::WriteAllText("$W\state\ui", "sidebar-panel-view = video`n")
-    Open-Prog
+    Open-Prog "trace"
     Start-Sleep 3
     if ((Starts) -eq 0) { Ok "a program view with no confirmation runs nothing" } else { Bad "no start" "$(Starts) starts" }
     Snap "asking"
@@ -124,17 +120,18 @@ try {
     if ($hash -and $ui -notmatch 'moving-picture') { Ok "the state file keeps a hash of the accepted text, not the text" } else { Bad "confirmed" ($ui -replace '\s+', ' ') }
     Snap "running"
 
-    [FrameWatch]::Start("$W\f.ppm")
-    $a = [DateTime]::UtcNow; Start-Sleep 3; $b = [DateTime]::UtcNow
-    $why = [QuietKeys]::Pointer((Quiet-Desktop), $script:Gui.Id, [uint32[]]@(0x0112, 0x0112), [int[]]@(0xF020, 0xF120), [int[]]@(0, 0), [int[]]@(0, 0), [int[]]@(0, 5000), $script:QuietLimitMs)
-    $c = [DateTime]::UtcNow
-    if ($why) { Bad "minimise" $why }
-    Start-Sleep 3; $d = [DateTime]::UtcNow
-    [FrameWatch]::Stop()
-    $open = [FrameWatch]::Between($a, $b); $hidden = [FrameWatch]::Between($b.AddSeconds(1.5), $b.AddSeconds(4.5)); $again = [FrameWatch]::Between($c, $d)
-    if (Alive $p1) { Ok "a minimised window keeps the program running" } else { Bad "keep running" "pid $(Id-Of $p1) is gone" }
-    if ($open -ge 10 -and $hidden -le 1) { Ok "minimised, drawing stops (frames in 3 s: $open shown, $hidden minimised)" } else { Bad "hidden frames" "$open shown, $hidden minimised" }
-    if ($again -ge 10) { Ok "restored, drawing goes on ($again frames in 3 s)" } else { Bad "restored" "$again frames" }
+    $a = Drawn-Frames; Start-Sleep 3; $open = (Drawn-Frames) - $a
+    $m = Start-Minimised 7000
+    $small = Wait-Until { (Win-Width) -eq 0 } 3000
+    Start-Sleep 1
+    $a = Drawn-Frames; Start-Sleep 3; $hidden = (Drawn-Frames) - $a
+    $small = $small -and (Win-Width) -eq 0
+    if ($small -and (Alive $p1)) { Ok "a minimised window keeps the program running" } else { Bad "keep running" "minimised: $small, pid $(Id-Of $p1)" }
+    if ($small -and $open -ge 30 -and $hidden -eq 0) { Ok "minimised, the panel takes no frame from the program (panel events in 3 s: $open shown, $hidden minimised)" } else { Bad "hidden frames" "minimised: $small, $open shown, $hidden minimised" }
+    $why = Wait-Restored $m
+    $back = Wait-Until { (Win-Width) -gt 0 } 3000
+    $a = Drawn-Frames; Start-Sleep 3; $again = (Drawn-Frames) - $a
+    if (-not $why -and $back -and $again -ge 30) { Ok "restored, it takes them again ($again panel events in 3 s)" } else { Bad "restored" "$why; back: $back, $again events" }
 
     Keys "^+j"
     if (Gone $p1 8) { Ok "switching the view away ends the program" } else { Bad "view switch" "pid $(Id-Of $p1) still there" }
@@ -206,6 +203,11 @@ try {
     if ((Wait-Until { Test-Path -LiteralPath "$PD\$(Id-Of $ps).close" } 4000) -and (Alive $ps)) { Ok "it got the console's close event (the hang-up) and is still there" } else { Bad "survives" "event: $(Test-Path -LiteralPath "$PD\$(Id-Of $ps).close"), alive: $(Alive $ps)" }
     if (Gone $ps 15) { Ok "it is ended all the same ($([int]($ps.ExitTime - $t0).TotalMilliseconds) ms after the view change)" } else { Bad "escalation" "pid $(Id-Of $ps) still there after 15 s" }
     Close-Last "the window of the slow program ends by itself"
-} catch { Script-Error $_ } finally { Stop-All }
+} catch { Script-Error $_ } finally {
+    try { Stop-Gui } catch {}
+    $left = @(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith("$W\", [StringComparison]::OrdinalIgnoreCase) })
+    Write-Host "INFO left for the script to stop at its end: $($left.Count) process(es) of the run folder$(if ($left.Count) { ": $(($left | ForEach-Object { "$($_.Name) $($_.ProcessId)" }) -join ', ')" })"
+    Stop-All
+}
 Total "panel-prog (Windows)"
 exit (Get-HaettyFailed)

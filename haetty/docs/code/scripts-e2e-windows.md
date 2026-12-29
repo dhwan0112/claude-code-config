@@ -980,6 +980,7 @@ $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File panes.ps1 -Exe C:\.
   `efac9f67`) without that commit.
 - Not ported: section (3) pointer click focus checks (skipped with an `INFO` line in quiet mode) and the frame PNG
   dumps.
+
 ### `scripts/e2e/windows/panel-prog.ps1`
 
 The program view of the panel (Linux `panel-prog.sh`; stage LY5) through ConPTY, on the script's own desktop (`quiet.ps1`).
@@ -990,7 +991,9 @@ $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File panel-prog.ps1 -Exe
 
 - The program is a console program compiled in the run folder. It writes its folder and the names in its environment to a file (Windows has no `/proc`), then draws at the asked rate. The window is started with the child markers set and one mark of the script's own; the program must have that mark and none of the others.
 - Every end is seen on the process itself (a handle opened when the log names its PID).
-- Minimising stands in for `xterm` covering the window: Windows reports no covered window (`design/25` §25.5.6). The frame file must stop changing while the window is minimised and go on after it.
+- Minimising stands in for `xterm` covering the window: Windows reports no covered window (`design/25` §25.5.6). The first window logs at `trace`, and the script counts the `panel event handled` lines, one for each frame the panel takes from the program: none may come while the window is minimised (its size on the quiet desktop is then 0), and they must go on after it. The frame file would not show this: the renderer writes none for a window without a size, whatever the panel does.
+- The checks that nothing starts by itself wait until the window has read its repository state, then a fixed 3 s.
+- The last `INFO` line counts the processes of the run folder that were still there after the window and the daemon had ended and that the script had to stop: 0 when every program ended with its panel.
 - Windows has no SIGTERM: a program that holds the console's close event must be gone within 15 s. It was after about 5 s, where Linux ends it after 2 s.
 - Not checked: a program ended before its first output outlives its panel on Windows (the hang-up is the only end there: `Target::signal` does nothing). On main `5b0ea439` that happened to all three programs the log ended with `0 snapshots taken`, and to none ended later. The checks above end a program at least a second after its start.
 - Frames in the run folder: `asking.ppm`, `running.ppm`.
