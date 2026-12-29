@@ -114,7 +114,9 @@ Branch `windows/2026-12-29-win-old3-fix`, release build.
   line was seen in a picture of the window.
 - The loop that did not sleep (`next_look`): with both plain shells of a window ended, 99.5 % of a core without that fix
   and 0 % with it, over 15 s; with the shells running 0.7 % and 0.5 %.
-- Known: with `claude-integration = off` haetty's proxy is not on `PATH`, so a claude there counts too, and the line's
-  reason (PATH, an absolute path or an alias) is then wrong. By reading: a claude through the proxy never counts, also
+- With `claude-integration = false` haetty's proxy is not on `PATH`, so a claude there counts too. The line then gives
+  "claude-integration is off" as its reason (approved by the person 2026-12-29); before, it gave PATH, an absolute path
+  or an alias, which was wrong there. A tab made under the other value and attached again can still get the wrong
+  reason: the daemon's list does not carry the value. By reading: a claude through the proxy never counts, also
   not `-p`, `mcp` or `remote-control`, because the proxy stays its parent and nothing below the proxy is looked at.
 - Not run: the npm form (a `node` image), a tab with the real Claude Code.

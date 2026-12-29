@@ -98,7 +98,7 @@ impl Win {
             git: tab.git_sum.as_ref().filter(|_| tab.claude.is_none()),
             workers: &workers,
             log: &tab.log,
-            unintegrated: tab.outside_integration(),
+            unintegrated: sidebar::why_unintegrated(tab.outside_integration(), self.claude_integration),
             proxy_missing: proxy_warning(self.cfg.claude_integration, proxy_missing, tab.claude.is_some()),
             folded: &self.folded,
             hidden: &hidden,

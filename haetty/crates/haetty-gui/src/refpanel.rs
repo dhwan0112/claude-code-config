@@ -157,7 +157,7 @@ fn side(t: &Theme, shot: &Shot, info: &ClaudeInfo) -> Option<Vec<Vec<Cell>>> {
         git: None,
         workers: &[],
         log: &log,
-        unintegrated: false,
+        unintegrated: None,
         proxy_missing: false,
         folded: &[],
         hidden: &[],

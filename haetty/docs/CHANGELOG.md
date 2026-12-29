@@ -61,6 +61,8 @@ change. Nothing visible changes; remote repositories are never written. Record `
   `wsl.exe` or over `ssh`, or below a process that has ended. Linux unchanged. The decision's tests
   pass on Windows, one of them on real processes. `sessions.ps1` passes
   (49 of 49, three times).
+- With `claude-integration = false` that line gives "claude-integration is off" as the reason, not "PATH, an absolute
+  path or an alias" (Linux and Windows).
 
 ## After 0.13.0, on `main`, not released: a queue of tasks, `haetty orch` (stage OQ1, off by default)
 
