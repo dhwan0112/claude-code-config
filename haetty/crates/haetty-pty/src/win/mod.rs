@@ -864,6 +864,7 @@ mod tests {
             if let Some(job) = self.0.take() {
                 let handle = job.0;
                 std::mem::forget(job);
+                unsafe { TerminateJobObject(handle, 9) };
                 unsafe { CloseHandle(handle) };
             }
         }
@@ -1115,12 +1116,11 @@ mod tests {
         assert!(alone.pc.job.is_none());
         let t0 = Instant::now();
         drop(alone.pc);
-        assert!(t0.elapsed() >= grace, "the program had its grace: {:?}", t0.elapsed());
-        assert_eq!(
-            ends_within(&mut alone.child, 5).and_then(|st| st.code),
-            Some(1),
-            "without a job, by its own handle"
-        );
+        let waited = t0.elapsed();
+        let ended = ends_within(&mut alone.child, 5);
+        let _ = alone.child.kill();
+        assert!(waited >= grace, "the program had its grace: {waited:?}");
+        assert_eq!(ended.and_then(|st| st.code), Some(1), "without a job, by its own handle");
         haetty_testkit::remove_dir_all(&dir);
     }
 

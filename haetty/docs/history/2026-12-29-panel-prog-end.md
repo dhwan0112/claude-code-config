@@ -56,9 +56,22 @@ behaves as it did, also the "what outlived a closed tab lives on" rule.
   is ended with it 4 s after the hang-up, where a tab's would stay.
 - **Only when the program still runs at the close.** A panel program that had ended by itself is not followed, so
   what it left is left, and no time is waited.
-- **The wait is in the drop.** The thread that ends a panel program now waits up to 4 s on Windows for one that
-  missed its close, and so does a closing window, which joins that thread; on Linux the same steps already wait up to
-  2 s and 2 s for a program that ignores its hang-up.
+- **The wait is in the drop, and it is for the whole job.** The thread that ends a panel program now waits on
+  Windows until the job is empty, at most 4 s, and so does a closing window, which joins that thread. That is the
+  full 4 s not only for a program that missed its close but also for one that obeyed it and left something running
+  (a helper, a build or `git` daemon); on Linux the same steps already wait up to 2 s and 2 s for a program that
+  ignores its hang-up.
+- **A haetty daemon started from a panel program ends with it.** No program can leave a session's job, so when a
+  panel program starts a haetty window or a `haetty bridge` whose daemon is not running, that daemon starts inside
+  the job (`start_daemon`'s second try, "job does not allow breakaway") and is ended, with its tabs, 4 s after the
+  fold. By reading, the window's own daemon is not such a one: the panel program has the window's `HAETTY_INSTANCE` and
+  `HAETTY_SOCKET`, so a haetty it starts finds that daemon running; the way is open only for another instance or
+  socket, or when the window's daemon is gone. Measured in haetty-pty with a temporary test (not committed; a
+  stand-in client that connects through `haetty bridge` of this build, dev instance, a socket and state folder of
+  the run): the job held the client, the bridge and the daemon; with the 4 s the daemon was gone 4061 ms after the
+  close with exit code 1; without the option it ran on and left by itself 10 s later ("no sessions and no clients").
+  Before this change a fold left such a daemon; by reading, a killed window already ended it (the job's limit).
+  Not changed here: letting a daemon leave the job needs `JOB_OBJECT_LIMIT_BREAKAWAY_OK` on the job in haetty-pty.
 - **4 s, the sum the end steps already promise.** A program that holds its close event was ended by the console host
   after 5 s; it is now ended after 4 s.
 - **No test of the race itself in the gate.** A console closed in its program's first milliseconds makes the program
@@ -79,6 +92,13 @@ behaves as it did, also the "what outlived a closed tab lives on" rule.
   runs, 144 rounds, 65 seen alive at their start, 0 left, no console host left.
 - `panel-prog.ps1` of `windows/2026-12-29-twin-panel-prog` (`e808ffaf`): 34 passed, 0 failed, two runs on the build of
   `5b0ea439` and three on the fix; "it is ended all the same" 5040 ms before, 4013 ms after.
+- After the SB session's read of `65e4eaae` (the product code unchanged): the tests' guard ends its job when it is
+  dropped (`TerminateJobObject`), and the part without a job ends its program before it asserts. With the ending
+  switched off the first new test failed and no helper was left running right after the run (0 processes of the
+  test executable).
+- At `65e4eaae`: clippy of the workspace, all targets; `cargo test --workspace --lib --bins` 1903 passed, 0 failed,
+  18 ignored; the integration tests of haetty-pty and haetty-core, 0 failed; clippy of haetty-daemon and haetty-pty
+  for `x86_64-unknown-linux-gnu`.
 
 ## Not done
 
@@ -88,5 +108,4 @@ behaves as it did, also the "what outlived a closed tab lives on" rule.
 - Linux: the option is not read there. Nothing was run on Linux by this session; only haetty-pty and haetty-testkit
   were type-checked for it (clippy for `x86_64-unknown-linux-gnu`), not haetty-gui.
 - The script run was `panel-prog.ps1`; this PC has no other panel script.
-- A failing run of the new test leaves its helper, a copy of the test executable, running for up to 40 s; a build
-  in that time fails at the link step.
+- The measurement of a tab closed in its first moments through a daemon is not part of this branch.
