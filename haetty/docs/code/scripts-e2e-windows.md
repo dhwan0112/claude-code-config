@@ -962,6 +962,17 @@ $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File windows.ps1 -Exe C:
   exited and restarted with a new PID in (1b), verifying `$S2` is non-empty before `(2)` close checks, and verifying
   both windows exited before `(9)` reopen checks.
 
+### `scripts/e2e/windows/panel.ps1`
+
+The sidebar panel (Linux `panel.sh`; stage LY2), on the script's own desktop (`quiet.ps1`).
+
+```text
+$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File panel.ps1 -Exe C:\...\haetty.exe
+```
+
+- `haetty-headless.exe` must be beside haetty.exe. `claude` typed in the cmd tab is `kit.ps1`'s fake; the script itself writes the `TodoWrite` lines to the transcript and sends the hooks and the status line.
+- The checks are `panel.sh`'s: reads only on events, zero resize lines, the state file's fold and view, the workflow graph, the Diagram view's file, `sidebar-panel = off`. What the panel draws is not checked; the frames are for the eye: `shell`, `claude`, `todo-1`, `todo-2`, `graph`, `diagram`, `off` (`.ppm`, run folder).
+
 ### `scripts/e2e/windows/panes.ps1`
 
 Pane splits, focus routing, folding, sidebar undock, attention routing, and pane layout restore on Windows (Linux
