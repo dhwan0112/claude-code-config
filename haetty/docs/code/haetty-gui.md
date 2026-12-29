@@ -2359,4 +2359,4 @@ refused, and frames arriving, none while hidden (not even for the exit), the las
 On Windows the waits of the steps are not waited by this thread (no start time, so `alive()` is false): `session_config`
 sets `pty.end_grace` to their sum (4 s, `end_grace(&END_STEPS)`), and haetty-pty's closed console does the waiting and
 the ending through the program's job (docs/code/haetty-pty.md, `end_grace`): a panel program that missed its console's
-close, and what it started in the job, is ended 4 s after the hang-up (a haetty daemon it started is outside the job). The spawn-spec test holds the 4 s on every platform.
+close, and what it started, is ended 4 s after the hang-up (also a haetty daemon of another instance that it started). The spawn-spec test holds the 4 s on every platform.

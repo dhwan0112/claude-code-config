@@ -8,9 +8,8 @@ start showed in the log, 1 of 24 when shown and folded at once, none of 304 fold
 console ends the programs that are connected to it at the moment it closes; a program that is still connecting then
 misses the close and nothing ends it. A panel program's console is now followed after its close: what still runs of
 the program and of what it started 4 s later (the two waits of the end steps) is ended through the program's job. A
-program that obeys the close ends as fast as before, and one that had ended by itself keeps what it started. A haetty
-daemon started from a panel program (another instance's) is not in that job and stays; nor is anything a Git Bash
-script starts as a panel program. Tabs are
+program that obeys the close ends as fast as before, and one that had ended by itself keeps what it started. What a
+panel program started and left running is ended with it, a haetty daemon of another instance among it. Tabs are
 unchanged: a tab closed in its first moments can still leave its program (measured 2026-12-07, not fixed then).
 Record `docs/history/2026-12-29-panel-prog-end.md`.
 

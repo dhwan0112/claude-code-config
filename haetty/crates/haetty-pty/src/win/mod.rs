@@ -17,7 +17,7 @@ use windows_sys::Win32::System::JobObjects::{
     CreateJobObjectW, JobObjectBasicAccountingInformation, JobObjectBasicProcessIdList,
     JobObjectExtendedLimitInformation, QueryInformationJobObject, SetInformationJobObject, TerminateJobObject,
     JOBOBJECT_BASIC_ACCOUNTING_INFORMATION, JOBOBJECT_BASIC_PROCESS_ID_LIST, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
-    JOB_OBJECT_LIMIT_BREAKAWAY_OK, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+    JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
 };
 use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress, LoadLibraryW};
 use windows_sys::Win32::System::Pipes::CreatePipe;
@@ -250,14 +250,6 @@ impl Job {
         Ok(job)
     }
 
-    fn of(opts: &PtyOptions) -> io::Result<Self> {
-        let job = Self::new()?;
-        if opts.end_grace.is_some() {
-            job.limit(JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_BREAKAWAY_OK)?;
-        }
-        Ok(job)
-    }
-
     fn limit(&self, flags: u32) -> io::Result<()> {
         let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = unsafe { std::mem::zeroed() };
         info.BasicLimitInformation.LimitFlags = flags;
@@ -353,7 +345,7 @@ impl Drop for Job {
 }
 
 pub(crate) fn spawn(spec: &CommandSpec, size: PtySize, opts: &PtyOptions) -> io::Result<Spawned> {
-    let s = start(spec, size, opts, Job::of(opts))?;
+    let s = start(spec, size, opts, Job::new())?;
     Ok(Spawned {
         reader: Box::new(s.reader),
         writer: Box::new(s.writer),
@@ -1192,28 +1184,19 @@ mod tests {
     }
 
     #[test]
-    fn what_asks_to_leave_the_job_of_a_session_with_a_grace_is_not_ended_with_it() {
-        let dir = haetty_testkit::run_dir("leaves-the-job");
-        let opts = PtyOptions { end_grace: Some(Duration::from_millis(700)), ..in_box() };
-        let (panel, tab) = (dir.join("panel"), dir.join("tab"));
-        std::fs::create_dir_all(&panel).unwrap();
-        std::fs::create_dir_all(&tab).unwrap();
-        let mut s = started_and_let_go(&panel.join("root.leaver"), opts.end_grace, Job::of(&opts));
-        let left = EndedByItsHandle::of_the_program_told_in(&panel.join("left.gone"));
-        let stayed = EndedByItsHandle::of_the_program_told_in(&panel.join("stayed.gone"));
+    fn what_asks_to_leave_a_session_s_job_stays_in_it_and_is_ended_with_the_rest_after_the_grace() {
+        let dir = haetty_testkit::run_dir("stays-in-the-job");
+        let mut s = started_and_let_go(&dir.join("root.leaver"), Some(Duration::from_millis(700)), Job::new());
+        let asked = EndedByItsHandle::of_the_program_told_in(&dir.join("left.gone"));
+        let other = EndedByItsHandle::of_the_program_told_in(&dir.join("stayed.gone"));
         let job = EndedWithTheTest::watching(s.pc.job.as_ref().expect("the session keeps its job"));
-        assert!(!left.in_job(job.job()), "what asked to leave the job started outside it");
-        assert!(stayed.in_job(job.job()), "what did not ask is in the job");
+        assert!(asked.in_job(job.job()), "no program leaves a session's job, also one that asks to");
+        assert!(other.in_job(job.job()), "what did not ask is in the job");
         drop(s.pc);
         assert_eq!(ends_within(&mut s.child, 5).and_then(|st| st.code), Some(1), "the program that missed the close");
-        assert_eq!(stayed.ended_within(5), Some(1), "and what it started in the job are ended after the grace");
+        assert_eq!(other.ended_within(5), Some(1), "what it started");
+        assert_eq!(asked.ended_within(5), Some(1), "and what asked to leave are ended after the grace");
         assert!(job.empty_within(5), "{} left", job.processes());
-        assert_eq!(left.ended_within(1), None, "what left the job runs on");
-
-        let session = started_and_let_go(&tab.join("root.leaver"), None, Job::of(&in_box()));
-        let asked = EndedByItsHandle::of_the_program_told_in(&tab.join("left.gone"));
-        let job = EndedWithTheTest::watching(session.pc.job.as_ref().expect("the session keeps its job"));
-        assert!(asked.in_job(job.job()), "a session without a grace lets nothing leave its job");
         haetty_testkit::remove_dir_all(&dir);
     }
 
