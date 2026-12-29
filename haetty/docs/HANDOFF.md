@@ -33,7 +33,7 @@ Stages:
   TV1 with TV2), TV2, MW1 (merged 12-27, `9b7a872`); 0.13.0's candidate `efac9f6` passed
   ([record](history/2026-12-27-rel130.md)); batches 1 and 1.5 merged 12-28 ([record](history/2026-12-27-batch1.md));
   batch 2 (layout, orch) merged 12-28 ([record](history/2026-12-28-batch2.md)); batch 3 (rcproxy, close-noresize,
-  G6A) 12-29 ([record](history/2026-12-29-batch3.md)); batch 4 12-29 ([record](history/2026-12-29-batch4.md)).
+  G6A) 12-29 ([record](history/2026-12-29-batch3.md)); batch 4 12-29 ([record](history/2026-12-29-batch4.md)); batch 5 (devices, RD1) 12-29 ([record](history/2026-12-29-batch5.md)).
   Fixes to a released version: SELF-HOSTING "Releases". Open for the person:
   [waiting-for-person.md](waiting-for-person.md), "Open".
 - **Done:** to TS, D29 to F, G1–G5 ([list](history/2026-12-27-handoff-done.md)).
