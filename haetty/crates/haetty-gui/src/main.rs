@@ -87,6 +87,8 @@ mod tabwidth;
 mod tailnet;
 mod tailnet_setup;
 mod tailnetcli;
+#[cfg(windows)]
+mod taskbar;
 mod tasks;
 mod titlebar;
 mod tokens;
@@ -1125,6 +1127,8 @@ fn main() {
             set_app_user_model_id();
             let mut o = *o;
             o.from_terminal = started_from_terminal();
+            #[cfg(windows)]
+            updater::hand_over(o.from_terminal);
             o.watch_start = updater::start_guard();
             o.first_hint = migrate::run().hint();
             load_config_file(&mut o);

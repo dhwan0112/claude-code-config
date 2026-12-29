@@ -1,5 +1,13 @@
 # Changelog
 
+## After 0.13.0, on `windows/2026-12-29-taskbar-current`, not released: an old taskbar pin opens the newest version
+
+Windows only (item 106; the person's 0.11.0 pin). Record `docs/history/2026-12-29-taskbar-current.md`.
+- A haetty started from an older version's folder starts `current\haetty.exe` in its place. Not after a rollback, from
+  a terminal, from another haetty window, or while that older version's daemon still runs.
+- A window tells Windows to pin `current\haetty.exe`, not the running version's folder.
+- Pins of 0.13.0 and older versions are corrected by hand once: README, "A pin that opens an old version".
+
 ## After 0.13.0, on `main`, not released: `claude remote-control` in a haetty tab (rcproxy)
 
 **Fixed: `claude remote-control` stopped in a haetty tab** with "--settings before remote-control is not carried over" (the person's report from KDH02, 2026-12-26, branch `haetty/rcproxy`): haetty no longer puts its `--settings` before `remote-control` and its aliases `rc`, `remote`, `bridge`, nor before `accept-program`, `daemon`, `sandbox`, `project`, in a shell tab (the proxy) or in a tab started as `claude remote-control`; `claude --remote-control NAME` is a conversation and keeps haetty's settings.

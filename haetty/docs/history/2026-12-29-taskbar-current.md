@@ -1,0 +1,48 @@
+# 2026-12-29: an old taskbar pin opens the newest version (item 106)
+
+The person's taskbar icon opened 0.11.0 after the update to 0.13.0. Nothing had been rolled back: the pin's target was
+`...\Programs\haetty\0.11.0-d420be317e76\haetty.exe`, and an update changes `current`, never a pin. The person approved
+the two changes below ("106 승인", relayed by the coordinating session).
+
+## Cause
+
+- The Start menu shortcut on that PC was made before the installer gave it an AppUserModelID, and an in-app update does
+  not touch it. The window had the ID only on its process.
+- By Microsoft's documentation a window without relaunch properties is pinned as the program that runs. That program was
+  the version's own folder.
+
+## What changed
+
+- `updater::hand_over`: an older version's program starts `current\haetty.exe` in its place when `current` is newer.
+- `taskbar.rs`: the window carries the relaunch command, name, icon and ID, so that a pin made from it holds `current`.
+
+## Choices made
+
+- **The older version stays while its own daemon answers.** Not in the approved wording. Handing over then would swap a
+  window with its tabs for "old daemon still running", because a newer protocol is refused. It ends 10 s after the last
+  window without sessions; the next start is handed over.
+- **A start asked by another haetty window is not handed over.** That window writes the new process's pid into the tab
+  set; a process that ends at once would leave a dead pid there.
+- **A start from a terminal is not handed over.** Whoever names a version's own file there wants that version.
+- The same version with another commit is not "newer": the commit says nothing about the order.
+- `relaunch` is not used: it ends with 0 even when nothing started. `hand_over` goes on with this version then.
+- The Start menu shortcut and `install-stable.ps1` are untouched (a separate question to the person).
+
+## Checked
+
+- `updater::` and `taskbar::` tests on Windows: with the new behaviour switched off 5 of the 11 fail (three of the hand-over,
+  two of the window properties); as committed 11 pass.
+- The properties are set on a real window that is never shown, read back, and gone after the drop.
+- clippy of `haetty-gui`, all targets, warnings as errors: clean. No conflict with batch 5 `85749648` (`git merge-tree`).
+
+## Not checked
+
+- A real pin: that Windows takes `current\haetty.exe` from the window, and the correction by hand in the README. Both
+  need the person's taskbar.
+- The hand-over between two real programs, and that the new window comes to the front. A dev instance never has the
+  versioned form, and tests start no stable instance.
+
+## Found on the way, not changed
+
+- `start_guard` after a rollback on Windows starts `current` itself, a folder, not `current\haetty.exe`, and then ends:
+  read in the code, not run. The rollback by `restart_after_close` uses `launcher` and is not affected.

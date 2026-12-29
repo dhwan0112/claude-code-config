@@ -1008,7 +1008,7 @@ haetty statusline        (run by Claude Code)
 - `text_width` is a character's display width in cells (0, 1 or 2).
 - Errors on Windows: the release build has `windows_subsystem = "windows"` and no console of its own. `fatal` shows a message box unless stderr is redirected (scripts, tests), where the log line already went. `exit_with` (usage, version, command-line error) writes to a redirected stdout/stderr, else to the console of the parent (a shell), else into a message box. A real handle means redirected, or the parent's console after attaching to it. Git Bash hands its console handles to every child, and writes to them go nowhere until the process attaches (hence the check for an inherited console handle while this process has none).
 - Windows proxy console: the proxy folder's console `haetty.exe` started this program from a tab's terminal (`haetty_cc::proxy::CONSOLE_INPUT_ENV`). The variable is taken out of the environment once read: a daemon, a tab or a program started from here must not inherit it. The console line reader reads one line typed in that console, echoed and ended by Enter; `None` when there is no such console or it is at its end.
-- Windows AppUserModelID is `io.github.dhwan0112.haetty` (a dev instance `....haetty.dev`), so the taskbar groups haetty windows and keeps a pinned icon whatever path the executable runs from. Set before any window exists.
+- Windows AppUserModelID is `io.github.dhwan0112.haetty` (a dev instance `....haetty.dev`), so the taskbar groups haetty windows whatever path the executable runs from. Set before any window exists. It does not decide what a pin starts: see `taskbar.rs` and `updater::hand_over`.
 
 Tests check: argument parsing of `wait`, `run`, `log`, `--version`; `--tab-max-width N` and `--tab-max-width=N` within 12–120, refused outside it, as a fraction or a word, and without a value; reserved subcommand names are errors as the first word, also after options and with arguments, but a program again after `--`; near misses (`claude`, `statusx`, `Status`, `gui2`, `./run`) stay programs; errors are not mistaken for usage or version output (those exit 0).
 - `haetty program-hook PROGRAM [EVENT]` (stage programs; `HOOK_PROGRAMS` is `agy` and `codex`): run by those programs' hooks. Another program, or `programs` not `on` in the config file, exits 0 without connecting; otherwise it calls `haetty_cc::report::main(Kind::Hook("PROGRAM:EVENT"))`, the observe-only reporter of `haetty hook` (no output, exit 0, the 1 s deadline, `HAETTY_SESSION_ID` required). An EVENT that is not a plain word (letters, digits, `.`, `_`, `-`, at most 64) is sent empty, so the daemon reads the name from the JSON (`hook_event_name` / `hookEventName`). It is in `SUBCOMMANDS`, `IMPLEMENTED` and `help.rs`; `tests/program_hook.rs` runs it.
@@ -1668,6 +1668,16 @@ Tailscale on the Hosts screen (stage T1, design/14 §14.11, decision 14): what t
 - The unit's name is one per instance (`unit_name`), so a dev instance never touches the stable one's unit.
 - Windows (a Task Scheduler entry at logon) is not written yet.
 
+### `crates/haetty-gui/src/taskbar.rs`
+
+Windows only: what the taskbar starts when a haetty window is pinned.
+
+- `properties`: for a versioned install, the window's relaunch command (`"…\current\haetty.exe"`), display name, icon (`…\current\haetty.exe,-1`, the resource `icon::RESOURCE`) and AppUserModelID; `None` for every other form. Windows uses the command and the name only when both are set, and needs the ID on the window as well as on the process.
+- `Pinned`: sets them through the window's property store and removes them when dropped, which must come before the window is destroyed (Windows does not free them otherwise): `Win` holds it before `window`. A failure is logged and the window opens without them.
+- The property store is COM, declared here by hand (`IPropertyStore`): `windows-sys` has no COM interfaces.
+
+Tests check: the values for each form; on a hidden window, that every value reads back, and that none is left after the drop.
+
 ### `crates/haetty-gui/src/tasks.rs`
 
 Orchestrator tasks (DESIGN.md §8.1): one file `tasks/<id>.task` per task in the state directory (`key=value` lines, `\`, newline and tab escaped), the worktree made and removed with git commands only.
@@ -1816,6 +1826,7 @@ The window's updater (stage PU, DESIGN.md §2.4, §3.17): one background thread 
 - The release URL's query (download tokens) never reaches the log.
 - `dir`: `<state>/update/`. `my_name`: this version's name in the start guard, its version folder or `single`.
 - `Updater::confirm_at`: a new version's first start is confirmed at this time (`state::CONFIRM_AFTER`). `Updater::note` is set after an automatic rollback.
+- `hand_over` (Windows, before `start_guard`): a versioned install whose `current` is a newer version starts `current\haetty.exe` with the same arguments and ends, so a taskbar pin into an old version's folder opens the newest one. It returns, and this version opens as usual, when `current` is the same version or older (rolled back), has no executable or does not start; when the start came from a terminal or from another haetty window (`HAETTY_WINDOW`, `HAETTY_WINDOW_OWNER`, `HAETTY_ATTACH`: that window has written this process's pid down); and while this version's daemon answers (its sessions are out of a newer protocol's reach). `newer_current` compares the version numbers of the folder names without the commit.
 - `start_guard`: at start, before the window. Returns whether to watch this start, or rolls back and starts the version before in this process's place (it does not return then). The window marks that this version got as far as its window while it is made.
 - `relaunch`: starts `launcher` with this process's arguments in its place.
 - `launcher`: the link of a versioned install (it follows updates), else this executable.

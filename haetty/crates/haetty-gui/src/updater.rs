@@ -260,6 +260,51 @@ impl Updater {
     }
 }
 
+#[cfg(any(windows, test))]
+fn newer_current(form: &Form) -> Option<String> {
+    let Form::Versioned { link, current, .. } = form else { return None };
+    let version = |name: &str| Version::parse(name.rsplit_once('-')?.0);
+    let name = layout::active(link)?;
+    (version(&name)? > version(current)? && launcher(form).is_file()).then_some(name)
+}
+
+#[cfg(any(windows, test))]
+fn asked_by_a_window(var: impl Fn(&str) -> Option<std::ffi::OsString>) -> bool {
+    [crate::coord::WINDOW_ENV, crate::coord::OWNER_ENV, crate::msgcli::ATTACH_ENV]
+        .iter()
+        .any(|k| var(k).is_some_and(|v| !v.is_empty()))
+}
+
+#[cfg(windows)]
+pub fn hand_over(from_terminal: bool) {
+    use haetty_proto::client::Client;
+    #[link(name = "user32")]
+    extern "system" {
+        fn AllowSetForegroundWindow(pid: u32) -> i32;
+    }
+    if from_terminal || asked_by_a_window(|k| std::env::var_os(k)) {
+        return;
+    }
+    let form = form();
+    let Some(name) = newer_current(&form) else { return };
+    let served = haetty_proto::paths::Endpoint::default_for_user()
+        .is_ok_and(|ep| Client::connect(&ep, haetty_proto::wire::Role::Control, "start").is_ok());
+    if served {
+        log::info!("start: current is {name}, but this version's daemon still runs: staying on this version");
+        return;
+    }
+    let exe = launcher(&form);
+    match std::process::Command::new(&exe).args(std::env::args_os().skip(1)).process_group_if_unix().spawn() {
+        Ok(child) => {
+            // SAFETY: a plain Win32 call without pointers; without the right to give it does nothing.
+            unsafe { AllowSetForegroundWindow(child.id()) };
+            log::info!("start: current is {name}: {} started instead (pid {})", exe.display(), child.id());
+            std::process::exit(0)
+        }
+        Err(e) => log::warn!("start: current is {name}, but {} did not start: {e}", exe.display()),
+    }
+}
+
 pub fn start_guard() -> bool {
     let form = form();
     let Some(me) = my_name(&form) else { return false };
@@ -437,7 +482,7 @@ pub fn still_running(new_protocol: u32, mine: &[&str], live: &[haetty_proto::Ses
 
 #[cfg(test)]
 mod tests {
-    use super::still_running;
+    use super::{asked_by_a_window, layout, newer_current, still_running, Form};
     use haetty_proto::{SessionInfo, SessionState};
 
     fn session(id: &str, attached: u32, state: SessionState) -> SessionInfo {
@@ -590,5 +635,76 @@ mod tests {
             out_lag.as_millis(),
             err_lag.as_millis()
         );
+    }
+    struct Layout {
+        root: std::path::PathBuf,
+        opt: std::path::PathBuf,
+        link: std::path::PathBuf,
+    }
+
+    impl Layout {
+        fn new(name: &str, versions: &[&str], active: &str) -> Layout {
+            let root = haetty_testkit::run_dir(name);
+            let opt = root.join("opt").join("haetty");
+            for v in versions {
+                std::fs::create_dir_all(opt.join(v)).unwrap();
+                std::fs::write(opt.join(v).join(layout::exe_name()), v).unwrap();
+            }
+            let link = layout::link_of(&opt).unwrap();
+            layout::activate(&opt, &link, active).unwrap();
+            Layout { root, opt, link }
+        }
+
+        fn newer(&self, current: &str) -> Option<String> {
+            newer_current(&Form::Versioned { opt: self.opt.clone(), link: self.link.clone(), current: current.into() })
+        }
+    }
+
+    impl Drop for Layout {
+        fn drop(&mut self) {
+            #[cfg(windows)]
+            let _ = std::fs::remove_dir(&self.link);
+            haetty_testkit::remove_dir_all(&self.root);
+        }
+    }
+
+    #[test]
+    fn an_older_version_folder_gives_way_to_a_newer_current() {
+        let all = ["0.9.0-aaaaaaaaaaaa", "0.11.0-d420be317e76", "0.14.0-rc.1-cccccccccccc"];
+        let l = Layout::new("handover-newer", &all, "0.14.0-rc.1-cccccccccccc");
+        assert_eq!(l.newer("0.11.0-d420be317e76").as_deref(), Some("0.14.0-rc.1-cccccccccccc"));
+        assert_eq!(l.newer("0.14.0-dddddddddddd"), None, "a release is newer than its candidate");
+        layout::activate(&l.opt, &l.link, "0.11.0-d420be317e76").unwrap();
+        assert_eq!(l.newer("0.9.0-aaaaaaaaaaaa").as_deref(), Some("0.11.0-d420be317e76"), "numbers, not text");
+    }
+
+    #[test]
+    fn a_rolled_back_or_equal_current_keeps_this_version() {
+        let l = Layout::new("handover-older", &["0.11.0-ffffffffffff"], "0.11.0-ffffffffffff");
+        assert_eq!(l.newer("0.13.0-aaaaaaaaaaaa"), None, "rolled back");
+        assert_eq!(l.newer("0.11.0-ffffffffffff"), None, "itself");
+        assert_eq!(l.newer("0.11.0-aaaaaaaaaaaa"), None, "the same version, another commit");
+        assert_eq!(l.newer("nightly"), None, "a name without a version");
+    }
+
+    #[test]
+    fn a_missing_current_or_another_form_keeps_this_version() {
+        let l = Layout::new("handover-missing", &["0.14.0-aaaaaaaaaaaa"], "0.14.0-aaaaaaaaaaaa");
+        assert!(l.newer("0.11.0-aaaaaaaaaaaa").is_some());
+        std::fs::remove_file(l.opt.join("0.14.0-aaaaaaaaaaaa").join(layout::exe_name())).unwrap();
+        assert_eq!(l.newer("0.11.0-aaaaaaaaaaaa"), None, "current without its executable");
+        for form in [Form::Dev("x".into()), Form::NoWrite("x".into()), Form::Single { exe: "haetty".into() }] {
+            assert_eq!(newer_current(&form), None, "{form:?}");
+        }
+    }
+
+    #[test]
+    fn a_start_asked_by_a_window_is_never_handed_over() {
+        let only = |name: &'static str, value: &'static str| move |k: &str| (k == name).then(|| value.into());
+        assert!(!asked_by_a_window(|_| None));
+        assert!(!asked_by_a_window(only("HAETTY_WINDOW", "")));
+        for name in ["HAETTY_WINDOW", "HAETTY_WINDOW_OWNER", "HAETTY_ATTACH"] {
+            assert!(asked_by_a_window(only(name, "7")), "{name}");
+        }
     }
 }
