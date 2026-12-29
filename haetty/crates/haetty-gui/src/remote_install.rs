@@ -483,29 +483,90 @@ pub fn ssh_own_failure(code: i32, err: &str) -> bool {
         })
 }
 
+pub const ERROR_SHOWN: usize = 300;
+
+fn unxml(s: &str) -> String {
+    let mut out = String::new();
+    let mut rest = s;
+    while let Some(i) = rest.find("_x") {
+        out.push_str(&rest[..i]);
+        let code = rest.get(i + 2..i + 6).filter(|h| h.bytes().all(|b| b.is_ascii_hexdigit()));
+        match (code, rest.get(i + 6..i + 7)) {
+            (Some(h), Some("_")) => {
+                if let Some(c) = u32::from_str_radix(h, 16).ok().and_then(char::from_u32) {
+                    out.push(c);
+                }
+                rest = &rest[i + 7..];
+            }
+            _ => {
+                out.push_str("_x");
+                rest = &rest[i + 2..];
+            }
+        }
+    }
+    out.push_str(rest);
+    let out = out
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&apos;", "'")
+        .replace("&amp;", "&");
+    let mut plain = String::new();
+    let mut chars = out.chars();
+    while let Some(c) = chars.next() {
+        if c == '\u{1b}' {
+            if chars.next() == Some('[') {
+                for d in chars.by_ref() {
+                    if d.is_ascii_alphabetic() {
+                        break;
+                    }
+                }
+            }
+        } else {
+            plain.push(c);
+        }
+    }
+    plain
+}
+
+fn is_location(line: &str) -> bool {
+    let w: Vec<&str> = line.split_whitespace().collect();
+    let numbered = |s: &str| {
+        s.split_once(':').is_some_and(|(a, n)| !a.is_empty() && !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+    };
+    w.len() >= 3 && numbered(w[1]) && numbered(w[2])
+}
+
+pub fn clixml_error(xml: &str) -> String {
+    let mut pieces = Vec::new();
+    let mut rest = xml;
+    while let Some(i) = rest.find("<S S=\"Error\">") {
+        let after = &rest[i + "<S S=\"Error\">".len()..];
+        let Some(j) = after.find("</S>") else { break };
+        pieces.push(unxml(&after[..j]));
+        rest = &after[j + "</S>".len()..];
+    }
+    let mut msg = String::new();
+    for p in &pieces {
+        let piece = p.trim_end_matches(['\r', '\n']);
+        let head = piece.trim_start();
+        if !msg.is_empty() && (is_location(head) || head.starts_with('+')) {
+            break;
+        }
+        if msg.is_empty() && head.is_empty() {
+            continue;
+        }
+        msg.push_str(piece);
+    }
+    msg.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 pub fn first_error_line(err: &str) -> String {
     let text = match err.find("#< CLIXML").map(|i| &err[i + "#< CLIXML".len()..]) {
-        Some(xml) => {
-            let mut text = String::new();
-            let mut rest = xml;
-            while let Some(i) = rest.find("<S S=\"Error\">") {
-                let after = &rest[i + "<S S=\"Error\">".len()..];
-                let Some(j) = after.find("</S>") else { break };
-                text.push_str(&after[..j]);
-                rest = &after[j + "</S>".len()..];
-            }
-            text.replace("_x000D__x000A_", "\n")
-                .replace("_x000A_", "\n")
-                .replace("_x000D_", "")
-                .replace("&lt;", "<")
-                .replace("&gt;", ">")
-                .replace("&quot;", "\"")
-                .replace("&apos;", "'")
-                .replace("&amp;", "&")
-        }
-        None => err.to_string(),
+        Some(xml) => clixml_error(xml),
+        None => err.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("").to_string(),
     };
-    text.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("").chars().take(120).collect()
+    text.chars().take(ERROR_SHOWN).collect()
 }
 
 fn failed(host: &str, what: &str, a: &Answer) -> String {
@@ -901,8 +962,40 @@ mod tests {
         assert_eq!(first_error_line("#< CLIXML\r\n<Objs></Objs>"), "");
         let warned = format!("Warning: Permanently added 'w' (ED25519) to the list of known hosts.\r\n{clixml}");
         assert_eq!(first_error_line(&warned), "Access to the path 'C:\\x' is denied.");
-        let long = "x".repeat(300);
-        assert_eq!(first_error_line(&long).len(), 120);
+        let long = "x".repeat(400);
+        assert_eq!(first_error_line(&long).len(), ERROR_SHOWN);
+    }
+
+    #[test]
+    fn a_windows_powershell_error_wrapped_at_120_columns_is_joined_up_to_its_location() {
+        let piece = |t: &str| format!("<S S=\"Error\">{t}_x000D__x000A_</S>");
+        let path = "C:\\Users\\kim\\AppData\\Local\\Programs\\haetty\\.0.8.0-1a2b3c4d";
+        let xml = format!(
+            "#< CLIXML\r\n<Objs Version=\"1.1.0.1\">{}{}{}{}{}</Objs>",
+            piece(&format!("Exception calling &quot;Move&quot; with &quot;2&quot; argument(s): &quot;Access to the path &apos;{path}")),
+            piece("5e6f.partial&apos; is denied.&quot;"),
+            piece("At line:12 char:11"),
+            piece("+     try { [IO.Directory]::Move($from, $to); return }"),
+            piece("    + CategoryInfo          : NotSpecified: (:) [], MethodInvocationException"),
+        );
+        assert_eq!(
+            first_error_line(&xml),
+            format!("Exception calling \"Move\" with \"2\" argument(s): \"Access to the path '{path}5e6f.partial' is denied.\"")
+        );
+        let resolve = format!(
+            "#< CLIXML\r\n<Objs>{}{}{}</Objs>",
+            piece("Resolve-Path : Cannot find path &apos;C:\\x\\haetty.exe&apos; because it does not"),
+            piece(" exist."),
+            piece("\u{c704}\u{ce58} \u{c904}:3 \u{bb38}\u{c790}:1"),
+        );
+        assert_eq!(
+            first_error_line(&resolve),
+            "Resolve-Path : Cannot find path 'C:\\x\\haetty.exe' because it does not exist."
+        );
+        let ps7 =
+            format!("#< CLIXML\r\n<Objs>{}</Objs>", piece("_x001B_[31;1mCannot find path &apos;x&apos;._x001B_[0m"));
+        assert_eq!(first_error_line(&ps7), "Cannot find path 'x'.");
+        assert_eq!(first_error_line("#< CLIXML\r\n<Objs><S S=\"Error\">a_x00ZZ_b</S></Objs>"), "a_x00ZZ_b");
     }
 
     #[test]

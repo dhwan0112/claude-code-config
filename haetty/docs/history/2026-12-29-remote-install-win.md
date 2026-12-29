@@ -60,6 +60,18 @@ failure, not the script's. Only a real Windows host runs them (check 3 below).
   recognized as an internal or external command, operable program or batch file." and exits 255. So exit 255 alone
   does not mean ssh's own failure; `ssh_own_failure` looks at ssh's words.
 
+## Run on the Windows PC (2026-12-29, the person's approval of the coordinator's item 94, relayed)
+
+The step scripts of `2304d257` ran under Windows PowerShell 5.1.26100 and PowerShell 7.7.1 by their exact
+`powershell -NoProfile -NonInteractive -EncodedCommand` lines, with a test `LOCALAPPDATA` on the child process only,
+no ssh in between and no activation. Every step agreed with the Rust side on both: the probe's answers, the copy
+(byte for byte for an all-values file, 6 MiB of random bytes, mixed line ends, Korean text and an empty file), the
+hashes read by `parse_sums`, `finish` (read-only files; a held file waited for: 1.6 s held gave exit 0, past the limit
+exit 1 with the partial folder left for `discard`), exit 4 on a second `finish`, `link` without activation (`set`,
+then `kept`). The person's installed folder was the same before and after (a listing only). Not run there: `link
+--activate` (the swap, its retry, the restore), the product's own ssh in between, a host with messages in another
+language. Found there: 5.1's CLIXML wraps an error at 120 columns into several pieces, which `clixml_error` now joins.
+
 ## Checks on a real Windows host
 
 Only the Windows PC can run these, against Windows' own OpenSSH server (a system install, the person's):
