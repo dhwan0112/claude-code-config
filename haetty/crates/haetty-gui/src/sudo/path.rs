@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use haetty_proto::client::{
@@ -33,8 +33,44 @@ impl<T: ?Sized + std::fmt::Debug> Unshown<u8> for T {}
 impl<T: ?Sized + std::fmt::Display> Unshown<u16> for T {}
 const _: () = <Secret as Unshown<_>>::NEVER;
 
-const VALUE: &[u8] = b"kc2-path-value-7f3a91";
-const WORD: &str = "kc2-path-command-word";
+struct Made {
+    value: Vec<u8>,
+    word: String,
+    output: String,
+}
+
+fn made() -> &'static Made {
+    static MADE: OnceLock<Made> = OnceLock::new();
+    MADE.get_or_init(|| {
+        let mut bytes = [0u8; 24];
+        ring::rand::SecureRandom::fill(&ring::rand::SystemRandom::new(), &mut bytes).expect("random bytes");
+        let hex = |part: &[u8]| part.iter().map(|b| format!("{b:02x}")).collect::<String>();
+        Made {
+            value: format!("kc2-path-value-{}", hex(&bytes[..8])).into_bytes(),
+            word: format!("kc2-path-word-{}", hex(&bytes[8..16])),
+            output: format!("ran-as-asked-{}", hex(&bytes[16..])),
+        }
+    })
+}
+
+fn value() -> &'static [u8] {
+    &made().value
+}
+
+fn word() -> &'static str {
+    &made().word
+}
+
+fn output() -> &'static str {
+    &made().output
+}
+
+fn this_program(file: &Path) -> bool {
+    match (std::env::current_exe().and_then(|exe| exe.canonicalize()), file.canonicalize()) {
+        (Ok(exe), Ok(file)) => exe == file,
+        _ => false,
+    }
+}
 const LONG: Duration = Duration::from_secs(60);
 const GRANT_WAIT: Duration = Duration::from_secs(10);
 
@@ -227,7 +263,7 @@ fn stored(job: Job, store: &Path) {
 }
 
 fn bench(name: &str, mode: &str, kept: &[u8], line: Line) -> Option<Bench> {
-    let fakes = Arc::new(Fakes::new(name, mode, VALUE)?);
+    let fakes = Arc::new(Fakes::new(name, mode, value())?);
     let store = haetty_testkit::check(&fakes.dir.join("keychain.txt")).to_path_buf();
     stored(Job::Make, &store);
     let label = Label::parse("sudo tester@testhost").expect("a label");
@@ -367,14 +403,13 @@ fn forms(value: &[u8]) -> Vec<Vec<u8>> {
 
 #[test]
 fn a_request_runs_only_after_the_key_s_answer_and_the_value_is_in_no_file_argument_or_environment() {
-    let Some(b) = bench("sudo-path-ran", "normal", VALUE, Line::open()) else { return };
+    let Some(b) = bench("sudo-path-ran", "normal", value(), Line::open()) else { return };
     b.window.key_will(|| key().answering(FakeAnswer::WaitForCancel));
-    let words = ["sh", "-c", "echo ran-as-asked; exit 4", WORD];
+    let script = format!("echo {}; exit 4", output());
+    let words = ["sh", "-c", script.as_str(), word()];
     let done = b.asks("testhost", &words);
     let shown = b.window.key_asked(1);
-    let line = format!(
-        "sudo on testhost as tester: sh -c 'echo ran-as-asked; exit 4' {WORD} · touch the key to run · Esc: refuse"
-    );
+    let line = format!("sudo on testhost as tester: sh -c '{script}' {} · touch the key to run · Esc: refuse", word());
     assert_eq!(shown.lines, Some(vec![line.clone()]));
     for _ in 0..4 {
         b.window.send(Tell::Press { esc: false });
@@ -393,7 +428,7 @@ fn a_request_runs_only_after_the_key_s_answer_and_the_value_is_in_no_file_argume
     b.window.send(Tell::Seen(HERE));
     let d = done.recv_timeout(LONG).expect("an answer after the key's answer");
     assert_eq!(b.window.shown().key_asked, 2);
-    assert_eq!((d.code, text(&d.out).as_str(), text(&d.err).as_str()), (4, "ran-as-asked\n", ""));
+    assert_eq!((d.code, text(&d.out).as_str(), text(&d.err).as_str()), (4, format!("{}\n", output()).as_str(), ""));
     b.window.says("ran, exit 4");
     assert_eq!(b.fakes.lines("calls"), ["-k", "-S -v right", "-n -v yes", "-n -l yes", "-n run", "-k"]);
     assert_eq!(b.fakes.lines("targets"), ["tester@testhost"]);
@@ -414,17 +449,21 @@ fn a_request_runs_only_after_the_key_s_answer_and_the_value_is_in_no_file_argume
     let mut of_daemon = 0;
     for file in &all {
         let bytes = std::fs::read(file).unwrap();
-        for form in forms(VALUE) {
+        for form in forms(value()) {
             assert!(!holds(&bytes, &form), "{} holds the value", file.display());
         }
         if file.starts_with(&b.daemon) {
             of_daemon += 1;
-            assert!(!holds(&bytes, WORD.as_bytes()), "{} holds a word of the command", file.display());
-            assert!(!holds(&bytes, b"ran-as-asked"), "{} holds the output", file.display());
-            assert!(!holds(&bytes, b"tester"), "{} holds the user name", file.display());
+            assert!(!holds(&bytes, word().as_bytes()), "{} holds a word of the command", file.display());
+            assert!(!holds(&bytes, output().as_bytes()), "{} holds the output", file.display());
+            if !this_program(file) {
+                assert!(!holds(&bytes, b"tester"), "{} holds the user name", file.display());
+            }
         }
     }
     assert!(of_daemon > 0, "the daemon's files were read: {names:?}");
+    #[cfg(unix)]
+    assert!(all.iter().any(|file| this_program(file)), "the program the daemon links to was read as well: {names:?}");
     let _ = b.control.close(&b.session);
 }
 
@@ -501,7 +540,7 @@ fn esc_a_late_confirmation_an_unknown_host_a_refusing_key_and_a_wrong_value_each
 
 #[test]
 fn a_requester_that_leaves_and_asks_again_has_its_new_command_shown_and_the_key_waits_five_seconds() {
-    let Some(b) = bench("sudo-path-replaced", "normal", VALUE, Line::open()) else { return };
+    let Some(b) = bench("sudo-path-replaced", "normal", value(), Line::open()) else { return };
     b.window.key_will(|| key().answering(FakeAnswer::WaitForCancel));
     let asker = b.asks_and_stays("testhost", &["id"]);
     let first = b.window.key_asked(1);
@@ -548,7 +587,7 @@ fn a_requester_that_leaves_and_asks_again_has_its_new_command_shown_and_the_key_
 
 #[test]
 fn a_shipped_window_asks_the_key_and_then_ends_the_request_without_starting_a_program() {
-    let Some(b) = bench("sudo-path-closed", "normal", VALUE, Line::closed()) else { return };
+    let Some(b) = bench("sudo-path-closed", "normal", value(), Line::closed()) else { return };
     let done = b.asks("testhost", &["sh", "-c", "echo must-not-run > ran.txt"]);
     let d = done.recv_timeout(LONG).expect("an answer after the key's answer");
     assert_eq!((d.code, text(&d.out), text(&d.err)), (1, String::new(), said(NOT_OPENED)));
@@ -563,14 +602,14 @@ fn a_shipped_window_asks_the_key_and_then_ends_the_request_without_starting_a_pr
 
 #[test]
 fn a_refusal_before_the_touch_reads_the_same_byte_for_byte_unless_it_is_one_of_the_six_causes() {
-    let Some(b) = bench("sudo-path-generic", "normal", VALUE, Line::open()) else { return };
+    let Some(b) = bench("sudo-path-generic", "normal", value(), Line::open()) else { return };
     let store = b.fakes.dir.join("keychain.txt");
     let open = Label::parse("sudo tester@openhost").expect("a label");
-    crate::keychain::add_open_at(&store, &mut key(), open, Secret::new(VALUE.to_vec()));
+    crate::keychain::add_open_at(&store, &mut key(), open, Secret::new(value().to_vec()));
     let other = Label::parse("sudo a@two").expect("a label");
-    stored(Job::Add { label: other, secret: Secret::new(VALUE.to_vec()), key: Some(host_key(2)) }, &store);
+    stored(Job::Add { label: other, secret: Secret::new(value().to_vec()), key: Some(host_key(2)) }, &store);
     let third = Label::parse("sudo b@two").expect("a label");
-    stored(Job::Add { label: third, secret: Secret::new(VALUE.to_vec()), key: Some(host_key(2)) }, &store);
+    stored(Job::Add { label: third, secret: Secret::new(value().to_vec()), key: Some(host_key(2)) }, &store);
     let before = std::fs::read(&store).unwrap();
 
     let one = "haetty sudo: refused: the request cannot be confirmed in this window\n";
@@ -658,14 +697,14 @@ fn a_refusal_before_the_touch_reads_the_same_byte_for_byte_unless_it_is_one_of_t
 
 #[test]
 fn a_host_that_shows_another_key_after_the_touch_gets_no_value_and_both_sides_are_told() {
-    let Some(b) = bench("sudo-path-other-key", "normal", VALUE, Line::open()) else { return };
+    let Some(b) = bench("sudo-path-other-key", "normal", value(), Line::open()) else { return };
     b.fakes.serves(&host_key(0x66));
     let other_key = "the host key of testhost is not the stored one";
     assert_eq!(b.refused("testhost", &["sh", "-c", "echo must-not-run > ran.txt"]), failed(other_key));
     let shown = b.window.says(other_key);
     assert_eq!(shown.key_asked, 1, "this is known only after the key's answer");
     assert!(b.ssh_ran() && b.fakes.lines("calls").is_empty() && !b.fakes.dir.join("ran.txt").exists());
-    assert!(!b.fakes.holds(VALUE), "the value was written nowhere");
+    assert!(!b.fakes.holds(value()), "the value was written nowhere");
     assert_eq!(b.outcomes(), [pair("testhost", "failed")]);
     b.window.gone();
 
