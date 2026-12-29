@@ -2,7 +2,7 @@
 
 What a session needs from the person, one question each: what is needed, and what follows from each answer. Work
 that is not blocked goes on meanwhile. An answered question moves, with the answer verbatim, into the record of its
-stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-12-21-decisions.md`; 24 and 25 in `history/2026-12-21-decisions-24-25.md`; 28 in `history/2026-12-23-rel121.md`; 30 in `history/2026-12-24-windows-termfolder.md`; the earlier 33 (design 20) in `history/2026-12-24-design20-decisions.md`; 32 in `history/2026-12-24-g3.md`; the later 33 (G4) in `history/2026-12-25-g4.md`; 34 in `history/2026-12-25-g5.md`; 35 (MV1) in `history/2026-12-24-mv1.md`; TV1's 33 in `history/2026-12-24-tv1.md`; TV2's 35, 39 and 61 in `history/2026-12-24-tv2.md`; 42 in `history/2026-12-24-mw1.md`; 56–60 (tab widths) in `history/2026-12-26-tabwidth.md`; 100 and 102 to 108 in `history/2026-12-27-programs.md`; stage LY's answered items (numbered 35 to 41, then 36 to 42 on its branch) in `history/2026-12-25-ly.md`; stage OQ1's answered 43 to 45 and 54 to 57 (its branch's numbers) in `history/2026-12-25-orch.md`, and its open 46 to 53 are 120 to 127 here; 81 (the Windows frames) in `history/2026-12-28-batch2.md`.
+stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-12-21-decisions.md`; 24 and 25 in `history/2026-12-21-decisions-24-25.md`; 28 in `history/2026-12-23-rel121.md`; 30 in `history/2026-12-24-windows-termfolder.md`; the earlier 33 (design 20) in `history/2026-12-24-design20-decisions.md`; 32 in `history/2026-12-24-g3.md`; the later 33 (G4) in `history/2026-12-25-g4.md`; 34 in `history/2026-12-25-g5.md`; 35 (MV1) in `history/2026-12-24-mv1.md`; TV1's 33 in `history/2026-12-24-tv1.md`; TV2's 35, 39 and 61 in `history/2026-12-24-tv2.md`; 42 in `history/2026-12-24-mw1.md`; 56–60 (tab widths) in `history/2026-12-26-tabwidth.md`; 100 and 102 to 108 in `history/2026-12-27-programs.md`; stage LY's answered items (numbered 35 to 41, then 36 to 42 on its branch) in `history/2026-12-25-ly.md`; stage OQ1's answered 43 to 45 and 54 to 57 (its branch's numbers) in `history/2026-12-25-orch.md`, and its open 46 to 53 are 120 to 127 here; 81 (the Windows frames) in `history/2026-12-28-batch2.md`; 37 (TV4's six choices, all as recommended, 2026-12-29) in `history/2026-12-25-tv4-prep.md` and design/21 §21.8.
 
 ## Open
 
@@ -114,29 +114,13 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
      record after G2.
    - Follows: (c) G4's GitLab part was checked on pauli, where glab 1.141.0 was installed on the person's request of
      2026-12-24 (`history/2026-12-25-g4.md`, "Real checks").
-37. **TV4 (Linux works the Windows PC's sessions): six choices** (2026-12-25, numbered 36 on `haetty/tv2`, chosen overnight from your list,
-   `design/21-tv4-linux-works-windows-sessions.md` §21.7, record `history/2026-12-25-tv4-prep.md`). Not started.
-   - Needed, each with the recommendation: (1) TS-W and TV4 as two stages (two); (2) a Windows host without an
-     `ssh-host.NAME.shell` line (PowerShell by the peer's OS, a written line wins); (3) an OS mark on the device row
-     (no); (4) a hint for the second Windows user's or a sleeping PC's missing listener (no new text now); (5) Claude
-     Code's observing settings on a daemon-started Windows session (check on the Windows PC first); (6) a posix-shell
-     Windows host (`shell = posix` is enough).
-   - Also: a key in Fleet or the session browser for a new session on a found device (today only the hosts view,
-     `history/2026-12-25-windows-controls-linux.md`); it would need DESIGN §2 text. Recommended: one line in Fleet's
-     hint row with `n`, proposed with its frame when you say yes.
-   - Follows: "권고대로" sets (1)–(6) as recommended; TV4 still waits for TS-W (item 11) and for TV2 on `main`.
-38. **Tailnet links: four small behaviours found overnight** (2026-12-25, numbered 37 on `haetty/tv2`, records `history/2026-12-25-tailnet-drop-tests.md`
-   and `history/2026-12-24-tv2.md` "deny closes live connections"). Nothing was changed; each is a small change with
-   its test.
-   - (a) A daemon that welcomes and then closes at once is tried again every 1 s, because a welcome resets the back
-     off (`bridges.rs` `Link::connected`). Recommended: reset only after the link stayed up 10 s.
-   - (b) A client that keeps its socket open and never reads is never dropped by the daemon (no write or idle
-     timeout). Recommended: end a tailnet client whose writer has been blocked for 60 s; local clients as now.
-   - (c) Changing `tailnet-listen` from `on` to `observe` or `off` leaves open tailnet connections until they end.
-     Recommended: the re-read closes them by the same rule as `deny`.
-   - (d) A re-read that finds tailscaled not ready leaves open connections as they are. Recommended: keep it so
-     (the list cannot be judged without the status; a stopped tailscaled ends the links anyway).
-   - Follows: "권고대로" makes (a)–(c) one small part of TV2 or the stage after it, and (d) stays.
+38. **Tailnet links: (c) only, as a change of the listener** (2026-12-25; (a), (b) and (d) answered 2026-12-29: the person's
+   "전부 승인" to the coordinator's item 87, as recommended; record `history/2026-12-30-tailnet-link.md` on `haetty/tailnet-link`).
+   - Built on `haetty/tailnet-link`: (a) a daemon that welcomes and closes at once is retried on the back off; (b) a tailnet
+     client whose writes stay blocked 60 s is closed. (d) stays as it is.
+   - Needed: (c), closing open tailnet connections when `tailnet-listen` changes from `on` to `observe` or `off`, changes
+     `reap()` in `tailnet/listener.rs`, which is treated as protected. The smallest diff (about 20 lines) is with the
+     coordinator. Follows: on "yes", it is one more commit on that branch with its test.
 40. **MW1: does a window closed while others stay open come back at the next start?** (2026-12-25, stage MW1, record
    `history/2026-12-24-mw1.md`, branch `haetty/mw1`).
    - Seen: MW1 restores every window that crashed, was killed, lost its daemon or restarted for an update. For a window

@@ -130,3 +130,19 @@ Reference frames of the Fleet rows would change in (a) to (c) only.
 5. **Claude Code's observing settings on a daemon-started session in Windows.** Recommended: check on the Windows
    PC first; decide from the result.
 6. **A write-in for a posix-shell Windows host (MSYS).** Recommended: `ssh-host.NAME.shell = posix` is enough.
+
+## 21.8 Decided 2026-12-29: all six as recommended
+
+The coordinator's question: "결재 87에서 tailnet 연결 동작 (a)–(c)를 권고대로 새 가지에 만들어 push하고, 88에서 TV4의 선택 여섯을 권고대로 정하고, …해도 될까요?" The answer, the person, 2026-12-29, in the coordinator's window, answering its open items "결재 84, 86, 87–89, 90, 91, 92, 93, 94" (the coordinator's numbers; 88 is waiting item 37 here) with "전부 승인".
+
+1. TS-W and TV4 are two stages; TV4 starts when TS-W's (a) and (b) have passed.
+2. A Windows host with no `ssh-host.NAME.shell` line gets PowerShell, judged by the host's OS; a written line always wins.
+3. No OS word or mark on the device row.
+4. No new text for the second Windows user's or a sleeping PC's missing listener; the Windows PC's log and `haetty
+   status` say it.
+5. Claude Code's observing settings on a daemon-started Windows session: checked on the Windows PC first, decided
+   from the result.
+6. A posix-shell Windows host (MSYS) is set with `ssh-host.NAME.shell = posix`.
+
+Nothing is built by this: TV4 still waits for TS-W, whose listener (`windows/2026-12-29-tn-r`) waits for the check with
+a real Tailscale (waiting item 11).
