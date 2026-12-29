@@ -34,7 +34,7 @@ Stages:
   ([record](history/2026-12-27-rel130.md)); batches 1 and 1.5 merged 12-28 ([record](history/2026-12-27-batch1.md));
   batch 2 (layout, orch) merged 12-28 ([record](history/2026-12-28-batch2.md)); batch 3 (rcproxy, close-noresize,
   G6A) 12-29 ([record](history/2026-12-29-batch3.md)); batch 4 12-29 ([record](history/2026-12-29-batch4.md));
-  batch 5 12-29 (`85749648`, protocol 39: RD1, DV1–DV3, the hand-over prototype as tests only, Windows twins and frames).
+  batch 5 (devices, RD1; protocol 39) 12-29 ([record](history/2026-12-29-batch5.md)).
   Fixes to a released version: SELF-HOSTING "Releases". Open for the person:
   [waiting-for-person.md](waiting-for-person.md), "Open".
 - **Done:** to TS, D29 to F, G1–G5 ([list](history/2026-12-27-handoff-done.md)).
