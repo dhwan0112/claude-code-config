@@ -234,6 +234,7 @@ impl Line {
             }
             Stage::Waiting { .. } if !fits => {
                 let session = std::mem::take(&mut c.session);
+                left_alone(dropped, now);
                 self.cur = None;
                 self.noted = Some(Noted { id, session, notice: Notice::only(TOO_LONG) });
                 vec![pass(id, NO_ITEM)]
@@ -1049,6 +1050,30 @@ pub mod tests {
         assert_eq!(line.gone(now, 5), [Effect::Stop]);
         asked_again(&mut line, now, 6, "s-1");
         assert_eq!(says(&line, HERE), swapped(KEYS), "only the touch brought the half second back");
+    }
+
+    #[test]
+    fn a_request_dropped_because_the_window_got_too_narrow_counts_as_an_end_without_a_touch() {
+        let narrow = Seen { cols: 5, ..HERE };
+        let t0 = Instant::now();
+        let mut line = Line::open();
+        asked_again(&mut line, t0, 1, "s-1");
+        assert_eq!(asks_the_key(&mut line, t0), None);
+        assert_eq!(asks_the_key(&mut line, at(t0, 500)), Some(1));
+        assert_eq!(line.tick(at(t0, 600), narrow), [Effect::CancelOpen], "the key window is taken back");
+        assert_eq!(line.tick(at(t0, 700), narrow), [pass(1, NO_ITEM)], "and the request is passed on");
+        asked_again(&mut line, at(t0, 800), 2, "s-1");
+        assert_eq!(line.counts(), Some(5), "no touch ended the first request: the next one waits");
+
+        let mut line = Line::open();
+        asked_again(&mut line, t0, 1, "s-1");
+        assert_eq!(asks_the_key(&mut line, t0), None, "the line is shown and the key is not asked yet");
+        assert_eq!(line.tick(at(t0, 100), narrow), [pass(1, NO_ITEM)]);
+        asked_again(&mut line, at(t0, 200), 2, "s-1");
+        assert_eq!(line.counts(), Some(5), "the same from the waiting line after it was shown");
+        assert_eq!(line.tick(at(t0, 300), narrow), [pass(2, NO_ITEM)]);
+        asked_again(&mut line, at(t0, 400), 3, "s-1");
+        assert_eq!(line.counts(), Some(10), "and each such end adds to the wait");
     }
 
     #[test]
