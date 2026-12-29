@@ -399,8 +399,8 @@ try {
 
     Write-Lf "$W\uname-answer" "MINGW64_NT-10.0 x86_64`n"
     $rWin = Call-Inst @("test-r") "`n"
-    if ($rWin.Combined.Contains("a Windows remote: not yet (PW)") -and (Copied-Items).Count -eq 0) {
-        Ok "a Windows answer is refused as not yet (PW)"
+    if ($rWin.Combined.Contains("a Windows host behind a POSIX sshd (MSYS, Cygwin) is not served") -and (Copied-Items).Count -eq 0) {
+        Ok "a Windows answer behind a POSIX sshd is refused as not served"
     } else {
         Bad "windows" $rWin.Combined
     }
