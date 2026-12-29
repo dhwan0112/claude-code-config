@@ -114,6 +114,7 @@ pub struct SshHost {
     pub dir: String,
     pub command: String,
     pub daemon: bool,
+    pub desktop: bool,
     pub shell: RemoteShell,
     pub messages: haetty_cc::msg::Mode,
     pub messages_bypass: bool,
@@ -146,6 +147,11 @@ pub struct Config {
     pub sidebar_files: bool,
     pub sidebar_workers: bool,
     pub sidebar_log: bool,
+    pub sidebar_devices: bool,
+    pub sidebar_devices_recent: usize,
+    pub sidebar_devices_grey: bool,
+    pub transfer_tool: crate::transfer::ToolSetting,
+    pub transfer_parallel: u8,
     pub sidebar_fold_empty: bool,
     pub observe_new_tabs: bool,
     pub observe_workers: bool,
@@ -224,6 +230,11 @@ impl Default for Config {
             sidebar_files: true,
             sidebar_workers: true,
             sidebar_log: true,
+            sidebar_devices: true,
+            sidebar_devices_recent: crate::devices::RECENT_DEFAULT,
+            sidebar_devices_grey: true,
+            transfer_tool: crate::transfer::ToolSetting::Auto,
+            transfer_parallel: 2,
             sidebar_fold_empty: false,
             observe_new_tabs: false,
             observe_workers: false,
@@ -769,6 +780,66 @@ pub const SETTINGS: &[Setting] = &[
         cli: true,
     },
     Setting {
+        key: "sidebar-devices",
+        kind: Kind::Bool,
+        default: "true",
+        default_note: None,
+        doc: "`true` / `false` — the Devices section under Log (favourite, connected and recent devices; a click goes to the device's tab or connects)",
+        line: "Show the Devices section.",
+        group: Group::Sidebar,
+        when: When::Live,
+        panel: true,
+        cli: true,
+    },
+    Setting {
+        key: "transfer-tool",
+        kind: Kind::Choice(&["auto", "rsync", "scp"]),
+        default: "auto",
+        default_note: None,
+        doc: "`auto` / `rsync` / `scp` — what moves files to and from a device (the Hosts screen's `s` and `g`, `haetty transfer`): auto takes rsync when this machine has it, the host's `ssh-host.NAME.shell` is `posix` and the host has it too, else scp; a Windows host always gets scp; no option that deletes is ever passed",
+        line: "What moves files to and from a device: rsync when both ends have it, else scp.",
+        group: Group::Advanced,
+        when: When::Live,
+        panel: true,
+        cli: true,
+    },
+    Setting {
+        key: "sidebar-devices-recent",
+        kind: num(0.0, 10.0, 1.0, true, false),
+        default: "3",
+        default_note: None,
+        doc: "`0`–`10` — how many devices connected in the last 14 days the Devices section shows besides the favourites (0: none)",
+        line: "Recent devices shown besides the favourites (0: none).",
+        group: Group::Sidebar,
+        when: When::Live,
+        panel: true,
+        cli: true,
+    },
+    Setting {
+        key: "sidebar-devices-colors",
+        kind: Kind::Choice(&["grey", "color"]),
+        default: "grey",
+        default_note: None,
+        doc: "`grey` / `color` — the Devices section's dots: grey (default): `●` connected, red `●` only for a question waiting for you, `✗` dropped, `·` off, so an idle screen shows no accent colour (DESIGN §2.2); color: green connected, red dropped or asking",
+        line: "The Devices dots: grey but a question's red, or green and red.",
+        group: Group::Sidebar,
+        when: When::Live,
+        panel: true,
+        cli: true,
+    },
+    Setting {
+        key: "transfer-parallel",
+        kind: num(1.0, 4.0, 1.0, true, true),
+        default: "2",
+        default_note: None,
+        doc: "1–4: how many transfers of one window run at once; the others wait in the list",
+        line: "How many file transfers of a window run at once.",
+        group: Group::Advanced,
+        when: When::Live,
+        panel: true,
+        cli: true,
+    },
+    Setting {
         key: "sidebar-fold-empty",
         kind: Kind::Choice(&["off", "on"]),
         default: "off",
@@ -1027,6 +1098,18 @@ pub const SETTINGS: &[Setting] = &[
         default_note: None,
         doc: "whether haetty may run its own daemon on the host NAME through `haetty bridge` (remote tabs, `haetty remote check NAME`); nothing of haetty is ever started on a host without `yes`, such as an HPC login node (file only, one line per host)",
         line: "Whether haetty may run its daemon on an SSH host.",
+        group: Group::Advanced,
+        when: When::NextStart,
+        panel: false,
+        cli: false,
+    },
+    Setting {
+        key: "ssh-host.NAME.desktop",
+        kind: Kind::Bool,
+        default: "no",
+        default_note: None,
+        doc: "whether the Hosts screen offers the desktop of the host NAME: one more row, `desktop`, right under its host row, and Enter on it opens the machine's screen in a tab, view only (no key and no mouse is sent to it); the host also needs `daemon = yes`, and it is the person at that machine who consents to the sharing (file only, one line per host)",
+        line: "Whether the Hosts screen offers an SSH host's desktop.",
         group: Group::Advanced,
         when: When::NextStart,
         panel: false,
@@ -1871,6 +1954,11 @@ impl Config {
             "sidebar-files" => self.sidebar_files = flag(),
             "sidebar-workers" => self.sidebar_workers = flag(),
             "sidebar-log" => self.sidebar_log = flag(),
+            "sidebar-devices" => self.sidebar_devices = flag(),
+            "sidebar-devices-recent" => self.sidebar_devices_recent = int() as usize,
+            "sidebar-devices-colors" => self.sidebar_devices_grey = text() == "grey",
+            "transfer-tool" => self.transfer_tool = crate::transfer::ToolSetting::parse(&text()).unwrap_or_default(),
+            "transfer-parallel" => self.transfer_parallel = int().clamp(1, 4) as u8,
             "sidebar-fold-empty" => self.sidebar_fold_empty = text() == "on",
             "diff-view" => {
                 self.diff_view = match text().as_str() {
@@ -2073,6 +2161,11 @@ impl Config {
             "sidebar-files" => b(self.sidebar_files),
             "sidebar-workers" => b(self.sidebar_workers),
             "sidebar-log" => b(self.sidebar_log),
+            "sidebar-devices" => b(self.sidebar_devices),
+            "sidebar-devices-recent" => self.sidebar_devices_recent.to_string(),
+            "sidebar-devices-colors" => (if self.sidebar_devices_grey { "grey" } else { "color" }).into(),
+            "transfer-tool" => self.transfer_tool.name().into(),
+            "transfer-parallel" => self.transfer_parallel.to_string(),
             "sidebar-fold-empty" => (if self.sidebar_fold_empty { "on" } else { "off" }).into(),
             "diff-view" => match self.diff_view {
                 DiffViewSetting::Auto => "auto",
@@ -2240,7 +2333,7 @@ impl Config {
         let bad = || {
             format!(
                 "unknown setting \"ssh-host.{rest}\" (ssh-host.NAME.dir, ssh-host.NAME.command, ssh-host.NAME.daemon, \
-                 ssh-host.NAME.shell, ssh-host.NAME.messages, ssh-host.NAME.messages-bypass, \
+                 ssh-host.NAME.desktop, ssh-host.NAME.shell, ssh-host.NAME.messages, ssh-host.NAME.messages-bypass, \
                  ssh-host.NAME.dispatch, ssh-host.NAME.max-workers or ssh-host.NAME.priority)"
             )
         };
@@ -2257,6 +2350,11 @@ impl Config {
                 "yes" | "true" | "1" => h.daemon = true,
                 "no" | "false" | "0" => h.daemon = false,
                 _ => return Err(format!("ssh-host.{name}.daemon is yes or no, not {v:?}")),
+            },
+            "desktop" => match v.to_lowercase().as_str() {
+                "yes" | "true" | "1" => h.desktop = true,
+                "no" | "false" | "0" => h.desktop = false,
+                _ => return Err(format!("ssh-host.{name}.desktop is yes or no, not {v:?}")),
             },
             "messages" => {
                 h.messages = haetty_cc::msg::Mode::parse(&v)
@@ -2843,6 +2941,11 @@ mod tests {
             sidebar_files: true,
             sidebar_workers: true,
             sidebar_log: true,
+            sidebar_devices: true,
+            sidebar_devices_recent: crate::devices::RECENT_DEFAULT,
+            sidebar_devices_grey: true,
+            transfer_tool: crate::transfer::ToolSetting::Auto,
+            transfer_parallel: 2,
             sidebar_fold_empty: false,
             observe_new_tabs: false,
             observe_workers: false,
@@ -2933,6 +3036,11 @@ mod tests {
             sidebar_files: true,
             sidebar_workers: true,
             sidebar_log: true,
+            sidebar_devices: true,
+            sidebar_devices_recent: crate::devices::RECENT_DEFAULT,
+            sidebar_devices_grey: true,
+            transfer_tool: crate::transfer::ToolSetting::Auto,
+            transfer_parallel: 2,
             sidebar_fold_empty: false,
             observe_new_tabs: true,
             token_status: true,
@@ -3457,6 +3565,14 @@ mod tests {
         assert_eq!(c.ssh_host("win3").shell, RemoteShell::Posix);
         assert_eq!(c.ssh_host("other"), SshHost::default());
         assert!(!c.ssh_host("hpc").daemon, "only yes lets haetty start anything there");
+        let d = c.apply_file(
+            "ssh-host.pauli.desktop = yes\nssh-host.dirac.desktop = no\nssh-host.hpc.desktop = maybe\n",
+            &mut crate::keymap::Keymap::default(),
+        );
+        assert!(c.ssh_host("pauli").desktop && !c.ssh_host("dirac").desktop && !c.ssh_host("hpc").desktop);
+        assert!(!SshHost::default().desktop, "no desktop row unless the file says yes");
+        assert_eq!(d.len(), 1, "{d:?}");
+        assert!(d[0].starts_with("line 3:") && d[0].contains("yes or no"), "{d:?}");
         assert_eq!(c.ssh_host("pauli").max_workers, None);
         assert_eq!(c.ssh_host("pauli").priority, 0);
         assert_eq!(bad.len(), 4, "{bad:?}");

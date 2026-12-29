@@ -43,6 +43,10 @@ use haetty_cc::orch::{self, WorkerState};
 
 #[path = "app_conn.rs"]
 mod app_conn;
+#[path = "app_desktop.rs"]
+mod app_desktop;
+#[path = "app_devices.rs"]
+mod app_devices;
 #[path = "app_fleet.rs"]
 mod app_fleet;
 #[path = "app_git.rs"]
@@ -79,6 +83,8 @@ mod app_sidebar;
 mod app_strip;
 #[path = "app_tabs.rs"]
 mod app_tabs;
+#[path = "app_transfer.rs"]
+mod app_transfer;
 #[path = "app_windows.rs"]
 mod app_windows;
 
@@ -108,6 +114,10 @@ fn ends_on_host(remote: bool, view: bool) -> bool {
     remote && !view
 }
 
+fn lays_out_after_close(shutting_down: bool) -> bool {
+    !shutting_down
+}
+
 fn detached_hint(host: &str) -> String {
     format!("detached · still runs on {host}")
 }
@@ -132,6 +142,8 @@ pub enum UserEvent {
     Answer(Option<String>, Box<haetty_proto::query::Answer>),
     HostSessions(String, Option<Vec<SessionInfo>>),
     Git(crate::gitscreen::Event),
+    Transfer(crate::transferrun::Event),
+    Desktop,
     Strip(crate::gitstrip::Read),
     Panel(app_panel::PanelRead),
     PanelFile(app_panel::PanelFile),
@@ -141,10 +153,11 @@ pub enum UserEvent {
 #[derive(Debug)]
 pub enum SidebarEvent {
     Record(String, Result<crate::agentview::Record, String>),
-    Hosts(Vec<crate::hosts::Host>, Option<crate::tailnet::Tailnet>),
+    Hosts(Vec<crate::hosts::Host>, Option<crate::tailnet::Tailnet>, Vec<(String, crate::hosts::Resolved)>),
     Ping(String, String),
     Tailnet(Option<crate::tailnet::Tailnet>),
     TsTried(crate::hosts::Host, bool, crate::tsway::Target, crate::tsway::Tried),
+    Devices(u64, Vec<(String, crate::hosts::Resolved)>, Vec<crate::hosts::Host>),
 }
 
 pub struct App {
@@ -201,6 +214,7 @@ struct Tab {
     patches: app_inline::TabPatches,
     remote: Option<app_remote::Remote>,
     program_status: Option<haetty_core::ProgramStatus>,
+    desktop: Option<app_desktop::DeskTab>,
     program_mark: Option<haetty_proto::wire::ProgramMark>,
     activity: Option<haetty_proto::wire::ProgramActivity>,
 }
@@ -249,6 +263,7 @@ impl Tab {
             patches: Default::default(),
             remote,
             program_status: None,
+            desktop: None,
             program_mark: None,
             activity: None,
         }
@@ -407,6 +422,9 @@ impl Tab {
     }
 
     fn name(&self) -> String {
+        if let Some(d) = &self.desktop {
+            return d.view.title();
+        }
         self.name_from(Some(self.snap.as_ref().map_or("", |s| s.title.as_str())))
     }
 
@@ -415,6 +433,9 @@ impl Tab {
     }
 
     fn bar_host(&self) -> Option<String> {
+        if self.desktop.is_some() {
+            return None;
+        }
         let h = self.host_label()?;
         let ts = self.remote.as_ref().is_some_and(|r| r.ts);
         Some(crate::tsway::host_mark(&h, ts, self.view_only()))
@@ -592,6 +613,8 @@ struct Win {
     fleet_local: Vec<SessionInfo>,
     fleet_last: std::collections::HashMap<String, app_fleet::Kept>,
     host_view: Option<crate::hostview::HostView>,
+    devices: app_devices::Devices,
+    transfers: app_transfer::Transfers,
     tailscale_change: Option<String>,
     tailscale_sudo: bool,
     sessions_index: haetty_cc::convo::Index,
@@ -877,6 +900,8 @@ impl App {
             fleet_local: Vec::new(),
             fleet_last: std::collections::HashMap::new(),
             host_view: None,
+            devices: app_devices::Devices::load(),
+            transfers: app_transfer::Transfers::default(),
             tailscale_change: None,
             tailscale_sudo: false,
             sessions_index: haetty_cc::convo::Index::default(),
@@ -1276,6 +1301,12 @@ impl Win {
     }
 
     fn view_blocks(&mut self, say: bool) -> bool {
+        if self.tab().is_desktop() {
+            if say {
+                self.desk_key();
+            }
+            return true;
+        }
         if !self.tab().view_only() {
             return false;
         }
@@ -1685,6 +1716,8 @@ impl Win {
             return;
         }
         self.tab().session.handle.focus(false);
+        let left = self.tab().uid;
+        self.devices.left(left);
         self.panes.select(self.tabs[i].uid);
         self.active = i;
         self.sel = None;
@@ -1709,6 +1742,19 @@ impl Win {
     }
 
     fn close_tab(&mut self, i: usize) {
+        if self.tabs[i].is_desktop() {
+            self.desk_close(i);
+            let t = self.tabs.remove(i);
+            self.panes.remove(t.uid);
+            drop(t);
+            if self.tabs.is_empty() {
+                self.quit = Some(0);
+                self.save_last();
+                return;
+            }
+            self.after_removal(i);
+            return;
+        }
         let far = self.tabs[i].remote.as_ref().map(|r| r.host.clone());
         let end = close_ends_session(far.is_some());
         if end && !self.shutting_down && !self.daemon_lost {
@@ -1735,13 +1781,20 @@ impl Win {
             self.save_last();
             return;
         }
+        if !lays_out_after_close(self.shutting_down) {
+            return;
+        }
         self.after_removal(i);
-        if let (Some(host), false) = (far, self.shutting_down) {
+        if let Some(host) = far {
             self.show_hint(detached_hint(crate::hosts::short(&host)));
         }
     }
 
     fn end_remote_session(&mut self) {
+        if self.tab().is_desktop() {
+            self.show_hint("a desktop has no session; Close tab closes it".to_string());
+            return;
+        }
         let remote = self.tab().remote.is_some();
         if !ends_on_host(remote, self.tab().view_only()) {
             if remote {
@@ -2193,7 +2246,8 @@ impl Win {
             return;
         }
         let id = self.tab().session.id.clone();
-        let asks = close_asks_again(self.tab().exited.is_none(), self.tab().remote.is_some());
+        let asks =
+            !self.tab().is_desktop() && close_asks_again(self.tab().exited.is_none(), self.tab().remote.is_some());
         let confirmed = close_confirmed(self.pending_close.as_ref(), &id, Instant::now());
         if !asks || confirmed {
             self.pending_close = None;
@@ -2213,6 +2267,21 @@ impl Win {
 
     fn run(&mut self, a: Action, origin: Origin) {
         log::debug!("action {}", a.name());
+        if self.tab().is_desktop()
+            && matches!(
+                a,
+                Action::DetachTab
+                    | Action::MoveTabToNewWindow
+                    | Action::StopMessages
+                    | Action::ReceiveMessages
+                    | Action::ToggleObserve
+                    | Action::DiffView
+                    | Action::MessageWorker
+            )
+        {
+            self.show_hint("a desktop tab is for looking; Close tab closes it".to_string());
+            return;
+        }
         if self.focused_empty() && app_panes::on_current_tab(a) {
             return;
         }
@@ -2235,7 +2304,11 @@ impl Win {
             Action::Copy => self.copy_selection(app_select::Target::Clipboard),
             Action::Paste => {
                 if let Some(text) = self.clipboard.get() {
-                    if self.tab().exited.is_some() || self.sidebar_keys() || self.view_blocks(true) {
+                    if (origin == Origin::Human && self.transfer_paste(&text))
+                        || self.tab().exited.is_some()
+                        || self.sidebar_keys()
+                        || self.view_blocks(true)
+                    {
                     } else if origin == Origin::Program && self.tab().asking() {
                         self.show_hint("not sent: a permission dialog is open or was just answered — type it".into());
                     } else {
@@ -2409,6 +2482,10 @@ impl Win {
             Action::Sessions => self.open_sessions(),
             Action::Connections => self.open_connections(),
             Action::Hosts => self.open_hosts(),
+            Action::DevicesPin => self.devices_pin_active(),
+            Action::TransferSend => self.transfer_open(None, true, vec![]),
+            Action::TransferGet => self.transfer_open(None, false, vec![]),
+            Action::Transfers => self.transfer_list(),
             Action::Processes => self.open_processes(),
             Action::Fleet => self.open_fleet(),
             Action::Git => self.open_git(),
@@ -2517,6 +2594,7 @@ impl Win {
             _ if self.settings_panel.is_some() => Overlay::Settings,
             _ if self.palette.is_some() => Overlay::Palette,
             _ if self.diff.is_some() && !self.dock_open() => Overlay::Diff,
+            _ if self.transfers.view.is_some() => Overlay::Transfers,
             _ if self.fleet_view.is_some() => Overlay::Fleet,
             _ if self.proc_view.is_some() => Overlay::Processes,
             _ if self.session_view.is_some() => Overlay::Sessions,
@@ -2722,6 +2800,8 @@ impl Win {
         self.measure_tabs();
         self.panel_decide();
         self.panel_prog_sync();
+        self.desk_poll();
+        self.desk_snaps();
         let (pref, split, syntax) = (self.diff_pref(), self.cfg.diff_split_cols, self.cfg.diff_syntax);
         if let Some(d) = self.diff.as_mut() {
             d.set_layout(pref, split);
@@ -2786,6 +2866,11 @@ impl Win {
             rows
         });
         let agent_rows = match (&self.lesson_view, &self.agent_view) {
+            _ if self.transfers.view.is_some() => self
+                .transfers
+                .view
+                .as_ref()
+                .map(|v| (v.draw((self.grid.cols as usize).saturating_sub(docked), area, g), None)),
             _ if self.fleet_view.is_some() => self
                 .fleet_view
                 .as_ref()
@@ -2942,11 +3027,12 @@ impl Win {
     }
 
     fn mouse_event(&self, action: MouseAction, button: Option<MouseButton>) {
+        let Some(handle) = self.tab().input_handle() else { return };
         let Some((x, y)) = self.pane_px() else { return };
         let mut m = MouseInput::at_pixel(action, button, x, y);
         m.mods = input::mods(self.mods);
         m.any_pressed = !self.held.is_empty();
-        self.handle().mouse(Origin::Human, m);
+        handle.mouse(Origin::Human, m);
     }
 
     fn keyboard(&mut self, ev: &KeyEvent) {
@@ -2999,7 +3085,9 @@ impl Win {
             }
             let action = self.keys.action(&chord);
             if action.is_none() && (self.over_terminal() || self.sidebar_keys()) {
-                let taken = if self.fleet_view.is_some() {
+                let taken = if self.transfers.view.is_some() {
+                    self.transfer_key(&chord, input::palette_text(ev.text.as_deref()))
+                } else if self.fleet_view.is_some() {
                     self.fleet_key(&chord)
                 } else if self.proc_view.is_some() {
                     self.proc_key(&chord)
@@ -3399,7 +3487,7 @@ impl Win {
                     p.query.push_str(&text);
                     p.selected = 0;
                     self.recompose();
-                } else if self.git_text(&text) || self.diff_keys() || self.sidebar_keys() {
+                } else if self.transfer_text(&text) || self.git_text(&text) || self.diff_keys() || self.sidebar_keys() {
                 } else if !text.is_empty()
                     && self.tab().exited.is_none()
                     && !self.focused_empty()
@@ -3435,21 +3523,41 @@ impl Win {
         if self.dirty.len() != snap.rows as usize {
             self.dirty = vec![true; snap.rows as usize];
         }
-        let scene = Scene {
-            snap,
-            dirty: &self.dirty,
-            full: self.full,
-            focused: self.focused,
-            preedit: self.preedit.as_ref(),
-            hover_link: self.link_hover.as_deref(),
-        };
+        let places = self.desk_places();
+        let placed: Vec<app_desktop::Placed> = places
+            .iter()
+            .filter_map(|(i, rect)| {
+                let d = self.tabs[*i].desktop.as_ref()?;
+                Some(app_desktop::Placed {
+                    desk: d.handle.as_ref()?,
+                    rect: *rect,
+                    dirty: d.dirty(),
+                    full: d.full() || !d.shown(),
+                })
+            })
+            .collect();
+        let drawn: Vec<usize> = places.iter().map(|(i, _)| *i).collect();
         let t0 = Instant::now();
-        if let Err(e) = self.renderer.render(&scene) {
-            log::error!("render: {e}");
-        }
+        app_desktop::nest(&placed, vec![], &mut |images| {
+            let scene = Scene {
+                snap,
+                dirty: &self.dirty,
+                full: self.full,
+                focused: self.focused,
+                preedit: self.preedit.as_ref(),
+                hover_link: self.link_hover.as_deref(),
+                images,
+            };
+            if let Err(e) = self.renderer.render(&scene) {
+                log::error!("render: {e}");
+            }
+        });
+        drop(placed);
+        let shown_seq = snap.seq;
+        self.desk_after_draw(&drawn);
         let took = t0.elapsed();
         log::trace!("frame drawn in {} us (full {})", took.as_micros(), self.full);
-        if let Some((at, _)) = self.key_at.filter(|(_, seq)| snap.seq > *seq) {
+        if let Some((at, _)) = self.key_at.filter(|(_, seq)| shown_seq > *seq) {
             self.key_at = None;
             let us = at.elapsed().as_micros();
             if us < 1_000_000 {
@@ -3518,8 +3626,9 @@ impl Win {
         let hint = self.hint.as_ref().filter(|_| !self.daemon_lost).map(|(_, t)| *t + CONFIRM);
         let select = self.select_tick(now);
         let links = self.links_tick(now);
+        let desk = self.desk_tick(now);
         let strip = if self.daemon_lost { None } else { self.strip_tick(now) };
-        [hint, relayout, geometry, update, sidebar, dock, procs, fleet, beat, select, links, strip]
+        [hint, relayout, geometry, update, sidebar, dock, procs, fleet, beat, select, links, strip, desk]
             .into_iter()
             .flatten()
             .min()
@@ -3736,6 +3845,7 @@ impl ApplicationHandler<UserEvent> for App {
             win.window_quits();
             win.panel_prog_end(crate::panelview::Situation::Quit);
             self.exit_code = code;
+            win.transfers_end();
             el.exit();
             return;
         }
@@ -3780,6 +3890,16 @@ impl ApplicationHandler<UserEvent> for App {
             }
             UserEvent::Git(ev) => {
                 win.git_event(ev);
+                return;
+            }
+            UserEvent::Transfer(ev) => {
+                win.transfer_event(ev);
+                return;
+            }
+            UserEvent::Desktop => {
+                if win.desk_poll() {
+                    win.recompose();
+                }
                 return;
             }
             UserEvent::Strip(read) => {
@@ -3892,6 +4012,9 @@ impl ApplicationHandler<UserEvent> for App {
                 }
                 win.gear_away(true);
             }
+            WindowEvent::DroppedFile(path) => win.transfer_dropped(path),
+            WindowEvent::HoveredFile(_) => win.transfer_hovered(false),
+            WindowEvent::HoveredFileCancelled => win.transfer_hovered(true),
             WindowEvent::RedrawRequested => win.draw(),
             WindowEvent::Resized(size) => {
                 win.resized(size);
@@ -4161,6 +4284,7 @@ fn close_window(win: &mut Win, el: &ActiveEventLoop) {
     win.log_memory();
     win.save_last();
     win.fleet_exit();
+    win.transfers_end();
     win.panel_prog_end(crate::panelview::Situation::WindowClosed);
     win.shutting_down = true;
     win.close_all_tabs();
@@ -4323,6 +4447,13 @@ mod tests {
         assert!(ends_on_host(true, false));
         assert!(!ends_on_host(true, true));
         assert!(!ends_on_host(false, false));
+    }
+
+    #[test]
+    fn a_window_close_lays_out_no_tab_between_the_detaches() {
+        use super::lays_out_after_close;
+        assert!(lays_out_after_close(false));
+        assert!(!lays_out_after_close(true));
     }
 
     #[test]

@@ -6,7 +6,7 @@ W=$HAETTY_RUN/remap; haetty_guard $W; rm -rf $W; mkdir -p $W/rt $W/cfg; chmod 70
 export HAETTY_INSTANCE=dev HAETTY_SOCKET=$W/rt/d.sock HAETTY_STATE_DIR=$W/state HAETTY_CONFIG_DIR=$W/cfg HAETTY_LOG=debug
 export HAETTY_LOG_FILE=$W/gui.log
 P=0 F=0; ok() { P=$((P+1)); echo "PASS $1"; }; bad() { F=$((F+1)); echo "FAIL $1: $2"; }
-command -v import > /dev/null || { echo "SKIP remap.sh: no import (ImageMagick)"; exit 0; }
+command -v import > /dev/null || { echo "SKIP remap.sh: no import (ImageMagick)"; echo "TOTAL remap.sh: 0 passed, 0 failed"; exit 0; }
 cat > $W/prog.sh <<'EOF'
 printf 'remap check\r\nline two\r\n\033[7m reverse \033[0m\r\n'
 exec sleep 600
@@ -45,3 +45,4 @@ done
 if [ -n "$OUT" ]; then for f in before after1; do pnmtopng $W/$f.ppm > "$OUT/remap-$f.png" 2> /dev/null; done; fi
 kill $GP; haetty_reap 20 $GP; haetty_stop_daemon "$BIN"
 echo "TOTAL remap.sh: $P passed, $F failed"
+exit $((F > 0))

@@ -282,7 +282,9 @@ impl Win {
         let (_, py) = self.layout.grid_px(self.origin(), self.mouse.x, self.mouse.y);
         let (_, top, _, _) = self.term_area();
         let up = py < (top as u32 * self.layout.cell.height) as f32;
-        self.handle().scroll(ScrollTo::Delta(if up { -1 } else { 1 }));
+        if let Some(h) = self.tab().input_handle() {
+            h.scroll(ScrollTo::Delta(if up { -1 } else { 1 }));
+        }
         self.sel_scroll = Some(now);
         Some(now + AUTOSCROLL)
     }

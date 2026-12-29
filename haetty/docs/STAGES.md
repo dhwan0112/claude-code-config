@@ -1448,6 +1448,46 @@ built form needs a sentence of §2 changed, propose it and stop. Tests: `scripts
 (the command shown equals the one run; no `-L` anywhere else in `hosts.rs`; the existing test that allows only `-t`
 stays); Windows: `ssh.exe`, unverified (PW line). Size about 200 lines.
 
+## DV. Devices in the sidebar and moving files: DV1 → DV2 (the person's text of 2026-12-27); MW3 later
+
+The person's text, 2026-12-27 (Korean, summarised in [design/30](design/30-devices-and-transfers.md), the start):
+the other devices' connection state under the sidebar's Log, favourites, connecting by a click; sending and getting
+files and folders with the system's `scp` and `rsync`; and, for later only, easier several windows. Built on
+`haetty/devices` without stopping for the pictures; the merge into `main`, the DESIGN §2 sentences
+(design/30 §30.7), reference frames and any protected-area change are the person's after the pictures.
+
+### DV1. The Devices section (points 1 and 2)
+
+design/30 §30.2: one device per line, a dot whose colour comes from one table (green connected, red dropped or waiting
+for the person's answer, grey off or not connected; the person's first reading, kept easy to change), favourites
+pinned by the person, the recent devices suggested and not pinned, a click goes to the device's tab or connects as the
+Hosts screen's Enter, no ssh connection made for the section, the space steps when the sidebar is short.
+
+### DV2. Moving files (point 2)
+
+design/30 §30.3: the send and get form from the Hosts screen (`s`, `g`), the Devices section and the palette; rsync
+when both ends have it, else scp (Windows with scp alone); one check before the start, asking before anything of the
+same name is replaced; progress, cancel, done, failed; the recent folders; dropped files on Windows and X11 (Wayland:
+the form's field, winit has no drop there); never a deleting option; passwords and keys stay ssh's (`BatchMode`, and a
+tab where ssh may ask).
+
+### DV3. The rsync count of what a replace overwrites (design/30 §30.3.2)
+
+The step §30.3.2 left for after DV2, needing no decision: when rsync is the tool and a name that exists is a folder,
+a dry run with BatchMode counts the files `y` would replace, and the question says so, in the window and in
+`haetty transfer --ask`. The answer never waits for it. Also: a question too wide for its keys keeps the question in
+view (the keys are on the last row). Assigned by the coordinating session on 2026-12-27 after the person's
+"모든 세션이 동시에" instruction.
+
+### MW3 (later, not started): several windows made easier
+
+The person, 2026-12-27: "여러 창을 더 간편하게 띄우고 다루는 기능" (opening and handling several windows more easily), to be
+written down for later and not built now. Starting points: design/20 §20.5 (one process per window, moving tabs and
+panes between windows, tab sets of several windows, monitors and positions) and MW1–MW2 of PV; `haetty/sysbar-nw`'s
+`NewWindow` action (Ctrl+Shift+Enter, not on `main`). Open for the person when it starts: a window list in the palette
+or the sidebar, moving a tab to another open window, saving and restoring the windows' places, one key to tile them.
+Not started until the person says so.
+
 ## PV. Other devices' sessions, panes, several windows: TV0 → MV1 → TV1 → TV2 → MW1 → MV2 → TV3 → MW2 (the person's decisions of 2026-12-24)
 
 The person's words are in [history/2026-12-24-design20-decisions.md](history/2026-12-24-design20-decisions.md) ("전부
@@ -1507,6 +1547,47 @@ The person, 2026-12-25: "나중에는 내가 반대로도 할 수 있게" (the r
 11: the Windows PC's run of its list) and TV2 is on `main`: a Linux window finds the Windows PC, opens, types in and
 answers its sessions under the same allow entries and rights. What is missing, the checks and the order:
 [history/2026-12-25-tv4-plan.md](history/2026-12-25-tv4-plan.md). Not started until the person says so.
+
+## RD. The desktops of the person's Linux machines in a tab: RD0 → RD1 → RD2 → RD3 (point 2; the person's text of 2026-12-26)
+
+**Problem** (the person, 2026-12-26): from the Windows PC, the remote desktops of the Linux laptops are too slow, each
+machine needs a different program, and each opens a window of its own.
+
+**Goal:** a haetty tab or a pane of a split (MV1) shows the desktop of kramers (Ubuntu 26.04) or pauli (Xubuntu) and
+lets the person work on it. Choosing a machine on the Hosts screen opens it; nothing opens on an event.
+
+**Constraints**
+- RULES #5: no webview, no wgpu, no general UI framework; the desktop is drawn by haetty's own renderer.
+- One executable per platform: nothing to install beside haetty on the viewing side; on the machine shown, at most
+  what the chosen way needs and RD0 names.
+- No credentials handled (NORTH-STAR, "Conditions that stay"): haetty never asks for, stores or passes a password,
+  a key or a token of a remote desktop server; a login is that server's own or the machine's.
+- RULES #3: viewing from Linux works too, or a fallback is written down and tested before RD1 is merged.
+- Input to another machine's desktop (keyboard, mouse, clipboard) is a **new protected area**: nothing of it is built
+  before the person approves its rules (who may send input, from which role and link, how it is seen and stopped).
+
+**RD0. Survey and measurements (documents only; done 2026-12-27 on `haetty/rd0`: [design/28](design/28-remote-desktops.md), waiting items 62–65).** A record in `docs/history/` and a design file in `docs/design/`;
+no code, nothing installed or turned on on either machine without the person's word, the measurements read only.
+- For each of kramers and pauli: the session type (Wayland or X11, the desktop and its version), the remote desktop
+  servers present and on, and why today's remote desktop is slow (codec, resolution, scaling, the path: tailnet
+  direct or relayed, bandwidth, CPU on both ends).
+- Two candidates, compared on latency (input to screen), bandwidth for a still and a moving desktop, CPU on both
+  ends, the executable's size added, Windows and Linux viewing, Wayland and X11, and what each needs on the machine
+  shown:
+  - (a) a Rust RDP or VNC client in haetty that attaches to a remote desktop server already on the machine (its
+    crates checked against RULES #5, the licence list and one executable);
+  - (b) the haetty daemon there captures the screen itself (PipeWire's screen cast portal on Wayland, the X server
+    on X11) and sends it over the existing tailnet or bridge link (a protocol change).
+- One recommendation with its reasons, the size and risks of RD1–RD3, the protocol number it would need, and the
+  questions for the person in `waiting-for-person.md`.
+
+**RD1. View only.** The chosen way in a tab and in a pane, opened from the Hosts screen; no input reaches the machine.
+**RD2. Keyboard and mouse** (only after the protected-area approval above). **RD3. Clipboard, resizing, several
+machines at once.** RD1 starts only after the person approves RD0's result; each stage brings its DESIGN §2 sentences
+and new reference frames to the person first.
+
+**Order:** after the PV stages already decided (TV1 … MW2, FP, TS-W), before PW. Whether RD comes earlier is the
+person's choice.
 
 ## PW. Windows catch-up (last)
 

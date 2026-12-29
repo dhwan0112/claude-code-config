@@ -8,6 +8,7 @@ points it moves forward. The stage list (P0–P9) is in [HANDOFF.md](HANDOFF.md)
 1. **UI and UX after OpenCode's full TUI IDE.** What the person liked most there: session management, the ease of
    connecting other tools, the sidebar, and the side-by-side diff seen right next to the chat.
 2. **SSH and Tailscale made easy.**
+   The desktops of the person's Linux machines in a haetty tab or pane, opened from the Hosts screen: stage RD ([STAGES.md](STAGES.md) "RD"; RD0, a survey, first).
 3. **Optimised for Claude Code**, above all for many jobs at once (orchestration).
 4. **Working with other tools.**
 

@@ -241,7 +241,7 @@ impl Win {
             self.tabs.iter().map(|t| grid_with(&g, f, self.pane_or_focus(t.uid), t.integrated)).collect();
         for (t, g) in self.tabs.iter_mut().zip(grids) {
             let Some(g) = g else { continue };
-            if t.size != g && t.exited.is_none() && !t.view_only() {
+            if t.size != g && t.exited.is_none() && !t.view_only() && !t.is_desktop() {
                 log::debug!("resize session {} to {}x{}", t.session.id, g.cols, g.rows);
                 t.session.handle.resize(g);
                 t.size = g;
@@ -253,7 +253,7 @@ impl Win {
         self.recompose();
     }
 
-    fn body_in(&self, g: &Geo, pane: usize) -> Option<Rect> {
+    pub(super) fn body_in(&self, g: &Geo, pane: usize) -> Option<Rect> {
         let r = g.rect(pane)?;
         let integrated =
             self.panes.active_of(pane).and_then(|u| self.index_of(u)).is_some_and(|i| self.tabs[i].integrated);
@@ -539,7 +539,8 @@ impl Win {
             && self.settings_panel.is_none();
         let lines = input::wheel_lines(n, tracking);
         log::debug!("wheel {delta:?} -> {n} notches, {lines} lines at {col},{row}");
-        self.tabs[i].session.handle.wheel(Origin::Human, lines, col, row, input::mods(self.mods));
+        let Some(handle) = self.tabs[i].input_handle() else { return };
+        handle.wheel(Origin::Human, lines, col, row, input::mods(self.mods));
     }
 
     pub(super) fn pane_column(&self, i: usize) -> u8 {
@@ -729,6 +730,17 @@ mod tests {
         assert_eq!((first[0].cols, first[0].rows), (99, 29));
         assert_eq!((first[4].cols, first[4].rows), (100, 30));
         assert_eq!(p.focused_tab(), Some(5));
+    }
+
+    #[test]
+    fn closing_the_second_tab_of_one_pane_gives_the_other_the_tab_row() {
+        let f = frame(120, 30);
+        let mut p = Panes::default();
+        p.add(1);
+        p.add(2);
+        assert_eq!(grid_with(&geo_with(&p, f), f, 0, false).map(|g| g.rows), Some(29));
+        assert!(p.remove(2));
+        assert_eq!(grid_with(&geo_with(&p, f), f, 0, false).map(|g| g.rows), Some(30));
     }
 
     #[test]
