@@ -5,8 +5,8 @@
 **Fixed (Linux):** the sidebar's line "claude is running without haetty's integration" and the tab's Claude mark never
 came for a `claude` started in a shell tab past haetty's proxy. A window's tabs were attached without their shell's
 process id, so the check had nothing to look at. A local tab now takes the id from the daemon's session list; a remote
-tab still has none (the id belongs to the other machine). No protocol change. Windows shows no such line yet, so
-nothing changes there.
+tab still has none (the id belongs to the other machine). No protocol change. Windows needs the
+same id for its own check.
 
 ## After 0.13.0, on `main`, not released: `claude remote-control` in a haetty tab (rcproxy)
 
@@ -59,7 +59,8 @@ change. Nothing visible changes; remote repositories are never written. Record `
   change, no new crate), the image path through the same test as everywhere, the npm form by the command line of the
   `node`. haetty's own proxy and what it started never count. Not seen: a claude in another console window, in
   `wsl.exe` or over `ssh`, or below a process that has ended. Linux unchanged. The decision's tests
-  pass on Windows, one of them on real processes. `sessions.ps1` was not run yet.
+  pass on Windows, one of them on real processes. `sessions.ps1` passes
+  (49 of 49, three times).
 
 ## After 0.13.0, on `main`, not released: a queue of tasks, `haetty orch` (stage OQ1, off by default)
 

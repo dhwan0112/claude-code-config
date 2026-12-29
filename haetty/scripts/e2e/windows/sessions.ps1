@@ -306,10 +306,10 @@ Test-SessionsCli
 $C3 = Cid 3; $C4 = Cid 4; $C6 = Cid 6
 Open-Gui 160 32 "cmd.exe" @("/k") ($script:Folders[2])
 if ((Running-Count) -eq 1) { Ok "a window with a cmd tab in the project gamma" } else { Bad "window" "$(Running-Count) running sessions" }
+$GAMMA = JV ((Read-List).order | Where-Object { (JV $_ "project") -ceq $script:Folders[2] } | Select-Object -First 1) "id"
 New-Item -ItemType Directory -Force "$W\bin2" | Out-Null
 Copy-Item -LiteralPath "$env:SystemRoot\System32\cmd.exe" -Destination "$W\bin2\claude.exe"
 Keys (('"' + "$W\bin2\claude.exe" + '" /k') -replace '[+^%~(){}\[\]]', '{$0}') 300; Keys "{ENTER}" 1000
-$GAMMA = JV ((Read-List).order | Where-Object { (JV $_ "project") -ceq $script:Folders[2] } | Select-Object -First 1) "id"
 if (Wait-Until { (Conv-Field $GAMMA "state") -ceq "integration off" } 20000) { Ok "a claude outside the proxy in the shell tab: its project's newest conversation shows integration off" } else { Bad "unintegrated" (Conv-Field $GAMMA "state") }
 
 Keys "^+o"

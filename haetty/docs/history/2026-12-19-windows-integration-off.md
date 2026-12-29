@@ -100,3 +100,21 @@ Branch `windows/2026-12-29-intoff-r`: `main` at `f3ff0553` with this branch merg
   npm form of Claude Code (a `node` image).
 - Fixed after a review: once the last plain local shell tab was gone, `fg_scan_tick` kept returning a time in the past, so
   the window's loop did not sleep while the sidebar showed. `next_look` never returns a past time; it has a unit test.
+
+## The first run in a window, 2026-12-29 (Windows PC)
+
+Branch `windows/2026-12-29-win-old3-fix`, release build.
+
+- The window never showed the state: its tabs were attached without a process id, so `fg_targets` left every tab out, no
+  scan started, and Enter on the conversation started a second claude. `haetty sessions` was right, since it takes the
+  id from the daemon's list. Fixed by `windows/2026-12-29-window-pid` (`attach_local` takes the id from that same list;
+  no protocol change). An ended tab is not looked at and keeps no mark.
+- `sessions.ps1` picked the project's newest conversation after the claude had started, when that row no longer names
+  its project, and so waited on the next one. It picks it before. Three runs: 49 passed, 0 failed each. The sidebar's
+  line was seen in a picture of the window.
+- The loop that did not sleep (`next_look`): with both plain shells of a window ended, 99.5 % of a core without that fix
+  and 0 % with it, over 15 s; with the shells running 0.7 % and 0.5 %.
+- Known: with `claude-integration = off` haetty's proxy is not on `PATH`, so a claude there counts too, and the line's
+  reason (PATH, an absolute path or an alias) is then wrong. By reading: a claude through the proxy never counts, also
+  not `-p`, `mcp` or `remote-control`, because the proxy stays its parent and nothing below the proxy is looked at.
+- Not run: the npm form (a `node` image), a tab with the real Claude Code.
