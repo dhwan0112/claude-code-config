@@ -26,7 +26,7 @@ nothing was run. State: `main` at `f579576` (the 0.10.0 candidate `04b1b9b` plus
 | A program started at the instant a remote tab's `ssh.exe` starts keeps the link open | CHANGELOG 0.10.0 known problems | medium | `windows/2026-12-29-sshlink-r`, not merged |
 | A tab closed as its shell starts a program leaves the program and a console host (`0xC0000142`) | CHANGELOG 0.10.0 known problems; `haetty-pty` | large, needs runs on Windows | open |
 | R6: the relay and the `attach` example need a named-pipe endpoint | HANDOFF PW "R6" | medium | already done by PW6 (`4b85815`, `012dc5b`: `bridge-measure.ps1` with a C# named-pipe relay; `attach` and `latency` take a pipe name); nothing left to build, see [2026-12-18-windows-r6-pipe.md](2026-12-18-windows-r6-pipe.md) |
-| A Windows host as a `remote install` target ("a Windows remote: not yet (PW)") | `haetty-gui/src/remote_install.rs` | medium–large | decided 2026-12-19 (C 7): bridge-only, not built; README says so. To do, small: the refusal's "not yet (PW)" reads as if it were coming; reworded on `windows/2026-12-29-choices-r`, not merged |
+| A Windows host as a `remote install` target ("a Windows remote: not yet (PW)") | `haetty-gui/src/remote_install.rs` | medium–large | decided 2026-12-19 (C 7): bridge-only; reopened and decided anew 2026-12-29 (item 128, `9be8a192`): built on `windows/2026-12-29-remote-install-win-ps1`, not merged |
 | The integrated title and tab look on Windows (falls back to Native) | `haetty-gui/src/config.rs` ("not on Windows yet") | medium | decided 2026-12-19 (C 8): keep Native, not built; README says `integrated` means `native` on Windows |
 | Shell integration in PowerShell and cmd | `haetty-gui` shell integration, the injected environment (protected), HANDOFF PW | large | decided 2026-12-19 (C 6): say "not on Windows" now (README does: Git Bash only), build later. To do: the sidebar hint's wording for those shells (what it says today was not read) |
 | Copy-on-select on Windows copies nothing (`true` has no primary selection there) | `haetty-gui` selection, README's `copy-on-select` row | small | decided 2026-12-19 (C 9): to the clipboard, as on Linux; built on `windows/2026-12-29-choices-r`, not merged. README's row changes with it |
@@ -84,7 +84,7 @@ Decisions (answered 2026-12-19, "전부 권고대로": each with its consequence
 6. Shell integration in PowerShell and cmd: build it, or say "not on Windows" in README and the sidebar hint.
    Decided: say "not on Windows" now, build later.
 7. Is a Windows machine to become a `remote install` target, or does it stay bridge-only.
-   Decided: bridge-only.
+   Decided: bridge-only. Reopened 2026-12-29 (item 128): a target; section A's row.
 8. The integrated title and tab look on Windows: build it, or keep Native.
    Decided: keep Native.
 9. Copy-on-select on Windows: to the clipboard, or nothing.

@@ -60,7 +60,7 @@ runs on Windows in an isolated environment (`docs/dev-commands.md`, "Building on
 (`tabs`, `orchestrator`, `settings`, `diff`, `sidebar`, `coordinator`, `select`, `inline-diff`, `messages`,
 `title-save`, `real-claude-check`, `lessons`, `sessions`, `connections`, `update`, `soak`; shared helpers in `lib.ps1`, `count.ps1` (the pass and fail counts),
 `kit.ps1`, `idle.ps1`) run
-one after another, those that need the desktop in use after 120 s without input, from
+one after another, each after 120 s without input, from
 `pwsh -NoProfile -ExecutionPolicy Bypass -File tools\windows-catchup.ps1` (result: `%PUBLIC%\haetty-catchup\latest.txt`;
 `-DryRun`, `-Only a,b`, `-NoBuild`). The night run, the hour of `soak` on a commit it builds itself, is
 `pwsh -NoProfile -ExecutionPolicy Bypass -File tools\overnight-soak.ps1` (no WSL; result:

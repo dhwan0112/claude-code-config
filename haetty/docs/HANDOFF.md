@@ -51,9 +51,10 @@ Stages:
   Windows: 1900 unit and 231 integration tests, 45 e2e scripts (1155 checks), 0 failed; not run: `soak`, `update`, `remote-install`,
   `bridge-measure`, a real claude, the scripts that need the desktop in use.
   - Reference frames: every Linux scene has its Windows frame (`392c8dd8`, `9bcce866`).
-  - Pushed, not merged: `windows/2026-12-29-` `intoff-r` (`integration off`), `choices-r` (tray balloon,
-    `copy-on-select`), `sshlink-r`, `tn-r` (the tailnet listener), `twin-git-remote`,
-    `twin-panel`, `twin-panel-prog`, `twin-measure-panel`.
+  - Pushed, not merged: `windows/2026-12-29-` `intoff-r` (`integration off`; it shows only with
+    `window-pid`), `choices-r` (tray balloon, `copy-on-select`), `sshlink-r`, `win-old3` (these but `window-pid`,
+    stacked), `tn-r` (the tailnet listener), `remote-install-win-ps1` (a Windows host as a `remote install` target),
+    `frames-desk21`, `tasks-parallel-test`, `twin-git-remote`, `twin-panel`, `twin-panel-prog`, `twin-measure-panel`.
   - Twin still missing: `tailnet.sh` (after `tn-r`); which scripts need none and why:
     [windows-left](history/2026-12-17-windows-left.md) section B.
   - Left: the catch-up on a build of the final tip by the person (`windows-catchup.ps1`, which refuses to start
