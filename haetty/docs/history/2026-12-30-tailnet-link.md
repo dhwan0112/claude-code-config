@@ -20,3 +20,25 @@ back to 0. `tries` is untouched, so the waits after failed attempts (1, 2, 4 …
 Test `bridges::tests::a_daemon_that_welcomes_and_closes_at_once_is_tried_on_the_back_off_until_a_link_stays_up_ten_seconds`
 (1, 2, 4, 8, 16, 30, 30 s; 1 s after 10 s up; 1 s after Enter). Before the change it failed at the second drop (1 s
 instead of 2 s); after it, it and the other 14 `bridges::` tests pass.
+
+## (b) A tailnet client that never reads
+
+The daemon's writer thread for a client had no time limit, so a tailnet client that kept its socket open and stopped
+reading kept its writer blocked forever. `client_reader` (`lib.rs`) now gives a tailnet client's stream a 60 s write
+limit (`TAILNET_WRITE_WITHIN`), through `Stream::set_write_timeout` (`haetty-proto` `transport.rs`, which keeps the
+shared socket of `tcp_shared`); a write that stays blocked fails, the writer shuts the stream down, and the client is
+gone. Local clients and the ssh bridge are not limited. `tailnet/listener.rs` is not touched.
+
+Test `tests/tailnet.rs::a_tailnet_client_whose_writer_stays_blocked_is_dropped_and_the_others_go_on` (limit 1.5 s
+through `HAETTY_TEST_TAILNET_WRITE_MS`): a 400 × 120 session of changing text, a client with a small receive buffer
+that attaches and asks for frames without reading them. Its first form (a small ticking session, 200 requests) passed
+without blocking the writer at all: Linux grows the send buffer to 4 MB, so it was rewritten with large frames. Before
+the change it failed (the stuck client still attached after 20 s); after it, 3 of 3 runs passed in about 4.7 s, and
+`tests/tailnet.rs` passes 37, 1 ignored.
+
+## (c) Not committed: it changes the listener
+
+(c) (closing open tailnet connections when `tailnet-listen` changes from `on` to `observe` or `off`) is in
+`tailnet/listener.rs` `reap()`: it returns at once when the mode is `off`, and a connection's observe-only flag is the
+one it had when it connected. That file is treated as protected, so the change went to the coordinator as a diff for
+the person, and is not on this branch.

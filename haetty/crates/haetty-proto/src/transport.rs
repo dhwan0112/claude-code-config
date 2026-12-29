@@ -435,6 +435,7 @@ struct Pipes {
     w: Writer,
     ender: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     pid: Option<u32>,
+    tcp: Option<Arc<std::net::TcpStream>>,
 }
 
 impl Pipes {
@@ -478,8 +479,13 @@ impl From<Local> for Stream {
 
 impl Stream {
     pub fn pipes(r: impl Read + Send + 'static, w: impl Write + Send + 'static) -> Stream {
-        let p =
-            Pipes { r: Mutex::new(Box::new(r)), w: Mutex::new(Some(Box::new(w))), ender: Mutex::new(None), pid: None };
+        let p = Pipes {
+            r: Mutex::new(Box::new(r)),
+            w: Mutex::new(Some(Box::new(w))),
+            ender: Mutex::new(None),
+            pid: None,
+            tcp: None,
+        };
         Stream(Inner::Pipes(Arc::new(p)))
     }
 
@@ -493,11 +499,13 @@ impl Stream {
             w: Mutex::new(Some(Box::new(w))),
             ender: Mutex::new(Some(ender)),
             pid: None,
+            tcp: None,
         };
         Ok(Stream(Inner::Pipes(Arc::new(p))))
     }
 
     pub fn tcp_shared(s: Arc<std::net::TcpStream>) -> Stream {
+        let tcp = s.clone();
         let (r, w, end) = (SharedTcp(s.clone()), SharedTcp(s.clone()), s);
         let ender: Box<dyn FnOnce() + Send> = Box::new(move || {
             let _ = end.shutdown(std::net::Shutdown::Both);
@@ -507,6 +515,7 @@ impl Stream {
             w: Mutex::new(Some(Box::new(w))),
             ender: Mutex::new(Some(ender)),
             pid: None,
+            tcp: Some(tcp),
         };
         Stream(Inner::Pipes(Arc::new(p)))
     }
@@ -536,6 +545,7 @@ impl Stream {
             w: Mutex::new(Some(Box::new(w))),
             ender: Mutex::new(Some(ender)),
             pid: Some(pid),
+            tcp: None,
         };
         Stream(Inner::Pipes(Arc::new(p)))
     }
@@ -558,6 +568,16 @@ impl Stream {
         match &self.0 {
             Inner::Local(l) => l.shutdown(),
             Inner::Pipes(p) => p.end(),
+        }
+    }
+
+    pub fn set_write_timeout(&self, limit: Option<Duration>) -> io::Result<()> {
+        match &self.0 {
+            Inner::Pipes(p) => match &p.tcp {
+                Some(t) => t.set_write_timeout(limit),
+                None => Err(io::ErrorKind::Unsupported.into()),
+            },
+            Inner::Local(_) => Err(io::ErrorKind::Unsupported.into()),
         }
     }
 }

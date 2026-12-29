@@ -6,6 +6,8 @@ The person's answer of 2026-12-29 ("전부 승인", the coordinator's item 87: (
 is). No protocol change, no screen. Record `docs/history/2026-12-30-tailnet-link.md`.
 - **A daemon that welcomes the window and closes at once is no longer tried every second:** the waits grow 1, 2, 4,
   8, 16, 30 s with each such drop, and start over after a link stayed up 10 s (or on Enter).
+- **A tailnet client that stops reading is closed:** when the daemon's writes to it stay blocked for 60 s, the
+  connection ends and its sessions run on for everyone else. Local clients and the ssh bridge are as before.
 
 ## After 0.13.0, on `main`, not released: the tailnet listener and `tailnet-setup` on Windows (stage WTN)
 

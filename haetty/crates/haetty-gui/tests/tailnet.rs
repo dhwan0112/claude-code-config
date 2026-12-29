@@ -1580,6 +1580,47 @@ fn a_tailnet_client_that_stops_reading_does_not_stall_the_others_and_leaves_noth
 }
 
 #[test]
+fn a_tailnet_client_whose_writer_stays_blocked_is_dropped_and_the_others_go_on() {
+    let mut plan = Plan::new("ts-drop-blocked");
+    plan.daemon_env = vec![("HAETTY_TEST_TAILNET_WRITE_MS", "1500")];
+    let rig = start(plan);
+    rig.listening();
+    let local = rig.local();
+    let id = local.create(screenfuls()).unwrap();
+    let watcher = local.attach(&id, None).unwrap();
+    let mut stuck = rig.welcomed("127.0.0.3", Role::Control);
+    small_receive_buffer(&stuck);
+    write_msg(&mut stuck, &ClientMsg::Attach { session: id.clone() }).unwrap();
+    wait_attached(&local, &id, 2);
+    let end = Instant::now() + Duration::from_secs(30);
+    let mut asked = 0u32;
+    while Instant::now() < end && (!asked.is_multiple_of(20) || attached_to(&local, &id) == 2) {
+        if write_msg(&mut stuck, &ClientMsg::NextFrame { session: id.clone() }).is_err() {
+            break;
+        }
+        asked += 1;
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    wait_attached(&local, &id, 1);
+    let seen = watcher.handle.snapshot().unwrap().text();
+    haetty_testkit::wait_until("the watcher goes on", Duration::from_secs(20), || {
+        watcher.handle.snapshot().is_some_and(|s| s.text() != seen)
+    });
+    assert!(local.list_sessions().unwrap().iter().any(|i| i.id == id));
+    drop(stuck);
+}
+
+fn screenfuls() -> haetty_proto::wire::CreateSpec {
+    let mut s = run(
+        "while :; do head -c 30000 /dev/urandom | base64 -w 398; done",
+        "while ($true) { -join (1..398 | ForEach-Object { [char](65 + (Get-Random 26)) }) }",
+    );
+    s.size.cols = 400;
+    s.size.rows = 120;
+    s
+}
+
+#[test]
 fn repeated_drops_of_every_kind_leave_no_client_thread_or_descriptor_behind() {
     let rig = start(Plan::new("ts-drop-repeat"));
     rig.listening();
