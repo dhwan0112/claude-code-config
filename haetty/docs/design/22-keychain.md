@@ -70,6 +70,7 @@ now is on another machine. The first draft left that case out (its §22.4 point 
 | A remote party (bridge, tailnet, MCP, `haetty send`) | send messages through the roles it is given | a request only asks; it is shown, never filled without the person (§22.4) |
 | A wrong guess about the prompt | a password typed into an OTP, a host-key or a passphrase question | haetty fills only processes it started, at the prompt it set itself (sudo) or on an allow-listed line of its own ssh (§22.7) |
 | A program that makes a security-key or Hello window appear | have the person approve a gesture meant for something else | haetty's own line shows what is being confirmed, just before the window; a window without that line is not haetty's (R1, R6) |
+| A program that asks, withdraws and asks again | show a harmless command, end its request when the person reaches for the key (a requester that goes away ends its request), and at once put another command on the line, so that a hand already moving confirms a command nobody read | the first key window is taken back and its late answer counts for nothing; the next request of that tab within 10 minutes is drawn at once, says `a new command · the key is asked in N s`, and its key window opens only after the line was seen for 5 s, doubled with each such end up to 60 s (§22.4 point 3, R10) |
 | Another user of the machine | open the socket | the socket's permissions (unchanged) |
 | The person's own mistake | confirm a command that was not read | the full command on the line; no key of the keyboard confirms, and Windows' security-key window opens only after the line was seen for half a second in the focused window (§22.4 point 3, §22.8) |
 
@@ -106,7 +107,12 @@ Mac are open.
    at once.
 3. **The gesture** (decided 2026-12-27). The person confirms with the YubiKey in Windows' own window. There is no `y`
    and no other key: Windows' window opens after the line has been seen for half a second in the focused window, and
-   it is taken back when the line is no longer drawn. Esc refuses.
+   it is taken back when the line is no longer drawn. Esc refuses. After a request of a tab ended without the
+   person's act (its requester went away, or 2 minutes passed), the next request of that tab within 10 minutes
+   waits longer (decided 2026-12-29, item 86, way (a); R10): its line is drawn at once and says `a new command ·
+   the key is asked in N s`, and Windows' window opens only after that line was seen for 5 s without a break, then
+   10, 20, 40 and at most 60 s. A touch that counts, a cancel in Windows' window, Esc, or 10 minutes without such
+   an end bring the half second back.
 4. **The run** (decided 2026-12-27; written for tests only, see "The state of the run" below). After the key's answer
    the window asks the daemon for the run and starts only when the daemon grants it to this one window. It then starts
    the system's ssh as "The connection of a run" below says, with `LINE` as the remote command. `LINE` is all the
@@ -790,6 +796,23 @@ The YubiKey the person has replaces "until a YubiKey" in point 2.
   no touch; the requester may read `ran` with made-up output, and the event log may say `ran`. A program of the
   login can already write to that tab and to the requester's files, so this adds little, but an answer of `haetty
   sudo` is not proof that sudo ran.
+- **R10. Cancel and replace** (found 2026-12-29 by the independent read of `69a7f80a`; way (a) of item 86 built the
+  same day, `b00683fd`). A requester can end its own request when the person reaches for the key and put another
+  command on the line. The next request of that tab now waits (§22.4 point 3), so the new command is on the screen
+  for at least 5 s before a touch can count. What is left:
+  - Known limit: the wait belongs to the tab, so a request of another tab does not wait. No message of the daemon
+    makes a window show another tab, and a tab whose session another client ended stays shown. But a program of
+    the login can send the keys that change the tab and ask from there, and it can start another haetty window,
+    which is a process with a line and a count of its own. Counting per window would close the first at the price
+    of a wait in tabs that did nothing; only a count kept by the daemon would close the second.
+  - Known limit: an end by Esc, or by Windows' window closing without an answer, is taken as the person's act: the window cannot
+    tell a typed Esc from a sent one, and is told only whether the key gave an answer. A program of the login that
+    can send an Esc or close that window ends the first request "by the person" and gets the half second for the
+    next. Letting only a touch end the wait would close this; it is wider than way (a) and is the person's choice.
+  - A window is told that a request is gone, not why. A window in which the person neither touched nor pressed Esc
+    counts an end the person made in another window as one without their act, and waits where it need not.
+  - While the run is closed in a shipped build nothing is at stake: a confirmed request ends with "the run is not
+    opened yet". From the commit that opens the run, a command the person did not read could run as root.
 
 ## 22.14 KC0, the check, and the stages
 
