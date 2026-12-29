@@ -1,0 +1,92 @@
+# A panel program ended in its first moments stayed behind on Windows (2026-12-29)
+
+Branch `windows/2026-12-29-panel-prog-end`, on `main` `ba35c06d`. Found by the `wt-rd2` session while writing the
+Windows twin of `panel-prog.sh`; given to this session by the coordinating session. Not merged by this session: the
+merge is the person's.
+
+## What was seen
+
+On a release build of `5b0ea439`, a panel program that was ended right after its start stayed: the log said "panel
+program ended", yet the program and its `OpenConsole.exe` were still below the window's `haetty.exe` 12 s later and
+10 s after the window had closed; the program had no children. All four that ended before their first screen ("0
+snapshots taken") stayed; none that ended later did. Rates then: 2 of 16 when the panel was folded as the start showed
+in the log, 1 of 24 when the show and fold keys were sent together, 0 of 304 with the fold 0.1 s later.
+
+## The cause
+
+Windows' pseudo console ends the programs that are connected to it at the moment it closes. A program that is still
+connecting at that moment finishes connecting to a host that has already handled the close, and nothing tells it:
+the close is lost for good. This is the close race of a session's first moments that PW5 measured on 2026-12-07
+("The close race", `2026-12-06-pw5.md`; not fixed then, by the person's decision of that day, and measured since by
+`crates/haetty-pty/examples/close_race.rs`). A panel program meets it more easily than a tab, because a fold, a view
+change or a closing window can end it in the instant it starts.
+
+Counted again here in haetty-pty with no window (a temporary test, not committed; `cmd /c ping`, the console closed
+0, 1, 2, 3, 5, 8, 12, 16 and 20 ms after the start, eight times each):
+
+| Console host | a program left, before | with `end_grace` 400 ms |
+|---|---|---|
+| in-box | 33 of 72 | 0 of 72 |
+| embedded OpenConsole 1.25 | 31 of 72 | 0 of 72 |
+
+A first run with twelve closes per delay: in-box 0 left at 0 ms (every start failed with 0xC0000142), 12 of 12 left
+at 2 ms, 0 from 10 ms; embedded 10 of 12 left at 0 and at 2 ms, 0 from 10 ms. The experiment had no thread reading
+the output and closed the pipes after the console, so neither a reader that holds a handle nor the order of the
+pipes is the cause.
+
+Three things in the code let the lost close stand: on Windows `Target::signal` sends nothing and `alive()` is always
+false (no start time), so the waits of `END_STEPS` are not waited; the hang-up step drops the session; and the
+session's job gives up `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` when it is closed in order (`28f31089`, 2026-12-03: the
+job is there for a daemon that is killed, and what outlives a closed tab was meant to live on).
+
+## The fix
+
+`PtyOptions::end_grace` (Windows, `None` by default). With a grace, a session's control that is dropped while its
+program still runs closes the pseudo console as before, then waits until the session's job is empty and ends through
+the job what still runs after the grace; without a job, the program alone through a handle of its own. The panel
+program's session sets it to the sum of the waits of `END_STEPS` (4 s). Nothing else sets it, so a tab's session
+behaves as it did, also the "what outlived a closed tab lives on" rule.
+
+## Choices made
+
+- **In haetty-pty's closed console, not in `panelprog.rs`' end steps.** By the terminate and kill steps the session
+  is dropped and with it the job handle; a second handle for `panelprog.rs` would have made a part of the job public.
+- **The whole job, not the program alone.** A program that ends on the close while it is starting another one leaves
+  that one (PW5's fourth row); the job covers it. The cost: what a panel program started on purpose and left running
+  is ended with it 4 s after the hang-up, where a tab's would stay.
+- **Only when the program still runs at the close.** A panel program that had ended by itself is not followed, so
+  what it left is left, and no time is waited.
+- **The wait is in the drop.** The thread that ends a panel program now waits up to 4 s on Windows for one that
+  missed its close, and so does a closing window, which joins that thread; on Linux the same steps already wait up to
+  2 s and 2 s for a program that ignores its hang-up.
+- **4 s, the sum the end steps already promise.** A program that holds its close event was ended by the console host
+  after 5 s; it is now ended after 4 s.
+- **No test of the race itself in the gate.** A console closed in its program's first milliseconds makes the program
+  fail to start with 0xC0000142, which is a system dialog under error mode 0 (PW5, B4). The committed test uses a
+  program that lets go of its console (`FreeConsole`), which misses the close every time.
+
+## Checks (Windows 11, x86_64-pc-windows-gnu)
+
+- `cargo test -p haetty-pty`: 16 passed, 0 failed. New:
+  `a_program_that_missed_the_close_runs_on_in_a_session_and_is_ended_after_the_grace_where_asked` (without the
+  option the program runs on, as before; with it the program is ended after the grace, with a job and without one)
+  and `the_grace_is_not_waited_for_a_program_the_close_ends_and_what_an_ended_program_left_stays`. With the ending
+  switched off in the working tree the first of them failed and the other 15 passed.
+- `cargo test -p haetty-gui --bins panel`: 76 passed, 0 failed (the spawn spec holds the 4 s).
+- `scratch\rd2\panel-prog-race.ps1` (the `wt-rd2` session's script, 48 rounds a run, quiet desktop): the build of
+  `5b0ea439` (no file of haetty-pty, haetty-core or `panelprog.rs` differs from `ba35c06d`): 12 programs seen alive at
+  their start, all 12 there 12 s after the fold and 10 s after the window, with 12 console hosts. The fix: three
+  runs, 144 rounds, 65 seen alive at their start, 0 left, no console host left.
+- `panel-prog.ps1` of `windows/2026-12-29-twin-panel-prog` (`e808ffaf`): 34 passed, 0 failed, two runs on the build of
+  `5b0ea439` and three on the fix; "it is ended all the same" 5040 ms before, 4013 ms after.
+
+## Not done
+
+- A tab closed in its first moments can still leave its program: the same code path with `end_grace` unset. That is
+  the decision of 2026-12-07 and was not touched.
+- The one-hour soak that a change in the PTY layer asks for was not run.
+- Linux: the option is not read there. Nothing was run on Linux by this session; only haetty-pty and haetty-testkit
+  were type-checked for it (clippy for `x86_64-unknown-linux-gnu`), not haetty-gui.
+- The script run was `panel-prog.ps1`; this PC has no other panel script.
+- A failing run of the new test leaves its helper, a copy of the test executable, running for up to 40 s; a build
+  in that time fails at the link step.

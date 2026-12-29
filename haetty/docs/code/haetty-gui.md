@@ -2350,9 +2350,13 @@ thread, `Facts::wanted` when a stopped program may start (shown, docked and give
 thread): the thread drops the `Session` (closing the master hangs the program up), waits up to 2 s for it, sends
 SIGTERM, waits up to 2 s, sends SIGKILL (`END_STEPS`); each signal goes to the program's process group when it leads
 one, else to its pid, and only after the `Target` (pid and start time from `/proc/PID/stat`, field 22; none on other
-Unix and on Windows: there the end is the hang-up alone, no signal is sent, and on Windows the job object ends it) is still the program
+Unix and on Windows: there the end is the hang-up alone and no signal is sent) is still the program
 (`alive()`), never by name. A start time lets a reused pid go unsignalled. Tests (Linux): the spawn spec (folder,
 environment list, `terminal_env`, scrollback), a `claude` command never reaching a spec, the stat parser, the lifecycle
 for every `Facts` case, what ends and what only stops drawing, the confirm hold with its exact lines, a program that
 ignores HUP and TERM killed with its group (short steps), one that obeys hang-up ended at once with a wrong start time
 refused, and frames arriving, none while hidden (not even for the exit), the last screen once when shown again.
+On Windows the waits of the steps are not waited by this thread (no start time, so `alive()` is false): `session_config`
+sets `pty.end_grace` to their sum (4 s, `end_grace(&END_STEPS)`), and haetty-pty's closed console does the waiting and
+the ending through the program's job (docs/code/haetty-pty.md, `end_grace`): a panel program that missed its console's
+close, and what it started, is ended 4 s after the hang-up. The spawn-spec test holds the 4 s on every platform.

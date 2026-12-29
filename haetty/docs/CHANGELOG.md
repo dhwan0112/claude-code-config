@@ -1,5 +1,17 @@
 # Changelog
 
+## After 0.13.0, on `main`, not released: a panel program ended in its first moments no longer stays (Windows)
+
+**Fixed (Windows): a panel program ended right after its start could stay behind for good**, with its console host,
+also after the window had closed (seen 2026-12-29 on a build of `5b0ea439`: 2 of 16 when the panel was folded as the
+start showed in the log, 1 of 24 when shown and folded at once, none of 304 folded 0.1 s later). Windows' pseudo
+console ends the programs that are connected to it at the moment it closes; a program that is still connecting then
+misses the close and nothing ends it. A panel program's console is now followed after its close: what still runs of
+the program and of what it started 4 s later (the two waits of the end steps) is ended through the program's job. A
+program that obeys the close ends as fast as before, and one that had ended by itself keeps what it started. Tabs are
+unchanged: a tab closed in its first moments can still leave its program (measured 2026-12-07, not fixed then).
+Record `docs/history/2026-12-29-panel-prog-end.md`.
+
 ## After 0.13.0, on `main`, not released: `claude remote-control` in a haetty tab (rcproxy)
 
 **Fixed: `claude remote-control` stopped in a haetty tab** with "--settings before remote-control is not carried over" (the person's report from KDH02, 2026-12-26, branch `haetty/rcproxy`): haetty no longer puts its `--settings` before `remote-control` and its aliases `rc`, `remote`, `bridge`, nor before `accept-program`, `daemon`, `sandbox`, `project`, in a shell tab (the proxy) or in a tab started as `claude remote-control`; `claude --remote-control NAME` is a conversation and keeps haetty's settings.
