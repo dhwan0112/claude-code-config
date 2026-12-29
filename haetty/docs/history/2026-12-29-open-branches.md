@@ -1,0 +1,60 @@
+# 2026-12-29: the open branches, and what the person checks
+
+State when batch 5 went into `main` (`85749648`, protocol 39). The tips were read from origin; what each branch waits
+for is the coordinating session's list of 22:05. "Decision N" is that session's number, not one of
+`waiting-for-person.md`'s. Every merge into `main` waits for the person's word unless the table says that it was given.
+
+## Branches
+
+None of them is on `main`. All but the two marked change Rust. "Read" is an independent reading of the diff.
+
+| Branch | Tip | What it does | What it waits for |
+|---|---|---|---|
+| `windows/2026-12-29-panel-prog-end` | `23f631d3` | A panel program and everything it started end with it; nothing may leave its job (decision 104) | the next batch; read, passed |
+| `windows/2026-12-29-panel-fps` | `797a4ab4` | Windows takes 29.7 frames a second of a program view set to 30, before about 21 (decision 109) | a Linux check; then the next batch (merge approved); read, passed |
+| `windows/2026-12-29-twin-panel-prog` (document only) | `85a23822` | One document line; its script is on `main` | the next batch |
+| `windows/2026-12-29-twin-measure-panel` (script and documents) | `4d6ec09d` | The Windows twin of `measure-panel.sh`; its text about 21 frames is out of date once `panel-fps` is in | the next batch |
+| `windows/2026-12-29-config-ignored` | `d4e73546` | A config line that haetty ignores is named in the window; `on` and `off` count for yes/no settings (decision 107) | a Linux check, then the person's word; read, passed |
+| `windows/2026-12-29-ime-process-key` | `87be6a75` | A key that the Windows IME took is not sent to the tab's program as well (decision 110) | the person's check with the real Korean IME (below) before `main`; a Linux check; read, passed |
+| `windows/2026-12-29-taskbar-current` | `0ea2eb11` | An old taskbar pin opens the newest version (decision 106) | the person's word; read, passed. To go out in the same release as decision 115, the start after an automatic rollback, which is prepared on top of it and not pushed |
+| `haetty/window-claude-kind` | `bdf7efb4` | The window tells a tab with the integration, a tab made without it on purpose (no note, no mark) and a claude outside it apart (decisions 103, 108) | a joined branch with the next one: they conflict in 10 files; then four Windows points on the joined branch |
+| `windows/2026-12-29-win-old3-fix` | `703dfca4` | `integration off`, the tray balloon, `copy-on-select`, the start lock; the sidebar names `claude-integration` as the reason (decision 101) | the same joined branch; the person looks at the balloon (below); read, passed |
+| `haetty/tailnet-link` | `d469d00e` | The tailnet listener with its Windows side (holds `tn-r` `cbdeb918`); a refused device's open connections are closed (decision 98) | two gaps in the listener: decisions 111 and 112, asked, not answered; the person's step 1 (below) |
+| `haetty/remote-install-win` | `13327777` | `haetty remote install` to a Windows machine (holds `remote-install-win-ps1` `cb5f8b93`) | a reading of its last commit; the checks on a real Windows server (below) |
+| `haetty/orch-store-test-fair` | `8825f819` | A store test with two writers waits by the clock | the person's word: decision 113, asked, not answered; read and run on Windows, passed |
+| `haetty/gate-tests-fair` | `056472c8` | Three tests that failed under load wait by the clock | one more change to its `gitview` test; read and run on Windows, passed |
+| `windows/2026-12-27-keychain-kc2` | `6618ab6b` | The key store (KC1) and its use for a remote sudo, each confirmed with the security key (KC2) | the person's own checks only |
+
+Two more changes are not on origin: the start after a rollback (decision 115) and a fix of `remote-install.sh`, which
+hung for three hours fetching zig's dependencies into an empty cache (decision 114). Both are asked, not answered.
+
+`windows/2026-12-29-sshlink-r` `38baf1ad` holds the start lock alone; `win-old3-fix` has the same change.
+
+## What the person checks
+
+Each needs the person's own screen, keyboard, account or machine. Use a dev build (`HAETTY_INSTANCE=dev`) unless the
+line says otherwise. The full steps are in the record on the branch.
+
+1. **Korean IME** (`ime-process-key`, before its merge). Type two syllables and press Backspace while the second is
+   underlined: one letter part goes and the first syllable stays. With a syllable still underlined, Enter, an arrow, Tab,
+   Escape and Ctrl+C each act exactly once. Enter and Escape with a Hanja list open.
+2. **The 0.11.0 pin on the taskbar.** By hand, with the installed haetty (not tried yet): right-click the icon, right-click
+   "haetty" in the list, Properties, Target `%LOCALAPPDATA%\Programs\haetty\current\haetty.exe`. Do not pin the window
+   that the old pin opened, and keep the 0.11.0 folder while the pin points into it.
+3. **A new pin** (`taskbar-current`, once a version with it is installed). Pin a running window; its target should be
+   `current\haetty.exe`.
+4. **The tray balloon** (`win-old3-fix`). With another window in front, let Claude Code finish or ask: a notice near the
+   clock for about 8 s, no text of the session in it, and no icon left after haetty closes.
+5. **The tailnet listener** (`tailnet-link`; step 1 is its record's condition for the merge). `tailnet-listen = on`,
+   `haetty tailnet allow NAME`, start the window, `haetty status`: the listener is listening. Then a tab from the Linux
+   machine, a refusal, the start at logon, and a tab the other way.
+6. **The key store** (`keychain-kc2`). The guided check with a real security key, and the confirm line in a real window.
+7. **A real Windows server** (`remote-install-win`). An install through Windows' own OpenSSH server, with a normal and
+   with an administrator account; the daemon it starts outlives the connection and the window there reaches it.
+8. **The larger taskbar icon** (on `main`, not in 0.13.0): is its size right?
+9. **The catch-up** on a build of the final tip (`windows-catchup.ps1`, from a normal PowerShell window).
+
+## Not checked
+
+The table repeats what the branches' records, their readers and the coordinating session say. For this record nothing was
+built or run.
