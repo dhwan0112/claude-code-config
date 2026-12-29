@@ -3,11 +3,16 @@
 ## After 0.13.0, on `main`, not released: tailnet links that misbehave (waiting item 38)
 
 The person's answer of 2026-12-29 ("전부 승인", the coordinator's item 87: (a) to (c) as recommended; (d) stays as it
-is). No protocol change, no screen. Record `docs/history/2026-12-30-tailnet-link.md`.
+is; (c) the person's item 98 of the same day, a protected change of the listener). No protocol change, no screen.
+Record `docs/history/2026-12-30-tailnet-link.md`.
 - **A daemon that welcomes the window and closes at once is no longer tried every second:** the waits grow 1, 2, 4,
   8, 16, 30 s with each such drop, and start over after a link stayed up 10 s (or on Enter).
 - **A tailnet client that stops reading is closed:** when the daemon's writes to it stay blocked for 60 s, the
   connection ends and its sessions run on for everyone else. Local clients and the ssh bridge are as before.
+- **Turning `tailnet-listen` down closes what it no longer allows:** `off` closes every open tailnet connection ("the
+  tailnet listener is off on this daemon"), `observe` closes Control connections and keeps Observe and View. Local
+  connections are untouched. Like `haetty tailnet deny`, this happens at the daemon's next re-read of its settings,
+  up to 30 s after the file changes; until then an open Control connection can still type.
 
 ## After 0.13.0, on `main`, not released: the tailnet listener and `tailnet-setup` on Windows (stage WTN)
 

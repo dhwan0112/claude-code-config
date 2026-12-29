@@ -36,9 +36,24 @@ without blocking the writer at all: Linux grows the send buffer to 4 MB, so it w
 the change it failed (the stuck client still attached after 20 s); after it, 3 of 3 runs passed in about 4.7 s, and
 `tests/tailnet.rs` passes 37, 1 ignored.
 
-## (c) Not committed: it changes the listener
+## (c) The listener closes what a lowered `tailnet-listen` no longer allows (protected, item 98)
 
-(c) (closing open tailnet connections when `tailnet-listen` changes from `on` to `observe` or `off`) is in
-`tailnet/listener.rs` `reap()`: it returns at once when the mode is `off`, and a connection's observe-only flag is the
-one it had when it connected. That file is treated as protected, so the change went to the coordinator as a diff for
-the person, and is not on this branch.
+The person approved it on 2026-12-29 in the coordinator's window: "전부 승인", to the question "결재 98에서 탭 폭
+세션이 보호 영역 `tailnet/listener.rs`를 고쳐(`off`면 열린 tailnet 연결을 모두 닫고, `observe`면 조작 연결을 닫음) 시험
+둘과 함께 승인 문구를 단 별도 커밋으로 `haetty/tailnet-link` 가지에 push해도 될까요?". The coordinator had shown them the
+change in words and the limit that stays.
+
+`reap()` in `tailnet/listener.rs` returned at once when the mode was `off`, and judged a connection's role with the
+observe-only flag it had at connect time. Now `off` closes every live tailnet connection with `LISTENER_OFF`, and
+`must_go` takes the mode as read now (`observe_now`), so `observe` closes Control connections and keeps Observe and
+View. `admit`, `roles.rs`, the transport and the refusal path are unchanged.
+
+The limit that stays, as for `deny`: the closing happens at the next re-read of the settings (`REREAD`, 30 s), so for
+up to 30 s after the file changes an open Control connection can still send input. A connection mid-handshake is not
+yet in the table of live connections and is closed at the next re-read. Closing at once would need a file watch in
+the same protected file; it was not asked for.
+
+Tests `tests/tailnet.rs::turning_the_listener_to_observe_closes_live_control_connections_and_keeps_observe_and_view`
+and `turning_the_listener_off_closes_every_live_tailnet_connection_and_the_local_socket_is_untouched` (re-read 300 ms):
+both failed before the change (no refusal within 15 s) and pass after it. `tests/tailnet.rs` 39 passed, 1 ignored;
+`haetty-daemon --lib tailnet` 46 passed.
