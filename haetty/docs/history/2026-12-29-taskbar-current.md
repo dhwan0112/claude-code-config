@@ -58,4 +58,4 @@ the two changes below ("106 승인", relayed by the coordinating session).
 ## Found on the way, not changed
 
 - `start_guard` after a rollback on Windows starts `current` itself, a folder, not `current\haetty.exe`, and then ends:
-  read in the code, not run. The rollback by `restart_after_close` uses `launcher` and is not affected.
+  read in the code, not run. Fixed after this branch: `2026-12-29-rollback-start.md`. The rollback by `restart_after_close` uses `launcher` and is not affected.

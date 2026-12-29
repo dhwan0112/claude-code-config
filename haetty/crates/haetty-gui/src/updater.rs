@@ -326,6 +326,14 @@ pub fn hand_over(from_terminal: bool) {
     }
 }
 
+fn roll_back(form: &Form, previous: &str) -> Option<Result<PathBuf, String>> {
+    match form {
+        Form::Versioned { opt, link, .. } => Some(layout::activate(opt, link, previous).map(|_| launcher(form))),
+        Form::Single { exe } => Some(layout::rollback_single(exe).map(|_| exe.clone())),
+        _ => None,
+    }
+}
+
 pub fn start_guard() -> bool {
     let form = form();
     let Some(me) = my_name(&form) else { return false };
@@ -340,11 +348,7 @@ pub fn start_guard() -> bool {
         }
         state::Start::Watch => true,
         state::Start::RollBack { new, previous } => {
-            let back = match &form {
-                Form::Versioned { opt, link, .. } => layout::activate(opt, link, &previous).map(|_| link.clone()),
-                Form::Single { exe } => layout::rollback_single(exe).map(|_| exe.clone()),
-                _ => return false,
-            };
+            let Some(back) = roll_back(&form, &previous) else { return false };
             match back {
                 Ok(launcher) => {
                     let note = format!("{new} did not stay up for 20 s: rolled back to {previous}");
@@ -372,7 +376,10 @@ pub fn relaunch(launcher: &std::path::Path) -> ! {
     }
     #[cfg(not(unix))]
     {
-        let _ = std::process::Command::new(launcher).args(&args).process_group_if_unix().spawn();
+        if let Err(e) = std::process::Command::new(launcher).args(&args).process_group_if_unix().spawn() {
+            log::error!("update: could not start {}: {e}", launcher.display());
+            std::process::exit(1)
+        }
         std::process::exit(0)
     }
 }
@@ -503,7 +510,7 @@ pub fn still_running(new_protocol: u32, mine: &[&str], live: &[haetty_proto::Ses
 
 #[cfg(test)]
 mod tests {
-    use super::{asked_by_a_window, layout, newer_current, no_daemon_for_this_version, still_running, Form};
+    use super::{asked_by_a_window, layout, newer_current, no_daemon_for_this_version, roll_back, still_running, Form};
     use haetty_proto::{SessionInfo, SessionState};
 
     fn session(id: &str, attached: u32, state: SessionState) -> SessionInfo {
@@ -743,5 +750,18 @@ mod tests {
         }
         let busy = Error::from_raw_os_error(231);
         assert!(!no_daemon_for_this_version(Err(ConnectError::Io(busy))), "ERROR_PIPE_BUSY");
+    }
+
+    #[test]
+    fn after_a_rollback_the_version_before_is_started_by_its_executable() {
+        let (new, before) = ("0.14.0-bbbbbbbbbbbb", "0.13.0-aaaaaaaaaaaa");
+        let l = Layout::new("rollback-start", &[new, before], new);
+        let form = Form::Versioned { opt: l.opt.clone(), link: l.link.clone(), current: new.into() };
+        let start = roll_back(&form, before).expect("an installed form").expect("rolled back");
+        assert_eq!(layout::active(&l.link).as_deref(), Some(before));
+        assert!(start.is_file(), "{} is not a program", start.display());
+        assert_eq!(std::fs::read_to_string(&start).unwrap(), before);
+        assert!(roll_back(&form, "0.1.0-cccccccccccc").expect("an installed form").is_err(), "not installed");
+        assert!(roll_back(&Form::Dev("x".into()), before).is_none());
     }
 }

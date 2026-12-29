@@ -1,5 +1,12 @@
 # Changelog
 
+## After 0.13.0, on `windows/2026-12-29-rollback-start`, not released: on Windows the window comes back after a rollback
+
+**Fixed: when a new version did not stay up for 20 seconds, haetty went back to the version before it and then opened no
+window** (Windows, installs with version folders; item 115, found by reading). It tried to start the folder `current`;
+it now starts `current\haetty.exe`. A program that cannot be started is written to the log and haetty ends with 1, not
+0. Record `docs/history/2026-12-29-rollback-start.md`.
+
 ## After 0.13.0, on `windows/2026-12-29-taskbar-current`, not released: an old taskbar pin opens the newest version
 
 Windows only (item 106; the person's 0.11.0 pin). Record `docs/history/2026-12-29-taskbar-current.md`.
