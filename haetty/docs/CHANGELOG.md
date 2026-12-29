@@ -243,7 +243,7 @@ as `unknown setting "\u{feff}…"` (`windows/2026-12-28-config-bom`).
 
 **Windows: unverified:** the whole feature; the tab row, the title bar's hit test and the mouse resize on Windows.
 
-## 0.13.0 (2026-12-27, candidate): several windows, the Git screen's G4 and G5, TV1's discovery, TV2's View role
+## 0.13.0 (2026-12-27; published 2026-12-27): several windows, the Git screen's G4 and G5, TV1's discovery, TV2's View role
 
 **Protocol 34** (`VERSION` in `crates/haetty-proto/src/wire.rs`; 0.12.3 speaks 32). **The number is the rule's**
 (SELF-HOSTING "How often, and which number"): a protocol change ends the `0.12` line, so this is `0.13.0`; the
@@ -386,7 +386,7 @@ from 0.12.3. The list: `docs/history/2026-12-27-rel130.md`, "Windows".
   only its first window.
 - *Carried from 0.12.3:* every known problem listed there that is not fixed above stands.
 
-## 0.12.3 (2026-12-26, candidate): two panes, the Git screen's G3, detached remote tabs; a 0.12.x by the person's decision
+## 0.12.3 (2026-12-26; published 2026-12-26): two panes, the Git screen's G3, detached remote tabs; a 0.12.x by the person's decision
 
 **Protocol 32, the same as 0.12.2** (`VERSION` in `crates/haetty-proto/src/wire.rs` is 32 at `haetty-v0.12.2` and
 here; neither `haetty-proto` nor `haetty-daemon` has a change since `haetty-v0.12.2`). **The number is the person's
