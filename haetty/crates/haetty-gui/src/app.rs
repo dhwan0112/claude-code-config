@@ -3218,10 +3218,10 @@ impl Win {
                     }
                     Some(Pick::Dispatch(i)) => {
                         let note = match self.dispatch_pick.get(i).cloned() {
-                            Some(h) if crate::dispatchstate::update(|s| s.lift(&h)) => {
-                                format!("dispatch to {} is on again", crate::hosts::short(&h))
+                            Some(h) => {
+                                let saved = crate::dispatchstate::change(|s| s.lift(&h));
+                                crate::dispatchstate::lift_note(crate::hosts::short(&h), &saved)
                             }
-                            Some(h) => format!("{}: no mark to lift", crate::hosts::short(&h)),
                             None => "no host chosen".to_string(),
                         };
                         self.recompose();

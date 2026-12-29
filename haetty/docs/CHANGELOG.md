@@ -1,5 +1,18 @@
 # Changelog
 
+## After 0.13.0, not released (branch `haetty/dispatch-lock-pid`): dispatch marks are not lost without a word
+
+**Fixed: `haetty dispatch` no longer drops its marks silently** (waiting item 105, the person 2026-12-29). When the
+state file `dispatch.json` could not be written (its lock busy for 3 s, or a write error), the run's "started" marks
+were dropped and the exit code did not say so. It now prints `haetty dispatch: the dispatch marks were not saved: …`
+on standard error and exits 1. A script sees the same standard output as before; only the exit code and that line
+are new.
+- The lock file `dispatch.lock` names its holder's process id: a lock left by a `haetty dispatch` stopped with
+  Ctrl+C or a window that was killed is taken over at once instead of after 30 s. A lock of an older haetty keeps
+  the 30 s rule, and old and new versions still wait for each other.
+- In the window, "dispatch to HOST is on again" says `HOST: the dispatch marks are busy, try again` when the file
+  was busy, instead of `HOST: no mark to lift`; `haetty hosts --dispatch-again HOST` says so and exits 1.
+
 ## After 0.13.0, on `main`, not released: `claude remote-control` in a haetty tab (rcproxy)
 
 **Fixed: `claude remote-control` stopped in a haetty tab** with "--settings before remote-control is not carried over" (the person's report from KDH02, 2026-12-26, branch `haetty/rcproxy`): haetty no longer puts its `--settings` before `remote-control` and its aliases `rc`, `remote`, `bridge`, nor before `accept-program`, `daemon`, `sandbox`, `project`, in a shell tab (the proxy) or in a tab started as `claude remote-control`; `claude --remote-control NAME` is a conversation and keeps haetty's settings.
