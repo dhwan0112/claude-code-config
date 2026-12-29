@@ -61,6 +61,8 @@ struct Live {
     wtx: Sender<DaemonMsg>,
 }
 
+const LISTENER_OFF: &str = "the tailnet listener is off on this daemon (tailnet-listen = off)";
+
 fn reread() -> Duration {
     super::test_var(REREAD_VAR)
         .and_then(|v| v.trim().parse::<u64>().ok())
@@ -68,27 +70,30 @@ fn reread() -> Duration {
         .map_or(REREAD, Duration::from_millis)
 }
 
-pub(crate) fn must_go(policy: &Policy, clients: &[(ClientId, &Identity)]) -> Vec<(ClientId, &'static str)> {
+pub(crate) fn must_go(
+    policy: &Policy,
+    clients: &[(ClientId, &Identity)],
+    observe_now: bool,
+) -> Vec<(ClientId, &'static str)> {
     clients
         .iter()
         .filter_map(|(id, who)| match admit(policy, who.local, who.peer, || Ok(who.whois.clone())) {
             Err(d) => Some((*id, d.reason.text())),
-            Ok(a) => role_refusal(a.right, who.observe_only, who.role).map(|r| (*id, r.text())),
+            Ok(a) => role_refusal(a.right, who.observe_only || observe_now, who.role).map(|r| (*id, r.text())),
         })
         .collect()
 }
 
 fn reap(shared: &Shared, settings: &Settings, current: Option<&Current>) {
-    if settings.mode == Mode::Off {
-        return;
-    }
     let live = shared.live.lock().unwrap_or_else(|p| p.into_inner());
-    let go: Vec<(ClientId, &'static str)> = if settings.allow.is_empty() {
+    let go: Vec<(ClientId, &'static str)> = if settings.mode == Mode::Off {
+        live.keys().map(|id| (*id, LISTENER_OFF)).collect()
+    } else if settings.allow.is_empty() {
         live.keys().map(|id| (*id, Reason::NotAllowed.text())).collect()
     } else if let Some(cur) = current {
         let policy = Policy { status: &cur.status, allow: &settings.allow, bound: &cur.bound, ranges: cur.ranges };
         let all: Vec<(ClientId, &Identity)> = live.iter().map(|(id, l)| (*id, &l.who)).collect();
-        must_go(&policy, &all)
+        must_go(&policy, &all, settings.mode == Mode::Observe)
     } else {
         vec![]
     };
@@ -385,7 +390,7 @@ mod tests {
         let allow: Vec<String> = allow.iter().map(|a| a.to_string()).collect();
         let bound = [ip("100.64.0.1")];
         let st = status();
-        must_go(&Policy { status: &st, allow: &allow, bound: &bound, ranges: true }, clients)
+        must_go(&Policy { status: &st, allow: &allow, bound: &bound, ranges: true }, clients, false)
     }
 
     #[test]

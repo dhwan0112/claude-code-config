@@ -1383,7 +1383,11 @@ fn deny_rig(name: &str, allow: &str) -> Rig {
 
 impl Rig {
     fn set_allow(&self, allow: &str) {
-        let text = format!("tailnet-listen = on\ntailnet-allow = {allow}\ntailnet-port = {}\n", self.port);
+        self.set_listen("on", allow);
+    }
+
+    fn set_listen(&self, mode: &str, allow: &str) {
+        let text = format!("tailnet-listen = {mode}\ntailnet-allow = {allow}\ntailnet-port = {}\n", self.port);
         std::fs::write(self.dir.join("config").join("config"), text).unwrap();
     }
 }
@@ -1444,6 +1448,34 @@ fn emptying_the_list_closes_every_tailnet_connection_and_the_local_socket_is_unt
     assert_eq!(closed_with(&mut b), "not allowed");
     std::thread::sleep(Duration::from_secs(1));
     assert!(local.list_sessions().is_ok(), "a local-socket client is never closed by the list");
+}
+
+#[test]
+fn turning_the_listener_to_observe_closes_live_control_connections_and_keeps_observe_and_view() {
+    let rig = deny_rig("ts-mode-observe", "writer=nwriterCNTRL");
+    let mut control = rig.welcomed("127.0.0.14", Role::Control);
+    let mut observe = rig.welcomed("127.0.0.14", Role::Observe);
+    let mut view = rig.welcomed("127.0.0.14", Role::View);
+    assert!(answers(&mut control) && answers(&mut observe) && answers(&mut view));
+    rig.set_listen("observe", "writer=nwriterCNTRL");
+    assert!(closed_with(&mut control).contains("Observe and View only"));
+    assert!(answers(&mut observe), "an Observe connection stays in observe mode");
+    assert!(answers(&mut view), "a View connection stays in observe mode");
+}
+
+#[test]
+fn turning_the_listener_off_closes_every_live_tailnet_connection_and_the_local_socket_is_untouched() {
+    let rig = deny_rig("ts-mode-off", "writer=nwriterCNTRL, kramers=nkramersCNTRL");
+    let local = rig.local();
+    let mut a = rig.welcomed("127.0.0.14", Role::Control);
+    let mut view = rig.welcomed("127.0.0.14", Role::View);
+    let mut b = rig.welcomed("127.0.0.3", Role::Observe);
+    assert!(answers(&mut a) && answers(&mut view) && answers(&mut b));
+    rig.set_listen("off", "writer=nwriterCNTRL, kramers=nkramersCNTRL");
+    for s in [&mut a, &mut view, &mut b] {
+        assert_eq!(closed_with(s), "the tailnet listener is off on this daemon (tailnet-listen = off)");
+    }
+    assert!(local.list_sessions().is_ok(), "a local-socket client is never closed by the mode");
 }
 
 fn attached_to(local: &Client, id: &str) -> u32 {
