@@ -61,17 +61,29 @@ behaves as it did, also the "what outlived a closed tab lives on" rule.
   full 4 s not only for a program that missed its close but also for one that obeyed it and left something running
   (a helper, a build or `git` daemon); on Linux the same steps already wait up to 2 s and 2 s for a program that
   ignores its hang-up.
-- **A haetty daemon started from a panel program ends with it.** No program can leave a session's job, so when a
-  panel program starts a haetty window or a `haetty bridge` whose daemon is not running, that daemon starts inside
-  the job (`start_daemon`'s second try, "job does not allow breakaway") and is ended, with its tabs, 4 s after the
-  fold. By reading, the window's own daemon is not such a one: the panel program has the window's `HAETTY_INSTANCE` and
-  `HAETTY_SOCKET`, so a haetty it starts finds that daemon running; the way is open only for another instance or
-  socket, or when the window's daemon is gone. Measured in haetty-pty with a temporary test (not committed; a
-  stand-in client that connects through `haetty bridge` of this build, dev instance, a socket and state folder of
-  the run): the job held the client, the bridge and the daemon; with the 4 s the daemon was gone 4061 ms after the
-  close with exit code 1; without the option it ran on and left by itself 10 s later ("no sessions and no clients").
-  Before this change a fold left such a daemon; by reading, a killed window already ended it (the job's limit).
-  Not changed here: letting a daemon leave the job needs `JOB_OBJECT_LIMIT_BREAKAWAY_OK` on the job in haetty-pty.
+- **A haetty daemon started from a panel program is not ended with it (the third commit; the coordinating session's
+  decision after the SB session's read).** After the first commit no program could leave a session's job, so when a
+  panel program started a haetty window or a `haetty bridge` whose daemon was not running, that daemon started inside
+  the job (`start_daemon`'s second try, "job does not allow breakaway") and was ended, with its tabs, 4 s after the
+  fold: the new ending reached another instance's daemon. By reading, the window's own daemon is not such a one: the
+  panel program has the window's `HAETTY_INSTANCE` and `HAETTY_SOCKET`, so a haetty it starts finds that daemon
+  running; the way was open only for another instance or socket, or when the window's daemon is gone. Closed: the
+  job of a session with `end_grace`, and only that job, now has `JOB_OBJECT_LIMIT_BREAKAWAY_OK`, so `start_daemon`'s
+  first try (`CREATE_BREAKAWAY_FROM_JOB`) succeeds and the daemon starts outside the job. A tab's job is unchanged
+  (`28f31089`: a killed daemon ends everything its sessions started). Measured in haetty-pty with a temporary test
+  (not committed; a stand-in client that connects through `haetty bridge` of this build, dev instance, a socket and
+  state folder of the run), the 4 s set:
+
+  | | in the job | the daemon after the close |
+  |---|---|---|
+  | before (`158a85ef`) | the client, the bridge, the daemon | gone after 4061 ms, exit code 1 |
+  | the third commit | the client, the bridge | ran on, left by itself after 10013 ms ("no sessions and no clients"), exit code 0 |
+  | a session without the option, both | the client, the bridge, the daemon | ran on, left by itself after 10 s |
+
+  What stays: in a panel program's session any program that asks to leave the job is outside it, so it is neither
+  ended 4 s after the fold nor with a window that is killed; before this branch a fold left it too and, by
+  reading, a killed window did not. Not checked: a window that itself runs inside a job of something else (by Windows' rule for nested jobs
+  the child then leaves only the jobs that allow it).
 - **4 s, the sum the end steps already promise.** A program that holds its close event was ended by the console host
   after 5 s; it is now ended after 4 s.
 - **No test of the race itself in the gate.** A console closed in its program's first milliseconds makes the program
@@ -99,6 +111,10 @@ behaves as it did, also the "what outlived a closed tab lives on" rule.
 - At `65e4eaae`: clippy of the workspace, all targets; `cargo test --workspace --lib --bins` 1903 passed, 0 failed,
   18 ignored; the integration tests of haetty-pty and haetty-core, 0 failed; clippy of haetty-daemon and haetty-pty
   for `x86_64-unknown-linux-gnu`.
+- The third commit: `what_asks_to_leave_the_job_of_a_session_with_a_grace_is_not_ended_with_it` (the program that
+  missed the close and what it started in the job are ended after the grace; what asked to leave runs on and is
+  outside the job; in a session without a grace it is inside). With the new limit switched off it failed, the other
+  16 passed, and no helper was left. Then haetty-pty 17 passed, 0 failed.
 
 ## Not done
 

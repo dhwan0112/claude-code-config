@@ -17,7 +17,7 @@ use windows_sys::Win32::System::JobObjects::{
     CreateJobObjectW, JobObjectBasicAccountingInformation, JobObjectBasicProcessIdList,
     JobObjectExtendedLimitInformation, QueryInformationJobObject, SetInformationJobObject, TerminateJobObject,
     JOBOBJECT_BASIC_ACCOUNTING_INFORMATION, JOBOBJECT_BASIC_PROCESS_ID_LIST, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
-    JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+    JOB_OBJECT_LIMIT_BREAKAWAY_OK, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
 };
 use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress, LoadLibraryW};
 use windows_sys::Win32::System::Pipes::CreatePipe;
@@ -250,6 +250,14 @@ impl Job {
         Ok(job)
     }
 
+    fn of(opts: &PtyOptions) -> io::Result<Self> {
+        let job = Self::new()?;
+        if opts.end_grace.is_some() {
+            job.limit(JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_BREAKAWAY_OK)?;
+        }
+        Ok(job)
+    }
+
     fn limit(&self, flags: u32) -> io::Result<()> {
         let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = unsafe { std::mem::zeroed() };
         info.BasicLimitInformation.LimitFlags = flags;
@@ -345,7 +353,7 @@ impl Drop for Job {
 }
 
 pub(crate) fn spawn(spec: &CommandSpec, size: PtySize, opts: &PtyOptions) -> io::Result<Spawned> {
-    let s = start(spec, size, opts, Job::new())?;
+    let s = start(spec, size, opts, Job::of(opts))?;
     Ok(Spawned {
         reader: Box::new(s.reader),
         writer: Box::new(s.writer),
@@ -815,7 +823,9 @@ mod tests {
     use super::*;
     use std::io::Read;
     use windows_sys::Win32::System::JobObjects::IsProcessInJob;
-    use windows_sys::Win32::System::Threading::CreateEventW;
+    use windows_sys::Win32::System::Threading::{
+        CreateEventW, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE,
+    };
 
     const ENDED_BY_ITS_CONSOLE: u32 = 0xC000_013A;
 
@@ -1047,6 +1057,46 @@ mod tests {
     }
 
     const LETS_GO: &str = "HAETTY_TEST_LETS_GO_OF_ITS_CONSOLE";
+    const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
+
+    struct EndedByItsHandle(OwnedH);
+
+    impl EndedByItsHandle {
+        fn of_the_program_told_in(file: &Path) -> EndedByItsHandle {
+            let end = Instant::now() + Duration::from_secs(60);
+            while !file.exists() {
+                assert!(Instant::now() < end, "{} was not written", file.display());
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            let pid: u32 = std::fs::read_to_string(file).unwrap().parse().unwrap();
+            let h = unsafe {
+                OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE | PROCESS_TERMINATE, 0, pid)
+            };
+            assert!(!h.is_null(), "OpenProcess {pid}");
+            EndedByItsHandle(OwnedH(h))
+        }
+
+        fn ended_within(&self, seconds: u32) -> Option<u32> {
+            if unsafe { WaitForSingleObject(self.0 .0, seconds * 1000) } != WAIT_OBJECT_0 {
+                return None;
+            }
+            let mut code = 0;
+            unsafe { GetExitCodeProcess(self.0 .0, &mut code) };
+            Some(code)
+        }
+
+        fn in_job(&self, job: &Job) -> bool {
+            let mut inside = 0;
+            assert_ne!(unsafe { IsProcessInJob(self.0 .0, job.0, &mut inside) }, 0, "IsProcessInJob");
+            inside != 0
+        }
+    }
+
+    impl Drop for EndedByItsHandle {
+        fn drop(&mut self) {
+            unsafe { TerminateProcess(self.0 .0, 9) };
+        }
+    }
 
     fn this_test(name: &str, told: &Path) -> CommandSpec {
         CommandSpec::new(std::env::current_exe().unwrap())
@@ -1064,6 +1114,23 @@ mod tests {
             std::mem::forget(left_running.unwrap());
             return;
         }
+        let told = if told.extension().is_some_and(|e| e == "leaver") {
+            use std::os::windows::process::CommandExt;
+            for (name, asks_to_leave) in [("left", CREATE_BREAKAWAY_FROM_JOB), ("stayed", 0)] {
+                let gone = told.with_file_name(format!("{name}.gone"));
+                let spec = this_test("lets_go_of_its_console", &gone);
+                let mut program = std::process::Command::new(&spec.program);
+                program.args(&spec.args).env(LETS_GO, &gone);
+                let left_running = program.creation_flags(asks_to_leave).spawn().or_else(|e| match e.raw_os_error() {
+                    Some(5) => program.creation_flags(0).spawn(),
+                    _ => Err(e),
+                });
+                std::mem::forget(left_running.unwrap());
+            }
+            told.with_extension("gone")
+        } else {
+            told
+        };
         assert_ne!(unsafe { windows_sys::Win32::System::Console::FreeConsole() }, 0, "FreeConsole");
         std::fs::write(told.with_extension("tmp"), std::process::id().to_string()).unwrap();
         std::fs::rename(told.with_extension("tmp"), &told).unwrap();
@@ -1121,6 +1188,32 @@ mod tests {
         let _ = alone.child.kill();
         assert!(waited >= grace, "the program had its grace: {waited:?}");
         assert_eq!(ended.and_then(|st| st.code), Some(1), "without a job, by its own handle");
+        haetty_testkit::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn what_asks_to_leave_the_job_of_a_session_with_a_grace_is_not_ended_with_it() {
+        let dir = haetty_testkit::run_dir("leaves-the-job");
+        let opts = PtyOptions { end_grace: Some(Duration::from_millis(700)), ..in_box() };
+        let (panel, tab) = (dir.join("panel"), dir.join("tab"));
+        std::fs::create_dir_all(&panel).unwrap();
+        std::fs::create_dir_all(&tab).unwrap();
+        let mut s = started_and_let_go(&panel.join("root.leaver"), opts.end_grace, Job::of(&opts));
+        let left = EndedByItsHandle::of_the_program_told_in(&panel.join("left.gone"));
+        let stayed = EndedByItsHandle::of_the_program_told_in(&panel.join("stayed.gone"));
+        let job = EndedWithTheTest::watching(s.pc.job.as_ref().expect("the session keeps its job"));
+        assert!(!left.in_job(job.job()), "what asked to leave the job started outside it");
+        assert!(stayed.in_job(job.job()), "what did not ask is in the job");
+        drop(s.pc);
+        assert_eq!(ends_within(&mut s.child, 5).and_then(|st| st.code), Some(1), "the program that missed the close");
+        assert_eq!(stayed.ended_within(5), Some(1), "and what it started in the job are ended after the grace");
+        assert!(job.empty_within(5), "{} left", job.processes());
+        assert_eq!(left.ended_within(1), None, "what left the job runs on");
+
+        let session = started_and_let_go(&tab.join("root.leaver"), None, Job::of(&in_box()));
+        let asked = EndedByItsHandle::of_the_program_told_in(&tab.join("left.gone"));
+        let job = EndedWithTheTest::watching(session.pc.job.as_ref().expect("the session keeps its job"));
+        assert!(asked.in_job(job.job()), "a session without a grace lets nothing leave its job");
         haetty_testkit::remove_dir_all(&dir);
     }
 
