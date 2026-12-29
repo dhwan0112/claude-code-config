@@ -123,7 +123,7 @@ impl Desk {
     }
 
     pub fn key(&mut self, esc: bool) -> (bool, Vec<Effect>) {
-        let (eaten, effects) = self.line.key(esc);
+        let (eaten, effects) = self.line.key(Instant::now(), esc);
         (eaten, self.act(effects))
     }
 
@@ -160,7 +160,7 @@ impl Desk {
                 if self.key.as_ref().is_some_and(|(t, _)| *t == turn) {
                     self.key = None;
                 }
-                self.line.opened(id, turn, given, shown)
+                self.line.opened(now, id, turn, given, shown)
             }
         };
         self.act(effects)

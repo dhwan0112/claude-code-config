@@ -84,7 +84,6 @@ struct Cur {
 }
 
 struct Dropped {
-    session: String,
     times: u32,
     at: Instant,
 }
@@ -100,7 +99,7 @@ pub struct Line {
     noted: Option<Noted>,
     run_open: bool,
     turns: u32,
-    dropped: Vec<Dropped>,
+    dropped: Option<Dropped>,
 }
 
 pub struct Here<'a> {
@@ -130,34 +129,35 @@ fn hold_after(times: u32) -> Duration {
     FIRST_HOLD.saturating_mul(1 << times.saturating_sub(1).min(4)).min(LONGEST_HOLD)
 }
 
-fn remembered(dropped: &mut Vec<Dropped>, now: Instant) {
-    dropped.retain(|d| now.saturating_duration_since(d.at) < HOLD_FORGOTTEN);
-}
-
-fn left_alone(dropped: &mut Vec<Dropped>, now: Instant, session: &str) {
-    remembered(dropped, now);
-    match dropped.iter_mut().find(|d| d.session == session) {
-        Some(d) => {
-            d.times = d.times.saturating_add(1);
-            d.at = now;
-        }
-        None => dropped.push(Dropped { session: session.to_string(), times: 1, at: now }),
+fn remembered(dropped: &mut Option<Dropped>, now: Instant) -> u32 {
+    let times =
+        dropped.as_ref().filter(|d| now.saturating_duration_since(d.at) < HOLD_FORGOTTEN).map_or(0, |d| d.times);
+    if times == 0 {
+        *dropped = None;
     }
+    times
 }
 
-fn hold_for(dropped: &mut Vec<Dropped>, now: Instant, session: &str) -> Duration {
-    remembered(dropped, now);
-    dropped.iter().find(|d| d.session == session).map_or(Duration::ZERO, |d| hold_after(d.times))
+fn left_alone(dropped: &mut Option<Dropped>, now: Instant) {
+    let times = remembered(dropped, now).saturating_add(1);
+    *dropped = Some(Dropped { times, at: now });
+}
+
+fn hold_for(dropped: &mut Option<Dropped>, now: Instant) -> Duration {
+    match remembered(dropped, now) {
+        0 => Duration::ZERO,
+        times => hold_after(times),
+    }
 }
 
 impl Line {
     pub fn closed() -> Line {
-        Line { cur: None, noted: None, run_open: false, turns: 0, dropped: vec![] }
+        Line { cur: None, noted: None, run_open: false, turns: 0, dropped: None }
     }
 
     #[cfg(test)]
     pub fn open() -> Line {
-        Line { cur: None, noted: None, run_open: true, turns: 0, dropped: vec![] }
+        Line { cur: None, noted: None, run_open: true, turns: 0, dropped: None }
     }
 
     fn live(&self) -> Option<&Cur> {
@@ -198,7 +198,7 @@ impl Line {
         match Plan::resolve(&asked) {
             Ok(plan) => {
                 self.noted = None;
-                let hold = hold_for(&mut self.dropped, now, &ask.session);
+                let hold = hold_for(&mut self.dropped, now);
                 self.cur = Some(Cur {
                     id: ask.id,
                     session: ask.session.clone(),
@@ -229,7 +229,7 @@ impl Line {
         match c.stage {
             Stage::Waiting { .. } if late => {
                 c.stage = over(SAYS_TIMED_OUT);
-                left_alone(dropped, now, &c.session);
+                left_alone(dropped, now);
                 vec![done(id, SudoOutcome::TimedOut)]
             }
             Stage::Waiting { .. } if !fits => {
@@ -259,7 +259,7 @@ impl Line {
             }
             Stage::Opening { .. } if late => {
                 c.stage = over(SAYS_TIMED_OUT);
-                left_alone(dropped, now, &c.session);
+                left_alone(dropped, now);
                 vec![Effect::CancelOpen, done(id, SudoOutcome::TimedOut)]
             }
             Stage::Opening { .. } if !seen.shown || !fits => {
@@ -270,7 +270,7 @@ impl Line {
         }
     }
 
-    pub fn opened(&mut self, id: u64, turn: u32, given: bool, shown: bool) -> Vec<Effect> {
+    pub fn opened(&mut self, now: Instant, id: u64, turn: u32, given: bool, shown: bool) -> Vec<Effect> {
         let (run_open, dropped) = (self.run_open, &mut self.dropped);
         let Some(c) = self.cur.as_mut().filter(|c| c.id == id && c.stage == Stage::Opening { turn }) else {
             return vec![];
@@ -279,7 +279,11 @@ impl Line {
             c.stage = Stage::Waiting { seen_since: None };
             return vec![];
         }
-        dropped.retain(|d| d.session != c.session);
+        if given {
+            *dropped = None;
+        } else {
+            left_alone(dropped, now);
+        }
         if given && run_open {
             c.stage = Stage::Granting;
             return vec![Effect::Answer(id, SudoStep::Running)];
@@ -350,7 +354,7 @@ impl Line {
         }
     }
 
-    pub fn key(&mut self, esc: bool) -> (bool, Vec<Effect>) {
+    pub fn key(&mut self, now: Instant, esc: bool) -> (bool, Vec<Effect>) {
         self.noted = None;
         let Some(c) = self.cur.as_mut() else { return (false, vec![]) };
         let id = c.id;
@@ -366,7 +370,7 @@ impl Line {
             Stage::Granting => vec![Effect::Stop],
             Stage::Waiting { .. } | Stage::Running | Stage::Over { .. } => vec![],
         };
-        self.dropped.retain(|d| d.session != c.session);
+        left_alone(&mut self.dropped, now);
         c.stage = over(SAYS_REFUSED);
         effects.push(done(id, SudoOutcome::refused(BY_ESC)));
         (true, effects)
@@ -381,8 +385,8 @@ impl Line {
             Stage::Over { .. } => (vec![], false),
         };
         let cur = self.cur.take();
-        if let (true, Some(c)) = (unanswered, cur) {
-            left_alone(&mut self.dropped, now, &c.session);
+        if unanswered && cur.is_some() {
+            left_alone(&mut self.dropped, now);
         }
         effects
     }
@@ -470,7 +474,7 @@ pub mod tests {
 
     fn running(t0: Instant) -> Line {
         let mut line = opening(t0);
-        assert_eq!(line.opened(7, 1, true, true), [Effect::Answer(7, SudoStep::Running)]);
+        assert_eq!(line.opened(t0, 7, 1, true, true), [Effect::Answer(7, SudoStep::Running)]);
         assert!(matches!(line.granted(7)[..], [Effect::Run { id: 7, .. }]));
         line
     }
@@ -520,17 +524,17 @@ pub mod tests {
         let t0 = Instant::now();
         let mut line = opening(t0);
         assert_eq!(line.tick(at(t0, 700), COVERED), [Effect::CancelOpen]);
-        assert_eq!(line.opened(7, 1, true, true), [], "an answer of the key after that starts nothing");
+        assert_eq!(line.opened(t0, 7, 1, true, true), [], "an answer of the key after that starts nothing");
         assert_eq!(line.tick(at(t0, 800), HERE), []);
         assert_eq!(line.tick(at(t0, 1_300), HERE), [open(2, 118_700)], "seen again for half a second");
-        assert_eq!(line.opened(7, 1, false, true), [], "the late answer of the window that was taken back");
-        assert_eq!(line.opened(7, 1, true, true), []);
+        assert_eq!(line.opened(t0, 7, 1, false, true), [], "the late answer of the window that was taken back");
+        assert_eq!(line.opened(t0, 7, 1, true, true), []);
         line.unopened(7, 1);
         assert_eq!(line.tick(at(t0, 1_400), HERE), [], "still asking the key the second time");
         line.unopened(7, 2);
         assert_eq!(line.tick(at(t0, 1_500), HERE), [], "a key window that could not open is tried again");
         assert_eq!(line.tick(at(t0, 2_000), HERE), [open(3, 118_000)]);
-        assert_eq!(line.opened(7, 3, true, true), [Effect::Answer(7, SudoStep::Running)]);
+        assert_eq!(line.opened(t0, 7, 3, true, true), [Effect::Answer(7, SudoStep::Running)]);
         let mut line = opening(t0);
         assert_eq!(line.tick(at(t0, 700), Seen { cols: 20, ..HERE }), [Effect::CancelOpen], "too narrow to draw");
         assert_eq!(line.tick(at(t0, 800), Seen { cols: 20, ..HERE }), [pass(7, NO_ITEM)]);
@@ -542,27 +546,27 @@ pub mod tests {
     fn enter_y_and_every_other_key_confirm_nothing_and_esc_refuses() {
         let t0 = Instant::now();
         let mut line = waiting(t0);
-        assert_eq!(line.key(false), (false, vec![]));
+        assert_eq!(line.key(t0, false), (false, vec![]));
         assert_eq!(line.tick(at(t0, 100), HERE), []);
-        assert_eq!(line.key(false), (false, vec![]), "a key while the line shows");
+        assert_eq!(line.key(t0, false), (false, vec![]), "a key while the line shows");
         let mut line = opening(t0);
-        assert_eq!(line.key(false), (false, vec![]), "a key while the security key is asked");
+        assert_eq!(line.key(t0, false), (false, vec![]), "a key while the security key is asked");
         let mut line = running(t0);
-        assert_eq!(line.key(false), (false, vec![]));
-        assert_eq!(line.key(true), (false, vec![]), "Esc does not stop a run and goes to the program");
+        assert_eq!(line.key(t0, false), (false, vec![]));
+        assert_eq!(line.key(t0, true), (false, vec![]), "Esc does not stop a run and goes to the program");
 
         let mut line = waiting(t0);
-        assert_eq!(line.key(true), (true, vec![done(7, SudoOutcome::refused(BY_ESC))]));
+        assert_eq!(line.key(t0, true), (true, vec![done(7, SudoOutcome::refused(BY_ESC))]));
         assert_eq!(says(&line, HERE), one("refused"));
         assert_eq!(line.tick(at(t0, 5_000), HERE), [], "a refused request asks for no key");
-        assert_eq!(line.key(false), (false, vec![]));
+        assert_eq!(line.key(t0, false), (false, vec![]));
         assert_eq!(says(&line, HERE), None, "the next key takes the line away");
         let mut line = opening(t0);
-        assert_eq!(line.key(true), (true, vec![Effect::CancelOpen, done(7, SudoOutcome::refused(BY_ESC))]));
-        assert_eq!(line.opened(7, 1, true, true), [], "a key answer that comes after Esc runs nothing");
+        assert_eq!(line.key(t0, true), (true, vec![Effect::CancelOpen, done(7, SudoOutcome::refused(BY_ESC))]));
+        assert_eq!(line.opened(t0, 7, 1, true, true), [], "a key answer that comes after Esc runs nothing");
         let mut line = opening(t0);
-        line.opened(7, 1, true, true);
-        assert_eq!(line.key(true), (true, vec![Effect::Stop, done(7, SudoOutcome::refused(BY_ESC))]));
+        line.opened(t0, 7, 1, true, true);
+        assert_eq!(line.key(t0, true), (true, vec![Effect::Stop, done(7, SudoOutcome::refused(BY_ESC))]));
         assert_eq!(line.granted(7), [], "a grant that comes after Esc runs nothing");
     }
 
@@ -576,25 +580,25 @@ pub mod tests {
         let mut line = opening(t0);
         assert_eq!(line.granted(7), [], "a grant while the key is asked");
         assert_eq!(line.granted(8), []);
-        assert_eq!(line.opened(8, 1, true, true), [], "an answer for another request");
-        assert_eq!(line.opened(7, 1, true, true), [Effect::Answer(7, SudoStep::Running)]);
-        assert_eq!(line.opened(7, 1, true, true), [], "one request for a run for one answer of the key");
+        assert_eq!(line.opened(t0, 8, 1, true, true), [], "an answer for another request");
+        assert_eq!(line.opened(t0, 7, 1, true, true), [Effect::Answer(7, SudoStep::Running)]);
+        assert_eq!(line.opened(t0, 7, 1, true, true), [], "one request for a run for one answer of the key");
         assert_eq!(says(&line, HERE), one("running"));
         let effects = line.granted(7);
         let [Effect::Run { id: 7, plan }] = &effects[..] else { panic!("a run: {effects:?}") };
         assert_eq!(plan.command(), "id -u");
         assert_eq!(line.granted(7), [], "one run for one grant");
         let mut line = waiting(t0);
-        assert_eq!(line.opened(7, 1, true, true), [], "an answer nobody asked the key for");
+        assert_eq!(line.opened(t0, 7, 1, true, true), [], "an answer nobody asked the key for");
     }
 
     #[test]
     fn a_line_whose_run_is_not_opened_refuses_after_the_key_s_answer() {
         let t0 = Instant::now();
         let mut line = opening_in(Line::closed(), t0);
-        assert_eq!(line.opened(7, 1, true, true), [done(7, SudoOutcome::refused(NOT_OPENED))]);
+        assert_eq!(line.opened(t0, 7, 1, true, true), [done(7, SudoOutcome::refused(NOT_OPENED))]);
         assert_eq!(
-            opening_in(Line::closed(), t0).opened(7, 1, false, true),
+            opening_in(Line::closed(), t0).opened(t0, 7, 1, false, true),
             [done(7, SudoOutcome::refused(NOT_CONFIRMED))]
         );
         assert_eq!(says(&line, HERE), one("refused"));
@@ -617,7 +621,7 @@ pub mod tests {
         let mut line = opening(t0);
         assert_eq!(line.tick(at(t0, 119_000), HERE), []);
         assert_eq!(line.tick(at(t0, 120_000), AWAY), [Effect::CancelOpen, done(7, SudoOutcome::TimedOut)]);
-        assert_eq!(line.opened(7, 1, true, true), []);
+        assert_eq!(line.opened(t0, 7, 1, true, true), []);
         let mut line = running(t0);
         assert_eq!(line.tick(at(t0, 900_000), COVERED), [], "a run that began is not cut by the wait");
         assert_eq!(line.next_wake(t0), None);
@@ -628,21 +632,22 @@ pub mod tests {
     fn a_touch_while_the_line_is_not_drawn_confirms_nothing_and_a_turn_number_is_never_used_twice() {
         let t0 = Instant::now();
         let mut line = opening(t0);
-        assert_eq!(line.opened(7, 1, true, false), [], "the line was covered when the key answered");
+        assert_eq!(line.opened(t0, 7, 1, true, false), [], "the line was covered when the key answered");
         assert_eq!(says(&line, HERE), one(KEYS));
-        assert_eq!(line.opened(7, 1, true, true), [], "that answer is spent");
+        assert_eq!(line.opened(t0, 7, 1, true, true), [], "that answer is spent");
         assert_eq!(line.tick(at(t0, 600), HERE), []);
         assert_eq!(line.tick(at(t0, 1100), HERE), [open(2, 118_900)]);
-        assert_eq!(line.key(true), (true, vec![Effect::CancelOpen, done(7, SudoOutcome::refused(BY_ESC))]));
+        assert_eq!(line.key(t0, true), (true, vec![Effect::CancelOpen, done(7, SudoOutcome::refused(BY_ESC))]));
 
         let t1 = at(t0, 5000);
         assert_eq!(line.ask(t1, &asking(1, "testhost", &["id", "-u"]), &here(Some("far"), Some(&labels()))), []);
         assert_eq!(line.tick(t1, HERE), []);
-        let effects = line.tick(at(t1, 500), HERE);
+        assert_eq!(line.tick(at(t1, 4_999), HERE), [], "Esc is no touch: the next request waits 5 s");
+        let effects = line.tick(at(t1, 5_000), HERE);
         assert!(matches!(effects[..], [Effect::Open { id: 1, turn: 3, .. }]), "{effects:?}");
-        assert_eq!(line.opened(1, 1, true, true), [], "a late answer for the first request's first turn");
-        assert_eq!(line.opened(1, 2, true, true), [], "and for its second");
-        assert_eq!(line.opened(1, 3, true, true), [Effect::Answer(1, SudoStep::Running)]);
+        assert_eq!(line.opened(t0, 1, 1, true, true), [], "a late answer for the first request's first turn");
+        assert_eq!(line.opened(t0, 1, 2, true, true), [], "and for its second");
+        assert_eq!(line.opened(t0, 1, 3, true, true), [Effect::Answer(1, SudoStep::Running)]);
     }
 
     #[test]
@@ -682,9 +687,9 @@ pub mod tests {
         assert_eq!(says(&line, HERE), None);
 
         let mut line = opening(t0);
-        assert_eq!(line.opened(7, 1, false, true), [done(7, SudoOutcome::refused(NOT_CONFIRMED))]);
+        assert_eq!(line.opened(t0, 7, 1, false, true), [done(7, SudoOutcome::refused(NOT_CONFIRMED))]);
         assert_eq!(says(&line, HERE), one("refused"));
-        assert_eq!(line.opened(7, 1, true, true), [], "one answer for one request to the key");
+        assert_eq!(line.opened(t0, 7, 1, true, true), [], "one answer for one request to the key");
         assert_eq!(line.ended(7, Ended::PasswordRefused), []);
     }
 
@@ -694,9 +699,10 @@ pub mod tests {
         let mut line = waiting(t0);
         let second = asking(8, "testhost", &["id"]);
         assert_eq!(line.ask(t0, &second, &here(None, Some(&labels()))), [pass(8, SUDO_LINE_TAKEN)]);
-        assert_eq!(line.key(true).1.len(), 1);
+        assert_eq!(line.key(t0, true).1.len(), 1);
         assert_eq!(line.ask(t0, &second, &here(None, Some(&labels()))), [], "a line that is over gives way");
-        assert_eq!(says(&line, HERE), Some(vec![format!("sudo on testhost as tester: id · {KEYS}")]));
+        let held = "sudo on testhost as tester: id · a new command · the key is asked in 5 s · Esc: refuse";
+        assert_eq!(says(&line, HERE), Some(vec![held.to_string()]));
 
         let mut line = waiting(t0);
         assert_eq!(line.tick(t0, Seen { cols: 5, ..HERE }), [pass(7, NO_ITEM)]);
@@ -835,11 +841,11 @@ pub mod tests {
         }
         assert_eq!(line.gone(t0, 9), [], "the daemon's end of the request takes no row away");
         assert_eq!(says(&line, HERE), Some(vec![not_windows_says.to_string()]));
-        assert_eq!(line.key(false), (false, vec![]), "the next key takes the row away and is not swallowed");
+        assert_eq!(line.key(t0, false), (false, vec![]), "the next key takes the row away and is not swallowed");
         assert_eq!((says(&line, HERE), line.session(), line.noted()), (None, None, None));
         let (_, request, place, reads, _) = &causes[5];
         assert_eq!(line.ask(t0, request, place), [pass(9, reads)]);
-        assert_eq!(line.key(true), (false, vec![]), "Esc too, and nothing is answered");
+        assert_eq!(line.key(t0, true), (false, vec![]), "Esc too, and nothing is answered");
         assert_eq!(says(&line, HERE), None);
         assert_eq!(line.ask(t0, request, place), [pass(9, reads)]);
         assert_eq!(line.ask(t0, &ask(Some("testhost"), &["id"], None), &stored), [], "the one that fits");
@@ -853,7 +859,7 @@ pub mod tests {
             );
             assert_eq!(line.noted(), None, "and the line that asks for a touch stays: {cause}");
         }
-        assert_eq!(line.key(true).1.len(), 1);
+        assert_eq!(line.key(t0, true).1.len(), 1);
         for (cause, asked, here, reads, _) in &causes {
             assert_eq!(line.ask(t0, asked, here), [pass(9, reads)], "{cause}");
             assert_eq!(
@@ -1011,7 +1017,42 @@ pub mod tests {
     }
 
     #[test]
-    fn a_touch_a_cancel_at_the_key_esc_or_ten_quiet_minutes_end_the_waiting() {
+    fn esc_a_key_window_without_an_answer_two_minutes_and_a_withdrawn_request_each_add_to_the_wait() {
+        let mut now = Instant::now();
+        let mut line = Line::open();
+        asked_again(&mut line, now, 1, "s-1");
+        assert_eq!(says(&line, HERE), swapped(KEYS));
+        assert_eq!(line.key(now, true), (true, vec![done(1, SudoOutcome::refused(BY_ESC))]));
+
+        asked_again(&mut line, now, 2, "s-1");
+        assert_eq!(says(&line, HERE), held(5), "after Esc");
+        assert_eq!(asks_the_key(&mut line, now), None);
+        now = at(now, 5_000);
+        let turn = asks_the_key(&mut line, now).expect("the key is asked");
+        assert_eq!(line.opened(now, 2, turn, false, true), [done(2, SudoOutcome::refused(NOT_CONFIRMED))]);
+
+        asked_again(&mut line, now, 3, "s-1");
+        assert_eq!(says(&line, HERE), held(10), "after a key window that gave no answer");
+        now = at(now, 120_000);
+        assert_eq!(line.tick(now, HERE), [done(3, SudoOutcome::TimedOut)]);
+
+        asked_again(&mut line, now, 4, "s-1");
+        assert_eq!(says(&line, HERE), held(20), "after 2 minutes");
+        assert_eq!(line.gone(now, 4), []);
+
+        asked_again(&mut line, now, 5, "s-1");
+        assert_eq!(says(&line, HERE), held(40), "after a withdrawn request");
+        assert_eq!(asks_the_key(&mut line, now), None);
+        now = at(now, 40_000);
+        let turn = asks_the_key(&mut line, now).expect("the key is asked");
+        assert_eq!(line.opened(now, 5, turn, true, true), [Effect::Answer(5, SudoStep::Running)]);
+        assert_eq!(line.gone(now, 5), [Effect::Stop]);
+        asked_again(&mut line, now, 6, "s-1");
+        assert_eq!(says(&line, HERE), swapped(KEYS), "only the touch brought the half second back");
+    }
+
+    #[test]
+    fn only_a_touch_or_ten_quiet_minutes_end_the_waiting() {
         for act in ["touch", "cancel", "esc", "ten minutes", "almost ten minutes"] {
             let t0 = Instant::now();
             let mut line = Line::open();
@@ -1026,23 +1067,23 @@ pub mod tests {
             match act {
                 "touch" => {
                     let turn = asks_the_key(&mut line, now).expect("the key is asked");
-                    assert_eq!(line.opened(3, turn, true, true), [Effect::Answer(3, SudoStep::Running)]);
+                    assert_eq!(line.opened(t0, 3, turn, true, true), [Effect::Answer(3, SudoStep::Running)]);
                     assert_eq!(line.gone(now, 3), [Effect::Stop]);
                 }
                 "cancel" => {
                     let turn = asks_the_key(&mut line, now).expect("the key is asked");
                     let refused = [done(3, SudoOutcome::refused(NOT_CONFIRMED))];
-                    assert_eq!(line.opened(3, turn, false, true), refused);
+                    assert_eq!(line.opened(t0, 3, turn, false, true), refused);
                 }
-                "esc" => assert_eq!(line.key(true), (true, vec![done(3, SudoOutcome::refused(BY_ESC))])),
+                "esc" => assert_eq!(line.key(now, true), (true, vec![done(3, SudoOutcome::refused(BY_ESC))])),
                 quiet => {
                     assert_eq!(line.gone(now, 3), []);
                     now = at(now, if quiet == "ten minutes" { 600_000 } else { 599_999 });
                 }
             }
             asked_again(&mut line, now, 4, "s-1");
-            if act == "almost ten minutes" {
-                assert_eq!(says(&line, HERE), held(20), "the third in a row waits 20 s");
+            if matches!(act, "cancel" | "esc" | "almost ten minutes") {
+                assert_eq!(says(&line, HERE), held(20), "{act}: the third in a row waits 20 s");
                 continue;
             }
             assert_eq!(says(&line, HERE), swapped(KEYS), "{act}");
@@ -1076,22 +1117,20 @@ pub mod tests {
     }
 
     #[test]
-    fn the_wait_belongs_to_the_tab_whose_request_was_left_and_two_unanswered_minutes_count_as_well() {
+    fn the_wait_belongs_to_the_window_so_another_tab_s_request_waits_as_well() {
         let t0 = Instant::now();
         let mut line = Line::open();
         asked_again(&mut line, t0, 1, "s-1");
         assert_eq!(line.gone(t0, 1), []);
         asked_again(&mut line, t0, 2, "s-2");
-        assert_eq!(line.counts(), None, "another tab's request waits half a second only");
-        assert_eq!(asks_the_key(&mut line, t0), None);
-        assert_eq!(asks_the_key(&mut line, at(t0, 500)), Some(1));
+        assert_eq!(line.counts(), Some(5), "another tab's request waits too");
+        assert_eq!(asks_the_key(&mut line, at(t0, 4_999)), None);
+        assert_eq!(asks_the_key(&mut line, at(t0, 5_000)), None);
+        assert_eq!(asks_the_key(&mut line, at(t0, 9_999)), Some(1), "5 s from the first tick that saw the line");
         let late = at(t0, 120_000);
         assert_eq!(line.tick(late, HERE), [Effect::CancelOpen, done(2, SudoOutcome::TimedOut)]);
-        asked_again(&mut line, late, 3, "s-2");
-        assert_eq!(line.counts(), Some(5), "two minutes without the person's act are an end without it");
-        assert_eq!(line.gone(late, 3), []);
-        asked_again(&mut line, late, 4, "s-1");
-        assert_eq!(line.counts(), Some(5), "the first tab has its own 5 s still");
+        asked_again(&mut line, late, 3, "s-1");
+        assert_eq!(line.counts(), Some(10), "two ends without a touch, whichever tab asked");
     }
 
     #[test]
@@ -1120,9 +1159,9 @@ pub mod tests {
         assert_eq!(says(&line, HERE), None);
         let mut line = opening(t0);
         assert_eq!(line.gone(t0, 7), [Effect::CancelOpen]);
-        assert_eq!(line.opened(7, 1, true, true), []);
+        assert_eq!(line.opened(t0, 7, 1, true, true), []);
         let mut line = opening(t0);
-        line.opened(7, 1, true, true);
+        line.opened(t0, 7, 1, true, true);
         assert_eq!(line.gone(t0, 7), [Effect::Stop]);
         assert_eq!(line.granted(7), []);
         let mut line = running(t0);

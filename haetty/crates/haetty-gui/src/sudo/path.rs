@@ -504,9 +504,7 @@ fn esc_a_late_confirmation_an_unknown_host_a_refusing_key_and_a_wrong_value_each
     for (n, make) in refusing.into_iter().enumerate() {
         b.window.key_will(make);
         let done = b.asks("testhost", &["id"]);
-        if n == 0 {
-            b.window.waits_out();
-        }
+        b.window.waits_out();
         let d = done.recv_timeout(LONG).unwrap();
         assert_eq!((d.code, text(&d.err)), (1, said(NOT_CONFIRMED)));
         assert_eq!(b.window.says("refused").key_asked, 2 + n as u32);
@@ -516,6 +514,7 @@ fn esc_a_late_confirmation_an_unknown_host_a_refusing_key_and_a_wrong_value_each
 
     b.window.key_will(key);
     let done = b.asks("testhost", &["sh", "-c", "echo must-not-run > ran.txt"]);
+    b.window.waits_out();
     let d = done.recv_timeout(LONG).unwrap();
     assert_eq!((d.code, text(&d.err).as_str()), (1, "haetty sudo: the stored password was refused\n"));
     b.window.says("the stored password was refused");
