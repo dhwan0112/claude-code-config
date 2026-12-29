@@ -308,7 +308,15 @@ impl Plan {
     }
 
     pub fn waiting(&self, cols: usize) -> Option<Vec<Row>> {
-        let keys = format!(" · {KEYS}");
+        self.asking(KEYS, cols)
+    }
+
+    pub fn held(&self, secs: u64, cols: usize) -> Option<Vec<Row>> {
+        self.asking(&format!("a new command · the key is asked in {secs} s · Esc: refuse"), cols)
+    }
+
+    fn asking(&self, tail: &str, cols: usize) -> Option<Vec<Row>> {
+        let keys = format!(" · {tail}");
         let one = Row::right(vec![
             (Tone::Ask, self.who()),
             (Tone::Normal, self.folder()),

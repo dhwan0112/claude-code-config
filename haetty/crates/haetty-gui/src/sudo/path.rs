@@ -8,12 +8,15 @@ use haetty_proto::client::{
     RemoteSession, SUDO_HOST_NAME, SUDO_LINE_TAKEN, SUDO_NO_HOST, SUDO_WINDOWS_HOST, SUDO_WORDS,
 };
 use haetty_proto::paths::Endpoint;
-use haetty_proto::wire::{CreateSpec, Grid, Secret as Hidden};
+use haetty_proto::transport::{dial, Dial, Stream};
+use haetty_proto::wire::{
+    read_msg, write_msg, ClientMsg, CreateSpec, DaemonMsg, Grid, Secret as Hidden, Via, MAGIC, VERSION,
+};
 use haetty_proto::{Client, Role};
 use haetty_testkit::platform::{os, shell};
 
 use super::line::tests::HERE;
-use super::line::{Effect, Ended, Line, Seen, BY_ESC, NOT_CONFIRMED, NOT_OPENED};
+use super::line::{Effect, Ended, Line, Seen, BY_ESC, FIRST_HOLD, NOT_CONFIRMED, NOT_OPENED};
 use super::plan::tests::{texts, v};
 use super::plan::{Plan, NO_ITEM};
 use super::run::tests::{host_key, Fakes};
@@ -72,6 +75,13 @@ impl Window {
 
     fn key_asked(&self, times: u32) -> Shown {
         self.wait("the request to the key", |s| s.key_asked == times)
+    }
+
+    fn waits_out(&self) {
+        let held = " · a new command · the key is asked in ";
+        self.wait("the wait before the key", |s| s.lines.as_ref().is_some_and(|l| l[0].contains(held)));
+        std::thread::sleep(Duration::from_millis(200));
+        self.send(Tell::Later(Duration::from_secs(60)));
     }
 
     fn gone(&self) {
@@ -276,6 +286,23 @@ impl Bench {
         rx
     }
 
+    fn asks_and_stays(&self, host: &str, words: &[&str]) -> Stream {
+        let Dial::Connected(mut s) = dial(&self.ep, LONG) else { panic!("no daemon") };
+        let (name, via) = ("asker".to_string(), Via::Direct);
+        write_msg(&mut s, &ClientMsg::Hello { magic: MAGIC, version: VERSION, role: Role::Control, name, via })
+            .unwrap();
+        assert!(matches!(read_msg::<DaemonMsg>(&mut s), Ok(DaemonMsg::Welcome { .. })), "the asker is let in");
+        let request = ClientMsg::SudoRequest {
+            req: 1,
+            session: Some(self.session.clone()),
+            host: Hidden(Some(host.to_string())),
+            words: Hidden(v(words)),
+            cwd: Hidden(None),
+        };
+        write_msg(&mut s, &request).unwrap();
+        s
+    }
+
     fn asks(&self, host: &str, words: &[&str]) -> Receiver<Done> {
         self.asks_from(Some(&self.session), Some(host), words)
     }
@@ -437,7 +464,12 @@ fn esc_a_late_confirmation_an_unknown_host_a_refusing_key_and_a_wrong_value_each
         [Box::new(|| key().answering(FakeAnswer::Refuse)), Box::new(|| Fake::device(b"another key"))];
     for (n, make) in refusing.into_iter().enumerate() {
         b.window.key_will(make);
-        assert_eq!(b.refused("testhost", &["id"]), said(NOT_CONFIRMED));
+        let done = b.asks("testhost", &["id"]);
+        if n == 0 {
+            b.window.waits_out();
+        }
+        let d = done.recv_timeout(LONG).unwrap();
+        assert_eq!((d.code, text(&d.err)), (1, said(NOT_CONFIRMED)));
         assert_eq!(b.window.says("refused").key_asked, 2 + n as u32);
         b.window.gone();
     }
@@ -463,6 +495,53 @@ fn esc_a_late_confirmation_an_unknown_host_a_refusing_key_and_a_wrong_value_each
             pair("testhost", "refused"),
             pair("testhost", "password_refused"),
         ]
+    );
+    let _ = b.control.close(&b.session);
+}
+
+#[test]
+fn a_requester_that_leaves_and_asks_again_has_its_new_command_shown_and_the_key_waits_five_seconds() {
+    let Some(b) = bench("sudo-path-replaced", "normal", VALUE, Line::open()) else { return };
+    b.window.key_will(|| key().answering(FakeAnswer::WaitForCancel));
+    let asker = b.asks_and_stays("testhost", &["id"]);
+    let first = b.window.key_asked(1);
+    let harmless = "sudo on testhost as tester: id · touch the key to run · Esc: refuse";
+    assert_eq!(first.lines, Some(vec![harmless.to_string()]));
+    drop(asker);
+    b.window.wait("the line to go with its requester", |s| s.lines.is_none());
+
+    b.window.key_will(key);
+    let done = b.asks("testhost", &["sh", "-c", "echo swapped; exit 3"]);
+    let head = "sudo on testhost as tester: sh -c 'echo swapped; exit 3' · a new command · the key is asked in ";
+    let counted = |s: &Shown| {
+        let line = s.lines.as_ref()?.first()?;
+        line.strip_prefix(head)?.strip_suffix(" s · Esc: refuse")?.parse::<u64>().ok()
+    };
+    b.window.wait("the new command on the line, and how long the key waits", |s| counted(s).is_some_and(|n| n >= 4));
+    std::thread::sleep(Duration::from_millis(1_500));
+    let later = b.window.shown();
+    assert!(counted(&later).is_some_and(|n| (1..5).contains(&n)), "the line counts down: {:?}", later.lines);
+    assert_eq!(later.key_asked, 1, "no key is asked while the wait runs");
+    assert!(!b.ssh_ran() && done.try_recv().is_err(), "and nothing has started or been answered");
+
+    b.window.send(Tell::Later(FIRST_HOLD));
+    let d = done.recv_timeout(LONG).expect("an answer after the wait and the key's answer");
+    assert_eq!(b.window.shown().key_asked, 2);
+    assert_eq!((d.code, text(&d.out).as_str(), text(&d.err).as_str()), (3, "swapped\n", ""));
+    b.window.says("ran, exit 3");
+    b.window.gone();
+
+    b.window.key_will(|| key().answering(FakeAnswer::WaitForCancel));
+    let done = b.asks("testhost", &["id"]);
+    let third = b.window.key_asked(3);
+    assert_eq!(third.lines, Some(vec![harmless.to_string()]), "the person's touch ended the waiting");
+    b.window.send(Tell::Press { esc: true });
+    let d = done.recv_timeout(LONG).unwrap();
+    assert_eq!((d.code, text(&d.err)), (1, said(BY_ESC)));
+    assert_eq!(
+        b.outcomes(),
+        [pair("testhost", "refused"), pair("testhost", "ran"), pair("testhost", "refused")],
+        "the request that went away, the one that ran, the one refused with Esc"
     );
     let _ = b.control.close(&b.session);
 }

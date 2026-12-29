@@ -7,6 +7,9 @@ use super::plan::{Asked, Notice, Plan, Row, Tone, Unfit, NO_ITEM, TOO_LONG};
 
 pub const WAIT: Duration = haetty_proto::sudo_time::LINE;
 pub const SEEN_FOR: Duration = Duration::from_millis(500);
+pub const FIRST_HOLD: Duration = Duration::from_secs(5);
+const LONGEST_HOLD: Duration = Duration::from_secs(60);
+const HOLD_FORGOTTEN: Duration = Duration::from_secs(600);
 const EVERY: Duration = Duration::from_millis(100);
 
 pub const BY_ESC: &str = "refused in the window";
@@ -75,7 +78,15 @@ struct Cur {
     session: String,
     plan: Plan,
     arrived: Instant,
+    hold: Duration,
+    left: Duration,
     stage: Stage,
+}
+
+struct Dropped {
+    session: String,
+    times: u32,
+    at: Instant,
 }
 
 struct Noted {
@@ -89,6 +100,7 @@ pub struct Line {
     noted: Option<Noted>,
     run_open: bool,
     turns: u32,
+    dropped: Vec<Dropped>,
 }
 
 pub struct Here<'a> {
@@ -110,14 +122,42 @@ fn done(id: u64, outcome: SudoOutcome) -> Effect {
     Effect::Answer(id, SudoStep::Done(outcome))
 }
 
+fn secs(d: Duration) -> u64 {
+    d.as_secs() + u64::from(d.subsec_nanos() > 0)
+}
+
+fn hold_after(times: u32) -> Duration {
+    FIRST_HOLD.saturating_mul(1 << times.saturating_sub(1).min(4)).min(LONGEST_HOLD)
+}
+
+fn remembered(dropped: &mut Vec<Dropped>, now: Instant) {
+    dropped.retain(|d| now.saturating_duration_since(d.at) < HOLD_FORGOTTEN);
+}
+
+fn left_alone(dropped: &mut Vec<Dropped>, now: Instant, session: &str) {
+    remembered(dropped, now);
+    match dropped.iter_mut().find(|d| d.session == session) {
+        Some(d) => {
+            d.times = d.times.saturating_add(1);
+            d.at = now;
+        }
+        None => dropped.push(Dropped { session: session.to_string(), times: 1, at: now }),
+    }
+}
+
+fn hold_for(dropped: &mut Vec<Dropped>, now: Instant, session: &str) -> Duration {
+    remembered(dropped, now);
+    dropped.iter().find(|d| d.session == session).map_or(Duration::ZERO, |d| hold_after(d.times))
+}
+
 impl Line {
     pub fn closed() -> Line {
-        Line { cur: None, noted: None, run_open: false, turns: 0 }
+        Line { cur: None, noted: None, run_open: false, turns: 0, dropped: vec![] }
     }
 
     #[cfg(test)]
     pub fn open() -> Line {
-        Line { cur: None, noted: None, run_open: true, turns: 0 }
+        Line { cur: None, noted: None, run_open: true, turns: 0, dropped: vec![] }
     }
 
     fn live(&self) -> Option<&Cur> {
@@ -138,6 +178,10 @@ impl Line {
         self.live().map(|c| c.id)
     }
 
+    pub fn counts(&self) -> Option<u64> {
+        self.live().filter(|c| !c.hold.is_zero()).map(|c| secs(c.left))
+    }
+
     pub fn ask(&mut self, now: Instant, ask: &SudoAsk, here: &Here<'_>) -> Vec<Effect> {
         if self.live().is_some() {
             return vec![pass(ask.id, SUDO_LINE_TAKEN)];
@@ -154,11 +198,14 @@ impl Line {
         match Plan::resolve(&asked) {
             Ok(plan) => {
                 self.noted = None;
+                let hold = hold_for(&mut self.dropped, now, &ask.session);
                 self.cur = Some(Cur {
                     id: ask.id,
                     session: ask.session.clone(),
                     plan,
                     arrived: now,
+                    hold,
+                    left: hold,
                     stage: Stage::Waiting { seen_since: None },
                 });
                 vec![]
@@ -173,14 +220,16 @@ impl Line {
     }
 
     pub fn tick(&mut self, now: Instant, seen: Seen) -> Vec<Effect> {
-        let turns = &mut self.turns;
+        let (turns, dropped) = (&mut self.turns, &mut self.dropped);
         let Some(c) = self.cur.as_mut() else { return vec![] };
         let late = now.saturating_duration_since(c.arrived) >= WAIT;
-        let fits = c.plan.waiting(seen.cols).is_some();
+        let rows = if c.hold.is_zero() { c.plan.waiting(seen.cols) } else { c.plan.held(secs(c.hold), seen.cols) };
+        let fits = rows.is_some();
         let id = c.id;
         match c.stage {
             Stage::Waiting { .. } if late => {
                 c.stage = over(SAYS_TIMED_OUT);
+                left_alone(dropped, now, &c.session);
                 vec![done(id, SudoOutcome::TimedOut)]
             }
             Stage::Waiting { .. } if !fits => {
@@ -191,9 +240,12 @@ impl Line {
             }
             Stage::Waiting { ref mut seen_since } if seen.focused && seen.shown => {
                 let since = *seen_since.get_or_insert(now);
-                if now.saturating_duration_since(since) < SEEN_FOR {
+                let seen_for = now.saturating_duration_since(since);
+                c.left = c.hold.saturating_sub(seen_for);
+                if seen_for < c.hold.max(SEEN_FOR) {
                     return vec![];
                 }
+                c.hold = Duration::ZERO;
                 let label = Hidden(c.plan.label());
                 let left = WAIT.saturating_sub(now.saturating_duration_since(c.arrived));
                 *turns += 1;
@@ -202,10 +254,12 @@ impl Line {
             }
             Stage::Waiting { ref mut seen_since } => {
                 *seen_since = None;
+                c.left = c.hold;
                 vec![]
             }
             Stage::Opening { .. } if late => {
                 c.stage = over(SAYS_TIMED_OUT);
+                left_alone(dropped, now, &c.session);
                 vec![Effect::CancelOpen, done(id, SudoOutcome::TimedOut)]
             }
             Stage::Opening { .. } if !seen.shown || !fits => {
@@ -217,7 +271,7 @@ impl Line {
     }
 
     pub fn opened(&mut self, id: u64, turn: u32, given: bool, shown: bool) -> Vec<Effect> {
-        let run_open = self.run_open;
+        let (run_open, dropped) = (self.run_open, &mut self.dropped);
         let Some(c) = self.cur.as_mut().filter(|c| c.id == id && c.stage == Stage::Opening { turn }) else {
             return vec![];
         };
@@ -225,6 +279,7 @@ impl Line {
             c.stage = Stage::Waiting { seen_since: None };
             return vec![];
         }
+        dropped.retain(|d| d.session != c.session);
         if given && run_open {
             c.stage = Stage::Granting;
             return vec![Effect::Answer(id, SudoStep::Running)];
@@ -311,19 +366,24 @@ impl Line {
             Stage::Granting => vec![Effect::Stop],
             Stage::Waiting { .. } | Stage::Running | Stage::Over { .. } => vec![],
         };
+        self.dropped.retain(|d| d.session != c.session);
         c.stage = over(SAYS_REFUSED);
         effects.push(done(id, SudoOutcome::refused(BY_ESC)));
         (true, effects)
     }
 
-    pub fn gone(&mut self, id: u64) -> Vec<Effect> {
+    pub fn gone(&mut self, now: Instant, id: u64) -> Vec<Effect> {
         let Some(c) = self.live().filter(|c| c.id == id) else { return vec![] };
-        let effects = match c.stage {
-            Stage::Opening { .. } => vec![Effect::CancelOpen],
-            Stage::Granting | Stage::Running => vec![Effect::Stop],
-            Stage::Waiting { .. } | Stage::Over { .. } => vec![],
+        let (effects, unanswered) = match c.stage {
+            Stage::Opening { .. } => (vec![Effect::CancelOpen], true),
+            Stage::Granting | Stage::Running => (vec![Effect::Stop], false),
+            Stage::Waiting { .. } => (vec![], true),
+            Stage::Over { .. } => (vec![], false),
         };
-        self.cur = None;
+        let cur = self.cur.take();
+        if let (true, Some(c)) = (unanswered, cur) {
+            left_alone(&mut self.dropped, now, &c.session);
+        }
         effects
     }
 
@@ -333,6 +393,7 @@ impl Line {
         };
         match &c.stage {
             Stage::Waiting { .. } if !focused => Some(c.plan.with(SAYS_WAITING, Tone::Normal, Tone::Normal, cols)),
+            Stage::Waiting { .. } if !c.hold.is_zero() => c.plan.held(secs(c.left), cols),
             Stage::Waiting { .. } | Stage::Opening { .. } => c.plan.waiting(cols),
             Stage::Granting | Stage::Running => Some(c.plan.with(SAYS_RUNNING, Tone::Normal, Tone::Normal, cols)),
             Stage::Over { text, alarm } => {
@@ -772,7 +833,7 @@ pub mod tests {
             let tones: Vec<Tone> = line.rows(true, 160).unwrap()[0].parts.iter().map(|(t, _)| *t).collect();
             assert_eq!(tones, [Tone::Dim], "{cause}");
         }
-        assert_eq!(line.gone(9), [], "the daemon's end of the request takes no row away");
+        assert_eq!(line.gone(t0, 9), [], "the daemon's end of the request takes no row away");
         assert_eq!(says(&line, HERE), Some(vec![not_windows_says.to_string()]));
         assert_eq!(line.key(false), (false, vec![]), "the next key takes the row away and is not swallowed");
         assert_eq!((says(&line, HERE), line.session(), line.noted()), (None, None, None));
@@ -904,22 +965,168 @@ pub mod tests {
         }
     }
 
+    const SWAPPED: [&str; 3] = ["rm", "-rf", "/srv"];
+
+    fn asked_again(line: &mut Line, now: Instant, id: u64, session: &str) {
+        let ask = SudoAsk { session: session.into(), ..asking(id, "testhost", &SWAPPED) };
+        assert_eq!(line.ask(now, &ask, &here(None, Some(&labels()))), []);
+    }
+
+    fn swapped(tail: &str) -> Option<Vec<String>> {
+        Some(vec![format!("sudo on testhost as tester: rm -rf /srv · {tail}")])
+    }
+
+    fn held(secs: u64) -> Option<Vec<String>> {
+        swapped(&format!("a new command · the key is asked in {secs} s · Esc: refuse"))
+    }
+
+    fn asks_the_key(line: &mut Line, now: Instant) -> Option<u32> {
+        match &line.tick(now, HERE)[..] {
+            [Effect::Open { turn, .. }] => Some(*turn),
+            [] => None,
+            other => panic!("neither waiting nor asking the key: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn after_a_request_left_unanswered_the_next_one_of_that_tab_is_shown_at_once_and_its_key_waits_longer_each_time() {
+        let mut now = Instant::now();
+        let mut line = Line::open();
+        asked_again(&mut line, now, 1, "s-1");
+        assert_eq!(says(&line, HERE), swapped(KEYS));
+        assert_eq!(asks_the_key(&mut line, now), None);
+        assert_eq!(asks_the_key(&mut line, at(now, 500)), Some(1), "a first request waits half a second only");
+        for (id, wait) in [(2, 5), (3, 10), (4, 20), (5, 40), (6, 60), (7, 60)] {
+            now = at(now, 1_000);
+            assert_eq!(line.gone(now, id - 1), [Effect::CancelOpen]);
+            asked_again(&mut line, now, id, "s-1");
+            assert_eq!(says(&line, HERE), held(wait), "the new command is on the line before any key is asked");
+            assert_eq!(asks_the_key(&mut line, now), None);
+            assert_eq!(asks_the_key(&mut line, at(now, wait * 1_000 - 1)), None, "{wait} s are not over");
+            assert_eq!(says(&line, HERE), held(1));
+            now = at(now, wait * 1_000);
+            assert!(asks_the_key(&mut line, now).is_some(), "after {wait} s the key is asked");
+            assert_eq!(says(&line, HERE), swapped(KEYS));
+        }
+    }
+
+    #[test]
+    fn a_touch_a_cancel_at_the_key_esc_or_ten_quiet_minutes_end_the_waiting() {
+        for act in ["touch", "cancel", "esc", "ten minutes", "almost ten minutes"] {
+            let t0 = Instant::now();
+            let mut line = Line::open();
+            asked_again(&mut line, t0, 1, "s-1");
+            assert_eq!(line.gone(t0, 1), []);
+            asked_again(&mut line, t0, 2, "s-1");
+            assert_eq!(line.gone(t0, 2), []);
+            asked_again(&mut line, t0, 3, "s-1");
+            assert_eq!(says(&line, HERE), held(10), "{act}: two requests in a row were left unanswered");
+            assert_eq!(asks_the_key(&mut line, t0), None);
+            let mut now = at(t0, 10_000);
+            match act {
+                "touch" => {
+                    let turn = asks_the_key(&mut line, now).expect("the key is asked");
+                    assert_eq!(line.opened(3, turn, true, true), [Effect::Answer(3, SudoStep::Running)]);
+                    assert_eq!(line.gone(now, 3), [Effect::Stop]);
+                }
+                "cancel" => {
+                    let turn = asks_the_key(&mut line, now).expect("the key is asked");
+                    let refused = [done(3, SudoOutcome::refused(NOT_CONFIRMED))];
+                    assert_eq!(line.opened(3, turn, false, true), refused);
+                }
+                "esc" => assert_eq!(line.key(true), (true, vec![done(3, SudoOutcome::refused(BY_ESC))])),
+                quiet => {
+                    assert_eq!(line.gone(now, 3), []);
+                    now = at(now, if quiet == "ten minutes" { 600_000 } else { 599_999 });
+                }
+            }
+            asked_again(&mut line, now, 4, "s-1");
+            if act == "almost ten minutes" {
+                assert_eq!(says(&line, HERE), held(20), "the third in a row waits 20 s");
+                continue;
+            }
+            assert_eq!(says(&line, HERE), swapped(KEYS), "{act}");
+            assert_eq!(asks_the_key(&mut line, now), None);
+            assert!(asks_the_key(&mut line, at(now, 500)).is_some(), "{act}: half a second is enough again");
+        }
+    }
+
+    #[test]
+    fn the_wait_counts_only_while_the_line_is_seen_and_is_served_once() {
+        let t0 = Instant::now();
+        let mut line = Line::open();
+        asked_again(&mut line, t0, 1, "s-1");
+        assert_eq!(line.gone(t0, 1), []);
+        asked_again(&mut line, t0, 2, "s-1");
+        assert_eq!(says(&line, AWAY), swapped("waiting for this window"));
+        assert_eq!(line.counts(), Some(5));
+        assert_eq!(asks_the_key(&mut line, t0), None);
+        assert_eq!(asks_the_key(&mut line, at(t0, 3_000)), None);
+        assert_eq!((says(&line, HERE), line.counts()), (held(2), Some(2)));
+        assert_eq!(line.tick(at(t0, 3_100), COVERED), []);
+        assert_eq!(says(&line, HERE), held(5), "out of sight: the 5 s start anew");
+        assert_eq!(line.tick(at(t0, 3_150), AWAY), []);
+        assert_eq!(asks_the_key(&mut line, at(t0, 3_200)), None);
+        assert_eq!(asks_the_key(&mut line, at(t0, 8_199)), None);
+        assert_eq!(asks_the_key(&mut line, at(t0, 8_200)), Some(1));
+        assert_eq!(line.counts(), None);
+        assert_eq!(line.tick(at(t0, 8_300), COVERED), [Effect::CancelOpen]);
+        assert_eq!(asks_the_key(&mut line, at(t0, 8_400)), None);
+        assert_eq!(asks_the_key(&mut line, at(t0, 8_900)), Some(2), "the wait was served: half a second again");
+    }
+
+    #[test]
+    fn the_wait_belongs_to_the_tab_whose_request_was_left_and_two_unanswered_minutes_count_as_well() {
+        let t0 = Instant::now();
+        let mut line = Line::open();
+        asked_again(&mut line, t0, 1, "s-1");
+        assert_eq!(line.gone(t0, 1), []);
+        asked_again(&mut line, t0, 2, "s-2");
+        assert_eq!(line.counts(), None, "another tab's request waits half a second only");
+        assert_eq!(asks_the_key(&mut line, t0), None);
+        assert_eq!(asks_the_key(&mut line, at(t0, 500)), Some(1));
+        let late = at(t0, 120_000);
+        assert_eq!(line.tick(late, HERE), [Effect::CancelOpen, done(2, SudoOutcome::TimedOut)]);
+        asked_again(&mut line, late, 3, "s-2");
+        assert_eq!(line.counts(), Some(5), "two minutes without the person's act are an end without it");
+        assert_eq!(line.gone(late, 3), []);
+        asked_again(&mut line, late, 4, "s-1");
+        assert_eq!(line.counts(), Some(5), "the first tab has its own 5 s still");
+    }
+
+    #[test]
+    fn a_window_too_narrow_for_the_waiting_line_refuses_the_request_as_too_long_to_show() {
+        let t0 = Instant::now();
+        let mut line = Line::open();
+        asked_again(&mut line, t0, 1, "s-1");
+        assert_eq!(line.gone(t0, 1), []);
+        asked_again(&mut line, t0, 2, "s-1");
+        let top = "sudo on testhost as tester · a new command · the key is asked in 5 s · Esc: refuse";
+        let wide = Seen { cols: top.chars().count() + 2, ..HERE };
+        let narrow = Seen { cols: wide.cols - 1, ..HERE };
+        assert_eq!(says(&line, wide), Some(vec![top.to_string(), "rm -rf /srv".to_string()]));
+        assert_eq!(says(&line, narrow), None);
+        assert_eq!(line.tick(t0, wide), []);
+        assert_eq!(line.tick(at(t0, 100), narrow), [pass(2, NO_ITEM)]);
+        assert_eq!(says(&line, HERE), Some(vec!["the command is too long to show".to_string()]));
+    }
+
     #[test]
     fn a_request_that_went_away_stops_what_it_started() {
         let t0 = Instant::now();
         let mut line = waiting(t0);
-        assert_eq!(line.gone(8), []);
-        assert_eq!(line.gone(7), []);
+        assert_eq!(line.gone(t0, 8), []);
+        assert_eq!(line.gone(t0, 7), []);
         assert_eq!(says(&line, HERE), None);
         let mut line = opening(t0);
-        assert_eq!(line.gone(7), [Effect::CancelOpen]);
+        assert_eq!(line.gone(t0, 7), [Effect::CancelOpen]);
         assert_eq!(line.opened(7, 1, true, true), []);
         let mut line = opening(t0);
         line.opened(7, 1, true, true);
-        assert_eq!(line.gone(7), [Effect::Stop]);
+        assert_eq!(line.gone(t0, 7), [Effect::Stop]);
         assert_eq!(line.granted(7), []);
         let mut line = running(t0);
-        assert_eq!(line.gone(7), [Effect::Stop]);
+        assert_eq!(line.gone(t0, 7), [Effect::Stop]);
         assert_eq!(line.ended(7, Ended::Stopped), []);
     }
 }

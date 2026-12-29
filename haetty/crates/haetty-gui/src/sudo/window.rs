@@ -117,8 +117,9 @@ impl Desk {
     }
 
     pub fn tick(&mut self, now: Instant, seen: Seen) -> (bool, Vec<Effect>) {
+        let counted = self.line.counts();
         let effects = self.line.tick(now, seen);
-        (!effects.is_empty(), self.act(effects))
+        (!effects.is_empty() || self.line.counts() != counted, self.act(effects))
     }
 
     pub fn key(&mut self, esc: bool) -> (bool, Vec<Effect>) {
@@ -152,7 +153,7 @@ impl Desk {
                 }
                 vec![]
             }
-            In::Gone { id, link } if link == self.link => self.line.gone(id),
+            In::Gone { id, link } if link == self.link => self.line.gone(now, id),
             In::Grant { id, link } if link == self.link => self.line.granted(id),
             In::Gone { .. } | In::Grant { .. } => vec![],
             In::Key { id, turn, given } => {
