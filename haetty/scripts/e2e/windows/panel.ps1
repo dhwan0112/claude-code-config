@@ -74,7 +74,9 @@ try {
     Snap "todo-1"
     $n0 = Reads
     Todo "t2" @(@("Read the code", "completed", "Reading"), @("Write the panel", "in_progress", "Writing"), @("Check it", "pending", "Checking")) 34
-    if ((Wait-Until { (Reads) -gt $n0 }) -and (Resizes) -eq $r0) { Ok "a second list: read again, zero resize lines" } else { Bad "second list" "$n0 -> $(Reads), $((Resizes) - $r0) lines" }
+    $again = Wait-Until { (Reads) -gt $n0 }
+    Start-Sleep 1
+    if ($again -and (Resizes) -eq $r0) { Ok "a second list: read again, zero resize lines" } else { Bad "second list" "$n0 -> $(Reads), $((Resizes) - $r0) lines" }
     Snap "todo-2"
     Keys "^+j"; Keys "^+j"
 
