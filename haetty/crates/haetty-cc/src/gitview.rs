@@ -72,7 +72,7 @@ fn git_env(
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         c.creation_flags(CREATE_NO_WINDOW);
     }
-    let mut child = c.spawn().map_err(|e| format!("git: {e}"))?;
+    let mut child = haetty_core::SpawnSerial::spawn_serial(&mut c).map_err(|e| format!("git: {e}"))?;
     if let (Some(mut stdin), Some(data)) = (child.stdin.take(), input) {
         std::thread::spawn(move || {
             let _ = stdin.write_all(&data);

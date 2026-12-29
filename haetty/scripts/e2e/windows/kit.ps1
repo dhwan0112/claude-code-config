@@ -108,6 +108,9 @@ function Snap([string]$Name, [int]$WaitMs = 800) {
     }
     throw "kit.ps1: no complete frame in $W\f.ppm"
 }
+function Require-TestClipboard {
+    if ((Log-Count "clipboard: this window's memory") -eq 0) { throw "this window uses the system clipboard: a drag would overwrite the person's" }
+}
 function Clip-Seq { [HaettyFrame]::GetClipboardSequenceNumber() }
 function Grey-Count([string]$Name) { [HaettyFrame]::NonGrey("$W\$Name.ppm") }
 function Same-Left([string]$A, [string]$B) { [HaettyFrame]::SameLeft("$W\$A.ppm", "$W\$B.ppm", $script:TermPx) }

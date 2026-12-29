@@ -2,20 +2,44 @@ use copypasta::ClipboardProvider;
 use winit::window::Window;
 
 type Provider = Option<Box<dyn ClipboardProvider>>;
+type Failure = Box<dyn std::error::Error + Send + Sync + 'static>;
 
 pub struct Clipboard {
     inner: Provider,
     primary: Provider,
 }
 
+#[derive(Default)]
+struct Memory(String);
+
+impl ClipboardProvider for Memory {
+    fn get_contents(&mut self) -> Result<String, Failure> {
+        Ok(self.0.clone())
+    }
+
+    fn set_contents(&mut self, text: String) -> Result<(), Failure> {
+        self.0 = text;
+        Ok(())
+    }
+}
+
+fn kept_in_memory(get: impl Fn(&str) -> Option<std::ffi::OsString>) -> bool {
+    get("HAETTY_TEST_TMP").is_some_and(|v| !v.is_empty()) && get("HAETTY_TEST_CLIPBOARD").is_some_and(|v| v == "memory")
+}
+
 impl Clipboard {
     pub fn new(window: &Window) -> Self {
+        if kept_in_memory(|k| std::env::var_os(k)) {
+            log::info!("clipboard: this window's memory (a test)");
+            let primary: Provider = if cfg!(windows) { None } else { Some(Box::<Memory>::default()) };
+            return Clipboard { inner: Some(Box::<Memory>::default()), primary };
+        }
         let (inner, primary) = Self::open(window);
         if inner.is_none() {
             log::warn!("clipboard unavailable");
         }
         if primary.is_none() {
-            log::info!("no primary selection: a selection is copied with Ctrl+Shift+C only");
+            log::info!("no primary selection");
         }
         Clipboard { inner, primary }
     }
@@ -97,5 +121,26 @@ fn read(p: &mut Provider, what: &str) -> Option<String> {
             log::warn!("{what} read: {e}");
             None
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_test_run_keeps_the_clipboard_in_memory() {
+        let with = |vars: &'static [(&str, &str)]| {
+            kept_in_memory(move |k| vars.iter().find(|(n, _)| *n == k).map(|(_, v)| v.into()))
+        };
+        assert!(with(&[("HAETTY_TEST_TMP", "t"), ("HAETTY_TEST_CLIPBOARD", "memory")]));
+        assert!(!with(&[("HAETTY_TEST_CLIPBOARD", "memory")]));
+        assert!(!with(&[("HAETTY_TEST_TMP", ""), ("HAETTY_TEST_CLIPBOARD", "memory")]));
+        assert!(!with(&[("HAETTY_TEST_TMP", "t")]));
+        assert!(!with(&[("HAETTY_TEST_TMP", "t"), ("HAETTY_TEST_CLIPBOARD", "1")]));
+        let mut c = Clipboard { inner: Some(Box::<Memory>::default()), primary: None };
+        c.set("alpha".into());
+        assert_eq!(c.get().as_deref(), Some("alpha"));
+        assert_eq!(c.get_primary(), None);
     }
 }

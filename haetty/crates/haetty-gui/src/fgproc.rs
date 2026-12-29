@@ -1,5 +1,7 @@
+#[cfg(any(target_os = "linux", test))]
 use std::path::Path;
 
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ClaudeKind {
     Integrated,
@@ -7,12 +9,13 @@ pub enum ClaudeKind {
     Outside,
 }
 
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+#[cfg(any(target_os = "linux", test))]
 pub fn tpgid(stat: &str) -> Option<i32> {
     let rest = &stat[stat.rfind(')')? + 1..];
     rest.split_whitespace().nth(5)?.parse().ok()
 }
 
+#[cfg(any(target_os = "linux", test))]
 fn claude_args(cmdline: &[u8]) -> Option<Vec<String>> {
     let mut words =
         cmdline.split(|b| *b == 0).filter(|w| !w.is_empty()).map(|w| String::from_utf8_lossy(w).into_owned());
@@ -27,7 +30,7 @@ fn claude_args(cmdline: &[u8]) -> Option<Vec<String>> {
     None
 }
 
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+#[cfg(any(target_os = "linux", test))]
 pub fn kind_of(cmdline: &[u8], run_dir: Option<&Path>) -> Option<ClaudeKind> {
     let args = claude_args(cmdline)?;
     let ours = |f: &str| {
@@ -62,9 +65,23 @@ pub fn claude_kind_in_foreground(shell_pid: u32) -> Option<ClaudeKind> {
     kind_of(&std::fs::read(format!("/proc/{fg}/cmdline")).ok()?, run_dir())
 }
 
-#[cfg(not(target_os = "linux"))]
-pub fn claude_kind_in_foreground(_shell_pid: u32) -> Option<ClaudeKind> {
-    None
+#[cfg(target_os = "linux")]
+pub fn kinds_of(shells: &[u32]) -> Vec<Option<ClaudeKind>> {
+    shells.iter().map(|p| claude_kind_in_foreground(*p)).collect()
+}
+
+#[cfg(windows)]
+pub fn kinds_of(shells: &[u32]) -> Vec<Option<ClaudeKind>> {
+    crate::fgwin::unintegrated_of(shells).into_iter().map(|outside| outside.then_some(ClaudeKind::Outside)).collect()
+}
+
+#[cfg(not(any(target_os = "linux", windows)))]
+pub fn kinds_of(shells: &[u32]) -> Vec<Option<ClaudeKind>> {
+    vec![None; shells.len()]
+}
+
+pub fn unintegrated_of(shells: &[u32]) -> Vec<bool> {
+    kinds_of(shells).into_iter().map(|k| k == Some(ClaudeKind::Outside)).collect()
 }
 
 pub fn kind_word(k: Option<&ClaudeKind>) -> &'static str {
@@ -74,10 +91,6 @@ pub fn kind_word(k: Option<&ClaudeKind>) -> &'static str {
         Some(ClaudeKind::Bare(_)) => "bare",
         Some(ClaudeKind::Outside) => "outside",
     }
-}
-
-pub fn claude_in_foreground(shell_pid: u32) -> bool {
-    claude_kind_in_foreground(shell_pid) == Some(ClaudeKind::Outside)
 }
 
 #[cfg(test)]
@@ -167,7 +180,8 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn a_process_without_a_terminal_has_no_claude_in_front() {
-        assert!(!claude_in_foreground(std::process::id()));
         assert_eq!(claude_kind_in_foreground(std::process::id()), None);
+        assert_eq!(kinds_of(&[std::process::id()]), [None]);
+        assert_eq!(unintegrated_of(&[std::process::id()]), [false]);
     }
 }

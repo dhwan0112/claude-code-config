@@ -459,7 +459,7 @@ fn run(program: &OsStr, args: &[String], top: &Path, limit: Duration, keep: Keep
         c.process_group(0);
     }
     let _ = crate::hosts::without_console_window(&mut c);
-    let mut child = c.spawn().map_err(|e| {
+    let mut child = haetty_core::SpawnSerial::spawn_serial(&mut c).map_err(|e| {
         if e.kind() == std::io::ErrorKind::NotFound {
             RunErr::Missing
         } else {

@@ -141,6 +141,13 @@ pub fn clock(ms: u64) -> String {
     }
 }
 
+const PAST_THE_PROXY: &str = "PATH, an absolute path or an alias";
+const SWITCHED_OFF: &str = "claude-integration is off";
+
+pub fn why_unintegrated(outside: bool, integration: bool) -> Option<&'static str> {
+    outside.then_some(if integration { PAST_THE_PROXY } else { SWITCHED_OFF })
+}
+
 pub struct Model<'a> {
     pub claude: Option<&'a ClaudeInfo>,
     pub folder: String,
@@ -149,7 +156,7 @@ pub struct Model<'a> {
     pub git: Option<&'a GitSummary>,
     pub workers: &'a [WorkerRow],
     pub log: &'a [LogEvent],
-    pub unintegrated: bool,
+    pub unintegrated: Option<&'a str>,
     pub bare: Option<&'a str>,
     pub proxy_missing: bool,
     pub folded: &'a [Section],
@@ -622,11 +629,11 @@ fn shell_lead(o: &mut Out, m: &Model) {
     if let Some(p) = &m.program {
         program_recent(o, &p.fields, &m.root);
     }
-    if m.unintegrated {
+    if let Some(why) = m.unintegrated {
         o.gap();
         o.line(0, &[("claude is running without", g.normal, false)], None, None);
         o.line(0, &[("haetty's integration", g.normal, false)], None, None);
-        o.line(0, &[("PATH, an absolute path or an alias", g.dim, false)], None, None);
+        o.line(0, &[(why, g.dim, false)], None, None);
     } else if let Some(verb) = m.bare {
         o.gap();
         o.line(0, &[(&format!("claude {verb}:"), g.dim, false)], None, None);
@@ -803,7 +810,7 @@ mod tests {
             git: None,
             workers: &[],
             log: &[],
-            unintegrated: false,
+            unintegrated: None,
             bare: None,
             proxy_missing: false,
             folded: &[],
@@ -1105,7 +1112,7 @@ mod tests {
         };
         let mut m = model(None, 0);
         m.git = Some(&gs);
-        m.unintegrated = true;
+        m.unintegrated = Some(PAST_THE_PROXY);
         let (rows, hits) = draw(&m, 42, 24, greys());
         let t = text(&rows);
         assert!(t.contains("demo") && t.contains("main"), "{t}");
@@ -1123,9 +1130,29 @@ mod tests {
         assert!(t.contains("claude remote-control:\n"), "{t}");
         assert!(t.contains("haetty's integration is left\n") && t.contains("out for this command"), "{t}");
         assert!(!t.contains("claude is running without") && !t.contains("PATH, an absolute path"), "{t}");
-        m.unintegrated = true;
+        m.unintegrated = Some(PAST_THE_PROXY);
         let both = text(&draw(&m, 42, 24, greys()).0);
         assert!(both.contains("claude is running without") && !both.contains("out for this command"), "{both}");
+    }
+
+    #[test]
+    fn a_claude_outside_the_integration_names_the_setting_when_that_is_the_reason() {
+        let said = |integration, cols| {
+            let mut m = model(None, 0);
+            m.unintegrated = why_unintegrated(true, integration);
+            text(&draw(&m, cols, 24, greys()).0)
+        };
+        let (on, off) = (said(true, 42), said(false, 42));
+        assert!(on.contains("PATH, an absolute path or an alias") && !on.contains("claude-integration"), "{on}");
+        assert!(off.contains("claude-integration is off") && !off.contains("PATH"), "{off}");
+        for t in [&on, &off] {
+            assert!(t.contains("claude is running without") && t.contains("haetty's integration"), "{t}");
+        }
+        for (integration, whole) in [(true, PAST_THE_PROXY), (false, SWITCHED_OFF)] {
+            let t = said(integration, 20);
+            assert!(!t.contains(whole) && t.contains(&fit(whole, 17)), "both are cut in one way: {t}");
+        }
+        assert_eq!((why_unintegrated(false, true), why_unintegrated(false, false)), (None, None));
     }
 
     #[test]

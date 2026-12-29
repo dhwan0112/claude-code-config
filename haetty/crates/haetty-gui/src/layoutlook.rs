@@ -776,7 +776,7 @@ fn side_rows(
         git: None,
         workers: &workers,
         log: &log,
-        unintegrated: false,
+        unintegrated: None,
         bare: None,
         proxy_missing: false,
         folded: &[],
