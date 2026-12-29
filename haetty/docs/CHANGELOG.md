@@ -11,8 +11,13 @@ Record `docs/history/2026-12-30-tailnet-link.md`.
   connection ends and its sessions run on for everyone else. Local clients and the ssh bridge are as before.
 - **Turning `tailnet-listen` down closes what it no longer allows:** `off` closes every open tailnet connection ("the
   tailnet listener is off on this daemon"), `observe` closes Control connections and keeps Observe and View. Local
-  connections are untouched. Like `haetty tailnet deny`, this happens at the daemon's next re-read of its settings,
-  up to 30 s after the file changes; until then an open Control connection can still type.
+  connections are untouched. Like `haetty tailnet deny`, this happens at the daemon's next re-read of its settings:
+  up to 30 s after the file changes for an open connection, and up to about 60 s for one that was being made at that
+  moment (it is closed at the re-read after). Until then such a Control connection can still type.
+- Known problems, until they are fixed: `observe` set while the listener is not ready (tailscaled's status cannot be
+  read, or no address can be bound) closes nothing, and its Control connections stay until the listener is ready
+  again. A refused client that reads only a little at a time keeps its connection until its writes stay blocked for
+  60 s, and its input is still taken meanwhile; `deny` has the same path.
 
 ## After 0.13.0, on `main`, not released: the tailnet listener and `tailnet-setup` on Windows (stage WTN)
 

@@ -57,3 +57,16 @@ Tests `tests/tailnet.rs::turning_the_listener_to_observe_closes_live_control_con
 and `turning_the_listener_off_closes_every_live_tailnet_connection_and_the_local_socket_is_untouched` (re-read 300 ms):
 both failed before the change (no refusal within 15 s) and pass after it. `tests/tailnet.rs` 39 passed, 1 ignored;
 `haetty-daemon --lib tailnet` 46 passed.
+
+## Known limits after (c), from the independent read
+
+The read (git only, at `4bd758d9`) found the code as approved and three gaps in "closed within 30 s":
+- A connection being made when the file changes is closed at the re-read after, so up to about 60 s (CHANGELOG and
+  `docs/code/haetty-daemon.md` now say so; this record already did).
+- `observe` set while the listener is not ready (tailscaled's status cannot be read, or the bind fails): `current` is
+  `None`, so `reap` closes nothing and Control connections stay until the listener is ready again. The role decision
+  needs no status, so a fix can close them anyway; it is a change of `tailnet/listener.rs` and waits for the person.
+- A refused client that reads a little at a time: the Refused message queues behind its blocked writes while
+  `client_reader` keeps taking its input; fully blocked it is cut after 60 s by (b). `deny` has the same path, older
+  than this branch.
+No path that closes connections again and again was found; the two tests of (c) fail on the old code.
