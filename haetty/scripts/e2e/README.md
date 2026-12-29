@@ -18,7 +18,7 @@ HAETTY_TEST_TMP=/tmp/haetty-test scripts/e2e/xvfb.sh bash scripts/e2e/tabs.sh /t
 | `themes.sh` | theme change while running (palette reload, focus reload, reattached tabs) |
 | `titlebar.sh` | the integrated title row: buttons, hover, move/maximize/resize calls, close |
 | `remap.sh` | a window unmapped and mapped again (minimize/restore) is painted whole, read from the X server's pixels (issue #1) |
-| `tabwidth.sh` | sizing tabs by mouse (design/21 §21.6), read from the GUI log and the sessions' screens: in the integrated title bar three named tabs, the column-resize cursor over a tab's right edge and the default one on its body, a drag of 6 cells that resizes live, ends below the row, neither selects the tab nor drags the window, and makes the next tab's former column the wider tab's; a double click on the edge makes the width automatic without maximizing; the palette's Tab wider, Tab narrower and Tab width: automatic; no grip with the palette open; free title space still drags and maximizes. Then two panes without the title bar: a drag in the right pane's row while the left one has the focus keeps the focus, a double click, a press on a tab's body selects it; then with two tabs in the left pane too, so both rows share the first line, a drag in the right pane's row still grips and keeps the focus in the left pane; no tab name in a log line |
+| `tabwidth.sh` | sizing tabs by mouse (design/24 §24.6), read from the GUI log and the sessions' screens: in the integrated title bar three named tabs, the column-resize cursor over a tab's right edge and the default one on its body, a drag of 6 cells that resizes live, ends below the row, neither selects the tab nor drags the window, and makes the next tab's former column the wider tab's; a double click on the edge makes the width automatic without maximizing; the palette's Tab wider, Tab narrower and Tab width: automatic; no grip with the palette open; free title space still drags and maximizes. Then two panes without the title bar: a drag in the right pane's row while the left one has the focus keeps the focus, a double click, a press on a tab's body selects it; then with two tabs in the left pane too, so both rows share the first line, a drag in the right pane's row still grips and keeps the focus in the left pane; no tab name in a log line |
 | `tabs.sh` | rename, `repo:branch` names, closed tabs with `--resume`, diff views, detach/attach |
 | `title-save.sh` | a shell title that shows the running command (zsh `preexec`, a bash DEBUG trap) stays on the screen and never reaches the tab sets, the GUI log or the state folder; a line an older version saved goes at the next save |
 | `start-folder.sh` | `start-folder` and `new-tab-folder` through a fake shell that logs its folder and reports another by OSC 7: by default a window's first tab opens at home (not where haetty was started), a new tab in the active tab's folder; `new-tab-folder = home` opens it at home; `--start-folder launch` and the config file's values; a saved tab set keeps each tab's folder and its tabs reopen there |
@@ -69,8 +69,8 @@ night run"). The way below (building in WSL, copying the test executables) is th
 
 | Windows script | What it checks |
 |---|---|
-| `windows/profiles.ps1` | `profiles.sh` on Windows: Ctrl+Shift+1 … 9 open the shells this PC has (cmd, Windows PowerShell, pwsh, Git Bash, each WSL distribution, MSYS2, Cygwin) in list order, a written, a hidden and a missing profile, `new-tab-program` naming a profile (unverified on Windows) |
-| `windows/newtab-program.ps1` | `newtab-program.sh` on Windows: the default tab is Windows PowerShell (`-NoLogo`), `new-tab-program = cmd.exe` gives cmd, a saved tab set keeps its programs, a program not found opens the default and the log says why, `cmd.exe /k` as the window's program stays (unverified on Windows) |
+| `windows/profiles.ps1` | `profiles.sh` on Windows: Ctrl+Shift+1 … 9 open the shells this PC has (cmd, Windows PowerShell, pwsh, Git Bash, each WSL distribution, MSYS2, Cygwin) in list order, a written, a hidden and a missing profile, `new-tab-program` naming a profile |
+| `windows/newtab-program.ps1` | `newtab-program.sh` on Windows: the default tab is Windows PowerShell (`-NoLogo`), `new-tab-program = cmd.exe` gives cmd, a saved tab set keeps its programs, a program not found opens the default and the log says why, `cmd.exe /k` as the window's program stays |
 | `windows/title-save.ps1` | `title-save.sh` on Windows: cmd's own title (`<title> - <command line>`) and a PowerShell title set from the typed line stay on the window and never reach `tabs\last.tsv`, `closed.tsv`, `previous.tsv`, the state folder or the GUI log; a line an older version saved goes at the next save |
 | `windows/real-claude-check.ps1` | `real-claude.ps1`, the helper a real Claude Code run dot-sources (`Get-RealClaudePath`, `Confirm-RealClaudeTrust`): a `versions\X.Y.Z` claude (no `.exe`, as the native install names it) started through a link named `claude.exe`, the folder-trust question answered Down then Enter on Yes (a compiled fake with 2.1.334's question; no Python) |
 | `windows/lessons.ps1` | `lessons.sh` on Windows, and first the lessons file's lock on NTFS (48 `haetty lesson add` calls, 8 at once); `-LockOnly` runs that part alone, without a window or an idle desktop |
@@ -107,15 +107,15 @@ $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; $env:HAETTY_TEST_BIN = "C:\pat
 .\orchestrator.exe; .\daemoncrash.exe; .\threads.exe
 ```
 
-The GUI scripts (`windows/tabs.ps1`, `windows/orchestrator.ps1`) drive a real haetty window with SendInput
-(`SendKeys`). Copy `scripts/test-guard.ps1` and `scripts/e2e/windows/` keeping that layout, then run with pwsh
-(they are UTF-8):
+Most GUI scripts set `HAETTY_E2E_QUIET=1` and run on a desktop of their own while the PC is in use (`quiet.ps1`). The
+others (`windows/tabs.ps1`, `windows/settings.ps1`) drive a real haetty window with SendInput (`SendKeys`). Copy
+`scripts/test-guard.ps1` and `scripts/e2e/windows/` keeping that layout, then run with pwsh (they are UTF-8):
 
 ```powershell
 $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File scripts\e2e\windows\tabs.ps1 -Exe C:\path\to\haetty.exe
 ```
 
-SendInput types into whatever window is in front, so these scripts only run on a desktop nobody is using: they
+SendInput types into whatever window is in front, so those only run on a desktop nobody is using: they
 SKIP (exit 77) unless there was no keyboard or mouse input for 120 s, and they stop at once (exit 2) when the
 haetty window is not in the foreground — they never keep typing elsewhere. Do not use the computer while they run.
 The fake Claude Code they use is `powershell.exe` copied as `claude.exe` (the integration applies to programs of
