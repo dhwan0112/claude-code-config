@@ -342,6 +342,14 @@ remap.sh [PNG-DIR]
 
 A window that is unmapped and mapped again is painted in full (issue #1, fixed in 70f97a4). X11 keeps no contents of an unmapped window; on map the server sends Expose (winit: `RedrawRequested`), and an unchanged screen must still be drawn whole. Xvfb has no window manager, so the window is unmapped and mapped directly (what a minimize and restore do to it). The window's own pixels are read from the X server (`import`, not haetty's frame dump, which is haetty's canvas and was right all along) and compared with the pixels before. The program is idle with text on several rows, so a lost frame cannot pass for an empty one.
 
+### `scripts/e2e/claude-kind.sh`
+
+```text
+claude-kind.sh [PNG-DIR]
+```
+
+The kind of claude in a shell tab's foreground (`fgproc.rs`, the person's item 103), Linux only: a stand-in `claude` (`claude-standin.c`, built with `cc` into the run folder; it records its arguments and waits) runs in the first of two tabs by its absolute path (outside), as a plain `claude` through the proxy (integrated: its first argument is haetty's `--settings`), as `claude remote-control`, `claude mcp serve` and `claude -p hi` (bare). Each kind is read from the window's debug line `claude in front: …` within 4 s (two checks), and `none` within 4 s after Ctrl+C; the log never names a command word. What the sidebar draws for each kind is in `sidebar.rs`'s unit tests.
+
 ### `scripts/e2e/remote-install.sh`
 
 ```text

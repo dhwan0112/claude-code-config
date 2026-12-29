@@ -99,6 +99,7 @@ impl Win {
             workers: &workers,
             log: &tab.log,
             unintegrated: tab.outside_integration(),
+            bare: tab.bare_claude(),
             proxy_missing: proxy_warning(self.cfg.claude_integration, proxy_missing, tab.claude.is_some()),
             folded: &self.folded,
             hidden: &hidden,
@@ -617,9 +618,14 @@ impl Win {
         if shell && self.tabs[i].remote.is_none() {
             if self.tabs[i].fg_at.is_none_or(|t| now.duration_since(t) >= FG_EVERY) {
                 self.tabs[i].fg_at = Some(now);
-                let fg = self.tabs[i].shell_pid().is_some_and(crate::fgproc::claude_in_foreground);
-                if fg != self.tabs[i].unintegrated {
-                    self.tabs[i].unintegrated = fg;
+                let fg = self.tabs[i].shell_pid().and_then(crate::fgproc::claude_kind_in_foreground);
+                if fg != self.tabs[i].fg_claude {
+                    log::debug!(
+                        "tab {}: claude in front: {}",
+                        self.tabs[i].session.id,
+                        crate::fgproc::kind_word(fg.as_ref())
+                    );
+                    self.tabs[i].fg_claude = fg;
                     redraw = true;
                 }
             }

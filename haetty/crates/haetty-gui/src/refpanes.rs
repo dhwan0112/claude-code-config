@@ -80,6 +80,7 @@ pub(super) fn sidebar_panel(t: &Theme, rows: u16) -> Vec<Vec<Cell>> {
         workers: &[],
         log: &[],
         unintegrated: false,
+        bare: None,
         proxy_missing: false,
         folded: &[],
         hidden: &[],

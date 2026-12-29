@@ -8,6 +8,13 @@ process id, so the check had nothing to look at. A local tab now takes the id fr
 tab still has none (the id belongs to the other machine). No protocol change. Windows shows no such line yet, so
 nothing changes there.
 
+**Changed with it (the person's item 103):** the window reads the foreground claude's command line before it says
+anything. A claude whose arguments start with haetty's own `--settings` file is integrated and only waiting for its
+first report: no line (before, the line showed for a moment at every start). A command the proxy leaves without
+haetty's settings on purpose (`remote-control`, `mcp`, `update`, `-p` and the rest of the proxy's list) gets the dim
+note "claude <command>: haetty's integration is left out for this command" and keeps a shell tab's look, instead of a
+cause about `PATH` that was wrong for it. Any other claude keeps the three lines.
+
 ## After 0.13.0, on `main`, not released: `claude remote-control` in a haetty tab (rcproxy)
 
 **Fixed: `claude remote-control` stopped in a haetty tab** with "--settings before remote-control is not carried over" (the person's report from KDH02, 2026-12-26, branch `haetty/rcproxy`): haetty no longer puts its `--settings` before `remote-control` and its aliases `rc`, `remote`, `bridge`, nor before `accept-program`, `daemon`, `sandbox`, `project`, in a shell tab (the proxy) or in a tab started as `claude remote-control`; `claude --remote-control NAME` is a conversation and keeps haetty's settings.

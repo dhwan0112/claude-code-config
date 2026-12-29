@@ -150,6 +150,7 @@ pub struct Model<'a> {
     pub workers: &'a [WorkerRow],
     pub log: &'a [LogEvent],
     pub unintegrated: bool,
+    pub bare: Option<&'a str>,
     pub proxy_missing: bool,
     pub folded: &'a [Section],
     pub hidden: &'a [Section],
@@ -626,6 +627,11 @@ fn shell_lead(o: &mut Out, m: &Model) {
         o.line(0, &[("claude is running without", g.normal, false)], None, None);
         o.line(0, &[("haetty's integration", g.normal, false)], None, None);
         o.line(0, &[("PATH, an absolute path or an alias", g.dim, false)], None, None);
+    } else if let Some(verb) = m.bare {
+        o.gap();
+        o.line(0, &[(&format!("claude {verb}:"), g.dim, false)], None, None);
+        o.line(0, &[("haetty's integration is left", g.dim, false)], None, None);
+        o.line(0, &[("out for this command", g.dim, false)], None, None);
     }
     if m.proxy_missing {
         o.gap();
@@ -798,6 +804,7 @@ mod tests {
             workers: &[],
             log: &[],
             unintegrated: false,
+            bare: None,
             proxy_missing: false,
             folded: &[],
             hidden: &[],
@@ -1106,6 +1113,19 @@ mod tests {
         assert!(t.contains("claude is running without") && t.contains("haetty's integration"), "{t}");
         assert!(hits.iter().any(|(_, h)| *h == Hit::File("/r/src/a.rs".into())), "the full path behind the row");
         assert!(t.contains("src/a.rs") && !t.contains("/r/src"), "shown from the repository's folder: {t}");
+    }
+
+    #[test]
+    fn a_claude_command_left_bare_gets_one_dim_note_and_no_path_cause() {
+        let mut m = model(None, 0);
+        m.bare = Some("remote-control");
+        let t = text(&draw(&m, 42, 24, greys()).0);
+        assert!(t.contains("claude remote-control:\n"), "{t}");
+        assert!(t.contains("haetty's integration is left\n") && t.contains("out for this command"), "{t}");
+        assert!(!t.contains("claude is running without") && !t.contains("PATH, an absolute path"), "{t}");
+        m.unintegrated = true;
+        let both = text(&draw(&m, 42, 24, greys()).0);
+        assert!(both.contains("claude is running without") && !both.contains("out for this command"), "{both}");
     }
 
     #[test]

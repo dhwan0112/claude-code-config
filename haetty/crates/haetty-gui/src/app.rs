@@ -199,7 +199,7 @@ struct Tab {
     log: Vec<haetty_proto::wire::LogEvent>,
     log_at: Option<Instant>,
     ide_seen: Option<u64>,
-    unintegrated: bool,
+    fg_claude: Option<crate::fgproc::ClaudeKind>,
     fg_at: Option<Instant>,
     waiting_since: Option<Instant>,
     patches: app_inline::TabPatches,
@@ -247,7 +247,7 @@ impl Tab {
             log: vec![],
             log_at: None,
             ide_seen: None,
-            unintegrated: false,
+            fg_claude: None,
             fg_at: None,
             waiting_since: None,
             patches: Default::default(),
@@ -328,12 +328,27 @@ impl Tab {
         running_only(self.exited, self.session.handle.pid())
     }
 
+    fn fg_claude(&self) -> Option<&crate::fgproc::ClaudeKind> {
+        running_only(self.exited, self.fg_claude.as_ref()).filter(|_| self.claude.is_none())
+    }
+
     fn outside_integration(&self) -> bool {
-        self.claude.is_none() && running_only(self.exited, Some(self.unintegrated)) == Some(true)
+        self.fg_claude() == Some(&crate::fgproc::ClaudeKind::Outside)
+    }
+
+    fn bare_claude(&self) -> Option<&str> {
+        match self.fg_claude() {
+            Some(crate::fgproc::ClaudeKind::Bare(w)) => Some(w),
+            _ => None,
+        }
     }
 
     fn program_id(&self) -> Option<ProgramId> {
-        if self.claude.is_some() || haetty_cc::settings::is_claude(&self.spec.program) || self.outside_integration() {
+        let claude_in_front = matches!(
+            self.fg_claude(),
+            Some(crate::fgproc::ClaudeKind::Outside | crate::fgproc::ClaudeKind::Integrated)
+        );
+        if self.claude.is_some() || haetty_cc::settings::is_claude(&self.spec.program) || claude_in_front {
             return Some(ProgramId::Claude);
         }
         if let Some(m) = self.program_mark() {

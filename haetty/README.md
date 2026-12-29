@@ -841,7 +841,12 @@ measured). Not done: a shell command with arguments, other shells (fish …), a 
 nested shell (they inherit `PATH` but not the hook), a `.zshrc` that empties `precmd_functions`, a `.bashrc` that
 sets `PROMPT_COMMAND` without keeping the old value, and a `ZDOTDIR` set in `/etc/zsh/zshenv`. Then, as with an
 absolute path or an alias, that `claude` runs without the integration and the sidebar says "claude is running without
-haetty's integration" (Linux). A tab set keeps such a tab's conversation: when haetty starts again it opens the shell and runs
+haetty's integration" (Linux). The window tells that case from two others by the foreground `claude`'s command line: one
+that starts with haetty's own `--settings` file is integrated and waits for its first report, so it gets no line; a
+command the proxy leaves without haetty's settings on purpose (`remote-control`, `mcp`, `update`, `-p` and the rest of
+the proxy's list) gets one dim note, "claude <command>: haetty's integration is left out for this command", and the tab
+keeps a shell tab's look. On Windows the window cannot see the foreground program (no `/proc`), so none of the three
+shows there. A tab set keeps such a tab's conversation: when haetty starts again it opens the shell and runs
 `claude <its arguments> --resume <id>` in it (`restore-claude = shell`: the shell only). The arguments are the ones
 `claude` was started with (`--model`, `--permission-mode`, `--add-dir`, …) without its first prompt, its resume,
 continue and session-id requests, `--settings` (injected again and merged as always) and values that look like keys

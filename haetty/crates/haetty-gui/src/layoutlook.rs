@@ -777,6 +777,7 @@ fn side_rows(
         workers: &workers,
         log: &log,
         unintegrated: false,
+        bare: None,
         proxy_missing: false,
         folded: &[],
         hidden: &[],
