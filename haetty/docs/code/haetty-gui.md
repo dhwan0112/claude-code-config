@@ -309,6 +309,7 @@ Remote-daemon tabs' connections (design/14 §14.8, stage R2): one `ssh HOST haet
 
 - Back-off while the window is open. Refusals that will not change stop the retries (`verdict`): a changed host key, a refused login and a remote haetty that will not speak with this one stay until the person acts.
 - A silent drop is seen by a query every 15 s that is not answered within 45 s (decision 4).
+- `Link::quick` counts drops less than `STEADY` (10 s) after the link came up; `lost` waits `backoff(tries + quick)`, so a daemon that welcomes and closes at once backs off like a failing one. A link that stayed up 10 s, and `retry_now`, set it back to 0 (waiting item 38 (a)).
 - On Unix ssh gets a terminal of its own as its controlling terminal (no display, so ssh asks on that terminal rather than through `ssh-askpass`, and does not forward X11); on Windows a console of its own without a window. A password, OTP or host-key question waits on the tab's line, and only the keys the person types there reach it (decision 20). haetty neither keeps nor logs what goes through that terminal; the log gets `Link::summary`, never the question's words.
 - `Link::versions_differ` / `offers_install`: stopped because the remote haetty is another version; Enter offers `haetty remote install HOST` (design/14 §14.8).
 - Tailnet (design/14 §14.14.5): `Link::ts` is the device's tailnet address, the way tried first and the way a reopened tab set remembers; `skip_ts` sends the next attempt straight to ssh; `ssh` says the host has a bridge to fall back to (`ssh-host.NAME.daemon = yes`).

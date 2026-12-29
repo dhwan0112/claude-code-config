@@ -1,5 +1,12 @@
 # Changelog
 
+## After 0.13.0, on `main`, not released: tailnet links that misbehave (waiting item 38)
+
+The person's answer of 2026-12-29 ("전부 승인", the coordinator's item 87: (a) to (c) as recommended; (d) stays as it
+is). No protocol change, no screen. Record `docs/history/2026-12-30-tailnet-link.md`.
+- **A daemon that welcomes the window and closes at once is no longer tried every second:** the waits grow 1, 2, 4,
+  8, 16, 30 s with each such drop, and start over after a link stayed up 10 s (or on Enter).
+
 ## After 0.13.0, on `main`, not released: the tailnet listener and `tailnet-setup` on Windows (stage WTN)
 
 No protocol change, no screen, no new crate in the binary. Records `docs/history/2026-12-18-windows-tailnet.md` and
