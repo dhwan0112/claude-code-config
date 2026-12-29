@@ -26,10 +26,10 @@ branches that are not merged; most are replaced or older, and their state was no
 | `haetty/gate-tests-fair` | `056472c8` | Three tests that failed under load wait by the clock | one more change to its `gitview` test; read and run on Windows, passed |
 | `windows/2026-12-27-keychain-kc2` | `6618ab6b` | The key store (KC1) and its use for a remote sudo, each confirmed with the security key (KC2) | the person's own checks only |
 | `haetty/rd2-r` | `bd518ad3` | RD2, the second stage of the remote desktops (protocol 40) | its session puts it on `main` `85749648` again; then a Windows run, a reading and the person's word |
-| `haetty/sysbar` | `a7114c0f` | The status line at the bottom right: CPU, memory, GPU (holds `sb`, `sysbar-e2e`, `sysbar-away`); 29 commits ahead of `main` | its session is off and goes on only when the person types there; `main` was never asked |
-| `haetty/north-star-1229` (documents only) | `60bde609` | NORTH-STAR's status table brought up to `main`; TV4's six choices (decision 88) | a reading, then the person's word |
-| `windows/2026-12-28-agy-sidebar` | `b0c50fcf` | The sidebar shows the model, mode, recent commands and files of an agy tab | the person's check with a real agy (below) |
-| `windows/2026-12-29-sshlink-r` | `38baf1ad` | The start lock alone: a program started beside a remote tab's `ssh.exe` does not keep its link open; `win-old3-fix` has the same change | the person's check with a real remote tab (below) |
+| `haetty/sysbar` | `a7114c0f` | The status line at the bottom right: CPU, memory, GPU; and a key that opens a new window (holds `sb`, `sysbar-e2e`, `sysbar-away`); 29 commits ahead of `main` | its session is off and goes on only when the person types there; `main` was never asked |
+| `haetty/north-star-1229` (documents only) | `60bde609` | NORTH-STAR's status table brought up to `main`; TV4's six choices (decision 88) | corrections after its reading, then the person's word |
+| `windows/2026-12-28-agy-sidebar` | `b0c50fcf` | The sidebar shows the model, mode, recent commands and files of an agy tab | a reading (none found for this tip), the person's check with a real agy (below) and the person's word; conflicts with `main` in `docs/code/haetty-gui.md` |
+| `windows/2026-12-29-sshlink-r` | `38baf1ad` | The start lock alone: a program started beside a remote tab's `ssh.exe` does not keep its link open | nothing of its own once `win-old3-fix` is in, which has the same change; the person's check with a real remote tab (below) |
 
 Two more changes are not on origin: the start after a rollback (decision 115) and a fix of `remote-install.sh`, which
 hung for three hours fetching zig's dependencies into an empty cache (decision 114). Both are asked, not answered.
@@ -58,8 +58,16 @@ line says otherwise. The full steps are in the record on the branch.
    program starts without a SmartScreen prompt.
 8. **The larger taskbar icon** (on `main`, not in 0.13.0): is its size right?
 9. **The catch-up** on a build of the final tip (`windows-catchup.ps1`, from a normal PowerShell window).
-10. **A real agy** (`agy-sidebar`). In a dev window, run agy in a tab: its sidebar lines fit what agy is doing.
-11. **A real remote tab** (`sshlink-r`). Close a remote tab while other programs start: its connection ends with it.
+10. **A real agy** (`agy-sidebar`). First, in the dev config `programs = on` (it is off by default), and the hook block of
+    the branch's README ("agy") in `~/.gemini/config/hooks.json`, merged with what is there, each command with the
+    absolute path of the dev build's `haetty.exe`: 0.13.0 has no `program-hook`. Then run agy in a tab of the dev window:
+    its `/hooks` lists them; the tab shows a state at all (whether agy's hooks get the tab's environment is not known, and
+    without it nothing shows); the sidebar's model, mode, recent commands and files are right. Afterwards take the block
+    out again.
+11. **A remote tab opened while hosts are probed** (`win-old3-fix`, which covers `sshlink-r`; once is enough). The fault is
+    a race at the opening: a program that the window itself starts at that moment (a probe, another tab's bridge) keeps
+    the link open. Open a remote tab while the Hosts screen probes, then end that tab's `ssh.exe`: the link ends within a
+    second.
 
 ## Not checked
 
