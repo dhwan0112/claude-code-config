@@ -3,7 +3,7 @@
 W=$HAETTY_RUN/rinstwin; haetty_guard $W; rm -rf $W
 mkdir -p $W/xrt $W/bin $W/home $W/state $W/cfg $W/srv $W/pack $W/fake
 chmod 700 $W/xrt
-export RUSTUP_HOME=${RUSTUP_HOME:-$HOME/.rustup} CARGO_HOME=${CARGO_HOME:-$HOME/.cargo}
+export RUSTUP_HOME=${RUSTUP_HOME:-$HOME/.rustup} CARGO_HOME=${CARGO_HOME:-$HOME/.cargo} ZIG_GLOBAL_CACHE_DIR=${ZIG_GLOBAL_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/zig}
 haetty_claude_isolated
 export HAETTY_INSTANCE=dev HAETTY_STATE_DIR=$W/state HAETTY_CONFIG_DIR=$W/cfg XDG_RUNTIME_DIR=$W/xrt HOME=$W/home
 export PATH=$W/bin:$PATH SHELL=/bin/sh ENV='' FAKE_WIN_STATE=$W/fake
@@ -141,6 +141,12 @@ echo "$OUT" | grep -q "uname -sm failed (exit 255)" && echo "$OUT" | grep -q "if
 conf '{"ssh_down": true}'
 OUT=$(printf '\n' | inst test-p)
 echo "$OUT" | grep -q "uname -sm failed (exit 255): ssh: connect to host 127.0.0.1 port 22: Connection refused" && ! echo "$OUT" | grep -q "Windows" && ok "ssh's own failure (exit 255, its own words) gets no Windows hint" || bad "ssh down" "$OUT"
+
+conf
+mkdir -p $ROOT; ln -s gone $ROOT/current.new.999999999; ln -s mine $ROOT/current.new.$$
+printf '\n' | inst test-w > /dev/null
+[ ! -L $ROOT/current.new.999999999 ] && [ -L $ROOT/current.new.$$ ] && ok "a current.new.<pid> of a run that has ended goes at the next link step; one of a live process stays" || bad "stale current.new" "$(ls -A $ROOT)"
+rm -f $ROOT/current.new.$$; chmod -R u+w $ROOT; rm -rf $ROOT
 
 conf '{"ko_err_on": "prepare"}'
 OUT=$(printf '\n' | inst test-w)

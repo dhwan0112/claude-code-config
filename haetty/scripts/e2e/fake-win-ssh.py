@@ -111,12 +111,21 @@ def play(step, script, c):
     elif step == "discard":
         clear(part)
     elif step == "link":
+        if "-Filter 'current.new.*'" in script and os.path.isdir(root):
+            for entry in os.listdir(root):
+                if entry.startswith("current.new.") and entry[12:].isdigit():
+                    try:
+                        os.kill(int(entry[12:]), 0)
+                    except (ProcessLookupError, OverflowError, ValueError):
+                        os.unlink(os.path.join(root, entry))
+                    except PermissionError:
+                        pass
         name = one(r"\$d = Join-Path \$root '([^']+)'", script)
         cur = os.path.join(root, "current")
         if not os.path.lexists(cur):
             os.symlink(name, cur)
             out("set")
-        elif "current.new." not in script:
+        elif "('current.new.' + $PID)" not in script:
             out("kept")
         elif not os.path.islink(cur):
             out("notfile")

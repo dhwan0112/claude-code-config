@@ -124,6 +124,8 @@ pub fn shell_hint(host: &str) -> String {
 
 const MOVE: &str = "function Retry-Haetty([scriptblock]$act) {\n  $t = [Diagnostics.Stopwatch]::StartNew()\n  while ($true) {\n    try { & $act; return }\n    catch {\n      $e = $_.Exception\n      while ($e.InnerException) { $e = $e.InnerException }\n      if (($e -is [UnauthorizedAccessException] -or $e -is [IO.IOException]) -and $t.ElapsedMilliseconds -lt 2000) { Start-Sleep -Milliseconds 100 } else { throw }\n    }\n  }\n}\nfunction Move-Haetty($from, $to) { Retry-Haetty { [IO.Directory]::Move($from, $to) } }\n";
 
+const STALE: &str = "Get-ChildItem -LiteralPath $root -Filter 'current.new.*' -Force -ErrorAction SilentlyContinue | ForEach-Object {\n  $id = 0\n  if ([int]::TryParse($_.Name.Substring(12), [ref]$id) -and -not (Get-Process -Id $id -ErrorAction SilentlyContinue)) {\n    try { [IO.Directory]::Delete($_.FullName) } catch { }\n  }\n}\n";
+
 fn partial(name: &str) -> String {
     format!("$p = Join-Path $root '.{name}.partial'\n")
 }
@@ -187,10 +189,10 @@ pub fn discard(name: &str) -> String {
 
 pub fn link(name: &str, activate: bool) -> String {
     let head = format!(
-        "$l = Join-Path $root 'current'\n$d = Join-Path $root '{name}'\n$c = Get-Item -LiteralPath $l -Force -ErrorAction SilentlyContinue\nif (-not $c) {{ New-Item -ItemType Junction -Path $l -Target $d | Out-Null; 'set'; exit 0 }}\n"
+        "{STALE}$l = Join-Path $root 'current'\n$d = Join-Path $root '{name}'\n$c = Get-Item -LiteralPath $l -Force -ErrorAction SilentlyContinue\nif (-not $c) {{ New-Item -ItemType Junction -Path $l -Target $d | Out-Null; 'set'; exit 0 }}\n"
     );
     let tail = if activate {
-        format!("{MOVE}if ($c.LinkType -ne 'Junction') {{ 'notfile'; exit 0 }}\n$old = [string]($c.Target | Select-Object -First 1)\n$n = Join-Path $root ('current.new.' + $PID)\nNew-Item -ItemType Junction -Path $n -Target $d | Out-Null\ntry {{ Retry-Haetty {{ [IO.Directory]::Delete($l) }} }} catch {{ try {{ [IO.Directory]::Delete($n) }} catch {{ }}; throw }}\ntry {{ Move-Haetty $n $l }}\ncatch {{\n  $first = $_\n  try {{ if (-not (Test-Path -LiteralPath $l)) {{ Retry-Haetty {{ New-Item -ItemType Junction -Path $l -Target $old | Out-Null }} }} }} catch {{ }}\n  try {{ if (Test-Path -LiteralPath $n) {{ [IO.Directory]::Delete($n) }} }} catch {{ }}\n  throw $first\n}}\n'set'\n")
+        format!("{MOVE}if ($c.LinkType -ne 'Junction') {{ 'notfile'; exit 0 }}\n$old = [string]($c.Target | Select-Object -First 1)\n$n = Join-Path $root ('current.new.' + $PID)\nNew-Item -ItemType Junction -Path $n -Target $d | Out-Null\ntry {{ Retry-Haetty {{ [IO.Directory]::Delete($l) }} }} catch {{ try {{ Retry-Haetty {{ [IO.Directory]::Delete($n) }} }} catch {{ }}; throw }}\ntry {{ Move-Haetty $n $l }}\ncatch {{\n  $first = $_\n  try {{ if (-not (Test-Path -LiteralPath $l)) {{ Retry-Haetty {{ New-Item -ItemType Junction -Path $l -Target $old | Out-Null }} }} }} catch {{ }}\n  try {{ if (Test-Path -LiteralPath $n) {{ Retry-Haetty {{ [IO.Directory]::Delete($n) }} }} }} catch {{ }}\n  throw $first\n}}\n'set'\n")
     } else {
         "'kept'\n".to_string()
     };
@@ -330,7 +332,13 @@ mod tests {
     #[test]
     fn the_link_without_activate_never_swaps_and_with_it_swaps_only_a_junction() {
         let keep = link("v1", false);
-        assert!(keep.contains("'kept'") && !keep.contains("Delete") && !keep.contains("Rename-Item"), "{keep}");
+        assert!(
+            keep.contains("'kept'")
+                && !keep.contains("[IO.Directory]::Delete($l)")
+                && !keep.contains("Move-Haetty $n")
+                && !keep.contains("Rename-Item"),
+            "{keep}"
+        );
         let swap = link("v1", true);
         let junction = swap.find("if ($c.LinkType -ne 'Junction') { 'notfile'; exit 0 }").unwrap();
         assert!(junction < swap.find("[IO.Directory]::Delete($l)").unwrap(), "{swap}");
@@ -342,11 +350,13 @@ mod tests {
             swap.contains("Retry-Haetty { New-Item -ItemType Junction -Path $l -Target $old | Out-Null }"),
             "{swap}"
         );
-        let removal = "try { Retry-Haetty { [IO.Directory]::Delete($l) } } catch { try { [IO.Directory]::Delete($n) } catch { }; throw }";
+        let removal = "try { Retry-Haetty { [IO.Directory]::Delete($l) } } catch { try { Retry-Haetty { [IO.Directory]::Delete($n) } } catch { }; throw }";
         assert!(swap.contains(removal), "{swap}");
         assert!(swap.find(removal).unwrap() < swap.find("try { Move-Haetty $n $l }").unwrap(), "{swap}");
         assert!(
-            swap.contains("try { if (Test-Path -LiteralPath $n) { [IO.Directory]::Delete($n) } } catch { }"),
+            swap.contains(
+                "try { if (Test-Path -LiteralPath $n) { Retry-Haetty { [IO.Directory]::Delete($n) } } } catch { }"
+            ),
             "{swap}"
         );
         assert!(swap.trim_end().ends_with("throw $first\n}\n'set'"), "{swap}");
@@ -354,6 +364,18 @@ mod tests {
             assert!(s.contains("if (-not $c) { New-Item -ItemType Junction -Path $l -Target $d"), "{s}");
             assert!(!s.contains("-Recurse"), "{s}");
         }
+    }
+
+    #[test]
+    fn a_current_new_left_by_a_run_that_has_ended_goes_before_the_link_step_looks() {
+        for s in [link("v1", false), link("v1", true)] {
+            let stale = s.find("Get-ChildItem -LiteralPath $root -Filter 'current.new.*'").unwrap();
+            assert!(stale < s.find("$c = Get-Item -LiteralPath $l").unwrap(), "{s}");
+            assert!(s.contains("[int]::TryParse($_.Name.Substring(12), [ref]$id)"), "{s}");
+            assert!(s.contains("-not (Get-Process -Id $id -ErrorAction SilentlyContinue)"), "{s}");
+            assert!(s.contains("try { [IO.Directory]::Delete($_.FullName) } catch { }"), "{s}");
+        }
+        assert_eq!("current.new.".len(), 12);
     }
 
     #[test]

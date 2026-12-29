@@ -25,8 +25,11 @@ No protocol change, no screen, no protected file. Design `design/14-remote-daemo
 - A Windows answer to `uname -sm` (a POSIX sshd on Windows: MSYS, Cygwin) is refused as not served, no longer as
   "not yet (PW)".
 
-Windows: unverified. The Linux e2e plays the Windows side with a fake ssh; the eight checks on a real Windows host
-are in the record.
+Windows: the step scripts ran under Windows PowerShell 5.1 and PowerShell 7 on the Windows PC, and haetty's own ssh path
+ran against a fake Windows host there (Git's sshd with cmd and PowerShell logins, code page 949 included); the record
+has the numbers. Unverified: a host with Windows' own OpenSSH server, an administrator account, the daemon started
+after an install, the UTF-8 line in a process with no console, and a cmd host set to `shell = posix` under code page
+949, whose cmd error stays garbled (no script has started yet).
 
 ## After 0.13.0, on `main`, not released: `claude remote-control` in a haetty tab (rcproxy)
 

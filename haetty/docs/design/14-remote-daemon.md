@@ -972,7 +972,12 @@ but ssh's own adds the same setting as a possibility, since a Windows in another
 differently (a Korean cmd answers in CP949). ssh's own failure is told by its words (`ssh: `, `Connection refused`,
 `Permission denied`, `Host key verification failed`, `kex_`…), not by the exit code alone: cmd's `uname` failure also
 exits 255 (measured on the Windows PC, 2026-12-29). PowerShell 7's "is not recognized as a name of a cmdlet" counts as
-recognised too. Nothing else is tried.
+recognised too. Nothing else is tried. The exit code tells the two apart: a text recognised as Windows' is a refusal
+(exit 2, the setting named); any other failure is a failure (exit 1), the setting named as a possibility. A Korean
+cmd's "not recognized" is not one of the texts haetty knows, and neither is cmd's failure at `2>/dev/null` on a host
+that has a `uname` of its own (Git's), so on such hosts the install ends with exit 1; the part of the reason that cmd
+itself prints is in the console's code page and comes garbled under 949: no PowerShell script has started yet to ask
+for UTF-8. Both are known limits of a wrong `shell` setting.
 
 ### 14.15.4 The steps
 
@@ -992,9 +997,12 @@ any login. Then, for a host whose `shell` is `cmd` or `powershell`:
 7. **The link** `current`. Absent: a junction to `NAME` (`set`). Present and no `--activate`: kept, with the
    `--activate` hint (`kept`). `--activate` and a junction: replaced by the layout's swap (`set`), its rename tried
    again for 2 s like the copy's; when it still fails, the old junction is made again (tried again for 2 s too), the
-   leftover `current.new.<pid>` is removed, and the first error is shown. Between the removal of the old junction and
-   the rename there is still a moment without `current`: a connection cut there leaves none, and the next install
-   makes a new one. A real folder: not touched (`notfile`, an error). A daemon already running keeps running from its own version folder: the swap never
+   leftover `current.new.<pid>` is removed (tried again for 2 s too), and the first error is shown. Between the removal
+   of the old junction and the rename there is still a moment without `current`: a connection cut there leaves none,
+   and the next install makes a new one. A `current.new.<pid>` can still remain when the connection is cut between its
+   making and its removal, or when another program holds it past the retries; the link step of every later install
+   first removes each `current.new.<pid>` whose process has ended. The harm is small: the version list and the removal
+   of old versions skip junctions. A real folder: not touched (`notfile`, an error). A daemon already running keeps running from its own version folder: the swap never
    writes over a running exe, as with the in-app updater.
 
 One ssh login per step, as today (about 5 plus one per file). The exit codes are today's: 0, 2 for the refusals, 1

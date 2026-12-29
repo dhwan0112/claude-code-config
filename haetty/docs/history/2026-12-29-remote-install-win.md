@@ -93,6 +93,21 @@ haetty untouched:
 - Not run there yet: `remote-install.ps1` once more, and haetty's own ssh against a fake Windows host on that PC (cmd,
   powershell, code page 949).
 
+## After the second Windows run (2026-12-29, relayed by the coordinator)
+
+- `13327777`: error reading on a Korean Windows 14 of 14 under Windows PowerShell 5.1 (was 10 of 14) and 14 of 14 under
+  PowerShell 7 (was 1 of 13); haetty's own ssh to the fake Windows host 16 passed, 1 failed (was 15 and 2), the cause
+  arriving whole in Korean.
+- The one left: a cmd host deliberately set to `shell = posix` ended with exit 1, where wt-pw's test expected 2; the
+  setting was named. wt-pw reproduced it under cmd directly: the fake host's `PATH` has Git's `uname`, so the probe's
+  first command succeeds and cmd then fails at the `2>/dev/null` that follows, a failure that is not one of the texts
+  haetty recognises as Windows' (exit 2), so the install takes the failure branch (exit 1, the setting named as a
+  possibility). The code is right and the test's expectation was wrong. On a host where `uname` is not found, cmd's
+  "not recognized" in English gives exit 2; in another language exit 1, and under code page 949 that text of cmd's own
+  stays garbled, since no script has started yet.
+- A `current.new.<pid>` could stay for good (the removals ran once, and nothing removed one later): both removals are now
+  tried again for 2 s, and every link step first removes those whose process has ended.
+
 ## Checks on a real Windows host
 
 Only the Windows PC can run these, against Windows' own OpenSSH server (a system install, the person's):
