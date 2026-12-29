@@ -260,7 +260,19 @@ away. Functions stay; what changes is when they are visible.
   No key of the keyboard confirms (no `y`, no Enter): Windows' security-key window opens after the line has been
   seen for half a second in the focused window, and is taken back when the line is no longer drawn (another tab, a
   panel, the palette). Esc refuses. In a window without focus the line ends `· waiting for this window` (normal
-  grey) and the key is not asked. While the command runs the line ends `· running` (normal grey; Esc does not stop
+  grey) and the key is not asked. After a request of a tab ended without the person's act (its requester went
+  away, or 2 minutes passed), the next request of that tab within 10 minutes is drawn at once and ends `· a new
+  command · the key is asked in N s · Esc: refuse` (normal grey) in the place of the keys, in the row above as
+  well when the line takes two rows: the security-key window opens only after that line has been seen in the
+  focused window for the whole time without a break, 5 s after the first such end, then 10, 20, 40 and at most
+  60 s. `N` counts down by the second and starts anew when the line is covered or the window loses focus; a window
+  too narrow for that line refuses the request as it refuses a command too long to show. A touch that counts, a
+  cancel in the security-key window, Esc, and 10 minutes without such an end bring the half second back. (Way (a)
+  of item 86, approved by the person 2026-12-29: a wait after such an end, 5 s doubled up to 60 s, shown on the
+  line, ended by the person's act. The words `a new command · the key is asked in N s` were proposed with it; that
+  `· Esc: refuse` follows them and that 2 unanswered minutes count as such an end are the builder's reading, and
+  the person has not seen the line drawn.)
+  While the command runs the line ends `· running` (normal grey; Esc does not stop
   it). After the end the line stays, dim, until the next key: `· ran, exit N`, `· ran, exit code not read` (the
   command's end was seen and its code was not), `· refused`, `· not confirmed in 2 minutes`, `· may have started; its
   end was not seen` (a run that was cut short; the recorded word is `interrupted`), `· the stored password was
