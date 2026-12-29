@@ -35,12 +35,16 @@ the two changes below ("106 승인", relayed by the coordinating session).
 - `updater::` and `taskbar::` tests on Windows: with the new behaviour switched off 5 of the 11 fail (three of the hand-over,
   two of the window properties); as committed 11 pass.
 - The properties are set on a real window that is never shown, read back, and gone after the drop.
-- clippy of `haetty-gui`, all targets, warnings as errors: clean. No conflict with batch 5 `85749648` (`git merge-tree`).
+- At `547c5d3d`, whole workspace on Windows: clippy with warnings as errors and the build of all targets clean, unit tests
+  1906 passed, 0 failed.
+- `git merge-tree` with batch 5 `85749648`: the code merges by itself; `docs/CHANGELOG.md` conflicts at its top, where both
+  add an entry (keep both). The merged tree was not built.
 
 ## Not checked
 
 - A real pin: that Windows takes `current\haetty.exe` from the window, and the correction by hand in the README. Both
   need the person's taskbar.
+- Linux: nothing was built or tested there. `update.ps1` was not run (it puts windows on the desktop in use).
 - The hand-over between two real programs, and that the new window comes to the front. A dev instance never has the
   versioned form, and tests start no stable instance.
 
