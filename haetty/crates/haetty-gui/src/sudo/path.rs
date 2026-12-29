@@ -262,8 +262,11 @@ fn stored(job: Job, store: &Path) {
     assert!(rx.recv_timeout(LONG).expect("the store's worker").is_ok(), "the test store took the job");
 }
 
-fn bench(name: &str, mode: &str, kept: &[u8], line: Line) -> Option<Bench> {
-    let fakes = Arc::new(Fakes::new(name, mode, value())?);
+fn bench(name: &str, mode: &str, kept: &[u8], line: Line) -> Bench {
+    let Some(fakes) = Fakes::new(name, mode, value()) else {
+        panic!("{name} did not run: the fake ssh and the fake sudo could not be set up here (see the SKIP line)");
+    };
+    let fakes = Arc::new(fakes);
     let store = haetty_testkit::check(&fakes.dir.join("keychain.txt")).to_path_buf();
     stored(Job::Make, &store);
     let label = Label::parse("sudo tester@testhost").expect("a label");
@@ -308,7 +311,7 @@ fn bench(name: &str, mode: &str, kept: &[u8], line: Line) -> Option<Bench> {
     };
     let seen = shown.clone();
     std::thread::spawn(move || drive(driver, rx, seen));
-    Some(Bench { ep, window: Window { tx, shown, key: fake_key }, control, session, _tab: tab, fakes, daemon: dir })
+    Bench { ep, window: Window { tx, shown, key: fake_key }, control, session, _tab: tab, fakes, daemon: dir }
 }
 
 impl Bench {
@@ -391,15 +394,38 @@ fn socket_or_fifo(_: &std::fs::DirEntry) -> bool {
     false
 }
 
-fn files(dir: &Path, out: &mut Vec<PathBuf>) {
+fn files(dir: &Path, out: &mut Vec<PathBuf>, left_out: &mut Vec<PathBuf>) {
     for e in std::fs::read_dir(dir).unwrap().flatten() {
         let p = e.path();
         if p.is_dir() {
-            files(&p, out);
-        } else if !socket_or_fifo(&e) {
+            files(&p, out, left_out);
+        } else if socket_or_fifo(&e) {
+            left_out.push(p);
+        } else {
             out.push(p);
         }
     }
+}
+
+fn holding(all: &[PathBuf], needles: &[Vec<u8>]) -> Option<PathBuf> {
+    let found = all.iter().find(|file| {
+        let bytes = std::fs::read(file).unwrap();
+        needles.iter().any(|needle| holds(&bytes, needle))
+    });
+    found.cloned()
+}
+
+fn base64(value: &[u8], last_two: &[u8; 2]) -> Vec<u8> {
+    let mut letters = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789".to_vec();
+    letters.extend_from_slice(last_two);
+    let mut out = vec![];
+    for chunk in value.chunks(3) {
+        let bits = chunk.iter().fold(0u32, |bits, b| (bits << 8) | u32::from(*b)) << (8 * (3 - chunk.len()));
+        for i in 0..=chunk.len() {
+            out.push(letters[((bits >> (18 - 6 * i)) & 63) as usize]);
+        }
+    }
+    out
 }
 
 fn holds(hay: &[u8], needle: &[u8]) -> bool {
@@ -409,12 +435,19 @@ fn holds(hay: &[u8], needle: &[u8]) -> bool {
 fn forms(value: &[u8]) -> Vec<Vec<u8>> {
     let hex: String = value.iter().map(|b| format!("{b:02x}")).collect();
     let wide: Vec<u8> = value.iter().flat_map(|b| [*b, 0]).collect();
-    vec![value.to_vec(), hex.to_uppercase().into_bytes(), hex.into_bytes(), wide]
+    vec![
+        value.to_vec(),
+        hex.to_uppercase().into_bytes(),
+        hex.into_bytes(),
+        wide,
+        base64(value, b"+/"),
+        base64(value, b"-_"),
+    ]
 }
 
 #[test]
 fn a_request_runs_only_after_the_key_s_answer_and_the_value_is_in_no_file_argument_or_environment() {
-    let Some(b) = bench("sudo-path-ran", "normal", value(), Line::open()) else { return };
+    let b = bench("sudo-path-ran", "normal", value(), Line::open());
     b.window.key_will(|| key().answering(FakeAnswer::WaitForCancel));
     let script = format!("echo {}; exit 4", output());
     let words = ["sh", "-c", script.as_str(), word()];
@@ -450,9 +483,12 @@ fn a_request_runs_only_after_the_key_s_answer_and_the_value_is_in_no_file_argume
     assert_eq!(std::fs::read_dir(b.fakes.pins()).unwrap().count(), 0, "the pin file is gone with the run");
     assert_eq!(b.outcomes(), [pair("testhost", "ran")]);
 
-    let mut all = vec![];
-    files(&b.fakes.dir, &mut all);
-    files(&b.daemon, &mut all);
+    let (mut all, mut left_out) = (vec![], vec![]);
+    files(&b.fakes.dir, &mut all, &mut left_out);
+    files(&b.daemon, &mut all, &mut left_out);
+    let sockets: Vec<PathBuf> = if cfg!(unix) { vec![b.ep.0.clone()] } else { vec![] };
+    assert_eq!(left_out, sockets, "nothing but the daemon's own socket is left out of the scan");
+    assert_eq!(holding(&all, &forms(value())), None, "a file holds the value");
     let names: Vec<String> = all.iter().map(|p| p.file_name().unwrap().to_string_lossy().into_owned()).collect();
     for must in ["ssh.args", "ssh.env", "sudo.args", "sudo.env", "calls", "keychain.txt"] {
         assert!(names.iter().any(|n| n == must), "{must} was recorded: {names:?}");
@@ -460,9 +496,6 @@ fn a_request_runs_only_after_the_key_s_answer_and_the_value_is_in_no_file_argume
     let mut of_daemon = 0;
     for file in &all {
         let bytes = std::fs::read(file).unwrap();
-        for form in forms(value()) {
-            assert!(!holds(&bytes, &form), "{} holds the value", file.display());
-        }
         if file.starts_with(&b.daemon) {
             of_daemon += 1;
             assert!(!holds(&bytes, word().as_bytes()), "{} holds a word of the command", file.display());
@@ -475,12 +508,25 @@ fn a_request_runs_only_after_the_key_s_answer_and_the_value_is_in_no_file_argume
     assert!(of_daemon > 0, "the daemon's files were read: {names:?}");
     #[cfg(unix)]
     assert!(all.iter().any(|file| this_program(file)), "the program the daemon links to was read as well: {names:?}");
+
+    assert_eq!(base64(b"Man", b"+/"), b"TWFu");
+    assert_eq!(base64(b"Ma", b"+/"), b"TWE");
+    assert_eq!(base64(&[0xfb, 0xff], b"+/"), b"+/8");
+    assert_eq!(base64(&[0xfb, 0xff], b"-_"), b"-_8");
+    let planted = haetty_testkit::check(&b.fakes.dir.join("planted")).to_path_buf();
+    for form in forms(value()) {
+        std::fs::write(&planted, [b"before ".as_slice(), &form, b" after"].concat()).unwrap();
+        let (mut again, mut none) = (vec![], vec![]);
+        files(&b.fakes.dir, &mut again, &mut none);
+        assert_eq!(holding(&again, &[form]), Some(planted.clone()), "the scan finds a planted form of the value");
+    }
+    std::fs::remove_file(&planted).unwrap();
     let _ = b.control.close(&b.session);
 }
 
 #[test]
 fn esc_a_late_confirmation_an_unknown_host_a_refusing_key_and_a_wrong_value_each_end_as_their_outcome() {
-    let Some(b) = bench("sudo-path-refused", "normal", b"kc2-path-not-the-value", Line::open()) else { return };
+    let b = bench("sudo-path-refused", "normal", b"kc2-path-not-the-value", Line::open());
 
     b.window.key_will(|| key().answering(FakeAnswer::WaitForCancel));
     let done = b.asks("testhost", &["id"]);
@@ -550,7 +596,7 @@ fn esc_a_late_confirmation_an_unknown_host_a_refusing_key_and_a_wrong_value_each
 
 #[test]
 fn a_requester_that_leaves_and_asks_again_has_its_new_command_shown_and_the_key_waits_five_seconds() {
-    let Some(b) = bench("sudo-path-replaced", "normal", value(), Line::open()) else { return };
+    let b = bench("sudo-path-replaced", "normal", value(), Line::open());
     b.window.key_will(|| key().answering(FakeAnswer::WaitForCancel));
     let asker = b.asks_and_stays("testhost", &["id"]);
     let first = b.window.key_asked(1);
@@ -597,7 +643,7 @@ fn a_requester_that_leaves_and_asks_again_has_its_new_command_shown_and_the_key_
 
 #[test]
 fn a_shipped_window_asks_the_key_and_then_ends_the_request_without_starting_a_program() {
-    let Some(b) = bench("sudo-path-closed", "normal", value(), Line::closed()) else { return };
+    let b = bench("sudo-path-closed", "normal", value(), Line::closed());
     let done = b.asks("testhost", &["sh", "-c", "echo must-not-run > ran.txt"]);
     let d = done.recv_timeout(LONG).expect("an answer after the key's answer");
     assert_eq!((d.code, text(&d.out), text(&d.err)), (1, String::new(), said(NOT_OPENED)));
@@ -612,7 +658,7 @@ fn a_shipped_window_asks_the_key_and_then_ends_the_request_without_starting_a_pr
 
 #[test]
 fn a_refusal_before_the_touch_reads_the_same_byte_for_byte_unless_it_is_one_of_the_six_causes() {
-    let Some(b) = bench("sudo-path-generic", "normal", value(), Line::open()) else { return };
+    let b = bench("sudo-path-generic", "normal", value(), Line::open());
     let store = b.fakes.dir.join("keychain.txt");
     let open = Label::parse("sudo tester@openhost").expect("a label");
     crate::keychain::add_open_at(&store, &mut key(), open, Secret::new(value().to_vec()));
@@ -707,7 +753,7 @@ fn a_refusal_before_the_touch_reads_the_same_byte_for_byte_unless_it_is_one_of_t
 
 #[test]
 fn a_host_that_shows_another_key_after_the_touch_gets_no_value_and_both_sides_are_told() {
-    let Some(b) = bench("sudo-path-other-key", "normal", value(), Line::open()) else { return };
+    let b = bench("sudo-path-other-key", "normal", value(), Line::open());
     b.fakes.serves(&host_key(0x66));
     let other_key = "the host key of testhost is not the stored one";
     assert_eq!(b.refused("testhost", &["sh", "-c", "echo must-not-run > ran.txt"]), failed(other_key));
@@ -766,7 +812,7 @@ fn no_shipped_code_path_starts_a_program_for_a_sudo_request_and_nothing_but_the_
 
     let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut all = vec![];
-    files(&src, &mut all);
+    files(&src, &mut all, &mut vec![]);
     let test_only = [src.join("sudo").join("run.rs"), src.join("sudo").join("path.rs")];
     let name = |f: &Path| f.strip_prefix(&src).unwrap().to_string_lossy().replace('\\', "/");
     let (mut confirms, mut key_answers, mut desks, mut read) = (vec![], vec![], vec![], 0);
