@@ -100,6 +100,7 @@ pub fn looks_like_windows(out: &str, err: &str) -> bool {
     [
         "is not recognized as an internal or external command",
         "is not recognized as the name of a cmdlet",
+        "is not recognized as a name of a cmdlet",
         "CommandNotFoundException",
         "is not a valid statement separator",
         "InvalidEndOfLine",
@@ -120,7 +121,7 @@ pub fn shell_hint(host: &str) -> String {
     )
 }
 
-const MOVE: &str = "function Move-Haetty($from, $to) {\n  $t = [Diagnostics.Stopwatch]::StartNew()\n  while ($true) {\n    try { [IO.Directory]::Move($from, $to); return }\n    catch {\n      $e = $_.Exception\n      while ($e.InnerException) { $e = $e.InnerException }\n      if (($e -is [UnauthorizedAccessException] -or $e -is [IO.IOException]) -and $t.ElapsedMilliseconds -lt 2000) { Start-Sleep -Milliseconds 100 } else { throw }\n    }\n  }\n}\n";
+const MOVE: &str = "function Retry-Haetty([scriptblock]$act) {\n  $t = [Diagnostics.Stopwatch]::StartNew()\n  while ($true) {\n    try { & $act; return }\n    catch {\n      $e = $_.Exception\n      while ($e.InnerException) { $e = $e.InnerException }\n      if (($e -is [UnauthorizedAccessException] -or $e -is [IO.IOException]) -and $t.ElapsedMilliseconds -lt 2000) { Start-Sleep -Milliseconds 100 } else { throw }\n    }\n  }\n}\nfunction Move-Haetty($from, $to) { Retry-Haetty { [IO.Directory]::Move($from, $to) } }\n";
 
 fn partial(name: &str) -> String {
     format!("$p = Join-Path $root '.{name}.partial'\n")
@@ -188,7 +189,7 @@ pub fn link(name: &str, activate: bool) -> String {
         "$l = Join-Path $root 'current'\n$d = Join-Path $root '{name}'\n$c = Get-Item -LiteralPath $l -Force -ErrorAction SilentlyContinue\nif (-not $c) {{ New-Item -ItemType Junction -Path $l -Target $d | Out-Null; 'set'; exit 0 }}\n"
     );
     let tail = if activate {
-        format!("{MOVE}if ($c.LinkType -ne 'Junction') {{ 'notfile'; exit 0 }}\n$old = [string]($c.Target | Select-Object -First 1)\n$n = Join-Path $root ('current.new.' + $PID)\nNew-Item -ItemType Junction -Path $n -Target $d | Out-Null\n[IO.Directory]::Delete($l)\ntry {{ Move-Haetty $n $l }}\ncatch {{\n  if (-not (Test-Path -LiteralPath $l)) {{ New-Item -ItemType Junction -Path $l -Target $old | Out-Null }}\n  [IO.Directory]::Delete($n)\n  throw\n}}\n'set'\n")
+        format!("{MOVE}if ($c.LinkType -ne 'Junction') {{ 'notfile'; exit 0 }}\n$old = [string]($c.Target | Select-Object -First 1)\n$n = Join-Path $root ('current.new.' + $PID)\nNew-Item -ItemType Junction -Path $n -Target $d | Out-Null\n[IO.Directory]::Delete($l)\ntry {{ Move-Haetty $n $l }}\ncatch {{\n  $first = $_\n  try {{ if (-not (Test-Path -LiteralPath $l)) {{ Retry-Haetty {{ New-Item -ItemType Junction -Path $l -Target $old | Out-Null }} }} }} catch {{ }}\n  try {{ if (Test-Path -LiteralPath $n) {{ [IO.Directory]::Delete($n) }} }} catch {{ }}\n  throw $first\n}}\n'set'\n")
     } else {
         "'kept'\n".to_string()
     };
@@ -323,7 +324,16 @@ mod tests {
         assert!(swap.contains("('current.new.' + $PID)") && swap.contains("try { Move-Haetty $n $l }"), "{swap}");
         let restore = swap.find("New-Item -ItemType Junction -Path $l -Target $old").unwrap();
         assert!(swap.find("$old = [string]($c.Target").unwrap() < swap.find("[IO.Directory]::Delete($l)").unwrap());
-        assert!(swap.rfind("catch {").unwrap() < restore && restore < swap.rfind("'set'").unwrap(), "{swap}");
+        assert!(swap.find("$first = $_").unwrap() < restore && restore < swap.rfind("'set'").unwrap(), "{swap}");
+        assert!(
+            swap.contains("Retry-Haetty { New-Item -ItemType Junction -Path $l -Target $old | Out-Null }"),
+            "{swap}"
+        );
+        assert!(
+            swap.contains("try { if (Test-Path -LiteralPath $n) { [IO.Directory]::Delete($n) } } catch { }"),
+            "{swap}"
+        );
+        assert!(swap.trim_end().ends_with("throw $first\n}\n'set'"), "{swap}");
         for s in [&keep, &swap] {
             assert!(s.contains("if (-not $c) { New-Item -ItemType Junction -Path $l -Target $d"), "{s}");
             assert!(!s.contains("-Recurse"), "{s}");
@@ -334,8 +344,14 @@ mod tests {
     fn a_rename_held_by_another_process_is_tried_again_for_two_seconds_like_the_layout_s() {
         for s in [finish("v1", &files()), link("v1", true)] {
             assert!(s.starts_with("$haettyStep = "), "{s}");
-            assert!(s.contains("function Move-Haetty($from, $to)"), "{s}");
-            assert!(s.contains("[IO.Directory]::Move($from, $to)"), "{s}");
+            assert!(
+                s.contains("function Retry-Haetty([scriptblock]$act)") && s.contains("try { & $act; return }"),
+                "{s}"
+            );
+            assert!(
+                s.contains("function Move-Haetty($from, $to) { Retry-Haetty { [IO.Directory]::Move($from, $to) } }"),
+                "{s}"
+            );
             assert!(s.contains("$e -is [UnauthorizedAccessException] -or $e -is [IO.IOException]"), "{s}");
             assert!(
                 s.contains("$t.ElapsedMilliseconds -lt 2000") && s.contains("Start-Sleep -Milliseconds 100"),
@@ -401,6 +417,7 @@ mod tests {
     fn a_cmd_or_powershell_failure_under_a_posix_probe_gets_the_setting_s_name() {
         assert!(looks_like_windows("", "'uname' is not recognized as an internal or external command,\r\n"));
         assert!(looks_like_windows("", "uname : The term 'uname' is not recognized as the name of a cmdlet"));
+        assert!(looks_like_windows("", "uname: The term 'uname' is not recognized as a name of a cmdlet, function, script file, or executable program."));
         assert!(looks_like_windows("+ FullyQualifiedErrorId : CommandNotFoundException", ""));
         let ps51 = "At line:1 char:11\r\n+ uname -sm && { getconf GNU_LIBC_VERSION 2>/dev/null || ldd --vers ...\r\n+           ~~\r\nThe token '&&' is not a valid statement separator in this version.\r\n    + CategoryInfo          : ParserError: (:) [], ParentContainsErrorRecordException\r\n    + FullyQualifiedErrorId : InvalidEndOfLine\r\n";
         assert!(looks_like_windows("", ps51));

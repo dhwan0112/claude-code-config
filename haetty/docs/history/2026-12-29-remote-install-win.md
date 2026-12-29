@@ -47,6 +47,19 @@
 - Win32-OpenSSH issues #1032 (breakaway) and #1195 (children killed with the session, by design).
 - Nothing was connected to; no Windows host, no credential.
 
+## What the Linux e2e does not exercise
+
+The fake ssh plays each step's effect; it does not run PowerShell. So the 2 s retry of a rename (`Retry-Haetty`,
+`Move-Haetty`) and the restore of the old `current` after a failed swap are checked only as script text by the unit
+tests: the fake's `swap_fail` fails before any swap and keeps `current`, which shows the client's handling of the
+failure, not the script's. Only a real Windows host runs them (check 3 below).
+
+## Measured on the Windows PC (2026-12-29, relayed by the coordinator)
+
+- The POSIX probe run as `cmd /d /c "uname -sm && { … }"` with a plain Windows `PATH` prints "'uname' is not
+  recognized as an internal or external command, operable program or batch file." and exits 255. So exit 255 alone
+  does not mean ssh's own failure; `ssh_own_failure` looks at ssh's words.
+
 ## Checks on a real Windows host
 
 Only the Windows PC can run these, against Windows' own OpenSSH server (a system install, the person's):

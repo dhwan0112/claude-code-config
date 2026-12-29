@@ -461,8 +461,30 @@ pub(crate) fn run_limited(mut c: Command, who: &str, input: Option<&[u8]>, limit
     })
 }
 
+pub fn ssh_own_failure(code: i32, err: &str) -> bool {
+    code == 255
+        && err.lines().map(str::trim).filter(|l| !l.is_empty()).any(|l| {
+            l.starts_with("ssh: ")
+                || l.starts_with("kex_")
+                || l.starts_with("Connection ")
+                || l.starts_with("Permission denied")
+                || l.starts_with("Host key verification failed")
+                || l.starts_with("Received disconnect")
+                || l.starts_with("Bad owner or permissions")
+                || l.contains("Connection refused")
+                || l.contains("Connection timed out")
+                || l.contains("Connection closed by")
+                || l.contains("Connection reset by")
+                || l.contains("Could not resolve hostname")
+                || l.contains("No route to host")
+                || l.contains("Network is unreachable")
+                || l.contains("Operation timed out")
+                || l.contains("REMOTE HOST IDENTIFICATION HAS CHANGED")
+        })
+}
+
 pub fn first_error_line(err: &str) -> String {
-    let text = match err.trim_start().strip_prefix("#< CLIXML") {
+    let text = match err.find("#< CLIXML").map(|i| &err[i + "#< CLIXML".len()..]) {
         Some(xml) => {
             let mut text = String::new();
             let mut rest = xml;
@@ -594,7 +616,7 @@ pub fn run(
                 Probed::Linux(parse_glibc(&a.out))
             }
             Ok(a) if win::looks_like_windows(&a.out, &a.err) => return fail(out, 2, win::shell_hint(host)),
-            Ok(a) if a.code == 255 => return fail(out, 1, failed(host, "uname -sm", &a)),
+            Ok(a) if ssh_own_failure(a.code, &a.err) => return fail(out, 1, failed(host, "uname -sm", &a)),
             Ok(a) => return fail(out, 1, format!("{}; {}", failed(host, "uname -sm", &a), win::shell_maybe(host))),
             Err(e) => return fail(out, 1, e),
         },
@@ -846,12 +868,39 @@ mod tests {
     }
 
     #[test]
+    fn only_ssh_s_own_words_make_a_255_ssh_s_failure() {
+        for own in [
+            "ssh: connect to host w port 22: Connection refused",
+            "ssh: Could not resolve hostname w: Name or service not known",
+            "kex_exchange_identification: read: Connection reset by peer",
+            "Connection closed by 192.168.0.9 port 22",
+            "Permission denied (publickey,password).",
+            "Host key verification failed.",
+            "Warning: something\nssh: connect to host w port 22: No route to host",
+        ] {
+            assert!(ssh_own_failure(255, own), "{own}");
+            assert!(!ssh_own_failure(1, own), "{own}");
+        }
+        let cmd =
+            "'uname' is not recognized as an internal or external command,\r\noperable program or batch file.\r\n";
+        assert!(!ssh_own_failure(255, cmd));
+        let cp949 = String::from_utf8_lossy(
+            b"'uname'\xc0\xba(\xb4\xc2) \xb3\xbb\xba\xce \xb6\xc7\xb4\xc2 \xbf\xdc\xba\xce \xb8\xed\xb7\xc9\r\n",
+        )
+        .into_owned();
+        assert!(!ssh_own_failure(255, &cp949));
+        assert!(!ssh_own_failure(255, ""));
+    }
+
+    #[test]
     fn the_first_error_line_is_read_through_powershell_s_clixml() {
         assert_eq!(first_error_line("\n\nfirst\nsecond\n"), "first");
         assert_eq!(first_error_line(""), "");
         let clixml = "#< CLIXML\r\n<Objs Version=\"1.1.0.1\" xmlns=\"http://schemas.microsoft.com/powershell/2004/04\"><S S=\"Error\">Access to the path &apos;C:\\x&apos; is denied._x000D__x000A_</S><S S=\"Error\">At line:9 char:1_x000D__x000A_</S></Objs>";
         assert_eq!(first_error_line(clixml), "Access to the path 'C:\\x' is denied.");
         assert_eq!(first_error_line("#< CLIXML\r\n<Objs></Objs>"), "");
+        let warned = format!("Warning: Permanently added 'w' (ED25519) to the list of known hosts.\r\n{clixml}");
+        assert_eq!(first_error_line(&warned), "Access to the path 'C:\\x' is denied.");
         let long = "x".repeat(300);
         assert_eq!(first_error_line(&long).len(), 120);
     }

@@ -136,7 +136,11 @@ OUT=$(printf '\n' | inst test-p); C=$(code test-p)
 echo "$OUT" | grep -q "test-p: this looks like Windows' OpenSSH: set ssh-host.test-p.shell" && [ "$C" = 2 ] && ok "shell = posix on a Windows PowerShell 5.1 host (its && parse error): the error names the setting (exit 2)" || bad "ps51" "$C / $OUT"
 conf '{"ko_cmd": true}'
 OUT=$(printf '\n' | inst test-p); C=$(code test-p)
-echo "$OUT" | grep -q "uname -sm failed (exit 1)" && echo "$OUT" | grep -q "if test-p is Windows with its own OpenSSH, set ssh-host.test-p.shell = cmd (or powershell)" && [ "$C" = 1 ] && [ -z "$(copied)" ] && ok "a failure in another language still names the setting (exit 1)" || bad "ko" "$C / $OUT"
+echo "$OUT" | grep -q "uname -sm failed (exit 255)" && echo "$OUT" | grep -q "if test-p is Windows with its own OpenSSH, set ssh-host.test-p.shell = cmd (or powershell)" && [ "$C" = 1 ] && [ -z "$(copied)" ] && ok "a Korean cmd's answer (exit 255, CP949) still names the setting (exit 1)" || bad "ko" "$C / $OUT"
+
+conf '{"ssh_down": true}'
+OUT=$(printf '\n' | inst test-p)
+echo "$OUT" | grep -q "uname -sm failed (exit 255): ssh: connect to host 127.0.0.1 port 22: Connection refused" && ! echo "$OUT" | grep -q "Windows" && ok "ssh's own failure (exit 255, its own words) gets no Windows hint" || bad "ssh down" "$OUT"
 
 conf '{"clixml_on": "prepare"}'
 OUT=$(printf '\n' | inst test-w)

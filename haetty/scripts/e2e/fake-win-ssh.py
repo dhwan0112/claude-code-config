@@ -143,6 +143,10 @@ def probe(c):
 
 def main(args):
     c = conf()
+    if c.get("ssh_down") and "-G" not in args:
+        record(args, "down")
+        sys.stderr.write("ssh: connect to host 127.0.0.1 port 22: Connection refused\r\n")
+        sys.exit(255)
     if "-G" in args:
         record(args, "resolve")
         out("hostname 127.0.0.1")
@@ -157,8 +161,8 @@ def main(args):
             sys.stderr.write(PS51)
             sys.exit(1)
         if c.get("ko_cmd"):
-            sys.stderr.buffer.write(KO.encode("utf-8"))
-            sys.exit(1)
+            sys.stderr.buffer.write(KO.encode("cp949"))
+            sys.exit(255)
         sys.stderr.write("fake: not a PowerShell step\n")
         sys.exit(127)
     script = base64.b64decode(cmd[len(PREFIX):]).decode("utf-16-le")

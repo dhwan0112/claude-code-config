@@ -968,8 +968,11 @@ design thought through again. It is built on `haetty/remote-install-win` (from `
 When `shell` is `posix` (the default) and the probe fails the way cmd or PowerShell fails ("is not recognized",
 `CommandNotFoundException`, or Windows PowerShell 5.1's parse error on `&&`), the error names the setting: `HOST: this
 looks like Windows' OpenSSH: set ssh-host.HOST.shell = cmd (or powershell)`. Any other failure of the POSIX probe
-but ssh's own (exit 255) adds the same setting as a possibility, since a Windows in another language words its
-errors differently. Nothing else is tried.
+but ssh's own adds the same setting as a possibility, since a Windows in another language words its errors
+differently (a Korean cmd answers in CP949). ssh's own failure is told by its words (`ssh: `, `Connection refused`,
+`Permission denied`, `Host key verification failed`, `kex_`…), not by the exit code alone: cmd's `uname` failure also
+exits 255 (measured on the Windows PC, 2026-12-29). PowerShell 7's "is not recognized as a name of a cmdlet" counts as
+recognised too. Nothing else is tried.
 
 ### 14.15.4 The steps
 
@@ -988,8 +991,10 @@ any login. Then, for a host whose `shell` is `cmd` or `powershell`:
    as the in-app update does: an antivirus scan may hold a new exe for a moment). Any failure removes `.NAME.partial`.
 7. **The link** `current`. Absent: a junction to `NAME` (`set`). Present and no `--activate`: kept, with the
    `--activate` hint (`kept`). `--activate` and a junction: replaced by the layout's swap (`set`), its rename tried
-   again for 2 s like the copy's; when it still fails, the old junction is made again before the error, so the host is
-   never left without `current`. A real folder: not touched (`notfile`, an error). A daemon already running keeps running from its own version folder: the swap never
+   again for 2 s like the copy's; when it still fails, the old junction is made again (tried again for 2 s too), the
+   leftover `current.new.<pid>` is removed, and the first error is shown. Between the removal of the old junction and
+   the rename there is still a moment without `current`: a connection cut there leaves none, and the next install
+   makes a new one. A real folder: not touched (`notfile`, an error). A daemon already running keeps running from its own version folder: the swap never
    writes over a running exe, as with the in-app updater.
 
 One ssh login per step, as today (about 5 plus one per file). The exit codes are today's: 0, 2 for the refusals, 1
