@@ -2,11 +2,12 @@ pub const TARGET: &str = "x86_64-windows";
 pub const MIN_BUILD: u32 = 17763;
 pub const ROOT_SHOWN: &str = "%LOCALAPPDATA%\\Programs\\haetty";
 
+const UTF8: &str = "try { [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false) } catch { }\n";
 const HEAD: &str = "$ErrorActionPreference = 'Stop'\n$ProgressPreference = 'SilentlyContinue'\n";
 const ROOT: &str = "if (-not $env:LOCALAPPDATA) { exit 3 }\n$root = Join-Path $env:LOCALAPPDATA 'Programs\\haetty'\n";
 
 fn script(step: &str, body: &str) -> String {
-    format!("$haettyStep = '{step}'\n{HEAD}{ROOT}{body}")
+    format!("$haettyStep = '{step}'\n{UTF8}{HEAD}{ROOT}{body}")
 }
 
 pub fn command(script: &str) -> String {
@@ -20,7 +21,7 @@ fn list(words: &[String]) -> String {
 
 pub fn probe() -> String {
     format!(
-        "$haettyStep = 'probe'\n{HEAD}$v = [Environment]::OSVersion\n\"os=\" + $v.Platform\n\"build=\" + $v.Version.Build\n\"arch=\" + $env:PROCESSOR_ARCHITECTURE\n\"localappdata=\" + [int][bool]$env:LOCALAPPDATA\n$c = $null\nif ($env:LOCALAPPDATA) {{ $c = Get-Item -LiteralPath (Join-Path $env:LOCALAPPDATA 'Programs\\haetty\\current') -Force -ErrorAction SilentlyContinue }}\nif (-not $c) {{ \"current=none\" }} elseif ($c.LinkType -eq 'Junction') {{ \"current=junction \" + (Split-Path -Leaf ([string]($c.Target | Select-Object -First 1))) }} else {{ \"current=folder\" }}\n$id = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()\n\"elevated=\" + [int]$id.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)\n"
+        "$haettyStep = 'probe'\n{UTF8}{HEAD}$v = [Environment]::OSVersion\n\"os=\" + $v.Platform\n\"build=\" + $v.Version.Build\n\"arch=\" + $env:PROCESSOR_ARCHITECTURE\n\"localappdata=\" + [int][bool]$env:LOCALAPPDATA\n$c = $null\nif ($env:LOCALAPPDATA) {{ $c = Get-Item -LiteralPath (Join-Path $env:LOCALAPPDATA 'Programs\\haetty\\current') -Force -ErrorAction SilentlyContinue }}\nif (-not $c) {{ \"current=none\" }} elseif ($c.LinkType -eq 'Junction') {{ \"current=junction \" + (Split-Path -Leaf ([string]($c.Target | Select-Object -First 1))) }} else {{ \"current=folder\" }}\n$id = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()\n\"elevated=\" + [int]$id.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)\n"
     )
 }
 
@@ -268,6 +269,18 @@ mod tests {
             assert!(s.starts_with(&format!("$haettyStep = '{step}'\n")), "{s}");
             assert!(c.len() < CMD_LINE_MAX, "{step}: {} characters", c.len());
             assert!(c.bytes().all(|b| b.is_ascii_alphanumeric() || b" -+/=".contains(&b)), "{c}");
+        }
+    }
+
+    #[test]
+    fn every_script_sends_utf_8_before_anything_else_whatever_the_console_s_code_page() {
+        for (step, s) in every("0.8.0-1a2b3c4d5e6f") {
+            let second = s.lines().nth(1).unwrap_or("");
+            assert_eq!(
+                second, "try { [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false) } catch { }",
+                "{step}"
+            );
+            assert!(s.find(second).unwrap() < s.find("$ErrorActionPreference").unwrap(), "{step}");
         }
     }
 

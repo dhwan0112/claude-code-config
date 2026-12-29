@@ -483,7 +483,7 @@ pub fn ssh_own_failure(code: i32, err: &str) -> bool {
         })
 }
 
-pub const ERROR_SHOWN: usize = 300;
+pub const ERROR_SHOWN: usize = 500;
 
 fn unxml(s: &str) -> String {
     let mut out = String::new();
@@ -532,9 +532,9 @@ fn unxml(s: &str) -> String {
 fn is_location(line: &str) -> bool {
     let w: Vec<&str> = line.split_whitespace().collect();
     let numbered = |s: &str| {
-        s.split_once(':').is_some_and(|(a, n)| !a.is_empty() && !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+        s.rsplit_once(':').is_some_and(|(a, n)| !a.is_empty() && !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
     };
-    w.len() >= 3 && numbered(w[1]) && numbered(w[2])
+    w.len() >= 2 && numbered(w[1]) && (w.len() == 2 || numbered(w[2]))
 }
 
 pub fn clixml_error(xml: &str) -> String {
@@ -962,7 +962,7 @@ mod tests {
         assert_eq!(first_error_line("#< CLIXML\r\n<Objs></Objs>"), "");
         let warned = format!("Warning: Permanently added 'w' (ED25519) to the list of known hosts.\r\n{clixml}");
         assert_eq!(first_error_line(&warned), "Access to the path 'C:\\x' is denied.");
-        let long = "x".repeat(400);
+        let long = "x".repeat(ERROR_SHOWN + 100);
         assert_eq!(first_error_line(&long).len(), ERROR_SHOWN);
     }
 
@@ -996,6 +996,22 @@ mod tests {
             format!("#< CLIXML\r\n<Objs>{}</Objs>", piece("_x001B_[31;1mCannot find path &apos;x&apos;._x001B_[0m"));
         assert_eq!(first_error_line(&ps7), "Cannot find path 'x'.");
         assert_eq!(first_error_line("#< CLIXML\r\n<Objs><S S=\"Error\">a_x00ZZ_b</S></Objs>"), "a_x00ZZ_b");
+        let module = format!(
+            "#< CLIXML\r\n<Objs>{}{}{}</Objs>",
+            piece("Get-Item : Cannot find path &apos;C:\\x&apos; because it does not exist."),
+            piece("At C:\\Windows\\system32\\WindowsPowerShell\\v1.0\\Modules\\M\\M.psm1:10"),
+            piece("6 char:36"),
+        );
+        assert_eq!(first_error_line(&module), "Get-Item : Cannot find path 'C:\\x' because it does not exist.");
+        let ko_module = format!(
+            "#< CLIXML\r\n<Objs>{}{}</Objs>",
+            piece("cause"),
+            piece("\u{c704}\u{ce58} C:\\m\\M.psm1:106 \u{bb38}\u{c790}:36")
+        );
+        assert_eq!(first_error_line(&ko_module), "cause");
+        let long = format!("Access to the path &apos;C:\\{}&apos; is denied.", "d\\".repeat(108));
+        let whole = first_error_line(&format!("#< CLIXML\r\n<Objs>{}</Objs>", piece(&long)));
+        assert!(whole.ends_with("is denied."), "{whole}");
     }
 
     #[test]

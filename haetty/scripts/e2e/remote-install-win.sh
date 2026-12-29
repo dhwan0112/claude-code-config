@@ -142,6 +142,11 @@ conf '{"ssh_down": true}'
 OUT=$(printf '\n' | inst test-p)
 echo "$OUT" | grep -q "uname -sm failed (exit 255): ssh: connect to host 127.0.0.1 port 22: Connection refused" && ! echo "$OUT" | grep -q "Windows" && ok "ssh's own failure (exit 255, its own words) gets no Windows hint" || bad "ssh down" "$OUT"
 
+conf '{"ko_err_on": "prepare"}'
+OUT=$(printf '\n' | inst test-w)
+WANT=$(printf "'C:\\\\Users\\\\\xea\xb9\x80\\\\haetty' \xea\xb2\xbd\xeb\xa1\x9c\xec\x97\x90 \xeb\x8c\x80\xed\x95\x9c \xec\x95\xa1\xec\x84\xb8\xec\x8a\xa4\xea\xb0\x80 \xea\xb1\xb0\xeb\xb6\x80\xeb\x90\x98\xec\x97\x88\xec\x8a\xb5\xeb\x8b\x88\xeb\x8b\xa4.")
+echo "$OUT" | grep -qF "test-w: making the folder failed (exit 1): $WANT" && ok "a Korean error from a CP949 console comes whole (the scripts ask for UTF-8 first)" || bad "cp949" "$OUT"
+
 conf '{"clixml_on": "prepare"}'
 OUT=$(printf '\n' | inst test-w)
 echo "$OUT" | grep -q "test-w: making the folder failed (exit 1): Access to the path 'haetty' is denied.$" && ! echo "$OUT" | grep -q "CLIXML" && ok "a PowerShell error sent as CLIXML is shown as its first line of text" || bad "clixml" "$OUT"

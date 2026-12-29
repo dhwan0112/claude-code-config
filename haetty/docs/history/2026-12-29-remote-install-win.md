@@ -72,6 +72,27 @@ then `kept`). The person's installed folder was the same before and after (a lis
 --activate` (the swap, its retry, the restore), the product's own ssh in between, a host with messages in another
 language. Found there: 5.1's CLIXML wraps an error at 120 columns into several pieces, which `clixml_error` now joins.
 
+## The stage scripts of `caf8eb99` on the Windows PC (wt-pw, relayed by the coordinator)
+
+Run under Windows PowerShell 5.1 and PowerShell 7 with a test folder as `LOCALAPPDATA`, no ssh, the person's installed
+haetty untouched:
+
+- `link --activate`, 10 passed on each: the first `set`, the swap, the retry while `current` was held 1.5 s, the old
+  `current` kept when held to the end, the old `current` made again when the second step fails, a real folder named
+  `current` left alone, a program running from the old version kept running.
+- Error reading on 5.1: 10 of 14 whole (a long path, a Korean path, `+` and a space in a path, Korean and German
+  messages). The four others: three were garbled because 5.1 sends its errors in the console's code page (949 on a
+  Korean Windows, and in Korean without any language set) while haetty reads UTF-8, and under code page 437 a Korean
+  path became `??`; one path of 217 characters was cut by the 300-character cap.
+- With `[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)` at the top of a script, 949 and 437 both came
+  whole, Korean included (checked with `sums`). Every script now starts with that line, inside `try`, since a process
+  with no console at all was not tried. The cap is now 500 characters, and a location line split inside a module path
+  (`At C:\…psm1:10` / `6 char:36`) now ends the message.
+- PowerShell 7's errors read worse (a leading code line, and two garbled under 949). haetty calls `powershell`
+  (Windows PowerShell 5.1), never `pwsh`, so that only matters if that changes.
+- Not run there yet: `remote-install.ps1` once more, and haetty's own ssh against a fake Windows host on that PC (cmd,
+  powershell, code page 949).
+
 ## Checks on a real Windows host
 
 Only the Windows PC can run these, against Windows' own OpenSSH server (a system install, the person's):

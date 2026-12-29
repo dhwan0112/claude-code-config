@@ -61,6 +61,12 @@ PS51 = (
     "    + FullyQualifiedErrorId : InvalidEndOfLine\r\n"
 )
 
+KO_CLIXML = (
+    '#< CLIXML\r\n<Objs Version="1.1.0.1" xmlns="http://schemas.microsoft.com/powershell/2004/04">'
+    '<S S="Error">\'C:\\Users\\\uae40\\haetty\' \uacbd\ub85c\uc5d0 \ub300\ud55c \uc561\uc138\uc2a4\uac00 \uac70\ubd80\ub418\uc5c8\uc2b5\ub2c8\ub2e4._x000D__x000A_</S>'
+    '<S S="Error">\uc704\uce58 \uc904:12 \ubb38\uc790:1_x000D__x000A_</S></Objs>'
+)
+
 KO = "'uname'\uc740(\ub294) \ub0b4\ubd80 \ub610\ub294 \uc678\ubd80 \uba85\ub839, \uc2e4\ud589\ud560 \uc218 \uc788\ub294 \ud504\ub85c\uadf8\ub7a8, \ub610\ub294\r\n\ubc30\uce58 \ud30c\uc77c\uc774 \uc544\ub2d9\ub2c8\ub2e4.\r\n"
 
 
@@ -69,6 +75,10 @@ def play(step, script, c):
         sys.exit(3)
     if c.get("clixml_on") == step:
         sys.stderr.write(CLIXML)
+        sys.exit(1)
+    if c.get("ko_err_on") == step:
+        enc = "utf-8" if "[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)" in script else "cp949"
+        sys.stderr.buffer.write(KO_CLIXML.encode(enc))
         sys.exit(1)
     root = os.path.join(STATE, "LocalAppData", "Programs", "haetty")
     if step == "exists":
