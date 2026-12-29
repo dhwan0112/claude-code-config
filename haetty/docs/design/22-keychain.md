@@ -108,9 +108,9 @@ Mac are open.
 3. **The gesture** (decided 2026-12-27). The person confirms with the YubiKey in Windows' own window. There is no `y`
    and no other key: Windows' window opens after the line has been seen for half a second in the focused window, and
    it is taken back when the line is no longer drawn. Esc refuses. After a request ended without a touch that
-   counted (its requester went away, 2 minutes passed, Esc, or Windows' window ended without an answer), the next
-   request in that window within 10 minutes, whichever tab asks, waits longer (decided 2026-12-29, items 86 and
-   95; R10): its line is drawn at once and says `a new command · the key is asked in N s`, and Windows' window
+   counted (its requester went away, 2 minutes passed, Esc, Windows' window ended without an answer, or the
+   request was dropped because its line did not fit the window), the next request in that window within 10
+   minutes, whichever tab asks, waits longer (decided 2026-12-29, items 86, 95 and 102; R10): its line is drawn at once and says `a new command · the key is asked in N s`, and Windows' window
    opens only after that line was seen for 5 s without a break, then 10, 20, 40 and at most 60 s. Only a touch
    that counts, or 10 minutes without such an end, brings the half second back.
 4. **The run** (decided 2026-12-27; written for tests only, see "The state of the run" below). After the key's answer
@@ -802,7 +802,10 @@ The YubiKey the person has replaces "until a YubiKey" in point 2.
   request in that window waits (§22.4 point 3), whichever tab asks, so the new command is on the screen for at
   least 5 s before a touch can count. An Esc and a key window that ended without an answer count like every other
   such end, because the window cannot tell a typed Esc from a sent one and is told only whether the key gave an
-  answer; so the person's own refusal is followed by 5 s as well. What is left:
+  answer; so the person's own refusal is followed by 5 s as well. A request dropped because its line does not fit
+  the window counts too (item 102, `aea38fb3`): a program of the login can make haetty's window narrower from
+  outside, which took a key window back and dropped the request without adding to the count. Every such drop
+  counts, so a command too long for a narrow window is followed by 5 s as well. What is left:
   - Each haetty window is a process with a line and a count of its own. A program of the login that starts another
     haetty window gets a line there without a wait. Only a count kept by the daemon would close this; it is to be
     asked with the commit that opens the run.
