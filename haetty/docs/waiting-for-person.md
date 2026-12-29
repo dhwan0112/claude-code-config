@@ -2,7 +2,7 @@
 
 What a session needs from the person, one question each: what is needed, and what follows from each answer. Work
 that is not blocked goes on meanwhile. An answered question moves, with the answer verbatim, into the record of its
-stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-12-21-decisions.md`; 24 and 25 in `history/2026-12-21-decisions-24-25.md`; 28 in `history/2026-12-23-rel121.md`; 86, 87 and 88 in `history/2026-12-27-dv.md`; 30 in `history/2026-12-24-windows-termfolder.md`; the earlier 33 (design 20) in `history/2026-12-24-design20-decisions.md`; 32 in `history/2026-12-24-g3.md`; the later 33 (G4) in `history/2026-12-25-g4.md`; 34 in `history/2026-12-25-g5.md`; 35 (MV1) in `history/2026-12-24-mv1.md`; TV1's 33 in `history/2026-12-24-tv1.md`; TV2's 35, 39 and 61 in `history/2026-12-24-tv2.md`; 42 in `history/2026-12-24-mw1.md`; 56–60 (tab widths) in `history/2026-12-26-tabwidth.md`; 100 and 102 to 108 in `history/2026-12-27-programs.md`; stage LY's answered items (numbered 35 to 41, then 36 to 42 on its branch) in `history/2026-12-25-ly.md`; stage OQ1's answered 43 to 45 and 54 to 57 (its branch's numbers) in `history/2026-12-25-orch.md`, and its open 46 to 53 are 120 to 127 here; 81 (the Windows frames) in `history/2026-12-28-batch2.md`; RD0's 62–65 in `history/2026-12-27-rd-decisions.md`, RD1's 89 and 90 in `history/2026-12-27-rd1.md`; 37 (TV4's six choices, all as recommended, 2026-12-29) in `history/2026-12-25-tv4-prep.md` and design/21 §21.8.
+stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-12-21-decisions.md`; 24 and 25 in `history/2026-12-21-decisions-24-25.md`; 28 in `history/2026-12-23-rel121.md`; 86, 87 and 88 in `history/2026-12-27-dv.md`; 30 in `history/2026-12-24-windows-termfolder.md`; the earlier 33 (design 20) in `history/2026-12-24-design20-decisions.md`; 32 in `history/2026-12-24-g3.md`; the later 33 (G4) in `history/2026-12-25-g4.md`; 34 in `history/2026-12-25-g5.md`; 35 (MV1) in `history/2026-12-24-mv1.md`; TV1's 33 in `history/2026-12-24-tv1.md`; TV2's 35, 39 and 61 in `history/2026-12-24-tv2.md`; 42 in `history/2026-12-24-mw1.md`; 56–60 (tab widths) in `history/2026-12-26-tabwidth.md`; 100 and 102 to 108 in `history/2026-12-27-programs.md`; stage LY's answered items (numbered 35 to 41, then 36 to 42 on its branch) in `history/2026-12-25-ly.md`; stage OQ1's answered 43 to 45 and 54 to 57 (its branch's numbers) in `history/2026-12-25-orch.md`, and its open 46 to 53 are 120 to 127 here; 81 (the Windows frames) in `history/2026-12-28-batch2.md`; RD0's 62–65 in `history/2026-12-27-rd-decisions.md`, RD1's 89 and 90 in `history/2026-12-27-rd1.md`; 37's six TV4 choices (all as recommended, 2026-12-29) in `history/2026-12-25-tv4-prep.md` and design/21 §21.8, its seventh question stays open as 37; 38 (the tailnet links, (a) to (d), 2026-12-29) in `history/2026-12-30-tailnet-link.md` on `haetty/tailnet-link`.
 
 ## Open
 
@@ -114,13 +114,11 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
      record after G2.
    - Follows: (c) G4's GitLab part was checked on pauli, where glab 1.141.0 was installed on the person's request of
      2026-12-24 (`history/2026-12-25-g4.md`, "Real checks").
-38. **Tailnet links: (c) only, as a change of the listener** (2026-12-25; (a), (b) and (d) answered 2026-12-29: the person's
-   "전부 승인" to the coordinator's item 87, as recommended; record `history/2026-12-30-tailnet-link.md` on `haetty/tailnet-link`).
-   - Built on `haetty/tailnet-link`: (a) a daemon that welcomes and closes at once is retried on the back off; (b) a tailnet
-     client whose writes stay blocked 60 s is closed. (d) stays as it is.
-   - Needed: (c), closing open tailnet connections when `tailnet-listen` changes from `on` to `observe` or `off`, changes
-     `reap()` in `tailnet/listener.rs`, which is treated as protected. The smallest diff (about 20 lines) is with the
-     coordinator. Follows: on "yes", it is one more commit on that branch with its test.
+37. **TV4: a key for a new session on a found device** (2026-12-25, the seventh question of the item that held TV4's six
+   choices; those six were answered 2026-12-29 and are in `history/2026-12-25-tv4-prep.md`, this one was not).
+   - Also: a key in Fleet or the session browser for a new session on a found device (today only the hosts view,
+     `history/2026-12-25-windows-controls-linux.md`); it would need DESIGN §2 text. Recommended: one line in Fleet's
+     hint row with `n`, proposed with its frame when you say yes.
 40. **MW1: does a window closed while others stay open come back at the next start?** (2026-12-25, stage MW1, record
    `history/2026-12-24-mw1.md`, branch `haetty/mw1`).
    - Seen: MW1 restores every window that crashed, was killed, lost its daemon or restarted for an update. For a window

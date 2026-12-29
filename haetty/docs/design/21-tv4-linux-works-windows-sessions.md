@@ -144,5 +144,6 @@ The coordinator's question: "결재 87에서 tailnet 연결 동작 (a)–(c)를 
    from the result.
 6. A posix-shell Windows host (MSYS) is set with `ssh-host.NAME.shell = posix`.
 
-Nothing is built by this: TV4 still waits for TS-W, whose listener (`windows/2026-12-29-tn-r`) waits for the check with
-a real Tailscale (waiting item 11).
+Nothing is built by this: TV4 still waits for TS-W, whose listener (`windows/2026-12-29-tn-r`, and `haetty/tailnet-link`
+on it) waits for the check with a real Tailscale (waiting item 11). The seventh question of the same item, a key for a
+new session on a found device, was not part of this answer and stays open as waiting item 37.
