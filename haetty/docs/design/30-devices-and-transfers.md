@@ -87,9 +87,11 @@ the suggestion off.
 **No polling by ssh.** The section reads only what the window already has (links, tabs, `host_sessions`). The one
 thing it reads itself is `tailscale status --json` (local, through tailscaled's socket; no network connection) and the
 ssh config's host names (a file): once when the section is first drawn, when the Hosts screen reads them anyway, on
-window focus, and at most every 60 s while the sidebar shows and the section is unfolded (`sidebar_tick`). `ssh -G`
-runs for config hosts only once per window start and on a Hosts read (it is needed to match a config host to its
-device). No ssh connection, no tailnet dial, no ping is made for the section: a device is "connected" only when the
+window focus, and at most every 60 s while the sidebar shows and the section is unfolded (`sidebar_tick`). The section runs
+no ssh, not even `ssh -G` (R4: no ssh to list hosts until the person asks; changed 2026-12-29 after `remote.sh` counted
+three `-G` calls at start). A config host is matched to its device by its name as written until the person opens the
+Hosts screen, whose `ssh -G` answers the section then keeps; an alias whose name differs from its device's shows that
+device's on/off state only from then on. No ssh connection, no tailnet dial, no ping is made for the section: a device is "connected" only when the
 person connected it.
 
 **When space is short.** In this order, each step only when the one before is not enough:

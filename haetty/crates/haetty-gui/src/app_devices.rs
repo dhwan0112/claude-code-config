@@ -380,18 +380,11 @@ impl Win {
     }
 }
 
-fn resolve_with(
-    names: Vec<String>,
-    old: Option<&[(String, Resolved)]>,
-    resolve: impl Fn(&str) -> Option<Resolved>,
-) -> Vec<(String, Resolved)> {
+fn resolve_with(names: Vec<String>, known: Option<&[(String, Resolved)]>) -> Vec<(String, Resolved)> {
     names
         .into_iter()
         .map(|n| {
-            let r = match old {
-                Some(o) => o.iter().find(|(m, _)| *m == n).map(|(_, r)| r.clone()).unwrap_or_default(),
-                None => resolve(&n).unwrap_or_default(),
-            };
+            let r = known.and_then(|o| o.iter().find(|(m, _)| *m == n)).map(|(_, r)| r.clone()).unwrap_or_default();
             (n, r)
         })
         .collect()
@@ -399,7 +392,7 @@ fn resolve_with(
 
 fn read(old: Option<Vec<(String, Resolved)>>) -> (Vec<(String, Resolved)>, Vec<Host>) {
     let names = hosts::config_path().map(|p| hosts::config_hosts(&p)).unwrap_or_default();
-    let resolved = resolve_with(names, old.as_deref(), hosts::resolve);
+    let resolved = resolve_with(names, old.as_deref());
     let (found, _) = hosts::tailscale_status();
     let merged = hosts::merge(&resolved, &found);
     (resolved, merged)
@@ -508,26 +501,21 @@ mod tests {
         assert!(!d.reading);
         assert_eq!(d.hosts, list, "the older read is dropped");
         assert_eq!(d.resolved.as_deref(), Some(fresh.as_slice()));
-        let again = resolve_with(vec!["box".into()], d.resolved.as_deref(), |_| None);
+        let again = resolve_with(vec!["box".into()], d.resolved.as_deref());
         assert_eq!(again, fresh, "the next read reuses the Hosts screen's ssh -G answers");
         assert!(d.got(d.epoch, again, list.clone()));
         assert_eq!(d.hosts, list);
     }
 
     #[test]
-    fn ssh_minus_g_runs_on_the_first_read_only_and_later_reads_reuse_its_answers() {
-        let asked = std::cell::Cell::new(0);
-        let ask = |n: &str| {
-            asked.set(asked.get() + 1);
-            Some(Resolved { hostname: format!("{n}.lan"), port: 22, ..Resolved::default() })
-        };
-        let first = resolve_with(vec!["alpha".into(), "beta".into()], None, ask);
-        assert_eq!(asked.get(), 2);
-        assert_eq!(first[1].1.hostname, "beta.lan");
-        let again = resolve_with(vec!["alpha".into(), "gamma".into()], Some(&first), ask);
-        assert_eq!(asked.get(), 2, "no ssh -G after the first read");
+    fn the_section_resolves_no_host_itself_and_keeps_the_hosts_screen_s_answers() {
+        let first = resolve_with(vec!["alpha".into(), "beta".into()], None);
+        assert!(first.iter().all(|(_, r)| *r == Resolved::default()), "before the Hosts screen: names as written");
+        let screen =
+            vec![("alpha".to_string(), Resolved { hostname: "alpha.lan".into(), port: 22, ..Resolved::default() })];
+        let again = resolve_with(vec!["alpha".into(), "gamma".into()], Some(&screen));
         assert_eq!(again[0].1.hostname, "alpha.lan");
-        assert_eq!(again[1].1, Resolved::default(), "a host added later matches by its name until the next start");
+        assert_eq!(again[1].1, Resolved::default(), "a host the Hosts screen did not read matches by its name");
         assert_eq!(first_label("100.64.0.2"), "100.64.0.2");
         assert_eq!(first_label("planck.tail1.ts.net"), "planck");
     }
