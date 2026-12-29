@@ -1,7 +1,7 @@
 # 2026-12-29: the open branches, and what the person checks
 
 State when batch 5 went into `main` (`85749648`, protocol 39). The tips were read from origin; what each branch waits
-for is the coordinating session's list of 22:05. "Decision N" is that session's number, not one of
+for is the coordinating session's word of that evening (22:05 and after). "Decision N" is that session's number, not one of
 `waiting-for-person.md`'s. Every merge into `main` waits for the person's word unless the table says that it was given.
 
 ## Branches
@@ -15,8 +15,8 @@ branches that are not merged; most are replaced or older, and their state was no
 | `windows/2026-12-29-panel-fps` | `797a4ab4` | Windows takes 29.7 frames a second of a program view set to 30, before about 21 (decision 109) | a Linux check; then the next batch (merge approved); read, passed |
 | `windows/2026-12-29-twin-panel-prog` (document only) | `85a23822` | One document line; its script is on `main` | the next batch; read, passed |
 | `windows/2026-12-29-twin-measure-panel` (script and documents) | `4d6ec09d` | The Windows twin of `measure-panel.sh`; its text about 21 frames is out of date once `panel-fps` is in | the next batch; read, passed |
-| `windows/2026-12-29-config-ignored` | `d4e73546` | A config line that haetty ignores is named in the window; `on` and `off` count for yes/no settings (decision 107) | a Linux check, then the person's word; read, passed |
-| `windows/2026-12-29-ime-process-key` | `87be6a75` | A key that the Windows IME took is not sent to the tab's program as well (decision 110) | the person's check with the real Korean IME (below) before `main`; a Linux check; read, passed |
+| `windows/2026-12-29-config-ignored` | `d4e73546` | A config line that haetty ignores is named in the window; `on` and `off` count for yes/no settings (decision 107) | on Linux clippy and the unit tests pass, `sessions.sh` gives 23 passed, 2 failed: whether the notice at the window's start takes the first key is being looked into, and `main` is not asked before that; read, passed |
+| `windows/2026-12-29-ime-process-key` | `87be6a75` | A key that the Windows IME took is not sent to the tab's program as well (decision 110) | the person's check with the real Korean IME (below) before `main`; read, passed; passes on Linux, where the old rule stays |
 | `windows/2026-12-29-taskbar-current` | `0ea2eb11` | A taskbar pin into an old version's folder opens the newest version (decision 106). Only for pins of a version after 0.13.0, and not while a daemon runs that the old version can use | the person's word; read, passed. To go out in the same release as decision 115, the start after an automatic rollback, which is prepared on top of it and not pushed |
 | `haetty/window-claude-kind` | `bdf7efb4` | The window tells a tab with the integration, a tab made without it on purpose (no note, no mark) and a claude outside it apart (decisions 103, 108) | a joined branch with the next one: they conflict in 10 files; then four Windows points on the joined branch |
 | `windows/2026-12-29-win-old3-fix` | `703dfca4` | `integration off`, the tray balloon, `copy-on-select`, the start lock; the sidebar names `claude-integration` as the reason (decision 101) | the same joined branch; the person looks at the balloon (below); read, passed |
@@ -25,14 +25,14 @@ branches that are not merged; most are replaced or older, and their state was no
 | `haetty/orch-store-test-fair` | `8825f819` | A store test with two writers waits by the clock | the person's word: decision 113, asked, not answered; read and run on Windows, passed |
 | `haetty/gate-tests-fair` | `056472c8` | Three tests that failed under load wait by the clock | one more change to its `gitview` test; read and run on Windows, passed |
 | `windows/2026-12-27-keychain-kc2` | `6618ab6b` | The key store (KC1) and its use for a remote sudo, each confirmed with the security key (KC2) | the person's own checks only |
-| `haetty/rd2-r` | `bd518ad3` | RD2, the next stage of the desktops in a tab (protocol 40) | not looked up here |
-| `haetty/sysbar` | `a7114c0f` | The CPU, memory and GPU line; holds `sb`, `sysbar-e2e` and `sysbar-away` | still owed by its session: 12 files conflicted when last looked at |
-| `haetty/north-star-1229` (documents only) | `60bde609` | NORTH-STAR's status table brought up to date | not looked up here |
+| `haetty/rd2-r` | `bd518ad3` | RD2, the second stage of the remote desktops (protocol 40) | its session puts it on `main` `85749648` again; then a Windows run, a reading and the person's word |
+| `haetty/sysbar` | `a7114c0f` | The status line at the bottom right: CPU, memory, GPU (holds `sb`, `sysbar-e2e`, `sysbar-away`); 29 commits ahead of `main` | its session is off and goes on only when the person types there; `main` was never asked |
+| `haetty/north-star-1229` (documents only) | `60bde609` | NORTH-STAR's status table brought up to `main`; TV4's six choices (decision 88) | a reading, then the person's word |
+| `windows/2026-12-28-agy-sidebar` | `b0c50fcf` | The sidebar shows the model, mode, recent commands and files of an agy tab | the person's check with a real agy (below) |
+| `windows/2026-12-29-sshlink-r` | `38baf1ad` | The start lock alone: a program started beside a remote tab's `ssh.exe` does not keep its link open; `win-old3-fix` has the same change | the person's check with a real remote tab (below) |
 
 Two more changes are not on origin: the start after a rollback (decision 115) and a fix of `remote-install.sh`, which
 hung for three hours fetching zig's dependencies into an empty cache (decision 114). Both are asked, not answered.
-
-`windows/2026-12-29-sshlink-r` `38baf1ad` holds the start lock alone; `win-old3-fix` has the same change.
 
 ## What the person checks
 
@@ -58,6 +58,8 @@ line says otherwise. The full steps are in the record on the branch.
    program starts without a SmartScreen prompt.
 8. **The larger taskbar icon** (on `main`, not in 0.13.0): is its size right?
 9. **The catch-up** on a build of the final tip (`windows-catchup.ps1`, from a normal PowerShell window).
+10. **A real agy** (`agy-sidebar`). In a dev window, run agy in a tab: its sidebar lines fit what agy is doing.
+11. **A real remote tab** (`sshlink-r`). Close a remote tab while other programs start: its connection ends with it.
 
 ## Not checked
 
