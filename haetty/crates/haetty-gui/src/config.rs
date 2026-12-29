@@ -2382,6 +2382,11 @@ pub fn ignored_hint(list: &[Ignored]) -> Option<String> {
     Some(s)
 }
 
+pub fn start_hint(list: &[Ignored], first: Option<String>) -> Option<String> {
+    let parts: Vec<String> = ignored_hint(list).into_iter().chain(first).collect();
+    (!parts.is_empty()).then(|| parts.join(" · "))
+}
+
 pub fn newly_ignored(old: &[Ignored], new: &[Ignored]) -> bool {
     let said = |list: &[Ignored]| list.iter().map(|b| (b.key.clone(), b.why.clone())).collect::<Vec<_>>();
     !new.is_empty() && said(old) != said(new)
@@ -2585,6 +2590,16 @@ mod tests {
         let (_, long) = read(&format!("{} = 1\n", "k".repeat(41)));
         assert_eq!(ignored_hint(&long).as_deref(), Some("config line 1 ignored"));
         assert!(one[0].to_string().starts_with("line 3: invalid value"), "the log keeps its reason: {}", one[0]);
+    }
+
+    #[test]
+    fn every_new_window_names_the_ignored_lines_at_its_start_before_a_first_hint() {
+        let (_, bad) = read("sidebar = maybe\n");
+        let said = "config line 1 ignored: sidebar";
+        assert_eq!(start_hint(&bad, Some("settings moved".into())), Some(format!("{said} · settings moved")));
+        assert_eq!(start_hint(&bad, None).as_deref(), Some(said), "a later window has no first hint and says it too");
+        assert_eq!(start_hint(&[], Some("settings moved".into())).as_deref(), Some("settings moved"));
+        assert_eq!(start_hint(&[], None), None);
     }
 
     #[test]

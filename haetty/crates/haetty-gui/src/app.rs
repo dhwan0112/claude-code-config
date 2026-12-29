@@ -1013,10 +1013,8 @@ impl Win {
         for n in plan.notes {
             self.show_hint(n);
         }
-        let ignored = crate::config::ignored_hint(&self.ignored).filter(|_| !self.windows.opened);
-        let first: Vec<String> = ignored.into_iter().chain(p.first_hint.take()).collect();
-        if !first.is_empty() {
-            self.show_hint(first.join(" · "));
+        if let Some(h) = crate::config::start_hint(&self.ignored, p.first_hint.take()) {
+            self.show_hint(h);
         }
         self.save_last();
         self.windows.opened = true;
