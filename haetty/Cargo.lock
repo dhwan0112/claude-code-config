@@ -781,6 +781,7 @@ dependencies = [
  "haetty-daemon",
  "haetty-orch",
  "haetty-proto",
+ "haetty-pty",
  "haetty-testkit",
  "haetty-update",
  "libc",

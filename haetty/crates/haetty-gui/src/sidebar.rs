@@ -3,6 +3,9 @@ use haetty_proto::wire::{Attention, ClaudeInfo, LogEvent, Worker};
 
 use crate::ui::{blank, fit, fit_left, put, width, Greys};
 
+#[path = "sidebar_devices.rs"]
+mod devices;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Section {
     Agents,
@@ -11,11 +14,19 @@ pub enum Section {
     Lessons,
     Tools,
     Log,
+    Devices,
 }
 
 impl Section {
-    pub const ALL: [Section; 6] =
-        [Section::Agents, Section::Files, Section::Workers, Section::Lessons, Section::Tools, Section::Log];
+    pub const ALL: [Section; 7] = [
+        Section::Agents,
+        Section::Files,
+        Section::Workers,
+        Section::Lessons,
+        Section::Tools,
+        Section::Log,
+        Section::Devices,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -25,6 +36,7 @@ impl Section {
             Section::Lessons => "lessons",
             Section::Tools => "tools",
             Section::Log => "log",
+            Section::Devices => "devices",
         }
     }
 
@@ -40,6 +52,7 @@ impl Section {
             Section::Lessons => "Lessons",
             Section::Tools => "Tools",
             Section::Log => "Log",
+            Section::Devices => "Devices",
         }
     }
 }
@@ -54,6 +67,7 @@ pub enum Hit {
     Note,
     Lessons,
     Summary(String),
+    Device(String),
     Sessions,
     Connections,
     Processes,
@@ -255,7 +269,18 @@ pub fn start(hits: &[(usize, Hit)]) -> usize {
     usize::from(hits.len() > 1 && matches!(hits.first(), Some((_, Hit::Sessions))))
 }
 
+#[cfg(test)]
 pub fn draw(m: &Model, w: usize, h: usize, g: Greys) -> (Vec<Vec<Cell>>, Vec<(usize, Hit)>) {
+    draw_with(m, &[], w, h, g)
+}
+
+pub fn draw_with(
+    m: &Model,
+    devices: &[crate::devices::Device],
+    w: usize,
+    h: usize,
+    g: Greys,
+) -> (Vec<Vec<Cell>>, Vec<(usize, Hit)>) {
     let mut rows = vec![vec![blank(g.normal, g.bg); w]; h];
     for r in rows.iter_mut() {
         if let Some(c) = r.first_mut() {
@@ -372,6 +397,12 @@ pub fn draw(m: &Model, w: usize, h: usize, g: Greys) -> (Vec<Vec<Cell>>, Vec<(us
             Some(Hit::Processes),
         );
     }
+    let shown = if on(Section::Devices) {
+        crate::devices::fit(devices, body.saturating_sub(o.y), folded(Section::Devices))
+    } else {
+        crate::devices::Fit::Nothing
+    };
+    let body = body - shown.height();
     let lines: Vec<(String, String)> = m.log.iter().filter_map(|e| log_text(e, m.now_ms)).collect();
     if on(Section::Log) && !lines.is_empty() {
         let cramped = o.y + 3 >= body;
@@ -385,10 +416,11 @@ pub fn draw(m: &Model, w: usize, h: usize, g: Greys) -> (Vec<Vec<Cell>>, Vec<(us
             }
         }
     }
+    devices::draw(&mut o, devices, &shown);
     let selected = m.selected.or(m.keys.then(|| start(&o.hits)));
-    if let Some((y, _)) = selected.and_then(|i| o.hits.get(i.min(o.hits.len().saturating_sub(1)))) {
+    if let Some((y, hit)) = selected.and_then(|i| o.hits.get(i.min(o.hits.len().saturating_sub(1)))) {
         let row = &mut o.rows[*y];
-        for c in row.iter_mut().skip(2) {
+        for c in row.iter_mut().skip(2 + usize::from(matches!(hit, Hit::Device(_)))) {
             if !c.text.is_empty() && c.text != " " {
                 c.fg = Some(g.normal);
             }

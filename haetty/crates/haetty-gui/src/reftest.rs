@@ -1168,6 +1168,9 @@ mod refstrip;
 #[path = "reftabs.rs"]
 mod reftabs;
 
+#[path = "deviceslook.rs"]
+mod deviceslook;
+
 const SELECT_LINES: [&str; 6] = [
     "$ echo 안녕하세요 hello-world",
     "안녕하세요 hello-world",

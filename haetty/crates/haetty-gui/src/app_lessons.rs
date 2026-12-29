@@ -47,6 +47,7 @@ impl Win {
             || self.fleet_view.is_some()
             || self.host_view.is_some()
             || self.git_view.is_some()
+            || self.transfers.view.is_some()
             || self.graph_view.is_some()
     }
 
@@ -176,6 +177,7 @@ impl Win {
         self.proc_view = None;
         self.fleet_view = None;
         self.host_view = None;
+        self.transfers.view = None;
         self.sidebar_focus = false;
         self.palette = Some(Palette::note(desc, lessoncli::group_names(&self.lessons.book)));
         self.full = true;
@@ -217,6 +219,7 @@ impl Win {
         self.proc_view = None;
         self.fleet_view = None;
         self.host_view = None;
+        self.transfers.view = None;
         self.sidebar_focus = false;
         self.full = true;
         self.recompose();
@@ -234,6 +237,7 @@ impl Win {
         self.proc_view = None;
         self.fleet_view = None;
         self.host_view = None;
+        self.transfers.view = None;
         self.sidebar_focus = false;
         self.full = true;
         self.recompose();
