@@ -286,8 +286,12 @@ pub fn mouse_button(b: WButton) -> Option<MouseButton> {
     }
 }
 
-pub fn ime_owns_key(composing: bool, pressed: bool, has_text: bool, m: ModifiersState) -> bool {
-    composing && pressed && has_text && !m.control_key() && !m.super_key()
+pub fn ime_owns_key(composing: bool, pressed: bool, has_text: bool, taken: bool, m: ModifiersState) -> bool {
+    pressed && (taken || composing && has_text) && !m.control_key() && !m.super_key()
+}
+
+pub fn ime_took(key: &winit::keyboard::Key) -> bool {
+    matches!(key, winit::keyboard::Key::Named(NamedKey::Process))
 }
 
 #[derive(Default, Debug)]
@@ -404,13 +408,30 @@ mod tests {
     #[test]
     fn shortcuts_pass_while_composing() {
         let none = ModifiersState::empty();
-        assert!(!ime_owns_key(true, true, true, ModifiersState::CONTROL));
-        assert!(!ime_owns_key(true, true, false, ModifiersState::CONTROL));
-        assert!(!ime_owns_key(true, true, true, ModifiersState::SUPER));
-        assert!(ime_owns_key(true, true, true, none));
-        assert!(ime_owns_key(true, true, true, ModifiersState::SHIFT));
-        assert!(!ime_owns_key(false, true, true, none));
-        assert!(!ime_owns_key(true, false, true, none));
+        assert!(!ime_owns_key(true, true, true, false, ModifiersState::CONTROL));
+        assert!(!ime_owns_key(true, true, false, false, ModifiersState::CONTROL));
+        assert!(!ime_owns_key(true, true, true, false, ModifiersState::SUPER));
+        assert!(ime_owns_key(true, true, true, false, none));
+        assert!(ime_owns_key(true, true, true, false, ModifiersState::SHIFT));
+        assert!(!ime_owns_key(false, true, true, false, none));
+        assert!(!ime_owns_key(true, false, true, false, none));
+        assert!(!ime_owns_key(true, true, false, false, none));
+    }
+
+    #[test]
+    fn a_key_press_the_ime_took_is_not_sent_composing_or_not() {
+        use winit::keyboard::Key as WKey;
+        let none = ModifiersState::empty();
+        assert!(ime_took(&WKey::Named(NamedKey::Process)));
+        assert!(!ime_took(&WKey::Named(NamedKey::Backspace)));
+        assert!(!ime_took(&WKey::Character("r".into())));
+        assert!(ime_owns_key(true, true, false, true, none));
+        assert!(ime_owns_key(false, true, false, true, none));
+        assert!(ime_owns_key(false, true, false, true, ModifiersState::SHIFT));
+        assert!(!ime_owns_key(true, true, false, true, ModifiersState::CONTROL));
+        assert!(!ime_owns_key(false, true, false, true, ModifiersState::SUPER));
+        assert!(!ime_owns_key(true, false, false, true, none));
+        assert!(!ime_owns_key(false, false, false, true, none));
     }
 
     #[test]

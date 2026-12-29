@@ -1,5 +1,16 @@
 # Changelog
 
+## After 0.13.0, on `windows/2026-12-29-ime-process-key`, not on `main`: Backspace inside a Hangul syllable (Windows)
+
+**Fixed: a key the IME took was also sent to the program** (the person's report of 2026-12-29: "백스페이스도 조금 이상함
+입력창에서"; asked whether one Backspace in the syllable being composed takes a jamo off it and also deletes the
+character before it: "정확히그 증상"). On Windows a key press that the IME uses for itself reaches the window marked as
+such and without text; haetty held back only keys with text during a composition, so it sent the Backspace on to the
+program as well. A key press with that mark is no longer sent to the tab's program; Enter, Tab and Escape with the mark
+are held back the same way, and one with Ctrl or Super held is sent as before. Measured with posted key messages; that the Microsoft Korean IME marks its Backspace this
+way is read from Windows' and winit's behaviour and is the person's to confirm on the fixed build. The same since
+0.11.0 at least (by reading). Linux gives no such key (by reading). Record `docs/history/2026-12-29-ime-process-key.md`.
+
 ## After 0.13.0, on `main`, not released: `claude remote-control` in a haetty tab (rcproxy)
 
 **Fixed: `claude remote-control` stopped in a haetty tab** with "--settings before remote-control is not carried over" (the person's report from KDH02, 2026-12-26, branch `haetty/rcproxy`): haetty no longer puts its `--settings` before `remote-control` and its aliases `rc`, `remote`, `bridge`, nor before `accept-program`, `daemon`, `sandbox`, `project`, in a shell tab (the proxy) or in a tab started as `claude remote-control`; `claude --remote-control NAME` is a conversation and keeps haetty's settings.
