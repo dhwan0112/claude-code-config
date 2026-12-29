@@ -1,5 +1,14 @@
 # Changelog
 
+## After 0.13.0, on `main`, not released: the window names an ignored config line; `on` and `off` for booleans
+
+- A line of the config file that haetty ignores was only logged. The window now names it in the bottom row, without its
+  value: `config line 12 ignored: claude-integration`, with others `· 2 more` (the person's DESIGN §2 change, item 107 of
+  2026-12-29). It shows at the start, when the list of such lines has changed, at every "Reload config" and when the
+  settings panel opens.
+- Boolean settings also take `on` and `off`: `claude-integration = off` was ignored and left the integration on. Settings
+  with their own words (`shell-integration = auto | off`) are unchanged.
+
 ## After 0.13.0, on `main`, not released: `claude remote-control` in a haetty tab (rcproxy)
 
 **Fixed: `claude remote-control` stopped in a haetty tab** with "--settings before remote-control is not carried over" (the person's report from KDH02, 2026-12-26, branch `haetty/rcproxy`): haetty no longer puts its `--settings` before `remote-control` and its aliases `rc`, `remote`, `bridge`, nor before `accept-program`, `daemon`, `sandbox`, `project`, in a shell tab (the proxy) or in a tab started as `claude remote-control`; `claude --remote-control NAME` is a conversation and keeps haetty's settings.
