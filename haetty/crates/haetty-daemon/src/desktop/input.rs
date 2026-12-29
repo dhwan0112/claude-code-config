@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::io;
-use std::time::{Duration, Instant};
+use std::path::PathBuf;
+use std::time::{Duration, Instant, SystemTime};
 
 use haetty_desktop::input::{Arm, Button, Key, Pointer, Wheel};
 use haetty_desktop::wire::DeskId;
@@ -10,6 +11,7 @@ pub(crate) const MAX_PER_SECOND: u32 = 2000;
 pub(crate) const MAX_HELD: usize = 64;
 
 pub(crate) trait Inject {
+    fn ready(&mut self) -> io::Result<()>;
     fn key(&mut self, keysym: u32, code: u16, down: bool) -> io::Result<bool>;
     fn motion(&mut self, x: u16, y: u16) -> io::Result<()>;
     fn button(&mut self, button: u8, down: bool) -> io::Result<()>;
@@ -94,7 +96,7 @@ impl std::fmt::Debug for Msg {
 }
 
 impl Msg {
-    fn desk(&self) -> &str {
+    pub(crate) fn desk(&self) -> &str {
         match self {
             Msg::Arm(m) => &m.desk,
             Msg::Key(m) => &m.desk,
@@ -128,6 +130,95 @@ struct Desk {
     count: u32,
 }
 
+pub(crate) const SETTING_EVERY: Duration = Duration::from_secs(2);
+const SETTING_CAP: u64 = 1 << 20;
+
+pub(crate) fn parse_setting(text: &str) -> bool {
+    let mut on = false;
+    for line in text.lines() {
+        let line = line.trim();
+        if line.starts_with('#') {
+            continue;
+        }
+        let Some((key, value)) = line.split_once('=') else { continue };
+        if key.trim() == "desktop-input" {
+            on = value.trim().trim_matches('"') == "on";
+        }
+    }
+    on
+}
+
+pub(crate) struct SettingFile {
+    path: PathBuf,
+    seen: Option<(SystemTime, u64)>,
+    checked: Option<Instant>,
+    on: bool,
+}
+
+impl SettingFile {
+    pub(crate) fn new(path: PathBuf) -> SettingFile {
+        SettingFile { path, seen: None, checked: None, on: false }
+    }
+
+    pub(crate) fn on(&mut self, now: Instant, force: bool) -> bool {
+        let fresh = self.checked.is_some_and(|t| now.saturating_duration_since(t) < SETTING_EVERY);
+        if fresh && !force {
+            return self.on;
+        }
+        self.checked = Some(now);
+        let stamp = std::fs::metadata(&self.path).ok().and_then(|m| Some((m.modified().ok()?, m.len())));
+        if stamp.is_none() {
+            self.seen = None;
+            self.on = false;
+        } else if stamp != self.seen {
+            self.seen = stamp;
+            self.on = stamp.is_some_and(|(_, len)| len <= SETTING_CAP)
+                && std::fs::read_to_string(&self.path).is_ok_and(|t| parse_setting(&t));
+        }
+        self.on
+    }
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) use super::xtest::Display;
+
+#[cfg(not(target_os = "linux"))]
+pub(crate) struct Display;
+
+#[cfg(not(target_os = "linux"))]
+impl Display {
+    pub(crate) fn new(_target: Option<String>) -> Display {
+        Display
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+impl Inject for Display {
+    fn ready(&mut self) -> io::Result<()> {
+        Err(io::Error::other("desktop input needs an X11 desktop on Linux"))
+    }
+
+    fn key(&mut self, _keysym: u32, _code: u16, _down: bool) -> io::Result<bool> {
+        Err(io::Error::other("no desktop"))
+    }
+
+    fn motion(&mut self, _x: u16, _y: u16) -> io::Result<()> {
+        Err(io::Error::other("no desktop"))
+    }
+
+    fn button(&mut self, _button: u8, _down: bool) -> io::Result<()> {
+        Err(io::Error::other("no desktop"))
+    }
+
+    fn wheel(&mut self, _dx: i16, _dy: i16) -> io::Result<()> {
+        Err(io::Error::other("no desktop"))
+    }
+
+    fn screen(&self) -> (u16, u16) {
+        (0, 0)
+    }
+}
+
 pub(crate) struct Gate<I: Inject> {
     inj: I,
     desks: HashMap<DeskId, Desk>,
@@ -146,8 +237,13 @@ impl<I: Inject> Gate<I> {
         &self.inj
     }
 
+    #[cfg(test)]
     pub(crate) fn armed(&self, desk: &str) -> bool {
         self.desks.contains_key(desk)
+    }
+
+    pub(crate) fn any_armed(&self) -> bool {
+        !self.desks.is_empty()
     }
 
     pub(crate) fn take_counts(&mut self) -> (u64, u64, u64) {
@@ -258,6 +354,10 @@ impl<I: Inject> Gate<I> {
             self.refusals += 1;
             return Verdict::Refused(Refusal::Hold(h));
         }
+        if self.inj.ready().is_err() {
+            self.refusals += 1;
+            return Verdict::Refused(Refusal::Injector);
+        }
         self.release(desk);
         self.desks.insert(
             desk.to_string(),
@@ -345,9 +445,17 @@ mod tests {
     struct Fake {
         log: Vec<String>,
         fail: bool,
+        refuse_ready: bool,
     }
 
     impl Inject for Fake {
+        fn ready(&mut self) -> io::Result<()> {
+            if self.refuse_ready {
+                return Err(io::Error::other("no xtest"));
+            }
+            Ok(())
+        }
+
         fn key(&mut self, keysym: u32, code: u16, down: bool) -> io::Result<bool> {
             if self.fail {
                 return Err(io::Error::other("gone"));
@@ -648,6 +756,47 @@ mod tests {
         let counts = e.gate.take_counts();
         assert_eq!(counts, (u64::from(MAX_PER_SECOND) * 2 + 1, 1, 0));
         assert_eq!(e.gate.take_counts(), (0, 0, 0));
+    }
+
+    #[test]
+    fn a_desktop_that_cannot_take_input_refuses_the_arm_and_holds_nothing() {
+        let mut e = Env::new();
+        e.gate.inj.refuse_ready = true;
+        assert_eq!(e.arm(), Verdict::Refused(Refusal::Injector));
+        assert!(!e.gate.armed("d") && !e.gate.any_armed());
+        e.gate.inj.refuse_ready = false;
+        assert_eq!(e.arm(), Verdict::Granted);
+    }
+
+    #[test]
+    fn the_setting_file_is_read_by_its_change_time_every_two_seconds_and_at_once_on_force() {
+        let dir = haetty_testkit::run_dir("rd2-setting");
+        let path = dir.join("config");
+        let mut f = SettingFile::new(path.clone());
+        let t0 = Instant::now();
+        assert!(!f.on(t0, true), "no file means off");
+        std::fs::write(&path, "font-size = 12\n# desktop-input = on\ndesktop-input = on\n").unwrap();
+        assert!(!f.on(t0 + Duration::from_millis(500), false), "not read again within two seconds");
+        assert!(f.on(t0 + SETTING_EVERY, false), "read after two seconds");
+        std::fs::write(&path, "desktop-input = off\n").unwrap();
+        assert!(f.on(t0 + SETTING_EVERY + Duration::from_millis(100), false), "cached");
+        assert!(!f.on(t0 + SETTING_EVERY + Duration::from_millis(200), true), "an arm request reads at once");
+        std::fs::write(&path, "desktop-input = \"on\"\ndesktop-input = yes\n").unwrap();
+        assert!(!f.on(t0 + SETTING_EVERY * 3, false), "the last line wins and only on is on");
+        std::fs::remove_file(&path).unwrap();
+        assert!(!f.on(t0 + SETTING_EVERY * 6, false), "a removed file is off");
+        haetty_testkit::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_setting_parser_takes_only_the_exact_key() {
+        assert!(parse_setting("desktop-input = on"));
+        assert!(parse_setting("  desktop-input=on  "));
+        assert!(!parse_setting("desktop-input-x = on"));
+        assert!(!parse_setting("ssh-host.a.desktop-input = on"));
+        assert!(!parse_setting("desktop-input = ON"));
+        assert!(!parse_setting("# desktop-input = on"));
+        assert!(!parse_setting(""));
     }
 
     #[test]

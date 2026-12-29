@@ -42,7 +42,8 @@ pub(crate) struct Xtest {
 
 impl Xtest {
     pub(crate) fn open(display: Option<&str>) -> io::Result<Xtest> {
-        let (conn, num) = RustConnection::connect(display).map_err(err)?;
+        let name = super::x11::choose_display(display)?;
+        let (conn, num) = RustConnection::connect(Some(&name)).map_err(err)?;
         let (root, size, min, max) = {
             let setup = conn.setup();
             let screen = setup.roots.get(num).ok_or_else(|| err("no screen"))?;
@@ -186,7 +187,63 @@ impl Xtest {
     }
 }
 
+pub(crate) struct Display {
+    target: Option<String>,
+    x: Option<Xtest>,
+}
+
+impl Display {
+    pub(crate) fn new(target: Option<String>) -> Display {
+        Display { target, x: None }
+    }
+
+    fn open(&mut self) -> io::Result<&mut Xtest> {
+        if self.x.is_none() {
+            self.x = Some(Xtest::open(self.target.as_deref())?);
+        }
+        self.x.as_mut().ok_or_else(|| err("no display"))
+    }
+
+    fn run<R>(&mut self, f: impl FnOnce(&mut Xtest) -> io::Result<R>) -> io::Result<R> {
+        let out = f(self.open()?);
+        if out.is_err() {
+            self.x = None;
+        }
+        out
+    }
+}
+
+impl Inject for Display {
+    fn ready(&mut self) -> io::Result<()> {
+        self.open().map(|_| ())
+    }
+
+    fn key(&mut self, keysym: u32, code: u16, down: bool) -> io::Result<bool> {
+        self.run(|x| x.key(keysym, code, down))
+    }
+
+    fn motion(&mut self, x: u16, y: u16) -> io::Result<()> {
+        self.run(|d| d.motion(x, y))
+    }
+
+    fn button(&mut self, button: u8, down: bool) -> io::Result<()> {
+        self.run(|d| d.button(button, down))
+    }
+
+    fn wheel(&mut self, dx: i16, dy: i16) -> io::Result<()> {
+        self.run(|d| d.wheel(dx, dy))
+    }
+
+    fn screen(&self) -> (u16, u16) {
+        self.x.as_ref().map_or((0, 0), |x| x.screen())
+    }
+}
+
 impl Inject for Xtest {
+    fn ready(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+
     fn key(&mut self, keysym: u32, code: u16, down: bool) -> io::Result<bool> {
         self.sync_map()?;
         let done = if down { self.press(keysym, code)? } else { self.release(keysym, code)? };
@@ -232,165 +289,13 @@ impl Inject for Xtest {
 mod tests {
     use super::*;
     use crate::desktop::input::{Ctx, Gate, Hold, Msg, Verdict};
+    use crate::desktop::testx::{Client, Seen, Server};
     use haetty_desktop::input::{Arm, Button, Key, Pointer, Wheel};
     use haetty_proto::wire::Role;
-    use std::io::{BufRead, BufReader};
-    use std::process::{Child, Command, Stdio};
     use std::time::{Duration, Instant};
-    use x11rb::protocol::xproto::{CreateWindowAux, EventMask, InputFocus, WindowClass};
-    use x11rb::{COPY_DEPTH_FROM_PARENT, COPY_FROM_PARENT};
-
-    struct Server {
-        child: Child,
-        display: String,
-    }
-
-    impl Server {
-        fn start() -> Option<Server> {
-            let spawned = Command::new("Xvfb")
-                .args(["-displayfd", "1", "-nolisten", "tcp", "-screen", "0", "800x600x24"])
-                .stdin(Stdio::null())
-                .stdout(Stdio::piped())
-                .stderr(Stdio::null())
-                .spawn();
-            let mut child = match spawned {
-                Ok(c) => c,
-                Err(e) if e.kind() == io::ErrorKind::NotFound => return None,
-                Err(e) => panic!("Xvfb did not start: {e}"),
-            };
-            let mut line = String::new();
-            let out = child.stdout.take().expect("piped stdout");
-            BufReader::new(out).read_line(&mut line).expect("the display number");
-            let n: u32 = line.trim().parse().expect("a display number");
-            Some(Server { child, display: format!(":{n}") })
-        }
-    }
-
-    impl Drop for Server {
-        fn drop(&mut self) {
-            let _ = Command::new("kill").args(["-TERM", &self.child.id().to_string()]).status();
-            let _ = self.child.wait();
-        }
-    }
-
-    #[derive(Debug, PartialEq, Eq, Clone)]
-    enum Seen {
-        Key { keycode: u8, down: bool, state: u16 },
-        Button { button: u8, down: bool },
-        Mapping,
-    }
-
-    struct Client {
-        conn: RustConnection,
-        root: u32,
-    }
-
-    impl Client {
-        fn new(display: &str) -> Client {
-            let (conn, num) = RustConnection::connect(Some(display)).expect("client connection");
-            let root = conn.setup().roots[num].root;
-            let win = conn.generate_id().expect("id");
-            let mask =
-                EventMask::KEY_PRESS | EventMask::KEY_RELEASE | EventMask::BUTTON_PRESS | EventMask::BUTTON_RELEASE;
-            conn.create_window(
-                COPY_DEPTH_FROM_PARENT,
-                win,
-                root,
-                0,
-                0,
-                800,
-                600,
-                0,
-                WindowClass::INPUT_OUTPUT,
-                COPY_FROM_PARENT,
-                &CreateWindowAux::new().event_mask(mask),
-            )
-            .expect("window");
-            conn.map_window(win).expect("map");
-            conn.set_input_focus(InputFocus::POINTER_ROOT, win, 0u32).expect("focus");
-            conn.get_input_focus().expect("sync").reply().expect("sync reply");
-            Client { conn, root }
-        }
-
-        fn seen(&self, want: usize) -> Vec<Seen> {
-            self.collect(want, false)
-        }
-
-        fn collect(&self, want: usize, mapping: bool) -> Vec<Seen> {
-            let mut out = Vec::new();
-            let until = Instant::now() + Duration::from_secs(3);
-            let mut quiet = Instant::now();
-            while Instant::now() < until {
-                match self.conn.poll_for_event().expect("event") {
-                    Some(ev) => {
-                        quiet = Instant::now();
-                        match ev {
-                            Event::KeyPress(e) => {
-                                out.push(Seen::Key { keycode: e.detail, down: true, state: u16::from(e.state) })
-                            }
-                            Event::KeyRelease(e) => {
-                                out.push(Seen::Key { keycode: e.detail, down: false, state: u16::from(e.state) })
-                            }
-                            Event::ButtonPress(e) => out.push(Seen::Button { button: e.detail, down: true }),
-                            Event::ButtonRelease(e) => out.push(Seen::Button { button: e.detail, down: false }),
-                            Event::MappingNotify(_) if mapping => out.push(Seen::Mapping),
-                            _ => {}
-                        }
-                    }
-                    None => {
-                        if out.len() >= want && quiet.elapsed() > Duration::from_millis(150) {
-                            break;
-                        }
-                        std::thread::sleep(Duration::from_millis(5));
-                    }
-                }
-            }
-            out
-        }
-
-        fn keysym(&self, keycode: u8, col: usize) -> u32 {
-            let r = self.conn.get_keyboard_mapping(keycode, 1).expect("map").reply().expect("map reply");
-            r.keysyms.get(col).copied().unwrap_or(0)
-        }
-
-        fn keycode_of(&self, keysym: u32) -> u8 {
-            let min = self.conn.setup().min_keycode;
-            let max = self.conn.setup().max_keycode;
-            let r = self.conn.get_keyboard_mapping(min, max - min + 1).expect("map").reply().expect("map reply");
-            let per = usize::from(r.keysyms_per_keycode);
-            let at = r.keysyms.chunks(per).position(|row| row[0] == keysym).expect("keysym in the map");
-            min + at as u8
-        }
-
-        fn pointer(&self) -> (i16, i16) {
-            let p = self.conn.query_pointer(self.root).expect("pointer").reply().expect("pointer reply");
-            (p.root_x, p.root_y)
-        }
-
-        fn expect_keysym(&self, keycode: u8, want: u32) {
-            let until = Instant::now() + Duration::from_secs(3);
-            while self.keysym(keycode, 0) != want && Instant::now() < until {
-                std::thread::sleep(Duration::from_millis(5));
-            }
-            assert_eq!(self.keysym(keycode, 0), want);
-        }
-
-        fn expect_pointer(&self, want: (i16, i16)) {
-            let until = Instant::now() + Duration::from_secs(3);
-            while self.pointer() != want && Instant::now() < until {
-                std::thread::sleep(Duration::from_millis(5));
-            }
-            assert_eq!(self.pointer(), want);
-        }
-
-        fn down(&self) -> usize {
-            let k = self.conn.query_keymap().expect("keymap").reply().expect("keymap reply");
-            k.keys.iter().map(|b| b.count_ones() as usize).sum()
-        }
-    }
 
     fn rig() -> Option<(Server, Client, Xtest)> {
-        let server = Server::start();
+        let server = Server::start("800x600x24");
         if server.is_none() {
             eprintln!("skipped: Xvfb is not installed");
         }
