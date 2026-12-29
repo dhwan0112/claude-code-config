@@ -989,7 +989,7 @@ The program view of the panel (Linux `panel-prog.sh`; stage LY5) through ConPTY,
 $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File panel-prog.ps1 -Exe C:\...\haetty.exe
 ```
 
-- The program is a console program compiled in the run folder. It writes its folder and the names in its environment to a file (Windows has no `/proc`), then draws at the asked rate. The window is started with the child markers set and one mark of the script's own; the program must have that mark and none of the others.
+- The program is a console program compiled in the run folder. It writes its folder and the names in its environment to a file (Windows has no `/proc`), then draws, sleeping 1/30 s after each frame. Windows' default timer makes that about 21 frames a second, not 30: the 64 or 65 panel events in 3 s are that. The window is started with the child markers set and one mark of the script's own; the program must have that mark and none of the others.
 - Every end is seen on the process itself (a handle opened when the log names its PID).
 - Minimising stands in for `xterm` covering the window: Windows reports no covered window (`design/25` §25.5.6). The first window logs at `trace`, and the script counts the `panel event handled` lines, one for each frame the panel takes from the program: none may come while the window is minimised (its size on the quiet desktop is then 0), and they must go on after it. The frame file would not show this: the renderer writes none for a window without a size, whatever the panel does.
 - The checks that nothing starts by itself wait until the window has read its repository state, then a fixed 3 s.
