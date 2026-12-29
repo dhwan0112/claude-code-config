@@ -7,7 +7,7 @@ export HAETTY_INSTANCE=dev HAETTY_SOCKET=$W/rt/d.sock HAETTY_STATE_DIR=$W/state 
 export HAETTY_LOG=debug HAETTY_LOG_FILE=$W/gui.log HAETTY_DUMP_FRAME=$W/f.ppm CLAUDE_CONFIG_DIR=$W/claude HOME=$W/home
 SHELL=$(command -v zsh); export PATH=$W/bin:$PATH SHELL ENV='' GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
 unset HAETTY_IDE_PORT HAETTY_PROXIED HAETTY_PROXY_DIR HAETTY_CLAUDE_SETTINGS HAETTY_SESSION_ID ZDOTDIR
-[ -x "$SHELL" ] || { echo "SKIP select.sh: no zsh"; exit 0; }
+[ -x "$SHELL" ] || { echo "SKIP select.sh: no zsh"; echo "TOTAL select.sh: 0 passed, 0 failed"; exit 0; }
 P=0 F=0; ok() { P=$((P+1)); echo "PASS $1"; }; bad() { F=$((F+1)); echo "FAIL $1: $2"; }
 printf "PROMPT='\$ '\nunsetopt PROMPT_SP\n" > $W/home/.zshrc
 printf 'restore-tabs = false\n' > $W/cfg/config
