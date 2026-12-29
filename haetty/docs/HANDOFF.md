@@ -53,7 +53,7 @@ Stages:
   `bridge-measure`, a real claude, the scripts that need the desktop in use.
   - Reference frames: every Linux scene has its Windows frame (`tabs-console-host` is Windows' own).
   - **Open branches, what each waits for, and what the person checks:**
-    [the list of 2026-12-29](history/2026-12-29-open-branches.md) (14 branches, read at batch 5; read the tips again).
+    [the list of 2026-12-29](history/2026-12-29-open-branches.md) (the 17 in work at batch 5, not every unmerged one; read the tips again).
   - Do not run haetty-pty's unit tests at `windows/2026-12-19-sshlink`, `win-old3` `9e272b10` or `sshlink-r`
     `cdb98615`: one starts programs without a bound ([pitfalls.md](pitfalls.md)). `38baf1ad` and `dfa86de0` are bounded.
   - Twin still missing: `tailnet.sh` (after `haetty/tailnet-link`); which scripts need none and why:
