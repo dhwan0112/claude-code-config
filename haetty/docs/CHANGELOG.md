@@ -1,5 +1,21 @@
 # Changelog
 
+## After 0.13.0, on `main`, not released: on Windows the window comes back after a rollback
+
+**Fixed: when a new version did not stay up for 20 seconds, haetty went back to the version before it and then opened no
+window** (Windows, installs with version folders; item 115, found by reading). It tried to start the folder `current`;
+it now starts `current\haetty.exe`. A program that cannot be started is written to the log and haetty ends with 1, not
+0. Record `docs/history/2026-12-29-rollback-start.md`.
+
+## After 0.13.0, on `main`, not released: an old taskbar pin opens the newest version
+
+Windows only (item 106; the person's 0.11.0 pin). Record `docs/history/2026-12-29-taskbar-current.md`.
+- A haetty started from an older version's folder starts `current\haetty.exe` in its place. Not after a rollback, from
+  a terminal, from another haetty window, or while a daemon runs, or may run, that the older version can
+  use (a session left without a window keeps one up).
+- A window tells Windows to pin `current\haetty.exe`, not the running version's folder.
+- Pins of 0.13.0 and older versions are corrected by hand once: README, "A pin that opens an old version".
+
 ## After 0.13.0, on `main`, not released: `haetty remote install` to a Windows host
 
 No protocol change, no screen, no protected file. Design `design/14-remote-daemon.md` §14.15; record

@@ -1682,10 +1682,29 @@ pwsh -ExecutionPolicy Bypass -File \\wsl.localhost\Ubuntu\home\<you>\projects\cl
   active version — the one fixed path: the installer adds it to the user
   `PATH` (`-NoPath` to skip) and creates the Start menu shortcut "haetty" →
   `current\haetty.exe` (`-NoShortcut` to skip). Pin haetty from the Start
-  menu or from a running window: the pin keeps `current\haetty.exe`, so it
-  follows updates and rollbacks (the AppUserModelID is the same in every
-  version, and the shortcut carries it, so Windows ties a haetty window to
-  the shortcut).
+  menu: that pin keeps `current\haetty.exe`, so it follows updates and
+  rollbacks.
+- **A pin that opens an old version.** A pin made from a running window can
+  hold the folder of the version that was running
+  (`…\haetty\0.11.0-…\haetty.exe`); updates never change it. Two things
+  help from the version after 0.13.0 on:
+  - a haetty started from an older version's folder starts
+    `current\haetty.exe` in its place when `current` is a newer version. It
+    stays on its own version after a rollback, when it is started from a
+    terminal or by another haetty window, and while a daemon that it can use
+    runs or may run (your tabs are there; a session left without a window
+    keeps that daemon up too);
+  - a window tells Windows to start `current\haetty.exe` when it is pinned
+    (not checked with a real pin yet).
+
+  A pin of 0.13.0 or older keeps opening that version, because its program
+  does not have this. To correct such a pin by hand (not tried yet): right-click
+  the pinned icon, right-click "haetty" in the list that opens, Properties,
+  and set Target to
+  `%LOCALAPPDATA%\Programs\haetty\current\haetty.exe`. Do not unpin and
+  pin the window that this old pin opened: the new pin would hold the old
+  folder again. Do not delete the old version's folder while the pin still
+  points into it.
 - Rolling back: `-Activate <version>` re-points the junction (by hand:
   `cmd /c rmdir %LOCALAPPDATA%\Programs\haetty\current` then
   `New-Item -ItemType Junction -Path …\current -Target …\<version>`;
