@@ -70,7 +70,6 @@ impl Scaler {
         })
     }
 
-    #[cfg(test)]
     pub fn area(&self) -> (u32, u32, u32, u32) {
         (self.ox, self.oy, self.dw, self.dh)
     }

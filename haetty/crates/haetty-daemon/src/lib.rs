@@ -395,6 +395,7 @@ pub fn run_gated(
         hourly: messages::load_hours(&cfg.state_dir.join(messages::HOURS_FILE), now_ms()),
         hours_path: cfg.state_dir.join(messages::HOURS_FILE),
         desktops: desktop::Desks::new(&cfg.state_dir),
+        desk_input: desktop::DeskInput::new(&cfg.state_dir),
         #[cfg(test)]
         routes: HashMap::new(),
     };
@@ -583,6 +584,7 @@ struct Daemon {
     hourly: messages::Hours,
     hours_path: PathBuf,
     desktops: desktop::Desks,
+    desk_input: desktop::DeskInput,
     #[cfg(test)]
     routes: HashMap<SessionId, handover::Route>,
 }
@@ -777,13 +779,20 @@ impl Daemon {
                     log::info!("client {id} ({}) gone", c.name);
                 }
                 self.desktops.gone(id);
+                self.desktop_input_gone(id);
                 for ask in self.book.asks_of_client(id) {
                     let _ = self.cancel_message(ask, "asker_gone");
                 }
                 self.relay_gone(id);
             }
-            Ev::Msg(id, m) => self.message(id, m),
-            Ev::Session(sid, e) => self.session_event(sid, e),
+            Ev::Msg(id, m) => {
+                self.message(id, m);
+                self.desktop_hold_check();
+            }
+            Ev::Session(sid, e) => {
+                self.session_event(sid, e);
+                self.desktop_hold_check();
+            }
             Ev::Ide(sid, e) => self.ide_event(sid, e),
             Ev::Desktop(desk, e) => self.desktop_event(&desk, e),
             Ev::Opencode(m) => self.opencode_msg(m),
@@ -956,6 +965,17 @@ impl Daemon {
                 }
             }
         }
+    }
+
+    fn any_session_input_held(&self) -> Option<desktop::input::Hold> {
+        let mut working = false;
+        for s in self.sessions.values() {
+            if s.input_held() {
+                return Some(desktop::input::Hold::Asking);
+            }
+            working |= s.claude.as_ref().is_some_and(|c| c.info.busy);
+        }
+        working.then_some(desktop::input::Hold::Working)
     }
 
     fn denied(&self, c: ClientId, what: &str) {
@@ -1978,6 +1998,11 @@ fn msg_name(m: &ClientMsg) -> &'static str {
         ClientMsg::DesktopOpen { .. } => "DesktopOpen",
         ClientMsg::DesktopNext { .. } => "DesktopNext",
         ClientMsg::DesktopClose { .. } => "DesktopClose",
+        ClientMsg::DesktopInput(_) => "DesktopInput",
+        ClientMsg::DesktopKey(_) => "DesktopKey",
+        ClientMsg::DesktopPointer(_) => "DesktopPointer",
+        ClientMsg::DesktopButton(_) => "DesktopButton",
+        ClientMsg::DesktopWheel(_) => "DesktopWheel",
     }
 }
 

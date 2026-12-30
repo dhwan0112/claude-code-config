@@ -119,6 +119,7 @@ Control connection may open a desktop; View is refused (waiting item 89). At mos
 - Protocol 39: 35 on its branch; programs' 37 reached `main` first and 38 is KC2's. 38 and older refuse it.
 - Checks: `scripts/e2e/desktop.sh` joins `run-all.sh` (waiting item 90).
 - Windows: a desktop tab against a Windows machine shows the daemon's refusal; the window side is unverified there.
+- Input to that desktop (stage RD2, off by default, protocol 40, branch `haetty/rd2-r`) goes off, held keys released, when the sidebar, the docked diff, the transfer form, the workflow graph or an empty pane takes the keyboard.
 
 ## After 0.13.0, on `main`, not released: `claude remote-control` in a haetty tab (rcproxy)
 

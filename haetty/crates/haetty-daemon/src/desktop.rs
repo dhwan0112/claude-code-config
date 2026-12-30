@@ -1,12 +1,17 @@
 #[cfg(target_os = "linux")]
 mod dbus;
+pub(crate) mod input;
 #[cfg(target_os = "linux")]
 mod pipewire;
 #[cfg(target_os = "linux")]
 mod portal;
 mod source;
+#[cfg(all(test, target_os = "linux"))]
+pub(crate) mod testx;
 #[cfg(target_os = "linux")]
 mod x11;
+#[cfg(target_os = "linux")]
+pub(crate) mod xtest;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -14,9 +19,10 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{bounded, unbounded, Receiver, RecvTimeoutError, Sender, TryRecvError};
+use haetty_desktop::input::InputState;
 use haetty_desktop::tiles::{Encoder, Frame};
 use haetty_proto::desktop::{CursorPos, DeskId, Opened, Rect, Source, Update};
-use haetty_proto::wire::{DaemonMsg, Role};
+use haetty_proto::wire::{ClientMsg, DaemonMsg, Role};
 
 use self::source::{Captured, Source as FrameSource};
 use crate::{now_ms, ClientId, Ev};
@@ -44,6 +50,7 @@ enum Ctl {
 
 struct Desk {
     owner: ClientId,
+    kind: Option<&'static str>,
     req: u64,
     ctl: Sender<Ctl>,
     thread: Option<std::thread::JoinHandle<()>>,
@@ -157,7 +164,7 @@ impl Desks {
         };
         match std::thread::Builder::new().name(format!("haetty-desk-{}", desk)).spawn(move || run.go()) {
             Ok(h) => {
-                self.map.insert(desk, Desk { owner, req, ctl, thread: Some(h) });
+                self.map.insert(desk, Desk { owner, kind: None, req, ctl, thread: Some(h) });
             }
             Err(e) => refuse(&format!("could not start the capture thread: {e}")),
         }
@@ -183,6 +190,16 @@ impl Desks {
         for d in self.map.values().filter(|d| d.owner == owner) {
             let _ = d.ctl.send(Ctl::Stop("the window is gone".into()));
         }
+    }
+
+    pub(crate) fn opened(&mut self, desk: &str, kind: &'static str) {
+        if let Some(d) = self.map.get_mut(desk) {
+            d.kind = Some(kind);
+        }
+    }
+
+    pub(crate) fn kind_of(&self, owner: ClientId, desk: &str) -> Option<&'static str> {
+        self.map.get(desk).filter(|d| d.owner == owner).and_then(|d| d.kind)
     }
 
     pub(crate) fn ended(&mut self, desk: &str) {
@@ -399,7 +416,114 @@ fn update_size(u: &Update) -> u64 {
         + 32
 }
 
+pub(crate) struct DeskInput {
+    pub(crate) gate: input::Gate<input::Display>,
+    setting: input::SettingFile,
+}
+
+#[cfg(test)]
+pub(crate) static TEST_INPUT: std::sync::Mutex<Vec<(PathBuf, PathBuf, String)>> = std::sync::Mutex::new(Vec::new());
+
+impl DeskInput {
+    pub(crate) fn new(state_dir: &Path) -> DeskInput {
+        #[cfg(test)]
+        let (config, display) = {
+            let mut config = haetty_proto::paths::config_dir().join("config");
+            let mut display = haetty_proto::product::env("DESKTOP_DISPLAY");
+            let all = TEST_INPUT.lock().unwrap_or_else(|p| p.into_inner());
+            if let Some((_, c, d)) = all.iter().find(|(s, _, _)| s == state_dir) {
+                config = c.clone();
+                display = Some(d.clone());
+            }
+            (config, display)
+        };
+        #[cfg(not(test))]
+        let (config, display) = {
+            let _ = state_dir;
+            (haetty_proto::paths::config_dir().join("config"), haetty_proto::product::env("DESKTOP_DISPLAY"))
+        };
+        DeskInput { gate: input::Gate::new(input::Display::new(display)), setting: input::SettingFile::new(config) }
+    }
+}
+
 impl crate::Daemon {
+    pub(crate) fn desktop_input(&mut self, c: ClientId, m: ClientMsg) {
+        let Some(role) = self.clients.get(&c).map(|cl| cl.role) else { return };
+        let msg = match m {
+            ClientMsg::DesktopInput(a) => input::Msg::Arm(a),
+            ClientMsg::DesktopKey(k) => input::Msg::Key(k),
+            ClientMsg::DesktopPointer(p) => input::Msg::Pointer(p),
+            ClientMsg::DesktopButton(b) => input::Msg::Button(b),
+            ClientMsg::DesktopWheel(w) => input::Msg::Wheel(w),
+            _ => return,
+        };
+        let desk = msg.desk().to_string();
+        let arming = matches!(&msg, input::Msg::Arm(a) if a.on);
+        if arming {
+            match self.desktops.kind_of(c, &desk) {
+                Some("x11") => {}
+                Some(_) => return self.input_state(c, &desk, InputState::refused("input works on X11 desktops only")),
+                None => return self.input_state(c, &desk, InputState::refused("this desktop is not open")),
+            }
+        }
+        let now = Instant::now();
+        let setting_on = self.desk_input.setting.on(now, arming);
+        let held = self.any_session_input_held();
+        let hold = move || held;
+        let ctx = input::Ctx { client: c, role, setting_on, hold: &hold, now };
+        let verdict = self.desk_input.gate.handle(&ctx, &msg);
+        match verdict {
+            input::Verdict::Done | input::Verdict::Dropped => {}
+            input::Verdict::Granted => self.input_state(c, &desk, InputState::Granted),
+            input::Verdict::Denied(what) => self.denied(c, what),
+            input::Verdict::Refused(why) => self.input_refused(c, &desk, why),
+        }
+        if matches!(&msg, input::Msg::Arm(a) if !a.on) {
+            self.flush_input_counts();
+        }
+    }
+
+    fn input_state(&self, c: ClientId, desk: &str, state: InputState) {
+        self.reply(c, DaemonMsg::DesktopInputState { desk: desk.to_string(), state });
+    }
+
+    fn input_refused(&mut self, c: ClientId, desk: &str, why: input::Refusal) {
+        if let Some(what) = why.denied() {
+            self.denied(c, what);
+        }
+        self.input_state(c, desk, InputState::refused(why.reason()));
+        self.event("desktop_input_refused", "", &[("reason", why.reason())]);
+        self.flush_input_counts();
+    }
+
+    pub(crate) fn flush_input_counts(&mut self) {
+        let (events, refused, dropped) = self.desk_input.gate.take_counts();
+        if events + refused + dropped > 0 {
+            let (e, r, d) = (events.to_string(), refused.to_string(), dropped.to_string());
+            self.event("desktop_input", "", &[("events", &e), ("refused", &r), ("dropped", &d)]);
+        }
+    }
+
+    pub(crate) fn desktop_hold_check(&mut self) {
+        if !self.desk_input.gate.any_armed() {
+            return;
+        }
+        let held = self.any_session_input_held();
+        let hold = move || held;
+        for n in self.desk_input.gate.hold_changed(&hold) {
+            self.input_refused(n.client, &n.desk, n.refusal);
+        }
+        let setting_on = self.desk_input.setting.on(Instant::now(), false);
+        for n in self.desk_input.gate.setting_changed(setting_on) {
+            self.input_refused(n.client, &n.desk, n.refusal);
+        }
+    }
+
+    pub(crate) fn desktop_input_gone(&mut self, c: ClientId) {
+        self.desk_input.gate.client_gone(c);
+        self.flush_input_counts();
+    }
+
     pub(crate) fn desktop_open(&mut self, c: ClientId, req: u64, want: Source) {
         let Some(cl) = self.clients.get(&c) else { return };
         let (role, tx) = (cl.role, cl.tx.clone());
@@ -417,11 +541,14 @@ impl crate::Daemon {
     pub(crate) fn desktop_event(&mut self, desk: &str, e: DeskEv) {
         match e {
             DeskEv::Opened { kind, width, height } => {
+                self.desktops.opened(desk, kind);
                 let (w, h) = (width.to_string(), height.to_string());
                 self.event("desktop_opened", "", &[("desk", desk), ("kind", kind), ("width", &w), ("height", &h)]);
             }
             DeskEv::Closed { reason, frames, bytes, duration_ms, opened } => {
                 self.desktops.ended(desk);
+                self.desk_input.gate.close_desk(desk);
+                self.flush_input_counts();
                 if opened {
                     let (f, b, d) = (frames.to_string(), bytes.to_string(), duration_ms.to_string());
                     self.event(
@@ -470,7 +597,7 @@ mod tests {
             if self.limit.is_some_and(|l| self.n >= l) {
                 return Err(std::io::Error::other("the fake screen ended"));
             }
-            self.n += 1;
+            self.n = self.n.wrapping_add(1);
             let n = self.n;
             for px in self.frame.data.chunks_mut(4) {
                 px.copy_from_slice(&[n, n, n, 0]);
@@ -785,5 +912,287 @@ mod tests {
         assert!(obs.open_desktop(Source::Auto, Arc::new(|| {})).is_err());
         drop(obs);
         haetty_testkit::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_arm_for_a_desktop_that_is_not_open_is_refused() {
+        let (ep, dir) = start("noarm");
+        let mut raw = haetty_proto::transport::dial(&ep, Duration::from_secs(5));
+        let haetty_proto::transport::Dial::Connected(stream) = &mut raw else { panic!("no connection") };
+        let hello =
+            ClientMsg::Hello { magic: MAGIC, version: VERSION, role: R::Control, name: "ctl".into(), via: Via::Direct };
+        write_msg(stream, &hello).unwrap();
+        assert!(matches!(read_msg::<DaemonMsg>(stream).unwrap(), DaemonMsg::Welcome { .. }));
+        let arm = haetty_desktop::input::Arm { desk: "d9".into(), on: true };
+        write_msg(stream, &ClientMsg::DesktopInput(arm)).unwrap();
+        let state = loop {
+            match read_msg::<DaemonMsg>(stream).unwrap() {
+                DaemonMsg::DesktopInputState { desk, state } => break (desk, state),
+                _ => continue,
+            }
+        };
+        assert_eq!(state.0, "d9");
+        assert!(
+            matches!(&state.1, haetty_desktop::input::InputState::Refused { reason } if reason == "this desktop is not open"),
+            "an arm with no open desktop must be refused"
+        );
+        haetty_testkit::remove_dir_all(&dir);
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    #[test]
+    fn a_machine_without_linux_opens_no_desktop_so_no_input_can_be_armed() {
+        let factory = real_factory(std::path::PathBuf::new());
+        for want in [Source::Auto, Source::X11, Source::Portal] {
+            match factory(want) {
+                Ok(_) => panic!("a desktop opened off Linux for {want:?}"),
+                Err(e) => assert_eq!(e, "desktops can be shown only from Linux machines"),
+            }
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    mod x11_input {
+        use super::*;
+        use crate::desktop::testx::{Client as Watch, Seen, Server};
+        use haetty_desktop::input::{Arm, Button as PadButton, Key, Pointer, Wheel};
+        use haetty_proto::wire::{CreateSpec, Grid, Secret};
+        use haetty_proto::DesktopState;
+
+        fn start_input(name: &str, display: &str, config: &str) -> (haetty_proto::paths::Endpoint, std::path::PathBuf) {
+            let dir = haetty_testkit::run_dir(&format!("desktop-{name}-{}", CASE.fetch_add(1, Ordering::SeqCst)));
+            let ep = haetty_proto::paths::Endpoint(haetty_testkit::platform::endpoint_path(&dir));
+            let state = dir.join("state");
+            let file = dir.join("config");
+            std::fs::write(&file, config).unwrap();
+            TEST_FACTORIES.lock().unwrap_or_else(|p| p.into_inner()).push((state.clone(), fake_factory(None)));
+            TEST_INPUT.lock().unwrap_or_else(|p| p.into_inner()).push((state.clone(), file, display.to_string()));
+            crate::spawn(crate::Config {
+                endpoint: ep.clone(),
+                state_dir: state,
+                run_dir: dir.join("rt"),
+                idle_exit: Some(Duration::from_secs(1)),
+                health_every: crate::HEALTH_EVERY,
+            });
+            let end = Instant::now() + Duration::from_secs(30);
+            while Client::connect(&ep, R::Observe, "probe").is_err() {
+                assert!(Instant::now() < end, "daemon did not come up");
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            (ep, dir)
+        }
+
+        fn open_desk(c: &Client) -> haetty_proto::Desktop {
+            let desktop = c.open_desktop(Source::X11, Arc::new(|| {})).unwrap();
+            let end = Instant::now() + Duration::from_secs(10);
+            while desktop.state() != DesktopState::Open {
+                assert!(Instant::now() < end, "the desktop did not open");
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            desktop
+        }
+
+        fn answer(d: &haetty_proto::Desktop) -> InputState {
+            let end = Instant::now() + Duration::from_secs(5);
+            loop {
+                if let Some(s) = d.take_input_state() {
+                    return s;
+                }
+                assert!(Instant::now() < end, "no answer about the input");
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        }
+
+        fn denied(c: &Client) -> String {
+            let end = Instant::now() + Duration::from_secs(5);
+            while Instant::now() < end {
+                if let Some(DaemonMsg::Denied { what }) = c.next_reply(Duration::from_millis(100)) {
+                    return what;
+                }
+            }
+            panic!("no Denied");
+        }
+
+        fn arm(d: &haetty_proto::Desktop, on: bool) {
+            assert!(d.send_input(ClientMsg::DesktopInput(Arm { desk: d.id().unwrap(), on })));
+        }
+
+        fn key(d: &haetty_proto::Desktop, keysym: u32, code: u16, down: bool) {
+            assert!(d.send_input(ClientMsg::DesktopKey(Key { desk: d.id().unwrap(), keysym, code, down })));
+        }
+
+        #[test]
+        fn a_window_types_and_points_through_the_daemon_into_a_private_xvfb_and_nothing_stays_down() {
+            let Some(x) = Server::start("128x64x24") else {
+                eprintln!("skipped: Xvfb is not installed");
+                return;
+            };
+            let watch = Watch::new(&x.display);
+            let (ep, _dir) = start_input("typing", &x.display, "font-size = 12\ndesktop-input = on\n");
+            let control = Client::connect(&ep, R::Control, "ctl").unwrap();
+            let desk = open_desk(&control);
+            let id = desk.id().unwrap();
+
+            key(&desk, 0x61, 30, true);
+            assert!(denied(&control).contains("not on for this desk"), "no key before the arm");
+            assert!(watch.seen(0).is_empty());
+
+            arm(&desk, true);
+            assert_eq!(answer(&desk), InputState::Granted);
+            key(&desk, 0x61, 30, true);
+            key(&desk, 0x61, 30, false);
+            assert_eq!(
+                watch.seen(2),
+                vec![Seen::Key { keycode: 38, down: true, state: 0 }, Seen::Key { keycode: 38, down: false, state: 0 }]
+            );
+            assert!(desk.send_input(ClientMsg::DesktopPointer(Pointer {
+                desk: id.clone(),
+                x: 10,
+                y: 20,
+                w: 128,
+                h: 64
+            })));
+            watch.expect_pointer((10, 20));
+            assert!(desk.send_input(ClientMsg::DesktopPointer(Pointer {
+                desk: id.clone(),
+                x: 50,
+                y: 50,
+                w: 1536,
+                h: 864
+            })));
+            std::thread::sleep(Duration::from_millis(200));
+            assert_eq!(watch.pointer(), (10, 20), "a position for another picture size moves nothing");
+            assert!(desk.send_input(ClientMsg::DesktopButton(PadButton { desk: id.clone(), button: 1, down: true })));
+            assert!(desk.send_input(ClientMsg::DesktopButton(PadButton { desk: id.clone(), button: 1, down: false })));
+            assert!(desk.send_input(ClientMsg::DesktopWheel(Wheel { desk: id.clone(), dx: 0, dy: 120 })));
+            assert_eq!(
+                watch.seen(4),
+                vec![
+                    Seen::Button { button: 1, down: true },
+                    Seen::Button { button: 1, down: false },
+                    Seen::Button { button: 4, down: true },
+                    Seen::Button { button: 4, down: false },
+                ]
+            );
+
+            key(&desk, 0xffe3, 29, true);
+            key(&desk, 0x63, 46, true);
+            assert_eq!(watch.seen(2).len(), 2);
+            assert!(watch.down() >= 2);
+            arm(&desk, false);
+            assert_eq!(watch.seen(2).len(), 2, "both keys are released at the disarm");
+            assert_eq!(watch.down(), 0);
+            key(&desk, 0x61, 30, true);
+            assert!(denied(&control).contains("not on for this desk"));
+
+            let observer = Client::connect(&ep, R::Observe, "obs").unwrap();
+            observer
+                .send(&ClientMsg::DesktopKey(Key { desk: id.clone(), keysym: 0x61, code: 30, down: true }))
+                .unwrap();
+            observer.send(&ClientMsg::DesktopInput(Arm { desk: id, on: true })).unwrap();
+            assert!(denied(&observer).starts_with("DesktopKey"));
+            assert!(denied(&observer).starts_with("DesktopInput"));
+            assert!(watch.seen(0).is_empty());
+        }
+
+        #[test]
+        fn the_machines_setting_off_or_a_desktop_that_is_not_x11_gives_no_input() {
+            let Some(x) = Server::start("128x64x24") else {
+                eprintln!("skipped: Xvfb is not installed");
+                return;
+            };
+            let watch = Watch::new(&x.display);
+            let (ep, dir) = start_input("setting", &x.display, "desktop-input = off\n");
+            let control = Client::connect(&ep, R::Control, "ctl").unwrap();
+            let desk = open_desk(&control);
+            arm(&desk, true);
+            assert_eq!(answer(&desk), InputState::refused("desktop-input is off on this machine"));
+            std::fs::write(dir.join("config"), "desktop-input = on\n").unwrap();
+            arm(&desk, true);
+            assert_eq!(answer(&desk), InputState::Granted, "an arm request reads the file again");
+            key(&desk, 0x61, 30, true);
+            assert_eq!(watch.seen(1).len(), 1);
+            std::fs::write(dir.join("config"), "desktop-input = off  \n").unwrap();
+            std::thread::sleep(Duration::from_millis(2100));
+            key(&desk, 0x61, 30, false);
+            assert_eq!(answer(&desk), InputState::refused("desktop-input is off on this machine"));
+            let seen = watch.seen(1);
+            assert_eq!(seen.last(), Some(&Seen::Key { keycode: 38, down: false, state: 0 }), "the held key is let go");
+            assert_eq!(watch.down(), 0);
+        }
+
+        fn sleeping_claude() -> CreateSpec {
+            let (program, args) =
+                haetty_testkit::platform::shell(haetty_testkit::platform::os("sleep 30", "Start-Sleep 30"));
+            CreateSpec {
+                program,
+                args,
+                cwd: None,
+                env: vec![],
+                size: Grid { cols: 40, rows: 8, cell_width: 9, cell_height: 18 },
+                scrollback_limit: 1_000_000,
+                default_fg: [200, 200, 200],
+                default_bg: [20, 20, 20],
+                palette: vec![],
+                cursor_color: None,
+                claude_integration: true,
+                shell_integration: false,
+                ide_integration: false,
+                program_status: false,
+                engine: String::new(),
+            }
+        }
+
+        #[test]
+        fn a_session_that_asks_or_works_refuses_input_releases_keys_and_nothing_re_arms_it() {
+            let Some(x) = Server::start("128x64x24") else {
+                eprintln!("skipped: Xvfb is not installed");
+                return;
+            };
+            let watch = Watch::new(&x.display);
+            let (ep, _dir) = start_input("hold", &x.display, "desktop-input = on\n");
+            let control = Client::connect(&ep, R::Control, "ctl").unwrap();
+            let session = control.create(sleeping_claude()).unwrap();
+            let rep = Client::connect(&ep, R::Report, "hook").unwrap();
+            let hook = |event: &str, json: &str, ts: u64| {
+                rep.send(&ClientMsg::Hook {
+                    session: Some(session.clone()),
+                    event: event.into(),
+                    json: Secret(json.into()),
+                    ts_ms: ts,
+                    snapshot: None,
+                })
+                .unwrap();
+                assert!(rep.sync(Duration::from_secs(5)));
+            };
+            let desk = open_desk(&control);
+
+            hook("UserPromptSubmit", "{}", 10);
+            arm(&desk, true);
+            assert_eq!(answer(&desk), InputState::refused("a session is working here"));
+            assert!(denied(&control).contains("Claude is working"));
+            hook("Stop", "{}", 11);
+            arm(&desk, true);
+            assert_eq!(answer(&desk), InputState::Granted);
+
+            key(&desk, 0x61, 30, true);
+            assert_eq!(watch.seen(1).len(), 1);
+            hook("PermissionRequest", r#"{"tool_name":"Bash"}"#, 20);
+            assert_eq!(answer(&desk), InputState::refused("a session asks here"));
+            assert_eq!(watch.seen(1), vec![Seen::Key { keycode: 38, down: false, state: 0 }], "released at once");
+            assert!(denied(&control).starts_with("desktop key while a permission dialog is open"));
+            key(&desk, 0x62, 56, true);
+            assert!(denied(&control).contains("not on for this desk"));
+            assert!(watch.seen(0).is_empty(), "nothing reached the display while the question was open");
+
+            hook("Stop", "{}", 40);
+            key(&desk, 0x62, 56, true);
+            assert!(denied(&control).contains("not on for this desk"), "the end of the turn arms nothing");
+            assert!(watch.seen(0).is_empty());
+            arm(&desk, true);
+            assert_eq!(answer(&desk), InputState::Granted);
+            key(&desk, 0x62, 56, true);
+            assert_eq!(watch.seen(1).len(), 1);
+        }
     }
 }

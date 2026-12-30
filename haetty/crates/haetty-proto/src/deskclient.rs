@@ -3,6 +3,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
 use haetty_desktop::canvas::Canvas;
+use haetty_desktop::input::InputState;
 
 use crate::client::Shared;
 use crate::desktop::{CursorPos, DeskId, Opened, Rect, Source, Update};
@@ -38,6 +39,7 @@ struct Inner {
     taken: bool,
     cursor: Option<CursorPos>,
     gone: bool,
+    input: Option<InputState>,
 }
 
 pub(crate) struct DeskShared {
@@ -82,6 +84,7 @@ impl Desks {
                 taken: true,
                 cursor: None,
                 gone: false,
+                input: None,
             }),
             wake,
             link: Arc::downgrade(link),
@@ -160,6 +163,12 @@ impl Desks {
         }
     }
 
+    pub(crate) fn input_state(&self, desk: &str, state: InputState) {
+        let Some(d) = lock(&self.open).get(desk).cloned() else { return };
+        lock(&d.inner).input = Some(state);
+        (d.wake)();
+    }
+
     pub(crate) fn closed(&self, desk: &str, reason: String) {
         let Some(d) = lock(&self.open).remove(desk) else { return };
         lock(&d.inner).state = DesktopState::Closed(reason);
@@ -235,6 +244,25 @@ impl Desktop {
 
     pub fn with_canvas<R>(&self, f: impl FnOnce(&Canvas) -> R) -> R {
         f(&lock(&self.shared.inner).canvas)
+    }
+
+    pub fn take_input_state(&self) -> Option<InputState> {
+        lock(&self.shared.inner).input.take()
+    }
+
+    pub fn send_input(&self, msg: ClientMsg) -> bool {
+        let is_input = matches!(
+            msg,
+            ClientMsg::DesktopInput(_)
+                | ClientMsg::DesktopKey(_)
+                | ClientMsg::DesktopPointer(_)
+                | ClientMsg::DesktopButton(_)
+                | ClientMsg::DesktopWheel(_)
+        );
+        match (is_input, self.shared.link.upgrade()) {
+            (true, Some(l)) => l.send(&msg).is_ok(),
+            _ => false,
+        }
     }
 
     pub fn drawn(&self, seq: u64) {
