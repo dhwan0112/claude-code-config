@@ -1448,6 +1448,46 @@ built form needs a sentence of §2 changed, propose it and stop. Tests: `scripts
 (the command shown equals the one run; no `-L` anywhere else in `hosts.rs`; the existing test that allows only `-t`
 stays); Windows: `ssh.exe`, unverified (PW line). Size about 200 lines.
 
+## DV. Devices in the sidebar and moving files: DV1 → DV2 (the person's text of 2026-12-27); MW3 later
+
+The person's text, 2026-12-27 (Korean, summarised in [design/30](design/30-devices-and-transfers.md), the start):
+the other devices' connection state under the sidebar's Log, favourites, connecting by a click; sending and getting
+files and folders with the system's `scp` and `rsync`; and, for later only, easier several windows. Built on
+`haetty/devices` without stopping for the pictures; the merge into `main`, the DESIGN §2 sentences
+(design/30 §30.7), reference frames and any protected-area change are the person's after the pictures.
+
+### DV1. The Devices section (points 1 and 2)
+
+design/30 §30.2: one device per line, a dot whose colour comes from one table (green connected, red dropped or waiting
+for the person's answer, grey off or not connected; the person's first reading, kept easy to change), favourites
+pinned by the person, the recent devices suggested and not pinned, a click goes to the device's tab or connects as the
+Hosts screen's Enter, no ssh connection made for the section, the space steps when the sidebar is short.
+
+### DV2. Moving files (point 2)
+
+design/30 §30.3: the send and get form from the Hosts screen (`s`, `g`), the Devices section and the palette; rsync
+when both ends have it, else scp (Windows with scp alone); one check before the start, asking before anything of the
+same name is replaced; progress, cancel, done, failed; the recent folders; dropped files on Windows and X11 (Wayland:
+the form's field, winit has no drop there); never a deleting option; passwords and keys stay ssh's (`BatchMode`, and a
+tab where ssh may ask).
+
+### DV3. The rsync count of what a replace overwrites (design/30 §30.3.2)
+
+The step §30.3.2 left for after DV2, needing no decision: when rsync is the tool and a name that exists is a folder,
+a dry run with BatchMode counts the files `y` would replace, and the question says so, in the window and in
+`haetty transfer --ask`. The answer never waits for it. Also: a question too wide for its keys keeps the question in
+view (the keys are on the last row). Assigned by the coordinating session on 2026-12-27 after the person's
+"모든 세션이 동시에" instruction.
+
+### MW3 (later, not started): several windows made easier
+
+The person, 2026-12-27: "여러 창을 더 간편하게 띄우고 다루는 기능" (opening and handling several windows more easily), to be
+written down for later and not built now. Starting points: design/20 §20.5 (one process per window, moving tabs and
+panes between windows, tab sets of several windows, monitors and positions) and MW1–MW2 of PV; `haetty/sysbar-nw`'s
+`NewWindow` action (Ctrl+Shift+Enter, not on `main`). Open for the person when it starts: a window list in the palette
+or the sidebar, moving a tab to another open window, saving and restoring the windows' places, one key to tile them.
+Not started until the person says so.
+
 ## PV. Other devices' sessions, panes, several windows: TV0 → MV1 → TV1 → TV2 → MW1 → MV2 → TV3 → MW2 (the person's decisions of 2026-12-24)
 
 The person's words are in [history/2026-12-24-design20-decisions.md](history/2026-12-24-design20-decisions.md) ("전부
@@ -1526,7 +1566,7 @@ lets the person work on it. Choosing a machine on the Hosts screen opens it; not
 - Input to another machine's desktop (keyboard, mouse, clipboard) is a **new protected area**: nothing of it is built
   before the person approves its rules (who may send input, from which role and link, how it is seen and stopped).
 
-**RD0. Survey and measurements (documents only).** A record in `docs/history/` and a design file in `docs/design/`;
+**RD0. Survey and measurements (documents only; done 2026-12-27 on `haetty/rd0`: [design/28](design/28-remote-desktops.md), waiting items 62–65).** A record in `docs/history/` and a design file in `docs/design/`;
 no code, nothing installed or turned on on either machine without the person's word, the measurements read only.
 - For each of kramers and pauli: the session type (Wayland or X11, the desktop and its version), the remote desktop
   servers present and on, and why today's remote desktop is slow (codec, resolution, scaling, the path: tailnet

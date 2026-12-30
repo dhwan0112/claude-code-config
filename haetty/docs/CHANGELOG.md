@@ -31,6 +31,18 @@ has the numbers. Unverified: a host with Windows' own OpenSSH server, an adminis
 after an install, the UTF-8 line in a process with no console, and a cmd host set to `shell = posix` under code page
 949, whose cmd error stays garbled (no script has started yet).
 
+## After 0.13.0, not released (branch `haetty/rd1`): a Linux machine's desktop in a tab, view only (protocol 39)
+
+**New: the desktop of a Linux machine in a tab, view only** (stage RD1, design/28; the person's decisions 62 to 65 of
+2026-12-27, record `docs/history/2026-12-27-rd1.md`). With `ssh-host.NAME.desktop = yes` (file only, default `no`) the
+Hosts screen has a `desktop` row under the host; Enter opens that machine's screen in a tab. No key and no mouse is
+sent to it. The daemon there captures the screen itself (X11; Wayland through the screen-sharing portal, where the
+person at that machine consents once) and sends changed tiles (lz4), moved areas and, for moving parts, JPEG. Only a
+Control connection may open a desktop; View is refused (waiting item 89). At most two desktops per daemon.
+- Protocol 39: 35 on its branch; programs' 37 reached `main` first and 38 is KC2's. 38 and older refuse it.
+- Checks: `scripts/e2e/desktop.sh` joins `run-all.sh` (waiting item 90).
+- Windows: a desktop tab against a Windows machine shows the daemon's refusal; the window side is unverified there.
+
 ## After 0.13.0, on `main`, not released: `claude remote-control` in a haetty tab (rcproxy)
 
 **Fixed: `claude remote-control` stopped in a haetty tab** with "--settings before remote-control is not carried over" (the person's report from KDH02, 2026-12-26, branch `haetty/rcproxy`): haetty no longer puts its `--settings` before `remote-control` and its aliases `rc`, `remote`, `bridge`, nor before `accept-program`, `daemon`, `sandbox`, `project`, in a shell tab (the proxy) or in a tab started as `claude remote-control`; `claude --remote-control NAME` is a conversation and keeps haetty's settings.
@@ -274,7 +286,7 @@ as `unknown setting "\u{feff}…"` (`windows/2026-12-28-config-bom`).
 
 **Windows: unverified:** the whole feature; the tab row, the title bar's hit test and the mouse resize on Windows.
 
-## 0.13.0 (2026-12-27, candidate): several windows, the Git screen's G4 and G5, TV1's discovery, TV2's View role
+## 0.13.0 (2026-12-27; published 2026-12-27): several windows, the Git screen's G4 and G5, TV1's discovery, TV2's View role
 
 **Protocol 34** (`VERSION` in `crates/haetty-proto/src/wire.rs`; 0.12.3 speaks 32). **The number is the rule's**
 (SELF-HOSTING "How often, and which number"): a protocol change ends the `0.12` line, so this is `0.13.0`; the
@@ -417,7 +429,7 @@ from 0.12.3. The list: `docs/history/2026-12-27-rel130.md`, "Windows".
   only its first window.
 - *Carried from 0.12.3:* every known problem listed there that is not fixed above stands.
 
-## 0.12.3 (2026-12-26, candidate): two panes, the Git screen's G3, detached remote tabs; a 0.12.x by the person's decision
+## 0.12.3 (2026-12-26; published 2026-12-26): two panes, the Git screen's G3, detached remote tabs; a 0.12.x by the person's decision
 
 **Protocol 32, the same as 0.12.2** (`VERSION` in `crates/haetty-proto/src/wire.rs` is 32 at `haetty-v0.12.2` and
 here; neither `haetty-proto` nor `haetty-daemon` has a change since `haetty-v0.12.2`). **The number is the person's

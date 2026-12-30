@@ -14,6 +14,9 @@ pub enum Key {
     Ping(String),
     Run(Change),
     Forward { host: String, forward: crate::forward::Forward },
+    Pin(String),
+    Transfer { host: String, send: bool },
+    Desktop { host: String },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -24,6 +27,7 @@ enum Row {
     Gap,
     Text(String),
     Host(usize),
+    Desktop(usize),
     Exit(Option<String>),
 }
 
@@ -38,6 +42,7 @@ pub struct HostView {
     pub typing: bool,
     pub note: Option<String>,
     pub daemon_hosts: Vec<String>,
+    pub desktop_hosts: Vec<String>,
     pub ts_hosts: Vec<String>,
     tailnet: Option<Tailnet>,
     pub sudo: bool,
@@ -66,6 +71,7 @@ impl HostView {
             typing: false,
             note: None,
             daemon_hosts: vec![],
+            desktop_hosts: vec![],
             ts_hosts: vec![],
             tailnet: None,
             sudo: false,
@@ -120,7 +126,6 @@ impl HostView {
         rows
     }
 
-    #[cfg(test)]
     pub fn hosts(&self) -> &[Host] {
         self.list()
     }
@@ -165,7 +170,12 @@ impl HostView {
                 if shown.is_empty() {
                     rows.push(Row::Text("nothing matches".into()));
                 }
-                rows.extend(shown.into_iter().map(Row::Host));
+                for i in shown {
+                    rows.push(Row::Host(i));
+                    if self.desktop_hosts.contains(&h[i].name) {
+                        rows.push(Row::Desktop(i));
+                    }
+                }
             }
         }
         self.rows = rows;
@@ -175,12 +185,19 @@ impl HostView {
     }
 
     fn pickable(&self, i: usize) -> bool {
-        matches!(self.rows.get(i), Some(Row::Host(_) | Row::Exit(_)))
+        matches!(self.rows.get(i), Some(Row::Host(_) | Row::Desktop(_) | Row::Exit(_)))
     }
 
     pub fn host(&self) -> Option<&Host> {
         match self.rows.get(self.selected)? {
             Row::Host(i) => self.list().get(*i),
+            _ => None,
+        }
+    }
+
+    fn desktop_of(&self) -> Option<&Host> {
+        match self.rows.get(self.selected)? {
+            Row::Desktop(i) => self.list().get(*i),
             _ => None,
         }
     }
@@ -229,16 +246,17 @@ impl HostView {
             }
             Row::Keys if self.typing => (format!("/{}▏ · Enter: keep · Esc: clear", self.filter), true, false),
             Row::Keys if self.tailnet.is_some() => (
-                "Enter: connect · c: connect and run claude · f: forward a port · p: ping · u: up/down · x: exit node · /: filter · Esc"
+                "Enter: connect · c: connect and run claude · f: forward a port · *: pin · p: ping · u: up/down · x: exit node · s: send · g: get · /: filter · Esc"
                     .into(),
                 true,
                 false,
             ),
             Row::Keys => {
-                ("Enter: connect in a new tab · c: connect and run claude · f: forward a port · /: filter · Esc".into(), true, false)
+                ("Enter: connect in a new tab · c: connect and run claude · f: forward a port · *: pin · s: send · g: get · /: filter · Esc".into(), true, false)
             }
             Row::Gap => (String::new(), false, false),
             Row::Text(t) => (format!("  {t}"), true, false),
+            Row::Desktop(_) => ("    desktop".into(), true, false),
             Row::Host(i) => {
                 let h = &self.list()[*i];
                 let nw = (w / 4).clamp(10, 32);
@@ -271,6 +289,9 @@ impl HostView {
         }
         if let Some(c) = self.armed() {
             return format!("Enter runs: {c} (in a new tab)");
+        }
+        if let Some(h) = self.desktop_of() {
+            return format!("Enter opens: the desktop of {} in a tab (view only)", h.name);
         }
         match self.host() {
             Some(h) if h.online == Some(true) && h.ts_ip.is_some() && self.daemon_hosts.contains(&h.name) => {
@@ -442,6 +463,21 @@ impl HostView {
                     Key::Stay
                 }
             },
+            "*" => match self.host() {
+                Some(h) => Key::Pin(h.name.clone()),
+                None => Key::Stay,
+            },
+            "s" | "g" => match self.host().map(|h| h.name.clone()) {
+                Some(host) if crate::hostrun::host_ok(&host) => Key::Transfer { host, send: key == "s" },
+                _ => {
+                    self.note = Some("s sends files to a host and g gets them: choose a host row first".into());
+                    Key::Stay
+                }
+            },
+            "enter" if self.desktop_of().is_some() => match self.desktop_of() {
+                Some(h) => Key::Desktop { host: h.name.clone() },
+                None => Key::Stay,
+            },
             "enter" | "c" => match self.host() {
                 Some(h) => Key::Connect { host: h.clone(), claude: key == "c" },
                 None => Key::Stay,
@@ -552,6 +588,27 @@ mod tests {
     }
 
     #[test]
+    fn star_pins_or_unpins_the_chosen_host_as_a_device_and_the_keys_line_says_so() {
+        let mut v = view();
+        assert!(texts(&v)[1].contains("*: pin"), "{:?}", texts(&v)[1]);
+        assert_eq!(v.key("*", Some("*"), 20), Key::Pin("pauli".into()));
+        v.key("/", Some("/"), 20);
+        assert_eq!(v.key("*", Some("*"), 20), Key::Stay, "typing a filter takes the star as text");
+        assert_eq!(v.filter, "*");
+        let shown = |v: &HostView, w: usize| fit(&v.lines(w - 4)[1].0, w - 4);
+        assert!(shown(&view(), 100).contains("*: pin"), "{}", shown(&view(), 100));
+        let mut ts = view();
+        ts.set_tailnet(Some(crate::tailnet::Tailnet::default()));
+        assert!(shown(&ts, 100).contains("u: up/down"), "the tailnet keys line: {}", shown(&ts, 100));
+        assert!(shown(&ts, 100).contains("*: pin"), "{}", shown(&ts, 100));
+        assert_eq!(
+            shown(&ts, 60),
+            "Enter: connect · c: connect and run claude · f: forward…",
+            "the 60 columns of the reference frames"
+        );
+    }
+
+    #[test]
     fn f_forwards_a_port_through_the_chosen_host_after_enter() {
         let mut v = view();
         assert!(texts(&v)[1].contains("f: forward a port"), "{:?}", texts(&v)[1]);
@@ -571,6 +628,18 @@ mod tests {
         assert_eq!(v.key("enter", None, 20), Key::Stay, "a bad spec runs nothing");
         assert_eq!(v.key("escape", None, 20), Key::Stay);
         assert_eq!(v.command_line(), "Enter runs: ssh pauli", "Esc leaves the forward");
+    }
+
+    #[test]
+    fn s_sends_to_and_g_gets_from_the_selected_host() {
+        let mut v = view();
+        assert!(texts(&v)[1].contains("s: send · g: get"), "{:?}", texts(&v)[1]);
+        assert_eq!(v.key("s", Some("s"), 20), Key::Transfer { host: "pauli".into(), send: true });
+        v.key("down", None, 20);
+        assert_eq!(v.key("g", Some("g"), 20), Key::Transfer { host: "work".into(), send: false });
+        v.key("/", Some("/"), 20);
+        assert_eq!(v.key("s", Some("s"), 20), Key::Stay, "s is typed while filtering");
+        assert_eq!(v.filter, "s");
     }
 
     #[test]
@@ -616,6 +685,41 @@ mod tests {
         assert!(texts(&v)[3].ends_with("online · ts · tailscale ssh · ssh config, tailscale"), "{:?}", texts(&v));
         v.key("down", None, 20);
         assert_eq!(v.command_line(), "Enter runs: ssh work");
+    }
+
+    #[test]
+    fn a_host_with_desktop_yes_gets_a_dim_row_under_it_and_enter_opens_its_desktop() {
+        let mut v = view();
+        let plain = texts(&v);
+        assert_eq!(plain.len(), 6, "no desktop line: no extra row: {plain:?}");
+        v.desktop_hosts = vec!["pauli".into(), "phone.tail1.ts.net".into()];
+        v.set_hosts(v.list().to_vec(), true);
+        let t = texts(&v);
+        assert_eq!(t.len(), 8, "{t:?}");
+        assert!(t[3].starts_with("  pauli") && t[4] == "    desktop", "{t:?}");
+        assert!(t[5].starts_with("  work") && t[6].starts_with("  phone") && t[7] == "    desktop", "{t:?}");
+        let lines = v.lines(90);
+        assert!(lines[4].1 && !lines[4].2, "the desktop row is dim, not strong");
+        assert_eq!(v.command_line(), "Enter runs: ssh pauli");
+        assert_eq!(v.key("down", None, 20), Key::Stay);
+        assert!(v.lines(90)[4].3, "the desktop row can be selected");
+        assert_eq!(v.command_line(), "Enter opens: the desktop of pauli in a tab (view only)");
+        assert_eq!(v.key("c", Some("c"), 20), Key::Stay, "c connects a host row only");
+        assert_eq!(v.key("f", Some("f"), 20), Key::Stay);
+        assert_eq!(v.command_line(), "Enter opens: the desktop of pauli in a tab (view only)");
+        assert_eq!(v.key("enter", None, 20), Key::Desktop { host: "pauli".into() });
+        assert_eq!(v.key("down", None, 20), Key::Stay);
+        assert_eq!(v.command_line(), "Enter runs: ssh work");
+        v.key("end", None, 20);
+        assert_eq!(v.key("enter", None, 20), Key::Desktop { host: "phone.tail1.ts.net".into() });
+        v.key("up", None, 20);
+        assert!(matches!(v.key("enter", None, 20), Key::Connect { ref host, .. } if host.name == "phone.tail1.ts.net"));
+        v.key("/", Some("/"), 20);
+        for c in ["p", "a", "u"] {
+            v.key(c, Some(c), 20);
+        }
+        let t = texts(&v);
+        assert!(t.iter().any(|l| l == "    desktop") && !t.iter().any(|l| l.starts_with("  work")), "{t:?}");
     }
 
     #[test]

@@ -3,7 +3,7 @@
 PowerShell end-to-end tests that run on the Windows PC. Common facts, unless a section says otherwise:
 
 - Set `$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"` first; every script writes only in its run directory (`test-guard.ps1`) and uses a dev instance with its own pipe, state, config and log.
-- Window scripts type with SendInput, so they need a desktop with no input for 120 s (else SKIP, exit 77) and stop for good (window and daemon closed, exit 2) when the haetty window loses the foreground or somebody else uses the computer. Keep the haetty window in front while they run.
+- Scripts that set `HAETTY_E2E_QUIET=1` post their keys on a desktop of their own (`quiet.ps1`) and run while the PC is in use. The other window scripts type with SendInput, so they need a desktop with no input for 120 s (else SKIP, exit 77) and stop for good (window and daemon closed, exit 2) when the haetty window loses the foreground or somebody else uses the computer. Keep the haetty window in front while they run.
 - Exit code: the number of failed checks; 77 the desktop was in use (SKIP); 2 stopped; 3 refused before running (scripts that guard their PATH).
 - The installed `claude` is never started; the fake `claude.exe` of `kit.ps1` stands in. Daemons and windows are stopped by PID, never by name.
 - Most scripts are ports of the Linux `scripts/e2e/*.sh` of the same name; "Not ported" frame dumps are PNG-only checks.
@@ -154,7 +154,7 @@ $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File focus-probe.ps1 -Ex
 
 ### `scripts/e2e/windows/git.ps1`
 
-The Git screen end to end (Linux `git.sh`; stages G1 to G4). G5's `git-remote.sh` has no twin here yet.
+The Git screen end to end (Linux `git.sh`; stages G1 to G4). G5's `git-remote.sh` has its twin in `git-remote.ps1`.
 
 ```text
 $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File git.ps1 -Exe C:\...\haetty.exe [-Part list|stage|branches|sync|hubs]
@@ -165,6 +165,18 @@ $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File git.ps1 -Exe C:\...
 - `list`: the repositories and their states, the log, a commit's diff, a new tab, a fetch tab. `stage`: a hunk of a CRLF file is refused and the index left alone, a hunk of an LF file is staged, a file is staged and unstaged, commit and amend. `branches`: switch, create, delete, a refused delete, worktrees. `sync`: push and pull tabs, a branch without an upstream, a merge conflict in a CRLF file, an aborted rebase. `hubs`: a fake `gh` and `glab` (never the real ones), a checkout, a pull request tab, no auth argument.
 - Every part: no Git log line names a repository, branch, remote, host, file or folder, and no panic is in the log.
 - Exit code: of a part, the number of failed checks (2: stopped); of the whole, the number of failed parts.
+
+### `scripts/e2e/windows/git-remote.ps1`
+
+The Git screen's remote repositories (Linux `git-remote.sh`; stage G5), against the test sshd of `sshd.ps1`, on the script's own desktop (`quiet.ps1`).
+
+```text
+$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File git-remote.ps1 -Exe C:\...\haetty.exe [-GitRoot <Git for Windows>]
+```
+
+- The remote is a Windows host whose login runs cmd.exe (`test-w`, `ssh-host.test-w.shell = cmd`, as in `fleet.ps1`) with a haetty.exe of its own and one repository and a worktree of it in its `git-repos`. A recording `git.exe` in the remote's bin folder writes each run's folder and arguments and hands on to the real one; a check says that it was the one that ran.
+- The checks are `git-remote.sh`'s but for the fetch: `f` on a repository of a cmd host opens no tab, because a remote tab in a folder needs a posix shell there (`remote_tab_spec`). So the script checks that no tab and no session came, that the screen stays and that no fetch ran; that the key arrived shows in the changed frame.
+- Without Git for Windows' `sshd.exe`: SKIP, exit 0. Frames in the run folder: `host-rows`, `remote-commit`, `remote-tree`, `before-p`, `after-p`, `fetch-refused`, `link-down`, `relinked`.
 
 ### `scripts/e2e/windows/ide.ps1`
 
@@ -950,6 +962,17 @@ $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File windows.ps1 -Exe C:
   exited and restarted with a new PID in (1b), verifying `$S2` is non-empty before `(2)` close checks, and verifying
   both windows exited before `(9)` reopen checks.
 
+### `scripts/e2e/windows/panel.ps1`
+
+The sidebar panel (Linux `panel.sh`; stage LY2), on the script's own desktop (`quiet.ps1`).
+
+```text
+$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File panel.ps1 -Exe C:\...\haetty.exe
+```
+
+- `haetty-headless.exe` must be beside haetty.exe. `claude` typed in the cmd tab is `kit.ps1`'s fake; the script itself writes the `TodoWrite` lines to the transcript and sends the hooks and the status line.
+- The checks are `panel.sh`'s: reads only on events, zero resize lines, the state file's fold and view, the workflow graph, the Diagram view's file, `sidebar-panel = off`. What the panel draws is not checked; the frames are for the eye: `shell`, `claude`, `todo-1`, `todo-2`, `graph`, `diagram`, `off` (`.ppm`, run folder).
+
 ### `scripts/e2e/windows/panes.ps1`
 
 Pane splits, focus routing, folding, sidebar undock, attention routing, and pane layout restore on Windows (Linux
@@ -980,6 +1003,24 @@ $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File panes.ps1 -Exe C:\.
   `efac9f67`) without that commit.
 - Not ported: section (3) pointer click focus checks (skipped with an `INFO` line in quiet mode) and the frame PNG
   dumps.
+
+### `scripts/e2e/windows/panel-prog.ps1`
+
+The program view of the panel (Linux `panel-prog.sh`; stage LY5) through ConPTY, on the script's own desktop (`quiet.ps1`).
+
+```text
+$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File panel-prog.ps1 -Exe C:\...\haetty.exe
+```
+
+- The program is a console program compiled in the run folder. It writes its folder and the names in its environment to a file (Windows has no `/proc`), then draws at the asked rate. The window is started with the child markers set and one mark of the script's own; the program must have that mark and none of the others.
+- Every end is seen on the process itself (a handle opened when the log names its PID).
+- Minimising stands in for `xterm` covering the window: Windows reports no covered window (`design/25` §25.5.6). The first window logs at `trace`, and the script counts the `panel event handled` lines, one for each frame the panel takes from the program: none may come while the window is minimised (its size on the quiet desktop is then 0), and they must go on after it. The frame file would not show this: the renderer writes none for a window without a size, whatever the panel does.
+- The checks that nothing starts by itself wait until the window has read its repository state, then a fixed 3 s.
+- The last `INFO` line counts the processes of the run folder that were still there after the window and the daemon had ended and that the script had to stop: 0 when every program ended with its panel.
+- Windows has no SIGTERM: a program that holds the console's close event must be gone within 15 s. It was after about 5 s, where Linux ends it after 2 s.
+- Not checked: a program ended before its first output outlives its panel on Windows (the hang-up is the only end there: `Target::signal` does nothing). On main `5b0ea439` that happened to all three programs the log ended with `0 snapshots taken`, and to none ended later. The checks above end a program at least a second after its start.
+- Frames in the run folder: `asking.ppm`, `running.ppm`.
+
 ### `scripts/e2e/windows/settings-look.ps1`
 
 Captures the 13 keyboard-driven settings-panel, status-row, narrow-layout, and theme PNG dumps from `HAETTY_DUMP_FRAME`
@@ -1160,7 +1201,7 @@ pwsh -File dump-sample.ps1 -Exe C:\...\haetty.exe [-Pt 12]
 ### `scripts/e2e/windows/tabwidth.ps1`
 
 Sizing tabs by posted pointer messages and command-palette actions across single-pane and split-pane tab rows on
-Windows (Linux `tabwidth.sh`, `docs/design/21-tab-widths.md` §21.6). Runs while the PC is in use on a quiet desktop
+Windows (Linux `tabwidth.sh`, `docs/design/24-tab-widths.md` §24.6). Runs while the PC is in use on a quiet desktop
 (`Start-Quiet`, `Quiet-Chord`/`Quiet-Keys`/`Quiet-Type`, and `Quiet-Move`/`Quiet-Click`/`Quiet-Drag` from `quiet.ps1`,
 with process ownership from `own.ps1`); the host cursor and desktop in use are never touched.
 
