@@ -15,7 +15,7 @@ while os.read(0, 4096):
 EOF
 printf '#!/bin/sh\nexec python3 -I %s %s "$@"\n' "$W/rec.py" "$W/in" > $W/bin/claude; chmod +x $W/bin/claude
 cp /bin/bash $W/bin2/claude
-printf 'worker-command = %s\nsidebar = false\n' "$W/bin/claude" > $W/cfg/config
+printf 'worker-command = %s\nsidebar = hide\n' "$W/bin/claude" > $W/cfg/config
 P=0 F=0; ok() { P=$((P+1)); echo "PASS $1"; }; bad() { F=$((F+1)); echo "FAIL $1: $2"; }
 J() { HAETTY_LOG=warn $BIN status --json; }
 n_sessions() { J | python3 -Ic 'import json,sys; print(len([s for s in json.load(sys.stdin)["sessions"] if s["state"]=="running"]))'; }
@@ -25,6 +25,7 @@ key() { xdotool key --clearmodifiers "$@"; sleep 0.6; }
 typ() { xdotool type --delay 30 "$1"; sleep 0.3; }
 pal() { key ctrl+shift+p; typ "$1"; key Return; }
 shot() { [ -n "$OUT" ] && sleep 0.5 && pnmtopng $W/f.ppm > "$OUT/$1.png"; }
+until_is() { local want=$1 n=0; shift; until [ "$("$@")" = "$want" ]; do n=$((n+1)); [ $n -gt 40 ] && return 1; sleep 0.25; done; }
 waitlog() { local n=0; until [ "$(grep -c "$1" $W/gui.log 2>/dev/null)" -ge "${2:-1}" ]; do n=$((n+1)); [ $n -gt 80 ] && return 1; sleep 0.25; done; }
 args_with() { grep -l -- "$1" $W/in/*.args 2>/dev/null | head -1; }
 id() { python3 -Ic "import uuid,sys; print(uuid.uuid5(uuid.UUID('6f0c2a5e-0000-4000-8000-000000000000'), sys.argv[1]))" "$1"; }
@@ -59,9 +60,9 @@ DELTA=$(( (RSS_WARM - RSS_NONE) / 1024 ))
 cd $W/p/gamma || exit 2
 setsid $BIN --cols 160 --rows 32 --restore-tabs false --start-folder launch > /dev/null 2>&1 < /dev/null & GP=$!
 GW=$(timeout 10 xdotool search --sync --onlyvisible --pid $GP | head -1); sleep 2; xdotool windowfocus --sync $GW; sleep 0.3
-typ "$W/bin2/claude -c 'sleep 600; true'"; key Return; sleep 1
+typ "$W/bin2/claude -c 'sleep 600; true'"; key Return
 GAMMA=$(python3 -Ic "import json; c=[x for x in json.load(open('$W/cold.json'))['conversations'] if x['project'].endswith('/gamma')]; print(max(c, key=lambda x: x['last_ms'])['id'])")
-[ "$(conv $GAMMA state)" = "integration off" ] && ok "a claude outside the proxy: its project's newest conversation shows integration off (only that: the tab does not allow observing)" || bad "unintegrated" "$(conv $GAMMA state)"
+until_is "integration off" conv "$GAMMA" state && ok "a claude outside the proxy: its project's newest conversation shows integration off (only that: the tab does not allow observing)" || bad "unintegrated" "$(conv $GAMMA state)"
 
 key ctrl+shift+o
 waitlog "sessions: 501 shown" && ok "Ctrl+Shift+O: $(grep -o 'sessions: 501 shown.*' $W/gui.log | tail -1)" || bad "open" "$(grep sessions: $W/gui.log)"
@@ -79,8 +80,8 @@ FK=$(grep -l -- --fork-session $W/in/*.args 2>/dev/null | head -1)
 [ -n "$FK" ] && grep -qx -- "$C4" $FK && ok "f forks: --resume ID --fork-session in a new tab" || bad "fork" "$(cat $W/in/*.args)"
 
 NA=$(ls $W/in/*.args | wc -l)
-key ctrl+shift+o; key slash; typ "${GAMMA:0:8}"; key Return; key Return; sleep 1
-[ "$(n_sessions)" = 3 ] && [ "$(ls $W/in/*.args | wc -l)" = "$NA" ] && ok "Enter on integration off goes to the shell tab that runs it" || bad "unintegrated enter" "$(n_sessions)"
+key ctrl+shift+o; key slash; typ "${GAMMA:0:8}"; key Return; key Return
+until_is 3 n_sessions && [ "$(ls $W/in/*.args | wc -l)" = "$NA" ] && ok "Enter on integration off goes to the shell tab that runs it" || bad "unintegrated enter" "$(n_sessions)"
 
 C6=$(id 6)
 key ctrl+shift+o; key slash; typ "${C6:0:8}"; key Return; key d
