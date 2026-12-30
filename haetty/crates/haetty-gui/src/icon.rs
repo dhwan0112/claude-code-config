@@ -20,6 +20,9 @@ pub fn window_icon() -> Option<winit::window::Icon> {
 }
 
 #[cfg(windows)]
+pub const RESOURCE: u16 = 1;
+
+#[cfg(windows)]
 pub fn window_icons() -> (Option<winit::window::Icon>, Option<winit::window::Icon>) {
     use winit::platform::windows::IconExtWindows;
     #[link(name = "user32")]
@@ -31,7 +34,7 @@ pub fn window_icons() -> (Option<winit::window::Icon>, Option<winit::window::Ico
     let load = |metric: i32| {
         // SAFETY: plain Win32 call without pointer arguments.
         let px = unsafe { GetSystemMetrics(metric) }.max(16) as u32;
-        winit::window::Icon::from_resource(1, Some(winit::dpi::PhysicalSize::new(px, px)))
+        winit::window::Icon::from_resource(RESOURCE, Some(winit::dpi::PhysicalSize::new(px, px)))
             .map_err(|e| log::warn!("window icon from the exe resource: {e}"))
             .ok()
     };

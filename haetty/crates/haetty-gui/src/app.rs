@@ -498,6 +498,8 @@ struct PendingStart {
 const SCALE_WAIT: Duration = Duration::from_millis(300);
 
 struct Win {
+    #[cfg(windows)]
+    _pinned: Option<crate::taskbar::Pinned>,
     window: Rc<Window>,
     renderer: Box<dyn Renderer>,
     layout: Layout,
@@ -754,6 +756,8 @@ impl App {
             chrome::attributes(attrs, theme.background, theme.foreground).with_decorations(deco == Decorations::Native);
         let chrome = Chrome::new(theme.background, theme.foreground);
         let window = Rc::new(el.create_window(attrs).map_err(|e| format!("window: {e}"))?);
+        #[cfg(windows)]
+        let pinned = crate::taskbar::Pinned::of(&window, &crate::updater::form());
         window.set_ime_allowed(true);
         window.set_ime_purpose(ImePurpose::Terminal);
         let scale = window.scale_factor();
@@ -786,6 +790,8 @@ impl App {
         let clipboard = Clipboard::new(&window);
         let ui_state = load_ui_state();
         let mut win = Win {
+            #[cfg(windows)]
+            _pinned: pinned,
             window,
             renderer,
             layout,
