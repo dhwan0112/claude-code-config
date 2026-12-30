@@ -48,11 +48,16 @@ pub fn session_config(
     cfg.scrollback_limit = 0;
     cfg.size = GridSize::new(cols, rows);
     cfg.apply_theme(theme);
+    cfg.pty.end_grace = Some(end_grace(&END_STEPS));
     #[cfg(windows)]
     {
         cfg.pty.conpty_dir = Some(haetty_proto::paths::state_dir().join("conpty"));
     }
     Some(cfg)
+}
+
+fn end_grace(steps: &[EndStep]) -> Duration {
+    steps.iter().map(|s| if let EndStep::Wait(d) = s { *d } else { Duration::ZERO }).sum()
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -434,6 +439,12 @@ mod tests {
         assert_eq!(cfg.command.program, "sh");
         assert_eq!(cfg.command.args, ["-c", "echo hi"]);
         assert_eq!(cfg.command.cwd.as_deref(), Some(home.as_path()));
+        assert_eq!(
+            cfg.pty.end_grace,
+            Some(Duration::from_secs(4)),
+            "the waits of the end steps, for the Windows console"
+        );
+        assert_eq!(end_grace(&[EndStep::Hangup, EndStep::Kill]), Duration::ZERO);
     }
 
     #[test]

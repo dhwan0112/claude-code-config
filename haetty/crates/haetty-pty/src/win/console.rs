@@ -21,7 +21,7 @@ impl Console {
             return Err(io::Error::other(format!("CreatePseudoConsole failed: HRESULT {hr:#x}")));
         }
         let describe = format!("conpty {} flags={flags:#x}", api.origin);
-        let pc = PseudoConsole { hpc, api, job: None };
+        let pc = PseudoConsole { hpc, api, job: None, end: None };
         in_r.take_and_close();
         out_w.take_and_close();
         let reader = unsafe { File::from_raw_handle(out_r.take() as RawHandle) };
