@@ -1,0 +1,17 @@
+[package]
+name = "haetty-desktop"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "haetty remote desktop: wire types, tile encoder and decoder, scaled drawing"
+
+[dependencies]
+serde = { version = "1", default-features = false, features = ["derive", "std"] }
+lz4_flex = { version = "1.0.0", default-features = false, features = ["std"] }
+jpeg-encoder = { version = "0.7.1", default-features = false, features = ["std"] }
+zune-jpeg = { version = "0.5.19", default-features = false, features = ["std"] }
+
+[dev-dependencies]
+postcard = { version = "1.1", default-features = false, features = ["use-std"] }

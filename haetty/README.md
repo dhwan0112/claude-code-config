@@ -243,6 +243,10 @@ Ctrl+Shift+digit goes to haetty and not to the program in the tab (with the kitt
 | Processes of this tab's session (`x` ends the selected one) | Ctrl+Shift+K | `processes` |
 | Fleet: every machine's sessions and workers, and who waits for you | Ctrl+Shift+F | `fleet` |
 | Git: repositories, their state, log and diffs (read only) | — (palette) | `git` |
+| Devices: pin or unpin the active tab's device in the sidebar's Devices section (`p` on a device row, `*` on the Hosts screen) | — (palette) | `devices_pin` |
+| Files: send to a device… | — (palette) | `transfer_send` |
+| Files: get from a device… | — (palette) | `transfer_get` |
+| Transfers (every transfer of this window; `x` cancels, `t` tries a failed one in a tab) | — (palette) | `transfers` |
 | Workflow graph: this tab's steps in columns by what each waits for (`sidebar-panel = on`; Enter on a step in the panel's Workflow view opens it too) | — (palette) | `workflow_graph` |
 | Save tabs as the set "saved" | — (palette) | `save_tabs` |
 | Open saved tabs | — (palette) | `open_saved_tabs` |
@@ -410,6 +414,11 @@ keybind = ctrl+shift+n=new_tab
 | `sidebar-files` | `true` / `false` — the Files section (files changed in the conversation; a shell tab: git changes) | `true` |
 | `sidebar-workers` | `true` / `false` — the Workers section (orchestrator tasks) | `true` |
 | `sidebar-log` | `true` / `false` — the Log section (the tab's recent events) | `true` |
+| `sidebar-devices` | `true` / `false` — the Devices section under Log (favourite, connected and recent devices; a click goes to the device's tab or connects) | `true` |
+| `transfer-tool` | `auto` / `rsync` / `scp` — what moves files to and from a device (the Hosts screen's `s` and `g`, `haetty transfer`): auto takes rsync when this machine has it, the host's `ssh-host.NAME.shell` is `posix` and the host has it too, else scp; a Windows host always gets scp; no option that deletes is ever passed | `auto` |
+| `sidebar-devices-recent` | `0`–`10` — how many devices connected in the last 14 days the Devices section shows besides the favourites (0: none) | `3` |
+| `sidebar-devices-colors` | `grey` / `color` — the Devices section's dots: grey (default): `●` connected, red `●` only for a question waiting for you, `✗` dropped, `·` off, so an idle screen shows no accent colour (DESIGN §2.2); color: green connected, red dropped or asking | `grey` |
+| `transfer-parallel` | 1–4: how many transfers of one window run at once; the others wait in the list | `2` |
 | `sidebar-fold-empty` | `off` / `on` — with `on`, the sidebar of a tab running agy, OpenCode, Codex or Grok folds away when it has no model, mode, command, file or Git field to show, so the terminal gets the width. It is decided only when you switch to the tab or a window opens, never by something that happens in the tab you are in: a field that arrives later does not unfold it, and the next switch decides again. Ctrl+Shift+S still opens the sidebar over the terminal | `off` |
 | `diff-view` | `auto` / `split` / `stacked` — the diff overlay's layout: auto: side by side from `diff-split-cols` columns on, else stacked; split: side by side; stacked: one column | `auto` |
 | `diff-split-cols` | columns (40–400): the width from which `diff-view = auto` shows the diff side by side | `100` |
@@ -432,6 +441,7 @@ keybind = ctrl+shift+n=new_tab
 | `ssh-host.NAME.dir` | the folder a connection to the SSH host NAME (as the Hosts screen names it) opens in (file only, one line per host) | the remote login folder |
 | `ssh-host.NAME.command` | what `c` on the Hosts screen and `haetty ssh --claude NAME` run on the host NAME, through its login shell (file only, one line per host) | `claude` |
 | `ssh-host.NAME.daemon` | whether haetty may run its own daemon on the host NAME through `haetty bridge` (remote tabs, `haetty remote check NAME`); nothing of haetty is ever started on a host without `yes`, such as an HPC login node (file only, one line per host) | `no` |
+| `ssh-host.NAME.desktop` | whether the Hosts screen offers the desktop of the host NAME: one more row, `desktop`, right under its host row, and Enter on it opens the machine's screen in a tab, view only (no key and no mouse is sent to it); the host also needs `daemon = yes`, and it is the person at that machine who consents to the sharing (file only, one line per host) | `no` |
 | `ssh-host.NAME.shell` | the login shell of the SSH host NAME, which runs the command that starts `haetty bridge` there: `posix` (sh, bash, zsh: Linux, macOS), `cmd` or `powershell` (a Windows host with Windows' own OpenSSH server, whose default shell is cmd; its remote tabs then run `cmd.exe` or `powershell.exe` there instead of `/bin/sh`) (file only, one line per host) | `posix` |
 | `ssh-host.NAME.dispatch` | whether `haetty task new --host auto` and `haetty handoff --host auto` may choose the SSH host NAME (it also needs `daemon = yes`); `--host any:NAME,…` names its hosts and does not need it (file only, one line per host) | `no` |
 | `ssh-host.NAME.max-workers` | how many running workers the SSH host NAME may have before `haetty task new --host any:…` and `haetty handoff --host any:…` leave it out of the choice: a number from 1, or `none` (the choice only; a task sent to NAME by name is never refused for it) (file only, one line per host) | `none` |
@@ -841,7 +851,7 @@ measured). Not done: a shell command with arguments, other shells (fish …), a 
 nested shell (they inherit `PATH` but not the hook), a `.zshrc` that empties `precmd_functions`, a `.bashrc` that
 sets `PROMPT_COMMAND` without keeping the old value, and a `ZDOTDIR` set in `/etc/zsh/zshenv`. Then, as with an
 absolute path or an alias, that `claude` runs without the integration and the sidebar says "claude is running without
-haetty's integration", with the likely reason below it: "PATH, an absolute path or an alias", or "claude-integration is off" when that setting is off (on Linux when that `claude` is the program in front; on Windows when any `claude` runs under the tab's shell, in the foreground or not, never haetty's own proxy or what it started; it is not seen in another console window, in `wsl.exe` or over `ssh`, nor when the process between it and the shell has ended). On Linux the window also tells that case from two others by the foreground `claude`'s command line: one that starts with haetty's own `--settings` file is integrated and waits for its first report, so it gets no line; a command the proxy leaves without haetty's settings on purpose (`remote-control`, `mcp`, `update`, `-p` and the rest of the proxy's list) gets one dim note, "claude <command>: haetty's integration is left out for this command", and the tab keeps a shell tab's look. On Windows those two run under haetty's proxy, which the window never looks into, so they get no line at all. A tab haetty makes without the integration on purpose ("Add a server"'s shell, the command tabs of the Git and Hosts screens) says nothing about a claude in it and keeps its shell look, on both systems. A tab set keeps such a tab's conversation: when haetty starts again it opens the shell and runs
+haetty's integration", with the likely reason below it: "PATH, an absolute path or an alias", or "claude-integration is off" when that setting is off (on Linux when that `claude` is the program in front; on Windows when any `claude` runs under the tab's shell, in the foreground or not, never haetty's own proxy or what it started; it is not seen in another console window, in `wsl.exe` or over `ssh`, nor when the process between it and the shell has ended). On Linux the window also tells that case from two others by the foreground `claude`'s command line: one that starts with haetty's own `--settings` file is integrated and waits for its first report, so it gets no line; a command the proxy leaves without haetty's settings on purpose (`remote-control`, `mcp`, `update`, `-p` and the rest of the proxy's list) gets one dim note, "claude <command>: haetty's integration is left out for this command", and the tab keeps a shell tab's look. On Windows those two get no line when they went through haetty's proxy, which the window never looks into; a `claude -p` or `claude mcp` started past the proxy (by an absolute path) is outside it there and gets the reason line, where Linux shows the dim note. A tab haetty makes without the integration on purpose ("Add a server"'s shell, the command tabs of the Git and Hosts screens) says nothing about a claude in it and keeps its shell look, on both systems. A tab set keeps such a tab's conversation: when haetty starts again it opens the shell and runs
 `claude <its arguments> --resume <id>` in it (`restore-claude = shell`: the shell only). The arguments are the ones
 `claude` was started with (`--model`, `--permission-mode`, `--add-dir`, …) without its first prompt, its resume,
 continue and session-id requests, `--settings` (injected again and merged as always) and values that look like keys
@@ -1388,6 +1398,21 @@ never writes it, never handles a key, password or passphrase, never turns on age
   (`ssh-host.NAME.command`); `/` filters.
 - **`haetty ssh [--claude] HOST`**: a window whose tab is that connection; `haetty ssh --list [--json]` prints the
   Hosts screen's rows.
+- **Moving files** (stage DV2, design/30 §30.3; a proposal, not on `main`): `s` on a Hosts row sends files or folders
+  to that host and `g` gets them from it (palette `Files: send to a device…`, `Files: get from a device…`,
+  `Transfers` for the list). The form has two fields, `from` and `to` (several paths separated by spaces, `"quoted"`
+  when one has a space; ↑/↓ in an empty field goes through the recent folders, kept in the state file `transfers`).
+  Before any byte moves, one `ssh -oBatchMode=yes HOST` checks whether the folder exists, which names exist there and
+  whether the host has `rsync`; a name that exists is never replaced without `y` (`n` keeps it and copies the rest),
+  a missing folder is created only on `y`. The system's `rsync` (`-a`, when both ends have it and the host's
+  `ssh-host.NAME.shell` is `posix`, setting `transfer-tool`) or `scp` (`-r -p`) runs in the background under a
+  terminal of haetty's own, at most `transfer-parallel` (default 2) at once, with no option that deletes. `x`
+  cancels one, Esc closes the form while transfers go on; a failed one (a password, an OTP or a new host key that
+  BatchMode refuses) offers `t`, which runs `haetty transfer … --ask` for it in a plain tab, where ssh can ask you and
+  the names that exist are asked about again. Files dropped on
+  the window (Windows, X11) open the send form with them filled in; Wayland has no drops in winit 0.30, so the form
+  and the palette are the way there. `haetty transfer send|get HOST FROM... TO [--tool auto|rsync|scp] [--keep |
+  --replace] [--create] [--ask]` does the same from a command line.
 - **Per host** (config file only): `ssh-host.NAME.dir = ~/work` (the remote folder a connection opens in),
   `ssh-host.NAME.command = claude --model sonnet` (what `c` runs; default `claude`).
 - **The remote daemon** (from 0.8.0, being built: stages R0–R2): `ssh HOST haetty bridge` carries haetty's daemon
