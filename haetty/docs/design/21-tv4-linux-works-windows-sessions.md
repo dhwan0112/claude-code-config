@@ -133,7 +133,7 @@ Reference frames of the Fleet rows would change in (a) to (c) only.
 
 ## 21.8 Decided 2026-12-29: all six as recommended
 
-The coordinator's question: "결재 87에서 tailnet 연결 동작 (a)–(c)를 권고대로 새 가지에 만들어 push하고, 88에서 TV4의 선택 여섯을 권고대로 정하고, …해도 될까요?" The answer, the person, 2026-12-29, in the coordinator's window, answering its open items "결재 84, 86, 87–89, 90, 91, 92, 93, 94" (the coordinator's numbers; 88 is waiting item 37 here) with "전부 승인".
+The person's answer, 2026-12-29, typed in the coordinator's window: "전부 승인", to the coordinator's report that ended with its open items 84, 86 and 87 to 94 (the coordinator's numbers; 88, TV4's choices, is waiting item 37 here). The wording of the question is not kept; the answer and the items it covered are in the shared session notes on the Windows PC, the coordinator's entry of 2026-12-29 11:36 KST.
 
 1. TS-W and TV4 are two stages; TV4 starts when TS-W's (a) and (b) have passed.
 2. A Windows host with no `ssh-host.NAME.shell` line gets PowerShell, judged by the host's OS; a written line always wins.
