@@ -81,8 +81,8 @@ off by default). Record `docs/history/2026-12-25-ly.md`.
   and the MCP `fleet` tool (asking rows are in "Waiting for you"), and `haetty wait event SESSION --stop|--permission`.
   New tabs answer OSC 7501's probe when it is on.
 - agy: `haetty program-hook agy` is the command for agy's hooks (SessionStart, PreInvocation, PostInvocation,
-  PreToolUse, PostToolUse, Stop), which you add to `~/.gemini/config/hooks.json` yourself (README, "Other agent
-  programs"); haetty never writes it. agy has no hook for a permission question, so an agy tab never asks. `haetty
+  PreToolUse, PostToolUse, Stop), which you add to your project's `.agents/hooks.json` (or to the global
+  `~/.gemini/config/hooks.json`) yourself (README, "Other agent programs"); haetty never writes it. agy has no hook for a permission question, so an agy tab never asks. `haetty
   program-hook PROGRAM [EVENT]` takes `agy` (printing `{}` on stdout, waiting item 105; one-release aliases `haetty
   hook --agy`, `haetty-headless program-hook`, `haetty-headless agy-hook`) and `codex`
   (printing nothing), always exits 0 and reports nothing unless `programs = on` (and for `agy`, no Claude Code child
@@ -119,7 +119,9 @@ off by default). Record `docs/history/2026-12-25-ly.md`.
   time and Git only; Grok and Cursor are recognised by name only. agy fills model, mode, commands and files from
   its hooks (the README's table "What the sidebar shows per program" lists every field read) and, for `--model`,
   `--effort`, `--mode` and `--dangerously-skip-permissions`, from the arguments of the tab's own `agy` process, read
-  once per run of agy (an `--effort` that is not one of agy's levels is not shown); Codex fills model (`model`), mode
+  once per run of agy (an `--effort` that is not one of agy's levels is not shown; with `--mode` and
+  `--dangerously-skip-permissions` both given, `dangerously-skip-permissions` is shown in either order: before, the
+  mode alone was shown and the wider permission was hidden); Codex fills model (`model`), mode
   (`permission_mode`), commands (`tool_input.command` of the shell tool) and files (paths of the edit tools and
   `apply_patch`) from its hooks, kept in the daemon's memory per session (five of each), sent only to your own windows
   as `DaemonMsg::ProgramActivity` (appended last, protocol stays 37), dropped when the session ends or the mark clears,

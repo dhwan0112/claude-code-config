@@ -295,6 +295,7 @@ pub fn split_windows_command_words(command: &str) -> Vec<String> {
 
 pub fn agy_cli_from_args(args: &[String]) -> AgyCli {
     let mut out = AgyCli::default();
+    let mut skips_permissions = false;
     let mut i = 0;
     while i < args.len() {
         let a = args[i].as_str();
@@ -302,8 +303,8 @@ pub fn agy_cli_from_args(args: &[String]) -> AgyCli {
         if a == "--" {
             break;
         }
-        if a == "--dangerously-skip-permissions" && out.mode.is_none() {
-            out.mode = Some("dangerously-skip-permissions".into());
+        if a == "--dangerously-skip-permissions" {
+            skips_permissions = true;
             continue;
         }
         if AGY_VALUE_FLAGS.contains(&a) {
@@ -330,6 +331,9 @@ pub fn agy_cli_from_args(args: &[String]) -> AgyCli {
             "--mode" => out.mode = Some(clean),
             _ => {}
         }
+    }
+    if skips_permissions {
+        out.mode = Some("dangerously-skip-permissions".into());
     }
     out
 }
@@ -575,6 +579,24 @@ mod tests {
         assert_eq!(cli.mode.as_deref(), Some("accept-edits"));
         let skip = agy_cli_from_command("agy --dangerously-skip-permissions");
         assert_eq!(skip.mode.as_deref(), Some("dangerously-skip-permissions"));
+    }
+
+    #[test]
+    fn agy_skipping_permissions_is_shown_over_a_mode_given_beside_it_in_either_order() {
+        for line in [
+            "agy --dangerously-skip-permissions --mode plan",
+            "agy --mode plan --dangerously-skip-permissions",
+            "agy --mode=plan --model Carbon --dangerously-skip-permissions --effort high",
+            "agy --dangerously-skip-permissions --mode plan --mode accept-edits",
+        ] {
+            let cli = agy_cli_from_command(line);
+            assert_eq!(cli.mode.as_deref(), Some("dangerously-skip-permissions"), "{line}");
+        }
+        let both = agy_cli_from_command("agy --mode=plan --model Carbon --dangerously-skip-permissions --effort high");
+        assert_eq!((both.model.as_deref(), both.effort.as_deref()), (Some("Carbon"), Some("high")));
+        assert_eq!(agy_cli_from_command("agy --mode plan").mode.as_deref(), Some("plan"));
+        let after_the_end = agy_cli_from_command("agy --mode plan -- --dangerously-skip-permissions");
+        assert_eq!(after_the_end.mode.as_deref(), Some("plan"));
     }
 
     #[test]
