@@ -358,7 +358,7 @@ A window that is unmapped and mapped again is painted in full (issue #1, fixed i
 remote-install.sh
 ```
 
-`haetty remote install HOST [--activate]` (stage R5, `design/14 §14.8`) against an isolated sshd (127.0.0.1, its own keys, known_hosts and ssh config through `HAETTY_SSH_CONFIG`) whose logins start in a fake remote `HOME` under the run folder, with a fake `uname` first in the remote PATH. The installing haetty is a test build (`--features update-test`: it trusts the TEST-ONLY key and CA) that reports 0.90.1 at a known commit; a local HTTPS release server serves that exact release, signed. Checks:
+`haetty remote install HOST [--activate]` (stage R5, `design/14 §14.8`) against an isolated sshd (127.0.0.1, its own keys, known_hosts and ssh config through `HAETTY_SSH_CONFIG`) whose logins start in a fake remote `HOME` under the run folder, with a fake `uname` first in the remote PATH. Before it replaces `HOME` it keeps the real home's rustup, cargo and zig caches (`RUSTUP_HOME`, `CARGO_HOME`, `ZIG_GLOBAL_CACHE_DIR`), so its builds fetch nothing: with an empty zig cache a build fetched libghostty's dependencies from the network and once stalled for 3 h. The installing haetty is a test build (`--features update-test`: it trusts the TEST-ONLY key and CA) that reports 0.90.1 at a known commit; a local HTTPS release server serves that exact release, signed. Checks:
 
 - Linux x86_64 with Enter copies the files into `~/.local/opt/haetty/<version>-<commit>/` of the fake home (sha256 equal, `INSTALLED`, read-only folder) and sets the link;
 - a second run over another link leaves it; `--activate` moves it;
