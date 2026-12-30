@@ -770,7 +770,7 @@ fn agy_model_and_mode_reach_a_control_client_only_without_setting_claude_state()
     let dir = tmp("agy-model-mode");
     let ep = start(&dir);
     let gui = Client::connect(&ep, Role::Control, "gui").unwrap();
-    let id = gui.create(sleeper()).unwrap();
+    let id = gui.create(sleeper_named(&dir, "agy")).unwrap();
     gui.set_observable(&id, true).unwrap();
     let control = gui.attach(&id, None).unwrap();
     let watcher = Client::connect(&ep, Role::Observe, "watcher").unwrap();
@@ -869,7 +869,7 @@ fn agy_cli_persists_across_hooks_clears_stale_effort_and_rebuilds_mode_on_fast_r
         },
     );
 
-    let shell_tab = gui.create(sleeper()).unwrap();
+    let shell_tab = gui.create(sleeper_named(&dir.join("shell"), "agy")).unwrap();
     let shell_watch = gui.attach(&shell_tab, None).unwrap();
     report(
         &rep,
@@ -1033,7 +1033,7 @@ fn agy_commands_reach_a_control_client_only_and_leave_no_trace_in_logs_or_files(
     let dir = tmp("agy-commands");
     let ep = start(&dir);
     let gui = Client::connect(&ep, Role::Control, "gui").unwrap();
-    let id = gui.create(sleeper()).unwrap();
+    let id = gui.create(sleeper_named(&dir, "agy")).unwrap();
     gui.set_observable(&id, true).unwrap();
     let control = gui.attach(&id, None).unwrap();
     let watcher = Client::connect(&ep, Role::Observe, "watcher").unwrap();
@@ -1093,7 +1093,7 @@ fn agy_files_reach_a_control_client_only_and_leave_no_trace_in_logs_or_files() {
     let dir = tmp("agy-files");
     let ep = start(&dir);
     let gui = Client::connect(&ep, Role::Control, "gui").unwrap();
-    let id = gui.create(sleeper()).unwrap();
+    let id = gui.create(sleeper_named(&dir, "agy")).unwrap();
     gui.set_observable(&id, true).unwrap();
     let control = gui.attach(&id, None).unwrap();
     let watcher = Client::connect(&ep, Role::Observe, "watcher").unwrap();
