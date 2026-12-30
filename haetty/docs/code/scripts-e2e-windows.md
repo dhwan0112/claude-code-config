@@ -238,6 +238,13 @@ The fake `claude.exe` writes, per process, `$W\fake\in\<pid>.args` (one argument
 
 Nothing here reads or writes the clipboard; `Clip-Seq` reads only its sequence number, which changes whenever any program writes it.
 
+### `scripts/e2e/windows/shared-read.ps1`
+
+Dot-sourced after `kit.ps1` by `messages.ps1`, `lessons.ps1`, `orchestrator.ps1` and `panel.ps1`, for checks that read a file again and again with `Wait-Until`.
+
+- `Read-Shared PATH`, `Shared-Lines PATH`: the text, or the lines that are not empty, of a file that another program writes. The file is opened so that the writer can go on writing, renaming and replacing it: `[IO.File]::ReadAllText` keeps a writer out while it reads, which would end the fake claude's reader thread. A file that is missing or cannot be read gives an empty text, so a check for something that must be absent also needs a sign that the file was read.
+- `$SlowMs`: 30 s, the time limit of those waits. A wait ends as soon as its condition holds, so the limit costs time only in a run that fails.
+
 ### `scripts/e2e/windows/lessons.ps1`
 
 Hand corrections to checks, end to end (Linux `lessons.sh`; stage PL, record `docs/history/2026-12-01-pl.md`).
