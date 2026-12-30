@@ -15,7 +15,8 @@ Record `docs/history/2026-12-30-tailnet-link.md`.
   `haetty tailnet deny`, this happens at the daemon's next re-read of its settings: up to 30 s after the file changes
   for an open connection, and up to about 60 s for one that was being made at that moment (it is closed at the re-read
   after). Once a live connection is refused, its further input is ignored at once and the socket is shut down within
-  5 s even if the client does not read.
+  5 s even if the client does not read. On Windows this also holds for a client that sends nothing more: closing a
+  socket does not wake a read that waits there, so the daemon cancels it (the 60 s write limit above gains the same).
 
 ## After 0.13.0, on `main`, not released: the tailnet listener and `tailnet-setup` on Windows (stage WTN)
 

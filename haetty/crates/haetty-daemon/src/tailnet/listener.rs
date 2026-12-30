@@ -113,7 +113,7 @@ fn reap(shared: &Shared, settings: &Settings, current: Option<&Current>) {
             let sock = l.sock.clone();
             let _ = std::thread::Builder::new().name("haetty-tailnet-refused".into()).spawn(move || {
                 std::thread::sleep(REFUSED_WITHIN);
-                let _ = sock.shutdown(Shutdown::Both);
+                haetty_proto::transport::end_tcp(&sock);
             });
         }
     }

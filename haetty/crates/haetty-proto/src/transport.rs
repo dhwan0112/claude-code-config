@@ -454,6 +454,16 @@ impl Drop for Pipes {
     }
 }
 
+pub fn end_tcp(s: &std::net::TcpStream) {
+    let _ = s.shutdown(std::net::Shutdown::Both);
+    #[cfg(windows)]
+    {
+        use std::os::windows::io::AsRawSocket;
+        // SAFETY: `s` keeps the socket open for the call, and a null OVERLAPPED names all its pending I/O.
+        unsafe { windows_sys::Win32::System::IO::CancelIoEx(s.as_raw_socket() as _, std::ptr::null()) };
+    }
+}
+
 struct SharedTcp(Arc<std::net::TcpStream>);
 
 impl Read for SharedTcp {
@@ -507,9 +517,7 @@ impl Stream {
     pub fn tcp_shared(s: Arc<std::net::TcpStream>) -> Stream {
         let tcp = s.clone();
         let (r, w, end) = (SharedTcp(s.clone()), SharedTcp(s.clone()), s);
-        let ender: Box<dyn FnOnce() + Send> = Box::new(move || {
-            let _ = end.shutdown(std::net::Shutdown::Both);
-        });
+        let ender: Box<dyn FnOnce() + Send> = Box::new(move || end_tcp(&end));
         let p = Pipes {
             r: Mutex::new(Box::new(r)),
             w: Mutex::new(Some(Box::new(w))),
