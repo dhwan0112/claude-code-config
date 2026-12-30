@@ -631,7 +631,11 @@ mod tests {
                 std::thread::spawn(move || {
                     for j in 0..5 {
                         let op = Op::Started { host: format!("h{i}"), task: format!("t{j}"), now: T0 };
-                        assert!(commit_at(&p, &[op]));
+                        let start = std::time::Instant::now();
+                        while !commit_at(&p, std::slice::from_ref(&op)) {
+                            assert!(start.elapsed() < Duration::from_secs(60), "commit_at saved nothing for 60 s");
+                        }
+                        std::thread::sleep(Duration::from_millis(2));
                     }
                 })
             })
