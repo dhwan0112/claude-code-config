@@ -133,7 +133,7 @@ Reference frames of the Fleet rows would change in (a) to (c) only.
 
 ## 21.8 Decided 2026-12-29: all six as recommended
 
-The person's answer, 2026-12-29, typed in the coordinator's window: "전부 승인", to the coordinator's report that ended with its open items 84, 86 and 87 to 94 (the coordinator's numbers; 88, TV4's choices, is waiting item 37 here). The wording of the question is not kept; the answer and the items it covered are in the shared session notes on the Windows PC, the coordinator's entry of 2026-12-29 11:36 KST.
+The person approved all six on 2026-12-29: "전부 승인", typed in the coordinator's window in answer to the coordinator's report that ended with its open items 84, 86 and 87 to 94 (the coordinator's numbers; 88, TV4's choices, is waiting item 37 here). The wording of the question is not kept.
 
 1. TS-W and TV4 are two stages; TV4 starts when TS-W's (a) and (b) have passed.
 2. A Windows host with no `ssh-host.NAME.shell` line gets PowerShell, judged by the host's OS; a written line always wins.
