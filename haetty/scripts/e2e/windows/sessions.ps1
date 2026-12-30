@@ -302,7 +302,7 @@ Set-SessionsProfile
 New-Transcripts
 Test-SessionsCli
 [void](New-Fakes)
-"worker-command = $W\bin\claude.exe`nsidebar = false" | Set-Content "$W\cfg\config" -Encoding ascii
+"worker-command = $W\bin\claude.exe`nsidebar = hide" | Set-Content "$W\cfg\config" -Encoding ascii
 $C3 = Cid 3; $C4 = Cid 4; $C6 = Cid 6
 Open-Gui 160 32 "cmd.exe" @("/k") ($script:Folders[2])
 if ((Running-Count) -eq 1) { Ok "a window with a cmd tab in the project gamma" } else { Bad "window" "$(Running-Count) running sessions" }
@@ -330,7 +330,7 @@ if (Args-With @("--fork-session", "--resume", $C4)) { Ok "f forks: --resume ID -
 
 $starts = (Args-Files).Count
 Open-Browser; Filter-To (Id-Start $GAMMA); Keys "{ENTER}" 1000
-if ((Running-Count) -eq 3 -and (Args-Files).Count -eq $starts) { Ok "Enter on integration off goes to the shell tab that runs it" } else { Bad "unintegrated enter" "$(Running-Count) running sessions, $((Args-Files).Count) claude starts of $starts" }
+if ((Wait-Until { (Running-Count) -eq 3 } 10000) -and (Args-Files).Count -eq $starts) { Ok "Enter on integration off goes to the shell tab that runs it" } else { Bad "unintegrated enter" "$(Running-Count) running sessions, $((Args-Files).Count) claude starts of $starts" }
 
 Open-Browser; Filter-To (Id-Start $C6); Keys "d"
 if (Wait-Log "sessions: last change shown (+1 -1)") { Ok "d: the last Edit of its transcript (a Windows file path) in the diff screen" } else { Bad "d" (Log-Tail "sessions:") }
