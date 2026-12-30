@@ -1,5 +1,36 @@
 # Changelog
 
+## After 0.13.0, on `main`, not released: `haetty remote install` to a Windows host
+
+No protocol change, no screen, no protected file. Design `design/14-remote-daemon.md` §14.15; record
+`docs/history/2026-12-29-remote-install-win.md` (decision 7 reopened on 2026-12-29, the person's answers W1 to W4).
+
+**New: a Windows host as a `remote install` target.**
+- For a host with Windows' own OpenSSH and `ssh-host.NAME.shell = cmd` or `powershell` (and, as for every install,
+  `ssh-host.NAME.daemon = yes`): Windows 10 1809 or later on x86_64. The release's signed `x86_64-windows` zip goes
+  into `%LOCALAPPDATA%\Programs\haetty\<version>-<commit>\` (read-only files, `INSTALLED`), the layout the in-app
+  updater and the bridge already use; `current` is set only when there is none, or with `--activate`.
+- Each step is one `powershell -EncodedCommand` line, so it works whether that OpenSSH runs commands through `cmd.exe`
+  or PowerShell; the files go through standard input and their sha256 is checked here.
+- Nothing is elevated, started, registered or stopped there, and `PATH`, the Start menu and the registry stay as
+  they are. The plan says what a daemon started over ssh lacks (Windows credentials), and on an administrator
+  account that it runs elevated.
+
+- A rename on the host is tried again for 2 s when another program (an antivirus scan) holds the file, and a failed
+  `--activate` swap puts the old `current` back. A PowerShell error that arrives as CLIXML is shown as its text.
+
+**Changed.**
+- With `shell = posix` on a host that answers like cmd or PowerShell (Windows PowerShell 5.1 included), the install
+  stops and names the setting; any other failure of that probe but ssh's own names the setting as a possibility.
+- A Windows answer to `uname -sm` (a POSIX sshd on Windows: MSYS, Cygwin) is refused as not served, no longer as
+  "not yet (PW)".
+
+Windows: the step scripts ran under Windows PowerShell 5.1 and PowerShell 7 on the Windows PC, and haetty's own ssh path
+ran against a fake Windows host there (Git's sshd with cmd and PowerShell logins, code page 949 included); the record
+has the numbers. Unverified: a host with Windows' own OpenSSH server, an administrator account, the daemon started
+after an install, the UTF-8 line in a process with no console, and a cmd host set to `shell = posix` under code page
+949, whose cmd error stays garbled (no script has started yet).
+
 ## After 0.13.0, on `main`, not released: the window names an ignored config line; `on` and `off` for booleans
 
 - A line of the config file that haetty ignores was only logged. The window now names it in the bottom row, without its

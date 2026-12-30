@@ -1431,9 +1431,16 @@ never writes it, never handles a key, password or passphrase, never turns on age
   host that command reaches `cmd.exe` as one argument quoted the way Windows programs read theirs, so a double quote
   in it arrives as `\"`, which `cmd.exe` does not read as a quote: write it without double quotes there, or use
   `powershell`. A Windows host
-  behind a POSIX sshd (MSYS, Cygwin) has no `/bin/sh` for a remote tab either: not served. A Windows host is
-  bridge-only: `haetty remote install` installs only on Linux x86_64 and refuses any other host, so install haetty
-  on a Windows host yourself. On Windows, when haetty has no console of its own, `haetty remote check` runs ssh without a
+  behind a POSIX sshd (MSYS, Cygwin) has no `/bin/sh` for a remote tab either: not served. `haetty remote install`
+  installs on Linux x86_64, and on a Windows host (Windows 10 1809 or later, x86_64) with Windows' own OpenSSH and
+  `ssh-host.NAME.shell = cmd` or `powershell`: it copies the release into `%LOCALAPPDATA%\Programs\haetty\<version>-
+  <commit>\` and sets the `current` junction there only when there is none (or with `--activate`, which also changes
+  the version that host's Start-menu haetty starts). It never elevates, and leaves `PATH`, the Start menu and the
+  registry alone. A daemon that a remote tab starts on a Windows host over ssh runs with the key login's token: its
+  tabs have no Windows credentials (no Credential Manager for an https git remote, no network shares), and the
+  person's own window on that host joins the same daemon while it runs; on an administrator account it runs elevated,
+  and that window may not reach it (not yet checked on a real host). With `shell = posix` on such a host the install
+  stops and names the setting. On Windows, when haetty has no console of its own, `haetty remote check` runs ssh without a
   window and so cannot ask a passphrase, a password or a host key: it gives up after 30 s and says to connect once
   with `ssh HOST` in a terminal, or to use ssh-agent.
 - **The remote shell** gets `COLORTERM=truecolor` and `TERM_PROGRAM=haetty` without any server setting: haetty's

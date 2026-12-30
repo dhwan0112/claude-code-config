@@ -66,6 +66,9 @@ numbers the items had; this record is where each answered one is now.
 | 12 | F1 (a silent console under heavy load, 3 of 320) and the console inheritance race: accept as known, keep the count in the soak | no stage; a line of section B (the soak keeps the count) |
 | 13 | `integration off` on Windows (the line "a claude runs under this tab's shell"), as proposed | a line of section A: a stage (Toolhelp snapshot on a worker thread, DESIGN wording, a Windows frame) |
 
+C7 was reopened on 2026-12-29 towards the change, in the person's words "바꾸는 방향으로 설계 재고 승인":
+[2026-12-29-remote-install-win.md](2026-12-29-remote-install-win.md).
+
 ## 9. Windows: a notification when the window is unfocused
 
 - Question (2026-12-17): whether Windows gets one and which kind: (a) a tray balloon (`Shell_NotifyIconW` with

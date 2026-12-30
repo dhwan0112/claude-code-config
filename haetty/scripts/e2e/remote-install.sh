@@ -127,7 +127,7 @@ OUT=$(printf '\n' | inst test-r)
 echo "$OUT" | grep -q "aarch64: only Linux x86_64" && [ -z "$(copied)" ] && ok "aarch64 is refused with its reason; nothing copied" || bad "aarch64" "$OUT / $(copied)"
 echo "MINGW64_NT-10.0 x86_64" > $W/uname-answer
 OUT=$(printf '\n' | inst test-r)
-echo "$OUT" | grep -q "a Windows remote: not yet (PW)" && [ -z "$(copied)" ] && ok "a Windows answer is refused as not yet (PW)" || bad "windows" "$OUT"
+echo "$OUT" | grep -q "a Windows host behind a POSIX sshd (MSYS, Cygwin) is not served" && [ -z "$(copied)" ] && ok "a Windows answer behind a POSIX sshd is refused as not served" || bad "windows" "$OUT"
 echo "Linux x86_64" > $W/uname-answer
 
 echo "glibc 2.1" > $W/getconf-answer
