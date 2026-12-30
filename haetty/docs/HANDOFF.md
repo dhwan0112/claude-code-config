@@ -33,7 +33,8 @@ Stages:
   TV1 with TV2), TV2, MW1 (merged 12-27, `9b7a872`); 0.13.0's candidate `efac9f6` passed
   ([record](history/2026-12-27-rel130.md)); batches 1 and 1.5 merged 12-28 ([record](history/2026-12-27-batch1.md));
   batch 2 (layout, orch) merged 12-28 ([record](history/2026-12-28-batch2.md)); batch 3 (rcproxy, close-noresize,
-  G6A) 12-29 ([record](history/2026-12-29-batch3.md)); batch 4 12-29 ([record](history/2026-12-29-batch4.md)); batch 5 (devices, RD1) 12-29 ([record](history/2026-12-29-batch5.md)).
+  G6A) 12-29 ([record](history/2026-12-29-batch3.md)); batch 4 12-29 ([record](history/2026-12-29-batch4.md));
+  batch 5 (devices, RD1; protocol 39) 12-29 ([record](history/2026-12-29-batch5.md)).
   Fixes to a released version: SELF-HOSTING "Releases". Open for the person:
   [waiting-for-person.md](waiting-for-person.md), "Open".
 - **Done:** to TS, D29 to F, G1–G5 ([list](history/2026-12-27-handoff-done.md)).
@@ -47,15 +48,15 @@ Stages:
   10. **PW** below: moved to now by the person (2026-12-02), on the Windows PC; kramers merges its branches.
   Versions: each candidate takes the next number.
 - **PW: what is left on Windows** (the Windows PC; branches `windows/<date>-<stage>`, merged by kramers).
-  Merged up to batch 4 ([record](history/2026-12-29-batch4.md), no Rust). On batch 3's tip `02e79e63` on
-  Windows: 1900 unit and 231 integration tests, 45 e2e scripts (1155 checks), 0 failed; not run: `soak`, `update`, `remote-install`,
+  Merged up to batch 5 (`85749648`; on Windows 2027 unit tests, `git-remote`, `panel`, `panel-prog` and `git`: 0 failed).
+  On batch 3's tip `02e79e63` on Windows: 1900 unit and 231 integration tests, 45 e2e scripts (1155 checks), 0 failed; not run: `soak`, `update`, `remote-install`,
   `bridge-measure`, a real claude, the scripts that need the desktop in use.
-  - Reference frames: every Linux scene has its Windows frame (`392c8dd8`, `9bcce866`).
-  - Pushed, not merged: `windows/2026-12-29-` `intoff-r` (`integration off`; it shows only with
-    `window-pid`), `choices-r` (tray balloon, `copy-on-select`), `sshlink-r`, `win-old3` (these but `window-pid`,
-    stacked), `tn-r` (the tailnet listener), `remote-install-win-ps1` (a Windows host as a `remote install` target),
-    `frames-desk21`, `tasks-parallel-test`, `twin-git-remote`, `twin-panel`, `twin-panel-prog`, `twin-measure-panel`.
-  - Twin still missing: `tailnet.sh` (after `tn-r`); which scripts need none and why:
+  - Reference frames: every Linux scene has its Windows frame (`tabs-console-host` is Windows' own).
+  - **Open branches, what each waits for, and what the person checks:**
+    [the list of 2026-12-29](history/2026-12-29-open-branches.md) (the 19 in work at batch 5, not every unmerged one; read the tips again).
+  - Do not run haetty-pty's unit tests at `windows/2026-12-19-sshlink`, `win-old3` `9e272b10` or `sshlink-r`
+    `cdb98615`: one starts programs without a bound ([pitfalls.md](pitfalls.md)). `38baf1ad` and `dfa86de0` are bounded.
+  - Twin still missing: `tailnet.sh` (after `haetty/tailnet-link`); which scripts need none and why:
     [windows-left](history/2026-12-17-windows-left.md) section B.
   - Left: the catch-up on a build of the final tip by the person (`windows-catchup.ps1`, which refuses to start
     under Claude Code); a display scale other than 100 %; `handoff --to new-window` in a window; a real night of `tools/overnight-soak.ps1` (a major candidate only); a soak's `band:` grid against `status
@@ -67,7 +68,7 @@ Stages:
     host…" (`ssh.exe` and a POSIX shell on the remote), TS's tailnet way with `tailnet-listen = on`
     (Enter on a device row: the tab, its `ts` mark, the refusal line, the ssh bridge after a refusal, a reopened tab
     set, sleep and wake). The remote side's listener, LocalAPI pipe, Wintun address and Task Scheduler entry are on
-    `windows/2026-12-29-tn-r`; its firewall prompt is unchecked ([history/2026-12-13-ts.md](history/2026-12-13-ts.md)).
+    `haetty/tailnet-link`; its firewall prompt is unchecked ([history/2026-12-13-ts.md](history/2026-12-13-ts.md)).
   - TM: checked by `processes.ps1` in a window (PW6), and since `windows/2026-12-17-wc` the rows carry command
     lines as on Linux. By hand still: in a cmd tab, `x` on a child, the `top` row, Esc.
   - R8, AD, P9: frames, Windows load and memory, `dispatch.ps1`, R8's tests on Windows: `windows/2026-12-18-parity`
