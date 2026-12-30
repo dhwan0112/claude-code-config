@@ -7,7 +7,11 @@ branches marked `batch 6` below (`panel-prog-end`, `panel-fps`, `twin-panel-prog
 finished and pushed (`window-claude-kind` `c189d8a9`, `tailnet-link` `e86f3ccc`, `remote-install-win` `64b73ab0`,
 `gate-tests-fair` `a9395905`, `rd2-r` `956adc56`, `north-star-1229` `13f0d89d`, `sessions-wait` `0d3513fa`,
 `e2e-zig-cache` `a3a9b06c`); and `e2e-deadline` `bc67c3a7`, `rollback-start` `02e6de94` and `agy-sidebar` `e4a62f38`
-passed their Linux checks. The table below is the 2026-12-29 snapshot as written. The tips were read from origin; what each branch waits
+passed their Linux checks. **2026-12-31 update ([2026-12-31-batch7.md](2026-12-31-batch7.md)):** `rd2-r` (protocol 40),
+`remote-install-win`, `taskbar-current` + `rollback-start`, `dispatch-lock-pid`, `shell-integration-note`,
+`e2e-zig-cache`, `sessions-wait`, `gate-tests-fair`, `e2e-sidebar`, `e2e-deadline`, `update-quiet`, `history-clean`,
+`handoff-stable` and `north-star-1229` + `north-star-followup` are now on `main` (batch 7); the remaining open branches
+below wait for their real-device, IME, tray, Tailscale, security-key or agy checks. The table below is the 2026-12-29 snapshot as written. The tips were read from origin; what each branch waits
 for is the coordinating session's word of that evening. "Decision N" is that session's number, not one of
 `waiting-for-person.md`'s. Every merge into `main` waits for the person's word unless the table says that it was given.
 

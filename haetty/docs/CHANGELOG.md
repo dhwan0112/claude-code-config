@@ -1,5 +1,15 @@
 # Changelog
 
+## After 0.13.0, on `main`, not released: keyboard and mouse input to a shown X11 desktop (stage RD2, protocol 40)
+
+**New: keyboard and mouse input to a shown X11 Linux desktop** (stage RD2, `design/29-remote-desktop-input.md`, record
+`docs/history/2026-12-27-rd2.md`). Off by default on both sides: the viewer sets `ssh-host.NAME.desktop-input = yes` and
+the shown machine sets `desktop-input = on`. In a desktop tab, `Ctrl+Shift+I` arms input (`input on · Ctrl+Shift+I to stop`
+in dim text) and a focus, tab or pane change, `Ctrl+Shift+I` again or 10 minutes idle turns it off at once. While any
+session of that daemon on the shown machine has an open permission question or Claude works, input is refused and never
+re-arms itself. Keys follow the active XKB group on X11 (`x11rb` `xkb`, +28 KiB stripped); Wayland portal input is not
+enabled yet. Protocol 40 (39 and older refuse it).
+
 ## After 0.13.0, on `main`, not released: dispatch marks are not lost without a word
 
 **Fixed: `haetty dispatch` no longer drops its marks silently** (waiting item 105, the person 2026-12-29). When the
