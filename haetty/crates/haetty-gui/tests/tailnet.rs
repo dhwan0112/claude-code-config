@@ -1508,8 +1508,10 @@ fn refused_clients_that_send_nothing_more_are_gone_within_the_deadline() {
     rig.wait_log("tailnet: closed (writer): not allowed");
     let refused = Instant::now();
     wait_attached(&local, &calm, 0);
-    std::thread::sleep(Duration::from_secs(2).saturating_sub(refused.elapsed()));
-    assert_eq!(attached_to(&local, &big), 1, "the writes to the stuck client were not blocked");
+    if cfg!(windows) {
+        std::thread::sleep(Duration::from_secs(2).saturating_sub(refused.elapsed()));
+        assert_eq!(attached_to(&local, &big), 1, "the writes to the stuck client were not blocked");
+    }
     wait_attached(&local, &big, 0);
     assert!(refused.elapsed() < Duration::from_secs(10), "gone {:?} after the refusal", refused.elapsed());
     drop((stuck, idle));

@@ -105,5 +105,10 @@ On Windows: `tests/tailnet.rs` 42 passed, 0 failed, 1 ignored; `haetty-daemon --
 32 passed; clippy of the three crates clean. **Linux: not run.** The `CancelIoEx` call is `cfg(windows)`; elsewhere
 `end_tcp` is the same `shutdown(Both)` as before.
 
+The test's look at 2 s (`32c99482`: the blocked client is still attached) holds only on Windows, and it failed on
+Linux in the trial of the eighth batch. On Linux `reap`'s `shutdown(Read)` wakes the reader at once, so the client
+leaves the attached count whether or not its writes are blocked; the blocked write itself ends with `end_tcp` after 5 s,
+which the count does not show there. The look is now made on Windows only.
+
 Not changed: a client that keeps sending after the refusal and reads only later does not see the reason on Windows (the
 connection is reset, 10053); it was so before `fbe21869` too. One that reads gets it.
