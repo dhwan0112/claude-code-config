@@ -57,3 +57,4 @@ grep -qE "4711|4712" $W/gui.log $W/state/*.log 2>/dev/null && bad "command lines
 kill $GP 2>/dev/null; haetty_reap 20 $GP
 haetty_stop_daemon "$BIN"
 echo "TOTAL procsrun: $P passed, $F failed"
+exit $((F > 0))

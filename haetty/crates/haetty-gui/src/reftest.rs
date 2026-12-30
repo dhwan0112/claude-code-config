@@ -1155,6 +1155,7 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
     out.extend(refpanes::scenes().into_iter().map(|(n, s)| (n, s, None, None)));
     out.extend(refstrip::scenes().into_iter().map(|(n, s)| (n, s, None, None)));
     out.extend(refpanel::scenes().into_iter().map(|(n, s)| (n, s, None, None)));
+    out.extend(deviceslook::scenes().into_iter().map(|(n, s)| (n, s, None, None)));
     out
 }
 
@@ -1167,6 +1168,9 @@ mod refstrip;
 
 #[path = "reftabs.rs"]
 mod reftabs;
+
+#[path = "deviceslook.rs"]
+mod deviceslook;
 
 const SELECT_LINES: [&str; 6] = [
     "$ echo 안녕하세요 hello-world",

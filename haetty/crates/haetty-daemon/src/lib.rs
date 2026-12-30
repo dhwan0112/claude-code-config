@@ -1,6 +1,8 @@
 mod corrections;
 mod desktop;
 mod gitq;
+#[cfg(test)]
+mod handover;
 mod health;
 mod ide;
 mod log_file;
@@ -87,6 +89,8 @@ enum Ev {
     Ide(SessionId, ide::IdeEv),
     Desktop(String, desktop::DeskEv),
     Opencode(opencode::Msg),
+    #[cfg(test)]
+    HandOver(handover::Step),
 }
 
 const MAX_HELD: usize = 8;
@@ -336,6 +340,8 @@ pub fn run_gated(
         }
     }
     let (tx, rx) = unbounded::<Ev>();
+    #[cfg(test)]
+    let _door = handover::Door::open(&cfg.endpoint.0, &tx);
     let atx = tx.clone();
     let ids = Arc::new(AtomicU64::new(1));
     let tailnet = settings.map(|s| tailnet::start(s, tx.clone(), ids.clone()));
@@ -390,6 +396,8 @@ pub fn run_gated(
         hours_path: cfg.state_dir.join(messages::HOURS_FILE),
         desktops: desktop::Desks::new(&cfg.state_dir),
         desk_input: desktop::DeskInput::new(&cfg.state_dir),
+        #[cfg(test)]
+        routes: HashMap::new(),
     };
     d.event("daemon_start", "", &[("pid", &std::process::id().to_string())]);
     d.run(rx, cfg.idle_exit);
@@ -577,6 +585,8 @@ struct Daemon {
     hours_path: PathBuf,
     desktops: desktop::Desks,
     desk_input: desktop::DeskInput,
+    #[cfg(test)]
+    routes: HashMap<SessionId, handover::Route>,
 }
 
 impl Daemon {
@@ -786,6 +796,8 @@ impl Daemon {
             Ev::Ide(sid, e) => self.ide_event(sid, e),
             Ev::Desktop(desk, e) => self.desktop_event(&desk, e),
             Ev::Opencode(m) => self.opencode_msg(m),
+            #[cfg(test)]
+            Ev::HandOver(step) => self.hand_over(step),
         }
     }
 
@@ -1691,6 +1703,8 @@ impl Daemon {
             Ok(session) => {
                 let events = session.events.clone();
                 let tx = self.tx.clone();
+                #[cfg(test)]
+                let tx = self.routed(id, tx);
                 let sid = id.to_string();
                 let _ = std::thread::Builder::new().name(format!("haetty-sess-{id}")).spawn(move || {
                     for e in events {
@@ -1851,6 +1865,8 @@ impl Daemon {
         }
         if let Some(mut s) = self.sessions.remove(session) {
             s.drop_settings_file();
+            #[cfg(test)]
+            self.routes.remove(session);
             if let Some(f) = s.lat.summary() {
                 self.log_latency(session, f);
             }

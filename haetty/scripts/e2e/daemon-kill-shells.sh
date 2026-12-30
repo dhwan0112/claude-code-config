@@ -64,3 +64,4 @@ kill $GP $GP2 2>/dev/null; haetty_reap 20 $GP $GP2
 for p in $ALL; do [ -d /proc/$p ] && kill -KILL $p 2>/dev/null; done
 haetty_stop_daemon "$BIN"
 echo "TOTAL killshells: $P passed, $F failed"
+exit $((F > 0))

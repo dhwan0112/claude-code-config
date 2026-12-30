@@ -14,6 +14,8 @@ mod coord;
 mod damage;
 mod deskinput;
 mod deskview;
+mod devices;
+mod devicestore;
 mod diffview;
 mod dispatch;
 mod dispatchrun;
@@ -92,6 +94,10 @@ mod tailnetcli;
 mod tasks;
 mod titlebar;
 mod tokens;
+mod transfer;
+mod transferrun;
+mod transferstore;
+mod transferview;
 mod tsfind;
 mod tsway;
 mod ui;
@@ -165,6 +171,7 @@ pub const SUBCOMMANDS: &[&str] = &[
     "ssh",
     "bridge",
     "remote",
+    "transfer",
     "orch",
 ];
 pub const IMPLEMENTED: &[&str] = &[
@@ -201,6 +208,7 @@ pub const IMPLEMENTED: &[&str] = &[
     "ssh",
     "bridge",
     "remote",
+    "transfer",
     "orch",
 ];
 
@@ -241,6 +249,7 @@ pub enum Command {
     Hosts(Vec<String>),
     Mcp(Option<String>),
     McpAdmin(mcp::Admin),
+    Transfer(transfer::Cli),
     Orch(Box<orchcli::Cmd>),
 }
 
@@ -443,6 +452,7 @@ fn parse_command(args: Vec<String>) -> Result<Command, String> {
             _ => Err("usage: haetty remote check HOST | haetty remote install HOST [--activate] | haetty remote tailnet-setup"
                 .into()),
         },
+        Some("transfer") => transfer::parse_cli(&args[1..]).map(Command::Transfer),
         Some("mcp") if args.len() == 1 => Ok(Command::Mcp(None)),
         Some("mcp") if args.len() == 3 && args[1] == "--tasks" && mcptask::name_ok(&args[2]) => {
             Ok(Command::Mcp(Some(args[2].clone())))
@@ -990,6 +1000,18 @@ fn main() {
                 &mut std::io::stdout(),
             );
             std::process::exit(code)
+        }
+        Command::Transfer(t) => {
+            init_log(None);
+            let path = haetty_proto::paths::config_dir().join("config");
+            let mut c = config::Config::default();
+            if let Ok(text) = std::fs::read_to_string(&path) {
+                c.apply_file(&text, &mut keymap::Keymap::default());
+            }
+            #[cfg(windows)]
+            windows_console(false);
+            let stdin = std::io::stdin();
+            std::process::exit(transferrun::cli(&t, &c, &mut stdin.lock()))
         }
         Command::RemoteTailnetSetup => {
             init_log(None);

@@ -79,6 +79,7 @@ impl Win {
             (Section::Files, self.cfg.sidebar_files),
             (Section::Workers, self.cfg.sidebar_workers),
             (Section::Log, self.cfg.sidebar_log),
+            (Section::Devices, self.cfg.sidebar_devices),
         ]
         .into_iter()
         .filter(|(_, on)| !on)
@@ -395,6 +396,7 @@ impl Win {
             Hit::Note => self.open_note(),
             Hit::Lessons => self.open_lessons(),
             Hit::Summary(path) => self.open_text_file(&path),
+            Hit::Device(key) => self.device_go(&key, self.mods.shift_key()),
         }
         self.full = true;
         self.recompose();
@@ -429,6 +431,11 @@ impl Win {
                     if !(matches!(h, Hit::Panel) && self.panel_reread()) {
                         self.sidebar_act(h);
                     }
+                }
+            }
+            "p" | "c" | "s" | "g" => {
+                if let Some((_, Hit::Device(key))) = self.sidebar_hits.get(sel).cloned() {
+                    self.device_key(&chord.key, &key);
                 }
             }
             "left" | "right" => {
@@ -466,6 +473,7 @@ impl Win {
         self.proc_view = None;
         self.fleet_view = None;
         self.host_view = None;
+        self.transfers.view = None;
         if let Some(p) = path {
             self.read_record(id.to_string(), p);
         }
@@ -523,10 +531,11 @@ impl Win {
                     }
                 }
             }
-            SidebarEvent::Hosts(list, tailnet) => self.hosts_read(list, tailnet),
+            SidebarEvent::Hosts(list, tailnet, config) => self.hosts_read(list, tailnet, config),
             SidebarEvent::Ping(name, text) => self.host_pinged(&name, text),
             SidebarEvent::TsTried(host, claude, target, tried) => self.ts_tried(host, claude, target, tried),
             SidebarEvent::Tailnet(t) => self.tailnet_read(t),
+            SidebarEvent::Devices(epoch, resolved, hosts) => self.devices_got(epoch, resolved, hosts),
         }
         self.recompose();
     }
@@ -580,10 +589,11 @@ impl Win {
     }
 
     pub(super) fn sidebar_tick(&mut self, now: Instant) -> Option<Instant> {
+        let devices = self.devices_tick(now);
         if !self.sidebar_visible() || self.tabs.is_empty() {
             return None;
         }
-        let mut next: Option<Instant> = None;
+        let mut next: Option<Instant> = devices;
         let mut redraw = false;
         if self.cfg.sidebar_workers {
             if self.workers_at.is_none_or(|t| now.duration_since(t) >= WORKERS_EVERY) {
