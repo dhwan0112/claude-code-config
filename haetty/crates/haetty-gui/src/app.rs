@@ -3262,6 +3262,9 @@ impl Win {
         if ev.state == ElementState::Pressed && self.cfg.selection_clear_on_typing && !input::is_modifier(code) {
             self.clear_selection();
         }
+        if self.desk_raw_key(&raw) {
+            return;
+        }
         if self.view_blocks(ev.state == ElementState::Pressed && !input::is_modifier(code)) {
             return;
         }
@@ -3491,7 +3494,12 @@ impl Win {
                     p.query.push_str(&text);
                     p.selected = 0;
                     self.recompose();
-                } else if self.transfer_text(&text) || self.git_text(&text) || self.diff_keys() || self.sidebar_keys() {
+                } else if self.transfer_text(&text)
+                    || self.git_text(&text)
+                    || self.diff_keys()
+                    || self.sidebar_keys()
+                    || self.desk_commit(&text)
+                {
                 } else if !text.is_empty()
                     && self.tab().exited.is_none()
                     && !self.focused_empty()
@@ -4066,11 +4074,15 @@ impl ApplicationHandler<UserEvent> for App {
                 }
                 win.update_link_hover();
                 win.gear_pointer();
+                win.desk_moved();
                 if !win.strip_motion() && !win.panel_motion() && !win.select_motion() && win.mouse_tracking() {
                     win.mouse_event(MouseAction::Motion, win.held.first().copied());
                 }
             }
             WindowEvent::MouseInput { state, button, .. } => {
+                if win.desk_button(button, state) {
+                    return;
+                }
                 let Some(b) = input::mouse_button(button) else { return };
                 let action = match state {
                     ElementState::Pressed => {
@@ -4188,6 +4200,9 @@ impl ApplicationHandler<UserEvent> for App {
                 }
             }
             WindowEvent::MouseWheel { delta, .. } => {
+                if win.desk_wheel(delta) {
+                    return;
+                }
                 let n = win.wheel.notches(delta, win.layout.cell.height);
                 if n != 0 {
                     let (wheel_col, wheel_row) = win.pointer();
@@ -4227,6 +4242,7 @@ impl ApplicationHandler<UserEvent> for App {
                         win.tab_resize_end();
                     }
                 }
+                win.desk_input_sync();
                 if !win.focused_empty() {
                     win.handle().focus(f);
                 }

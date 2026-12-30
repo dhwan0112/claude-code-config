@@ -113,6 +113,11 @@ fn every_message() -> Vec<ClientMsg> {
         ClientMsg::DesktopOpen { req: 1, source: haetty_proto::desktop::Source::Auto },
         ClientMsg::DesktopNext { desk: "d1".into(), seq: 1 },
         ClientMsg::DesktopClose { desk: "d1".into() },
+        ClientMsg::DesktopInput(haetty_desktop::input::Arm { desk: "d1".into(), on: true }),
+        ClientMsg::DesktopKey(haetty_desktop::input::Key { desk: "d1".into(), keysym: 0x61, code: 30, down: true }),
+        ClientMsg::DesktopPointer(haetty_desktop::input::Pointer { desk: "d1".into(), x: 1, y: 1, w: 8, h: 8 }),
+        ClientMsg::DesktopButton(haetty_desktop::input::Button { desk: "d1".into(), button: 1, down: true }),
+        ClientMsg::DesktopWheel(haetty_desktop::input::Wheel { desk: "d1".into(), dx: 0, dy: 120 }),
     ]
 }
 
@@ -228,5 +233,17 @@ fn the_other_roles_keep_their_sets() {
         assert_eq!(allowed(&m, Role::Task), task, "{name} as Task");
         let report = matches!(name, "Hook" | "StatusLine" | "ClaudeArgs" | "Sync");
         assert_eq!(allowed(&m, Role::Report), report, "{name} as Report");
+    }
+}
+
+#[test]
+fn every_desktop_message_is_control_only_and_no_other_role_gets_one_by_a_default() {
+    let desk: Vec<ClientMsg> = every_message().into_iter().filter(|m| msg_name(m).starts_with("Desktop")).collect();
+    assert_eq!(desk.len(), 8, "the three of RD1 and the five of RD2");
+    for m in &desk {
+        for role in [Role::Observe, Role::View, Role::Report, Role::Task] {
+            assert!(!allowed(m, role), "{} as {role:?}", msg_name(m));
+        }
+        assert!(allowed(m, Role::Control), "{} as Control", msg_name(m));
     }
 }

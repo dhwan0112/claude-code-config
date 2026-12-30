@@ -14,10 +14,27 @@ pub(crate) fn allowed(m: &ClientMsg, role: Role) -> bool {
         (ClientMsg::Hook { .. } | ClientMsg::StatusLine { .. } | ClientMsg::ClaudeArgs { .. }, _) => false,
         (ClientMsg::Sync, _) => true,
         (
-            ClientMsg::DesktopOpen { .. } | ClientMsg::DesktopNext { .. } | ClientMsg::DesktopClose { .. },
+            ClientMsg::DesktopOpen { .. }
+            | ClientMsg::DesktopNext { .. }
+            | ClientMsg::DesktopClose { .. }
+            | ClientMsg::DesktopInput(_)
+            | ClientMsg::DesktopKey(_)
+            | ClientMsg::DesktopPointer(_)
+            | ClientMsg::DesktopButton(_)
+            | ClientMsg::DesktopWheel(_),
             Role::Control,
         ) => true,
-        (ClientMsg::DesktopOpen { .. } | ClientMsg::DesktopNext { .. } | ClientMsg::DesktopClose { .. }, _) => false,
+        (
+            ClientMsg::DesktopOpen { .. }
+            | ClientMsg::DesktopNext { .. }
+            | ClientMsg::DesktopClose { .. }
+            | ClientMsg::DesktopInput(_)
+            | ClientMsg::DesktopKey(_)
+            | ClientMsg::DesktopPointer(_)
+            | ClientMsg::DesktopButton(_)
+            | ClientMsg::DesktopWheel(_),
+            _,
+        ) => false,
         (_, Role::Report) => false,
         (ClientMsg::CreateHeld { .. }, Role::Task) => true,
         (_, Role::Task) => false,
@@ -279,6 +296,11 @@ impl Daemon {
             ClientMsg::DesktopOpen { req, source } => self.desktop_open(c, req, source),
             ClientMsg::DesktopNext { desk, seq } => self.desktop_next(c, &desk, seq),
             ClientMsg::DesktopClose { desk } => self.desktop_close(c, &desk),
+            m @ (ClientMsg::DesktopInput(_)
+            | ClientMsg::DesktopKey(_)
+            | ClientMsg::DesktopPointer(_)
+            | ClientMsg::DesktopButton(_)
+            | ClientMsg::DesktopWheel(_)) => self.desktop_input(c, m),
             input => {
                 let held = held_target(&input)
                     .filter(|id| self.sessions.get(*id).is_some_and(|s| s.held.is_some() || s.session.live().is_none()))
