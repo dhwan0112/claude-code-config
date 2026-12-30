@@ -1343,6 +1343,25 @@ pwsh -NoProfile -File scripts\e2e\windows\measure.ps1 -Exe C:\...\haetty.exe [-L
 - Exits non-zero if a build, measurement child, or leftover-process teardown fails, or if a filled case has another
   number of sessions than tabs asked for.
 
+### `scripts/e2e/windows/measure-panel.ps1`
+
+Chat-input latency beside the panel's program view (Linux `measure-panel.sh`; design/25 §25.5.6), through ConPTY, on the script's own desktop (`quiet.ps1`). `measure.ps1` does not call it.
+
+```text
+$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"
+pwsh -File measure-panel.ps1 -Exe C:\...\haetty.exe [-Latency C:\...\latency.exe] [-Keys 300] [-DelayMs 60] [-Rounds 1] [-Strict]
+```
+
+- One round is three windows on the same build: no panel, the panel with a program that draws 30 frames a second, the panel folded; about 2 minutes. The moving picture and the echo program are one console program compiled in the run folder. It draws to a schedule, as Linux's `picture` does, with a 1 ms timer (`timeBeginPeriod`) in that program only; the table's last column is the rate it reached.
+- **The window takes about 21 of those 30 frames a second**, so the load is about 70 % of the one on Linux. The cause is on haetty's side: its wait for the next frame seems to end on Windows' default timer step of 15.6 ms, by the numbers. With the setting at 30 it took 21.3 a second (three steps), at 20 it took 16.0 (four steps), and of a program that draws 20 a second it took all. On build `5b0ea439`; no build with a finer timer was tried.
+- Without `latency.exe` (`cargo build --release -p haetty-daemon --example latency`) beside `-Exe`, the daemon's latency is a `SKIP` line. A `-Latency` path that does not exist is an error.
+- Checks that always count: at least 9 of 10 keys are timed; the confirmed program starts once; at least 10 panel events a second come from the first key to 1 s after the last; no snapshot in the baseline; no snapshot, program start or panel event while folded.
+- Three numeric rules are printed as `within` or `OUTSIDE`, since other work on the PC moves them. They pass or fail the run only with `-Strict`, which needs a quiet PC and at least `-Rounds 3`; use 5 before calling a difference real.
+- The key rule (p95 at most 1.00 ms over the baseline) has little room. In six rounds on a PC in use the panel added 0.61 to 1.34 ms, two of them over the limit, and one baseline was itself disturbed (9.38 ms). A folded window, with no panel program, was once 9.49 ms over its baseline. With all 30 frames taken the panel may cost more.
+- The folded-CPU rule differs from Linux: it compares CPU cycles (`QueryProcessCycleTime`), at most 10 % apart, where `measure-panel.sh` compares ticks and also allows 10 of them (100 ms). CPU time is printed too, but Windows counts it in steps of about 16 ms: in those six rounds the baseline read 484 to 703 ms, and 1984 to 2237 million cycles. One of the six was outside the rule (+14 %); the medians were 2149 million for the baseline and 2057 for the folded panel.
+- Keys are posted one by one on a fixed clock; "typed in ms" shows whether the pace held (18000 for 300 keys at 60 ms).
+- "key to present" ends when the window has drawn the frame, not when the screen shows it.
+
 Quiet mode (`lib.ps1`): with `HAETTY_E2E_QUIET=1`, `Start-Gui` and `kit.ps1`'s `Open-Gui` start the window on the
 desktop `haetty-e2e-quiet-PID` (`Start-Quiet` of `quiet.ps1`), `Require-Idle` does not wait for an idle desktop,
 input of the person does not stop the script, and `Keys` and `Palette` post their keys to that window (`Quiet-Keys`).
