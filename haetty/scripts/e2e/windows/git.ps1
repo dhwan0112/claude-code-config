@@ -5,6 +5,7 @@ $env:HAETTY_E2E_QUIET = "1"
 $Exe = (Resolve-Path -LiteralPath $Exe).ProviderPath
 if (-not $Part) {
     $run = Initialize-HaettyGuard -Name HAETTY_TEST_TMP
+    Set-HaettyClaudeGuard
     $out = Join-Path $run "git-parts"
     New-Item -ItemType Directory -Force $out | Out-Null
     $runs = New-Object System.Collections.Generic.List[object]
