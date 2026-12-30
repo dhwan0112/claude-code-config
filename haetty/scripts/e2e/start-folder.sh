@@ -65,3 +65,4 @@ upto 2
 [ "$(nth 1)|$(nth 2)" = "other|third" ] && ok "restored tabs reopen in their own folders, not at home or the active tab's" || bad "restored" "$(nth 1)|$(nth 2)"
 finish
 echo "TOTAL startfolder: $P passed, $F failed"
+exit $((F > 0))

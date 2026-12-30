@@ -41,6 +41,19 @@ A daemon client. `RemoteSession` has the shape of `haetty_core::Session` (the sa
 - `version_refusal` is what the bridge answers a `Hello` of another protocol version with (design/14 §14.8).
 - Programs (protocol 37): the attached session's mirror keeps the last `ProgramMark` (`DaemonMsg::Program` sets it and wakes the client); `RemoteHandle::program_mark()` reads it, `DaemonMsg::ProgramActivity` (appended last, no version change; sent to Control clients only, `commands` and `files` in `Secret`) fills `RemoteHandle::program_activity()` (a `ProgramActivity`: model, mode, commands and files, `Debug` shows counts only; a cleared mark or an empty message drops it) and `seed_program_mark(mark)` sets it from a `SessionInfo` when a window reattaches (the daemon sends no `Program` on `Attach`; the list carries it).
 
+### `crates/haetty-proto/src/deskclient.rs`
+
+The window's side of a remote desktop (stage RD1, design/28; protocol 39). `Client::open_desktop(source, wake)` is non-blocking: it sends `DesktopOpen` and returns a `Desktop` in state `Opening` at once, so a UI thread never waits for the portal's dialog (the daemon may wait up to 120 s for the person). `wake` (`Arc<dyn Fn() + Send + Sync>`) is called from the client's reader thread on every state change and every completed picture; it must only wake the UI.
+
+- `Desktop::state()` is `DesktopState::Opening`, `Open` or `Closed(reason)`; a refusal, the daemon's `DesktopClosed`, a decode error and a lost connection all end as `Closed` with a reason. `id()` is `None` until the daemon opened it; `size()` is the canvas size.
+- Decoding happens on the reader thread: every `DesktopUpdate` is applied with `Canvas::apply`. A failure closes the desktop with the reason and sends `DesktopClose`. An `Update` with `more` set is one part of a picture; the picture is complete at the part without it.
+- `take()` returns `Some(Taken)` once per completed picture (`seq`, `stamp_ms` of the capture, size, `full` when the whole canvas changed, the `dirty` rectangles accumulated since the last take, the latest `cursor`), else `None`. `with_canvas(|canvas| ..)` runs a closure on the canvas under its lock; the canvas does not change between `take` and `drawn` because the daemon sends nothing without a credit.
+- `drawn(seq)` sends `DesktopNext`, the credit for the next picture. The window calls it after it drew the taken picture.
+- Dropping a `Desktop` sends `DesktopClose` with its id. Dropped while still opening, it leaves the opening list and sends `DesktopClose { desk: "req-{req}" }`, which the daemon takes as a cancel of that request (its open and consent wait end at once and nothing is sent back).
+- `DesktopOpened::Ready` with a zero size or more than `MAX_CANVAS_PIXELS` pixels closes the desktop with a reason and sends `DesktopClose`; the canvas is built with `Canvas::try_new`, never `Canvas::new`, from a size the daemon announced.
+- A `View` client returns `Err("view only")` and sends nothing; a client of any other role than Control gets an error text too. Desktop messages never reach `next_reply`.
+- Dirty rectangles past 512 collapse into `full`.
+
 ### `crates/haetty-proto/src/observer.rs`
 
 The observe-only client (DESIGN.md §3.7, §6.1): what `haetty events`, `haetty screen` and later remote adapters (§6) are built on.
@@ -116,6 +129,8 @@ Local transport (DESIGN.md §3.5): a Unix socket on Linux, a per-user named pipe
 - `Stream::program` is for a program somebody else started (the PTY layer, on a console of its own).
 
 ### `crates/haetty-proto/src/wire.rs`
+
+Protocol 39 (stage RD1, design/28; 35 on its branch until programs' 37 reached `main` first, and 38 is KC2's): `ClientMsg::DesktopOpen { req, source }`, `DesktopNext { desk, seq }`, `DesktopClose { desk }` and `DaemonMsg::DesktopOpened { req, opened }`, `DesktopUpdate(Update)`, `DesktopClosed { desk, reason }`, appended at the end of their enums (the types are `haetty_desktop::wire`, re-exported as `haetty_proto::desktop`); `DaemonMsg`'s three come after programs' `Program` and `ProgramActivity`. Only a Control client may send the three client messages; 37 and older refuse each other in `Hello` (`the_protocol_of_the_remote_desktop_after_programs_is_39` pins the number).
 
 Protocol 34 with G5 (stage TV2, design/20 §20.3.4; 33 on TV2's branch before its rebase onto `main`): `Role::View`, the last variant of `Role` (postcard index 4, after `Task`). A View client lists every session, attaches, gets frames and the Claude state, and sends no input, no resize, no focus, no create, no close; the daemon decides (`roles::allowed`), and it takes a View `Hello` only through the tailnet. `RemoteHandle` of a client that said `Role::View` sends none of `write`, `key`, `mouse`, `wheel`, `paste`, `focus`, `resize`, `scroll`, `set_color_scheme`, `set_colors` or `ide_answer` (the daemon would answer `Denied`); `snapshot` still asks for the next frame.
 

@@ -6,23 +6,26 @@ use std::os::windows::io::{FromRawHandle, RawHandle};
 use std::path::{Path, PathBuf};
 use std::ptr::{null, null_mut};
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use windows_sys::Win32::Foundation::{
-    CloseHandle, GetLastError, BOOL, ERROR_MORE_DATA, FARPROC, HANDLE, HMODULE, INVALID_HANDLE_VALUE, WAIT_OBJECT_0,
+    CloseHandle, DuplicateHandle, GetLastError, BOOL, DUPLICATE_SAME_ACCESS, ERROR_MORE_DATA, FARPROC, HANDLE, HMODULE,
+    INVALID_HANDLE_VALUE, WAIT_OBJECT_0,
 };
 use windows_sys::Win32::System::Console::COORD;
 use windows_sys::Win32::System::JobObjects::{
-    CreateJobObjectW, JobObjectBasicProcessIdList, JobObjectExtendedLimitInformation, QueryInformationJobObject,
-    SetInformationJobObject, JOBOBJECT_BASIC_PROCESS_ID_LIST, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+    CreateJobObjectW, JobObjectBasicAccountingInformation, JobObjectBasicProcessIdList,
+    JobObjectExtendedLimitInformation, QueryInformationJobObject, SetInformationJobObject, TerminateJobObject,
+    JOBOBJECT_BASIC_ACCOUNTING_INFORMATION, JOBOBJECT_BASIC_PROCESS_ID_LIST, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
     JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
 };
 use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress, LoadLibraryW};
 use windows_sys::Win32::System::Pipes::CreatePipe;
 use windows_sys::Win32::System::Threading::{
-    CreateProcessW, DeleteProcThreadAttributeList, GetExitCodeProcess, InitializeProcThreadAttributeList,
-    TerminateProcess, UpdateProcThreadAttribute, WaitForSingleObject, CREATE_UNICODE_ENVIRONMENT,
-    EXTENDED_STARTUPINFO_PRESENT, INFINITE, LPPROC_THREAD_ATTRIBUTE_LIST, PROCESS_INFORMATION, STARTF_USESTDHANDLES,
-    STARTUPINFOEXW,
+    CreateProcessW, DeleteProcThreadAttributeList, GetCurrentProcess, GetExitCodeProcess,
+    InitializeProcThreadAttributeList, TerminateProcess, UpdateProcThreadAttribute, WaitForSingleObject,
+    CREATE_UNICODE_ENVIRONMENT, EXTENDED_STARTUPINFO_PRESENT, INFINITE, LPPROC_THREAD_ATTRIBUTE_LIST,
+    PROCESS_INFORMATION, STARTF_USESTDHANDLES, STARTUPINFOEXW,
 };
 
 use crate::{ChildProcess, CommandSpec, ExitStatus, GlyphWidth, PtyControl, PtyOptions, PtySize, Spawned};
@@ -38,6 +41,7 @@ const PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE: usize = 0x0002_0016;
 const PROC_THREAD_ATTRIBUTE_JOB_LIST: usize = 0x0002_000D;
 const PROC_THREAD_ATTRIBUTE_HANDLE_LIST: usize = 0x0002_0002;
 const STILL_ACTIVE: u32 = 259;
+const END_POLL: Duration = Duration::from_millis(20);
 
 type Hpcon = isize;
 type HResult = i32;
@@ -262,6 +266,44 @@ impl Job {
         }
         Ok(())
     }
+
+    fn processes(&self) -> io::Result<u32> {
+        let mut info: JOBOBJECT_BASIC_ACCOUNTING_INFORMATION = unsafe { std::mem::zeroed() };
+        let ok = unsafe {
+            QueryInformationJobObject(
+                self.0,
+                JobObjectBasicAccountingInformation,
+                &mut info as *mut JOBOBJECT_BASIC_ACCOUNTING_INFORMATION as *mut c_void,
+                std::mem::size_of::<JOBOBJECT_BASIC_ACCOUNTING_INFORMATION>() as u32,
+                null_mut(),
+            )
+        };
+        if ok == 0 {
+            return Err(last_error("QueryInformationJobObject"));
+        }
+        Ok(info.ActiveProcesses)
+    }
+
+    fn end_what_is_left(&self, grace: Duration) {
+        let until = Instant::now() + grace;
+        loop {
+            match self.processes() {
+                Ok(0) => return,
+                Ok(n) if Instant::now() >= until => {
+                    log::info!("conpty: {n} of an ended program's processes outlived the closed console: ended");
+                    if unsafe { TerminateJobObject(self.0, 1) } == 0 {
+                        log::warn!("conpty: {}", last_error("TerminateJobObject"));
+                    }
+                    return;
+                }
+                Ok(_) => std::thread::sleep(END_POLL),
+                Err(e) => {
+                    log::warn!("conpty: an ended program's job cannot be read: {e}");
+                    return;
+                }
+            }
+        }
+    }
 }
 
 static JOBS: Mutex<Vec<(u32, usize)>> = Mutex::new(Vec::new());
@@ -332,7 +374,7 @@ fn start(spec: &CommandSpec, size: PtySize, opts: &PtyOptions, job: io::Result<J
     if hr < 0 {
         return Err(io::Error::other(format!("CreatePseudoConsole failed: HRESULT {hr:#x}")));
     }
-    let mut pc = PseudoConsole { hpc, api, job: None };
+    let mut pc = PseudoConsole { hpc, api, job: None, end: None };
 
     let job = job.map_err(|e| log::warn!("conpty: no job for this session's programs: {e}")).ok();
     let (child, job) = spawn_child(spec, pc.hpc, job)?;
@@ -340,6 +382,7 @@ fn start(spec: &CommandSpec, size: PtySize, opts: &PtyOptions, job: io::Result<J
         jobs.push((child.pid, job.0 as usize));
     }
     pc.job = job;
+    pc.end = opts.end_grace.and_then(|grace| Some((child.handle_of_its_own()?, grace)));
 
     in_r.take_and_close();
     out_w.take_and_close();
@@ -363,11 +406,25 @@ struct PseudoConsole {
     hpc: Hpcon,
     api: ConPtyApi,
     job: Option<Job>,
+    end: Option<(OwnedH, Duration)>,
 }
 
 impl Drop for PseudoConsole {
     fn drop(&mut self) {
+        let running =
+            self.end.as_ref().filter(|(program, _)| unsafe { WaitForSingleObject(program.0, 0) } != WAIT_OBJECT_0);
         unsafe { (self.api.close)(self.hpc) };
+        let Some((program, grace)) = running else { return };
+        match self.job.as_ref() {
+            Some(job) => job.end_what_is_left(*grace),
+            None => {
+                let ms = u32::try_from(grace.as_millis()).unwrap_or(INFINITE - 1).min(INFINITE - 1);
+                if unsafe { WaitForSingleObject(program.0, ms) } != WAIT_OBJECT_0 {
+                    log::info!("conpty: an ended program outlived the closed console: ended");
+                    unsafe { TerminateProcess(program.0, 1) };
+                }
+            }
+        }
     }
 }
 
@@ -406,6 +463,19 @@ impl Drop for WinChild {
 }
 
 impl WinChild {
+    fn handle_of_its_own(&self) -> Option<OwnedH> {
+        let mut h: HANDLE = null_mut();
+        let me = unsafe { GetCurrentProcess() };
+        if unsafe { DuplicateHandle(me, self.process, me, &mut h, 0, 0, DUPLICATE_SAME_ACCESS) } == 0 {
+            log::warn!(
+                "conpty: a program that outlives its closed console is not ended: {}",
+                last_error("DuplicateHandle")
+            );
+            return None;
+        }
+        Some(OwnedH(h))
+    }
+
     fn exit_code(&self) -> io::Result<u32> {
         let mut code = 0u32;
         if unsafe { GetExitCodeProcess(self.process, &mut code) } == 0 {
@@ -744,12 +814,10 @@ fn lossy(w: &[u16]) -> String {
 mod tests {
     use super::*;
     use std::io::Read;
-    use std::time::{Duration, Instant};
-    use windows_sys::Win32::System::JobObjects::{
-        IsProcessInJob, JobObjectBasicAccountingInformation, QueryInformationJobObject,
-        JOBOBJECT_BASIC_ACCOUNTING_INFORMATION,
+    use windows_sys::Win32::System::JobObjects::IsProcessInJob;
+    use windows_sys::Win32::System::Threading::{
+        CreateEventW, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE,
     };
-    use windows_sys::Win32::System::Threading::CreateEventW;
 
     const ENDED_BY_ITS_CONSOLE: u32 = 0xC000_013A;
 
@@ -761,18 +829,7 @@ mod tests {
         }
 
         fn processes(&self) -> u32 {
-            let mut info: JOBOBJECT_BASIC_ACCOUNTING_INFORMATION = unsafe { std::mem::zeroed() };
-            let ok = unsafe {
-                QueryInformationJobObject(
-                    self.job().0,
-                    JobObjectBasicAccountingInformation,
-                    &mut info as *mut JOBOBJECT_BASIC_ACCOUNTING_INFORMATION as *mut c_void,
-                    std::mem::size_of::<JOBOBJECT_BASIC_ACCOUNTING_INFORMATION>() as u32,
-                    null_mut(),
-                )
-            };
-            assert_ne!(ok, 0, "QueryInformationJobObject");
-            info.ActiveProcesses
+            self.job().processes().expect("QueryInformationJobObject")
         }
 
         fn empty_within(&self, seconds: u64) -> bool {
@@ -787,11 +844,29 @@ mod tests {
         }
     }
 
+    impl EndedWithTheTest {
+        fn watching(job: &Job) -> EndedWithTheTest {
+            let mut h: HANDLE = null_mut();
+            let me = unsafe { GetCurrentProcess() };
+            assert_ne!(
+                unsafe { DuplicateHandle(me, job.0, me, &mut h, 0, 0, DUPLICATE_SAME_ACCESS) },
+                0,
+                "DuplicateHandle"
+            );
+            EndedWithTheTest(Some(Job(h)))
+        }
+
+        fn end(&self) {
+            assert_ne!(unsafe { TerminateJobObject(self.job().0, 9) }, 0, "TerminateJobObject");
+        }
+    }
+
     impl Drop for EndedWithTheTest {
         fn drop(&mut self) {
             if let Some(job) = self.0.take() {
                 let handle = job.0;
                 std::mem::forget(job);
+                unsafe { TerminateJobObject(handle, 9) };
                 unsafe { CloseHandle(handle) };
             }
         }
@@ -971,6 +1046,185 @@ mod tests {
         std::mem::forget(job);
         unsafe { CloseHandle(handle) };
         assert!(ends_within(&mut s.child, 10).is_some(), "what a killed owner's closing handle does");
+    }
+
+    const LETS_GO: &str = "HAETTY_TEST_LETS_GO_OF_ITS_CONSOLE";
+    const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
+
+    struct EndedByItsHandle(OwnedH);
+
+    impl EndedByItsHandle {
+        fn of_the_program_told_in(file: &Path) -> EndedByItsHandle {
+            let end = Instant::now() + Duration::from_secs(60);
+            while !file.exists() {
+                assert!(Instant::now() < end, "{} was not written", file.display());
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            let pid: u32 = std::fs::read_to_string(file).unwrap().parse().unwrap();
+            let h = unsafe {
+                OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE | PROCESS_TERMINATE, 0, pid)
+            };
+            assert!(!h.is_null(), "OpenProcess {pid}");
+            EndedByItsHandle(OwnedH(h))
+        }
+
+        fn ended_within(&self, seconds: u32) -> Option<u32> {
+            if unsafe { WaitForSingleObject(self.0 .0, seconds * 1000) } != WAIT_OBJECT_0 {
+                return None;
+            }
+            let mut code = 0;
+            unsafe { GetExitCodeProcess(self.0 .0, &mut code) };
+            Some(code)
+        }
+
+        fn in_job(&self, job: &Job) -> bool {
+            let mut inside = 0;
+            assert_ne!(unsafe { IsProcessInJob(self.0 .0, job.0, &mut inside) }, 0, "IsProcessInJob");
+            inside != 0
+        }
+    }
+
+    impl Drop for EndedByItsHandle {
+        fn drop(&mut self) {
+            unsafe { TerminateProcess(self.0 .0, 9) };
+        }
+    }
+
+    fn this_test(name: &str, told: &Path) -> CommandSpec {
+        CommandSpec::new(std::env::current_exe().unwrap())
+            .args(["--exact", &format!("win::tests::{name}"), "--nocapture"])
+            .env(LETS_GO, told)
+    }
+
+    #[test]
+    fn lets_go_of_its_console() {
+        let Some(told) = std::env::var_os(LETS_GO).map(PathBuf::from) else { return };
+        if told.extension().is_some_and(|e| e == "starter") {
+            let gone = told.with_extension("gone");
+            let spec = this_test("lets_go_of_its_console", &gone);
+            let left_running = std::process::Command::new(&spec.program).args(&spec.args).env(LETS_GO, &gone).spawn();
+            std::mem::forget(left_running.unwrap());
+            return;
+        }
+        let told = if told.extension().is_some_and(|e| e == "leaver") {
+            use std::os::windows::process::CommandExt;
+            for (name, asks_to_leave) in [("left", CREATE_BREAKAWAY_FROM_JOB), ("stayed", 0)] {
+                let gone = told.with_file_name(format!("{name}.gone"));
+                let spec = this_test("lets_go_of_its_console", &gone);
+                let mut program = std::process::Command::new(&spec.program);
+                program.args(&spec.args).env(LETS_GO, &gone);
+                let left_running = program.creation_flags(asks_to_leave).spawn().or_else(|e| match e.raw_os_error() {
+                    Some(5) => program.creation_flags(0).spawn(),
+                    _ => Err(e),
+                });
+                std::mem::forget(left_running.unwrap());
+            }
+            told.with_extension("gone")
+        } else {
+            told
+        };
+        assert_ne!(unsafe { windows_sys::Win32::System::Console::FreeConsole() }, 0, "FreeConsole");
+        std::fs::write(told.with_extension("tmp"), std::process::id().to_string()).unwrap();
+        std::fs::rename(told.with_extension("tmp"), &told).unwrap();
+        std::thread::sleep(Duration::from_secs(40));
+    }
+
+    fn started_and_let_go(told: &Path, grace: Option<Duration>, job: io::Result<Job>) -> Started {
+        let opts = PtyOptions { end_grace: grace, ..in_box() };
+        let mut s = start(&this_test("lets_go_of_its_console", told), PtySize::cells(80, 24), &opts, job).unwrap();
+        let mut session = s.reader.try_clone().unwrap();
+        std::thread::spawn(move || {
+            let mut buf = [0u8; 4096];
+            while let Ok(1..) = session.read(&mut buf) {}
+        });
+        let end = Instant::now() + Duration::from_secs(60);
+        while !told.with_extension("gone").exists() {
+            assert!(Instant::now() < end, "no program let go of the session's console");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        if told.extension().is_some_and(|e| e == "starter") {
+            assert!(ends_within(&mut s.child, 20).is_some(), "the starter left");
+        }
+        s
+    }
+
+    #[test]
+    fn a_program_that_missed_the_close_runs_on_in_a_session_and_is_ended_after_the_grace_where_asked() {
+        let dir = haetty_testkit::run_dir("missed-close");
+        let grace = Duration::from_millis(700);
+        let mut kept = started_and_let_go(&dir.join("kept.gone"), None, Job::new());
+        let job = EndedWithTheTest::watching(kept.pc.job.as_ref().expect("the session keeps its job"));
+        drop(kept.pc);
+        assert!(
+            ends_within(&mut kept.child, 2).is_none(),
+            "a session's program that missed the close runs on, as before"
+        );
+        job.end();
+        assert!(job.empty_within(10));
+
+        let mut ended = started_and_let_go(&dir.join("ended.gone"), Some(grace), Job::new());
+        let job = EndedWithTheTest::watching(ended.pc.job.as_ref().expect("the session keeps its job"));
+        let t0 = Instant::now();
+        drop(ended.pc);
+        assert!(t0.elapsed() >= grace, "the program had its grace: {:?}", t0.elapsed());
+        assert_eq!(ends_within(&mut ended.child, 5).and_then(|st| st.code), Some(1), "then it was ended with its job");
+        assert!(job.empty_within(5), "{} left", job.processes());
+
+        let no_job = Err(io::Error::other("no job on this system"));
+        let mut alone = started_and_let_go(&dir.join("alone.gone"), Some(grace), no_job);
+        assert!(alone.pc.job.is_none());
+        let t0 = Instant::now();
+        drop(alone.pc);
+        let waited = t0.elapsed();
+        let ended = ends_within(&mut alone.child, 5);
+        let _ = alone.child.kill();
+        assert!(waited >= grace, "the program had its grace: {waited:?}");
+        assert_eq!(ended.and_then(|st| st.code), Some(1), "without a job, by its own handle");
+        haetty_testkit::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn what_asks_to_leave_a_session_s_job_stays_in_it_and_is_ended_with_the_rest_after_the_grace() {
+        let dir = haetty_testkit::run_dir("stays-in-the-job");
+        let mut s = started_and_let_go(&dir.join("root.leaver"), Some(Duration::from_millis(700)), Job::new());
+        let asked = EndedByItsHandle::of_the_program_told_in(&dir.join("left.gone"));
+        let other = EndedByItsHandle::of_the_program_told_in(&dir.join("stayed.gone"));
+        let job = EndedWithTheTest::watching(s.pc.job.as_ref().expect("the session keeps its job"));
+        assert!(asked.in_job(job.job()), "no program leaves a session's job, also one that asks to");
+        assert!(other.in_job(job.job()), "what did not ask is in the job");
+        drop(s.pc);
+        assert_eq!(ends_within(&mut s.child, 5).and_then(|st| st.code), Some(1), "the program that missed the close");
+        assert_eq!(other.ended_within(5), Some(1), "what it started");
+        assert_eq!(asked.ended_within(5), Some(1), "and what asked to leave are ended after the grace");
+        assert!(job.empty_within(5), "{} left", job.processes());
+        haetty_testkit::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_grace_is_not_waited_for_a_program_the_close_ends_and_what_an_ended_program_left_stays() {
+        let dir = haetty_testkit::run_dir("grace-not-waited");
+        let long = Duration::from_secs(60);
+        let opts = PtyOptions { end_grace: Some(long), ..in_box() };
+        let mut s = start(&cmd("ping -n 60 127.0.0.1"), PtySize::cells(80, 24), &opts, Job::new()).unwrap();
+        assert!(shows(s.reader.try_clone().unwrap(), "TTL=", 20), "ping writes its answers on the console");
+        let t0 = Instant::now();
+        drop(s.pc);
+        assert!(t0.elapsed() < Duration::from_secs(30), "the close ended the program and nothing was waited for");
+        assert_eq!(ends_within(&mut s.child, 20).and_then(|st| st.code), Some(ENDED_BY_ITS_CONSOLE));
+
+        let left = started_and_let_go(&dir.join("left.starter"), Some(long), Job::new());
+        let job = EndedWithTheTest::watching(left.pc.job.as_ref().expect("the session keeps its job"));
+        let t0 = Instant::now();
+        drop(left.pc);
+        assert!(
+            t0.elapsed() < Duration::from_secs(30),
+            "the program had ended before the close: nothing is waited for"
+        );
+        std::thread::sleep(Duration::from_millis(500));
+        assert!(job.processes() >= 1, "and what it had started runs on, as after a closed tab");
+        job.end();
+        assert!(job.empty_within(10));
+        haetty_testkit::remove_dir_all(&dir);
     }
 
     const HOLDS: &str = "HAETTY_TEST_CONSOLE_HOLDER";

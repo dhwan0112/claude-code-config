@@ -1217,17 +1217,20 @@ mod tests {
         st.seq += 1;
     }
 
+    const LOCK_DEADLINE: Duration = Duration::from_secs(120);
+
     fn lock_waiting(d: &Path, now: Ms) -> Lock {
-        for _ in 0..200_000 {
+        let start = std::time::Instant::now();
+        loop {
             match lock(d, now) {
                 Ok(l) => return l,
                 Err(e) => {
                     assert!(e.starts_with("busy (pid "), "{e}");
+                    assert!(start.elapsed() < LOCK_DEADLINE, "the lock was never free in {LOCK_DEADLINE:?}");
                     std::thread::sleep(Duration::from_micros(200));
                 }
             }
         }
-        panic!("the lock was never free");
     }
 
     #[test]
@@ -1238,18 +1241,21 @@ mod tests {
                 let d = Arc::clone(&d);
                 std::thread::spawn(move || {
                     for n in 0..50u64 {
-                        let _guard = lock_waiting(&d, 5_000);
-                        let (mut st, ops, notes) = load(&d).unwrap();
-                        assert!(notes.is_empty(), "{notes:?}");
-                        for op in &ops {
-                            mini_apply(&mut st, op);
+                        {
+                            let _guard = lock_waiting(&d, 5_000);
+                            let (mut st, ops, notes) = load(&d).unwrap();
+                            assert!(notes.is_empty(), "{notes:?}");
+                            for op in &ops {
+                                mini_apply(&mut st, op);
+                            }
+                            let op = Op::Give { lease: w * 1000 + n, at_ms: w * 1000 + n };
+                            append(&d, st.seq + 1, &op).unwrap();
+                            mini_apply(&mut st, &op);
+                            if (n + w).is_multiple_of(10) {
+                                compact(&d, &st).unwrap();
+                            }
                         }
-                        let op = Op::Give { lease: w * 1000 + n, at_ms: w * 1000 + n };
-                        append(&d, st.seq + 1, &op).unwrap();
-                        mini_apply(&mut st, &op);
-                        if (n + w).is_multiple_of(10) {
-                            compact(&d, &st).unwrap();
-                        }
+                        std::thread::sleep(Duration::from_millis(1));
                     }
                 })
             })

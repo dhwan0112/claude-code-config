@@ -1,6 +1,7 @@
 use std::ffi::OsString;
 use std::io::{self, Read, Write};
 use std::path::PathBuf;
+use std::time::Duration;
 
 #[cfg(unix)]
 mod unix;
@@ -77,6 +78,7 @@ pub struct PtyOptions {
     pub conpty_embedded: bool,
     pub conpty_glyph_width: GlyphWidth,
     pub conpty_dir: Option<PathBuf>,
+    pub end_grace: Option<Duration>,
 }
 
 impl Default for PtyOptions {
@@ -86,6 +88,7 @@ impl Default for PtyOptions {
             conpty_embedded: true,
             conpty_glyph_width: GlyphWidth::Graphemes,
             conpty_dir: None,
+            end_grace: None,
         }
     }
 }

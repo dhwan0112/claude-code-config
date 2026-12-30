@@ -8,7 +8,7 @@ use haetty_core::{
 use serde::{Deserialize, Serialize};
 
 pub const MAGIC: [u8; 4] = *b"CCTM";
-pub const VERSION: u32 = 37;
+pub const VERSION: u32 = 39;
 pub const MAX_FRAME: usize = 32 << 20;
 
 pub type SessionId = String;
@@ -411,6 +411,17 @@ pub enum ClientMsg {
         origin: Origin,
         pid: u32,
         start: u64,
+    },
+    DesktopOpen {
+        req: u64,
+        source: crate::desktop::Source,
+    },
+    DesktopNext {
+        desk: crate::desktop::DeskId,
+        seq: u64,
+    },
+    DesktopClose {
+        desk: crate::desktop::DeskId,
     },
 }
 
@@ -990,6 +1001,15 @@ pub enum DaemonMsg {
         commands: Secret<Vec<String>>,
         files: Secret<Vec<String>>,
     },
+    DesktopOpened {
+        req: u64,
+        opened: crate::desktop::Opened,
+    },
+    DesktopUpdate(crate::desktop::Update),
+    DesktopClosed {
+        desk: crate::desktop::DeskId,
+        reason: String,
+    },
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -1461,7 +1481,7 @@ mod tests {
         let HelloOf24::Hello { version, .. } = read_msg::<HelloOf24>(&mut &buf[..]).unwrap();
         assert_eq!(version, VERSION, "a daemon of version 24 reads the version of a new Hello and refuses it");
 
-        for older in [25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36] {
+        for older in [25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37] {
             let mut buf = vec![];
             let hello = ClientMsg::Hello {
                 magic: MAGIC,
@@ -1474,7 +1494,7 @@ mod tests {
             assert_eq!(
                 read_hello(&mut &buf[..]).unwrap(),
                 HelloRead::Version(older),
-                "0.8.0 (25), T1·P-R1 (26), R3 (27), TS (28), FL (29), R8 (30), D1 (31), DF3 (32), TV2's branch before main (33), G5 with TV2 (34), RD1 (35), RD2 (36) and programs ({VERSION}) refuse each other"
+                "0.8.0 (25), T1·P-R1 (26), R3 (27), TS (28), FL (29), R8 (30), D1 (31), DF3 (32), TV2's branch before main (33), G5 with TV2 (34), RD1 (35), RD2 (36), programs (37) and the remote desktop ({VERSION}) refuse each other"
             );
         }
 
@@ -1563,8 +1583,8 @@ mod tests {
     }
 
     #[test]
-    fn the_protocol_of_programs_is_37() {
-        assert_eq!(VERSION, 37);
+    fn the_protocol_of_the_remote_desktop_after_programs_is_39() {
+        assert_eq!(VERSION, 39);
     }
 
     #[test]

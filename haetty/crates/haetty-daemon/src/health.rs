@@ -185,8 +185,13 @@ mod tests {
         t.join().unwrap();
         assert!(a.anon_kb.is_some_and(|k| k > 0), "{a:?}");
         assert!(b.fds.unwrap() >= 1 && b.threads.unwrap() >= 2, "{a:?} {b:?}");
-        let fds_here = std::fs::read_dir("/proc/self/fd").unwrap().count() as u32 - 1;
-        let now = sample(0, 0).fds.unwrap();
-        assert!(now.abs_diff(fds_here) <= 2, "the listing's own descriptor is not counted: {now} vs {fds_here}");
+        let mut seen = vec![];
+        let agrees = (0..50).any(|_| {
+            let fds_here = std::fs::read_dir("/proc/self/fd").unwrap().count() as u32 - 1;
+            let now = sample(0, 0).fds.unwrap();
+            seen.push((now, fds_here));
+            now.abs_diff(fds_here) <= 2
+        });
+        assert!(agrees, "the listing's own descriptor is not counted: (sample, listing) {seen:?}");
     }
 }

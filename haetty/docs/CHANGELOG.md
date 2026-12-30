@@ -1,5 +1,47 @@
 # Changelog
 
+## After 0.13.0, on `main`, not released: the window names an ignored config line; `on` and `off` for booleans
+
+- A line of the config file that haetty ignores was only logged. The window now names it in the bottom row, without its
+  value: `config line 12 ignored: claude-integration`, with others `· 2 more` (the person's DESIGN §2 change, item 107 of
+  2026-12-29). It shows at the start, when the list of such lines has changed, at every "Reload config" and when the
+  settings panel opens.
+- Boolean settings also take `on` and `off`: `claude-integration = off` was ignored and left the integration on. Settings
+  with their own words (`shell-integration = auto | off`) are unchanged.
+
+## After 0.13.0, on `main`, not released: the panel's program view keeps its rate on Windows
+
+**Fixed: on Windows a program view drew fewer frames than `panel-view.NAME.fps` asks for**, about 21 a second at 30 and
+16 at 20: each wait for the next frame ended about 13 ms late. It now draws 29.7 at 30, 19.9 at 20 and 10.0 at 10. No
+setting changes, and no system timer is raised. The window's CPU with an open program view goes from about 1.2 to 1.3 % of
+one core at 10 (the default) and from 2.4 to 3.2 % at 30; folded, minimised and without the panel it stays as it was, and
+so do the daemon's CPU and the time from a key to the screen.
+
+## After 0.13.0, on `main`, not released: a panel program ended in its first moments no longer stays (Windows)
+
+**Fixed (Windows): a panel program ended right after its start could stay behind for good**, with its console host,
+also after the window had closed (seen 2026-12-29 on a build of `5b0ea439`: 2 of 16 when the panel was folded as the
+start showed in the log, 1 of 24 when shown and folded at once, none of 304 folded 0.1 s later). Windows' pseudo
+console ends the programs that are connected to it at the moment it closes; a program that is still connecting then
+misses the close and nothing ends it. A panel program's console is now followed after its close: what still runs of
+the program and of what it started 4 s later (the two waits of the end steps) is ended through the program's job. A
+program that obeys the close ends as fast as before, and one that had ended by itself keeps what it started. What a
+panel program started and left running is ended with it, a haetty daemon of another instance among it. Tabs are
+unchanged: a tab closed in its first moments can still leave its program (measured 2026-12-07, not fixed then).
+Record `docs/history/2026-12-29-panel-prog-end.md`.
+
+## After 0.13.0, not released (branch `haetty/rd1`): a Linux machine's desktop in a tab, view only (protocol 39)
+
+**New: the desktop of a Linux machine in a tab, view only** (stage RD1, design/28; the person's decisions 62 to 65 of
+2026-12-27, record `docs/history/2026-12-27-rd1.md`). With `ssh-host.NAME.desktop = yes` (file only, default `no`) the
+Hosts screen has a `desktop` row under the host; Enter opens that machine's screen in a tab. No key and no mouse is
+sent to it. The daemon there captures the screen itself (X11; Wayland through the screen-sharing portal, where the
+person at that machine consents once) and sends changed tiles (lz4), moved areas and, for moving parts, JPEG. Only a
+Control connection may open a desktop; View is refused (waiting item 89). At most two desktops per daemon.
+- Protocol 39: 35 on its branch; programs' 37 reached `main` first and 38 is KC2's. 38 and older refuse it.
+- Checks: `scripts/e2e/desktop.sh` joins `run-all.sh` (waiting item 90).
+- Windows: a desktop tab against a Windows machine shows the daemon's refusal; the window side is unverified there.
+
 ## After 0.13.0, on `main`, not released: `claude remote-control` in a haetty tab (rcproxy)
 
 **Fixed: `claude remote-control` stopped in a haetty tab** with "--settings before remote-control is not carried over" (the person's report from KDH02, 2026-12-26, branch `haetty/rcproxy`): haetty no longer puts its `--settings` before `remote-control` and its aliases `rc`, `remote`, `bridge`, nor before `accept-program`, `daemon`, `sandbox`, `project`, in a shell tab (the proxy) or in a tab started as `claude remote-control`; `claude --remote-control NAME` is a conversation and keeps haetty's settings.
@@ -249,7 +291,7 @@ as `unknown setting "\u{feff}…"` (`windows/2026-12-28-config-bom`).
 
 **Windows: unverified:** the whole feature; the tab row, the title bar's hit test and the mouse resize on Windows.
 
-## 0.13.0 (2026-12-27, candidate): several windows, the Git screen's G4 and G5, TV1's discovery, TV2's View role
+## 0.13.0 (2026-12-27; published 2026-12-27): several windows, the Git screen's G4 and G5, TV1's discovery, TV2's View role
 
 **Protocol 34** (`VERSION` in `crates/haetty-proto/src/wire.rs`; 0.12.3 speaks 32). **The number is the rule's**
 (SELF-HOSTING "How often, and which number"): a protocol change ends the `0.12` line, so this is `0.13.0`; the
@@ -392,7 +434,7 @@ from 0.12.3. The list: `docs/history/2026-12-27-rel130.md`, "Windows".
   only its first window.
 - *Carried from 0.12.3:* every known problem listed there that is not fixed above stands.
 
-## 0.12.3 (2026-12-26, candidate): two panes, the Git screen's G3, detached remote tabs; a 0.12.x by the person's decision
+## 0.12.3 (2026-12-26; published 2026-12-26): two panes, the Git screen's G3, detached remote tabs; a 0.12.x by the person's decision
 
 **Protocol 32, the same as 0.12.2** (`VERSION` in `crates/haetty-proto/src/wire.rs` is 32 at `haetty-v0.12.2` and
 here; neither `haetty-proto` nor `haetty-daemon` has a change since `haetty-v0.12.2`). **The number is the person's

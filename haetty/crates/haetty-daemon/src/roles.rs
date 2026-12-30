@@ -13,6 +13,11 @@ pub(crate) fn allowed(m: &ClientMsg, role: Role) -> bool {
         (ClientMsg::Hook { .. } | ClientMsg::StatusLine { .. } | ClientMsg::ClaudeArgs { .. }, Role::Report) => true,
         (ClientMsg::Hook { .. } | ClientMsg::StatusLine { .. } | ClientMsg::ClaudeArgs { .. }, _) => false,
         (ClientMsg::Sync, _) => true,
+        (
+            ClientMsg::DesktopOpen { .. } | ClientMsg::DesktopNext { .. } | ClientMsg::DesktopClose { .. },
+            Role::Control,
+        ) => true,
+        (ClientMsg::DesktopOpen { .. } | ClientMsg::DesktopNext { .. } | ClientMsg::DesktopClose { .. }, _) => false,
         (_, Role::Report) => false,
         (ClientMsg::CreateHeld { .. }, Role::Task) => true,
         (_, Role::Task) => false,
@@ -271,6 +276,9 @@ impl Daemon {
                 self.event(&kind, "", &refs);
             }
             ClientMsg::IdeAnswer { session, origin, id, accept } => self.ide_answer(c, session, origin, id, accept),
+            ClientMsg::DesktopOpen { req, source } => self.desktop_open(c, req, source),
+            ClientMsg::DesktopNext { desk, seq } => self.desktop_next(c, &desk, seq),
+            ClientMsg::DesktopClose { desk } => self.desktop_close(c, &desk),
             input => {
                 let held = held_target(&input)
                     .filter(|id| self.sessions.get(*id).is_some_and(|s| s.held.is_some() || s.session.live().is_none()))
