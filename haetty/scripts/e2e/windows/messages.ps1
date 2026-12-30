@@ -6,7 +6,7 @@ $env:HAETTY_E2E_QUIET = "1"
 $W = New-HaettyRun "msg"
 if (-not $W) { throw "messages.ps1: no run folder (lib.ps1 failed)" }
 [void](New-Fakes)
-"worker-command = $W\bin\claude.exe`nsidebar = true" | Set-Content "$W\cfg\config" -Encoding ascii
+"worker-command = $W\bin\claude.exe`nsidebar = auto" | Set-Content "$W\cfg\config" -Encoding ascii
 $R = "$W\proj"; New-Item -ItemType Directory -Force $R | Out-Null
 RepoGit $R init -q -b main; Set-Content "$R\a.txt" "one" -Encoding ascii; RepoGit $R add .; RepoGit $R commit -qm one
 $WT = "$W\proj-tasks\t1-port-the-tests"

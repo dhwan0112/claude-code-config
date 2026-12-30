@@ -82,7 +82,7 @@ function Initialize-WindowSide {
     Set-HaettyClaudeGuard
     $ts = @(($env:PATH -split ';') + "$W\pf\Tailscale" | Where-Object { $_ -and (Test-Path -LiteralPath (Join-Path $_ "tailscale.exe")) })
     if ($ts.Count) { throw "refusing: a tailscale.exe the window would run: $(Plain ($ts -join ', '))" }
-    [IO.File]::WriteAllText("$W\cfg\config", "ssh-host.test-w.daemon = yes`nssh-host.test-w.shell = cmd`nsidebar = yes`nobserve-new-tabs = yes`n")
+    [IO.File]::WriteAllText("$W\cfg\config", "ssh-host.test-w.daemon = yes`nssh-host.test-w.shell = cmd`nsidebar = auto`nobserve-new-tabs = yes`n")
 }
 
 function Fleet-Json { $r = Run-Cli @("fleet", "--json"); if ($r.rc -eq 0 -and $r.out) { try { $r.out | ConvertFrom-Json } catch { $null } } else { $null } }

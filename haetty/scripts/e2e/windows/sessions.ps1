@@ -302,7 +302,7 @@ Set-SessionsProfile
 New-Transcripts
 Test-SessionsCli
 [void](New-Fakes)
-"worker-command = $W\bin\claude.exe`nsidebar = false" | Set-Content "$W\cfg\config" -Encoding ascii
+"worker-command = $W\bin\claude.exe`nsidebar = hide" | Set-Content "$W\cfg\config" -Encoding ascii
 $C3 = Cid 3; $C4 = Cid 4; $C6 = Cid 6
 Open-Gui 160 32 "cmd.exe" @("/k") ($script:Folders[2])
 if ((Running-Count) -eq 1) { Ok "a window with a cmd tab in the project gamma" } else { Bad "window" "$(Running-Count) running sessions" }

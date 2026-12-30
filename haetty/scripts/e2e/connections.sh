@@ -28,7 +28,7 @@ echo x > $W/claude/skills/one/SKILL.md; echo x > $PROJ/.claude/skills/two/SKILL.
 printf -- '---\nname: rev\ndescription: reviews\n---\n' > $W/claude/agents/rev.md
 printf '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"secret-value-4"}]}]}}\n' > $W/claude/settings.json
 SUMS=$(cat $W/claude/.claude.json $PROJ/.mcp.json $W/claude/settings.json | md5sum)
-printf 'sidebar = true\n' > $W/cfg/config
+printf 'sidebar = auto\n' > $W/cfg/config
 P=0 F=0; ok() { P=$((P+1)); echo "PASS $1"; }; bad() { F=$((F+1)); echo "FAIL $1: $2"; }
 J() { HAETTY_LOG=warn $BIN status --json; }
 n_sessions() { J | python3 -Ic 'import json,sys; print(len(json.load(sys.stdin)["sessions"]))'; }

@@ -23,7 +23,7 @@ finish() {
   echo "TOTAL heldrun: $P passed, $F failed"
 }
 trap finish EXIT
-config() { printf 'worker-command = %s\nsidebar = true\nmcp-task-repos = %s\n%s\n' "$1" "$R" "$2" > $W/cfg/config; }
+config() { printf 'worker-command = %s\nsidebar = auto\nmcp-task-repos = %s\n%s\n' "$1" "$R" "$2" > $W/cfg/config; }
 J() { HAETTY_LOG=warn $BIN status --json; }
 shot() { [ -n "$OUT" ] && sleep 0.5 && pnmtopng $W/f.ppm > "$OUT/$1.png"; }
 ntabs() { grep -v '^#' $W/state/tabs/last.tsv | grep -c .; }

@@ -76,7 +76,7 @@ stty raw -echo
 exec cat > /dev/null
 EOT
 chmod +x $W/rbin/claude
-printf 'ssh-host.test-r.daemon = yes\nsidebar = yes\nobserve-new-tabs = yes\n' > $W/cfg/config
+printf 'ssh-host.test-r.daemon = yes\nsidebar = auto\nobserve-new-tabs = yes\n' > $W/cfg/config
 
 J() { HAETTY_LOG=warn $BIN status --json; }
 fj() { HAETTY_LOG=warn $BIN fleet --json; }
