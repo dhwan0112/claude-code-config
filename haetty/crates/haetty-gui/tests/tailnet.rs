@@ -75,6 +75,7 @@ fn localapi_path(dir: &Path, name: &str) -> PathBuf {
 struct Api {
     path: PathBuf,
     asked: Arc<Mutex<Vec<String>>>,
+    status: Arc<Mutex<String>>,
 }
 
 fn fake_localapi(dir: &Path, status: String, fixtures: HashMap<String, Fixture>) -> Api {
@@ -83,13 +84,16 @@ fn fake_localapi(dir: &Path, status: String, fixtures: HashMap<String, Fixture>)
     let asked = Arc::new(Mutex::new(vec![]));
     let seen = asked.clone();
     let fixtures = Arc::new(fixtures);
+    let status = Arc::new(Mutex::new(status));
+    let now = status.clone();
     std::thread::spawn(move || {
         while let Ok(conn) = listener.accept() {
-            let (fixtures, status, seen) = (fixtures.clone(), status.clone(), seen.clone());
+            let status = now.lock().unwrap().clone();
+            let (fixtures, seen) = (fixtures.clone(), seen.clone());
             std::thread::spawn(move || answer(conn, &status, &fixtures, &seen));
         }
     });
-    Api { path, asked }
+    Api { path, asked, status }
 }
 
 fn answer(mut conn: Stream, status: &str, fixtures: &HashMap<String, Fixture>, seen: &Mutex<Vec<String>>) {
@@ -1386,6 +1390,10 @@ impl Rig {
         self.set_listen("on", allow);
     }
 
+    fn set_status(&self, status: String) {
+        *self.api.as_ref().unwrap().status.lock().unwrap() = status;
+    }
+
     fn set_listen(&self, mode: &str, allow: &str) {
         let text = format!("tailnet-listen = {mode}\ntailnet-allow = {allow}\ntailnet-port = {}\n", self.port);
         std::fs::write(self.dir.join("config").join("config"), text).unwrap();
@@ -1439,6 +1447,46 @@ fn an_entry_that_drops_to_view_closes_control_and_observe_but_a_view_connection_
 }
 
 #[test]
+fn a_refused_client_that_does_not_read_has_its_input_ignored_and_is_gone_within_the_deadline() {
+    let rig = deny_rig("ts-deny-stuck", "writer=nwriterCNTRL, kramers=nkramersCNTRL");
+    let local = rig.local();
+    let big = local.create(screenfuls()).unwrap();
+    let typed = local.create(waiting()).unwrap();
+    let watcher = local.attach(&typed, None).unwrap();
+    let mut stuck = rig.welcomed("127.0.0.14", Role::Control);
+    small_receive_buffer(&stuck);
+    write_msg(&mut stuck, &ClientMsg::Attach { session: big.clone() }).unwrap();
+    write_msg(&mut stuck, &ClientMsg::Attach { session: typed.clone() }).unwrap();
+    wait_attached(&local, &big, 1);
+    let flood = Instant::now() + Duration::from_secs(4);
+    while Instant::now() < flood {
+        write_msg(&mut stuck, &ClientMsg::NextFrame { session: big.clone() }).unwrap();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let mut reads = rig.welcomed("127.0.0.14", Role::Control);
+    assert!(answers(&mut reads));
+    rig.set_allow("kramers=nkramersCNTRL");
+    assert_eq!(closed_with(&mut reads), "not allowed", "a client that reads gets the refusal as before");
+    let refused = Instant::now();
+    let after = ClientMsg::Write {
+        session: typed.clone(),
+        origin: Origin::Human,
+        bytes: Secret(b"zz-after-refusal\r".to_vec()),
+    };
+    for _ in 0..20 {
+        if write_msg(&mut stuck, &after).is_err() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    wait_attached(&local, &big, 0);
+    assert!(refused.elapsed() < Duration::from_secs(10), "gone {:?} after the refusal", refused.elapsed());
+    std::thread::sleep(Duration::from_secs(1));
+    let text = watcher.handle.snapshot().unwrap().text();
+    assert!(!text.contains("zz-after-refusal"), "input sent after the refusal was taken: {text}");
+}
+
+#[test]
 fn emptying_the_list_closes_every_tailnet_connection_and_the_local_socket_is_untouched() {
     let rig = deny_rig("ts-deny-empty", "kramers=nkramersCNTRL");
     let local = rig.local();
@@ -1460,6 +1508,18 @@ fn turning_the_listener_to_observe_closes_live_control_connections_and_keeps_obs
     rig.set_listen("observe", "writer=nwriterCNTRL");
     assert!(closed_with(&mut control).contains("Observe and View only"));
     assert!(answers(&mut observe), "an Observe connection stays in observe mode");
+    assert!(answers(&mut view), "a View connection stays in observe mode");
+}
+
+#[test]
+fn turning_the_listener_to_observe_while_it_is_not_ready_closes_live_control_connections_all_the_same() {
+    let rig = deny_rig("ts-mode-observe-down", "writer=nwriterCNTRL");
+    let mut control = rig.welcomed("127.0.0.14", Role::Control);
+    let mut view = rig.welcomed("127.0.0.14", Role::View);
+    assert!(answers(&mut control) && answers(&mut view));
+    rig.set_status(status_json("Stopped", true, false));
+    rig.set_listen("observe", "writer=nwriterCNTRL");
+    assert!(closed_with(&mut control).contains("Observe and View only"));
     assert!(answers(&mut view), "a View connection stays in observe mode");
 }
 

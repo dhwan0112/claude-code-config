@@ -515,6 +515,7 @@ fn client_reader(id: ClientId, mut s: Stream, tx: Sender<Ev>, mut door: Option<t
     }
     loop {
         match read_msg::<ClientMsg>(&mut s) {
+            Ok(_) if door.as_ref().is_some_and(tailnet::Door::was_refused) => {}
             Ok(m) => {
                 if tx.send(Ev::Msg(id, m)).is_err() {
                     return;

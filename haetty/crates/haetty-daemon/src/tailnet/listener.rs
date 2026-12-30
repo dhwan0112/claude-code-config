@@ -19,6 +19,7 @@ const REREAD_VAR: &str = "HAETTY_TEST_TAILNET_REREAD_MS";
 const WAITING: usize = 4;
 const HELLO_WITHIN: Duration = Duration::from_secs(5);
 const DRAIN_FOR: Duration = Duration::from_secs(1);
+const REFUSED_WITHIN: Duration = Duration::from_secs(5);
 
 pub type Provider = Box<dyn Fn() -> Settings + Send + 'static>;
 
@@ -59,6 +60,8 @@ pub(crate) struct Identity {
 struct Live {
     who: Identity,
     wtx: Sender<DaemonMsg>,
+    sock: Arc<TcpStream>,
+    refused: Arc<AtomicBool>,
 }
 
 const LISTENER_OFF: &str = "the tailnet listener is off on this daemon (tailnet-listen = off)";
@@ -94,13 +97,24 @@ fn reap(shared: &Shared, settings: &Settings, current: Option<&Current>) {
         let policy = Policy { status: &cur.status, allow: &settings.allow, bound: &cur.bound, ranges: cur.ranges };
         let all: Vec<(ClientId, &Identity)> = live.iter().map(|(id, l)| (*id, &l.who)).collect();
         must_go(&policy, &all, settings.mode == Mode::Observe)
+    } else if settings.mode == Mode::Observe {
+        live.iter()
+            .filter_map(|(id, l)| role_refusal(Right::Input, true, l.who.role).map(|r| (*id, r.text())))
+            .collect()
     } else {
         vec![]
     };
     for (id, reason) in go {
         if let Some(l) = live.get(&id) {
             log::info!("tailnet: closed ({}): {reason}", l.who.whois.short_name());
+            l.refused.store(true, Ordering::SeqCst);
             let _ = l.wtx.send(DaemonMsg::Refused { reason: reason.to_string() });
+            let _ = l.sock.shutdown(Shutdown::Read);
+            let sock = l.sock.clone();
+            let _ = std::thread::Builder::new().name("haetty-tailnet-refused".into()).spawn(move || {
+                std::thread::sleep(REFUSED_WITHIN);
+                let _ = sock.shutdown(Shutdown::Both);
+            });
         }
     }
 }
@@ -134,6 +148,7 @@ pub(crate) struct Door {
     whois: Whois,
     local: IpAddr,
     peer: IpAddr,
+    refused: Arc<AtomicBool>,
 }
 
 impl Drop for Door {
@@ -156,7 +171,11 @@ impl Door {
             role,
             observe_only: self.observe_only,
         };
-        self.shared.live.lock().unwrap_or_else(|p| p.into_inner()).insert(self.id, Live { who, wtx });
+        self.shared
+            .live
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .insert(self.id, Live { who, wtx, sock: self.sock.clone(), refused: self.refused.clone() });
     }
 
     pub(crate) fn via(&self) -> Via {
@@ -165,6 +184,10 @@ impl Door {
 
     pub(crate) fn refusal(&self, role: Role) -> Option<Refusal> {
         role_refusal(self.right, self.observe_only, role)
+    }
+
+    pub(crate) fn was_refused(&self) -> bool {
+        self.refused.load(Ordering::SeqCst)
     }
 
     pub(crate) fn refused(&self, reason: &str) {
@@ -331,6 +354,7 @@ fn connection(id: ClientId, tcp: TcpStream, peer: SocketAddr, slot: Slot, shared
                 whois,
                 local: local.ip(),
                 peer: peer.ip(),
+                refused: Arc::new(AtomicBool::new(false)),
             };
             client_reader(id, stream, shared.tx.clone(), Some(door));
         }
