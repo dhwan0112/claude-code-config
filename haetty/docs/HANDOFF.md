@@ -12,9 +12,9 @@ else to read and when).
 - **Before it:** 0.12.3 = `dfe581e` (protocol 32; tag and release published 2026-12-26 14:16 UTC;
   [record](history/2026-12-26-rel123.md)), 0.12.2 = `3303be1`, 0.12.1 = `f5df5c2`, 0.12.0 = `fa01b30` (all 32),
   0.11.0 = `d420be3` (31).
-- **Stable (as read on 2026-12-23, not read since):** kramers has **v0.11.0 (`d420be3`)** active (`~/.local/bin/haetty` → `0.11.0-d420be317e76`, no
-  `0.12.0-*` folder); the Windows PC has 0.12.0 active (`history/2026-12-23-windows-check.md`). Rollback:
-  `tools/install-stable.sh --activate 0.9.0-4abb43c82562`. The 0.8.0 window and daemon of 2026-12-07 run on.
+- **Stable (as read on 2026-12-30):** kramers has **v0.13.0 (`efac9f6`)** active (`~/.local/bin/haetty` → `0.13.0-efac9f678958`, installed 2026-12-30;
+  rollback `tools/install-stable.sh --activate 0.12.3-dfe581ed111b`; the 0.12.2 window and daemon of 2026-12-26 run on);
+  the Windows PC has **0.13.0 (`efac9f6`)** active (`Programs\haetty\current` → `0.13.0-efac9f678958`, `0.12.2` kept).
 - **Pushed commits that fail the gate:** PW5's 34 Linux commits ([record](history/2026-12-12-pw5-merge.md)); P5's
   `149fe21`..`4ccbd00` (fixed `84572a0`; RULES #143).
 - **Development machine: kramers** (ThinkPad T480, Ubuntu 26.04, 8 threads, 29 GB; from 2026-11-10). Per-machine
