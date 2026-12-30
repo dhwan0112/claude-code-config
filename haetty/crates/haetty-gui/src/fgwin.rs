@@ -104,6 +104,15 @@ fn command_of(h: HANDLE) -> Option<String> {
     None
 }
 
+pub fn born_of_pid(pid: u32) -> Option<u64> {
+    let h = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+    if h.is_null() {
+        return None;
+    }
+    let h = Owned(h);
+    start_of(h.0)
+}
+
 pub fn image_of_pid(pid: u32) -> Option<String> {
     let h = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
     if h.is_null() {

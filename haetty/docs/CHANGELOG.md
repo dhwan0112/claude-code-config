@@ -1,24 +1,36 @@
 # Changelog
 
-## After 0.13.0, on `windows/2026-12-31-update-start-count`, not released: a start that an older daemon refuses is not counted
+## After 0.13.0, on `windows/2026-12-31-update-start-count`, not released: an update is not rolled back by a second window or by an older daemon's refusal
 
-**Fixed: an update could roll itself back although the new version was fine** (the person's request of 2026-12-31;
-record `docs/history/2026-12-31-update-start-count.md`). When the daemon of the version before was still running at the
-restart, kept by a session in another window, a session without a window or `tailnet-listen` being on, it refused the
-new window. That start was counted as a failed one, and the next start went back to the version before. No protocol
-change.
-- **That start is no longer counted and rolls nothing back.** Its message names the version of the daemon that still
-  runs, what keeps it, that nothing was ended and when to start again. Every other start that ends within 20 seconds is
-  rolled back as before.
-- **Restart now waits up to 30 seconds for the daemon** (it was 15). The Updates group's **Still running** row and the
-  first press of Restart now also name `tailnet-listen` when it is on: the daemon does not exit by itself then.
-- **The message names the daemon's own version**, not the newest other installed one.
+**Fixed: two ways in which an update rolled itself back although the new version was fine** (the person's request of
+2026-12-31; record `docs/history/2026-12-31-update-start-count.md`). No protocol change.
+- **A second start of the new version while its first window still runs** rolled back: the second window of a saved
+  set (since 0.13.0, which starts those windows itself), a tab moved to a new window, or haetty started once more
+  within 20 seconds. The first start is now counted with its process, and a start beside a running counted one is
+  neither counted nor rolled back.
+- **A start that the daemon of the version before refused** was counted as a failed one, so the next start went back.
+  That happened when the daemon was still running at the restart, kept by a session in another window, a session
+  without a window or `tailnet-listen` being on. That start is no longer counted. Its message names the version of the
+  daemon that still runs, what keeps it, that nothing was ended and when to start again.
+- **Restart now waits up to 30 seconds for the daemon** (it was 15), and not at all when the new version speaks the
+  same protocol and something else keeps the daemon; the new window then uses that daemon, and its log says that the
+  daemon is still the build before. The Updates group's **Still running** row and the first press of Restart now also
+  name `tailnet-listen` when it is on: the daemon does not exit by itself then.
+- A new version that really cannot start is rolled back as before: at the next start after its counted start has
+  ended unconfirmed, and already while its error message is still open.
 - This reaches you when the new version has this change, also from 0.11.0. For an update to 0.13.0 or older, the README's
   "Updating from 0.11.0, 0.12.x or 0.13.0" has the order by hand.
-- Not changed: a command line with a word that is no subcommand, and a window closed within 20 seconds, still count as a
-  start of the new version.
-- **Windows: checked** by unit tests in test installs. **Linux: not run.** An update between two real versions was not
-  seen.
+
+**Known problems, not changed:**
+- A first start that ends within 20 seconds for another reason still counts as a failed one, and the start after it
+  rolls back: a command line with a word that is no subcommand (it is a window start that ends at once), or the only
+  window closed by the person within 20 seconds. Neither does harm when it comes after a first window of the new
+  version that still runs.
+- With `tailnet-listen` on, an update to another protocol cannot start until the setting is `off`; haetty says so and
+  does not change it.
+
+**Windows: checked** by unit tests in test installs. **Linux: not compiled, not run.** An update between two real
+versions was not seen.
 
 ## After 0.13.0, on `main`, not released: on Windows the window comes back after a rollback
 

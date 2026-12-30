@@ -656,6 +656,7 @@ fn init_log(default_file: Option<std::path::PathBuf>) {
 
 pub fn fatal(msg: &str) -> ! {
     log::error!("{msg}");
+    updater::start_failed();
     #[cfg(windows)]
     {
         if !std_handle_valid(true) {
@@ -1189,8 +1190,8 @@ fn main() {
     let restart = app.restart.take();
     let exit_code = app.exit_code;
     drop(app);
-    if let Some((form, previous, daemon)) = restart {
-        updater::restart_after_close(&form, previous, daemon);
+    if let Some((form, previous, daemon, wait)) = restart {
+        updater::restart_after_close(&form, previous, daemon, wait);
     }
     if let Err(e) = ran {
         fatal(&format!("event loop: {e}"));

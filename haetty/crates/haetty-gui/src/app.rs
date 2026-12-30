@@ -169,7 +169,7 @@ pub struct App {
     fonts: Option<Fonts>,
     win: Option<Win>,
     pub exit_code: i32,
-    pub restart: Option<(haetty_update::layout::Form, Option<String>, u32)>,
+    pub restart: Option<(haetty_update::layout::Form, Option<String>, u32, std::time::Duration)>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -808,6 +808,9 @@ impl App {
         let listens = self.opts.config.tailnet.mode != haetty_daemon::tailnet::Mode::Off;
         let client = Client::connect_or_spawn(&ep, Role::Control, "gui")
             .map_err(|e| crate::updater::connect_failure(&e, listens))?;
+        if let Some(note) = crate::updater::daemon_build_note(client.daemon_pid) {
+            log::warn!("start: {note}");
+        }
         install_panic_report(client.reporter());
         let cmd = &self.opts.command;
         let command = (
@@ -4370,9 +4373,10 @@ impl ApplicationHandler<UserEvent> for App {
             if let Some(previous) = win.restart_req.take() {
                 let form = win.updater.form.clone();
                 let daemon = win.client.daemon_pid;
+                let wait = win.restart_wait(previous.is_some());
                 win.mark_ended();
                 close_window(win, el);
-                self.restart = Some((form, previous, daemon));
+                self.restart = Some((form, previous, daemon, wait));
             }
         }
     }

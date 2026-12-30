@@ -541,6 +541,18 @@ impl Win {
         self.update_remains = crate::updater::still_running(protocol, &mine, &live, listens);
     }
 
+    pub(super) fn restart_wait(&self, update: bool) -> std::time::Duration {
+        let protocol = self.updater.release.as_ref().filter(|_| update).map(|r| r.manifest.protocol);
+        let live = if protocol == Some(haetty_proto::wire::VERSION) {
+            self.client.list_sessions().unwrap_or_default()
+        } else {
+            vec![]
+        };
+        let mine: Vec<&str> = self.tabs.iter().map(|t| t.session.id.as_str()).collect();
+        let listens = self.cfg.tailnet.mode != haetty_daemon::tailnet::Mode::Off;
+        crate::updater::restart_wait(protocol, &mine, &live, listens)
+    }
+
     fn update_effect(&mut self, cmd: UpdateCmd) {
         match cmd {
             UpdateCmd::CheckNow => {

@@ -337,11 +337,49 @@ fn roll_back(form: &Form, previous: &str) -> Option<Result<PathBuf, String>> {
     }
 }
 
+fn born(pid: u32) -> Option<u64> {
+    #[cfg(windows)]
+    {
+        crate::fgwin::born_of_pid(pid)
+    }
+    #[cfg(not(windows))]
+    {
+        crate::panelprog::start_of(pid)
+    }
+}
+
+fn is_haetty(image: Option<&Path>, ours: Option<&Path>) -> bool {
+    let name = |p: Option<&Path>| p.and_then(Path::file_name).map(|n| n.to_string_lossy().to_ascii_lowercase());
+    match (name(image), name(ours)) {
+        (Some(theirs), Some(ours)) => theirs == ours || theirs == format!("{ours} (deleted)"),
+        _ => false,
+    }
+}
+
+pub fn this_process() -> Option<state::Proc> {
+    let pid = std::process::id();
+    born(pid).map(|born| state::Proc { pid, born })
+}
+
+pub fn is_running(p: &state::Proc) -> bool {
+    born(p.pid) == Some(p.born)
+        && !crate::wait::pid_ended(p.pid).unwrap_or(true)
+        && is_haetty(image_of(p.pid).as_deref(), std::env::current_exe().ok().as_deref())
+}
+
+pub fn start_failed() {
+    if let (Some(me), Some(this)) = (my_name(&form()), this_process()) {
+        if state::fail_start(&dir(), &me, this) {
+            log::warn!("update: this start failed; the next start goes back to the version before");
+        }
+    }
+}
+
 pub fn start_guard() -> bool {
     let form = form();
     let Some(me) = my_name(&form) else { return false };
     let d = dir();
-    match state::begin_start(&d, &me) {
+    match state::begin_start(&d, &me, this_process(), is_running) {
         state::Start::Normal => {
             if let Form::Single { exe } = &form {
                 layout::clean_old(exe);
@@ -349,7 +387,7 @@ pub fn start_guard() -> bool {
             }
             false
         }
-        state::Start::Watch => true,
+        state::Start::Watch | state::Start::Beside => true,
         state::Start::RollBack { new, previous } => {
             let Some(back) = roll_back(&form, &previous) else { return false };
             match back {
@@ -406,12 +444,16 @@ fn ended_within(limit: Duration, step: Duration, mut ended: impl FnMut() -> bool
     true
 }
 
-pub fn restart_after_close(form: &Form, previous: Option<String>, daemon_pid: u32) {
+pub fn restart_after_close(form: &Form, previous: Option<String>, daemon_pid: u32, wait: Duration) {
     let daemon = crate::wait::PidWatch::new(daemon_pid);
-    if !ended_within(RESTART_WAIT, Duration::from_millis(250), || daemon.ended().unwrap_or(true)) {
+    if wait.is_zero() {
+        log::info!(
+            "restart: the daemon {daemon_pid} speaks the new version's protocol and others keep it; not waited for"
+        );
+    } else if !ended_within(wait, Duration::from_millis(250), || daemon.ended().unwrap_or(true)) {
         log::warn!(
             "restart: the daemon {daemon_pid} still runs after {} s; the new version says what keeps it",
-            RESTART_WAIT.as_secs()
+            wait.as_secs()
         );
     }
     let exe = launcher(form);
@@ -476,16 +518,21 @@ pub enum Counted {
     Kept,
 }
 
-fn take_back_start(dir: &Path, me: &str) -> Counted {
-    match state::forgive_start(dir, me) {
-        Ok(false) => Counted::NotWatched,
-        Ok(true) if state::mark_up(dir, me).is_ok() => Counted::TakenBack,
+fn take_back_start(dir: &Path, me: &str, this: Option<state::Proc>) -> Counted {
+    match state::forgive_start(dir, me, this) {
+        Ok(state::Forgiven::NotPending) => Counted::NotWatched,
+        Ok(_) if state::mark_up(dir, me).is_ok() => Counted::TakenBack,
         _ => Counted::Kept,
     }
 }
 
-pub fn refused_start(dir: &Path, me: &str, e: &haetty_proto::client::ConnectError) -> Option<Counted> {
-    refused_for_protocol(e).then(|| take_back_start(dir, me))
+pub fn refused_start(
+    dir: &Path,
+    me: &str,
+    this: Option<state::Proc>,
+    e: &haetty_proto::client::ConnectError,
+) -> Option<Counted> {
+    refused_for_protocol(e).then(|| take_back_start(dir, me, this))
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -590,7 +637,8 @@ pub fn older_daemon_text(reason: &str, older: Option<&Older>, tailnet: bool, cou
 pub fn connect_failure(e: &haetty_proto::client::ConnectError, tailnet: bool) -> String {
     let haetty_proto::client::ConnectError::Refused(reason) = e else { return e.to_string() };
     let form = form();
-    let Some(counted) = my_name(&form).and_then(|me| refused_start(&dir(), &me, e)) else { return e.to_string() };
+    let counted = my_name(&form).and_then(|me| refused_start(&dir(), &me, this_process(), e));
+    let Some(counted) = counted else { return e.to_string() };
     log::warn!("start: refused by the daemon of another version ({reason}); this start's count: {counted:?}");
     let older = older_daemon(&form, ask_status, image_of);
     older_daemon_text(reason, older.as_ref(), tailnet, counted)
@@ -614,16 +662,33 @@ impl Detach for std::process::Command {
     }
 }
 
-pub fn still_running(
-    new_protocol: u32,
+pub fn daemon_build(form: &Form, image: Option<PathBuf>) -> Option<String> {
+    let Form::Versioned { opt, link, current } = form else { return None };
+    let theirs = version_of(opt, link, &image?)?;
+    (theirs != *current).then(|| {
+        format!("the daemon is still the build of {theirs}; this version's own daemon starts once that one has exited")
+    })
+}
+
+pub fn daemon_build_note(daemon_pid: u32) -> Option<String> {
+    daemon_build(&form(), image_of(daemon_pid))
+}
+
+pub fn restart_wait(
+    new_protocol: Option<u32>,
     mine: &[&str],
     live: &[haetty_proto::SessionInfo],
     tailnet: bool,
-) -> Option<String> {
-    let ours = haetty_proto::wire::VERSION;
-    if new_protocol == ours {
-        return None;
+) -> Duration {
+    let same = new_protocol == Some(haetty_proto::wire::VERSION);
+    if same && !kept_by(mine, live, tailnet).is_empty() {
+        Duration::ZERO
+    } else {
+        RESTART_WAIT
     }
+}
+
+fn kept_by(mine: &[&str], live: &[haetty_proto::SessionInfo], tailnet: bool) -> Vec<String> {
     let others: Vec<&haetty_proto::SessionInfo> = live.iter().filter(|s| !mine.contains(&s.id.as_str())).collect();
     let windows = others.iter().filter(|s| s.attached > 0).count();
     let alone = others.len() - windows;
@@ -637,6 +702,20 @@ pub fn still_running(
     if tailnet {
         parts.push("tailnet-listen being on (the daemon then does not exit by itself)".to_string());
     }
+    parts
+}
+
+pub fn still_running(
+    new_protocol: u32,
+    mine: &[&str],
+    live: &[haetty_proto::SessionInfo],
+    tailnet: bool,
+) -> Option<String> {
+    let ours = haetty_proto::wire::VERSION;
+    if new_protocol == ours {
+        return None;
+    }
+    let parts = kept_by(mine, live, tailnet);
     if parts.is_empty() {
         return None;
     }
@@ -649,8 +728,9 @@ pub fn still_running(
 #[cfg(test)]
 mod tests {
     use super::{
-        asked_by_a_window, ended_within, layout, newer_current, no_daemon_for_this_version, older_daemon,
-        older_daemon_text, refused_start, roll_back, state, still_running, Counted, Form, Older, RESTART_WAIT,
+        asked_by_a_window, daemon_build, ended_within, is_haetty, is_running, layout, newer_current,
+        no_daemon_for_this_version, older_daemon, older_daemon_text, refused_start, restart_wait, roll_back, state,
+        still_running, this_process, Counted, Form, Older, RESTART_WAIT,
     };
     use haetty_proto::client::ConnectError;
     use haetty_proto::{SessionInfo, SessionState};
@@ -711,7 +791,7 @@ mod tests {
             let root = PathBuf::from(root);
             let form =
                 super::Form::Versioned { opt: root.join("opt"), link: root.join("current"), current: "0.90.1".into() };
-            super::restart_after_close(&form, Some("0.90.0".into()), 0);
+            super::restart_after_close(&form, Some("0.90.0".into()), 0, super::RESTART_WAIT);
             return;
         }
 
@@ -922,7 +1002,7 @@ mod tests {
 
     fn watched(d: &Path) {
         state::set_pending(d, NEWER, MIDDLE).unwrap();
-        assert_eq!(state::begin_start(d, NEWER), state::Start::Watch);
+        assert_eq!(state::begin_start(d, NEWER, Some(ONE), dead), state::Start::Watch);
     }
 
     #[test]
@@ -931,17 +1011,25 @@ mod tests {
         let refused = ConnectError::Refused(REASON.into());
         state::set_pending(&d, NEWER, MIDDLE).unwrap();
         for round in 0..3 {
-            assert_eq!(state::begin_start(&d, NEWER), state::Start::Watch, "round {round}");
-            assert_eq!(refused_start(&d, NEWER, &refused), Some(Counted::TakenBack), "round {round}");
+            assert_eq!(state::begin_start(&d, NEWER, Some(ONE), dead), state::Start::Watch, "round {round}");
+            assert_eq!(refused_start(&d, NEWER, Some(ONE), &refused), Some(Counted::TakenBack), "round {round}");
             assert!(state::take_up(&d, NEWER), "round {round}: the window that pressed Restart now sees no failure");
         }
-        assert_eq!(state::begin_start(&d, NEWER), state::Start::Watch);
-        assert_eq!(state::begin_start(&d, NEWER), rolled_back(), "a start that was not refused still counts");
-        assert_eq!(refused_start(&d, NEWER, &refused), Some(Counted::NotWatched), "nothing is pending now");
+        assert_eq!(state::begin_start(&d, NEWER, Some(ONE), dead), state::Start::Watch);
+        assert_eq!(
+            state::begin_start(&d, NEWER, Some(TWO), dead),
+            rolled_back(),
+            "a start that was not refused still counts"
+        );
+        assert_eq!(refused_start(&d, NEWER, Some(ONE), &refused), Some(Counted::NotWatched), "nothing is pending now");
         assert!(!d.join("up").exists(), "and no mark is written for a start that nobody watches");
         watched(&d);
         let before = std::fs::read_to_string(state::pending_path(&d)).unwrap();
-        assert_eq!(refused_start(&d, MIDDLE, &refused), Some(Counted::NotWatched), "another version's start");
+        assert_eq!(
+            refused_start(&d, MIDDLE, Some(ONE), &refused),
+            Some(Counted::NotWatched),
+            "another version's start"
+        );
         assert_eq!(std::fs::read_to_string(state::pending_path(&d)).unwrap(), before);
         assert!(!d.join("up").exists());
         haetty_testkit::remove_dir_all(&d);
@@ -962,15 +1050,23 @@ mod tests {
         ];
         for e in &others {
             watched(&d);
-            assert_eq!(refused_start(&d, NEWER, e), None, "{e}");
+            assert_eq!(refused_start(&d, NEWER, Some(ONE), e), None, "{e}");
             assert!(!d.join("up").exists(), "{e}");
-            assert_eq!(state::begin_start(&d, NEWER), rolled_back(), "{e}");
+            assert_eq!(state::begin_start(&d, NEWER, Some(TWO), dead), rolled_back(), "{e}");
         }
         watched(&d);
-        assert_eq!(state::begin_start(&d, NEWER), rolled_back(), "a start that ended before it reached the daemon");
+        assert_eq!(
+            state::begin_start(&d, NEWER, Some(TWO), dead),
+            rolled_back(),
+            "a start that ended before it reached the daemon"
+        );
         watched(&d);
         state::mark_up(&d, NEWER).unwrap();
-        assert_eq!(state::begin_start(&d, NEWER), rolled_back(), "a window that came up and ended inside 20 s");
+        assert_eq!(
+            state::begin_start(&d, NEWER, Some(TWO), dead),
+            rolled_back(),
+            "a window that came up and ended inside 20 s"
+        );
         haetty_testkit::remove_dir_all(&d);
     }
 
@@ -979,7 +1075,7 @@ mod tests {
         let d = haetty_testkit::run_dir("update-refused-kept");
         watched(&d);
         std::fs::create_dir_all(d.join("up")).unwrap();
-        let kept = refused_start(&d, NEWER, &ConnectError::Refused(REASON.into()));
+        let kept = refused_start(&d, NEWER, Some(ONE), &ConnectError::Refused(REASON.into()));
         assert_eq!(kept, Some(Counted::Kept));
         let t = older_daemon_text(REASON, None, false, Counted::Kept);
         assert!(t.contains("may still roll back") && !t.contains("nothing was rolled back"), "{t}");
@@ -1092,7 +1188,8 @@ mod tests {
     fn production(file: &str) -> String {
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("src").join(file);
         let text = std::fs::read_to_string(path).unwrap().replace("\r\n", "\n");
-        let end = text.find("\n#[cfg(test)]\nmod ").unwrap_or(text.len());
+        let tests = text.find("\n#[cfg(test)]\nmod tests {").or_else(|| text.find("\n#[cfg(test)]\nmod "));
+        let end = tests.unwrap_or(text.len());
         text[..end].to_string()
     }
 
@@ -1101,7 +1198,7 @@ mod tests {
         let mut found = vec![];
         for line in text.lines() {
             let l = line.trim_start();
-            let l = l.strip_prefix("pub(crate) ").or_else(|| l.strip_prefix("pub ")).unwrap_or(l);
+            let l = ["pub(crate) ", "pub(super) ", "pub "].iter().find_map(|p| l.strip_prefix(p)).unwrap_or(l);
             if let Some(rest) = l.strip_prefix("fn ") {
                 inside = rest.split(['(', '<']).next().unwrap_or_default().to_string();
             } else if line.contains(call) && !found.contains(&inside) {
@@ -1173,5 +1270,169 @@ mod tests {
             "{t}"
         );
         assert_eq!(still_running(haetty_proto::wire::VERSION, &["mine-1"], &live(), true), None);
+    }
+
+    const ONE: state::Proc = state::Proc { pid: 5100, born: 11 };
+    const TWO: state::Proc = state::Proc { pid: 5200, born: 22 };
+
+    fn dead(_: &state::Proc) -> bool {
+        false
+    }
+
+    #[test]
+    fn a_window_beside_the_counted_one_is_watched_too_and_confirms_only_once_it_has_its_daemon() {
+        let d = haetty_testkit::run_dir("update-beside-window");
+        watched(&d);
+        assert_eq!(state::begin_start(&d, NEWER, Some(TWO), |p| *p == ONE), state::Start::Beside);
+        assert!(state::pending_path(&d).exists(), "a start beside the counted one confirms nothing by starting");
+        let app = production("app.rs");
+        let connect = app.find("Client::connect_or_spawn(").expect("the window's connection");
+        let updater = app.find("Updater::start(").expect("the updater's start");
+        assert!(connect < updater, "the 20 s of a watched start begin after the daemon has answered");
+        let own = production("updater.rs");
+        assert_eq!(callers(&own, "confirm_at: watch.then("), ["start"]);
+        assert_eq!(own.matches("confirm_at").count(), 2, "set in one place only");
+        assert_eq!(callers(&own, "state::Start::Watch | state::Start::Beside => true"), ["start_guard"]);
+        let panel = production("app_settings.rs");
+        assert_eq!(callers(&panel, "state::confirm("), ["update_effect", "update_tick"]);
+        haetty_testkit::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_failed_start_and_a_refused_start_leave_different_marks() {
+        let d = haetty_testkit::run_dir("update-two-ends");
+        let text = |d: &Path| std::fs::read_to_string(state::pending_path(d)).unwrap();
+        watched(&d);
+        assert_eq!(
+            refused_start(&d, NEWER, Some(ONE), &ConnectError::Refused(REASON.into())),
+            Some(Counted::TakenBack)
+        );
+        assert_eq!(
+            text(&d),
+            format!("new={NEWER}\nprevious={MIDDLE}\nstarts=0\nby=5100:11\n"),
+            "count back, record kept"
+        );
+        assert!(!state::fail_start(&d, NEWER, ONE), "the message of a refusal changes nothing more");
+        assert!(state::take_up(&d, NEWER), "the refusal's mark");
+        assert_eq!(state::begin_start(&d, NEWER, Some(TWO), |_| true), state::Start::Watch);
+        watched(&d);
+        assert!(state::fail_start(&d, NEWER, ONE));
+        assert_eq!(text(&d), format!("new={NEWER}\nprevious={MIDDLE}\nstarts=1\n"), "count kept, record gone");
+        assert!(!state::take_up(&d, NEWER), "and no mark that it came up");
+        assert_eq!(state::begin_start(&d, NEWER, Some(TWO), |_| true), rolled_back(), "its message may still be open");
+        let own = production("updater.rs");
+        assert_eq!(callers(&own, "state::fail_start("), ["start_failed"]);
+        assert_eq!(callers(&production("main.rs"), "updater::start_failed("), ["fatal"]);
+        haetty_testkit::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_refusal_marks_the_start_as_no_failure_also_when_its_count_was_never_written() {
+        let d = haetty_testkit::run_dir("update-refused-uncounted");
+        state::set_pending(&d, NEWER, MIDDLE).unwrap();
+        let refused = ConnectError::Refused(REASON.into());
+        assert_eq!(refused_start(&d, NEWER, Some(ONE), &refused), Some(Counted::TakenBack));
+        assert!(state::take_up(&d, NEWER), "the window that pressed Restart now sees no failure");
+        assert_eq!(state::begin_start(&d, NEWER, Some(TWO), dead), state::Start::Watch);
+        haetty_testkit::remove_dir_all(&d);
+    }
+
+    #[cfg(any(windows, target_os = "linux"))]
+    #[test]
+    fn this_process_is_running_and_one_with_another_start_time_or_another_program_is_not() {
+        let me = this_process().expect("this process's start time");
+        assert_eq!(me.pid, std::process::id());
+        assert!(is_running(&me));
+        assert!(!is_running(&state::Proc { born: me.born + 1, ..me }), "the same number, started at another time");
+        let ours = Path::new("opt").join(NEWER).join(layout::exe_name());
+        assert!(is_haetty(Some(&ours), Some(&ours)));
+        let deleted = ours.with_file_name(format!("{} (deleted)", layout::exe_name()));
+        assert!(is_haetty(Some(&deleted), Some(&ours)), "Linux names a replaced program so");
+        assert!(!is_haetty(Some(Path::new("bin/other")), Some(&ours)));
+        assert!(!is_haetty(None, Some(&ours)) && !is_haetty(Some(&ours), None));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn an_ended_process_is_not_running_while_its_handle_is_still_held() {
+        let cmd = Path::new(&std::env::var_os("SystemRoot").unwrap()).join("System32").join("cmd.exe");
+        let mut c = std::process::Command::new(cmd);
+        c.stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+        std::os::windows::process::CommandExt::creation_flags(&mut c, 0x0800_0000);
+        let mut child = c.spawn().unwrap();
+        let pid = child.id();
+        let stranger = state::Proc { pid, born: super::born(pid).expect("a running process's start time") };
+        assert_eq!(crate::wait::pid_ended(pid), Ok(false));
+        assert!(!is_running(&stranger), "running, but it is not haetty");
+        drop(child.stdin.take());
+        let _ = child.kill();
+        child.wait().unwrap();
+        assert_eq!(super::born(pid), Some(stranger.born), "the handle keeps the ended process's record");
+        assert_eq!(crate::wait::pid_ended(pid), Ok(true), "and it is told apart by having ended");
+        drop(child);
+    }
+
+    #[cfg(any(windows, target_os = "linux"))]
+    #[test]
+    fn the_counted_process_is_asked_for_from_another_process_while_it_runs_and_after_it_ended() {
+        if std::env::var_os("HAETTY_TEST_IDLE").is_some() {
+            let _ = std::io::Read::read_to_end(&mut std::io::stdin(), &mut vec![]);
+            return;
+        }
+        let mut c = std::process::Command::new(std::env::current_exe().unwrap());
+        c.args([
+            "--exact",
+            "updater::tests::the_counted_process_is_asked_for_from_another_process_while_it_runs_and_after_it_ended",
+            "--nocapture",
+        ])
+        .env("HAETTY_TEST_IDLE", "1")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+        #[cfg(windows)]
+        std::os::windows::process::CommandExt::creation_flags(&mut c, 0x0800_0000);
+        let mut child = c.spawn().unwrap();
+        let first = state::Proc { pid: child.id(), born: super::born(child.id()).expect("the child's start time") };
+        let d = haetty_testkit::run_dir("update-beside-process");
+        state::set_pending(&d, NEWER, MIDDLE).unwrap();
+        assert_eq!(state::begin_start(&d, NEWER, Some(first), dead), state::Start::Watch);
+        assert!(is_running(&first), "another process of this program, asked from outside it");
+        assert_eq!(state::begin_start(&d, NEWER, this_process(), is_running), state::Start::Beside);
+        drop(child.stdin.take());
+        assert!(child.wait().unwrap().success());
+        assert!(!is_running(&first), "ended, and its handle is still held here");
+        assert_eq!(state::begin_start(&d, NEWER, this_process(), is_running), rolled_back());
+        haetty_testkit::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn restart_waits_only_when_the_daemon_must_or_can_end() {
+        let ours = haetty_proto::wire::VERSION;
+        let mine = ["mine-1", "mine-2"];
+        assert_eq!(
+            restart_wait(Some(ours), &mine, &live(), false),
+            Duration::ZERO,
+            "others keep it and it need not end"
+        );
+        assert_eq!(restart_wait(Some(ours), &mine, &live()[..2], true), Duration::ZERO, "tailnet-listen keeps it");
+        assert_eq!(
+            restart_wait(Some(ours), &mine, &live()[..2], false),
+            RESTART_WAIT,
+            "nothing keeps it: a new daemon"
+        );
+        assert_eq!(restart_wait(Some(ours + 1), &mine, &live(), true), RESTART_WAIT, "another protocol: it must end");
+        assert_eq!(restart_wait(None, &mine, &live(), true), RESTART_WAIT, "a rollback's protocol is not known");
+    }
+
+    #[test]
+    fn a_daemon_of_another_build_with_the_same_protocol_is_named() {
+        let (l, form) = three_versions("daemon-build");
+        let exe = |v: &str| l.opt.join(v).join(layout::exe_name());
+        let t = daemon_build(&form, Some(exe(OLDEST))).unwrap();
+        assert!(t.starts_with(&format!("the daemon is still the build of {OLDEST}")), "{t}");
+        assert_eq!(daemon_build(&form, Some(exe(NEWER))), None, "this version's own");
+        assert_eq!(daemon_build(&form, Some(l.link.join(layout::exe_name()))), None, "through the link: not known");
+        assert_eq!(daemon_build(&form, None), None);
+        assert_eq!(daemon_build(&Form::Dev("x".into()), Some(exe(OLDEST))), None);
     }
 }

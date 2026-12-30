@@ -350,10 +350,15 @@ haetty looks for a newer release by itself and installs one when you say so (DES
 - **Restart.** Installing changes nothing that runs. **Restart now** (pressed twice; with a permission question or a
   working worker open, the first press selects Later) saves your tabs, ends this window and its sessions — programs
   in shell tabs end; Claude Code tabs come back with `--resume` — waits up to 30 seconds for the daemon to exit, and
-  starts the new version. **Later**: the new version starts the next time haetty starts after its daemon has exited.
-  A new version that does not stay up for 20 seconds is rolled back by itself, and the panel says so. A start that
-  the daemon of another version refuses is no such failure: it names that daemon and what keeps it running, ends
-  nothing, is not counted and rolls nothing back. Start haetty again once that daemon has exited.
+  starts the new version. It does not wait when the new version speaks the same daemon protocol and other sessions
+  or `tailnet-listen` keep the daemon: the new window then uses the running daemon, which stays the build before
+  until it has exited (the log names it at the start). **Later**: the new version starts the next time haetty starts
+  after its daemon has exited. A new version whose first start ends before it has stayed up for 20 seconds is rolled
+  back by itself at the next start, and the panel says so. A start while a window of the new version is still
+  running is not such a next start: the second window of a saved set, a tab moved to a new window or haetty started
+  once more roll nothing back. A start that the daemon of another version refuses is no failure either: it names
+  that daemon and what keeps it running, ends nothing, is not counted and rolls nothing back. Start haetty again
+  once that daemon has exited.
 - **What still runs.** A new version that speaks another daemon protocol starts only once this daemon has ended, and
   the daemon runs while any session does, and for as long as `tailnet-listen` is not `off`. So the Updates group
   shows a **Still running** row before you download: how many sessions are open in other windows, how many run

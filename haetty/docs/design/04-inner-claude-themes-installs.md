@@ -327,19 +327,30 @@
   the tabs, closes the window like its close button (the sessions end; Claude Code tabs resume from the saved set),
   waits up to 30 s for the daemon's idle exit (it exits 10 s after its last session and window — no new daemon
   message), and starts the new version detached, also when the daemon still runs then: the new version says what
-  keeps it. Not restarted: the new version starts with the next start after the daemon's idle exit. A new window that
+  keeps it. It does not wait when the new version's protocol is this one's and something else keeps the daemon
+  (sessions that are not this window's, `tailnet-listen`): the new window uses the running daemon, and its log names
+  the build that daemon still is. With nothing else keeping it the wait stays, so that the new version starts a
+  daemon of its own. Not restarted: the new version starts with the next start after the daemon's idle exit. A new window that
   the daemon of another version refuses (protocol mismatch) says so and ends nothing: which daemon it is (the other
   installed versions are asked, newest first, through their own `status --json`, a subcommand and no window start;
   the daemon's version is the folder of its process's program, and where that cannot be read the text names only the
   version that could talk to it), what keeps it (sessions in windows, sessions without a window,
   `tailnet-listen` when it is on in the settings: a daemon since 0.10.0 then does not exit by itself, also where it
   cannot listen), and whether this start was counted.
-- **Start guard.** An install writes `update/pending` in the state folder. The new version's first start is
-  confirmed after 20 s up; a second start with the first unconfirmed rolls the link back and starts the version
-  before, which shows why in the panel. Restart now also watches the started process for 20 s and rolls back if it
+- **Start guard.** An install writes `update/pending` in the state folder. The new version's first start as a
+  window is counted there together with its process (`by=PID:START`, after the three lines that older versions read)
+  and is confirmed after 20 s up. A later start of that version while the counted process still runs (the same PID
+  and start time, not ended, a haetty program) is neither counted nor rolled back and writes nothing: the second
+  window of a saved set, a tab moved to a new window, haetty started once more. It confirms the update like the
+  first, once its own window has had its daemon for 20 s. A start that finds the counted process gone and the update
+  unconfirmed rolls the link back and starts the version before, which shows why in the panel; so does a start that
+  finds no record of the process or one it cannot read. A start that fails with an error (fonts, the window, the
+  renderer, a connection error other than the refusal below) gives its record up before its message is shown and
+  keeps its count, so the next start rolls back although that message may still be open. A process that hangs
+  without a window holds the rollback off until the person ends it. Restart now also watches the started process for 20 s and rolls back if it
   ends. Roll back in the panel points the link at the version before and restarts the same way. One end of a start is
   no failure of the new version: the daemon of another version refused its protocol. That start is taken back from
-  the count (`starts` goes down by one) and writes the `up` mark although no window came up, so the window that
+  the count (`starts` goes down by one; its record stays) and writes the `up` mark although no window came up, so the window that
   pressed Restart now, of any version since 0.11.0, does not roll back either. The mark therefore means "this start
   was no failure of the new version", not only "its window came up". Nothing else writes it early or takes a start
   back: a start that ends before it reaches the daemon, on any other connection error, or within 20 s after its
