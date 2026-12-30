@@ -42,6 +42,7 @@ $cmd = Join-Path $env:SystemRoot "System32\cmd.exe"
 $ps = Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\powershell.exe"
 foreach ($d in "repos", "plain", "fakebin") { New-Item -ItemType Directory -Force "$W\$d" | Out-Null }
 Get-ChildItem env: | Where-Object { $_.Name -match 'TOKEN' } | ForEach-Object { Remove-Item "env:$($_.Name)" }
+$env:HAETTY_DUMP_FRAME = "$W\f.ppm"
 
 function G([string]$Repo) { $o = & $script:GitExe -C $Repo -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false @args 2>$null; $script:GitRc = $LASTEXITCODE; $o }
 function G1([string]$Repo) { "$(@(G $Repo @args)[0])" }
@@ -62,6 +63,13 @@ function Send-Quiet([scriptblock]$Do) {
     try { & $Do } catch { Bad "keys" "$_"; Stop-Gui; Total "git $Part" -Stopped; exit 2 }
 }
 function K { $keys = $args; Send-Quiet { foreach ($c in $keys) { Quiet-Chord $script:Gui.Id $c } } }
+function Frame-Hash { try { if (Test-Path -LiteralPath "$W\f.ppm") { [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([IO.File]::ReadAllBytes("$W\f.ppm"))) } else { $null } } catch { $null } }
+function Wait-Draw([scriptblock]$Act) {
+    $script:fh0 = $null
+    if (Test-Path -LiteralPath "$W\f.ppm") { [void](Wait-Until { $null -ne ($script:fh0 = Frame-Hash) }) }
+    $h0 = $script:fh0; & $Act
+    [void](Wait-Until { $h1 = Frame-Hash; $null -ne $h1 -and $h1 -ne $h0 })
+}
 function Type-In([string]$Text) { Send-Quiet { Quiet-Type $script:Gui.Id $Text } }
 function Open-Screen {
     $o = Count "git screen: opened"; $r = Count "git screen: 4 read"
@@ -182,7 +190,7 @@ if ($Part -eq "stage") {
     $m = @($l); $m[1] = "two"; $m[17] = "eighteen"; Put "$R\alpha\h.txt" (($m -join "`r`n") + "`r`n")
     Check (Open-Screen) "opened for the staging (h.txt has CRLF line ends)" "reopen 3"
     Expect "git screen: changes, 0 staged, 3 not staged" { K "c" } "c: the changes column of alpha, three files not staged" "changes"
-    K "down" "enter"; Start-Sleep 2
+    K "down"; Wait-Draw { K "enter" }
     Expect "git screen: hunk refused" { K "s" } "s on a hunk of a CRLF file: refused, as designed" "crlf hunk"
     Check (-not (G "$R\alpha" diff --cached --name-only)) "the refusal left the index as it was" "crlf index"
     K "esc"; Check (Close-Screen) "Esc, Esc, Esc: the diff, the changes and the screen closed" "close crlf"
@@ -190,24 +198,28 @@ if ($Part -eq "stage") {
     Put "$R\alpha\h.txt" (($m -join "`n") + "`n")
     Check (Open-Screen) "opened again, h.txt with LF line ends" "reopen 3b"
     Expect "git screen: changes, 0 staged, 3 not staged" { K "c" } "c: the changes column again" "changes lf"
-    K "down" "enter"; Start-Sleep 2; K "]"
+    K "down"; Wait-Draw { K "enter" }; K "]"
     $n = Count "git screen: changes, 1 staged, 3 not staged"
     Expect "git screen: hunk staged" { K "s" } "]: the second hunk is the selected one, s stages it" "hunk staged"
-    Start-Sleep 1
+    [void](Wait-Until { ((G "$R\alpha" diff --cached) -join "`n") -match '(?m)^\+eighteen' })
     $idx = (G "$R\alpha" diff --cached) -join "`n"; $wt = (G "$R\alpha" diff -- h.txt) -join "`n"
     Check ($idx -match '(?m)^\+eighteen' -and $idx -notmatch '(?m)^\+two') "the index holds the line-18 change of h.txt and not the line-2 one" "hunk index" $idx
     Check ($wt -match '(?m)^\+two' -and $wt -notmatch '(?m)^\+eighteen') "the working tree differs from the index in the line-2 change only" "hunk worktree" $wt
     Check (Wait-Log "git screen: changes, 1 staged, 3 not staged" ($n + 1)) "the changes were read again: one staged and three not staged" "changes 2"
     K "esc"
     K "up" "up"
+    $c0 = Count "git screen: changes, 0 staged, 3 not staged"
     Expect "git screen: unstaged 1 file" { K "space" } "Space on the staged h.txt: unstaged" "unstaged"
-    Start-Sleep 1; K "up"
+    [void](Wait-Log "git screen: changes, 0 staged, 3 not staged" ($c0 + 1)); K "up"
+    $c1 = Count "git screen: changes, 1 staged, 2 not staged"
     Expect "git screen: staged 1 file" { K "space" } "Space on the not staged a.txt: staged" "staged"
     Check (Wait-Until { (G "$R\alpha" diff --cached --name-only) -eq "a.txt" }) "only a.txt is in the index" "index a" "$(G "$R\alpha" diff --cached --name-only)"
-    Start-Sleep 1; K "c"; Type-In "staged from the screen"
+    [void](Wait-Log "git screen: changes, 1 staged, 2 not staged" ($c1 + 1)); K "c"; Type-In "staged from the screen"
+    $c2 = Count "git screen: changes, 0 staged, 2 not staged"; $l2 = Count "git screen: log of the selected repository"
     Expect "git screen: committed" { K "enter" } "c, the message, Enter: committed" "committed"
-    Check ((G1 "$R\alpha" log -1 "--format=%s|%an") -eq "staged from the screen|t") "the new commit has the typed subject and the repository's own identity" "commit" "$(G1 "$R\alpha" log -1 "--format=%s|%an")"
-    $par = G1 "$R\alpha" rev-parse HEAD~1; $hd = G1 "$R\alpha" rev-parse HEAD; Start-Sleep -Milliseconds 1200
+    Check (Wait-Until { (G1 "$R\alpha" log -1 "--format=%s|%an") -eq "staged from the screen|t" }) "the new commit has the typed subject and the repository's own identity" "commit" "$(G1 "$R\alpha" log -1 "--format=%s|%an")"
+    [void](Wait-Log "git screen: changes, 0 staged, 2 not staged" ($c2 + 1)); [void](Wait-Log "git screen: log of the selected repository" ($l2 + 1))
+    $par = G1 "$R\alpha" rev-parse HEAD~1; $hd = G1 "$R\alpha" rev-parse HEAD
     Expect "git screen: amended" { K "a" "enter" } "a, Enter on the unchanged subject: amended" "amended"
     Check ((G1 "$R\alpha" rev-parse HEAD~1) -eq $par -and (G1 "$R\alpha" rev-parse HEAD) -ne $hd) "the amend kept the parent and made a new commit" "amend"
     Check (Close-Screen) "Esc, Esc: the screen closed" "close 2"
@@ -216,12 +228,14 @@ if ($Part -eq "stage") {
 if ($Part -eq "branches") {
     Check (Open-Screen) "opened for the branches" "reopen 4"
     Expect "git screen: branches, 2" { K "b" } "b: the branches column, one row per local branch" "branches"
+    $nb = Count "git screen: branches, 3"
     Expect "git screen: branch created" { K "n"; Type-In "g2-b"; K "enter" } "n, a name, Enter: a branch created" "branch created"
     Check ((G1 "$R\alpha" branch --show-current) -eq "g2-b") "alpha is on g2-b" "branch current"
-    Start-Sleep 1; Select-Row (Branch-Row "main")
+    [void](Wait-Log "git screen: branches, 3" ($nb + 1)); Select-Row (Branch-Row "main")
+    $nb2 = Count "git screen: branches, 3"
     Expect "git screen: switched" { K "enter" } "Enter on main: switched" "switched"
     Check ((G1 "$R\alpha" branch --show-current) -eq "main") "alpha is on main again" "switched to"
-    Start-Sleep 1; Select-Row (Branch-Row "g2-b")
+    [void](Wait-Log "git screen: branches, 3" ($nb2 + 1)); Select-Row (Branch-Row "g2-b")
     Expect "git screen: branch deleted" { K "shift+d" "y" } "shift+D, y: deleted" "branch deleted"
     $b = @(G "$R\alpha" for-each-ref "--format=%(refname:short)" refs/heads) -join ","
     Check ($b -eq "main,side") "g2-b is gone, main and side kept" "branches left" $b
@@ -234,9 +248,10 @@ if ($Part -eq "branches") {
     Check ((G1 "$R\alpha" rev-parse --verify -q refs/heads/g2-u) -eq $uc) "the unmerged branch is still there" "branch kept"
     K "esc"
     Expect "git screen: worktrees, 2" { K "w" } "w: the worktrees column, main and the linked one" "worktrees"
+    $nw = Count "git screen: worktrees, 3"
     Expect "git screen: worktree added" { K "n"; Type-In "g2-w"; K "enter" } "n, a name, Enter: a worktree added" "worktree added"
     Check ((Test-Path "$R\alpha-worktrees\g2-w") -and (Worktrees) -contains "$R\alpha-worktrees\g2-w") "it is in the fallback folder beside alpha" "worktree folder" "$((Worktrees) -replace [regex]::Escape($W), '<run>' -join ' | ')"
-    Start-Sleep 1; Select-Row ([Array]::IndexOf([string[]](Worktrees), "$R\alpha-worktrees\g2-w"))
+    [void](Wait-Log "git screen: worktrees, 3" ($nw + 1)); Select-Row ([Array]::IndexOf([string[]](Worktrees), "$R\alpha-worktrees\g2-w"))
     Expect "git screen: worktree removed" { K "shift+d" "y" } "shift+D, y: the worktree removed" "worktree removed"
     Check (-not (Test-Path "$R\alpha-worktrees\g2-w") -and (Worktrees) -contains "$R\alpha-wt") "its folder is gone, the other worktree kept" "worktree left"
     Check (Close-Screen) "Esc, Esc: the screen closed" "close 3"
@@ -270,7 +285,7 @@ if ($Part -eq "sync") {
     Expect "git screen: conflicts, 1" { K "shift+m" "y" } "M, y: the merge stopped with one file in conflict" "merge conflicts"
     [void](Wait-Log "git screen: log of the selected" ($n + 1))
     Check ((G1 "$R\alpha" rev-parse -q --verify MERGE_HEAD) -and (Text-Of "$R\alpha\c.txt") -match '(?m)^<<<<<<< ') "the merge is open and the file holds markers" "merge open"
-    K "enter"; Start-Sleep 2
+    Wait-Draw { K "enter" }
     Expect "git screen: conflict chosen" { K "t" } "Enter on the file, t: theirs chosen" "chosen"
     Check ((Text-Of "$R\alpha\c.txt") -ceq "theirs`r`n") "the working file holds theirs with its CRLF" "chosen file" ((Text-Of "$R\alpha\c.txt") -replace "`r", '\r' -replace "`n", '\n')
     $n = Count "git screen: log of the selected"

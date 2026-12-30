@@ -191,6 +191,11 @@ function Wait-For([int]$Sec, [scriptblock]$Cond) {
     while ((Get-Date) -lt $end) { if (& $Cond) { return $true }; Start-Sleep -Milliseconds 150 }
     [bool](& $Cond)
 }
+function Wait-Until([scriptblock]$Cond, [int]$TimeoutMs = 15000) {
+    $end = (Get-Date).AddMilliseconds($TimeoutMs)
+    while ((Get-Date) -lt $end) { if (& $Cond) { return $true }; Start-Sleep -Milliseconds 150 }
+    [bool](& $Cond)
+}
 function Sizes-Are([hashtable]$Want) {
     foreach ($k in $Want.Keys) {
         if ((Grid-Of $k) -ne $Want[$k]) { return $false }
@@ -339,8 +344,10 @@ function Start-PaneGui([string[]]$ExtraArgs) {
     $script:Gui = Start-Quiet $al $R
     Track-Proc $script:Gui
     Quiet-Up $script:Gui.Id
-    [void](Wait-For 15 { (NSess) -ge 1 })
-    Start-Sleep 2
+    [void](Wait-Until {
+        $st = Status-Obj
+        $st -and $st.daemon_pid -and @($st.sessions).Count -ge 1 -and @($st.sessions | Where-Object { $_.state -eq "running" -and ([int]$_.cols -le 0 -or [int]$_.rows -le 0) }).Count -eq 0
+    } 15000)
     [void](Daemon-Pid)
     Capture-Children
 }
@@ -441,15 +448,17 @@ try {
     $w0 = $sz0[0]; $h0px = $sz0[1]
     $cw = [int][Math]::Floor(($w0 - 20) / $cc)
     [void][QuietPaneWin]::SetInnerSize((Quiet-Desktop), $script:Gui.Id, (140 * $cw + 20), $h0px)
-    Start-Sleep -Milliseconds 1500
+    [void](Wait-Until {
+        $c = [int](Field-Of $s5 "cols"); $r = [int](Field-Of $s5 "rows")
+        $c -lt 161 -and $c -ge 100 -and $r -eq ($rr - 1) -and ((Rz-Of $s5) - $f0) -ge 1
+    } 10000)
     $fc = [int](Field-Of $s5 "cols"); $fr = [int](Field-Of $s5 "rows")
     if ($fc -lt 161 -and $fc -ge 100 -and $fr -eq ($rr - 1)) { Ok "(7) narrow window: the focused pane alone is full width ($(Grid-Of $s5), tab row shown)" } else { Bad "fold grid" (Grid-Of $s5) }
     if (((Rz-Of $s5) - $f0) -eq 1) { Ok "(7) the focused session: one resize" } else { Bad "fold resize" "$((Rz-Of $s5) - $f0)" }
     $w7h = @{ $s1 = "${lc}x$($rr - 1)"; $s2 = "${lc}x$($rr - 1)"; $s3 = "${lc}x$($rr - 1)"; $s4 = "${lc}x$($rr - 1)" }
     if ((Sizes-Are $w7h) -and (Rz-Sum @($s1, $s2, $s3, $s4)) -eq $h0) { Ok "(7) the hidden pane's sessions keep their size and get no resize" } else { Bad "hidden resized" "$(Sizes-Diag $w7h) sum=$((Rz-Sum @($s1, $s2, $s3, $s4))) vs $h0" }
     [void][QuietPaneWin]::SetInnerSize((Quiet-Desktop), $script:Gui.Id, $w0, $h0px)
-    Start-Sleep -Milliseconds 1500
-    if (Wait-For 5 { Sizes-Are @{ $s5 = $grid0; $s1 = "${lc}x$($rr - 1)"; $s4 = "${lc}x$($rr - 1)" } }) { Ok "(7) widened again: sizes are back" } else { Bad "unfold grid" "$(Grid-Of $s5) $(Grid-Of $s1)" }
+    if (Wait-Until { (Sizes-Are @{ $s5 = $grid0; $s1 = "${lc}x$($rr - 1)"; $s4 = "${lc}x$($rr - 1)" }) -and ((Rz-Of $s5) - $f0) -ge 2 } 10000) { Ok "(7) widened again: sizes are back" } else { Bad "unfold grid" "$(Grid-Of $s5) $(Grid-Of $s1)" }
     if (((Rz-Of $s5) - $f0) -eq 2) { Ok "(7) the focused session: one more resize on widening" } else { Bad "unfold resize" "$((Rz-Of $s5) - $f0)" }
     if ((Rz-Sum @($s1, $s2, $s3, $s4)) -eq $h0) { Ok "(7) the hidden pane's sessions: no resize through the whole narrow trip" } else { Bad "hidden count" "$h0 -> $(Rz-Sum @($s1, $s2, $s3, $s4))" }
 
@@ -483,10 +492,13 @@ try {
     [void](Wait-For 10 { (NSess) -ge 6 })
     $s6 = Sid-At 6
     if (Wait-For 5 { Sizes-Are @{ $s6 = "${rc}x$($rr - 1)" } }) { Ok "(10) setup: a second tab in the right pane ($(Grid-Of $s6))" } else { Bad "S6 grid" (Grid-Of $s6) }
-    Start-Sleep 1
     $last = "$W\state\tabs\last.tsv"
-    $lastLines = if (Test-Path -LiteralPath $last) { @([IO.File]::ReadAllText($last) -split "`r?`n" | Where-Object { $_ }) } else { @() }
     $wantLayout = "#layout cols=0,0.5,1 rows=0,1 cells=0,0,1,1;1,0,2,1 focus=1"
+    [void](Wait-Until {
+        if (-not (Test-Path -LiteralPath $last)) { return $false }
+        try { @([IO.File]::ReadAllText($last) -split "`r?`n") -contains $wantLayout } catch { $false }
+    } 10000)
+    $lastLines = if (Test-Path -LiteralPath $last) { @([IO.File]::ReadAllText($last) -split "`r?`n" | Where-Object { $_ }) } else { @() }
     if ($lastLines -contains $wantLayout) { Ok "(10) last.tsv has the #layout line (cols split, focus 1)" } else { Bad "layout line" (($lastLines | Where-Object { $_.StartsWith("#layout") }) -join " | ") }
     $bodyRows = @($lastLines | Where-Object { -not $_.StartsWith("#") })
     $p0 = @($bodyRows | Where-Object { ($_ -split "`t")[11] -eq "0" }).Count
@@ -498,7 +510,14 @@ try {
     Write-Lf "$W\cfg\config" "restore-tabs = true`nsidebar = hide`nobserve-new-tabs = true`nnew-tab-program = cmd.exe`n"
     $l0 = (Log-Lines).Count
     Start-PaneGui @("--cols", "200", "--rows", "30", "--start-folder", "launch")
-    Start-Sleep 2
+    [void](Wait-Until {
+        $tl = @(Log-Lines | Select-Object -Skip $l0)
+        $la = if (Test-Path -LiteralPath $last) { try { @([IO.File]::ReadAllText($last) -split "`r?`n") } catch { @() } } else { @() }
+        @($tl | Where-Object { $_.Contains("panes: restoring a Some(Cols) split, focus 2") }).Count -ge 1 -and
+            @(Sessions-Sorted | Where-Object { $_.state -eq "running" -and [int]$_.cols -eq $lc }).Count -ge 4 -and
+            @(Sessions-Sorted | Where-Object { $_.state -eq "running" -and [int]$_.cols -eq $rc }).Count -ge 1 -and
+            @($la | Where-Object { $_.StartsWith("#layout cols=0,0.5,1 rows=0,1 ") }).Count -ge 1
+    } 15000)
     $tailLogs = @(Log-Lines | Select-Object -Skip $l0)
     $nr0 = @($tailLogs | Where-Object { $_.Contains("resize session") }).Count
     if ($nr0 -eq 0) { Ok "(10) the restored sessions start at their pane's size: no resize line from the restart to the first act" } else { Bad "restore resizes" "$nr0 lines" }
@@ -529,8 +548,15 @@ try {
     Write-Lf $last ("# panes.ps1`n#layout cols=0,0.5,1 rows=0,1 cells=0,0,1,1;1,0,2,1 focus=1`n" + (Pane-Row "p0a" 0 $true) + "`n" + (Pane-Row "p0b" 0 $false) + "`n" + (Pane-Row "p0c" 0 $false) + "`n" + (Pane-Row "p1a" 1 $true) + "`n")
     $lA = (Log-Lines).Count
     Start-PaneGui @("--cols", "200", "--rows", "30", "--start-folder", "launch")
-    [void](Wait-For 15 { (Sess-In "p0a") -and (Sess-In "p0b") -and (Sess-In "p0c") -and (Sess-In "p1a") })
-    Start-Sleep 2
+    [void](Wait-Until {
+        $a = Sess-In "p0a"; $b = Sess-In "p0b"; $c = Sess-In "p0c"; $r = Sess-In "p1a"
+        $tl = @(Log-Lines | Select-Object -Skip $lA)
+        $la = if (Test-Path -LiteralPath $last) { try { @([IO.File]::ReadAllText($last) -split "`r?`n" | Where-Object { $_ }) } catch { @() } } else { @() }
+        $a -and $b -and $c -and $r -and ([int]$a.cols + [int]$r.cols -eq ($cc - 1)) -and
+            @($tl | Where-Object { $_.Contains("panes: restoring a Some(Cols) split, focus 2") }).Count -ge 1 -and
+            ($la.Count -gt 0 -and $la[0] -ne "# panes.ps1") -and
+            @($la | Where-Object { -not $_.StartsWith("#") }).Count -eq 4
+    } 15000)
     $sA0 = Sess-In "p0a"; $sA1 = Sess-In "p0b"; $sA2 = Sess-In "p0c"; $sAR = Sess-In "p1a"
     $tailA = @(Log-Lines | Select-Object -Skip $lA)
     if ($sA0 -and $sA1 -and $sA2 -and $sAR) { Ok "(A) the saved side-by-side set came back: four tabs, three of them in the left pane" } else { Bad "(A) restore" "p0a=$([bool]$sA0) p0b=$([bool]$sA1) p0c=$([bool]$sA2) p1a=$([bool]$sAR)" }
@@ -556,8 +582,12 @@ try {
     Write-Lf $last ("# panes.ps1`n#layout cols=0,1 rows=0,0.5,1 cells=0,0,1,1;0,1,1,2 focus=0`n" + (Pane-Row "r0" 0 $true) + "`n" + (Pane-Row "r1" 1 $true) + "`n")
     $lE = (Log-Lines).Count
     Start-PaneGui @("--cols", "200", "--rows", "30", "--start-folder", "launch")
-    [void](Wait-For 15 { (Sess-In "r0") -and (Sess-In "r1") })
-    Start-Sleep 2
+    [void](Wait-Until {
+        $a = Sess-In "r0"; $b = Sess-In "r1"
+        $tl = @(Log-Lines | Select-Object -Skip $lE)
+        $a -and $b -and [int]$a.cols -eq $cc -and [int]$b.cols -eq $cc -and
+            @($tl | Where-Object { $_.Contains("panes: restoring a Some(Rows) split, focus 1") }).Count -ge 1
+    } 15000)
     $sR0 = Sess-In "r0"; $sR1 = Sess-In "r1"
     $tailE = @(Log-Lines | Select-Object -Skip $lE)
     if ($sR0 -and $sR1 -and [int]$sR0.cols -eq $cc -and [int]$sR1.cols -eq $cc) { Ok "(E) rows split restore: both panes have the window's $cc columns" } else { Bad "(E) columns" "r0=$(if ($sR0) { "$($sR0.cols)x$($sR0.rows)" } else { 'none' }) r1=$(if ($sR1) { "$($sR1.cols)x$($sR1.rows)" } else { 'none' })" }
@@ -573,8 +603,12 @@ try {
     Write-Lf $last ("# panes.ps1`n#layout cols=0,0.5,1 rows=0,1 cells=0,0,1,1;1,0,2,1 focus=1`n" + (Pane-Row "f0" 0 $true) + "`n" + (Pane-Row "f1" 1 $true) + "`n")
     $lF = (Log-Lines).Count
     Start-PaneGui @("--cols", "140", "--rows", "30", "--start-folder", "launch")
-    [void](Wait-For 15 { (Sess-In "f0") -and (Sess-In "f1") })
-    Start-Sleep 2
+    [void](Wait-Until {
+        $a = Sess-In "f0"; $b = Sess-In "f1"
+        $tl = @(Log-Lines | Select-Object -Skip $lF)
+        $a -and $b -and [int]$b.cols -ge 100 -and [int]$b.cols -lt 161 -and "$($a.cols)x$($a.rows)" -eq "$($b.cols)x$($b.rows)" -and
+            @($tl | Where-Object { $_.Contains("panes: restoring a Some(Cols) split, focus 2") }).Count -ge 1
+    } 15000)
     $sF0 = Sess-In "f0"; $sF1 = Sess-In "f1"
     $tailF = @(Log-Lines | Select-Object -Skip $lF)
     if ($sF1 -and [int]$sF1.cols -ge 100 -and [int]$sF1.cols -lt 161) { Ok "(F) narrow window restore: the focused pane alone is full width ($($sF1.cols)x$($sF1.rows))" } else { Bad "(F) fold" "$(if ($sF1) { "$($sF1.cols)x$($sF1.rows)" } else { 'none' })" }
@@ -587,7 +621,7 @@ try {
     Bad "script error" "$($_.InvocationInfo.ScriptName):$($_.InvocationInfo.ScriptLineNumber): $($_.Exception.Message)"
 } finally {
     Stop-Both
-    Start-Sleep -Milliseconds 400
+    [void](Wait-Until { @(Owned-Alive).Count -eq 0 -and (Daemon-Pid) -eq 0 } 10000)
     if (-not $script:Aborted) {
         $remProcs = @(Owned-Alive)
         $liveDaemon = Daemon-Pid

@@ -68,6 +68,11 @@ function Marked([string]$number, $all) { $all | Where-Object { ($_.Name -in "PIN
 function Running($procs) { $now = @{}; foreach ($p in Processes) { $now["$($p.ProcessId) $($p.CreationDate.Ticks)"] = $true }; @($procs) | Where-Object { $_ -and $now.ContainsKey("$($_.ProcessId) $($_.CreationDate.Ticks)") } }
 function Names($procs) { (@($procs) | ForEach-Object { "$($_.Name):$($_.ProcessId)" }) -join " " }
 function Status { try { cmd /c "`"$Exe`" status --json" | Out-String | ConvertFrom-Json } catch { $null } }
+function Wait-Until([scriptblock]$Cond, [int]$TimeoutMs = 20000) {
+    $end = (Get-Date).AddMilliseconds($TimeoutMs)
+    while ((Get-Date) -lt $end) { if (& $Cond) { return $true }; Start-Sleep -Milliseconds 250 }
+    [bool](& $Cond)
+}
 
 function Open-Round([string]$tag, [object[]]$tabs) {
     $state = "$w\state-$tag"
@@ -78,11 +83,8 @@ function Open-Round([string]$tag, [object[]]$tabs) {
     $first = $tabs[0]
     $gui = Start-Quiet (@($Exe, "--cols", "100", "--rows", "24", "--start-folder", "launch", $first.program) + $first.args) $w
     $st = $null
-    for ($i = 0; $i -lt 80; $i++) {
-        Start-Sleep -Milliseconds 250
-        $st = Status
-        if ($st -and $st.daemon_pid -and @($st.sessions).Count -ge $tabs.Count) { break }
-    }
+    [void](Wait-Until { $script:lastSt = Status; $script:lastSt -and $script:lastSt.daemon_pid -and @($script:lastSt.sessions).Count -ge $tabs.Count } 20000)
+    $st = $script:lastSt
     $held = if ($st -and $st.daemon_pid) { Hold-Process $st.daemon_pid -Path $Exe }
     [pscustomobject]@{ Gui = $gui; Held = $held; Daemon = $(if ($held) { $held.Id } else { 0 }); Sessions = @($(if ($st) { $st.sessions } else { @() })) }
 }
@@ -101,11 +103,11 @@ $r = Open-Round "quiet" $quiet
 if (-not $r.Daemon -or $r.Sessions.Count -lt 3) { Bad "three tabs" "daemon $($r.Daemon), $($r.Sessions.Count) sessions (see $w\gui-quiet.log)"; Close-Round $r @() }
 else {
     $starts = @()
-    for ($i = 0; $i -lt 160; $i++) {
-        $starts = @(Get-ChildItem "$w\claude-start-*.txt" -ErrorAction SilentlyContinue | ForEach-Object { Get-Content -LiteralPath $_.FullName -ErrorAction SilentlyContinue } | Where-Object { $_ })
-        if ($starts.Count -ge 3) { break }
-        Start-Sleep -Milliseconds 250
-    }
+    [void](Wait-Until {
+        $script:startsNow = @(Get-ChildItem "$w\claude-start-*.txt" -ErrorAction SilentlyContinue | ForEach-Object { Get-Content -LiteralPath $_.FullName -ErrorAction SilentlyContinue } | Where-Object { $_ })
+        $script:startsNow.Count -ge 3
+    } 40000)
+    $starts = $script:startsNow
     if ($starts.Count -eq 3 -and @($starts | Where-Object { ($_ -split ' ')[1] -eq "1" }).Count -eq 3) { Ok "the three claude runs went through the proxy (HAETTY_PROXIED=1)" }
     else {
         Bad "proxy" "the fake claudes that started: $($starts -join ' | ')"
@@ -123,8 +125,8 @@ else {
     if ($hosts -ge 3) { Ok "running before the kill: a console host for each tab" } else { Bad "before" "$hosts console hosts" }
     $t0 = Get-Date
     $r.Held.Kill()
-    $left = $watch
-    for ($i = 0; $i -lt 50; $i++) { $left = @(Running $watch); if ($left.Count -eq 0) { break }; Start-Sleep -Milliseconds 200 }
+    [void](Wait-Until { @(Running $watch).Count -eq 0 } 15000)
+    $left = @(Running $watch)
     if ($left.Count -eq 0) { Ok ("the daemon ended by its PID: nothing of the three tabs is left (after {0:N1} s, {1} processes)" -f ((Get-Date) - $t0).TotalSeconds, $watch.Count) }
     else { Bad "left behind" "$($left.Count) of $($watch.Count): $(Names $left)" }
     if (-not $r.Gui.HasExited) { Ok "the window stays" } else { Bad "window" "the window closed with the daemon" }
@@ -140,15 +142,16 @@ $storm = @(
 $r = Open-Round "storm" $storm
 if (-not $r.Daemon -or $r.Sessions.Count -lt 3) { Bad "three tabs (second round)" "daemon $($r.Daemon), $($r.Sessions.Count) sessions (see $w\gui-storm.log)"; Close-Round $r @() }
 else {
-    $jobs = @()
-    for ($i = 0; $i -lt 120; $i++) { $jobs = @(Marked "612" (Processes)); if ($jobs.Count -ge 60) { break }; Start-Sleep -Milliseconds 250 }
+    [void](Wait-Until { $script:jobsNow = @(Marked "612" (Processes)); $script:jobsNow.Count -ge 60 } 30000)
+    $jobs = $script:jobsNow
     if ($jobs.Count -ge 60) { Ok "the tabs are starting programs ($($jobs.Count) run)" } else { Bad "storm" "only $($jobs.Count) programs started" }
     $tree = @(Below $r.Daemon (Processes))
     $r.Held.Kill()
-    Start-Sleep 8
+    Start-Sleep 2
+    [void](Wait-Until { @(Marked "612" (Processes)).Count -eq 0 -and @(Running $tree | Where-Object { $_.Name -notin "PING.EXE", "sleep.exe" }).Count -eq 0 } 20000)
     $leftJobs = @(Marked "612" (Processes))
     $leftTree = @(Running $tree | Where-Object { $_.Name -notin "PING.EXE", "sleep.exe" })
-    if ($leftJobs.Count -eq 0 -and $leftTree.Count -eq 0) { Ok "the daemon ended while its tabs started programs: nothing is left 8 s later" }
+    if ($leftJobs.Count -eq 0 -and $leftTree.Count -eq 0) { Ok "the daemon ended while its tabs started programs: nothing is left" }
     else { Bad "left behind (programs that were starting)" "$($leftJobs.Count) programs ($(Names $leftJobs)), $($leftTree.Count) others of the daemon's tree ($(Names $leftTree))" }
     Close-Round $r (@($leftJobs) + @($leftTree))
 }

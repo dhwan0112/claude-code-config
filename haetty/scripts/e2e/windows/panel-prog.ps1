@@ -138,19 +138,20 @@ try {
     if (Wait-Until { (Log-Count "panel program ended, view video, pid $(Id-Of $p1)\b") -eq 1 }) { Ok "logged: panel program ended, view and pid, no command line" } else { Bad "ended log" "$(Log-Count 'panel program ended') lines" }
     if ((Log-Count "moving-picture") -eq 0) { Ok "the log never names the command line" } else { Bad "log" "the command line is in the log" }
     Keys "^+j"; Keys "^+j"; Keys "^+j"
-    [void](Started "video" 2); Start-Sleep 1; $p2 = Last-Program
+    [void](Started "video" 2); [void](Wait-Until { $q = Last-Program; (Alive $q) -and $q.Id -ne $p1.Id } 8000); $p2 = Last-Program
     if ((Starts) -eq 2 -and (Alive $p2) -and $p2.Id -ne $p1.Id) { Ok "back on the view, the confirmed command starts again by itself (pid $($p2.Id))" } else { Bad "restart" "$(Starts) starts" }
     Keys "^+h"
     if (Gone $p2 8) { Ok "folding the panel ends the program" } else { Bad "fold" "pid $(Id-Of $p2) still there" }
     Keys "^+h"
-    [void](Started "video" 3); Start-Sleep 1; $p3 = Last-Program
+    [void](Started "video" 3); [void](Wait-Until { Alive (Last-Program) } 8000); $p3 = Last-Program
     if ((Starts) -eq 3 -and (Alive $p3)) { Ok "unfolding starts a new run (pid $($p3.Id))" } else { Bad "unfold" "$(Starts) starts" }
     Keys "^+s"
     if (Gone $p3 8) { Ok "hiding the sidebar ends the program" } else { Bad "sidebar hide" "pid $(Id-Of $p3) still there" }
     Keys "^+s"
-    [void](Started "video" 4); Start-Sleep 1; $p4 = Last-Program
+    [void](Started "video" 4); [void](Wait-Until { Alive (Last-Program) } 8000); $p4 = Last-Program
     if ((Starts) -eq 4 -and (Alive $p4)) { Ok "showing the sidebar starts a new run (pid $($p4.Id))" } else { Bad "sidebar show" "$(Starts) starts" }
-    Keys "^+t" 1500
+    Keys "^+t"
+    [void](Wait-Until { @(Sessions).Count -eq 2 } 10000)
     $tabs = @(Sessions).Count
     if ($tabs -eq 2 -and (Alive $p4)) { Ok "a new tab does not touch the program" } else { Bad "new tab" "$tabs tabs, pid $(Id-Of $p4)" }
     Keys "%1"
