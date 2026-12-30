@@ -41,7 +41,7 @@ if ($LockOnly) {
 $W = New-HaettyRun "lessonrun"
 if (-not $W) { throw "lessons.ps1: no run folder (lib.ps1 failed)" }
 [void](New-Fakes)
-"worker-command = $W\bin\claude.exe`nsidebar = true" | Set-Content "$W\cfg\config" -Encoding ascii
+"worker-command = $W\bin\claude.exe`nsidebar = auto" | Set-Content "$W\cfg\config" -Encoding ascii
 $Utf8 = New-Object Text.UTF8Encoding $false
 $R = "$W\proj"; New-Item -ItemType Directory -Force "$R\docs", "$R\src" | Out-Null
 $RulesFile = "$R\docs\RULES.md"

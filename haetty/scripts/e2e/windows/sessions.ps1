@@ -302,7 +302,7 @@ Set-SessionsProfile
 New-Transcripts
 Test-SessionsCli
 [void](New-Fakes)
-"worker-command = $W\bin\claude.exe`nsidebar = false" | Set-Content "$W\cfg\config" -Encoding ascii
+"worker-command = $W\bin\claude.exe`nsidebar = hide" | Set-Content "$W\cfg\config" -Encoding ascii
 $C3 = Cid 3; $C4 = Cid 4; $C6 = Cid 6
 Open-Gui 160 32 "cmd.exe" @("/k") ($script:Folders[2])
 Write-Host "SKIP integration off (two checks of sessions.sh: the state of a claude started in the shell tab without the proxy, and Enter going to that tab): fgproc.rs finds such a claude through /proc, on Windows it never does (scripts\e2e\README.md, Windows)"
