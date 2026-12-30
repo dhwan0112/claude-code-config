@@ -271,16 +271,13 @@ impl Win {
     fn desk_covered(&self) -> bool {
         self.settings_panel.is_some()
             || self.palette.is_some()
-            || self.host_view.is_some()
-            || self.fleet_view.is_some()
-            || self.proc_view.is_some()
-            || self.conn_view.is_some()
-            || self.session_view.is_some()
-            || self.lesson_view.is_some()
-            || self.agent_view.is_some()
-            || self.git_view.is_some()
+            || self.over_terminal()
             || (self.diff.is_some() && !self.dock_open())
             || self.overlay_cols() > 0
+    }
+
+    fn desk_keys_elsewhere(&self) -> bool {
+        self.sidebar_keys() || (self.diff_focus && self.dock_open())
     }
 
     fn desk_slots(&self) -> Vec<(usize, panes::Rect)> {
@@ -453,7 +450,7 @@ impl Win {
             .is_some_and(|h| h.state() == DesktopState::Open);
         Context {
             enabled: open && self.cfg.ssh_host(&host).desktop_input,
-            focused: self.focused && i == self.active && !self.desk_covered(),
+            focused: self.focused && i == self.active && !self.desk_covered() && !self.desk_keys_elsewhere(),
         }
     }
 
@@ -559,31 +556,21 @@ impl Win {
             }
             let host = self.tabs[i].remote.as_ref().map(|r| r.host.clone()).unwrap_or_default();
             let setting = self.cfg.ssh_host(&host).desktop_input;
-            let (focused, here, split) = (self.focused, i == self.active, self.panes.is_split());
-            let covered = self.desk_covered();
             let open = self.tabs[i]
                 .desktop
                 .as_ref()
                 .and_then(|d| d.handle.as_ref())
                 .is_some_and(|h| h.state() == DesktopState::Open);
-            self.desk_drive(i, |inp, _, now| {
-                let mut outs = Vec::new();
-                outs.extend(inp.tick(now));
-                if !open {
-                    outs.extend(inp.link_changed());
-                } else if !setting {
-                    outs.extend(inp.setting_off());
-                } else if !focused {
-                    outs.extend(inp.focus_lost());
-                } else if !here && split {
-                    outs.extend(inp.pane_changed());
-                } else if !here {
-                    outs.extend(inp.tab_changed());
-                } else if covered {
-                    outs.extend(inp.pane_changed());
-                }
-                outs
-            });
+            let place = Place {
+                open,
+                setting,
+                focused: self.focused,
+                here: i == self.active,
+                split: self.panes.is_split(),
+                covered: self.desk_covered(),
+                keys_elsewhere: self.desk_keys_elsewhere(),
+            };
+            self.desk_drive(i, |inp, _, now| place.sync(inp, now));
             self.desk_answers(i);
         }
     }
@@ -604,6 +591,37 @@ impl Win {
             log::info!("desktop {}: the tab was closed", hosts::short(&host));
             d.handle = None;
         }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Place {
+    open: bool,
+    setting: bool,
+    focused: bool,
+    here: bool,
+    split: bool,
+    covered: bool,
+    keys_elsewhere: bool,
+}
+
+impl Place {
+    fn sync(self, inp: &mut DeskInput, now: Instant) -> Vec<Out> {
+        let mut outs = inp.tick(now);
+        outs.extend(if !self.open {
+            inp.link_changed()
+        } else if !self.setting {
+            inp.setting_off()
+        } else if !self.focused {
+            inp.focus_lost()
+        } else if !self.here && !self.split {
+            inp.tab_changed()
+        } else if !self.here || self.covered || self.keys_elsewhere {
+            inp.pane_changed()
+        } else {
+            Vec::new()
+        });
+        outs
     }
 }
 
@@ -628,6 +646,51 @@ mod tests {
         let mut t = Tab::new(RemoteSession::unreachable("x"), TabSpec::default(), size, false, None);
         t.desktop = desktop.then(|| DeskTab::new("pauli"));
         t
+    }
+
+    fn body<'a>(src: &'a str, head: &str) -> &'a str {
+        let f = &src[src.find(head).unwrap()..];
+        &f[..f.find("\n    }").unwrap()]
+    }
+
+    #[test]
+    fn input_goes_off_when_the_sidebar_or_the_docked_diff_takes_the_keyboard() {
+        let now = Instant::now();
+        let at_desk = Place {
+            open: true,
+            setting: true,
+            focused: true,
+            here: true,
+            split: false,
+            covered: false,
+            keys_elsewhere: false,
+        };
+        let mut inp = DeskInput::new("d1", false, now);
+        assert_eq!(inp.toggle(&Context { enabled: true, focused: true }, now).len(), 1);
+        assert!(at_desk.sync(&mut inp, now).is_empty() && inp.asked(), "the desktop has the keyboard");
+        let out = Place { keys_elsewhere: true, ..at_desk }.sync(&mut inp, now);
+        assert!(!inp.asked(), "input is off");
+        assert_eq!(out, inp_off());
+        let src = include_str!("app_desktop.rs").replace("\r\n", "\n");
+        assert!(body(&src, "    pub(super) fn desk_input_sync").contains("self.desk_keys_elsewhere()"));
+        let keys = body(&src, "    fn desk_keys_elsewhere");
+        assert!(keys.contains("self.sidebar_keys()") && keys.contains("self.diff_focus && self.dock_open()"));
+    }
+
+    fn inp_off() -> Vec<Out> {
+        let now = Instant::now();
+        let mut inp = DeskInput::new("d1", false, now);
+        inp.toggle(&Context { enabled: true, focused: true }, now);
+        inp.pane_changed()
+    }
+
+    #[test]
+    fn every_screen_over_the_terminal_covers_the_desktop() {
+        let src = include_str!("app_desktop.rs").replace("\r\n", "\n");
+        assert!(body(&src, "    fn desk_covered").contains("self.over_terminal()"));
+        let src = include_str!("app_lessons.rs").replace("\r\n", "\n");
+        let over = body(&src, "    pub(super) fn over_terminal");
+        assert!(over.contains("self.transfers.view.is_some()") && over.contains("self.graph_view.is_some()"));
     }
 
     fn taken(seq: u64, stamp_ms: u64, full: bool, dirty: Vec<SourceRect>) -> Taken {
