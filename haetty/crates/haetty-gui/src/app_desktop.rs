@@ -441,21 +441,26 @@ impl Win {
         next
     }
 
-    fn desk_ctx(&self, i: usize) -> Context {
+    fn desk_place(&self, i: usize) -> Place {
         let host = self.tabs[i].remote.as_ref().map(|r| r.host.clone()).unwrap_or_default();
-        let open = self.tabs[i]
-            .desktop
-            .as_ref()
-            .and_then(|d| d.handle.as_ref())
-            .is_some_and(|h| h.state() == DesktopState::Open);
-        Context {
-            enabled: open && self.cfg.ssh_host(&host).desktop_input,
-            focused: self.focused && i == self.active && !self.desk_covered() && !self.desk_keys_elsewhere(),
+        Place {
+            open: self.tabs[i]
+                .desktop
+                .as_ref()
+                .and_then(|d| d.handle.as_ref())
+                .is_some_and(|h| h.state() == DesktopState::Open),
+            setting: self.cfg.ssh_host(&host).desktop_input,
+            focused: self.focused,
+            active: i == self.active,
+            empty_pane: self.focused_empty(),
+            split: self.panes.is_split(),
+            covered: self.desk_covered(),
+            keys_elsewhere: self.desk_keys_elsewhere(),
         }
     }
 
     fn desk_drive(&mut self, i: usize, f: impl FnOnce(&mut DeskInput, &Context, Instant) -> Vec<Out>) -> bool {
-        let ctx = self.desk_ctx(i);
+        let ctx = self.desk_place(i).context();
         let now = Instant::now();
         let Some(d) = self.tabs.get_mut(i).and_then(|t| t.desktop.as_mut()) else { return false };
         let Some(inp) = d.input_for() else { return false };
@@ -554,22 +559,7 @@ impl Win {
             if !self.tabs[i].desktop.as_ref().and_then(|d| d.input.as_ref()).is_some_and(DeskInput::asked) {
                 continue;
             }
-            let host = self.tabs[i].remote.as_ref().map(|r| r.host.clone()).unwrap_or_default();
-            let setting = self.cfg.ssh_host(&host).desktop_input;
-            let open = self.tabs[i]
-                .desktop
-                .as_ref()
-                .and_then(|d| d.handle.as_ref())
-                .is_some_and(|h| h.state() == DesktopState::Open);
-            let place = Place {
-                open,
-                setting,
-                focused: self.focused,
-                here: i == self.active,
-                split: self.panes.is_split(),
-                covered: self.desk_covered(),
-                keys_elsewhere: self.desk_keys_elsewhere(),
-            };
+            let place = self.desk_place(i);
             self.desk_drive(i, |inp, _, now| place.sync(inp, now));
             self.desk_answers(i);
         }
@@ -599,13 +589,25 @@ struct Place {
     open: bool,
     setting: bool,
     focused: bool,
-    here: bool,
+    active: bool,
+    empty_pane: bool,
     split: bool,
     covered: bool,
     keys_elsewhere: bool,
 }
 
 impl Place {
+    fn here(self) -> bool {
+        self.active && !self.empty_pane
+    }
+
+    fn context(self) -> Context {
+        Context {
+            enabled: self.open && self.setting,
+            focused: self.focused && self.here() && !self.covered && !self.keys_elsewhere,
+        }
+    }
+
     fn sync(self, inp: &mut DeskInput, now: Instant) -> Vec<Out> {
         let mut outs = inp.tick(now);
         outs.extend(if !self.open {
@@ -614,9 +616,9 @@ impl Place {
             inp.setting_off()
         } else if !self.focused {
             inp.focus_lost()
-        } else if !self.here && !self.split {
+        } else if !self.here() && !self.split {
             inp.tab_changed()
-        } else if !self.here || self.covered || self.keys_elsewhere {
+        } else if !self.here() || self.covered || self.keys_elsewhere {
             inp.pane_changed()
         } else {
             Vec::new()
@@ -653,35 +655,44 @@ mod tests {
         &f[..f.find("\n    }").unwrap()]
     }
 
+    const AT_DESK: Place = Place {
+        open: true,
+        setting: true,
+        focused: true,
+        active: true,
+        empty_pane: false,
+        split: false,
+        covered: false,
+        keys_elsewhere: false,
+    };
+
+    fn goes_off(place: Place) {
+        let now = Instant::now();
+        let mut inp = DeskInput::new("d1", false, now);
+        assert_eq!(inp.toggle(&AT_DESK.context(), now).len(), 1);
+        assert!(AT_DESK.sync(&mut inp, now).is_empty() && inp.asked(), "the desktop has the keyboard");
+        let mut same = DeskInput::new("d1", false, now);
+        same.toggle(&AT_DESK.context(), now);
+        assert_eq!(place.sync(&mut inp, now), same.pane_changed());
+        assert!(!inp.asked(), "input is off");
+        assert!(inp.toggle(&place.context(), now).is_empty() && !inp.asked(), "and cannot be turned on there");
+    }
+
     #[test]
     fn input_goes_off_when_the_sidebar_or_the_docked_diff_takes_the_keyboard() {
-        let now = Instant::now();
-        let at_desk = Place {
-            open: true,
-            setting: true,
-            focused: true,
-            here: true,
-            split: false,
-            covered: false,
-            keys_elsewhere: false,
-        };
-        let mut inp = DeskInput::new("d1", false, now);
-        assert_eq!(inp.toggle(&Context { enabled: true, focused: true }, now).len(), 1);
-        assert!(at_desk.sync(&mut inp, now).is_empty() && inp.asked(), "the desktop has the keyboard");
-        let out = Place { keys_elsewhere: true, ..at_desk }.sync(&mut inp, now);
-        assert!(!inp.asked(), "input is off");
-        assert_eq!(out, inp_off());
+        goes_off(Place { keys_elsewhere: true, ..AT_DESK });
         let src = include_str!("app_desktop.rs").replace("\r\n", "\n");
-        assert!(body(&src, "    pub(super) fn desk_input_sync").contains("self.desk_keys_elsewhere()"));
+        assert!(body(&src, "    fn desk_place").contains("keys_elsewhere: self.desk_keys_elsewhere()"));
         let keys = body(&src, "    fn desk_keys_elsewhere");
         assert!(keys.contains("self.sidebar_keys()") && keys.contains("self.diff_focus && self.dock_open()"));
     }
 
-    fn inp_off() -> Vec<Out> {
-        let now = Instant::now();
-        let mut inp = DeskInput::new("d1", false, now);
-        inp.toggle(&Context { enabled: true, focused: true }, now);
-        inp.pane_changed()
+    #[test]
+    fn input_goes_off_when_an_empty_pane_takes_the_keyboard() {
+        goes_off(Place { empty_pane: true, split: true, ..AT_DESK });
+        let src = include_str!("app_desktop.rs").replace("\r\n", "\n");
+        assert!(body(&src, "    fn desk_place").contains("empty_pane: self.focused_empty()"));
+        assert!(body(&src, "    pub(super) fn desk_input_sync").contains("self.desk_place(i)"));
     }
 
     #[test]
