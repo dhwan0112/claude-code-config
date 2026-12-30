@@ -14,6 +14,7 @@ use crate::panelview::{
 };
 
 const POLL: Duration = Duration::from_millis(50);
+const TIMER_STEP: Duration = Duration::from_millis(16);
 const SESSION_MARKERS: [&str; 6] = [
     "HAETTY_SESSION",
     haetty_proto::product::SESSION_ENV,
@@ -150,6 +151,19 @@ struct Forward {
     target: Target,
 }
 
+fn until(left: Duration) -> Option<Receiver<Instant>> {
+    if !cfg!(windows) {
+        return Some(after(left));
+    }
+    match left.checked_sub(TIMER_STEP) {
+        Some(coarse) if !coarse.is_zero() => Some(after(coarse)),
+        _ => {
+            thread::sleep(left);
+            None
+        }
+    }
+}
+
 fn forward(f: Forward, send: impl Fn(u64, Event)) {
     let Forward { session, run, fps, vis, ctl, frames, steps, target } = f;
     let mut gate = Gate::new(fps);
@@ -165,7 +179,10 @@ fn forward(f: Forward, send: impl Fn(u64, Event)) {
                     }
                     continue;
                 }
-                Draw::At(t) => after(t.saturating_duration_since(Instant::now())),
+                Draw::At(t) => match until(t.saturating_duration_since(Instant::now())) {
+                    Some(wait) => wait,
+                    None => continue,
+                },
                 Draw::Stopped => never(),
             }
         } else {
@@ -571,6 +588,28 @@ mod tests {
         assert_eq!(held_text(&b), "config changed · Enter runs: pattern --b");
         assert_eq!(ended_text(Some(3)), "ended (code 3) · Enter to run again");
         assert_eq!(ended_text(None), "ended · Enter to run again");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn the_wait_for_the_next_frame_ends_within_a_few_milliseconds() {
+        let events = never::<()>();
+        let mut late: Vec<Duration> = (0..31)
+            .map(|_| {
+                let due = Instant::now() + Duration::from_micros(33_334);
+                while let Some(left) = due.checked_duration_since(Instant::now()).filter(|d| !d.is_zero()) {
+                    if let Some(wait) = until(left) {
+                        select! {
+                            recv(events) -> _ => {}
+                            recv(wait) -> _ => {}
+                        }
+                    }
+                }
+                due.elapsed()
+            })
+            .collect();
+        late.sort();
+        assert!(late[7] < Duration::from_millis(8), "three of four waits were later than {:?}: {late:?}", late[7]);
     }
 
     #[cfg(target_os = "linux")]
