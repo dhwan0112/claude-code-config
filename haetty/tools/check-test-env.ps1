@@ -17,7 +17,9 @@ $Exempt = @(
     @{ File = "scripts\e2e\windows\remote.ps1"; Unit = "local"; Name = "HOME"
         Why = "the unit test's changes on top of the guarded environment: USERPROFILE stays the run's (Set-HaettyClaudeGuard ran before), HOME is the fixture's client home" },
     @{ File = "scripts\e2e\windows\remote.ps1"; Unit = "e"; Name = "HOME"
-        Why = "Remote-Cli: USERPROFILE comes in the loop over the fixture's RemoteEnv right after (sshd.ps1: USERPROFILE = the remote home, the same folder as HOME), a name the check cannot see" }
+        Why = "Remote-Cli: USERPROFILE comes in the loop over the fixture's RemoteEnv right after (sshd.ps1: USERPROFILE = the remote home, the same folder as HOME), a name the check cannot see" },
+    @{ File = "scripts\e2e\windows\git-remote.ps1"; Unit = "e"; Name = "HOME"
+        Why = "Remote-Sessions: USERPROFILE comes in the loop over the fixture's RemoteEnv right after (sshd.ps1: USERPROFILE = the remote home, the same folder as HOME), a name the check cannot see" }
 )
 $NoGuard = [ordered]@{
     "scripts\e2e\windows\count.ps1" = "the pass and fail counts; it starts nothing"
