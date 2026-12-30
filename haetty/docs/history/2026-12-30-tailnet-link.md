@@ -77,3 +77,33 @@ Tests (`tests/tailnet.rs`): `turning_the_listener_to_observe_while_it_is_not_rea
 and `a_refused_client_that_does_not_read_has_its_input_ignored_and_is_gone_within_the_deadline`. `haetty-daemon --lib
 tailnet` 46 passed, 0 failed; `haetty-gui --test tailnet` 41 passed, 0 failed, 1 ignored; clippy on Linux and
 `x86_64-pc-windows-gnu` clean.
+
+## Windows: a refused client that sends nothing more (protected, item 127, 2026-12-31)
+
+A Windows run of `e86f3ccc` passed every test and still showed a gap in decision 112. On Windows neither
+`shutdown(Read)` nor `shutdown(Both)` wakes a `recv` that already waits; only data or a close from the other side does.
+The refused-client test goes on writing after the refusal and so hid it: with nothing sent, the client was still
+attached after 30 s (one run). Its input was dropped all the same; the connection, its reader thread and the attached
+count stayed.
+
+The person approved item 127 on 2026-12-31 in the coordinator's window: "승인", to the question "`listener.rs`에
+Windows용 읽기 취소 수정을 따로 된 커밋으로 넣어 `haetty/tailnet-link`에 push해도 될까요?". Branch push only; no `main`
+merge.
+
+`transport::end_tcp` (`haetty-proto`) shuts down both halves and, on Windows only, calls `CancelIoEx` for the socket.
+`reap`'s 5 s close in `tailnet/listener.rs` uses it, and so does the end of a `tcp_shared` stream, which the writer
+reaches after it sent `Refused` and when the 60 s write limit of (b) runs out. The read path of a live connection is
+unchanged. A read time limit of 1 s with a look at the refused flag would work too, but it would wake every tailnet
+connection's reader each second, touch that read path, and leave a client up to 1 s later.
+
+Test `tests/tailnet.rs::refused_clients_that_send_nothing_more_are_gone_within_the_deadline` (one client with blocked
+writes, one idle): without the fix it failed 2 of 2 (still attached after 20 s); with it 3 of 3 passed, the idle client
+gone at once and the blocked one after about 5 s. With the write limit at 1.5 s, a client that goes silent was still
+attached after 20 s without the fix and gone within 1 s with it (a local test, one run each, not kept).
+
+On Windows: `tests/tailnet.rs` 42 passed, 0 failed, 1 ignored; `haetty-daemon --lib tailnet` 47 passed; `haetty-proto`
+32 passed; clippy of the three crates clean. **Linux: not run.** The `CancelIoEx` call is `cfg(windows)`; elsewhere
+`end_tcp` is the same `shutdown(Both)` as before.
+
+Not changed: a client that keeps sending after the refusal and reads only later does not see the reason on Windows (the
+connection is reset, 10053); it was so before `fbe21869` too. One that reads gets it.

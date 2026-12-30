@@ -1487,6 +1487,33 @@ fn a_refused_client_that_does_not_read_has_its_input_ignored_and_is_gone_within_
 }
 
 #[test]
+fn refused_clients_that_send_nothing_more_are_gone_within_the_deadline() {
+    let rig = deny_rig("ts-deny-silent", "writer=nwriterCNTRL, kramers=nkramersCNTRL");
+    let local = rig.local();
+    let big = local.create(screenfuls()).unwrap();
+    let calm = local.create(waiting()).unwrap();
+    let mut stuck = rig.welcomed("127.0.0.14", Role::Control);
+    small_receive_buffer(&stuck);
+    write_msg(&mut stuck, &ClientMsg::Attach { session: big.clone() }).unwrap();
+    let mut idle = rig.welcomed("127.0.0.14", Role::Control);
+    write_msg(&mut idle, &ClientMsg::Attach { session: calm.clone() }).unwrap();
+    wait_attached(&local, &big, 1);
+    wait_attached(&local, &calm, 1);
+    let flood = Instant::now() + Duration::from_secs(4);
+    while Instant::now() < flood {
+        write_msg(&mut stuck, &ClientMsg::NextFrame { session: big.clone() }).unwrap();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    rig.set_allow("kramers=nkramersCNTRL");
+    rig.wait_log("tailnet: closed (writer): not allowed");
+    let refused = Instant::now();
+    wait_attached(&local, &calm, 0);
+    wait_attached(&local, &big, 0);
+    assert!(refused.elapsed() < Duration::from_secs(10), "gone {:?} after the refusal", refused.elapsed());
+    drop((stuck, idle));
+}
+
+#[test]
 fn emptying_the_list_closes_every_tailnet_connection_and_the_local_socket_is_untouched() {
     let rig = deny_rig("ts-deny-empty", "kramers=nkramersCNTRL");
     let local = rig.local();
