@@ -58,15 +58,22 @@ and `turning_the_listener_off_closes_every_live_tailnet_connection_and_the_local
 both failed before the change (no refusal within 15 s) and pass after it. `tests/tailnet.rs` 39 passed, 1 ignored;
 `haetty-daemon --lib tailnet` 46 passed.
 
-## Known limits after (c), from the independent read
+## Known limits after (c), from the independent read — and decisions 111 and 112 (2026-12-30)
 
 The read (git only, at `4bd758d9`) found the code as approved and three gaps in "closed within 30 s":
 - A connection being made when the file changes is closed at the re-read after, so up to about 60 s (CHANGELOG and
-  `docs/code/haetty-daemon.md` now say so; this record already did).
+  `docs/code/haetty-daemon.md` say so; this record already did).
 - `observe` set while the listener is not ready (tailscaled's status cannot be read, or the bind fails): `current` is
-  `None`, so `reap` closes nothing and Control connections stay until the listener is ready again. The role decision
-  needs no status, so a fix can close them anyway; it is a change of `tailnet/listener.rs` and waits for the person.
-- A refused client that reads a little at a time: the Refused message queues behind its blocked writes while
-  `client_reader` keeps taking its input; fully blocked it is cut after 60 s by (b). `deny` has the same path, older
-  than this branch.
-No path that closes connections again and again was found; the two tests of (c) fail on the old code.
+  `None`, so `reap` closed nothing and Control connections stayed until the listener was ready again. **Fixed
+  (`fbe21869`, decision 111, approved 2026-12-29):** when `current` is `None` and `settings.mode == Mode::Observe`,
+  `reap` closes every live connection that `role_refusal(Right::Input, true, role)` refuses (Control), and keeps
+  Observe and View.
+- A refused client that reads a little at a time (or not at all): the Refused message queued behind its blocked writes
+  while `client_reader` kept taking its input. **Fixed (`fbe21869`, decision 112, approved 2026-12-29):** `reap` marks
+  `Live.refused` (checked by `client_reader` through `Door::was_refused`, so messages sent after the refusal are
+  dropped at once), shuts down the socket's read half, and shuts down both halves after `REFUSED_WITHIN` (5 s).
+
+Tests (`tests/tailnet.rs`): `turning_the_listener_to_observe_while_it_is_not_ready_closes_live_control_connections_all_the_same`
+and `a_refused_client_that_does_not_read_has_its_input_ignored_and_is_gone_within_the_deadline`. `haetty-daemon --lib
+tailnet` 46 passed, 0 failed; `haetty-gui --test tailnet` 41 passed, 0 failed, 1 ignored; clippy on Linux and
+`x86_64-pc-windows-gnu` clean.
