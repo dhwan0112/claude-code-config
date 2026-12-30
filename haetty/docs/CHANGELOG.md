@@ -1,5 +1,18 @@
 # Changelog
 
+## After 0.13.0, on `main`, not released: dispatch marks are not lost without a word
+
+**Fixed: `haetty dispatch` no longer drops its marks silently** (waiting item 105, the person 2026-12-29). When the
+state file `dispatch.json` could not be written (its lock busy for 3 s, or a write error), the run's "started" marks
+were dropped and the exit code did not say so. It now prints `haetty dispatch: the dispatch marks were not saved: …`
+on standard error and exits 1. A script sees the same standard output as before; only the exit code and that line
+are new.
+- The lock file `dispatch.lock` names its holder's process id: a lock left by a `haetty dispatch` stopped with
+  Ctrl+C or a window that was killed is taken over at once instead of after 30 s. A lock of an older haetty keeps
+  the 30 s rule, and old and new versions still wait for each other.
+- In the window, "dispatch to HOST is on again" says `HOST: the dispatch marks are busy, try again` when the file
+  was busy, instead of `HOST: no mark to lift`; `haetty hosts --dispatch-again HOST` says so and exits 1.
+
 ## After 0.13.0, on `main`, not released: a shell tab with a claude outside haetty's integration says so again
 
 **Fixed (Linux):** the sidebar's line "claude is running without haetty's integration" and the tab's Claude mark never
