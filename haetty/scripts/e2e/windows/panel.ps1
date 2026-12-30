@@ -2,6 +2,7 @@ param([Parameter(Mandatory = $true)][string]$Exe)
 $env:HAETTY_E2E_QUIET = "1"
 . (Join-Path $PSScriptRoot "lib.ps1")
 . (Join-Path $PSScriptRoot "kit.ps1")
+. (Join-Path $PSScriptRoot "shared-read.ps1")
 $Exe = (Resolve-Path -LiteralPath $Exe).ProviderPath
 $W = New-HaettyRun "panel"
 if (-not $W) { throw "panel.ps1: no run folder (lib.ps1 failed)" }
@@ -15,9 +16,9 @@ $TP = "$PK\$SID.jsonl"; [IO.File]::WriteAllText($TP, '{"type":"user","message":{
 function Resizes { Log-Count "resize session" }
 function Reads { Log-Count "panel: reading" }
 function Files { Log-Count "panel: view file read started" }
-function Ui-State { $f = "$W\state\ui"; if (Test-Path -LiteralPath $f) { [IO.File]::ReadAllText($f) } else { "" } }
+function Ui-State { $f = "$W\state\ui"; Read-Shared $f }
 function Ui-Line { (Ui-State) -replace '\s+', ' ' }
-function State-Has([string]$Text) { Wait-Until { (Ui-State).Contains($Text) } 3000 }
+function State-Has([string]$Text) { Wait-Until { (Ui-State).Contains($Text) } $SlowMs }
 function Hook([string]$Event, [hashtable]$More = @{}) {
     $j = @{ session_id = $SID; transcript_path = $TP; cwd = $Work }
     foreach ($k in $More.Keys) { $j[$k] = $More[$k] }
@@ -48,7 +49,7 @@ try {
     if (-not (Wait-Until { @(Fake-Starts).Count -ge 1 } 15000)) { throw "the fake claude did not start" }
     Hook SessionStart @{ source = "startup"; model = "claude-haiku-5-5" }
     Hook UserPromptSubmit
-    [void](Wait-Until { (Reads) -ge 1 })
+    [void](Wait-Until { (Reads) -ge 1 -and (Sess claude_session) -eq $SID } $SlowMs)
     Start-Sleep 1
     if ((Sess claude_session) -eq $SID -and (Grid) -eq $g0) { Ok "the cmd tab became a Claude Code tab with the grid unchanged ($g0)" } else { Bad "claude tab" "$(Sess claude_session), $(Grid)" }
     if ((Reads) -ge 1) { Ok "the tab's transcript was read when its Claude Code state arrived ($(Reads) read)" } else { Bad "first read" "$(Reads)" }
@@ -63,7 +64,7 @@ try {
     if (State-Has "sidebar-panel-view = todo") { Ok "Ctrl+Shift+J goes to the next view (To-do), kept in the state file" } else { Bad "view state" (Ui-Line) }
     Keys "^+j"; Keys "^+j"
     if ((Resizes) -eq $r0 -and (Grid) -eq $g0) { Ok "folding, unfolding and three view changes: zero resize lines, the grid is unchanged" } else { Bad "keys resize" "$((Resizes) - $r0) lines, $(Grid)" }
-    if ((Ui-State).Contains("sidebar-panel-view")) { Bad "view back to the default" (Ui-Line) } else { Ok "three view changes come back to Workflow: the default is not written" }
+    if (-not (Wait-Until { $u = Ui-State; $u -and -not $u.Contains("sidebar-panel-view") } $SlowMs)) { Bad "view back to the default" (Ui-Line) } else { Ok "three view changes come back to Workflow: the default is not written" }
 
     Keys "^+j"
     $n0 = Reads
@@ -96,13 +97,13 @@ try {
     Open-Panel "sidebar-panel = on`npanel-view.diagram.file = $W\diagram.txt`n"
     $f0 = Files; $r0 = Resizes; $g0 = Grid
     Keys "^+j"; Keys "^+j"
-    Start-Sleep 1
+    [void](Wait-Until { (Files) - $f0 -ge 1 } $SlowMs); Start-Sleep 1
     if ((Files) - $f0 -eq 1) { Ok "switching to the Diagram view read its file once" } else { Bad "file read" "$((Files) - $f0)" }
     Snap "diagram"
     Start-Sleep 5
     if ((Files) - $f0 -eq 1) { Ok "no read of the file without a trigger (idle 5 s)" } else { Bad "file idle" "$((Files) - $f0)" }
     Keys "^+h"; Keys "^+h"
-    Start-Sleep 1
+    [void](Wait-Until { (Files) - $f0 -ge 2 } $SlowMs); Start-Sleep 1
     if ((Files) - $f0 -eq 2) { Ok "folding and unfolding again read it once more" } else { Bad "file unfold" "$((Files) - $f0)" }
     if ((Resizes) -eq $r0 -and (Grid) -eq $g0) { Ok "file reads: zero resize lines, the grid is unchanged" } else { Bad "file resize" "$((Resizes) - $r0) lines, $(Grid)" }
     Stop-Gui
