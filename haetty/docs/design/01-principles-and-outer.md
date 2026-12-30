@@ -536,6 +536,11 @@ away. Functions stay; what changes is when they are visible.
   "next start" when it applies only then, or the reason in one line when a change was refused. The bottom line
   shows the selected setting's description and its key in the config file. The list scrolls; a window too small
   for it shows no panel.
+- **Ignored config lines** (the person's DESIGN §2 change, approved 2026-12-29, item 107): a line of the config file
+  that haetty ignores is named in the bottom row's hint place, like any hint, as `config line 12 ignored:
+  claude-integration` (with others, `· 2 more` after it) and never with its value: once when the window starts, once
+  when the list of ignored lines has changed, at every "Reload config", and on the panel's bottom line when the panel
+  opens.
 - While the panel is open no key, text, paste or mouse event reaches the program. A tab waiting for a permission
   answer keeps its Ask mark and its input hold (§3.7) unchanged while the panel opens and closes.
 - **Updates** (stage PU, the person's DESIGN §2 change, approved 2026-11-16): while a newer release is out (or one

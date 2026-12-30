@@ -368,9 +368,12 @@ haetty looks for a newer release by itself and installs one when you say so (DES
 | Windows | `%APPDATA%\haetty\config` |
 
 One `key = value` per line, as in Ghostty. Lines starting with `#` are
-comments, values may be in double quotes, booleans are `true` / `yes` / `1`
-or `false` / `no` / `0`. Bad lines are skipped and logged with their line
-number. `worker-command` is the one value taken as written: its quotes belong
+comments, values may be in double quotes, booleans are `true` / `yes` / `on` /
+`1` or `false` / `no` / `off` / `0`. A bad line is skipped and logged with its
+line number, and the window names it, without its value, in the bottom row
+(`config line 12 ignored: claude-integration`): at the start, when the list of
+such lines changes, at every "Reload config" and when the settings panel opens.
+`worker-command` is the one value taken as written: its quotes belong
 to its words. The same keys work on the command line as `--KEY VALUE` or
 `--KEY=VALUE`, and the command line wins over the file.
 
