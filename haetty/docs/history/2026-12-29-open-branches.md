@@ -1,7 +1,13 @@
 # 2026-12-29: the open branches, and what the person checks
 
 State after batch 5 (`main` `1636523d`, protocol 39) and the person's answer of 22:45 to nine questions, decisions 111 to
-119: all approved as recommended. The tips were read from origin; what each branch waits
+119: all approved as recommended. **2026-12-30 update ([2026-12-30-batch6.md](2026-12-30-batch6.md)):** the seven
+branches marked `batch 6` below (`panel-prog-end`, `panel-fps`, `twin-panel-prog`, `twin-measure-panel`,
+`config-ignored`, `orch-store-test-fair` and `handoff-next`) are now on `main`; the Linux branches in work were
+finished and pushed (`window-claude-kind` `c189d8a9`, `tailnet-link` `e86f3ccc`, `remote-install-win` `64b73ab0`,
+`gate-tests-fair` `a9395905`, `rd2-r` `956adc56`, `north-star-1229` `13f0d89d`, `sessions-wait` `0d3513fa`,
+`e2e-zig-cache` `a3a9b06c`); and `e2e-deadline` `bc67c3a7`, `rollback-start` `02e6de94` and `agy-sidebar` `e4a62f38`
+passed their Linux checks. The table below is the 2026-12-29 snapshot as written. The tips were read from origin; what each branch waits
 for is the coordinating session's word of that evening. "Decision N" is that session's number, not one of
 `waiting-for-person.md`'s. Every merge into `main` waits for the person's word unless the table says that it was given.
 
