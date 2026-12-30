@@ -561,6 +561,7 @@ struct Win {
     look: Look,
     settings: Vec<(String, String)>,
     config_mtime: Option<SystemTime>,
+    ignored: Vec<crate::config::Ignored>,
     scrollback_limit: usize,
     engine: haetty_core::vt::EngineKind,
     claude_integration: bool,
@@ -859,6 +860,7 @@ impl App {
             look,
             settings: self.opts.settings.clone(),
             config_mtime: crate::config::file_mtime(),
+            ignored: crate::config::reread(&self.opts.settings).1,
             scrollback_limit: self.opts.config.scrollback_limit,
             engine: self.opts.config.engine,
             claude_integration: self.opts.config.claude_integration,
@@ -1032,7 +1034,7 @@ impl Win {
         for n in plan.notes {
             self.show_hint(n);
         }
-        if let Some(h) = p.first_hint.take() {
+        if let Some(h) = crate::config::start_hint(&self.ignored, p.first_hint.take()) {
             self.show_hint(h);
         }
         self.save_last();
@@ -1440,9 +1442,9 @@ impl Win {
         }
         self.config_mtime = mtime;
         let (cfg, bad) = crate::config::reread(&self.settings);
-        for b in bad {
-            log::warn!("{}: {b} (ignored)", crate::config::file_path().display());
-        }
+        crate::config::log_ignored(&bad);
+        let say = !force && crate::config::newly_ignored(&self.ignored, &bad);
+        self.ignored = bad;
         let fonts = if cfg.font_family != self.cfg.font_family {
             match crate::font::Fonts::load(cfg.font_family.as_deref()) {
                 Ok(f) if cfg.font_family.as_deref().is_none_or(|n| f.has_family(n)) => Some(f),
@@ -1462,6 +1464,12 @@ impl Win {
         let changed = self.apply_config(cfg, fonts);
         if changed {
             log::info!("config reloaded: theme {theme}; {} tab(s)", self.tabs.len());
+        }
+        if let Some(h) = crate::config::ignored_hint(&self.ignored).filter(|_| say) {
+            if let Some(p) = self.settings_panel.as_mut() {
+                p.note(h.clone());
+            }
+            self.show_hint(h);
         }
         changed
     }
@@ -2471,11 +2479,7 @@ impl Win {
             }
             Action::ReloadConfig => {
                 let changed = self.reload_config(true);
-                self.show_hint(if changed {
-                    "config reloaded: applied".into()
-                } else {
-                    "config reloaded: no change".into()
-                });
+                self.show_hint(crate::config::reload_note("config reloaded", changed, &self.ignored));
             }
             Action::Settings => self.toggle_settings(),
             Action::Updates => self.open_updates(),

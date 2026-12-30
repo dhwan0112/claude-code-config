@@ -1,5 +1,35 @@
 # Changelog
 
+## After 0.13.0, on `main`, not released: the window names an ignored config line; `on` and `off` for booleans
+
+- A line of the config file that haetty ignores was only logged. The window now names it in the bottom row, without its
+  value: `config line 12 ignored: claude-integration`, with others `· 2 more` (the person's DESIGN §2 change, item 107 of
+  2026-12-29). It shows at the start, when the list of such lines has changed, at every "Reload config" and when the
+  settings panel opens.
+- Boolean settings also take `on` and `off`: `claude-integration = off` was ignored and left the integration on. Settings
+  with their own words (`shell-integration = auto | off`) are unchanged.
+
+## After 0.13.0, on `main`, not released: the panel's program view keeps its rate on Windows
+
+**Fixed: on Windows a program view drew fewer frames than `panel-view.NAME.fps` asks for**, about 21 a second at 30 and
+16 at 20: each wait for the next frame ended about 13 ms late. It now draws 29.7 at 30, 19.9 at 20 and 10.0 at 10. No
+setting changes, and no system timer is raised. The window's CPU with an open program view goes from about 1.2 to 1.3 % of
+one core at 10 (the default) and from 2.4 to 3.2 % at 30; folded, minimised and without the panel it stays as it was, and
+so do the daemon's CPU and the time from a key to the screen.
+
+## After 0.13.0, on `main`, not released: a panel program ended in its first moments no longer stays (Windows)
+
+**Fixed (Windows): a panel program ended right after its start could stay behind for good**, with its console host,
+also after the window had closed (seen 2026-12-29 on a build of `5b0ea439`: 2 of 16 when the panel was folded as the
+start showed in the log, 1 of 24 when shown and folded at once, none of 304 folded 0.1 s later). Windows' pseudo
+console ends the programs that are connected to it at the moment it closes; a program that is still connecting then
+misses the close and nothing ends it. A panel program's console is now followed after its close: what still runs of
+the program and of what it started 4 s later (the two waits of the end steps) is ended through the program's job. A
+program that obeys the close ends as fast as before, and one that had ended by itself keeps what it started. What a
+panel program started and left running is ended with it, a haetty daemon of another instance among it. Tabs are
+unchanged: a tab closed in its first moments can still leave its program (measured 2026-12-07, not fixed then).
+Record `docs/history/2026-12-29-panel-prog-end.md`.
+
 ## After 0.13.0, not released (branch `haetty/rd1`): a Linux machine's desktop in a tab, view only (protocol 39)
 
 **New: the desktop of a Linux machine in a tab, view only** (stage RD1, design/28; the person's decisions 62 to 65 of

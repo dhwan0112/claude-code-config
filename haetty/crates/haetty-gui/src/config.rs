@@ -2421,9 +2421,14 @@ impl Config {
     }
 
     pub fn apply_file(&mut self, text: &str, keys: &mut crate::keymap::Keymap) -> Vec<String> {
+        self.read_lines(text, keys).iter().map(Ignored::to_string).collect()
+    }
+
+    pub fn read_lines(&mut self, text: &str, keys: &mut crate::keymap::Keymap) -> Vec<Ignored> {
         let text = text.strip_prefix('\u{feff}').unwrap_or(text);
         let mut bad = vec![];
         for (n, kv) in theme::lines(text) {
+            let key = kv.as_ref().map(|(k, _)| k.to_string()).unwrap_or_default();
             let r = kv.and_then(|(k, v)| match k {
                 "keybind" => keys.apply(v),
                 "worker-command" | "merge-gate" | "new-tab-program" => {
@@ -2435,11 +2440,61 @@ impl Config {
                 k if crate::panelview::is_panel_key(k) => Ok(()),
                 _ => self.set(k, v),
             });
-            if let Err(e) = r {
-                bad.push(format!("line {n}: {e}"));
+            if let Err(why) = r {
+                bad.push(Ignored { line: n, key, why });
             }
         }
         bad
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Ignored {
+    pub line: usize,
+    pub key: String,
+    pub why: String,
+}
+
+impl std::fmt::Display for Ignored {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        write!(f, "line {}: {}", self.line, self.why)
+    }
+}
+
+pub fn log_ignored(list: &[Ignored]) {
+    for b in list {
+        log::warn!("{}: {b} (ignored)", file_path().display());
+    }
+}
+
+pub fn ignored_hint(list: &[Ignored]) -> Option<String> {
+    let first = list.first()?;
+    let plain = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '.' | '-' | '_');
+    let mut s = format!("config line {} ignored", first.line);
+    if (1..=40).contains(&first.key.len()) && first.key.chars().all(plain) {
+        s.push_str(&format!(": {}", first.key));
+    }
+    if list.len() > 1 {
+        s.push_str(&format!(" · {} more", list.len() - 1));
+    }
+    Some(s)
+}
+
+pub fn start_hint(list: &[Ignored], first: Option<String>) -> Option<String> {
+    let parts: Vec<String> = ignored_hint(list).into_iter().chain(first).collect();
+    (!parts.is_empty()).then(|| parts.join(" · "))
+}
+
+pub fn newly_ignored(old: &[Ignored], new: &[Ignored]) -> bool {
+    let said = |list: &[Ignored]| list.iter().map(|b| (b.key.clone(), b.why.clone())).collect::<Vec<_>>();
+    !new.is_empty() && said(old) != said(new)
+}
+
+pub fn reload_note(what: &str, changed: bool, list: &[Ignored]) -> String {
+    let read = format!("{what}: {}", if changed { "applied" } else { "no change" });
+    match ignored_hint(list) {
+        Some(h) => format!("{h} · {read}"),
+        None => read,
     }
 }
 
@@ -2461,11 +2516,11 @@ pub fn programs_on() -> bool {
     reread(&[]).0.programs
 }
 
-pub fn reread(settings: &[(String, String)]) -> (Config, Vec<String>) {
+pub fn reread(settings: &[(String, String)]) -> (Config, Vec<Ignored>) {
     let mut c = Config::default();
     let mut bad = vec![];
     if let Ok(text) = std::fs::read_to_string(file_path()) {
-        bad = c.apply_file(&text, &mut crate::keymap::Keymap::default());
+        bad = c.read_lines(&text, &mut crate::keymap::Keymap::default());
     }
     for (k, v) in settings {
         let _ = c.set(k, v);
@@ -2571,10 +2626,10 @@ pub fn saving_env(env: &mut Vec<(String, String)>) {
     }
 }
 
-fn parse_bool(v: &str) -> Option<bool> {
+pub fn parse_bool(v: &str) -> Option<bool> {
     match v {
-        "true" | "yes" | "1" => Some(true),
-        "false" | "no" | "0" => Some(false),
+        "true" | "yes" | "1" | "on" => Some(true),
+        "false" | "no" | "0" | "off" => Some(false),
         _ => None,
     }
 }
@@ -2582,6 +2637,91 @@ fn parse_bool(v: &str) -> Option<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn read(text: &str) -> (Config, Vec<Ignored>) {
+        let mut c = Config::default();
+        let bad = c.read_lines(text, &mut crate::keymap::Keymap::default());
+        (c, bad)
+    }
+
+    #[test]
+    fn on_and_off_are_booleans_and_change_no_other_setting() {
+        for (word, want) in [("on", true), ("off", false), ("true", true), ("no", false), ("1", true)] {
+            let (c, bad) = read(&format!("claude-integration = {word}\n"));
+            assert!(bad.is_empty(), "{word}: {bad:?}");
+            assert_eq!(c.claude_integration, want, "{word}");
+        }
+        for word in ["On", "OFF", "of", "auto", ""] {
+            assert_eq!(read(&format!("claude-integration = {word}\n")).1.len(), 1, "{word:?}");
+        }
+        for s in SETTINGS.iter().filter(|s| s.kind == Kind::Bool) {
+            assert_eq!(s.check("on"), Ok(Value::Bool(true)), "{}", s.key);
+            assert_eq!(s.check("off"), Ok(Value::Bool(false)), "{}", s.key);
+        }
+        for s in SETTINGS.iter() {
+            let Kind::Choice(list) = s.kind else { continue };
+            for word in ["on", "off", "true", "false", "auto"] {
+                let want = list.iter().copied().find(|c| *c == word).map(Value::Choice);
+                assert_eq!(s.check(word).ok(), want, "{} = {word}", s.key);
+            }
+        }
+        let (c, bad) = read("shell-integration = off\n");
+        assert!(bad.is_empty() && !c.shell_integration);
+        let (c, bad) = read("shell-integration = auto\n");
+        assert!(bad.is_empty() && c.shell_integration);
+        let (c, bad) = read("shell-integration = on\n");
+        assert_eq!((c.shell_integration, bad.len()), (Config::default().shell_integration, 1), "auto or off only");
+    }
+
+    #[test]
+    fn an_ignored_line_is_named_without_its_value() {
+        let (_, none) = read("claude-integration = off\n");
+        assert_eq!(ignored_hint(&none), None);
+        let (_, one) = read("# first\n\nclaude-integration = hunter2\n");
+        assert_eq!(ignored_hint(&one).as_deref(), Some("config line 3 ignored: claude-integration"));
+        let (_, three) = read("sidebar = maybe\nno-such-key = hunter2\nfont-size = hunter2\n");
+        assert_eq!(ignored_hint(&three).as_deref(), Some("config line 1 ignored: sidebar · 2 more"));
+        for text in ["hunter2\n", "SGVsbG8gd29ybGQ=\n", "a key\u{202e} = 1\n"] {
+            let (_, bad) = read(text);
+            assert_eq!(ignored_hint(&bad).as_deref(), Some("config line 1 ignored"), "{text:?}");
+        }
+        let (_, long) = read(&format!("{} = 1\n", "k".repeat(41)));
+        assert_eq!(ignored_hint(&long).as_deref(), Some("config line 1 ignored"));
+        assert!(one[0].to_string().starts_with("line 3: invalid value"), "the log keeps its reason: {}", one[0]);
+    }
+
+    #[test]
+    fn every_new_window_names_the_ignored_lines_at_its_start_before_a_first_hint() {
+        let (_, bad) = read("sidebar = maybe\n");
+        let said = "config line 1 ignored: sidebar";
+        assert_eq!(start_hint(&bad, Some("settings moved".into())), Some(format!("{said} · settings moved")));
+        assert_eq!(start_hint(&bad, None).as_deref(), Some(said), "a later window has no first hint and says it too");
+        assert_eq!(start_hint(&[], Some("settings moved".into())).as_deref(), Some("settings moved"));
+        assert_eq!(start_hint(&[], None), None);
+    }
+
+    #[test]
+    fn the_same_ignored_lines_are_said_once() {
+        let list = |text: &str| read(text).1;
+        let (one, moved) = (list("sidebar = x\n"), list("# a line above\nsidebar = x\n"));
+        let two = list("sidebar = x\nfont-size = y\n");
+        assert!(newly_ignored(&[], &one));
+        assert!(!newly_ignored(&one, &one) && !newly_ignored(&one, &moved), "only its number changed");
+        assert!(newly_ignored(&one, &two) && newly_ignored(&two, &one));
+        assert!(newly_ignored(&one, &list("sidebar = z\n")), "another wrong value");
+        assert!(!newly_ignored(&one, &[]) && !newly_ignored(&[], &[]), "nothing left to say");
+    }
+
+    #[test]
+    fn reading_the_config_again_by_hand_always_names_the_ignored_lines() {
+        let (_, bad) = read("sidebar = x\n");
+        assert_eq!(reload_note("config reloaded", true, &[]), "config reloaded: applied");
+        assert_eq!(reload_note("config read again", false, &[]), "config read again: no change");
+        assert_eq!(
+            reload_note("config reloaded", false, &bad),
+            "config line 1 ignored: sidebar · config reloaded: no change"
+        );
+    }
 
     #[test]
     fn start_folder_auto_is_the_default_keeps_a_terminal_s_folder_and_a_written_value_wins() {
@@ -3074,7 +3214,7 @@ mod tests {
             "context-window = 999",
             "scrollback-limit = 10MB",
             "minimum-contrast = NaN",
-            "restore-tabs = on",
+            "restore-tabs = maybe",
             "worker-command = ",
             "theme = ",
             "decorations = fancy",

@@ -50,6 +50,7 @@ The winit application: one window with tabs. Each tab is a session in the daemon
 - Keys: while an IME composition is shown, text keys belong to the IME (`Ime::Commit`); Ctrl/Super shortcuts still go out. Text without a key name (Windows `VK_PACKET`: SendInput Unicode, on-screen keyboards, AutoHotkey) goes into the palette like an IME commit and never past it into the program (Hangul typed into "Rename tab" once reached the shell, V6). Keys produced by the palette (`Origin::Program`) are made up by haetty, not typed into the program (DESIGN.md §3.7); orchestrator sends are always `Program` (`orch::send` has no origin to choose). Palette names have control characters removed.
 - `preedit_cursor`: workaround for winit#4746 (not fixed in winit 0.30.13): on Windows the Microsoft Korean IME never reports `GCS_CURSORPOS` and winit then claims the caret is at 0. Like egui-winit (emilk/egui#8083), an empty range at 0 is "unknown" and no caret is drawn; the composition stays visible and underlined.
 - Settings button (DESIGN.md §2.4): a single-colour gear, else the fallback; in the text colour instead of dim when a newer version is out. A key hides the button over a program's cell.
+- Ignored config lines (`Win::ignored`): read when the window is made (`config::reread`); named in the hint once at the start of each new window (`config::start_hint`: before a first hint such as a migration's, in place of "reattached …"), by `reload_config` on focus when `newly_ignored`, in front of the answer of both "Reload config" actions (`config::reload_note`), and in the settings panel's note when it opens or a setting is written. Lines of `panel-view.*`, theme files and a font that is not installed are only logged, as before.
 - `reload_config` applies `config::When::Live` settings (colours, `minimum-contrast`, fonts, padding, the settings button) to the window and every tab; other settings take effect at the next start.
 - A slow frame (over 16 ms) is logged at most every 10 s. `padding_style`: `HAETTY_DEBUG_PADDING=1` paints the padding red. `HAETTY_LOG=info` logs sizes of the GUI's heap structures (`log_memory`).
 - The window sets the Wayland `app_id` and X11 `WM_CLASS` to the desktop file's name; on Windows the small and big icons come from the executable's icon resource.
@@ -436,7 +437,7 @@ Types and fields:
 - `Setting::check` is the one place kind and range are applied (clamps a clamping number); `Setting::check_strict` does not clamp and puts the range in the message (the panel's input). `Setting::range_text`, `Setting::shown_default` (README's "Default" cell), `fmt_num` (no `.0` on whole numbers), `is_cli_key`, `help_lines` (plain text: no backticks, links as their text).
 - `Config::value` writes a key as the file would; "" for keys that come from elsewhere; `None` for keys that may repeat.
 - `Config::resolve_theme`: the theme named (in `config_dir/themes` or built in), then the colour keys on top. An unknown or unreadable theme falls back to the default theme; the returned messages say what was skipped. A user file named like a built-in theme wins over it; a relative theme path is relative to the config directory.
-- `Config::apply_file` skips one leading U+FEFF byte-order mark and returns one message per skipped line (numbered). Colour keys are checked at once and applied after the theme. It reads lines like `theme::lines` (`haetty_core::theme::lines`).
+- `Config::read_lines` skips one leading U+FEFF byte-order mark and returns one `Ignored` (line number, key, reason) per skipped line; `apply_file` returns the same as numbered messages, the form the log has. `ignored_hint` is the text for the window: the first line's number and key, never its value or the reason, and the number of others. The key is left out when it is longer than 40 bytes or has anything but `a-z`, digits, `.`, `-` and `_` (a pasted line that ends in `=` is no key). `newly_ignored` compares keys and reasons, not line numbers, so a line that only moved is not named again. A boolean is `true`/`yes`/`on`/`1` or `false`/`no`/`off`/`0` (`parse_bool`, also for `panel-view.NAME.hidden`); settings with their own list of words (`shell-integration = auto | off`) keep it, and `ssh-host.NAME.*` takes no `on` or `off`. Colour keys are checked at once and applied after the theme. It reads lines like `theme::lines` (`haetty_core::theme::lines`).
 - `words_as_written`, `command_words`, `Config::worker_words`, `Config::merge_gate_words` and `Config::new_tab_words`: `worker-command`, `merge-gate` and `new-tab-program` are split at spaces and tabs; a part in double or single quotes keeps its spaces (quotes go; a backslash is a plain character, as in a Windows path). A quoted value as a whole (`"claude --model opus"`) is one program name, as a quoted path is (PW4, `546bcb3`), and such a worker cannot start; `worker_words_note` says so where the worker is started. For a setting whose quotes belong to its words, the line is taken as written (`worker-command`, `merge-gate` and `new-tab-program`; `worker-command = "C:\Program Files\nodejs\claude.cmd"` is one quoted word); a value in two pairs, as the settings writer writes one that starts and ends with a quote, loses the outer pair.
 - `file_mtime` is `None` without a file. `reread` reads the file again with the command line's settings on top; key bindings are not re-read.
 - `Orch` (`Config.orch`, stage OQ1, file only: not on the panel or the command line): `orch` (`off` default, `on`),
@@ -2501,9 +2502,11 @@ object of `haetty-pty` kills the program with the GUI; not verified on Windows).
 no session list: Fleet, MCP and `haetty ls` never see it. `Program::start` spawns it and a forwarding thread
 (`haetty-panel-program`) that owns the `Session`: on `SessionEvent::Wakeup` it marks a frame pending and asks the
 `panelview::Gate` (`Now`: one synchronous `snapshot()` on the thread, sent as `UserEvent::PanelProg(run,
-Event::Frame(snapshot))`; `At(t)`: wait until `t`; `Stopped`: wait for a visibility change), on `Exited` it sends
+Event::Frame(snapshot))`; `At(t)`: wait until `t` (`until`); `Stopped`: wait for a visibility change), on `Exited` it sends
 `Event::Ended(code)` and marks one last frame pending. Bell, titles, folders, OSC 9/777/99, progress, OSC 52 and every
-other event are dropped. Visibility is one atomic byte (`Visibility::bits`) that `Program::show` sets from the window
+other event are dropped. On Windows a timed wait of `select!` (`thread::park_timeout`) ends about 13 ms late, so `until`
+leaves the last 16 ms (`TIMER_STEP`) to `thread::sleep`, which std does with a high-resolution timer; an event or a stop
+that comes in those 16 ms is handled after them. Visibility is one atomic byte (`Visibility::bits`) that `Program::show` sets from the window
 and wakes the thread with; the engine keeps reading the PTY while hidden, so the program never blocks.
 
 `Facts` is what the window knows (panel on, sidebar shown, the running view against the chosen one, unfolded, docked,
@@ -2514,9 +2517,13 @@ thread, `Facts::wanted` when a stopped program may start (shown, docked and give
 thread): the thread drops the `Session` (closing the master hangs the program up), waits up to 2 s for it, sends
 SIGTERM, waits up to 2 s, sends SIGKILL (`END_STEPS`); each signal goes to the program's process group when it leads
 one, else to its pid, and only after the `Target` (pid and start time from `/proc/PID/stat`, field 22; none on other
-Unix and on Windows: there the end is the hang-up alone, no signal is sent, and on Windows the job object ends it) is still the program
+Unix and on Windows: there the end is the hang-up alone and no signal is sent) is still the program
 (`alive()`), never by name. A start time lets a reused pid go unsignalled. Tests (Linux): the spawn spec (folder,
 environment list, `terminal_env`, scrollback), a `claude` command never reaching a spec, the stat parser, the lifecycle
 for every `Facts` case, what ends and what only stops drawing, the confirm hold with its exact lines, a program that
 ignores HUP and TERM killed with its group (short steps), one that obeys hang-up ended at once with a wrong start time
 refused, and frames arriving, none while hidden (not even for the exit), the last screen once when shown again.
+On Windows the waits of the steps are not waited by this thread (no start time, so `alive()` is false): `session_config`
+sets `pty.end_grace` to their sum (4 s, `end_grace(&END_STEPS)`), and haetty-pty's closed console does the waiting and
+the ending through the program's job (docs/code/haetty-pty.md, `end_grace`): a panel program that missed its console's
+close, and what it started, is ended 4 s after the hang-up (also a haetty daemon of another instance that it started). The spawn-spec test holds the 4 s on every platform.
