@@ -1742,7 +1742,7 @@ The tailnet way to a remote daemon (design/14 §14.14.5, stage TS).
 - A TCP connection to the device's first Tailscale IPv4 address on `tailnet-port`, then the usual `Hello`. The daemon asks tailscaled who the peer is and answers `Welcome` or `Refused` with a reason.
 - Nothing is sent before the person's Enter (or a tab set's reopen): no background probing of devices.
 - A way that is refused or does not answer within a few seconds gives way to the ssh bridge when the host has one (decision 33b).
-- `connect`: the connect waits `CONNECT_WITHIN`, the answer `ANSWER_WITHIN` (the daemon asks tailscaled before it reads the `Hello`).
+- `connect`: the connect waits `CONNECT_WITHIN`, the answer `ANSWER_WITHIN` (the daemon asks tailscaled before it reads the `Hello`), over one `Arc<TcpStream>` (`Stream::tcp_shared`) so clearing `set_read_timeout` after `Welcome` clears the reader's limit on Windows as well as Unix.
 - `dial`: `connect` plus the remote daemon's running sessions, what a tab needs to attach.
 - `Failure::Refused` carries the daemon's reason; `Failure::NoAnswer` means nothing listened, nothing answered in time, or the connection ended before an answer.
 - `stops`: a refusal that will not change until the person acts: another user's device, a tagged or shared one, one `tailnet-allow` does not name, a daemon of another version, or one that carries Observe and View only (the window asked as View already).
