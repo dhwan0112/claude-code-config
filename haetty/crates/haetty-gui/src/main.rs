@@ -2,6 +2,7 @@
 
 mod agentview;
 mod app;
+mod balloon;
 mod bridges;
 mod chrome;
 mod cli;
@@ -21,6 +22,10 @@ mod dispatchrun;
 mod dispatchstate;
 mod emoji;
 mod fgproc;
+#[cfg(any(windows, test))]
+mod fgwalk;
+#[cfg(windows)]
+mod fgwin;
 mod fleetcli;
 mod fleetview;
 mod font;

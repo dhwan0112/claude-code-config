@@ -85,6 +85,7 @@ if (Until-Redrawn "2") { Ok "it is redrawn once its hook comes" } else { Bad "la
 if ((Cols) -eq $c0 -and (Log-Count "resize session") -eq $r0) { Ok "the redraw resized nothing ($c0 columns, 0 resize lines)" } else { Bad "resize" "$(Cols) $(Log-Count 'resize session') vs $r0" }
 $y = Row-Of "-    # add two numbers"
 $n0 = Log-Count "copied \d+ bytes"
+Require-TestClipboard
 Drag-Cells 12 $y 30 $y
 $cl = @(Select-String -Path "$W\gui.log" -Pattern 'copied (\d+) bytes' -ErrorAction SilentlyContinue)
 $got = if ($cl.Count -gt $n0) { $cl[-1].Matches[0].Groups[1].Value } else { "none" }
