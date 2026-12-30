@@ -24,7 +24,6 @@ $NoGuard = [ordered]@{
     "scripts\e2e\windows\idle.ps1" = "the desktop's idle time; it starts nothing"
     "scripts\e2e\windows\leftovers.ps1" = "lists processes and run folders at a catch-up's start and end; it starts nothing"
     "scripts\e2e\windows\soak-verdict.ps1" = "reads a soak's samples; it starts nothing"
-    "scripts\e2e\windows\test-quiet.ps1" = "quiet.ps1's self-test: its window is a small program of its own; it starts no haetty"
     "scripts\e2e\windows\test-own.ps1" = "own.ps1's self-test; it starts cmd.exe and ping.exe, no haetty"
     "scripts\e2e\windows\test-idle.ps1" = "idle.ps1's self-test; it starts no haetty"
     "scripts\e2e\windows\test-kit.ps1" = "kit.ps1's self-test; it starts no haetty"
