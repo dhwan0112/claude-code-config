@@ -222,7 +222,7 @@ function Norm-Path([string]$Path) {
 function Write-Cfg([string]$WorkerCmd, [string]$Extra = "") {
     $lines = @(
         "worker-command = $WorkerCmd"
-        "sidebar = true"
+        "sidebar = auto"
         "mcp-task-repos = $R"
     )
     if ($Extra) { $lines += $Extra }

@@ -6,7 +6,7 @@ $W = New-HaettyRun "conn" -NoDesktop:$NoWindow
 if (-not $W) { throw "connections.ps1: no run folder (lib.ps1 failed)" }
 [void](New-Fakes)
 Remove-Item env:HAETTY_PROXY_DIR -ErrorAction SilentlyContinue
-"sidebar = true" | Set-Content "$W\cfg\config" -Encoding ascii
+"sidebar = auto" | Set-Content "$W\cfg\config" -Encoding ascii
 $Proj = "$W\p\proj"
 foreach ($d in "$Proj\.git", "$W\claude\skills\one", "$Proj\.claude\skills\two", "$W\claude\agents") { New-Item -ItemType Directory -Force $d | Out-Null }
 $noMark = New-Object Text.UTF8Encoding $false
