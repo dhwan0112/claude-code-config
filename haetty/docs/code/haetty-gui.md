@@ -68,7 +68,7 @@ The Connections screen and the sidebar's Tools section (stage P5). Claude Code's
 
 - The active tab's tool list is reread every `TOOLS_EVERY` (15 s) while the sidebar shows it, one read at a time.
 - While the screen is shown nothing reaches the program.
-- `run_connection`: Claude Code's command runs with its own integration off (`claude mcp ...` takes no `--settings`), or a shell tab gets the text typed and not run.
+- `run_connection`: Claude Code's command runs with its own integration off (`claude mcp ...` takes no `--settings`), or a shell tab gets the text typed and not run; both set `TabSpec.plain`.
 - `tools_tick` does nothing for a tab that is not `Tab::shows_tools()` (agy, OpenCode, Codex, Grok): the Tools section is Claude-side data and the Claude folders are not read for those tabs.
 
 ### `crates/haetty-gui/src/app_fg.rs`
@@ -460,7 +460,7 @@ The Connections screen (stage P5, DESIGN.md §2.1): what Claude Code has connect
 The conversations of the session browser and of `haetty sessions` (stage P4): the transcript index (`haetty_cc::convo`, kept in haetty's state folder), the person's marks, and where each conversation is now (the daemon's sessions, this window's tabs, the orchestrator's tasks).
 
 - `read_index` reads the saved index, brings it up to the transcripts and saves it again.
-- `unintegrated_sessions`: live shell sessions whose foreground program is a claude without the integration (Linux), as tabs without a window; for `haetty sessions`.
+- `unintegrated_sessions`: live shell sessions that run a claude without the integration (Linux: in front; Windows: below the shell), as tabs without a window; for `haetty sessions`. Plain tabs are a window property (`TabSpec.plain`; `SessionInfo` carries none), so `haetty sessions` can still list `integration off` for a plain tab that the window's browser skips.
 - `cli`: `haetty sessions [--json]` (Observe) lists every conversation of the transcripts with where it is now. A conversation open in a session that does not allow observing shows only its id and that it is open.
 
 ### `crates/haetty-gui/src/coord.rs`
@@ -548,7 +548,7 @@ Whether a tab's shell has a Claude Code below it that runs without haetty's inte
 - `unintegrated_of(shells)`: one flag for each shell process id, in order. Linux: the shell's terminal foreground process group (`tpgid` in `/proc/PID/stat`) and that process's command line ("in front"). Windows: `fgwin` ("below the shell", see there). Other systems: never (no line). The user's shell files are never read.
 - `tpgid`: the field after `tty_nr` (state ppid pgrp session tty_nr tpgid); the command name may hold spaces and parentheses, so fields are counted after the last `)`.
 - `claude_args`: the command line is NUL-separated as `/proc/PID/cmdline`; Claude Code is a program named `claude` (the native build is a link named so) or a script of the npm package run under node; it gives the arguments after the program (or after the npm script), and `kind_of` reads them; `run_dir` is the daemon's own run folder (`Config::default_for_user`), and without it only the file name is checked.
-- `claude_kind_in_foreground` is the kind of the shell's foreground claude (Linux); `kinds_of` gives one per shell (Linux: that; Windows: `fgwin`'s walk, which only finds a claude outside the proxy, so `Outside` or none; elsewhere none), and `unintegrated_of` is `Outside` only, what the session browser's `integration off` reads. `kind_word` is the word the window logs at debug level when a tab's kind changes (`tab ID: claude in front: integrated|bare|outside|none`): never the command's own words.
+- `claude_kind_in_foreground` is the kind of the shell's foreground claude (Linux); `kinds_of` gives one per shell (Linux: that; Windows: `fgwin`'s walk, which only finds a claude outside the proxy, so `Outside` or none; elsewhere none), and `unintegrated_of` is `Outside` only, what the session browser's `integration off` reads. `kind_word` is the word the window logs at debug level on Linux when a tab's kind changes (`tab ID: claude in front: integrated|bare|outside|none`): never the command's own words.
 - Callers: the sidebar tick (Linux: the active shell tab every 2 s on the UI thread, a few `/proc` reads; Windows: `app_fg`), `convos::unintegrated_sessions` (`haetty sessions`, a process of its own, so it may wait for the snapshot).
 
 ### `crates/haetty-gui/src/fgwalk.rs`
