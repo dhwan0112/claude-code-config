@@ -844,6 +844,30 @@ mod tests {
     }
 
     #[test]
+    fn two_agy_tabs_of_one_folder_that_name_their_conversations_are_not_taken_for_each_other() {
+        let row =
+            |args: &[&str]| SavedTab { args: args.iter().map(|a| a.to_string()).collect(), ..tab("a", "agy", "/w") };
+        let run = |id: &str, args: &[&str]| SessionInfo {
+            args: args.iter().map(|a| a.to_string()).collect(),
+            ..at(id, "agy", "/w", 0)
+        };
+        let me = window(vec![row(&["--conversation", "1"]), row(&["--conversation", "2"])], &["s1", "s2"]);
+        let (plan, _, found) = by_column(&me, &[run("s2", &["--conversation", "2"])]);
+        assert_eq!((ids(&plan), found), (vec!["s2"], vec![false, true]));
+        assert_eq!(tabsets::matched(&me.tabs, &plan), [None, Some("s2".into())]);
+        assert_eq!(tabsets::not_live(&me.tabs, &plan), [me.tabs[0].clone()], "conversation 1 is opened again, not 2");
+
+        let bare = window(vec![row(&["--sandbox"])], &["s1"]);
+        let (plan, _, _) = by_column(&bare, &[run("s1", &["--sandbox", "--continue"])]);
+        assert_eq!(
+            tabsets::matched(&bare.tabs, &plan),
+            [Some("s1".into())],
+            "paired by its session, then compared as itself"
+        );
+        assert!(tabsets::not_live(&bare.tabs, &plan).is_empty());
+    }
+
+    #[test]
     fn a_member_skips_ended_sessions_remote_rows_and_a_session_named_twice() {
         let mut remote = tab("r", "/bin/sh", "/w");
         remote.host = "box".into();

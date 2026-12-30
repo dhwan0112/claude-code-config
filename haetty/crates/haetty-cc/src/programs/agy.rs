@@ -120,6 +120,7 @@ struct Words<'a> {
     kept: Vec<String>,
     rest: &'a [String],
     once: bool,
+    named: bool,
 }
 
 const RESUME: &[&str] = &["-c", "--continue", "-r", "--resume", "--conversation"];
@@ -129,22 +130,37 @@ fn has_value(a: &str, flags: &[&str]) -> bool {
     flags.iter().any(|f| a.strip_prefix(f).is_some_and(|v| v.starts_with('=')))
 }
 
-fn words(args: &[String], first: bool) -> Words<'_> {
+fn named_id(a: &str) -> Option<&str> {
+    ["-r", "--resume", "--conversation"].iter().find_map(|f| a.strip_prefix(f)?.strip_prefix('='))
+}
+
+fn words(args: &[String], first: bool, ids: bool) -> Words<'_> {
     let mut kept = vec![];
     let mut once = false;
+    let mut named = false;
     let mut i = 0;
     while i < args.len() {
         let a = args[i].as_str();
         if a == "--" {
-            return Words { kept, rest: &args[i..], once };
+            return Words { kept, rest: &args[i..], once, named };
         }
         i += 1;
         let word = usize::from(args.get(i).is_some_and(|v| !v.starts_with('-')));
         match a {
             "-c" | "--continue" => {}
-            "-r" | "--resume" | "--conversation" => i += word,
+            "-r" | "--resume" | "--conversation" => {
+                if ids && word == 1 && valid_conversation(&args[i]) {
+                    named = true;
+                    kept.extend([a.to_string(), args[i].clone()]);
+                }
+                i += word;
+            }
             "--new-project" if first => {}
             "-i" | "--prompt-interactive" if first => i += word,
+            _ if ids && named_id(a).is_some_and(valid_conversation) => {
+                named = true;
+                kept.push(a.to_string());
+            }
             _ if has_value(a, RESUME) || (first && has_value(a, FIRST)) => {}
             _ => {
                 once |= matches!(a, "-p" | "--print" | "--prompt") || has_value(a, &["-p", "--print", "--prompt"]);
@@ -156,7 +172,7 @@ fn words(args: &[String], first: bool) -> Words<'_> {
             }
         }
     }
-    Words { kept, rest: &[], once }
+    Words { kept, rest: &[], once, named }
 }
 
 fn resume_words(id: Option<&str>) -> Vec<String> {
@@ -167,18 +183,21 @@ fn resume_words(id: Option<&str>) -> Vec<String> {
 }
 
 pub fn resume_args(args: &[String], id: Option<&str>) -> Vec<String> {
-    let w = words(args, true);
+    let id = id.filter(|i| valid_conversation(i));
+    let w = words(args, true, id.is_none());
     if w.once {
         return args.to_vec();
     }
     let mut out = w.kept;
-    out.extend(resume_words(id));
+    if !w.named {
+        out.extend(resume_words(id));
+    }
     out.extend(w.rest.iter().cloned());
     out
 }
 
 pub fn saved_args(args: &[String]) -> Vec<String> {
-    let w = words(args, false);
+    let w = words(args, false, true);
     if w.once {
         return args.to_vec();
     }
@@ -228,19 +247,16 @@ mod tests {
             resume_args(&list(&["--model", "Gemini Carbon", "--mode", "plan"]), none),
             list(&["--model", "Gemini Carbon", "--mode", "plan", "--continue"])
         );
-        let earlier: [&[&str]; 12] = [
+        let earlier: [&[&str]; 9] = [
             &["-c"],
             &["--continue"],
-            &["-r", "old"],
-            &["--resume", "old"],
-            &["--conversation", "old"],
-            &["--resume=old"],
-            &["--conversation=old"],
-            &["-r=old"],
             &["-r"],
             &["--conversation"],
             &["--continue=true"],
-            &["-c", "--continue", "-r", "a", "--conversation", "b"],
+            &["-r", "not an id"],
+            &["--conversation=$(x)"],
+            &["--resume="],
+            &["-c", "--continue", "--resume", "a;b"],
         ];
         for e in earlier {
             let mut args = list(&["--mode", "plan"]);
@@ -248,6 +264,40 @@ mod tests {
             args.push("--model=x".into());
             assert_eq!(resume_args(&args, none), list(&["--mode", "plan", "--model=x", "--continue"]), "{e:?}");
         }
+    }
+
+    #[test]
+    fn a_conversation_the_person_named_is_kept_and_nothing_is_added_to_it() {
+        let named: [&[&str]; 7] = [
+            &["-r", "old"],
+            &["--resume", "old"],
+            &["--conversation", "old"],
+            &["--resume=old"],
+            &["--conversation=old"],
+            &["-r=old"],
+            &["-r", "a", "--conversation", "b"],
+        ];
+        for n in named {
+            let mut args = list(&["--mode", "plan"]);
+            args.extend(list(n));
+            args.push("--model=x".into());
+            assert_eq!(resume_args(&args, None), args, "{n:?}");
+            assert_eq!(saved_args(&args), args, "{n:?}");
+            let mut with_continue = list(&["-c"]);
+            with_continue.extend(args.iter().cloned());
+            with_continue.push("--continue".into());
+            assert_eq!(resume_args(&with_continue, None), args, "{n:?} with -c");
+            assert_eq!(saved_args(&with_continue), args, "{n:?} with -c");
+            assert_eq!(
+                resume_args(&args, Some("c1")),
+                list(&["--mode", "plan", "--model=x", "--conversation", "c1"]),
+                "{n:?}: the id haetty knows wins"
+            );
+        }
+        assert_eq!(
+            resume_args(&list(&["-i", "again", "--new-project", "--conversation", "old"]), None),
+            list(&["--conversation", "old"])
+        );
     }
 
     #[test]
@@ -326,11 +376,11 @@ mod tests {
     fn a_saved_agy_tab_loses_only_the_words_that_continue_a_conversation() {
         assert_eq!(saved_args(&list(&["--mode", "plan", "--continue"])), list(&["--mode", "plan"]));
         assert_eq!(
-            saved_args(&list(&["-c", "--sandbox", "-r", "abc", "--conversation=x", "--resume", "--agent", "a"])),
+            saved_args(&list(&["-c", "--sandbox", "-r", "a b", "--conversation=", "--resume", "--agent", "a"])),
             list(&["--sandbox", "--agent", "a"])
         );
         assert_eq!(
-            saved_args(&list(&["--new-project", "-i", "do it", "--conversation", "id-1"])),
+            saved_args(&list(&["--new-project", "-i", "do it", "--continue"])),
             list(&["--new-project", "-i", "do it"]),
             "what the person started it with stays; only the restore leaves the first prompt out"
         );
@@ -339,7 +389,7 @@ mod tests {
         assert_eq!(saved_args(&list(&["--continue", "--", "-c"])), list(&["--", "-c"]));
         let plain = list(&["--mode", "plan"]);
         assert_eq!(saved_args(&resume_args(&plain, None)), plain);
-        assert_eq!(saved_args(&resume_args(&plain, Some("id-1"))), plain);
+        assert_eq!(saved_args(&resume_args(&plain, Some("id-1"))), list(&["--mode", "plan", "--conversation", "id-1"]));
         assert_eq!(saved_args(&[]), list(&[]));
     }
 

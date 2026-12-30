@@ -236,15 +236,6 @@ pub fn not_live(saved: &[SavedTab], live: &[SessionInfo]) -> Vec<SavedTab> {
     saved.iter().zip(matched(saved, live)).filter(|(_, m)| m.is_none()).map(|(t, _)| t.clone()).collect()
 }
 
-fn match_args(program: &str, args: &[String]) -> Vec<String> {
-    let args = haetty_cc::resume::without_resume(args);
-    if haetty_cc::programs::agy::is_agy(program) {
-        haetty_cc::programs::agy::saved_args(&args)
-    } else {
-        args
-    }
-}
-
 pub fn matched(saved: &[SavedTab], live: &[SessionInfo]) -> Vec<Option<String>> {
     let mut free: Vec<&SessionInfo> = live.iter().filter(|s| s.state == SessionState::Running).collect();
     let mut out = vec![];
@@ -256,10 +247,10 @@ pub fn matched(saved: &[SavedTab], live: &[SessionInfo]) -> Vec<Option<String>> 
         let hit = if !t.claude_session.is_empty() {
             free.iter().position(|s| s.claude_session == t.claude_session)
         } else {
-            let args = match_args(&t.program, &t.args);
+            let args = haetty_cc::resume::without_resume(&t.args);
             free.iter().position(|s| {
                 s.program == t.program
-                    && match_args(&s.program, &s.args) == args
+                    && haetty_cc::resume::without_resume(&s.args) == args
                     && plain_dir(&s.cwd) == plain_dir(&t.cwd)
             })
         };
@@ -1229,10 +1220,16 @@ mod tests {
     #[test]
     fn a_saved_agy_tab_continues_its_conversation_only_with_programs_on() {
         let words = |w: &[&str]| AgentResume::Args(w.iter().map(|a| a.to_string()).collect());
-        let tab = agy_tab(r"C:\bin\agy.cmd", &["--mode", "plan", "-r", "old"]);
+        let tab = agy_tab(r"C:\bin\agy.cmd", &["--mode", "plan", "-c"]);
+        let named = agy_tab(r"C:\bin\agy.cmd", &["--mode", "plan", "-r", "old"]);
         for in_shell in [true, false] {
             assert_eq!(agent_resume(&tab, true, in_shell), Some(words(&["--mode", "plan", "--continue"])));
             assert_eq!(agent_resume(&tab, false, in_shell), None, "programs off: as before");
+            assert_eq!(
+                agent_resume(&named, true, in_shell),
+                Some(words(&["--mode", "plan", "-r", "old"])),
+                "the conversation the person named, and no --continue with it"
+            );
         }
         assert_eq!(
             agent_resume(&SavedTab { agent: String::new(), ..tab.clone() }, true, true),
@@ -1394,7 +1391,9 @@ mod tests {
             assert_eq!(saved_args(program, &continued, false), continued, "{program}");
         }
         assert_eq!(saved_args("agy", &words(&["-c"]), false), words(&["-c"]), "the person's own word, programs off");
-        assert_eq!(saved_args("agy", &words(&["-r", "id-1", "--sandbox"]), true), words(&["--sandbox"]));
+        let named = words(&["-r", "id-1", "--sandbox"]);
+        assert_eq!(saved_args("agy", &named, true), named, "a conversation the person named stays");
+        assert_eq!(saved_args("agy", &words(&["--sandbox", "-c"]), true), words(&["--sandbox"]));
         let again = haetty_cc::programs::agy::resume_args(&saved_args("agy", &continued, true), None);
         assert_eq!(again, continued, "saved and continued again, the words do not pile up");
     }
@@ -1456,36 +1455,6 @@ mod tests {
         let m = matched(&saved, &live);
         assert_eq!(m, [Some("s1".into()), Some("s2".into()), Some("s3".into()), None]);
         assert_eq!(not_live(&saved, &live), [saved[3].clone()]);
-    }
-
-    #[test]
-    fn a_saved_agy_tab_finds_its_running_session_whatever_words_continue_it() {
-        let with_id = |id: &str, s: SessionInfo| SessionInfo { id: id.into(), ..s };
-        let row = |args: &[&str]| SavedTab {
-            cwd: "/home".into(),
-            program: "agy".into(),
-            args: args.iter().map(|a| a.to_string()).collect(),
-            ..SavedTab::default()
-        };
-        let forms: [&[&str]; 5] = [
-            &["--sandbox", "--continue"],
-            &["--sandbox", "--conversation", "id-1"],
-            &["--conversation=id-1", "--sandbox"],
-            &["-r", "id-1", "--sandbox"],
-            &["--sandbox"],
-        ];
-        for running in forms {
-            let live = [with_id("s1", live("agy", running, "/home", "", true))];
-            for programs in [false, true] {
-                let args: Vec<String> = running.iter().map(|a| a.to_string()).collect();
-                let saved = [SavedTab { args: saved_args("agy", &args, programs), ..row(&[]) }];
-                assert_eq!(matched(&saved, &live), [Some("s1".into())], "{running:?}, programs {programs}");
-            }
-            assert_eq!(matched(&[row(&["--sandbox"])], &live), [Some("s1".into())], "{running:?}, a row saved bare");
-            assert_eq!(matched(&[row(&["--mode", "plan"])], &live), [None], "{running:?}, other arguments");
-        }
-        let bash = [with_id("s2", live("bash", &["--conversation", "x"], "/home", "", true))];
-        assert_eq!(matched(&[SavedTab { program: "bash".into(), ..row(&[]) }], &bash), [None]);
     }
 
     #[test]

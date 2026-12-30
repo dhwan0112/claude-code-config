@@ -51,19 +51,34 @@ here". The window does know while it runs (`program_mark`, from agy's hooks, wit
   stays empty until the mark is gone. It costs the person's own agy that ran Codex its continuation; it keeps
   `agy --continue` out of a shell whose agy was Codex's. It also ends the writes at each alternation: the tabs are
   saved when the column changes, and it no longer does.
-- **An agy tab is saved without the words that continue** (`-c`, `--continue`, `-r`, `--resume`, `--conversation`
-  and its id), with `programs` on. `windows/2026-12-31-saved-tab-args`, merged into this branch, stopped removing
-  Claude Code's words from other programs' tabs; without this arm a tab that haetty continued once would keep
-  `--continue` in its file and open with it also when no agy was seen at the save (two programs in the tab, the
-  hook lines removed, a save before agy's first report). It is Claude Code's rule: the words are haetty's to add.
-  With `programs` off haetty never adds them, so there the person's own `agy -c` is kept. The cost: with `programs`
-  on and no hook report at the save, the person's own `agy -c` tab comes back as `agy`. `--new-project` and the
-  first prompt stay in the file; only the restore leaves them out.
-- **A saved tab and its running session are compared without agy's words too** (`match_args` in
-  `tabsets::matched`). `matched` removed Claude Code's words from both sides, which by the same spelling covered
-  `--continue` and `-r ID`, not `--conversation ID`: an `agy --conversation ID` tab, saved without the id by the
-  arm above, would have missed its running session after the window started again and opened a second time. Both
-  sides go through `agy::saved_args` when the program is agy, with `programs` on or off.
+- **An agy tab is saved without `-c` and `--continue`**, with `programs` on.
+  `windows/2026-12-31-saved-tab-args`, merged into this branch, stopped removing Claude Code's words from other
+  programs' tabs; without this arm a tab that haetty continued once would keep `--continue` in its file and open
+  with it also when no agy was seen at the save (two programs in the tab, the hook lines removed, a save before
+  agy's first report). It is Claude Code's rule: the word is haetty's to add. With `programs` off haetty never adds
+  it, so there the person's own `agy -c` is kept. The cost: with `programs` on and no hook report at the save, the
+  person's own `agy -c` tab comes back as `agy`. `--new-project` and the first prompt stay in the file; only the
+  restore leaves them out.
+- **A conversation the person named is kept** (`--conversation ID`, `-r ID`, `--resume ID` and the `=` forms, with
+  an id that passes the strict check), by `resume_args` and by `saved_args`, where and as it was written, and no
+  `--continue` is added to it (the second independent read, 2026-12-31; the first two commits removed it). On
+  `main` such a tab keeps its `--conversation ID` through a save, so removing it made "without the hook lines a tab
+  opens as before" untrue, turned `agy --conversation 1` into "the most recent conversation", and made two such
+  tabs of one folder the same row. The order: an id haetty knows (none yet) wins and replaces what the arguments
+  name; else what the person named; else `--continue` when agy was seen; else a new agy. An id that fails the check
+  is dropped with its flag, as an id from a hook would be.
+- **`tabsets::matched` is as it was.** The follow-up commit made it compare an agy row and its session without
+  agy's words (`match_args`), for a reason that did not hold: a window pairs a row with its session by the
+  session's id and gives the session the row's arguments (`app_windows::as_row`) before `matched` runs, so a row
+  saved bare finds its session anyway. And it did harm: two agy rows of one folder that differ only in the
+  conversation they name became equal, so with session 1 ended and session 2 running, row 1 took session 2 and
+  conversation 2 was opened twice. Taken out again; the test that called `matched` with raw sessions is replaced
+  by one that goes through `by_column`, with that case. Two things stay as they were and are not this branch's to
+  change unasked: `adopted` compares the rows it could not pair by id with raw sessions, and there a row saved
+  without `--continue` finds its session only because Claude Code's table removes that same spelling (if a save
+  ever removes an id that haetty added, this is where a tab would open twice); and `-r ID` and `--resume ID` are
+  Claude Code's words too, so `matched` still takes `agy -r 1` and `agy -r 2` of one folder for each other. Only
+  rows written `--conversation ID` stay apart.
 - **For a conversation's id** (the protocol change, approved, not in this branch): besides `--conversation ID`, the
   id is what lets an agy conversation that is already open be skipped, as Claude Code's is.
 - **Print mode is left alone.** `-p`, `--print` and `--prompt` run one prompt and end; such a tab is started as it
@@ -91,6 +106,8 @@ here". The window does know while it runs (`program_mark`, from agy's hooks, wit
 - A window that attaches again starts each tab's track anew: an agy that Codex started before the window was
   started again is from then on taken for the tab's own, if only agy reports after it. The two-program choice
   narrows the gap; it does not close it.
+- Two agy tabs of one folder that name their conversations with `-r ID` or `--resume ID` can be taken for each
+  other when one of them has ended and the window starts again (above); with `--conversation ID` they are not.
 - No test covers the four lines that call the tested functions (`open_saved`; in `saved_tab` the agent column and
   the call of `saved_args`; the block that takes over a mark): each can be removed or put back to the old call with
   every test passing. They need a whole window. The person's check 41 covers them: its reopening steps for
@@ -127,6 +144,18 @@ After the independent read (the follow-up commit, on the merge of `windows/2026-
   --check` rc 0; `check-docs.py` 0 problems; the pre-commit hook by hand before each commit. No window was run.
 - First read of the changed functions by a local model: its items were traced through the code by hand and none
   holds.
+
+After the second independent read (the commit that keeps a named conversation and takes `match_args` out):
+
+- Before the change four tests failed on the code as it was: the two-row case through `by_column` (row 1 took
+  session 2: `[Some("s2"), None]` for `[None, Some("s2")]`), the named conversation in `resume_args` and
+  `saved_args`, and the two tests of saved arguments that name one; 122 passed, 4 failed of the same filter. With
+  the change 126 passed, 0 failed, after one older test of `agent_resume` that expected `-r old` to become
+  `--continue` was changed to the new rule.
+- Full check on that tree: workspace clippy `-D warnings` rc 0; build of all targets rc 0; workspace unit tests in
+  the test environment 2072 passed, 0 failed (`reftest::reference_frames` among them); `haetty-pty` and
+  `haetty-core` tests 52 passed, 0 failed; Linux type check of `haetty-daemon` and `haetty-pty` rc 0; `cargo fmt
+  --check` rc 0; `check-docs.py` 0 problems; the pre-commit hook by hand before the commit. No window was run.
 
 ## Not done
 

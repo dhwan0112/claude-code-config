@@ -6,13 +6,16 @@
 person 2026-12-31). It holds wherever a saved tab is opened again: the tabs restored at the start, after an update
 and after the window is started again, "Reopen a closed tab" and a tab set.
 - A tab whose program is `agy` starts as `agy ARGS --continue`: the arguments it was started with, without an earlier
-  `-c`, `--continue`, `-r ID`, `--resume ID` or `--conversation ID`, without `--new-project` and without its first
+  `-c` or `--continue`, without `--new-project` and without its first
   prompt (`-i`, `--prompt-interactive` and the word after it, unless that word starts with `-`), which is not sent
   again. An agy started for one prompt (`-p`, `--print`,
   `--prompt`) is started as it was.
-- With `programs = on` a tab whose program is `agy` is saved without the words that continue a conversation, as a
-  Claude Code tab is: haetty adds them again when it saw agy in the tab, and a tab in which it did not starts agy
-  without them. With `programs = off` the tab's arguments are saved as they are.
+- A conversation you named yourself (`--conversation ID`, `-r ID`, `--resume ID`, with an id of letters, digits,
+  `-` and `_`) stays in the tab's arguments as you gave it, and nothing is added to it: the tab comes back on that
+  conversation, whether haetty saw agy in it or not.
+- With `programs = on` a tab whose program is `agy` is saved without `-c` and `--continue`, as a Claude Code tab is
+  saved without its own: haetty adds `--continue` again when it saw agy in the tab, and a tab in which it did not
+  starts agy without it. With `programs = off` the tab's arguments are saved as they are.
 - A shell tab in which agy ran gets the shell and the line `agy --continue` typed into it, with
   `restore-claude = resume` (the default); `restore-claude = shell` opens the shell only. The line carries no other
   argument, so a restore never brings back `--dangerously-skip-permissions` or a mode.

@@ -193,7 +193,8 @@ Git Bash) moved for stage PW to [history/2026-11-19-pm.md](history/2026-11-19-pm
     opens; (c) with `programs = off` both tabs open as before, a new agy and a bare shell; (d) the save at
     agy's start and end: in a shell tab start `agy` and touch nothing else; once the tab bar shows `agy`, the
     tab's row in the dev instance's `tabs/last.tsv` (the window's file in `tabs/last/` with more than one
-    window) ends with `agy`, and after agy is quit it ends without it; (e) after the tab whose program is agy
+    window) ends with `agy`, and after agy is quit it ends without it (that can take about four seconds:
+    the daemon looks twice, two seconds apart, before it drops the mark); (e) after the tab whose program is agy
     has come back, its row there has no `--continue` among its arguments; (f) if Codex is set up with its hook
     lines: a shell tab in which Codex started agy has no `agy` at the end of its row and comes back as a bare
     shell.

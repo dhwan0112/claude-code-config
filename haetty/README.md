@@ -1045,8 +1045,13 @@ A tab that comes back continues agy's conversation (`programs = on`). When haett
 start, after an update, "Reopen a closed tab", a tab set) and agy was running in it when it was saved, a tab whose
 program is agy starts as `agy <its arguments> --continue`, and a shell tab in which you had started agy gets
 `agy --continue` typed into the shell (`restore-claude = shell`: the shell only). The arguments are the ones the tab
-was started with, without an earlier continue or resume request, `--new-project` and its first prompt (`-i`); the line typed into a
-shell has none, so a restore never turns permission checks off. An agy started for one prompt (`-p`) is started as
+was started with, without an earlier `-c` or `--continue`, `--new-project` and its first prompt (`-i`); the line
+typed into a shell has none, so a restore never turns permission checks off. A conversation you named yourself
+(`--conversation ID`, `-r ID`, `--resume ID`, the id of letters, digits, `-` and `_`) stays as you gave it and
+nothing is added to it: that tab comes back on that conversation, also when haetty saw no agy in it. Write it
+`--conversation ID` when two such tabs share a folder: haetty reads `-r` and `--resume` as Claude Code's words
+when it pairs saved tabs with running sessions, and can take one of the two for the other after a window is
+started again. An agy started for one prompt (`-p`) is started as
 it was. haetty knows that agy ran in a tab only through agy's hooks, so without the hook lines above a tab opens as
 before, and so does a tab in which Codex or OpenCode also reported during that agy run (the hooks do not say which
 started which). Known limits: agy's help calls `--continue` "the most recent conversation" and does not say whether
