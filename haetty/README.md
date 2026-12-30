@@ -1048,9 +1048,14 @@ program is agy starts as `agy <its arguments> --continue`, and a shell tab in wh
 was started with, without an earlier continue or resume request, `--new-project` and its first prompt (`-i`); the line typed into a
 shell has none, so a restore never turns permission checks off. An agy started for one prompt (`-p`) is started as
 it was. haetty knows that agy ran in a tab only through agy's hooks, so without the hook lines above a tab opens as
-before. Known limits: agy's help calls `--continue` "the most recent conversation" and does not say whether that is
-per folder, so two agy tabs of one folder continue the same conversation, and a tab may continue a conversation
-started elsewhere after it; and a tab on another machine is not continued.
+before, and so does a tab in which Codex or OpenCode also reported during that agy run (the hooks do not say which
+started which). Known limits: agy's help calls `--continue` "the most recent conversation" and does not say whether
+that is per folder, so two agy tabs of one folder continue the same conversation, and a tab may continue a
+conversation started elsewhere after it; a tab set saved while agy ran, opened while that agy is still open, starts
+a second agy on the same conversation; an agy that a script of yours started in a shell tab and that still runs
+when the tab is saved gets `agy --continue` typed into that shell later; a tab you started as `agy -c` yourself
+comes back as plain `agy` when haetty saw no agy in it at the save (the words that continue are haetty's to add
+with `programs = on`); and a tab on another machine is not continued.
 
 #### Codex
 

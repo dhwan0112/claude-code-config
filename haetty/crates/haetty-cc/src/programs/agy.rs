@@ -122,14 +122,14 @@ struct Words<'a> {
     once: bool,
 }
 
-const GONE: &[&str] =
-    &["-c", "--continue", "--new-project", "-r", "--resume", "--conversation", "-i", "--prompt-interactive"];
+const RESUME: &[&str] = &["-c", "--continue", "-r", "--resume", "--conversation"];
+const FIRST: &[&str] = &["--new-project", "-i", "--prompt-interactive"];
 
 fn has_value(a: &str, flags: &[&str]) -> bool {
     flags.iter().any(|f| a.strip_prefix(f).is_some_and(|v| v.starts_with('=')))
 }
 
-fn words(args: &[String]) -> Words<'_> {
+fn words(args: &[String], first: bool) -> Words<'_> {
     let mut kept = vec![];
     let mut once = false;
     let mut i = 0;
@@ -139,11 +139,13 @@ fn words(args: &[String]) -> Words<'_> {
             return Words { kept, rest: &args[i..], once };
         }
         i += 1;
+        let word = usize::from(args.get(i).is_some_and(|v| !v.starts_with('-')));
         match a {
-            "-c" | "--continue" | "--new-project" => {}
-            "-r" | "--resume" | "--conversation" => i += usize::from(args.get(i).is_some_and(|v| !v.starts_with('-'))),
-            "-i" | "--prompt-interactive" => i += usize::from(i < args.len()),
-            _ if has_value(a, GONE) => {}
+            "-c" | "--continue" => {}
+            "-r" | "--resume" | "--conversation" => i += word,
+            "--new-project" if first => {}
+            "-i" | "--prompt-interactive" if first => i += word,
+            _ if has_value(a, RESUME) || (first && has_value(a, FIRST)) => {}
             _ => {
                 once |= matches!(a, "-p" | "--print" | "--prompt") || has_value(a, &["-p", "--print", "--prompt"]);
                 kept.push(a.to_string());
@@ -165,12 +167,22 @@ fn resume_words(id: Option<&str>) -> Vec<String> {
 }
 
 pub fn resume_args(args: &[String], id: Option<&str>) -> Vec<String> {
-    let w = words(args);
+    let w = words(args, true);
     if w.once {
         return args.to_vec();
     }
     let mut out = w.kept;
     out.extend(resume_words(id));
+    out.extend(w.rest.iter().cloned());
+    out
+}
+
+pub fn saved_args(args: &[String]) -> Vec<String> {
+    let w = words(args, false);
+    if w.once {
+        return args.to_vec();
+    }
+    let mut out = w.kept;
     out.extend(w.rest.iter().cloned());
     out
 }
@@ -297,8 +309,38 @@ mod tests {
             assert_eq!(resume_args(&args, None), list(&["--mode", "plan", "--sandbox", "--continue"]), "{prompt:?}");
         }
         assert_eq!(resume_args(&list(&["--sandbox", "-i"]), None), list(&["--sandbox", "--continue"]));
+        assert_eq!(
+            resume_args(&list(&["-i", "--sandbox", "x"]), None),
+            list(&["--sandbox", "x", "--continue"]),
+            "a flag after -i stays: dropping it could widen what agy may do"
+        );
+        assert_eq!(
+            resume_args(&list(&["--prompt-interactive", "--mode", "plan"]), None),
+            list(&["--mode", "plan", "--continue"])
+        );
         let once = list(&["-p", "-i", "x"]);
         assert_eq!(resume_args(&once, None), once);
+    }
+
+    #[test]
+    fn a_saved_agy_tab_loses_only_the_words_that_continue_a_conversation() {
+        assert_eq!(saved_args(&list(&["--mode", "plan", "--continue"])), list(&["--mode", "plan"]));
+        assert_eq!(
+            saved_args(&list(&["-c", "--sandbox", "-r", "abc", "--conversation=x", "--resume", "--agent", "a"])),
+            list(&["--sandbox", "--agent", "a"])
+        );
+        assert_eq!(
+            saved_args(&list(&["--new-project", "-i", "do it", "--conversation", "id-1"])),
+            list(&["--new-project", "-i", "do it"]),
+            "what the person started it with stays; only the restore leaves the first prompt out"
+        );
+        let once = list(&["-p", "x", "-c"]);
+        assert_eq!(saved_args(&once), once, "print mode is left as it was");
+        assert_eq!(saved_args(&list(&["--continue", "--", "-c"])), list(&["--", "-c"]));
+        let plain = list(&["--mode", "plan"]);
+        assert_eq!(saved_args(&resume_args(&plain, None)), plain);
+        assert_eq!(saved_args(&resume_args(&plain, Some("id-1"))), plain);
+        assert_eq!(saved_args(&[]), list(&[]));
     }
 
     fn run(prev: Option<ProgramState>, event: &str, payload: &str) -> Step {

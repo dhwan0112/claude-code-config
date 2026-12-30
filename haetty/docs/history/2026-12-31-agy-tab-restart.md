@@ -43,7 +43,29 @@ here". The window does know while it runs (`program_mark`, from agy's hooks, wit
   start is the safe side.
 - **`--new-project` is dropped** when a conversation is continued: continuing must not make a project.
 - **The first prompt is dropped** (`-i`, `--prompt-interactive` and its word): given again it would be sent into the
-  continued conversation at every restore. Claude Code's first prompt is not kept either.
+  continued conversation at every restore. Claude Code's first prompt is not kept either. A word after `-i` that
+  starts with `-` stays (the independent read, 2026-12-31): the help does not say that `-i` takes a word, and
+  `agy -i --sandbox "x"` coming back without `--sandbox` would be the wrong side to err on.
+- **A tab with two programs is not continued.** The mark names the program that reported last, not who started
+  whom. When the mark changes straight from one program to another (Codex runs agy, or agy runs Codex), the column
+  stays empty until the mark is gone. It costs the person's own agy that ran Codex its continuation; it keeps
+  `agy --continue` out of a shell whose agy was Codex's. It also ends the writes at each alternation: the tabs are
+  saved when the column changes, and it no longer does.
+- **An agy tab is saved without the words that continue** (`-c`, `--continue`, `-r`, `--resume`, `--conversation`
+  and its id), with `programs` on. `windows/2026-12-31-saved-tab-args`, merged into this branch, stopped removing
+  Claude Code's words from other programs' tabs; without this arm a tab that haetty continued once would keep
+  `--continue` in its file and open with it also when no agy was seen at the save (two programs in the tab, the
+  hook lines removed, a save before agy's first report). It is Claude Code's rule: the words are haetty's to add.
+  With `programs` off haetty never adds them, so there the person's own `agy -c` is kept. The cost: with `programs`
+  on and no hook report at the save, the person's own `agy -c` tab comes back as `agy`. `--new-project` and the
+  first prompt stay in the file; only the restore leaves them out.
+- **A saved tab and its running session are compared without agy's words too** (`match_args` in
+  `tabsets::matched`). `matched` removed Claude Code's words from both sides, which by the same spelling covered
+  `--continue` and `-r ID`, not `--conversation ID`: an `agy --conversation ID` tab, saved without the id by the
+  arm above, would have missed its running session after the window started again and opened a second time. Both
+  sides go through `agy::saved_args` when the program is agy, with `programs` on or off.
+- **For a conversation's id** (the protocol change, approved, not in this branch): besides `--conversation ID`, the
+  id is what lets an agy conversation that is already open be skipped, as Claude Code's is.
 - **Print mode is left alone.** `-p`, `--print` and `--prompt` run one prompt and end; such a tab is started as it
   was saved, as before.
 - **No new setting.** `restore-claude` already says whether a shell tab gets a line typed into it; a second switch
@@ -62,6 +84,18 @@ here". The window does know while it runs (`program_mark`, from agy's hooks, wit
 - Any program that is not agy is taken for a shell, as for `claude`: a saved tab of `cmd /c agy` would get the line
   typed into the agy it starts.
 - An agy that had ended when the tab was saved is not continued (its mark is gone); Claude Code's is.
+- A tab set saved while agy ran and opened while that agy is still open starts a second agy on the same
+  conversation. Claude Code's path skips a conversation that is open; agy's cannot without the id.
+- An agy that a script started in a shell tab, still running at the save, is taken for the person's: hooks say
+  that agy runs, not who started it. Only another agent program's mark can be seen (the choice above).
+- A window that attaches again starts each tab's track anew: an agy that Codex started before the window was
+  started again is from then on taken for the tab's own, if only agy reports after it. The two-program choice
+  narrows the gap; it does not close it.
+- No test covers the four lines that call the tested functions (`open_saved`; in `saved_tab` the agent column and
+  the call of `saved_args`; the block that takes over a mark): each can be removed or put back to the old call with
+  every test passing. They need a whole window. The person's check 41 covers them: its reopening steps for
+  `open_saved` and the column, its step (d) for the save where a mark is taken over (reopening a closed tab does
+  not need that save: closing writes the row itself), its step (e) for the call of `saved_args`.
 - A one-prompt agy typed into a shell tab and still running at the save is continued with `--continue`.
 
 ## Checks (Windows 11, x86_64-pc-windows-gnu)
@@ -78,6 +112,21 @@ here". The window does know while it runs (`program_mark`, from agy's hooks, wit
 - `cargo fmt --check` rc 0; `check-docs.py` 0 problems; the pre-commit hook by hand before the commit.
 - Not run: any window. `open_saved` itself has no test; what it decides for agy is in `tabsets::agent_resume`, which
   has, and the two lines that call it were read.
+
+After the independent read (the follow-up commit, on the merge of `windows/2026-12-31-saved-tab-args`):
+
+- Before the change, with `AgentTrack` and `agy::saved_args` as stubs that kept the old behaviour and `words`
+  unchanged: five tests failed (a flag after `-i`; the agy tab's saved arguments in `haetty-cc` and in
+  `haetty-gui`; the column of a tab with two programs and its saves; the running session of a row saved without
+  the id); 120 passed, 5 failed of the same filter. With the change: 125 passed, 0 failed. The test of
+  `with_agent` and the reshaped test of a Claude Code tab's arguments pass in both: they are new cover of
+  behaviour that did not change.
+- Full check on that tree: workspace clippy `-D warnings` rc 0; build of all targets rc 0; workspace unit tests in
+  the test environment 2071 passed, 0 failed (`reftest::reference_frames` among them); `haetty-pty` and
+  `haetty-core` tests 52 passed, 0 failed; Linux type check of `haetty-daemon` and `haetty-pty` rc 0; `cargo fmt
+  --check` rc 0; `check-docs.py` 0 problems; the pre-commit hook by hand before each commit. No window was run.
+- First read of the changed functions by a local model: its items were traced through the code by hand and none
+  holds.
 
 ## Not done
 

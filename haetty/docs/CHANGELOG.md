@@ -7,19 +7,29 @@ person 2026-12-31). It holds wherever a saved tab is opened again: the tabs rest
 and after the window is started again, "Reopen a closed tab" and a tab set.
 - A tab whose program is `agy` starts as `agy ARGS --continue`: the arguments it was started with, without an earlier
   `-c`, `--continue`, `-r ID`, `--resume ID` or `--conversation ID`, without `--new-project` and without its first
-  prompt (`-i`, `--prompt-interactive`), which is not sent again. An agy started for one prompt (`-p`, `--print`,
+  prompt (`-i`, `--prompt-interactive` and the word after it, unless that word starts with `-`), which is not sent
+  again. An agy started for one prompt (`-p`, `--print`,
   `--prompt`) is started as it was.
+- With `programs = on` a tab whose program is `agy` is saved without the words that continue a conversation, as a
+  Claude Code tab is: haetty adds them again when it saw agy in the tab, and a tab in which it did not starts agy
+  without them. With `programs = off` the tab's arguments are saved as they are.
 - A shell tab in which agy ran gets the shell and the line `agy --continue` typed into it, with
   `restore-claude = resume` (the default); `restore-claude = shell` opens the shell only. The line carries no other
   argument, so a restore never brings back `--dangerously-skip-permissions` or a mode.
 - It applies only to a tab in which haetty saw agy running through agy's hooks when the tab was saved; the tabs are
-  saved when agy starts or ends in one. With
+  saved when agy starts or ends in one. A tab in which another agent program (Codex, OpenCode) reported during the
+  same run is not continued: the hooks do not say which started which. With
   `programs = off`, without the hook lines, for a tab on another machine and for an agy that had ended, a tab opens
   as before.
 - Known limit: `--continue` is "the most recent conversation" in agy's own words, and its help does not say whether
   that is the most recent in the folder or of all. Two agy tabs of one folder continue the same conversation. The
-  conversation's id is not used yet: it reaches the daemon in agy's hooks but not the window.
-- The tab set file has one more column after the width (`agy` or empty); an older haetty ignores it.
+  conversation's id is not used yet: it reaches the daemon in agy's hooks but not the window. Without the id two
+  more things cannot be told: a tab set saved while agy ran and opened while that agy is still open starts a second
+  agy on the same conversation (a Claude Code conversation that is already open is skipped), and an agy that a
+  script started in a shell tab and that still runs when the tab is saved is taken for yours, so the shell gets
+  `agy --continue`.
+- The tab set file has one more column after the width (`agy` or empty); an older haetty ignores it. The file's
+  first line, a `#` comment that names the columns, names the new one also with `programs = off`; readers skip it.
 - Not checked with a real agy: no session runs agy. The person's check is in `docs/person-checks.md`.
 
 ## On `windows/2026-12-31-saved-tab-args`, not on `main`: a saved tab keeps its program's own arguments

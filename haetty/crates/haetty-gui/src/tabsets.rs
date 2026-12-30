@@ -222,9 +222,11 @@ fn plain_dir(p: &str) -> String {
     haetty_proto::paths::osc7_folder(p).trim_end_matches('/').to_string()
 }
 
-pub fn saved_args(program: &str, args: &[String]) -> Vec<String> {
+pub fn saved_args(program: &str, args: &[String], programs: bool) -> Vec<String> {
     if haetty_cc::settings::is_claude(program) {
         haetty_cc::resume::without_resume(args)
+    } else if programs && haetty_cc::programs::agy::is_agy(program) {
+        haetty_cc::programs::agy::saved_args(args)
     } else {
         args.to_vec()
     }
@@ -232,6 +234,15 @@ pub fn saved_args(program: &str, args: &[String]) -> Vec<String> {
 
 pub fn not_live(saved: &[SavedTab], live: &[SessionInfo]) -> Vec<SavedTab> {
     saved.iter().zip(matched(saved, live)).filter(|(_, m)| m.is_none()).map(|(t, _)| t.clone()).collect()
+}
+
+fn match_args(program: &str, args: &[String]) -> Vec<String> {
+    let args = haetty_cc::resume::without_resume(args);
+    if haetty_cc::programs::agy::is_agy(program) {
+        haetty_cc::programs::agy::saved_args(&args)
+    } else {
+        args
+    }
 }
 
 pub fn matched(saved: &[SavedTab], live: &[SessionInfo]) -> Vec<Option<String>> {
@@ -245,10 +256,10 @@ pub fn matched(saved: &[SavedTab], live: &[SessionInfo]) -> Vec<Option<String>> 
         let hit = if !t.claude_session.is_empty() {
             free.iter().position(|s| s.claude_session == t.claude_session)
         } else {
-            let args = haetty_cc::resume::without_resume(&t.args);
+            let args = match_args(&t.program, &t.args);
             free.iter().position(|s| {
                 s.program == t.program
-                    && haetty_cc::resume::without_resume(&s.args) == args
+                    && match_args(&s.program, &s.args) == args
                     && plain_dir(&s.cwd) == plain_dir(&t.cwd)
             })
         };
@@ -263,15 +274,31 @@ pub enum AgentResume {
     Line(String),
 }
 
-pub fn agent_of(mark: Option<haetty_proto::wire::ProgramMark>) -> String {
-    mark.filter(|m| m.program == ProgramKind::Agy).map(|m| m.program.name().to_string()).unwrap_or_default()
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct AgentTrack {
+    mixed: bool,
 }
 
-pub fn agent_changed(
-    before: Option<haetty_proto::wire::ProgramMark>,
-    after: Option<haetty_proto::wire::ProgramMark>,
-) -> bool {
-    agent_of(before) != agent_of(after)
+impl AgentTrack {
+    pub fn step(
+        self,
+        before: Option<haetty_proto::wire::ProgramMark>,
+        after: Option<haetty_proto::wire::ProgramMark>,
+    ) -> (AgentTrack, bool) {
+        let mixed = match (before, after) {
+            (_, None) => false,
+            (Some(b), Some(a)) if b.program != a.program => true,
+            _ => self.mixed,
+        };
+        let next = AgentTrack { mixed };
+        (next, self.column(before) != next.column(after))
+    }
+
+    pub fn column(self, mark: Option<haetty_proto::wire::ProgramMark>) -> String {
+        mark.filter(|m| !self.mixed && m.program == ProgramKind::Agy)
+            .map(|m| m.program.name().to_string())
+            .unwrap_or_default()
+    }
 }
 
 pub fn agent_resume(t: &SavedTab, programs: bool, in_shell: bool) -> Option<AgentResume> {
@@ -286,6 +313,23 @@ pub fn agent_resume(t: &SavedTab, programs: bool, in_shell: bool) -> Option<Agen
         return Some(AgentResume::Args(haetty_cc::programs::agy::resume_args(&t.args, None)));
     }
     in_shell.then(|| AgentResume::Line(haetty_cc::programs::agy::resume_line(None)))
+}
+
+pub fn with_agent(
+    t: &SavedTab,
+    programs: bool,
+    in_shell: bool,
+    args: Vec<String>,
+    line: Option<String>,
+) -> (Vec<String>, Option<String>) {
+    if line.is_some() {
+        return (args, line);
+    }
+    match agent_resume(t, programs, in_shell) {
+        Some(AgentResume::Args(a)) => (a, None),
+        Some(AgentResume::Line(l)) => (args, Some(l)),
+        None => (args, None),
+    }
 }
 
 pub fn shell_resume(t: &SavedTab, projects: &Path, with_args: bool) -> Option<(String, String)> {
@@ -1126,28 +1170,60 @@ mod tests {
     }
 
     #[test]
-    fn only_a_running_agy_is_written_to_the_agent_column() {
-        use haetty_proto::wire::{ProgramKind, ProgramMark, ProgramSource, ProgramState};
-        let mark = |program| {
-            Some(ProgramMark { program, state: ProgramState::Working, source: ProgramSource::Hooks, since_ms: 1 })
-        };
-        assert_eq!(agent_of(mark(ProgramKind::Agy)), "agy");
-        assert_eq!(agent_of(mark(ProgramKind::Codex)), "");
-        assert_eq!(agent_of(mark(ProgramKind::OpenCode)), "");
-        assert_eq!(agent_of(None), "");
-    }
-
-    #[test]
-    fn the_tabs_are_saved_when_agy_starts_or_ends_in_one_and_not_at_each_state() {
+    fn the_agent_column_follows_an_agy_alone_and_the_tabs_are_saved_only_when_it_changes() {
         use haetty_proto::wire::{ProgramKind, ProgramMark, ProgramSource, ProgramState};
         let mark = |program, state| Some(ProgramMark { program, state, source: ProgramSource::Hooks, since_ms: 1 });
         let (waits, works) =
             (mark(ProgramKind::Agy, ProgramState::Waiting), mark(ProgramKind::Agy, ProgramState::Working));
-        let codex = mark(ProgramKind::Codex, ProgramState::Working);
-        assert!(agent_changed(None, waits) && agent_changed(works, None), "agy starts, agy ends");
-        assert!(agent_changed(codex, works) && agent_changed(waits, codex), "another program before or after it");
-        assert!(!agent_changed(waits, works) && !agent_changed(works, works), "a state of the same agy");
-        assert!(!agent_changed(None, codex) && !agent_changed(codex, None) && !agent_changed(None, None));
+        let (codex, oc) =
+            (mark(ProgramKind::Codex, ProgramState::Working), mark(ProgramKind::OpenCode, ProgramState::Working));
+        let run = |marks: &[Option<ProgramMark>]| {
+            let (mut track, mut before, mut out) = (AgentTrack::default(), None, vec![]);
+            for after in marks {
+                let (next, save) = track.step(before, *after);
+                track = next;
+                before = *after;
+                out.push((track.column(*after), save));
+            }
+            out
+        };
+        let s = |column: &str, save: bool| (column.to_string(), save);
+        assert_eq!(
+            run(&[waits, works, waits, None, works]),
+            [s("agy", true), s("agy", false), s("agy", false), s("", true), s("agy", true)],
+            "an agy alone: saved at its start and its end, not at each state"
+        );
+        assert_eq!(
+            run(&[codex, waits, codex, works, None, waits]),
+            [s("", false), s("", false), s("", false), s("", false), s("", false), s("agy", true)],
+            "an agy that another program started is not the tab's own, and nothing is written as they alternate"
+        );
+        assert_eq!(
+            run(&[waits, codex, works, oc, works, None]),
+            [s("agy", true), s("", true), s("", false), s("", false), s("", false), s("", false)],
+            "another program under agy: which started which is not known from the marks"
+        );
+        assert_eq!(run(&[None, codex, oc, None]), [s("", false), s("", false), s("", false), s("", false)]);
+    }
+
+    #[test]
+    fn a_resume_line_already_chosen_for_a_tab_is_not_replaced_by_agy_s() {
+        let list = |w: &[&str]| w.iter().map(|a| a.to_string()).collect::<Vec<_>>();
+        let shell = agy_tab("pwsh.exe", &["-NoLogo"]);
+        let chosen = Some("claude --resume 0f0f-1".to_string());
+        assert_eq!(with_agent(&shell, true, true, shell.args.clone(), chosen.clone()), (shell.args.clone(), chosen));
+        assert_eq!(
+            with_agent(&shell, true, true, shell.args.clone(), None),
+            (shell.args.clone(), Some("agy --continue".to_string()))
+        );
+        assert_eq!(with_agent(&shell, false, true, shell.args.clone(), None), (shell.args.clone(), None));
+        assert_eq!(with_agent(&shell, true, false, shell.args.clone(), None), (shell.args.clone(), None));
+        let agy = agy_tab("agy", &["--mode", "plan"]);
+        assert_eq!(
+            with_agent(&agy, true, false, agy.args.clone(), None),
+            (list(&["--mode", "plan", "--continue"]), None)
+        );
+        assert_eq!(with_agent(&agy, false, false, agy.args.clone(), None), (agy.args.clone(), None));
     }
 
     #[test]
@@ -1291,20 +1367,36 @@ mod tests {
     fn only_a_claude_tab_is_saved_without_its_resume_arguments() {
         let words = |w: &[&str]| w.iter().map(|a| a.to_string()).collect::<Vec<_>>();
         let claude = words(&["--model", "opus", "-c", "--resume", "0f0f-1", "-r", "x", "--continue", "--resume=y"]);
-        for program in ["claude", "/usr/bin/claude", r"C:\bin\Claude.EXE"] {
-            assert_eq!(saved_args(program, &claude), words(&["--model", "opus"]), "{program}");
-        }
         let others = [
             ("bash", words(&["-c", "make -r"])),
             ("pwsh.exe", words(&["-NoLogo", "-c", "dir"])),
             ("ssh", words(&["-r", "host"])),
             ("tar", words(&["--continue", "-r", "f"])),
             ("grep", words(&["--resume=x", "-r", "a"])),
-            ("agy", words(&["-c"])),
+            ("bash", words(&["-c", "agy --continue"])),
         ];
-        for (program, args) in others {
-            assert_eq!(saved_args(program, &args), args, "{program}");
+        for programs in [false, true] {
+            for program in ["claude", "/usr/bin/claude", r"C:\bin\Claude.EXE"] {
+                assert_eq!(saved_args(program, &claude, programs), words(&["--model", "opus"]), "{program}");
+            }
+            for (program, args) in &others {
+                assert_eq!(saved_args(program, args, programs), *args, "{program}");
+            }
         }
+    }
+
+    #[test]
+    fn an_agy_tab_is_saved_without_its_continue_words_only_with_programs_on() {
+        let words = |w: &[&str]| w.iter().map(|a| a.to_string()).collect::<Vec<_>>();
+        let continued = words(&["--mode", "plan", "--continue"]);
+        for program in ["agy", "/usr/bin/agy", r"C:\bin\AGY.exe", "agy.cmd"] {
+            assert_eq!(saved_args(program, &continued, true), words(&["--mode", "plan"]), "{program}");
+            assert_eq!(saved_args(program, &continued, false), continued, "{program}");
+        }
+        assert_eq!(saved_args("agy", &words(&["-c"]), false), words(&["-c"]), "the person's own word, programs off");
+        assert_eq!(saved_args("agy", &words(&["-r", "id-1", "--sandbox"]), true), words(&["--sandbox"]));
+        let again = haetty_cc::programs::agy::resume_args(&saved_args("agy", &continued, true), None);
+        assert_eq!(again, continued, "saved and continued again, the words do not pile up");
     }
 
     #[test]
@@ -1364,6 +1456,36 @@ mod tests {
         let m = matched(&saved, &live);
         assert_eq!(m, [Some("s1".into()), Some("s2".into()), Some("s3".into()), None]);
         assert_eq!(not_live(&saved, &live), [saved[3].clone()]);
+    }
+
+    #[test]
+    fn a_saved_agy_tab_finds_its_running_session_whatever_words_continue_it() {
+        let with_id = |id: &str, s: SessionInfo| SessionInfo { id: id.into(), ..s };
+        let row = |args: &[&str]| SavedTab {
+            cwd: "/home".into(),
+            program: "agy".into(),
+            args: args.iter().map(|a| a.to_string()).collect(),
+            ..SavedTab::default()
+        };
+        let forms: [&[&str]; 5] = [
+            &["--sandbox", "--continue"],
+            &["--sandbox", "--conversation", "id-1"],
+            &["--conversation=id-1", "--sandbox"],
+            &["-r", "id-1", "--sandbox"],
+            &["--sandbox"],
+        ];
+        for running in forms {
+            let live = [with_id("s1", live("agy", running, "/home", "", true))];
+            for programs in [false, true] {
+                let args: Vec<String> = running.iter().map(|a| a.to_string()).collect();
+                let saved = [SavedTab { args: saved_args("agy", &args, programs), ..row(&[]) }];
+                assert_eq!(matched(&saved, &live), [Some("s1".into())], "{running:?}, programs {programs}");
+            }
+            assert_eq!(matched(&[row(&["--sandbox"])], &live), [Some("s1".into())], "{running:?}, a row saved bare");
+            assert_eq!(matched(&[row(&["--mode", "plan"])], &live), [None], "{running:?}, other arguments");
+        }
+        let bash = [with_id("s2", live("bash", &["--conversation", "x"], "/home", "", true))];
+        assert_eq!(matched(&[SavedTab { program: "bash".into(), ..row(&[]) }], &bash), [None]);
     }
 
     #[test]
