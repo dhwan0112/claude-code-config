@@ -21,6 +21,8 @@ try {
         $out = Join-Path $td "update-test"
         New-Item -ItemType Directory -Force $out | Out-Null
         $env:CARGO_TARGET_DIR = $td
+        $env:CARGO_PROFILE_RELEASE_DEBUG = "0"
+        $env:CARGO_PROFILE_RELEASE_STRIP = "symbols"
         $builds = @(@("0.90.0", "aaaaaaaaaaaa0000000000000000000000000000"), @("0.90.1", "bbbbbbbbbbbb0000000000000000000000000000"))
         foreach ($b in $builds) {
             $env:HAETTY_BUILD_VERSION = $b[0]; $env:HAETTY_BUILD_COMMIT = $b[1]
@@ -28,7 +30,7 @@ try {
             if ($LASTEXITCODE -ne 0) { $rc = $LASTEXITCODE; break }
             Copy-Item -LiteralPath (Join-Path $td "$script:HaettyTarget\release\haetty.exe") (Join-Path $out "haetty-$($b[0]).exe") -Force
         }
-        Remove-Item env:HAETTY_BUILD_VERSION, env:HAETTY_BUILD_COMMIT -ErrorAction SilentlyContinue
+        Remove-Item env:HAETTY_BUILD_VERSION, env:HAETTY_BUILD_COMMIT, env:CARGO_PROFILE_RELEASE_DEBUG, env:CARGO_PROFILE_RELEASE_STRIP -ErrorAction SilentlyContinue
         if ($rc -eq 0) {
             & cargo build --target $script:HaettyTarget -p haetty-update --example fake_release_server
             $rc = $LASTEXITCODE
