@@ -164,4 +164,6 @@ restart from the first. The first press of "Restart now" names the other window'
 "Restart now" again. Expected: after the wait (30 s when the window that restarts has this change, 15 s from 0.13.0 or
 older) a message that names the older version and "1 session(s) in open windows", says that nothing was ended and that
 the start was not counted. Close the second window, wait 10 s, start haetty: the new version opens, the panel shows no
-rollback note, and `update/pending` is gone after 20 s. This item is not in `docs/person-checks.md` yet.
+rollback note, and `update/pending` is gone after 20 s. For the second commit: within the first 20 s after an update's
+"Restart now", start haetty once more; a second window opens and nothing is rolled back. Both are item 41 in
+`docs/person-checks.md`.
