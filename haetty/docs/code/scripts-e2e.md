@@ -52,6 +52,16 @@ What a daemon killed with SIGKILL leaves of its shell tabs (PW2: the Windows def
 
 `DESIGN.md §2.3` checks with a fake `claude` (prints nothing, so every non-background pixel is ccterm's own chrome or the cursor) and fake hook and status-line JSON through the real `ccterm hook` and `ccterm statusline`. Pixel analysis: the background is the most common colour; it reports non-grey pixels (|r-g|, |g-b| > 12) and the rows that differ from the background. Cases: one tab (only the terminal and the status row); idle with two tabs and no attention (no accent colour); events without input (hooks, status-line changes, a permission question, Stop on the background tab).
 
+### `scripts/e2e/desktop.sh`, `scripts/e2e/desktop-frame.py`
+
+Usage: `scripts/e2e/xvfb.sh scripts/e2e/desktop.sh [PNG-DIR]` (a release build, or `HAETTY_BIN=`; stage RD1, design/28). Part of `run-all.sh`, after main's scripts (the person, 2026-12-27, waiting item 90); about 25 s in a release build. It ends on `exit $((F > 0))`. It skips when `python3`, `Xvfb`, `xdotool` or `xterm` is missing.
+
+- `HAETTY_DUMP_DESKTOP_PRIVATE_XVFB=1` lets the window's frame dump include the desktop pictures, which are synthetic here.
+- Two displays: the window's (from `xvfb.sh`) and a second private Xvfb (1280x800, no tcp) that stands for the remote desktop. A daemon with `DISPLAY` set to the second display runs under the run's own socket and state folders; the fake `ssh` in the run's `bin/` answers `-G` with the real ssh and otherwise runs the last argument (`haetty bridge`) locally, with the remote's environment, so the window reaches that daemon through the real bridge code. The bridge strips `DISPLAY`, which is why the daemon is started first and `Source::Auto` finds its display.
+- The stamps are `xterm` windows of one colour (a nearly full-screen block, replaced by a block of the next colour, and a smaller third block). A root colour set with `xsetroot -solid` is not used: the first capture of a bare Xvfb root was black. `desktop-frame.py FRAME.ppm R G B [STEP]` samples the window's frame dump (`HAETTY_DUMP_FRAME`) on a grid and prints `hits samples minx maxx miny maxy width height` for the exact colour; the picture is scaled by nearest neighbour above 1:1, so a solid colour stays exact.
+- Steps: Hosts (`SSH: connect`, filter, Down to the desktop row, Enter) opens the tab; the colour appears with the remote's shape, centred; a change on the remote arrives; the xterm shows; keys typed in the tab reach no shell; the `desktop latency n=.. p50_ms=.. p95_ms=.. max_ms=..` line from `gui.log` is read; split right with a terminal beside it (the picture stays in its half, the terminal takes keys, remote changes keep arriving); closing the tab logs the line again.
+- Writes only under `$HAETTY_RUN/deskrun`. Stops its processes by PID.
+
 ### `scripts/e2e/diff.sh`
 
 ```text
@@ -665,7 +675,7 @@ for `fake-wm.py`; xdotool 3.20160805 has no `windowstate`). Fixtures are written
 scripts/e2e/xvfb.sh CMD [ARGS]
 ```
 
-Runs `CMD` with a private Xvfb display (96 dpi, 1600x1000, no window manager). Xvfb comes from PATH when `/tmp/.X11-unix` is writable; otherwise an Xvfb unpacked without root (`$HAETTY_XROOT`: a folder holding `usr/bin/Xvfb`, `usr/bin/xkbcomp`, their libraries and misc fonts; see `scripts/e2e/README.md`) is used inside a private mount namespace where xkbcomp is overlaid on `/usr/bin` and `/tmp/.X11-unix` is writable. Exit 77: no Xvfb. Runs in a heavy-job slot (`tools/heavy.sh`). The display number is `100 + PID % 800`, chosen so nobody uses it, also not as an abstract socket (`@/tmp/.X11-unix/X<n>`): those are per network namespace, so a second private Xvfb on the same number would let X clients reach the first one (T4: an e2e run typed into a running soak). It starts from this script's PID so runs at the same time pick different ones.
+Runs `CMD` with a private Xvfb display (it exports `HAETTY_XVFB` equal to `DISPLAY`; the ignored Xvfb tests of `haetty-daemon` do nothing without it) (96 dpi, 1600x1000, no window manager). Xvfb comes from PATH when `/tmp/.X11-unix` is writable; otherwise an Xvfb unpacked without root (`$HAETTY_XROOT`: a folder holding `usr/bin/Xvfb`, `usr/bin/xkbcomp`, their libraries and misc fonts; see `scripts/e2e/README.md`) is used inside a private mount namespace where xkbcomp is overlaid on `/usr/bin` and `/tmp/.X11-unix` is writable. Exit 77: no Xvfb. Runs in a heavy-job slot (`tools/heavy.sh`). The display number is `100 + PID % 800`, chosen so nobody uses it, also not as an abstract socket (`@/tmp/.X11-unix/X<n>`): those are per network namespace, so a second private Xvfb on the same number would let X clients reach the first one (T4: an e2e run typed into a running soak). It starts from this script's PID so runs at the same time pick different ones.
 
 ### `scripts/e2e/cell-pattern.py`
 

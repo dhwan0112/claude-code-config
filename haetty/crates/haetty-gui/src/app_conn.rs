@@ -61,6 +61,7 @@ impl Win {
         }
         self.conn_view = Some(v);
         self.host_view = None;
+        self.transfers.view = None;
         log::info!("connections: opened");
         self.session_view = None;
         self.proc_view = None;

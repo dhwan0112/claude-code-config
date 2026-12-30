@@ -5,6 +5,7 @@ use std::rc::Rc;
 use winit::window::Window;
 
 use super::canvas::Canvas;
+use super::image::ImageState;
 use super::paint::Painter;
 use super::{CellMetrics, PaddingStyle, RenderError, Renderer, Scene, DEBUG_PADDING};
 use crate::geom::Layout;
@@ -21,7 +22,9 @@ pub struct SoftRenderer {
     padding: PaddingStyle,
     stale: bool,
     history: VecDeque<Option<Bands>>,
+    images: ImageState,
     dump: Option<std::path::PathBuf>,
+    dump_desktops: bool,
 }
 
 impl SoftRenderer {
@@ -37,8 +40,23 @@ impl SoftRenderer {
             padding: PaddingStyle::default(),
             stale: true,
             history: VecDeque::new(),
+            images: ImageState::default(),
             dump: haetty_proto::product::env_os("DUMP_FRAME").map(Into::into),
+            dump_desktops: haetty_proto::product::env_os("DUMP_DESKTOP_PRIVATE_XVFB").is_some(),
         })
+    }
+}
+
+fn blank_rect(ppm: &mut [u8], w: u32, h: u32, r: super::canvas::Rect, bg: haetty_core::Rgb) {
+    let Some(head) = ppm.len().checked_sub(w as usize * h as usize * 3) else { return };
+    let (x0, y0) = (r.x.max(0) as usize, r.y.max(0) as usize);
+    let x1 = (i64::from(r.x) + i64::from(r.w)).clamp(0, i64::from(w)) as usize;
+    let y1 = (i64::from(r.y) + i64::from(r.h)).clamp(0, i64::from(h)) as usize;
+    for y in y0..y1 {
+        for x in x0..x1 {
+            let at = head + (y * w as usize + x) * 3;
+            ppm[at..at + 3].copy_from_slice(&[bg.r, bg.g, bg.b]);
+        }
     }
 }
 
@@ -134,7 +152,7 @@ impl Renderer for SoftRenderer {
             return Ok(());
         }
         let snap = scene.snap;
-        let full = scene.full || self.stale;
+        let full = scene.full || self.stale || self.images.layout_changed(scene.images);
         self.stale = false;
         let m = self.painter.metrics();
         let pad = self.padding;
@@ -164,6 +182,10 @@ impl Renderer for SoftRenderer {
         if snap.rows > 0 && row_dirty(last) {
             let (y0, hh) = self.painter.paint_vertical_padding(&mut self.canvas, origin, scene, false, pad);
             bands.push((y0.max(0) as u32, (y0 + hh).max(0) as u32));
+        }
+        if !scene.images.is_empty() || full {
+            let painted = bands.clone();
+            bands.extend(self.images.draw(&mut self.canvas, scene.images, snap.default_bg, &painted, full));
         }
         let bands: Bands = merge_bands(bands.into_iter().map(|(a, z)| (a.min(h), z.min(h))).collect());
         if !full && bands.is_empty() {
@@ -211,7 +233,13 @@ impl Renderer for SoftRenderer {
         self.history.truncate(HISTORY);
         if let Some(p) = &self.dump {
             let tmp = p.with_extension("tmp");
-            if let Err(e) = std::fs::write(&tmp, self.canvas.to_ppm()).and_then(|_| std::fs::rename(&tmp, p)) {
+            let mut ppm = self.canvas.to_ppm();
+            if !self.dump_desktops {
+                for image in scene.images {
+                    blank_rect(&mut ppm, w, h, image.rect, snap.default_bg);
+                }
+            }
+            if let Err(e) = std::fs::write(&tmp, ppm).and_then(|_| std::fs::rename(&tmp, p)) {
                 log::warn!("frame dump {}: {e}", p.display());
             }
         }
@@ -222,6 +250,23 @@ impl Renderer for SoftRenderer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_dump_blanks_the_image_rectangles_and_nothing_else() {
+        let (w, h) = (4u32, 3u32);
+        let mut ppm = b"P6\n4 3\n255\n".to_vec();
+        let head = ppm.len();
+        ppm.extend(std::iter::repeat_n(9u8, 36));
+        let bg = haetty_core::Rgb { r: 1, g: 2, b: 3 };
+        blank_rect(&mut ppm, w, h, super::super::canvas::Rect::new(1, 1, 2, 5), bg);
+        let px = |x: usize, y: usize| ppm[head + (y * 4 + x) * 3..head + (y * 4 + x) * 3 + 3].to_vec();
+        assert_eq!(px(1, 1), vec![1, 2, 3]);
+        assert_eq!(px(2, 2), vec![1, 2, 3]);
+        assert_eq!(px(0, 1), vec![9, 9, 9]);
+        assert_eq!(px(3, 2), vec![9, 9, 9]);
+        assert_eq!(px(1, 0), vec![9, 9, 9]);
+        assert_eq!(&ppm[..head], b"P6\n4 3\n255\n");
+    }
 
     fn hist(frames: &[Option<Bands>]) -> VecDeque<Option<Bands>> {
         frames.iter().cloned().collect()
