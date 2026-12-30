@@ -222,6 +222,14 @@ fn plain_dir(p: &str) -> String {
     haetty_proto::paths::osc7_folder(p).trim_end_matches('/').to_string()
 }
 
+pub fn saved_args(program: &str, args: &[String]) -> Vec<String> {
+    if haetty_cc::settings::is_claude(program) {
+        haetty_cc::resume::without_resume(args)
+    } else {
+        args.to_vec()
+    }
+}
+
 pub fn not_live(saved: &[SavedTab], live: &[SessionInfo]) -> Vec<SavedTab> {
     saved.iter().zip(matched(saved, live)).filter(|(_, m)| m.is_none()).map(|(t, _)| t.clone()).collect()
 }
@@ -1276,6 +1284,26 @@ mod tests {
             messages: Default::default(),
             pty: String::new(),
             program_mark: None,
+        }
+    }
+
+    #[test]
+    fn only_a_claude_tab_is_saved_without_its_resume_arguments() {
+        let words = |w: &[&str]| w.iter().map(|a| a.to_string()).collect::<Vec<_>>();
+        let claude = words(&["--model", "opus", "-c", "--resume", "0f0f-1", "-r", "x", "--continue", "--resume=y"]);
+        for program in ["claude", "/usr/bin/claude", r"C:\bin\Claude.EXE"] {
+            assert_eq!(saved_args(program, &claude), words(&["--model", "opus"]), "{program}");
+        }
+        let others = [
+            ("bash", words(&["-c", "make -r"])),
+            ("pwsh.exe", words(&["-NoLogo", "-c", "dir"])),
+            ("ssh", words(&["-r", "host"])),
+            ("tar", words(&["--continue", "-r", "f"])),
+            ("grep", words(&["--resume=x", "-r", "a"])),
+            ("agy", words(&["-c"])),
+        ];
+        for (program, args) in others {
+            assert_eq!(saved_args(program, &args), args, "{program}");
         }
     }
 

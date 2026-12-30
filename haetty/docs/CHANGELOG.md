@@ -22,6 +22,21 @@ and after the window is started again, "Reopen a closed tab" and a tab set.
 - The tab set file has one more column after the width (`agy` or empty); an older haetty ignores it.
 - Not checked with a real agy: no session runs agy. The person's check is in `docs/person-checks.md`.
 
+## On `windows/2026-12-31-saved-tab-args`, not on `main`: a saved tab keeps its program's own arguments
+
+**Fixed: a tab whose program is not Claude Code lost some of its arguments when it was saved**: `-c`, `--continue`,
+`-r WORD`, `--resume WORD` and `--resume=WORD`. A tab opened as `bash -c "..."` or `pwsh -c ...` came back from a tab
+set, from "Reopen a closed tab" or after a restart as `bash "..."`. These are Claude Code's requests to continue or
+resume a conversation; they were taken out of every program's arguments (since 2026-11-05, in every release) and are
+now taken out only when the tab's program is `claude`. A tab set saved before this keeps what it had lost.
+
+- What you will see: a tab opened as `bash -c "COMMAND"` or `pwsh -c COMMAND` now runs COMMAND again when it comes
+  back, as a tab of any other program runs its program again (`bash -lc` and `cmd /c` tabs already did). Before, the
+  command did not run: the shell got it without `-c`.
+- A tab on another machine with a POSIX shell is started there as `/bin/sh -c WORDS` and was saved without the `-c`
+  in the same way; when its session on that machine was gone and had to be made again, the shell got WORDS as a
+  file to run. Fixed by the same change.
+
 ## After 0.13.0, on `main`, not released: the window names an ignored config line; `on` and `off` for booleans
 
 - A line of the config file that haetty ignores was only logged. The window now names it in the bottom row, without its
