@@ -1280,6 +1280,17 @@ mod tests {
         assert!(c == "unknown" || (c.len() == 12 && c.chars().all(|x| x.is_ascii_hexdigit())), "{c}");
         assert!(matches!(parse_command(vec!["status".into(), "--json".into()]), Ok(Command::Status { json: true })));
         assert!(parse_command(vec!["status".into(), "--xml".into()]).is_err());
+        let asked: Vec<String> = updater::STATUS_ARGS.iter().map(|s| s.to_string()).collect();
+        assert!(
+            matches!(parse_command(asked), Ok(Command::Status { json: true })),
+            "what a new window asks an older one"
+        );
+        let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/main.rs")).unwrap();
+        let code = &text[..text.find("#[cfg(test)]\nmod tests").or(text.find("#[cfg(test)]\r\nmod tests")).unwrap()];
+        assert_eq!(code.matches("updater::start_guard()").count(), 1);
+        let guard = code.find("updater::start_guard()").unwrap();
+        let arm = code[..guard].rfind("Command::").unwrap();
+        assert!(code[arm..].starts_with("Command::Gui(o) => {"), "only a window start is counted as a start");
         let v = |s: &[&str]| parse_command(s.iter().map(|s| s.to_string()).collect());
         assert!(matches!(v(&["events"]), Ok(Command::Events { follow: false, json: false, since: 0 })));
         assert!(matches!(

@@ -1,5 +1,25 @@
 # Changelog
 
+## After 0.13.0, on `windows/2026-12-31-update-start-count`, not released: a start that an older daemon refuses is not counted
+
+**Fixed: an update could roll itself back although the new version was fine** (the person's request of 2026-12-31;
+record `docs/history/2026-12-31-update-start-count.md`). When the daemon of the version before was still running at the
+restart, kept by a session in another window, a session without a window or `tailnet-listen` being on, it refused the
+new window. That start was counted as a failed one, and the next start went back to the version before. No protocol
+change.
+- **That start is no longer counted and rolls nothing back.** Its message names the version of the daemon that still
+  runs, what keeps it, that nothing was ended and when to start again. Every other start that ends within 20 seconds is
+  rolled back as before.
+- **Restart now waits up to 30 seconds for the daemon** (it was 15). The Updates group's **Still running** row and the
+  first press of Restart now also name `tailnet-listen` when it is on: the daemon does not exit by itself then.
+- **The message names the daemon's own version**, not the newest other installed one.
+- This reaches you when the new version has this change, also from 0.11.0. For an update to 0.13.0 or older, the README's
+  "Updating from 0.11.0, 0.12.x or 0.13.0" has the order by hand.
+- Not changed: a command line with a word that is no subcommand, and a window closed within 20 seconds, still count as a
+  start of the new version.
+- **Windows: checked** by unit tests in test installs. **Linux: not run.** An update between two real versions was not
+  seen.
+
 ## After 0.13.0, on `main`, not released: on Windows the window comes back after a rollback
 
 **Fixed: when a new version did not stay up for 20 seconds, haetty went back to the version before it and then opened no

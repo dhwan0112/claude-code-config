@@ -537,7 +537,8 @@ impl Win {
             self.client.list_sessions().unwrap_or_default()
         };
         let mine: Vec<&str> = self.tabs.iter().map(|t| t.session.id.as_str()).collect();
-        self.update_remains = crate::updater::still_running(protocol, &mine, &live);
+        let listens = self.cfg.tailnet.mode != haetty_daemon::tailnet::Mode::Off;
+        self.update_remains = crate::updater::still_running(protocol, &mine, &live, listens);
     }
 
     fn update_effect(&mut self, cmd: UpdateCmd) {

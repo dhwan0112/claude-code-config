@@ -123,7 +123,8 @@ The updater's files in the instance's state folder (`<state>/update/`): when the
 - `note`: the line the panel shows after an automatic rollback, until the person has seen it (`take_note` returns it once).
 - `EVERY` (24 h) between two checks. `next_due_ms`: a day after the last; after failures 2, 4, then 8 days.
 - `begin_start(dir, me)` runs at start for the version `me` (its folder name, or `single`) and returns a `Start`: `Normal` (not an update's first starts), `Watch` (the first start of the new version: confirm it after `CONFIRM_AFTER`), `RollBack` (the start before did not stay up: go back to `previous`).
-- `mark_up` is written once the window of version `name` exists, so the restart's watch knows a quick end was the window closing (its last tab ended), not a version that cannot start. `take_up` tells whether version `name` got as far as its window, and forgets the mark.
+- `mark_up` is written once the window of version `name` exists, so the restart's watch knows a quick end was the window closing (its last tab ended), not a version that cannot start; and by a start that the daemon of another version refused (`haetty-gui`'s `updater::refused_start`), which is no failure of the new version either. It returns the write's result. `take_up` tells whether version `name` left the mark, and forgets it.
+- `forgive_start(dir, me)` takes one counted start of the pending version `me` back (`starts` minus one) and says whether it did: `false` when nothing is pending, the pending version is another one or no start was counted; an error when the file cannot be written. Only that refusal calls it.
 
 ### `crates/haetty-update/src/testkey.rs`
 

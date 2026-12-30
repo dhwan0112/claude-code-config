@@ -805,12 +805,9 @@ impl App {
         renderer.resize(size.width, size.height);
 
         let ep = Endpoint::default_for_user().map_err(|e| format!("daemon socket: {e}"))?;
-        let client = Client::connect_or_spawn(&ep, Role::Control, "gui").map_err(|e| match &e {
-            haetty_proto::client::ConnectError::Refused(r) if r.starts_with("protocol version") => {
-                crate::updater::old_daemon_note(&crate::updater::form()).unwrap_or_else(|| e.to_string())
-            }
-            _ => e.to_string(),
-        })?;
+        let listens = self.opts.config.tailnet.mode != haetty_daemon::tailnet::Mode::Off;
+        let client = Client::connect_or_spawn(&ep, Role::Control, "gui")
+            .map_err(|e| crate::updater::connect_failure(&e, listens))?;
         install_panic_report(client.reporter());
         let cmd = &self.opts.command;
         let command = (
