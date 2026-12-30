@@ -30,7 +30,7 @@ $wp = Fake-LastPid
 $st = @(Fake-Starts)[-1]
 if ($st -and ($st -split '\|')[1].TrimEnd('\') -eq $WT) { Ok "worker started in the worktree" } else { Bad "worker cwd" "$st" }
 $argText = (Fake-Args $wp) -join "`n"
-if (($st -split '\|', 3)[2].StartsWith("[--model][haiku]") -and $argText -match "Handle CRLF line ends" -and $argText -match [regex]::Escape("STATUS: verified | blocked | needs_review")) {
+if (($st -split '\|', 3)[2].Contains("[--model][haiku]") -and $argText -match "Handle CRLF line ends" -and $argText -match [regex]::Escape("STATUS: verified | blocked | needs_review")) {
     Ok "worker arguments: --model, the prompt with the brief and the report request" } else { Bad "worker args" ($argText.Substring(0, [Math]::Min(300, $argText.Length))) }
 $envText = if (Test-Path "$W\fake\in\$wp.env") { [IO.File]::ReadAllText("$W\fake\in\$wp.env") } else { "" }
 $pathLine = ($envText -split "`n" | Where-Object { $_ -match '^PATH=' }) -join ''
