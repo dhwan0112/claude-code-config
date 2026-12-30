@@ -81,7 +81,7 @@ fn git_views_with_odd_names_line_endings_and_a_git_that_fails() {
     let start = Instant::now();
     let (sum, branch) = loop {
         let (sum, branch) = summary(&top);
-        if sorted(sum.files.clone()) == sorted(want.clone()) || start.elapsed() > Duration::from_secs(60) {
+        if !sum.files.is_empty() || start.elapsed() > Duration::from_secs(60) {
             break (sum, branch);
         }
     };
