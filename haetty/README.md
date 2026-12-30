@@ -1041,6 +1041,17 @@ mode: if you change the mode inside agy and its hooks do not carry one (whether 
 keeps the mode agy was started with. And an agy that agy itself starts inside the tab (`agy -p ...`) reports into
 the same tab: its start shows `waits`, and its arguments replace the ones read for the tab's own agy.
 
+A tab that comes back continues agy's conversation (`programs = on`). When haetty opens a saved tab again (at the
+start, after an update, "Reopen a closed tab", a tab set) and agy was running in it when it was saved, a tab whose
+program is agy starts as `agy <its arguments> --continue`, and a shell tab in which you had started agy gets
+`agy --continue` typed into the shell (`restore-claude = shell`: the shell only). The arguments are the ones the tab
+was started with, without an earlier continue or resume request, `--new-project` and its first prompt (`-i`); the line typed into a
+shell has none, so a restore never turns permission checks off. An agy started for one prompt (`-p`) is started as
+it was. haetty knows that agy ran in a tab only through agy's hooks, so without the hook lines above a tab opens as
+before. Known limits: agy's help calls `--continue` "the most recent conversation" and does not say whether that is
+per folder, so two agy tabs of one folder continue the same conversation, and a tab may continue a conversation
+started elsewhere after it; and a tab on another machine is not continued.
+
 #### Codex
 
 haetty reads Codex's hooks and shows the tab's state: working, asks, waits, done or error. It is observation only. haetty never answers a Codex `PermissionRequest`, never sends input to Codex and never reads Codex's login. The hook command prints nothing and always exits 0, so it cannot block or change anything Codex does.

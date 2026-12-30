@@ -30,8 +30,7 @@ fn runs(kind: ProgramKind, procs: &[procs::Proc]) -> bool {
 }
 
 fn is_agy_spawn(program: &str) -> bool {
-    let base = program.rsplit(['/', '\\']).next().unwrap_or("").to_ascii_lowercase();
-    matches!(base.as_str(), "agy" | "agy.exe" | "agy.cmd")
+    haetty_cc::programs::agy::is_agy(program)
 }
 
 fn agy_cli_of(program: &str, spawn_args: &[String], pid: Option<u32>) -> AgyCli {

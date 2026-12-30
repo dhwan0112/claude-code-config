@@ -1,5 +1,27 @@
 # Changelog
 
+## On `windows/2026-12-31-agy-tab-restart`, not on `main`: a restored tab continues its agy conversation
+
+**New, with `programs = on`: a tab that comes back continues agy's conversation**, as a Claude Code tab does (the
+person 2026-12-31). It holds wherever a saved tab is opened again: the tabs restored at the start, after an update
+and after the window is started again, "Reopen a closed tab" and a tab set.
+- A tab whose program is `agy` starts as `agy ARGS --continue`: the arguments it was started with, without an earlier
+  `-c`, `--continue`, `-r ID`, `--resume ID` or `--conversation ID`, without `--new-project` and without its first
+  prompt (`-i`, `--prompt-interactive`), which is not sent again. An agy started for one prompt (`-p`, `--print`,
+  `--prompt`) is started as it was.
+- A shell tab in which agy ran gets the shell and the line `agy --continue` typed into it, with
+  `restore-claude = resume` (the default); `restore-claude = shell` opens the shell only. The line carries no other
+  argument, so a restore never brings back `--dangerously-skip-permissions` or a mode.
+- It applies only to a tab in which haetty saw agy running through agy's hooks when the tab was saved; the tabs are
+  saved when agy starts or ends in one. With
+  `programs = off`, without the hook lines, for a tab on another machine and for an agy that had ended, a tab opens
+  as before.
+- Known limit: `--continue` is "the most recent conversation" in agy's own words, and its help does not say whether
+  that is the most recent in the folder or of all. Two agy tabs of one folder continue the same conversation. The
+  conversation's id is not used yet: it reaches the daemon in agy's hooks but not the window.
+- The tab set file has one more column after the width (`agy` or empty); an older haetty ignores it.
+- Not checked with a real agy: no session runs agy. The person's check is in `docs/person-checks.md`.
+
 ## After 0.13.0, on `main`, not released: the window names an ignored config line; `on` and `off` for booleans
 
 - A line of the config file that haetty ignores was only logged. The window now names it in the bottom row, without its

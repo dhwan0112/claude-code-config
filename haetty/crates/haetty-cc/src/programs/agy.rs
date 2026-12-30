@@ -102,9 +102,204 @@ pub fn step(_prev: Option<ProgramState>, event: &str, json: &Json) -> Step {
     }
 }
 
+pub const CONVERSATION_MAX: usize = 128;
+
+pub fn is_agy(program: &str) -> bool {
+    let base = program.rsplit(['/', '\\']).next().unwrap_or("").to_ascii_lowercase();
+    matches!(base.as_str(), "agy" | "agy.exe" | "agy.cmd")
+}
+
+pub fn valid_conversation(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= CONVERSATION_MAX
+        && !id.starts_with('-')
+        && id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
+}
+
+struct Words<'a> {
+    kept: Vec<String>,
+    rest: &'a [String],
+    once: bool,
+}
+
+const GONE: &[&str] =
+    &["-c", "--continue", "--new-project", "-r", "--resume", "--conversation", "-i", "--prompt-interactive"];
+
+fn has_value(a: &str, flags: &[&str]) -> bool {
+    flags.iter().any(|f| a.strip_prefix(f).is_some_and(|v| v.starts_with('=')))
+}
+
+fn words(args: &[String]) -> Words<'_> {
+    let mut kept = vec![];
+    let mut once = false;
+    let mut i = 0;
+    while i < args.len() {
+        let a = args[i].as_str();
+        if a == "--" {
+            return Words { kept, rest: &args[i..], once };
+        }
+        i += 1;
+        match a {
+            "-c" | "--continue" | "--new-project" => {}
+            "-r" | "--resume" | "--conversation" => i += usize::from(args.get(i).is_some_and(|v| !v.starts_with('-'))),
+            "-i" | "--prompt-interactive" => i += usize::from(i < args.len()),
+            _ if has_value(a, GONE) => {}
+            _ => {
+                once |= matches!(a, "-p" | "--print" | "--prompt") || has_value(a, &["-p", "--print", "--prompt"]);
+                kept.push(a.to_string());
+                if super::activity::AGY_VALUE_FLAGS.contains(&a) && i < args.len() {
+                    kept.push(args[i].clone());
+                    i += 1;
+                }
+            }
+        }
+    }
+    Words { kept, rest: &[], once }
+}
+
+fn resume_words(id: Option<&str>) -> Vec<String> {
+    match id.filter(|i| valid_conversation(i)) {
+        Some(i) => vec!["--conversation".into(), i.into()],
+        None => vec!["--continue".into()],
+    }
+}
+
+pub fn resume_args(args: &[String], id: Option<&str>) -> Vec<String> {
+    let w = words(args);
+    if w.once {
+        return args.to_vec();
+    }
+    let mut out = w.kept;
+    out.extend(resume_words(id));
+    out.extend(w.rest.iter().cloned());
+    out
+}
+
+pub fn resume_line(id: Option<&str>) -> String {
+    format!("agy {}", resume_words(id).join(" "))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn list(words: &[&str]) -> Vec<String> {
+        words.iter().map(|w| w.to_string()).collect()
+    }
+
+    #[test]
+    fn agy_is_known_by_its_file_name_in_any_case_and_wrapper() {
+        for program in ["agy", "/usr/local/bin/AGY", r"C:\bin\agy.EXE", r"C:\npm\Agy.Cmd"] {
+            assert!(is_agy(program), "{program}");
+        }
+        for program in ["", "agy-helper", "bash", r"C:\agy\pwsh.exe", "claude"] {
+            assert!(!is_agy(program), "{program}");
+        }
+    }
+
+    #[test]
+    fn a_conversation_id_is_plain_words_only() {
+        let (longest, too_long) = ("a".repeat(CONVERSATION_MAX), "a".repeat(CONVERSATION_MAX + 1));
+        for id in ["c1", "0f0f-1a2b_3", longest.as_str()] {
+            assert!(valid_conversation(id), "{id}");
+        }
+        for id in ["", "-r", "a b", "a;b", "a\"b", "$(x)", "a/b", "한", too_long.as_str()] {
+            assert!(!valid_conversation(id), "{id:?}");
+        }
+    }
+
+    #[test]
+    fn resumed_agy_continues_the_last_conversation_and_keeps_its_other_arguments() {
+        let none: Option<&str> = None;
+        assert_eq!(resume_args(&[], none), list(&["--continue"]));
+        assert_eq!(
+            resume_args(&list(&["--model", "Gemini Carbon", "--mode", "plan"]), none),
+            list(&["--model", "Gemini Carbon", "--mode", "plan", "--continue"])
+        );
+        let earlier: [&[&str]; 12] = [
+            &["-c"],
+            &["--continue"],
+            &["-r", "old"],
+            &["--resume", "old"],
+            &["--conversation", "old"],
+            &["--resume=old"],
+            &["--conversation=old"],
+            &["-r=old"],
+            &["-r"],
+            &["--conversation"],
+            &["--continue=true"],
+            &["-c", "--continue", "-r", "a", "--conversation", "b"],
+        ];
+        for e in earlier {
+            let mut args = list(&["--mode", "plan"]);
+            args.extend(list(e));
+            args.push("--model=x".into());
+            assert_eq!(resume_args(&args, none), list(&["--mode", "plan", "--model=x", "--continue"]), "{e:?}");
+        }
+    }
+
+    #[test]
+    fn resumed_agy_names_a_known_conversation_and_never_an_unsafe_one() {
+        assert_eq!(resume_args(&list(&["-c"]), Some("c1")), list(&["--conversation", "c1"]));
+        assert_eq!(resume_args(&list(&["-r", "old"]), Some("c1")), list(&["--conversation", "c1"]));
+        for bad in ["", "a b", "$(x)", "-c"] {
+            assert_eq!(resume_args(&[], Some(bad)), list(&["--continue"]), "{bad:?}");
+            assert_eq!(resume_line(Some(bad)), "agy --continue", "{bad:?}");
+        }
+        assert_eq!(resume_line(None), "agy --continue");
+        assert_eq!(resume_line(Some("0f0f-1")), "agy --conversation 0f0f-1");
+    }
+
+    #[test]
+    fn resumed_agy_leaves_a_flag_value_and_what_follows_two_dashes_alone() {
+        let none: Option<&str> = None;
+        assert_eq!(
+            resume_args(&list(&["--agent", "-c", "--add-dir", "-r", "--project", "--new-project"]), none),
+            list(&["--agent", "-c", "--add-dir", "-r", "--project", "--new-project", "--continue"])
+        );
+        assert_eq!(
+            resume_args(&list(&["--mode", "plan", "--", "-c", "-r", "x", "-p"]), none),
+            list(&["--mode", "plan", "--continue", "--", "-c", "-r", "x", "-p"])
+        );
+    }
+
+    #[test]
+    fn resumed_agy_does_not_make_a_new_project() {
+        assert_eq!(
+            resume_args(&list(&["--new-project", "--project", "p1", "--sandbox"]), None),
+            list(&["--project", "p1", "--sandbox", "--continue"])
+        );
+    }
+
+    #[test]
+    fn an_agy_that_runs_one_prompt_and_ends_is_started_as_it_was() {
+        for flag in ["-p", "--print", "--prompt", "--print=hi", "--prompt=hi"] {
+            let args = list(&["--model", "x", flag, "hi", "-c", "--new-project"]);
+            assert_eq!(resume_args(&args, None), args, "{flag}");
+            assert_eq!(resume_args(&args, Some("c1")), args, "{flag}");
+        }
+        assert_eq!(resume_args(&list(&["--agent", "-p"]), None), list(&["--agent", "-p", "--continue"]));
+    }
+
+    #[test]
+    fn resumed_agy_does_not_send_its_first_prompt_again() {
+        let forms: [&[&str]; 5] = [
+            &["-i", "fix the bug"],
+            &["--prompt-interactive", "fix the bug"],
+            &["--prompt-interactive=fix the bug"],
+            &["-i=fix"],
+            &["-i", "-c"],
+        ];
+        for prompt in forms {
+            let mut args = list(&["--mode", "plan"]);
+            args.extend(list(prompt));
+            args.push("--sandbox".into());
+            assert_eq!(resume_args(&args, None), list(&["--mode", "plan", "--sandbox", "--continue"]), "{prompt:?}");
+        }
+        assert_eq!(resume_args(&list(&["--sandbox", "-i"]), None), list(&["--sandbox", "--continue"]));
+        let once = list(&["-p", "-i", "x"]);
+        assert_eq!(resume_args(&once, None), once);
+    }
 
     fn run(prev: Option<ProgramState>, event: &str, payload: &str) -> Step {
         step(prev, event, &Json::parse(payload).unwrap())

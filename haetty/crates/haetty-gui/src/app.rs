@@ -1544,6 +1544,13 @@ impl Win {
                     log::info!("tab set: no transcript for {:?}; starting a new conversation", t.name);
                 }
             }
+            if resume_in_shell.is_none() {
+                match tabsets::agent_resume(t, self.programs, self.restore_claude) {
+                    Some(tabsets::AgentResume::Args(a)) => args = a,
+                    Some(tabsets::AgentResume::Line(l)) => resume_in_shell = Some(l),
+                    None => {}
+                }
+            }
             let spec = TabSpec {
                 program: t.program.clone(),
                 args,
@@ -1602,6 +1609,7 @@ impl Win {
                 .unwrap_or_default(),
             pane: self.pane_column(i),
             width: t.width,
+            agent: tabsets::agent_of(t.program_mark()),
         }
     }
 
@@ -2709,6 +2717,9 @@ impl Win {
                 self.program_noticed(i, body);
             }
             self.recompose();
+            if tabsets::agent_changed(before, after) {
+                self.save_last();
+            }
         }
         if i == self.active {
             self.strip_follow();
