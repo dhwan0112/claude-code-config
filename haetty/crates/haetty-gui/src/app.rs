@@ -141,7 +141,7 @@ pub enum UserEvent {
     Update(crate::updater::Event),
     Sidebar(SidebarEvent),
     NotCopied(String),
-    Copied { to: app_select::Target, text: haetty_proto::wire::Secret<String>, cut: bool },
+    Copied { to: app_select::Target, text: haetty_proto::wire::Secret<String>, hint: Option<String> },
     Link(String, u64, crate::bridges::Connected),
     LinkSaid(String, u64, haetty_proto::wire::Secret<String>, bool),
     Answer(Option<String>, Box<haetty_proto::query::Answer>),
@@ -3993,8 +3993,8 @@ impl ApplicationHandler<UserEvent> for App {
                 win.show_hint(why);
                 return;
             }
-            UserEvent::Copied { to, text, cut } => {
-                win.put(to, text.0, cut);
+            UserEvent::Copied { to, text, hint } => {
+                win.put(to, text.0, hint);
                 return;
             }
             UserEvent::Link(host, gen, r) => {

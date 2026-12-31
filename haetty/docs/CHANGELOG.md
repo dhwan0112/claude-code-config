@@ -5,7 +5,9 @@
 **Fixed: in a remote tab a selection longer than the screen was not copied** (found by reading): the rows beyond the
 screen were asked of this computer's daemon, which does not have that session. They now come from the tab's own host.
 Such a copy takes at most 30 seconds, and takes no rows from the host that it did not ask for. When nothing is copied
-(the host is not connected, the connection is lost, no answer in time), haetty says so and leaves the clipboard alone.
+(the host is not connected, the connection is lost, no answer in time, the host no longer has the rows), haetty says so
+and leaves the clipboard alone. When only some of the rows are left, in any tab, those are copied and haetty says that it
+is a part.
 
 **Fixed: two tabs whose hosts give the same session id were taken for one** (found by reading; it happens when one
 computer is open under two host names): a selection in the second tab was treated as the first one's, the tools read

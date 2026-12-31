@@ -461,7 +461,7 @@ impl Win {
                 let Some(frame) = self.composed.as_ref() else { return };
                 let rows: Vec<TextRow> = (0..frame.rows).map(|y| drawn_row(frame, y, s.span)).collect();
                 let text = selection::text(b, s.sel.rect, 0, &rows);
-                self.put(to, text, false);
+                self.put(to, text, None);
             }
             Over::Term { session, .. } => {
                 let Some(snap) = self.sel_snap() else { return };
@@ -471,8 +471,8 @@ impl Win {
                     let rows: Vec<TextRow> = (0..snap.rows).map(|y| snap.text_row(y)).collect();
                     let text =
                         self.inline_copy(b, rect, top, &rows).unwrap_or_else(|| selection::text(b, rect, top, &rows));
-                    let cut = text.len() > COPY_LIMIT;
-                    self.put(to, cap(text), cut);
+                    let part = if text.len() > COPY_LIMIT { Part::First } else { Part::Whole };
+                    self.put(to, cap(text), part.hint(""));
                     return;
                 }
                 let (session, proxy) = (session.clone(), self.proxy.clone());
@@ -493,7 +493,7 @@ impl Win {
         }
     }
 
-    pub(super) fn put(&mut self, to: Target, text: String, cut: bool) {
+    pub(super) fn put(&mut self, to: Target, text: String, hint: Option<String>) {
         log::debug!("copied {} bytes to {to:?}", text.len());
         match to {
             Target::Clipboard => self.clipboard.set(text),
@@ -503,9 +503,9 @@ impl Win {
                 self.clipboard.set(text);
             }
         }
-        if cut {
-            log::info!("copy cut at {COPY_LIMIT} bytes");
-            self.show_hint(format!("copied the first {} MiB of the selection", COPY_LIMIT >> 20));
+        if let Some(hint) = hint {
+            log::info!("copy: {hint}");
+            self.show_hint(hint);
         }
     }
 
@@ -553,6 +553,23 @@ fn own_client() -> Result<Arc<Client>, String> {
     Client::connect(&ep, Role::Control, "copy").map(Arc::new).map_err(|e| e.to_string())
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Part {
+    Whole,
+    First,
+    StillThere,
+}
+
+impl Part {
+    fn hint(self, from: &str) -> Option<String> {
+        match self {
+            Part::Whole => None,
+            Part::First => Some(format!("copied the first {} MiB of the selection", COPY_LIMIT >> 20)),
+            Part::StillThere => Some(format!("copied only a part: {from} no longer has all the selected rows")),
+        }
+    }
+}
+
 #[derive(Debug, PartialEq)]
 enum NotCopied {
     Slow,
@@ -580,12 +597,13 @@ fn rows_as_text(
     b: (Point, Point),
     rect: bool,
     limit: Duration,
-) -> Result<(String, bool), NotCopied> {
+) -> Result<(String, Part), NotCopied> {
     let end = Instant::now() + limit;
     let mut out = String::new();
     let mut next = b.0.row;
     let mut bytes = 0usize;
     let mut any = false;
+    let mut missing = false;
     while next <= b.1.row && bytes <= COPY_LIMIT {
         let left = end.saturating_duration_since(Instant::now());
         if left.is_zero() {
@@ -610,6 +628,7 @@ fn rows_as_text(
             break;
         }
         any = true;
+        missing |= got.first > next;
         let after =
             got.first.checked_add(got.rows.len() as u64).ok_or(NotCopied::Unasked("rows past the last number"))?;
         let col = if got.first == b.0.row || rect { b.0.col } else { 0 };
@@ -621,8 +640,14 @@ fn rows_as_text(
     if !any {
         return Err(NotCopied::Gone);
     }
-    let cut = out.len() > COPY_LIMIT || next <= b.1.row;
-    Ok((cap(out), cut))
+    let part = if out.len() > COPY_LIMIT || bytes > COPY_LIMIT && next <= b.1.row {
+        Part::First
+    } else if missing || next <= b.1.row {
+        Part::StillThere
+    } else {
+        Part::Whole
+    };
+    Ok((cap(out), part))
 }
 
 fn copy_in_background(
@@ -638,7 +663,7 @@ fn copy_in_background(
         .map_or_else(|| own_client().map_err(NotCopied::Refused), Ok)
         .and_then(|c| rows_as_text(&c, &session, b, rect, WHOLE_COPY));
     let ev = match result {
-        Ok((text, cut)) => UserEvent::Copied { to, text: haetty_proto::wire::Secret(text), cut },
+        Ok((text, part)) => UserEvent::Copied { to, text: haetty_proto::wire::Secret(text), hint: part.hint(&from) },
         Err(e) => {
             log::warn!("copy: {e:?}");
             UserEvent::NotCopied(e.hint(&from))
@@ -730,11 +755,13 @@ pub(super) mod tests {
         let (here, there) = (daemon("copy-here"), daemon("copy-there"));
         let id = a_hundred_lines(&there);
         let whole = (Point { row: 0, col: 0 }, Point { row: 99, col: 79 });
-        let lines = |r: Result<(String, bool), NotCopied>| {
-            r.as_ref().map(|(t, cut)| (t.lines().filter(|l| l.starts_with("line-")).count(), *cut)).map_err(|_| "error")
+        let lines = |r: Result<(String, Part), NotCopied>| {
+            r.as_ref()
+                .map(|(t, part)| (t.lines().filter(|l| l.starts_with("line-")).count(), *part))
+                .map_err(|_| "error")
         };
         haetty_testkit::wait_until("the lines are there", Duration::from_secs(20), || {
-            lines(rows_as_text(&there, &id, whole, false, WHOLE_COPY)) == Ok((100, false))
+            lines(rows_as_text(&there, &id, whole, false, WHOLE_COPY)) == Ok((100, Part::Whole))
         });
         let mut link = Link::new("pauli");
         link.client = Some(there.clone());
@@ -744,7 +771,7 @@ pub(super) mod tests {
             let client = copy_client(&tab_on(host, &id), &links).unwrap().unwrap_or_else(|| here.clone());
             rows_as_text(&client, &id, whole, false, WHOLE_COPY)
         };
-        assert_eq!(lines(copied(Some("pauli"))), Ok((100, false)), "from the remote tab's own daemon");
+        assert_eq!(lines(copied(Some("pauli"))), Ok((100, Part::Whole)), "from the remote tab's own daemon");
         assert_eq!(lines(copied(None)), Err("error"), "a local tab asks the local daemon, which has no such session");
         let lost = copy_client(&tab_on(Some("other"), &id), &links).map(|_| ()).unwrap_err();
         assert!(lost.contains("other is not connected"), "{lost}");
@@ -783,7 +810,7 @@ pub(super) mod tests {
         TextRow { cells: text.chars().map(|c| (c.to_string(), haetty_core::Width::Narrow)).collect(), wrapped: false }
     }
 
-    fn copied(c: &Client, last: u64, limit: Duration) -> Result<(String, bool), NotCopied> {
+    fn copied(c: &Client, last: u64, limit: Duration) -> Result<(String, Part), NotCopied> {
         rows_as_text(c, "s1", (Point { row: 0, col: 0 }, Point { row: last, col: 79 }), false, limit)
     }
 
@@ -812,7 +839,7 @@ pub(super) mod tests {
         let blank = TextRow { cells: vec![], wrapped: true };
         let c = odd_host(move |from, _| Some((from, vec![blank.clone(); 2000])));
         let asked = Instant::now();
-        assert_eq!(copied(&c, u64::MAX, Duration::from_secs(300)), Ok((String::new(), true)));
+        assert_eq!(copied(&c, u64::MAX, Duration::from_secs(300)), Ok((String::new(), Part::First)));
         println!("MEASURED {COPY_LIMIT} blank rows in {:?}", asked.elapsed());
     }
 
@@ -844,8 +871,8 @@ pub(super) mod tests {
         std::thread::sleep(Duration::from_millis(800));
         assert_eq!(of(40, 200), Err(NotCopied::Slow), "the rows of the first copy came as the second one's");
         std::thread::sleep(Duration::from_millis(800));
-        assert_eq!(of(10, 10_000), Ok(("row-10\nrow-11".into(), false)));
-        assert_eq!(of(20, 10_000), Ok(("row-20\nrow-21".into(), false)));
+        assert_eq!(of(10, 10_000), Ok(("row-10\nrow-11".into(), Part::Whole)));
+        assert_eq!(of(20, 10_000), Ok(("row-20\nrow-21".into(), Part::Whole)));
     }
 
     #[test]
@@ -855,6 +882,20 @@ pub(super) mod tests {
         let c = odd_host(|_, n| Some((500, vec![line("x"); n as usize])));
         assert_eq!(copied(&c, 9, SOON), Err(NotCopied::Gone));
         assert_eq!(NotCopied::Gone.hint("pauli"), "not copied: pauli no longer has the selected rows");
+    }
+
+    #[test]
+    fn rows_that_go_in_the_middle_of_a_copy_are_told_apart_from_a_copy_cut_at_its_limit() {
+        let c = odd_host(|from, n| Some((from, if from == 0 { vec![line("x"); n as usize] } else { vec![] })));
+        let (text, part) = copied(&c, 9_999, SOON).unwrap();
+        assert_eq!((text.lines().count(), part), (ROWS_AT_ONCE as usize, Part::StillThere), "its end is gone");
+        let c = odd_host(|from, n| Some((if from == 0 { 0 } else { from.max(5_000) }, vec![line("x"); n as usize])));
+        let (_, part) = copied(&c, 9_999, SOON).unwrap();
+        assert_eq!(part, Part::StillThere, "rows between two answers are gone");
+        let hint = Part::StillThere.hint("pauli").unwrap();
+        assert_eq!(hint, "copied only a part: pauli no longer has all the selected rows");
+        assert_eq!(Part::First.hint("pauli").unwrap(), "copied the first 16 MiB of the selection");
+        assert_eq!(Part::Whole.hint("pauli"), None);
     }
 
     #[test]
@@ -878,7 +919,8 @@ pub(super) mod tests {
             let b = (Point { row: 7, col: 3 }, Point { row: 4_321, col: 5 });
             let start = if gone > 7 { Point { row: gone, col: if rect { 3 } else { 0 } } } else { b.0 };
             let whole = selection::text((start, b.1), rect, 0, &all);
-            assert_eq!(rows_as_text(&c, "s1", b, rect, SOON * 5), Ok((whole, false)), "gone {gone}, rect {rect}");
+            let part = if gone > 7 { Part::StillThere } else { Part::Whole };
+            assert_eq!(rows_as_text(&c, "s1", b, rect, SOON * 5), Ok((whole, part)), "gone {gone}, rect {rect}");
         }
     }
 

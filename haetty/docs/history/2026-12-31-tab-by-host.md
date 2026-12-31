@@ -52,8 +52,12 @@ test that fails without the change.
 
 Rows that are gone (an empty first answer, or one that starts after the selection) gave an empty text, which emptied the
 clipboard; for an empty first answer with a hint about the first 16 MiB, which came with the limits above. Now nothing is
-copied and a hint says so. Not changed: when rows go in the middle of a copy, the part that came is copied, with that
-same hint.
+copied and a hint says so.
+
+When only some of the rows are left, those are copied. That had the hint about the first 16 MiB when the end of the
+selection was gone, which was not true, and no hint when its start or its middle was gone. Now `rows_as_text` says which
+it is (`Part`), and the hint is "copied only a part: HOST no longer has all the selected rows". A local tab's copy says
+the same with "haetty's daemon". `rows_that_go_in_the_middle_of_a_copy_are_told_apart_from_a_copy_cut_at_its_limit`.
 
 ### The wait beside a long copy
 
@@ -69,6 +73,11 @@ So the piece stays as it is. A real network was not measured. Calculated: a cell
 piece is about 0.4 MB and takes about 0.3 s at 10 Mbit/s, and the other request waits that long. The whole selection above
 would take about 17 s there. A copy near `COPY_LIMIT` over a slow link can therefore reach the 30 s, and then nothing is
 copied.
+
+### Choices made
+
+- The hint of a partial copy is wider than what the independent reader asked for (rows that go in the middle of a copy):
+  it also comes when the start of the selection is gone, where a part was copied without a word before.
 
 ## Three lookups by the session id alone
 
