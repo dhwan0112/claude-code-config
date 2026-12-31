@@ -26,8 +26,13 @@ an absolute path gets the note, as in any shell tab. The other corrections of `b
 None: `run_connection` is the only code that types into a tab it has just opened. Every other `plain` tab runs its
 command itself (Enter's commands, Git, Hosts, transfer) or is a desktop.
 
-Not changed: with `claude-integration = off` or `shell-integration = off` the shell has no `ZDOTDIR` in any version, so
-in a home without a `.zshrc` zsh's first-run screen can still take the command.
+## Later (not tried, an item of its own)
+
+In a home without a `.zshrc` zsh's first-run screen can still take the command where the shell gets no `ZDOTDIR`, as in
+every version: `claude-integration = off`, `shell-integration = off`, or a shell with arguments
+(`new-tab-program = zsh -l`). Proposed by the session that read this fix: for zsh, paste once the tab's screen state has
+`bracketed_paste` on; when it is still off after about 5 s, paste nothing and show the command in the hint. No protocol
+change.
 
 ## Checks
 

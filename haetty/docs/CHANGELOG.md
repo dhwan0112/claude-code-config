@@ -14,8 +14,8 @@ first report: no line (before, the line showed for a moment at every start). A c
 haetty's settings on purpose (`remote-control`, `mcp`, `update`, `-p` and the rest of the proxy's list) gets the dim
 note "claude <command>: haetty's integration is left out for this command" and keeps a shell tab's look, instead of a
 cause about `PATH` that was wrong for it. A tab made without the integration on purpose (the Connections, Git
-and Hosts screens' command tabs; "Add a server"'s shell is an ordinary shell tab) says nothing about a claude in it (the person's item 108). Any other claude keeps the
-three lines. The command line is read on Linux; on Windows, where the proxy stays the parent of what it starts and the
+and Hosts screens' command tabs) says nothing about a claude in it (the person's item 108); the shell that "Add a
+server" opens is not one of them but an ordinary shell tab. Any other claude keeps the three lines. The command line is read on Linux; on Windows, where the proxy stays the parent of what it starts and the
 window never looks under it, only a claude outside the proxy is seen, so integrated and bare ones get no line there.
 
 ## After 0.13.0, not released (branch `haetty/rd1`): a Linux machine's desktop in a tab, view only (protocol 39)

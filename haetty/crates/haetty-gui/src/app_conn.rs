@@ -146,7 +146,7 @@ mod tests {
 
     #[test]
     fn add_a_server_types_into_a_shell_that_has_haettys_integration() {
-        let cmd = ("my-shell".to_string(), vec!["-l".to_string()]);
+        let cmd = ("my-shell".to_string(), vec![]);
         let spec = type_tab_spec(&cmd, "/work/repo".into());
         assert!(
             spec.integrates(true),
@@ -154,7 +154,7 @@ mod tests {
         );
         assert!(!spec.integrates(false), "the person's setting still counts");
         assert_eq!(spec.program, "my-shell");
-        assert_eq!(spec.args, vec!["-l"]);
+        assert!(spec.args.is_empty(), "the daemon gives ZDOTDIR only to a shell without arguments");
         assert_eq!(spec.cwd.as_deref(), Some("/work/repo"));
         assert!(!spec.custom);
     }
