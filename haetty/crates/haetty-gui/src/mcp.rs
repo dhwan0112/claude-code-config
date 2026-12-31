@@ -663,18 +663,8 @@ fn answer_line() -> Option<String> {
     let mut line = String::new();
     match std::io::stdin().read_line(&mut line) {
         Ok(n) if n > 0 => Some(line),
-        _ => terminal_line(),
+        _ => crate::asks::terminal_line(),
     }
-}
-
-#[cfg(windows)]
-fn terminal_line() -> Option<String> {
-    crate::FROM_TAB_TERMINAL.load(Ordering::Relaxed).then(crate::parent_console_line).flatten()
-}
-
-#[cfg(not(windows))]
-fn terminal_line() -> Option<String> {
-    None
 }
 
 pub fn admin(a: &Admin) -> (String, i32) {

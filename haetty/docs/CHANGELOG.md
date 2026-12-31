@@ -1,5 +1,13 @@
 # Changelog
 
+## After 0.13.0, on `local/2026-12-31-console-prompts`, not on `main`: commands that ask are answered on Windows
+
+**Fixed, Windows release builds:** `haetty remote install`, `haetty tailnet allow` and `deny` show their plan and take
+the Enter in the shell of a haetty tab; there they were always cancelled. Started from a PowerShell or cmd outside
+haetty, where the plan was not shown and no answer could be read, these and `haetty mcp install` refuse at once and
+say so; an Enter handed over through a pipe no longer agrees to a plan that nobody saw. `haetty tailnet list` and
+`haetty remote tailnet-setup` print there.
+
 ## After 0.13.0, on `main`, not released: on Windows the window comes back after a rollback
 
 **Fixed: when a new version did not stay up for 20 seconds, haetty went back to the version before it and then opened no

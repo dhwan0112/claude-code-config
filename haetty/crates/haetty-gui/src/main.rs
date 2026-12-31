@@ -2,6 +2,7 @@
 
 mod agentview;
 mod app;
+mod asks;
 mod balloon;
 mod bridges;
 mod chrome;
@@ -769,17 +770,31 @@ pub(crate) fn parent_console_line() -> Option<String> {
 }
 
 #[cfg(windows)]
-fn console_handle_without_console(stderr: bool) -> bool {
+fn std_input_given() -> bool {
+    !matches!(std_file_type(-10i32 as u32), None | Some((FILE_TYPE_CHAR, true)))
+}
+
+#[cfg(windows)]
+const FILE_TYPE_CHAR: u32 = 2;
+
+#[cfg(windows)]
+fn std_file_type(which: u32) -> Option<(u32, bool)> {
     #[link(name = "kernel32")]
     extern "system" {
         fn GetStdHandle(which: u32) -> *mut core::ffi::c_void;
         fn GetFileType(h: *mut core::ffi::c_void) -> u32;
         fn GetConsoleWindow() -> *mut core::ffi::c_void;
     }
-    const FILE_TYPE_CHAR: u32 = 2;
-    let which = if stderr { -12i32 as u32 } else { -11i32 as u32 };
     // SAFETY: plain Win32 calls on this process's own standard handle.
-    unsafe { GetFileType(GetStdHandle(which)) == FILE_TYPE_CHAR && GetConsoleWindow().is_null() }
+    unsafe {
+        let h = GetStdHandle(which);
+        (!h.is_null() && h as isize != -1).then(|| (GetFileType(h), GetConsoleWindow().is_null()))
+    }
+}
+
+#[cfg(windows)]
+fn console_handle_without_console(stderr: bool) -> bool {
+    std_file_type(if stderr { -12i32 as u32 } else { -11i32 as u32 }) == Some((FILE_TYPE_CHAR, true))
 }
 
 #[cfg(windows)]
@@ -993,18 +1008,18 @@ fn main() {
         }
         Command::RemoteInstall { host, activate } => {
             init_log(None);
+            asks::gate("remote install");
             let path = haetty_proto::paths::config_dir().join("config");
             let mut c = config::Config::default();
             if let Ok(text) = std::fs::read_to_string(&path) {
                 c.apply_file(&text, &mut keymap::Keymap::default());
             }
-            let stdin = std::io::stdin();
             let code = remote_install::run(
                 &host,
                 &c.ssh_host(&host),
                 &c.update_url,
                 activate,
-                &mut stdin.lock(),
+                &mut asks::input(),
                 &mut std::io::stdout(),
             );
             std::process::exit(code)
@@ -1018,13 +1033,13 @@ fn main() {
             }
             #[cfg(windows)]
             windows_console(false);
-            let stdin = std::io::stdin();
-            std::process::exit(transferrun::cli(&t, &c, &mut stdin.lock()))
+            std::process::exit(transferrun::cli(&t, &c, &mut asks::input()))
         }
         Command::RemoteTailnetSetup => {
             init_log(None);
-            let stdin = std::io::stdin();
-            std::process::exit(tailnet_setup::run(&mut stdin.lock(), &mut std::io::stdout()))
+            #[cfg(windows)]
+            windows_console(false);
+            std::process::exit(tailnet_setup::run(&mut asks::input(), &mut std::io::stdout()))
         }
         Command::SshList { json } => {
             init_log(None);
@@ -1056,6 +1071,9 @@ fn main() {
         }
         Command::McpAdmin(a) => {
             init_log(None);
+            if !a.print {
+                asks::gate("mcp");
+            }
             match mcp::admin(&a) {
                 (text, code) if text.is_empty() => std::process::exit(code),
                 (text, code) => exit_with(&text, code),
@@ -1099,8 +1117,12 @@ fn main() {
         }
         Command::Tailnet(a) => {
             init_log(None);
-            let stdin = std::io::stdin();
-            std::process::exit(tailnetcli::run(&a, &mut stdin.lock(), &mut std::io::stdout(), &config::file_path()))
+            if a.first().is_some_and(|w| w == "allow" || w == "deny") {
+                asks::gate("tailnet");
+            }
+            #[cfg(windows)]
+            windows_console(false);
+            std::process::exit(tailnetcli::run(&a, &mut asks::input(), &mut std::io::stdout(), &config::file_path()))
         }
         Command::Lesson(a) => {
             init_log(None);

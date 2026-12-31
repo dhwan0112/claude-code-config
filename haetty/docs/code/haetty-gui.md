@@ -364,6 +364,15 @@ The window's side of several windows (stage MW1, DESIGN design/20 §20.5): how a
 
 Tests check `close_plan`: a session only this window attaches, one another window attaches (2 and 3 clients), one missing from the list, a failed list, remote tabs, and the order of a mixed window; `recheck` (two windows closing at once). Also `by_column` (only the named running sessions; ended sessions, remote rows and a session named twice; the planning copy pairs each with its row), `adopted` (own sessions first, then detached ones, never another window's, never one another saved window names), `restorer_live`, `not_given`, `first_place` (command line over saved cells over pixels; the default; clamping of size and position; no monitor), `monitor_at`, `seen_row` (maximized on another scale, minimized) and `refit`.
 
+### `crates/haetty-gui/src/asks.rs`
+
+Where a command that asks the person gets its answer, and when it may ask at all (`remote install`, `tailnet allow` and `deny`, `mcp install` and `uninstall`; `transfer --ask` reads its answers here too).
+
+- Why: the Windows release build is a windowed program. Started from PowerShell or cmd it has no console and no standard handles: what it prints is lost although every write succeeds, a read ends at once, and the shell does not wait for it. An Enter handed over through a pipe would have agreed to a plan nobody saw. A debug build is a console program and shows none of this.
+- `gate(command)`, before anything is read or run: the output must have a place (`windows_console`) and an answer a source, either an input that was handed over or the tab's terminal (`FROM_TAB_TERMINAL`). Else the command refuses with exit 2 and says to run it in a tab's shell. The input is looked at before the parent's console is attached: afterwards it would look like a terminal, but the shell reads from the same one and may take the line. On other systems the gate does nothing.
+- `input()`: the standard input, and at its end, in a tab, a line from the tab's terminal (`terminal_line`). Before, only `mcp install` read it, and the others were always cancelled in a tab of a release build.
+- Not covered: a tab whose program is haetty itself (`offer_install`, a transfer tried again) has no console at all, not even its parent's.
+
 ### `crates/haetty-gui/src/balloon.rs`
 
 The notice for an unfocused window that a tab waits or asks (decision 9 (a), 2026-12-19). The text and the decision are pure and shared by both platforms; the Win32 side is Windows only.
@@ -1934,7 +1943,7 @@ The processes of a transfer (stage DV2, design/30 §30.3.2-§30.3.3).
 - `Event` is also how the window hears of the check (`Checked`), the folder made (`Created`), the drop gathered (`Settled`) and the 10 s after an end (`Expired`).
 - A unit test cannot reach the real `ssh`, `scp` or `rsync`: `run`, `check` and `create` panic under `cfg!(test)` for those names; the unit tests run `sh -c` fakes under the PTY.
 - `cli(c, cfg, input)` is `haetty transfer`: the same check, choice and run without a window. It prints `tool: NAME`, a progress line per `Meter` (the list's text) and the result (`sent 12 KB in 0:01`); it refuses existing names without `--replace` or `--keep` and a missing folder without `--create` (exit 3, the names on standard error); failures go to standard error with the `haetty transfer … --ask` line to try in a terminal (exit 1); SIGTERM, SIGINT and SIGHUP set the cancel flag, which also ends the check's or mkdir's ssh (exit 143 after the tool ended). With `--ask` the questions are read from `input` (`y` replaces, `n` keeps, anything else stops with exit 3; `y` creates a missing folder), and the tool runs on the terminal itself without BatchMode and without a PTY of its own, so ssh can ask and the tool's own meter shows (`run_here`; SIGTERM to it on cancel, SIGKILL after 3 s).
-- Windows: ConPTY redraws the screen with cursor moves, so scp's meter may come through in pieces there (not yet checked on Windows); the row then shows the elapsed time, which moves every second (`BEAT`). The CLI attaches to the calling console first (`windows_console`), as `merge` and `events` do; `--ask` reading its answers in a tab on Windows is not checked yet.
+- Windows: ConPTY redraws the screen with cursor moves, so scp's meter may come through in pieces there (not yet checked on Windows); the row then shows the elapsed time, which moves every second (`BEAT`). The CLI attaches to the calling console first (`windows_console`), as `merge` and `events` do; `--ask` reads its answers through `asks::input`; in a tab on Windows that is not checked for this command yet.
 
 ### `crates/haetty-gui/src/transferstore.rs`
 
