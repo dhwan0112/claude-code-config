@@ -1036,7 +1036,7 @@ impl App {
 
 impl Win {
     fn start_tabs(&mut self, mut p: PendingStart) -> Result<(), String> {
-        let live = self.client.list_sessions().unwrap_or_default();
+        let live = app_windows::AsListed::new(self.client.list_sessions().unwrap_or_default());
         let attach = std::env::var(crate::msgcli::ATTACH_ENV).ok().filter(|s| !s.is_empty());
         std::env::remove_var(crate::msgcli::ATTACH_ENV);
         let attach = attach.and_then(|sid| {

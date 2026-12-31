@@ -166,7 +166,12 @@ impl Win {
         }
     }
 
-    pub(super) fn restore_attached_agents(&mut self, previous: &[SavedTab], plan: &[SessionInfo], raw: &[SessionInfo]) {
+    pub(super) fn restore_attached_agents(
+        &mut self,
+        previous: &[SavedTab],
+        plan: &[SessionInfo],
+        raw: &super::app_windows::AsListed,
+    ) {
         for (id, restored) in super::app_windows::attached_agents(previous, plan, raw, self.programs) {
             if let Some(x) = self.tabs.iter_mut().find(|x| x.session.id == id) {
                 x.agent_restored = restored;

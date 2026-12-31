@@ -237,10 +237,26 @@ pub(super) fn adopted(
     (plan, detached)
 }
 
+pub(super) struct AsListed(Vec<SessionInfo>);
+
+impl AsListed {
+    pub(super) fn new(sessions: Vec<SessionInfo>) -> Self {
+        Self(sessions)
+    }
+}
+
+impl std::ops::Deref for AsListed {
+    type Target = [SessionInfo];
+
+    fn deref(&self) -> &[SessionInfo] {
+        &self.0
+    }
+}
+
 pub(super) fn attached_agents(
     previous: &[SavedTab],
     plan: &[SessionInfo],
-    raw: &[SessionInfo],
+    raw: &AsListed,
     programs: bool,
 ) -> Vec<(String, tabsets::AgentRestored)> {
     previous
@@ -953,7 +969,7 @@ mod tests {
         let none = || (String::new(), String::new());
         assert_eq!(held.columns(none()), ("agy".to_string(), "c-1".to_string()));
 
-        let raw = [run(&["--conversation", "c-1"])];
+        let raw = AsListed::new(vec![run(&["--conversation", "c-1"])]);
         let me = window(vec![row.clone()], &["s1"]);
         let (plan, detached, _) = by_column(&me, &raw);
         assert_eq!(
@@ -982,14 +998,15 @@ mod tests {
             source: ProgramSource::Hooks,
             since_ms: 1,
         });
-        let (plan, _, _) = by_column(&me, std::slice::from_ref(&marked));
-        let known = attached_agents(&me.tabs, &plan, std::slice::from_ref(&marked), true);
+        let marked = AsListed::new(vec![marked]);
+        let (plan, _, _) = by_column(&me, &marked);
+        let known = attached_agents(&me.tabs, &plan, &marked, true);
         assert_eq!(known.len(), 1);
         assert!(known[0].1.is_some());
         assert_eq!(known[0].1.columns(none()), none(), "a session with a mark is not held on the row's id");
         assert_eq!(known[0].1.own("c-2"), ["c-2", "c-1"], "but the id in its arguments is still haetty's");
 
-        let other = [run(&["--conversation", "c-9"])];
+        let other = AsListed::new(vec![run(&["--conversation", "c-9"])]);
         let (plan, _, _) = by_column(&me, &other);
         assert_eq!(
             attached_agents(&me.tabs, &plan, &other, true),
@@ -1002,7 +1019,10 @@ mod tests {
             [("s1".to_string(), tabsets::AgentRestored::default())],
             "programs off"
         );
-        assert!(attached_agents(&me.tabs, &plan, &[], true).is_empty(), "a session that is not there");
+        assert!(
+            attached_agents(&me.tabs, &plan, &AsListed::new(vec![]), true).is_empty(),
+            "a session that is not there"
+        );
     }
 
     #[test]

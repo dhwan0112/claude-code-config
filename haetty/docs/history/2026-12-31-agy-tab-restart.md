@@ -259,12 +259,24 @@ and saved no agent column.
 - A tab whose agy has ended holds nothing: an agy that had ended is not continued.
 - Not changed: what a restore runs, the pairing, the already-open check, and shell tabs.
 
+- The two lists had one type, so the call in `start_tabs` could hand the plan's sessions in the place of the
+  daemon's and still compile: the independent run on Windows did that and all 1388 unit tests passed, with the
+  defect of the first push back in a real window. The daemon's list is now `app_windows::AsListed`, made from
+  what `list_sessions` gave and from nothing else in the start; `attached_agents` and `restore_attached_agents`
+  take only that for it, and it reads as a slice everywhere else. A copy that passes `&plan.live` there does not
+  compile (shown once; the commit message has the error).
+
 Checks: in the commit message. Not covered by a test: the three lines that set, end and use the hold in
 `open_saved`, the poll block and `saved_tab`; the tab's own function is.
+
+Merge note for `windows/2026-12-31-startup-tabset`: that branch asks for the first session list twice and ends the
+start without one; its `live` is the value to wrap in `AsListed::new`, in the `Ok` arm. Its `reopen` call and the
+line after it (`end.unopened = unopened;`) stand after the `restore_attached_agents` line, which does not change.
 
 ## Not done
 
 - No agy was run, by any session, and nothing under the home `.gemini` was opened. The check with a real agy is the
   person's (`docs/person-checks.md`, item 41).
 - Nothing run on Linux beyond the type check named above.
-- With the conversation's id: no window was run and no agy; the person's check is item 43.
+- With the conversation's id: no window was run and no agy; the person's check is item 43, whose point (h) is the
+  window that takes its agy tabs back.

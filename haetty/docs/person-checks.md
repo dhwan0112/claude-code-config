@@ -200,7 +200,11 @@ Git Bash) moved for stage PW to [history/2026-11-19-pm.md](history/2026-11-19-pm
     shell.
 43. [new, 2026-12-31: not run] **agy's conversation id** (a `HAETTY_INSTANCE=dev` build of
     `windows/2026-12-31-agy-tab-restart` with the id, `programs = on`, agy's hook lines in place; the daemon
-    and the window both of that build). (a) Start the dev build with `agy` as its program in folder A, say one
+    and the window both of that build). Every start in this item is that build's own file by its full path
+    with `HAETTY_INSTANCE=dev` set, in PowerShell `$env:HAETTY_INSTANCE = "dev"; & "<the build's
+    folder>\haetty.exe" agy`, in sh `HAETTY_INSTANCE=dev <the build's folder>/haetty agy`; never the bare word
+    `haetty`, which is the installed one and, with an update pending there, can roll the install back. The
+    files named are the dev instance's. (a) Start the dev build with `agy` as its program in folder A, say one
     thing, wait for the answer. The tab's row in the dev instance's `tabs/last.tsv` (or the window's file in
     `tabs/last/`) ends with `agy` and one more column, the id. Close the tab (the close key twice) and "Reopen
     a closed tab": does agy come back on that conversation? If agy prints a message about the id and ends,
@@ -213,8 +217,11 @@ Git Bash) moved for stage PW to [history/2026-11-19-pm.md](history/2026-11-19-pm
     (quit, start) with both agy tabs running in the daemon: each tab shows its own conversation, none is
     opened twice. (f) After (a)'s reopen, the row's arguments in the file do not hold `--conversation`. (g)
     What agy reports as `rootConversationId` and `conversationId` when it starts a sub-agent, and for an `agy
-    -p` that the tab's agy runs as a tool: does the column flip while that runs. Only if (a) continues the
-    conversation: say so, and the shell line can get the id too.
+    -p` that the tab's agy runs as a tool: does the column flip while that runs. (h) The window taken back:
+    after (e)'s second start, before saying anything in either agy tab, read the two rows in the file: each
+    still ends with `agy` and the id it had before the window was ended (not an empty column, not the other
+    tab's id). Then close one of the two tabs and reopen it: it comes back on its own conversation. Only if
+    (a) continues the conversation: say so, and the shell line can get the id too.
 
 # Messages between machines (R8)
 
