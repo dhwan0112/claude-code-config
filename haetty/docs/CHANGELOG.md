@@ -1,5 +1,52 @@
 # Changelog
 
+## After 0.13.0, on `windows/2026-12-31-start-by-word`, not released: a word that is no program does not roll an update back
+
+**Fixed: a call like `haetty list --help` in the first 20 seconds after an update made the next start go back to the
+version before** (record `docs/history/2026-12-31-start-by-word.md`). No protocol change. The command line changes
+in three places, the first three points:
+- **Changed (Windows): a first word that is neither a subcommand nor a program opens no window.** `haetty lisst`
+  says `'lisst' is no haetty subcommand and no program of that name was found`, names a subcommand one or two
+  letters away, and ends with exit code 2. On Linux and macOS the window opens and closes as before.
+  The same for a whole path with a drive letter that leads to nothing (`haetty C:\tools\nosuch.exe`: `no program
+  named 'C:\tools\nosuch.exe' was found`). A relative path and a path on another machine open the window as
+  before, and a start that fails there is counted.
+- **New: `haetty help [SUBCOMMAND]` and `haetty version`.** A program called `help` or `version` is run with
+  `haetty -- help`.
+- **Changed: a first word that begins with `-` and is no option is an error** (`unknown option -x`, exit code 2); it
+  used to be taken as a program's name.
+- **Changed: one window that ends in the ordinary way before an update is confirmed no longer rolls the update
+  back.** The first such end (the window closed, or the last tab's program ended with exit code 0, within 20 s) is
+  forgiven once for an update; after a second quick end the next start goes back.
+- A first word that is no subcommand is the program to run in the new window (`haetty [OPTIONS] [PROGRAM [ARGS...]]`),
+  and what follows it are that program's arguments. A mistyped subcommand, `haetty list --help`, or a subcommand that
+  only a newer version has is therefore a window start. No such program exists, the daemon answers `cannot start
+  "list": ...`, and the start ends with exit code 1. That start was counted as a failed start of the new version.
+- **Now a start that ends because the program named on this call's command line does not exist is taken back from
+  the count** (Windows). It is the caller's mistake and says nothing about the version. The rule is three facts,
+  narrow on purpose: this call named a program; the daemon answered that it could not start it; and the window, with
+  the same lookup the daemon uses and the search path it sent, finds no such program itself. The third fact is
+  there because the daemon gives that answer for every failure to start a tab's program (the console could not be
+  made, the folder is gone), and a new version that can open no tab at all must stay counted, also when it is
+  started as `haetty claude`.
+- Where the window cannot be sure, the start is counted as before: on Linux and macOS (the lookup there was not read),
+  for a program given with a folder, for `claude` and `haetty` (the daemon looks in one more folder, which holds those
+  two), when the window has no search path of its own to send or that path has an entry that is no whole path (the
+  daemon looks from its own folder there; an empty entry, as in a path that ends with `;`, is passed over), and when
+  something of that name is there that is no plain file (a Store app's alias, a folder). A wrong guess on that side
+  costs one more rollback, never a version that cannot be left.
+- **Fixed: a new version that can open no tab was kept as good** (Windows; in 0.11.0 to 0.13.0 and on `main` too). A
+  window whose first tab failed ended only at its next wake, which with nothing else going on was the update's
+  20 s mark: it confirmed the update and then ended. Now the window ends in the same turn, and a window that is
+  ending confirms nothing, so the start stays counted and the next start goes back.
+- The line that joins the three facts has a test of its own; before, two of its arguments could be swapped with all
+  tests passing.
+- **What counts as before:** a first tab that fails with the default shell or with the program the config file names;
+  every other error of a start; and a named program that did start and ended at once, so that the window closed
+  within 20 seconds (`haetty true`; on Windows `haetty help`, because `help.exe` exists). That last case is not part
+  of this change.
+- A new version that cannot start a program which does exist is rolled back as before, however it is started.
+
 ## After 0.13.0, on `windows/2026-12-31-late-created`, not released: no session left behind by a late answer
 
 **Fixed: a tab that could not be opened in 10 s could leave its session running with no tab** (record

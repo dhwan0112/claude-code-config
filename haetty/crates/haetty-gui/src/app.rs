@@ -1049,7 +1049,11 @@ impl Win {
         self.plan_start(&plan.tabs, plan.layout.as_deref(), &plan.live, &detached);
         let attach = attach.filter(|s| !detached.iter().any(|d| d.id == s.id));
         if p.explicit || (detached.is_empty() && missing.is_empty() && attach.is_none()) {
-            self.open_tab(None)?;
+            if let Err(e) = self.open_tab(None) {
+                let sent = self.session_env(&self.command.0);
+                crate::updater::named_program_failed(p.explicit, &e, &self.command.0, &sent);
+                return Err(e);
+            }
         }
         let mut back = 0;
         for s in &detached {
@@ -3975,6 +3979,10 @@ impl ApplicationHandler<UserEvent> for App {
 
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
         let Some(win) = self.win.as_mut() else { return };
+        let mut next = None;
+        if win.quit.is_none() {
+            next = win.tick();
+        }
         if let Some(code) = win.quit.take() {
             win.window_quits();
             win.panel_prog_end(crate::panelview::Situation::Quit);
@@ -3983,7 +3991,7 @@ impl ApplicationHandler<UserEvent> for App {
             el.exit();
             return;
         }
-        el.set_control_flow(match win.tick() {
+        el.set_control_flow(match next {
             Some(t) => ControlFlow::WaitUntil(t),
             None => ControlFlow::Wait,
         });

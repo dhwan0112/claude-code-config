@@ -49,7 +49,7 @@ haetty statusline        (run by Claude Code)
   `powershell.exe -NoLogo`, else `%COMSPEC%`, else `cmd.exe`; `new-tab-program` changes it); `haetty claude` runs a program directly. `haetty gui ...`
   is the same as `haetty ...`.
 - Subcommands must be the first word. The names `gui`, `daemon`, `status`,
-  `events`, `screen`, `install-desktop`, `completions`, `hook`, `program-hook`, `statusline` are subcommands, and `run` and
+  `events`, `screen`, `install-desktop`, `completions`, `help`, `version`, `hook`, `program-hook`, `statusline` are subcommands, and `run` and
   `headless` are reserved (they end with "not implemented yet", exit code 2).
   To run a program with one of these names, put it after `--`:
   `haetty -- status`.

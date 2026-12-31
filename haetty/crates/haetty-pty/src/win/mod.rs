@@ -686,7 +686,7 @@ fn env_block(env: &[(OsString, OsString)]) -> Vec<u16> {
     out
 }
 
-fn resolve_program(program: &OsStr, env: &[(OsString, OsString)]) -> io::Result<PathBuf> {
+pub fn resolve_program(program: &OsStr, env: &[(OsString, OsString)]) -> io::Result<PathBuf> {
     let p = Path::new(program);
     let has_ext = p.extension().is_some();
     let exts: Vec<String> = env_get(env, "PATHEXT")
