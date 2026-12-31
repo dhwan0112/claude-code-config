@@ -1275,7 +1275,9 @@ $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File tab-programs.ps1 -F
   answer taken. All three must then end by themselves with the reason and leave no ssh. The fake refuses when it is
   given BatchMode and asks otherwise. The same with `task new --brief -` from a pipe, and with the host `test-y`,
   whose fake ssh starts a second one without BatchMode that asks, as the ssh of a jump host does: `wait worker
-  --timeout 5` ends after 5 s and `handoff` after 60 s, both programs with it.
+  --timeout 5` ends after 5 s and `handoff` after 60 s, both programs with it. The first
+  fake waits at most 120 s for the second, which is past both; then it ends it, notes `jump past its limit` in `ran.log`,
+  and the script counts that as a failure.
 - At its end the script checks that no program of its run is left, the release server included.
 - The last part points `bin\haetty.path` at another program, then removes the console `haetty.exe`: the tabs must stay
   empty, start no install, take no answer and show no message box (visible windows of other processes on the quiet
