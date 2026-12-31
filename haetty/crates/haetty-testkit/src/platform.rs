@@ -21,8 +21,7 @@ pub fn shell(script: &str) -> (String, Vec<String>) {
 }
 
 pub fn starting<T>(start: impl FnOnce() -> T) -> T {
-    static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    let _alone = ONE_AT_A_TIME.lock().unwrap_or_else(|p| p.into_inner());
+    let _alone = haetty_startlock::starting();
     start()
 }
 

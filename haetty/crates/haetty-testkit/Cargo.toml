@@ -9,3 +9,4 @@ description = "Test isolation for haetty's tests: a per-run temporary directory,
 publish = false
 
 [dependencies]
+haetty-startlock.workspace = true

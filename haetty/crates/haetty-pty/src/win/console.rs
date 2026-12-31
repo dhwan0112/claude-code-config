@@ -223,8 +223,7 @@ mod tests {
     }
 
     fn start(console: &Console, spec: &CommandSpec) -> Started {
-        let Piped { program, stdin, stdout, stderr } =
-            haetty_testkit::platform::starting(|| console.start(spec)).unwrap();
+        let Piped { program, stdin, stdout, stderr } = console.start(spec).unwrap();
         Started { program: Ending(program), stdin, stdout, stderr }
     }
 
