@@ -31,11 +31,20 @@ builds ran on the PC, once with 4.96 s for 3 s, and stopped a push of a branch t
 
 The programs beside live about 180 s now, and each pipe is waited for up to 60 s, so at the end of both waits a program
 that holds a pipe still runs. The forced runs above were judged this way: a held pipe fails, 10 of 10. 60 s is not
-measured; it is far above the 31 ms of the slowest end here, and both waits together stay well under 180 s. The slowest end is printed.
+measured; it is far above the 31 ms of the slowest end here, and both waits together stay well under 180 s. The slowest
+end is printed. If the test process is killed from outside, up to 36 `ping` stay for up to 3 minutes (20 s before).
 
 Weaker in one point: a program of another test that holds a pipe and ends by itself within 60 s is not seen. With two
 locks that could happen, and it may be what the four failures were, since an end takes milliseconds otherwise. It is not
-known. With the one lock such a program cannot take the pipes over.
+known.
+
+The one lock keeps such a program out only if its start takes the lock. One start of this test binary did not: the
+starter of `ctrl_c_ends_the_program_of_one_session_of_a_starter_that_ignores_it` (`win/mod.rs`) used a plain `spawn()`,
+lives some seconds and ends by itself. The independent reader of this change found it. It takes `spawn_serial()` now. It
+is no cause of the failures above: the trees that failed do not have that test. All other starts of the crate were read:
+those of `console.rs` take the lock, sessions in a pseudo-console inherit no handles, and the three plain `spawn()` left
+in `win/mod.rs` run in child processes of a test, not in the test process. No check in the repository looks for a plain
+`spawn()` in tests; that is why nothing reported this one.
 
 ## Not checked
 
