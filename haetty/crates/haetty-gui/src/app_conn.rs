@@ -137,7 +137,7 @@ impl Win {
 }
 
 fn type_tab_spec(command: &(String, Vec<String>), root: String) -> TabSpec {
-    TabSpec { program: command.0.clone(), args: command.1.clone(), cwd: Some(root), plain: true, ..TabSpec::default() }
+    TabSpec { program: command.0.clone(), args: command.1.clone(), cwd: Some(root), ..TabSpec::default() }
 }
 
 #[cfg(test)]
@@ -145,10 +145,14 @@ mod tests {
     use super::type_tab_spec;
 
     #[test]
-    fn add_a_server_opens_a_plain_shell_tab_in_the_project_root() {
+    fn add_a_server_types_into_a_shell_that_has_haettys_integration() {
         let cmd = ("my-shell".to_string(), vec!["-l".to_string()]);
         let spec = type_tab_spec(&cmd, "/work/repo".into());
-        assert!(spec.plain);
+        assert!(
+            spec.integrates(true),
+            "without it zsh gets no ZDOTDIR and its first-run screen takes the typed command"
+        );
+        assert!(!spec.integrates(false), "the person's setting still counts");
         assert_eq!(spec.program, "my-shell");
         assert_eq!(spec.args, vec!["-l"]);
         assert_eq!(spec.cwd.as_deref(), Some("/work/repo"));
