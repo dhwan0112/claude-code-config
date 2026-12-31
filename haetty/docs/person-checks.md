@@ -197,6 +197,14 @@ Git Bash) moved for stage PW to [history/2026-11-19-pm.md](history/2026-11-19-pm
     message and the uncounted start in (b) and for the Daemon row in (c); the window that presses "Restart now" for
     the 30 s in (b) and for the restart without a wait in (c). From 0.13.0 or older that window waits 15 s in both,
     which is no failure.
+44. [new, 2026-12-31] **A daemon that does not answer** (Windows and Linux; record `history/2026-12-31-hello-limit.md`).
+    The version that is started must have that change. Use a test instance and not the one you work in. Stop its `haetty
+    daemon` process without ending it (Linux: `kill -STOP PID`; Windows: Resource Monitor, "Suspend Process"), then
+    start a window of that instance. Expected: the window is empty for 30 s, then a message names the daemon's process,
+    says that nothing was ended and to try again or to end that process. Let the process go on (`kill -CONT PID`,
+    "Resume Process") and start again: the window opens as usual. For an update (as in 42, with the new version not yet
+    confirmed): after a start that ended with that message the next start goes back to the version before and the panel
+    says why.
 
 # Messages between machines (R8)
 

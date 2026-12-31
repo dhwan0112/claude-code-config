@@ -1,7 +1,7 @@
 use std::io;
 use std::time::Duration;
 
-use crate::client::ConnectError;
+use crate::client::{first_answer, hello_limit, ConnectError};
 use crate::paths::Endpoint;
 use crate::transport::{dial, Dial, Stream};
 use crate::wire::{
@@ -42,10 +42,14 @@ impl ObserverClient {
             Dial::NotRunning => return Err(ConnectError::NotRunning),
             Dial::Failed(e) => return Err(ConnectError::Io(e)),
         };
-        ObserverClient::over(stream, name)
+        ObserverClient::greet(stream, name, hello_limit(Role::Observe))
     }
 
-    pub fn over(mut stream: Stream, name: &str) -> Result<ObserverClient, ConnectError> {
+    pub fn over(stream: Stream, name: &str) -> Result<ObserverClient, ConnectError> {
+        ObserverClient::greet(stream, name, None)
+    }
+
+    fn greet(mut stream: Stream, name: &str, limit: Option<Duration>) -> Result<ObserverClient, ConnectError> {
         let hello = ClientMsg::Hello {
             magic: MAGIC,
             version: VERSION,
@@ -54,7 +58,7 @@ impl ObserverClient {
             via: Via::Direct,
         };
         write_msg(&mut stream, &hello)?;
-        match read_msg::<DaemonMsg>(&mut stream)? {
+        match first_answer(&mut stream, limit)? {
             DaemonMsg::Welcome { daemon_pid, .. } => Ok(ObserverClient { stream, daemon_pid }),
             DaemonMsg::Refused { reason } => Err(ConnectError::Refused(reason)),
             _ => Err(ConnectError::Refused("unexpected answer to Hello".into())),

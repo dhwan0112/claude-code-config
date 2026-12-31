@@ -1,0 +1,126 @@
+# 2026-12-31: a start does not wait without end for a daemon that does not answer
+
+Found while reading for the update start count (`docs/history/2026-12-31-update-start-count.md`), and built on top of
+that branch, on `windows/2026-12-31-hello-limit`. No protocol change: the messages and the protocol number are the same,
+only how long a client waits for the first answer. No protected path, no reference frame.
+
+## Cause
+
+A client's first message is `Hello`, and the daemon answers `Welcome` or `Refused`. Reaching the daemon has a limit (2 s;
+50 ms for the hooks) and so has every later request (`wait_reply`), but the read of that first answer had none. A daemon
+process that holds the pipe or socket and does not answer, because it hangs or is stopped, kept the client waiting for as
+long as it stayed like that.
+
+- A window is made before the daemon is asked, so it stayed empty.
+- For the first start after an update this start was counted, never confirmed and never ended. The start count's 120 s
+  were its only end, and every start in that time waited in the same way.
+- A `haetty` subcommand that asks the daemon did not return.
+
+## What changed
+
+- `haetty-proto` `client.rs`: `first_answer(stream, limit)` reads the answer to `Hello`. `hello_limit(role)` is 30 s
+  (`HELLO_LIMIT`) for Control, Observe, Task and View and none for Report.
+- `bridge.rs`: the bridge on another machine is a fourth reader of that answer, from that machine's daemon. It now reads
+  it with the same `hello_limit(role)` (it carries Control and Observe only) and answers a timeout with `Refused` and
+  the timeout's text, like its other refusals.
+- The limit is passed where the connection is made on this machine: `Client::connect`, `connect_with`,
+  `connect_or_spawn`, `ObserverClient::connect`, `TaskClient::connect`. `over` of the three clients, which takes a
+  connection made elsewhere (the ssh bridge, the tailnet, tests), passes none.
+- How the wait ends: a clone of the stream goes to a thread that waits for the limit or for the answer. When the limit
+  passes it shuts the stream, which ends the read. Whether the answer came in time is decided by one compare-and-swap
+  between the two, not by what the ended read returned. So an answer that arrives at the limit is either a connection
+  that works or a timeout. The thread is joined before the function returns, so no clone of the stream outlives the
+  wait and nothing delays the close of a connection later.
+- The error is `ConnectError::Io` of kind `TimedOut`. Its text names the process at the other end where the system
+  tells it (`Stream::peer_pid`: the pipe's server on Windows, the socket's peer on Linux), says that nothing was ended
+  and what to do: try again, and end that `haetty daemon` process if it stays like this (its sessions end with it).
+  haetty ends nothing itself.
+- For a window nothing else had to change: a connection error other than the refusal by an older daemon already ends
+  the start through `fatal`, which gives the start's record up and keeps its count. The next start rolls back.
+
+## Why 30 seconds
+
+- The daemon writes `Welcome` on the connection's own thread as soon as it has read `Hello`, before its main loop
+  hears of the client (`haetty-daemon` `lib.rs`). A daemon whose main loop is busy still answers.
+- What cannot be told apart from a daemon that never answers: one that is stopped (suspended, under a debugger) or a
+  machine that stands still for longer than the limit. For the first start after an update that is a rollback of a good
+  version, the kind of harm the start count was made against. Only a longer limit lowers that risk. 30 s of an empty
+  window were chosen over 10 s for that reason.
+- 30 s is below the start count's 120 s, which stays as the end for a start that hangs in another way.
+- 30 s is above the 20 s for which "Restart now" watches the process it started. So the rollback of a version whose
+  daemon does not answer comes at the next start and not from the window that restarted.
+
+## Why not the hooks
+
+- Claude Code's hooks and the API proxy connect with `connect_with` and `Role::Report`, from two protected files. A
+  limit there changes what a hook does while a daemon does not answer, so it is a decision of its own and not part of
+  this change. `limit_for` in `client.rs` is where it would be set.
+- Held by tests: the role's value; with one short limit given to the same code a Control client ends and a Report client
+  waits on until the listener drops the connection; the two hook files' only call is `connect_with` with `Role::Report`;
+  and without a limit `first_answer` does nothing but the read.
+
+## Other machines
+
+- Over ssh this side's first answer comes from the bridge, after the login on the other machine and the bridge's start.
+  That wait has no limit and gets none here: the login may ask for a passphrase, and the attempt stays "connecting"
+  until it is answered or given up (`bridges.rs`: `Link` has no time limit for an attempt).
+- What is bounded is the bridge's own wait for its daemon, which is a connection on that machine. After 30 s the bridge
+  sends `Refused` with the timeout's text. The window shows a refusal from the other side as `remote: …`
+  (`remote_refusal`), and `verdict` in `bridges.rs` stops a link on a text with `remote: ` and shows it as said, without
+  a retry. Read in the source, not run over a real ssh.
+- The two mixed pairs: a bridge with this change and a window without it get the same result, since the refusal is an
+  ordinary `Refused` message that every version shows that way. A bridge without this change and a window with it stay
+  as they were: the bridge waits without end and the attempt stays "connecting".
+- `haetty remote check` started without a window of its own (Windows) gives up after its own 30 s
+  (`WITHOUT_WINDOW_FOR`), which with the login's time comes before the bridge's refusal; its message is the one it had.
+- The tailnet connection reads the first answer with its own limit of 3 s (`tsway.rs`). Not changed.
+
+## Checked on Windows
+
+- Without the rule (the thread does not shut the stream when the limit has passed) the test of a listener that never
+  answers fails: "the wait for the answer has no end".
+- As written: `cargo fmt --check`, clippy of the workspace with all targets and warnings as errors, the 43 tests of
+  `haetty-proto` (10 new), all nine test files of `haetty-daemon` (65 tests, 1 new), the window's test files `bridge`,
+  `mcp`, `messages`, `observe`, `permission` and `wait` (44 tests), the workspace's unit tests (2194 passed, 0 failed),
+  pre-commit.
+- The new tests, in `haetty-proto` `client.rs` (`hello`):
+  - a listener that takes the connection, reads `Hello` and never answers: with a limit of 0.6 s the wait is not over
+    after half of it, ends with `TimedOut` and the text with this process's number, and the listener's own read ends;
+  - an answer in time: the call returns, and after the limit has passed a message still reaches the listener;
+  - an observing client and a task client connected with the real 30 s and dropped: the listener sees the end at once,
+    so nothing of the wait holds the connection;
+  - 24 rounds in which the answer is written exactly when the limit passes: each is a connection whose next message
+    arrives, or a timeout whose connection the listener sees ended;
+  - every role but Report has the limit, and it is 30 s;
+  - the role rule with one short limit (0.6 s) given to the code `connect_with` runs: a Control client ends with
+    `TimedOut`, a Report client beside it still waits three limits later and ends when the listener drops the
+    connection, with an error that is no timeout;
+  - the source: without a limit `first_answer` returns the read before anything else, the three `connect` paths pass
+    `hello_limit`, the three `over` pass none, and the two hook files' only call is `connect_with` with `Role::Report`.
+- In `bridge.rs`: a bridge whose daemon takes the connection and never answers ends after its limit (0.5 s in the
+  test) with `Refused` and the timeout's text, the client's side reads exactly that message, `remote_refusal` makes
+  `remote: the daemon …` of it, and the listener's own read ends. The source holds that `serve` gives `hello_limit`.
+- The rule that the compare-and-swap decides and not the read: a stream whose read waits three limits and then gives
+  a whole `Welcome` is a timeout. With the read's result deciding instead, this test fails.
+- The 24 rounds with an answer written at the limit passed five times also with the read's result deciding. They do
+  not hold that rule; they hold that neither outcome leaves a connection half open.
+- In `haetty-daemon` `tests/daemon.rs`: a connection that writes `Hello`, is shut and dropped without reading the
+  answer does not keep a daemon with a 2 s idle exit from ending.
+
+## Not checked
+
+- Linux: `haetty-proto` and `haetty-daemon` were type-checked for the Linux target from Windows (clippy, warnings as
+  errors); nothing ran. The read of the socket's peer has not run anywhere.
+- The window's other test files (`tailnet` and the rest) did not run on this change.
+- A real daemon that hangs was not made. The tests use a listener that takes the connection, reads `Hello` and does
+  not answer.
+- The whole path in a window (the message box after 30 s, and the rollback at the start after it) was not run. It is
+  person check 44.
+- A bridge over a real ssh was not run with a daemon that does not answer; the tests call the bridge's function with
+  a listener of their own.
+
+## What stays as it is
+
+- A version rolled back to shows this message only if it has this change. An older one waits without end as before.
+- A start that hangs in another way than on the daemon's first answer still holds the rollback off for 120 s.
+- A daemon that answers the greeting and then stops answering is not this case: every later request has its own limit.

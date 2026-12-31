@@ -3,12 +3,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use crate::client::{spawn_daemon, version_refusal};
+use crate::client::{first_answer, hello_limit, spawn_daemon, version_refusal, ConnectError};
 use crate::paths::Endpoint;
 use crate::transport::{dial, Dial, Stream};
-use crate::wire::{
-    read_hello, read_msg, write_msg, ClientMsg, DaemonMsg, HelloRead, Role, Secret, Via, MAGIC, VERSION,
-};
+use crate::wire::{read_hello, write_msg, ClientMsg, DaemonMsg, HelloRead, Role, Secret, Via, MAGIC, VERSION};
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum End {
@@ -52,12 +50,24 @@ fn daemon(ep: &Endpoint, start: bool) -> io::Result<Stream> {
 }
 
 pub fn serve(
+    input: impl Read + Send + 'static,
+    output: impl Write,
+    ep: &Endpoint,
+    observe: bool,
+    env: Vec<(String, String)>,
+    start: bool,
+) -> io::Result<End> {
+    carry(input, output, ep, observe, env, start, hello_limit)
+}
+
+fn carry(
     mut input: impl Read + Send + 'static,
     mut output: impl Write,
     ep: &Endpoint,
     observe: bool,
     env: Vec<(String, String)>,
     start: bool,
+    limit: impl Fn(Role) -> Option<Duration>,
 ) -> io::Result<End> {
     let (role, name) = match read_hello(&mut input)? {
         HelloRead::Version(_) => return refuse(&mut output, version_refusal()),
@@ -79,7 +89,12 @@ pub fn serve(
     };
     let via = Via::Bridge { env: Secret(env) };
     write_msg(&mut d, &ClientMsg::Hello { magic: MAGIC, version: VERSION, role, name: name.clone(), via })?;
-    let answer = read_msg::<DaemonMsg>(&mut d)?;
+    let answer = match first_answer(&mut d, limit(role)) {
+        Ok(answer) => answer,
+        Err(ConnectError::Io(e)) if e.kind() == io::ErrorKind::TimedOut => return refuse(&mut output, e.to_string()),
+        Err(ConnectError::Io(e)) => return Err(e),
+        Err(e) => return Err(io::Error::other(e.to_string())),
+    };
     write_msg(&mut output, &answer)?;
     if let DaemonMsg::Refused { reason } = answer {
         log::warn!("bridge: the daemon refused: {reason}");
@@ -116,6 +131,73 @@ pub fn serve(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::transport::Listener;
+    use crate::wire::read_msg;
+
+    #[test]
+    fn a_daemon_that_does_not_answer_the_bridge_is_a_refusal_the_window_shows() {
+        const LIMIT: Duration = Duration::from_millis(500);
+        #[cfg(windows)]
+        let ep = Endpoint(format!(r"\\.\pipe\haetty-test-bridge-silent-{}", std::process::id()).into());
+        #[cfg(unix)]
+        let ep = Endpoint(
+            std::env::var_os("HAETTY_TEST_TMP")
+                .map(std::path::PathBuf::from)
+                .unwrap_or_else(std::env::temp_dir)
+                .join(format!("bs{}", std::process::id()))
+                .join("s"),
+        );
+        let listener = Listener::bind(&ep).unwrap();
+        let (saw, seen) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let mut s = listener.accept().unwrap();
+            let hello = read_msg::<ClientMsg>(&mut s).ok();
+            let mut b = [0u8; 64];
+            let _ = saw.send((hello, s.read(&mut b).ok()));
+        });
+        let mut hello = Vec::new();
+        let said = ClientMsg::Hello {
+            magic: MAGIC,
+            version: VERSION,
+            role: Role::Control,
+            name: "gui".into(),
+            via: Via::Direct,
+        };
+        write_msg(&mut hello, &said).unwrap();
+        let mut answered = Vec::new();
+        let began = Instant::now();
+        let end = carry(io::Cursor::new(hello), &mut answered, &ep, false, vec![], false, |_| Some(LIMIT));
+        let took = began.elapsed();
+        let daemon_saw = seen.recv_timeout(Duration::from_secs(10));
+        #[cfg(unix)]
+        if let Some(dir) = ep.0.parent() {
+            let _ = std::fs::remove_dir_all(dir);
+        }
+        let Ok(End::Refused(reason)) = end else { panic!("{end:?}") };
+        assert!(took >= LIMIT, "{took:?}");
+        assert!(reason.starts_with("the daemon"), "{reason}");
+        assert!(reason.contains("did not answer within 0.5 s. Nothing was ended."), "{reason}");
+        assert_eq!(read_msg::<DaemonMsg>(&mut &answered[..]).unwrap(), DaemonMsg::Refused { reason: reason.clone() });
+        let shown = crate::client::remote_refusal(&reason);
+        assert!(shown.starts_with("remote: the daemon"), "{shown}");
+        let (hello, read) = daemon_saw.expect("the daemon's end still holds the bridge's connection");
+        assert!(
+            matches!(hello, Some(ClientMsg::Hello { via: Via::Bridge { .. }, role: Role::Control, .. })),
+            "{hello:?}"
+        );
+        assert!(matches!(read, None | Some(0)), "{read:?}");
+    }
+
+    #[test]
+    fn the_bridge_waits_for_its_daemon_as_long_as_a_window_does() {
+        let src = include_str!("bridge.rs");
+        let code = &src[..src.find("#[cfg(test)]").unwrap()];
+        assert_eq!(code.matches("carry(input, output, ep, observe, env, start, hello_limit)").count(), 1);
+        assert_eq!(code.matches("first_answer(&mut d, limit(role))").count(), 1);
+        assert_eq!(code.matches("read_msg::<DaemonMsg>(").count(), 0);
+        assert_eq!(hello_limit(Role::Control), hello_limit(Role::Observe));
+        assert_eq!(hello_limit(Role::Control), Some(crate::client::HELLO_LIMIT));
+    }
 
     #[test]
     fn a_bridged_session_gets_the_login_s_environment_without_its_terminal_variables() {

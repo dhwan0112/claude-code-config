@@ -1,5 +1,33 @@
 # Changelog
 
+## After 0.13.0, on `windows/2026-12-31-hello-limit`, not released: a start does not wait without end for a daemon that does not answer
+
+**Fixed: a window or a `haetty` command waited without end for the daemon's first answer** (found while reading for the
+update start count below, on whose branch this one stands; record `docs/history/2026-12-31-hello-limit.md`). No protocol
+change: the messages are the same, only how long the client waits for the first one.
+- A daemon process that takes the connection and then does not answer (hung or stopped) kept a new window empty for as
+  long as it stayed like that. The connection on this machine now waits **30 seconds** for the answer to its greeting.
+  Then the start ends with a message that names the daemon's process (Windows and Linux), says that nothing was ended
+  and what to do: try again, and end that process if it stays like this.
+- For an update: that end is a failed start like any other, so the start after it goes back to the version before. Until
+  now such a start held the rollback off for two minutes, and every start in that time waited as well.
+- The same 30 seconds hold for the `haetty` subcommands that ask the daemon and for the connections of tools (the
+  observing one and the one that makes tasks): they end with that message where they waited without end.
+- **Another machine over ssh:** the bridge there waits the same 30 seconds for that machine's daemon and then refuses
+  with that text. The tab's connection here then stops and shows `remote: the daemon (process …) did not answer within
+  30 s. …`, where it stayed "connecting" until you gave it up. This needs the change in the haetty on the other machine;
+  an older one there waits as before. The wait on this side for the bridge's own answer has no limit, as before: it
+  covers the login there, which may ask you something. `haetty remote check` without a window of its own still ends
+  after its own 30 seconds first.
+- Not changed: the connection of Claude Code's hooks and of the API proxy waits as before (a decision of its own). The
+  tailnet connection already had its own 3 seconds.
+
+**Known problem:**
+- A daemon that is alive and takes more than 30 seconds for its first answer (a suspended process, a debugger, a machine
+  that stands still that long) cannot be told from one that never answers. For the first start after an update that is a
+  rollback of a good version. The daemon answers the greeting before anything else it does with the connection, so a
+  busy daemon alone does not get there.
+
 ## After 0.13.0, on `windows/2026-12-31-update-start-count`, not released: an update is not rolled back by a second window or by an older daemon's refusal
 
 **Fixed: two ways in which an update rolled itself back although the new version was fine** (the person's request of

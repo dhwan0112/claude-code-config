@@ -39,6 +39,57 @@ impl From<io::Error> for ConnectError {
     }
 }
 
+pub const HELLO_LIMIT: Duration = Duration::from_secs(30);
+
+pub fn hello_limit(role: Role) -> Option<Duration> {
+    limit_for(role, HELLO_LIMIT)
+}
+
+fn limit_for(role: Role, limit: Duration) -> Option<Duration> {
+    match role {
+        Role::Report => None,
+        Role::Control | Role::Observe | Role::Task | Role::View => Some(limit),
+    }
+}
+
+const WAITING: u8 = 0;
+const ANSWERED: u8 = 1;
+const LATE: u8 = 2;
+
+fn no_answer(limit: Duration, daemon: Option<u32>) -> io::Error {
+    let who = daemon.map(|p| format!(" (process {p})")).unwrap_or_default();
+    io::Error::new(
+        io::ErrorKind::TimedOut,
+        format!(
+            "the daemon{who} did not answer within {} s. Nothing was ended. Try again; if it stays like this, end that `haetty daemon` process (its sessions end with it)",
+            limit.as_secs_f32()
+        ),
+    )
+}
+
+pub(crate) fn first_answer(stream: &mut Stream, limit: Option<Duration>) -> Result<DaemonMsg, ConnectError> {
+    let Some(limit) = limit else { return Ok(read_msg::<DaemonMsg>(stream)?) };
+    use std::sync::atomic::{AtomicU8, Ordering::SeqCst};
+    let daemon = stream.peer_pid();
+    let state = Arc::new(AtomicU8::new(WAITING));
+    let (answered, waits) = std::sync::mpsc::channel::<()>();
+    let (end, seen) = (stream.try_clone()?, state.clone());
+    let watcher = std::thread::Builder::new().name("haetty-hello-limit".into()).spawn(move || {
+        let late = waits.recv_timeout(limit) == Err(std::sync::mpsc::RecvTimeoutError::Timeout);
+        if late && seen.compare_exchange(WAITING, LATE, SeqCst, SeqCst).is_ok() {
+            end.shutdown();
+        }
+    })?;
+    let read = read_msg::<DaemonMsg>(stream);
+    let in_time = state.compare_exchange(WAITING, ANSWERED, SeqCst, SeqCst).is_ok();
+    drop(answered);
+    let _ = watcher.join();
+    if !in_time {
+        return Err(ConnectError::Io(no_answer(limit, daemon)));
+    }
+    Ok(read?)
+}
+
 struct Mirror {
     snap: Snapshot,
     claude: Option<Arc<ClaudeInfo>>,
@@ -89,20 +140,34 @@ impl Client {
     }
 
     pub fn connect_with(ep: &Endpoint, role: Role, name: &str, timeout: Duration) -> Result<Client, ConnectError> {
+        Client::connect_within(ep, role, name, timeout, HELLO_LIMIT)
+    }
+
+    fn connect_within(
+        ep: &Endpoint,
+        role: Role,
+        name: &str,
+        timeout: Duration,
+        limit: Duration,
+    ) -> Result<Client, ConnectError> {
         let stream = match dial(ep, timeout) {
             Dial::Connected(s) => s,
             Dial::NotRunning => return Err(ConnectError::NotRunning),
             Dial::Failed(e) => return Err(ConnectError::Io(e)),
         };
-        Client::over(stream, role, name)
+        Client::greet(stream, role, name, limit_for(role, limit))
     }
 
-    pub fn over(mut stream: Stream, role: Role, name: &str) -> Result<Client, ConnectError> {
+    pub fn over(stream: Stream, role: Role, name: &str) -> Result<Client, ConnectError> {
+        Client::greet(stream, role, name, None)
+    }
+
+    fn greet(mut stream: Stream, role: Role, name: &str, limit: Option<Duration>) -> Result<Client, ConnectError> {
         write_msg(
             &mut stream,
             &ClientMsg::Hello { magic: MAGIC, version: VERSION, role, name: name.into(), via: Via::Direct },
         )?;
-        let daemon_pid = match read_msg::<DaemonMsg>(&mut stream)? {
+        let daemon_pid = match first_answer(&mut stream, limit)? {
             DaemonMsg::Welcome { daemon_pid, .. } => daemon_pid,
             DaemonMsg::Refused { reason } => return Err(ConnectError::Refused(reason)),
             _ => return Err(ConnectError::Refused("unexpected answer to Hello".into())),
@@ -1005,7 +1070,7 @@ pub fn version_refusal() -> String {
     format!("remote haetty {} (protocol {VERSION})", env!("CARGO_PKG_VERSION"))
 }
 
-fn remote_refusal(reason: &str) -> String {
+pub(crate) fn remote_refusal(reason: &str) -> String {
     if reason.starts_with("remote haetty ") {
         format!("{reason}, here {}", &version_refusal()["remote ".len()..])
     } else {
@@ -1090,5 +1155,265 @@ mod disconnect {
         }
         assert_eq!(seen, Ok(Some(0)), "the daemon did not see the client go");
         assert!(later.is_err());
+    }
+}
+
+#[cfg(test)]
+mod hello {
+    use super::*;
+    use crate::transport::Listener;
+    use std::io::Read;
+    use std::sync::mpsc::channel;
+
+    const WELCOME: DaemonMsg = DaemonMsg::Welcome { version: VERSION, daemon_pid: 7 };
+    const SOON: Duration = Duration::from_secs(10);
+
+    fn endpoint(name: &str) -> Endpoint {
+        #[cfg(windows)]
+        return Endpoint(format!(r"\\.\pipe\haetty-test-hello-{name}-{}", std::process::id()).into());
+        #[cfg(unix)]
+        return Endpoint(
+            std::env::var_os("HAETTY_TEST_TMP")
+                .map(std::path::PathBuf::from)
+                .unwrap_or_else(std::env::temp_dir)
+                .join(format!("hl{name}{}", std::process::id()))
+                .join("s"),
+        );
+    }
+
+    fn tidy(ep: &Endpoint) {
+        #[cfg(unix)]
+        if let Some(dir) = ep.0.parent() {
+            let _ = std::fs::remove_dir_all(dir);
+        }
+        #[cfg(windows)]
+        let _ = ep;
+    }
+
+    fn serve(name: &str, daemon: impl FnOnce(Stream) + Send + 'static) -> Endpoint {
+        let ep = endpoint(name);
+        let listener = Listener::bind(&ep).unwrap();
+        std::thread::spawn(move || {
+            let mut s = listener.accept().unwrap();
+            let _: ClientMsg = read_msg(&mut s).unwrap();
+            daemon(s);
+        });
+        ep
+    }
+
+    fn dialed(ep: &Endpoint) -> Stream {
+        match dial(ep, Duration::from_secs(5)) {
+            Dial::Connected(s) => s,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_daemon_that_never_answers_ends_the_wait_at_the_limit_and_sees_the_client_go() {
+        const LIMIT: Duration = Duration::from_millis(600);
+        let (saw, seen) = channel();
+        let ep = serve("silent", move |mut s| {
+            let mut b = [0u8; 64];
+            let _ = saw.send(s.read(&mut b).ok());
+        });
+        let stream = dialed(&ep);
+        let (done, waits) = channel();
+        std::thread::spawn(move || {
+            let _ = done.send(Client::greet(stream, Role::Control, "t", Some(LIMIT)).map(|_| ()));
+        });
+        assert!(waits.recv_timeout(LIMIT / 2).is_err(), "the wait ended before the limit");
+        let ended = waits.recv_timeout(SOON).expect("the wait for the answer has no end");
+        let daemon_saw = seen.recv_timeout(SOON);
+        tidy(&ep);
+        let Err(ConnectError::Io(e)) = ended else { panic!("{ended:?}") };
+        assert_eq!(e.kind(), io::ErrorKind::TimedOut, "{e}");
+        let text = ConnectError::Io(e).to_string();
+        assert!(text.contains("did not answer within 0.6 s. Nothing was ended."), "{text}");
+        #[cfg(any(windows, target_os = "linux"))]
+        assert!(text.contains(&format!("the daemon (process {})", std::process::id())), "{text}");
+        assert!(
+            matches!(daemon_saw, Ok(None | Some(0))),
+            "the daemon's end still holds the connection: {daemon_saw:?}"
+        );
+    }
+
+    #[test]
+    fn an_answer_in_time_leaves_a_connection_that_still_works_after_the_limit() {
+        const LIMIT: Duration = Duration::from_secs(2);
+        let (got, gets) = channel();
+        let ep = serve("answers", move |mut s| {
+            write_msg(&mut s, &WELCOME).unwrap();
+            let _ = got.send(read_msg::<ClientMsg>(&mut s).ok());
+        });
+        let client = Client::greet(dialed(&ep), Role::Control, "t", Some(LIMIT)).unwrap();
+        std::thread::sleep(LIMIT + Duration::from_millis(500));
+        let sent = client.send(&ClientMsg::ListSessions);
+        let arrived = gets.recv_timeout(SOON);
+        tidy(&ep);
+        assert_eq!(client.daemon_pid, 7);
+        assert!(sent.is_ok(), "{sent:?}");
+        assert_eq!(arrived, Ok(Some(ClientMsg::ListSessions)));
+    }
+
+    #[test]
+    fn an_answered_greeting_keeps_nothing_that_holds_the_connection_open() {
+        let silent_after_welcome = |name: &str| {
+            let (saw, seen) = channel();
+            let ep = serve(name, move |mut s| {
+                write_msg(&mut s, &WELCOME).unwrap();
+                let mut b = [0u8; 64];
+                let _ = saw.send(s.read(&mut b).ok());
+            });
+            (ep, seen)
+        };
+        let (ep, seen) = silent_after_welcome("observer");
+        let began = Instant::now();
+        drop(crate::ObserverClient::connect(&ep, "t").unwrap());
+        let observer = seen.recv_timeout(SOON);
+        tidy(&ep);
+        let (ep, seen) = silent_after_welcome("task");
+        drop(crate::TaskClient::connect(&ep, "t").unwrap());
+        let task = seen.recv_timeout(SOON);
+        tidy(&ep);
+        assert!(SOON * 2 < HELLO_LIMIT);
+        assert!(began.elapsed() < HELLO_LIMIT, "{:?}", began.elapsed());
+        assert_eq!(observer, Ok(Some(0)), "the observer's connection stayed open for the daemon");
+        assert_eq!(task, Ok(Some(0)), "the task client's connection stayed open for the daemon");
+    }
+
+    #[test]
+    fn an_answer_that_comes_at_the_limit_is_a_working_connection_or_a_timeout() {
+        const LIMIT: Duration = Duration::from_millis(40);
+        let mut ends = (0, 0);
+        for i in 0..24 {
+            let (got, gets) = channel();
+            let ep = serve(&format!("edge{i}"), move |mut s| {
+                std::thread::sleep(LIMIT);
+                let _ = write_msg(&mut s, &WELCOME);
+                let _ = got.send(read_msg::<ClientMsg>(&mut s).is_ok());
+            });
+            let greeted = Client::greet(dialed(&ep), Role::Control, "t", Some(LIMIT));
+            let sent = greeted.as_ref().ok().map(|c| c.send(&ClientMsg::ListSessions).is_ok());
+            let arrived = gets.recv_timeout(SOON);
+            tidy(&ep);
+            match greeted {
+                Ok(_) => {
+                    assert_eq!(
+                        (sent, arrived),
+                        (Some(true), Ok(true)),
+                        "round {i}: a connection that was shut was handed out"
+                    );
+                    ends.0 += 1;
+                }
+                Err(ConnectError::Io(e)) if e.kind() == io::ErrorKind::TimedOut => {
+                    assert_eq!(arrived, Ok(false), "round {i}: the daemon's end stayed open after the timeout");
+                    ends.1 += 1;
+                }
+                Err(e) => panic!("round {i}: {e}"),
+            }
+        }
+        assert_eq!(ends.0 + ends.1, 24, "{ends:?}");
+    }
+
+    struct Late(Duration, io::Cursor<Vec<u8>>);
+
+    impl Read for Late {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            std::thread::sleep(std::mem::take(&mut self.0));
+            self.1.read(buf)
+        }
+    }
+
+    #[test]
+    fn an_answer_read_after_the_limit_is_a_timeout_although_the_read_succeeded() {
+        const LIMIT: Duration = Duration::from_millis(200);
+        let mut welcome = Vec::new();
+        write_msg(&mut welcome, &WELCOME).unwrap();
+        let mut stream = Stream::pipes(Late(LIMIT * 3, io::Cursor::new(welcome)), io::sink());
+        let began = Instant::now();
+        let answer = first_answer(&mut stream, Some(LIMIT));
+        assert!(began.elapsed() >= LIMIT * 3, "the read was not what ended the wait");
+        let Err(ConnectError::Io(e)) = answer else { panic!("{answer:?}") };
+        assert_eq!(e.kind(), io::ErrorKind::TimedOut, "{e}");
+    }
+
+    #[test]
+    fn every_role_but_report_has_the_limit() {
+        for role in [Role::Control, Role::Observe, Role::Task, Role::View] {
+            assert_eq!(hello_limit(role), Some(HELLO_LIMIT), "{role:?}");
+        }
+        assert_eq!(hello_limit(Role::Report), None);
+        assert_eq!(HELLO_LIMIT, Duration::from_secs(30));
+    }
+
+    #[test]
+    fn with_the_same_short_limit_a_control_client_ends_and_a_report_client_waits_on() {
+        const LIMIT: Duration = Duration::from_millis(600);
+        let silent = |name: &str| {
+            let (release, held) = channel::<()>();
+            let ep = serve(name, move |s| {
+                let _ = held.recv();
+                drop(s);
+            });
+            (ep, release)
+        };
+        let connect = |ep: &Endpoint, role: Role| {
+            let (done, waits) = channel();
+            let at = ep.clone();
+            std::thread::spawn(move || {
+                let dialed = Client::connect_within(&at, role, "t", Duration::from_millis(50), LIMIT);
+                let _ = done.send(dialed.map(|_| ()));
+            });
+            waits
+        };
+        let (control_at, control_release) = silent("rule-control");
+        let (report_at, report_release) = silent("rule-report");
+        let control = connect(&control_at, Role::Control);
+        let report = connect(&report_at, Role::Report);
+        let control_end = control.recv_timeout(SOON);
+        let report_early = report.recv_timeout(LIMIT * 3);
+        let _ = control_release.send(());
+        report_release.send(()).unwrap();
+        let report_end = report.recv_timeout(SOON);
+        tidy(&control_at);
+        tidy(&report_at);
+        let Ok(Err(ConnectError::Io(e))) = control_end else { panic!("{control_end:?}") };
+        assert_eq!(e.kind(), io::ErrorKind::TimedOut, "{e}");
+        assert!(report_early.is_err(), "a Report client's wait ended by itself: {report_early:?}");
+        let Ok(Err(ConnectError::Io(e))) = report_end else { panic!("{report_end:?}") };
+        assert_ne!(e.kind(), io::ErrorKind::TimedOut, "{e}");
+    }
+
+    #[test]
+    fn without_a_limit_the_answer_is_read_as_before_and_the_hooks_are_the_only_callers_without_one() {
+        let whole = include_str!("client.rs");
+        let code = &whole[..whole.find("#[cfg(test)]").unwrap()];
+        let body = &code[code.find("pub(crate) fn first_answer").unwrap()..];
+        let body = &body[..body.find("\n}\n").unwrap()];
+        let plain = body.find("let Some(limit) = limit else { return Ok(read_msg::<DaemonMsg>(stream)?) };").unwrap();
+        for later in ["peer_pid", "try_clone", "thread::Builder", "shutdown"] {
+            assert_eq!(body.matches(later).count(), 1, "{later}");
+            assert!(body.find(later).unwrap() > plain, "{later} comes before the return for a wait without a limit");
+        }
+        assert_eq!(code.matches("first_answer(&mut stream, limit)?").count(), 1);
+        assert_eq!(code.matches("Client::greet(stream, role, name, limit_for(role, limit))").count(), 1);
+        assert_eq!(code.matches("Client::connect_within(ep, role, name, timeout, HELLO_LIMIT)").count(), 1);
+        assert_eq!(code.matches("connect_within(").count(), 2);
+        assert_eq!(code.matches("Client::greet(stream, role, name, None)").count(), 1);
+        assert_eq!(code.matches("Client::greet(").count(), 2);
+        let observer = include_str!("observer.rs");
+        assert_eq!(observer.matches("ObserverClient::greet(stream, name, hello_limit(Role::Observe))").count(), 1);
+        assert_eq!(observer.matches("ObserverClient::greet(stream, name, None)").count(), 1);
+        assert_eq!(observer.matches("read_msg::<DaemonMsg>(").count(), 2);
+        let task = include_str!("taskclient.rs");
+        assert_eq!(task.matches("TaskClient::greet(stream, name, hello_limit(Role::Task))").count(), 1);
+        assert_eq!(task.matches("TaskClient::greet(stream, name, None)").count(), 1);
+        assert_eq!(task.matches("read_msg::<DaemonMsg>(").count(), 1);
+        let hook = include_str!("../../haetty-cc/src/report.rs");
+        assert_eq!(hook.matches("Client::").count(), 1);
+        assert!(hook.contains(r#"Client::connect_with(&ep, Role::Report, "hook", DIAL)"#));
+        let proxy = include_str!("../../haetty-cc/src/proxy.rs");
+        assert_eq!(proxy.matches("Client::").count(), 1);
+        assert!(proxy.contains(r#"Client::connect_with(&ep, Role::Report, "claude-proxy", dial)"#));
     }
 }

@@ -7,6 +7,7 @@ Everything the `haetty` processes share about talking to the daemon (DESIGN.md �
 `haetty bridge [--observe]` (design/14 §14.4–§14.5), run on the remote machine by `ssh HOST haetty bridge`.
 
 - Answers the client's `Hello` on its standard input and output, connects to that machine's daemon (starting it as the GUI does) with `via: Bridge` and its own environment, then copies frames both ways until either side ends.
+- The daemon's answer to the bridge's `Hello` is read with `hello_limit(role)` (30 s). A daemon that does not answer in that time is a refusal like the others: `Refused` with the timeout's text goes to the client, whose side shows it as `remote: the daemon (process …) did not answer within 30 s. …` and stops that link. A test's listener that never answers holds it.
 - A `Hello` of another version is answered with this side's versions.
 - The `Report` role is never carried; with `--observe` only `Observe` is.
 - `environment()`: the bridge's own environment (the remote login's) is what sessions it creates get. The terminal's own variables of every haetty tab (a login's `TERM`, `TMUX`, a Claude Code parent's markers) never pass.
@@ -18,7 +19,8 @@ Everything the `haetty` processes share about talking to the daemon (DESIGN.md �
 A daemon client. `RemoteSession` has the shape of `haetty_core::Session` (the same methods plus a `Receiver<SessionEvent>`), so a frontend does not care whether the session runs in-process or in the daemon (DESIGN.md §3.1, §3.6).
 
 - Frames arrive on a reader thread and are applied to a mirror of the screen; the first frame after the last `snapshot()` becomes a `Wakeup`. `snapshot()` returns the mirror and asks the daemon for the next frame (`NextFrame`), which is the backpressure.
-- `Client::connect` returns `NotRunning` when nobody listens; `connect_with` takes a dial timeout (hooks use a short one); `connect_or_spawn` starts a detached daemon (`<exe> daemon`) when none runs; `over` says hello over a connection made elsewhere; `connect_command` speaks through a command's standard input and output (`ssh … HOST haetty bridge`, design/14 §14.4) and ends the child by its PID when the client goes.
+- `Client::connect` returns `NotRunning` when nobody listens; `connect_with` takes a dial timeout (hooks use a short one); `connect_or_spawn` starts a detached daemon (`<exe> daemon`) when none runs; `over` says hello over a connection made elsewhere and waits for the answer without a limit of its own; `connect_command` speaks through a command's standard input and output (`ssh … HOST haetty bridge`, design/14 §14.4) and ends the child by its PID when the client goes.
+- The answer to `Hello` has a time limit on this machine's connection (`connect`, `connect_with`, `connect_or_spawn`, and `ObserverClient::connect`, `TaskClient::connect`): `hello_limit(role)` is `HELLO_LIMIT` (30 s) for every role but `Role::Report`, which has none (`limit_for`, which a test asks with a short limit through `connect_within`, the body of `connect_with`) (the hooks and the API proxy connect with it; whether they get one is a decision of its own, and a test holds that their two calls are the only ones and wait as before). `first_answer` reads the answer; with a limit it hands a clone of the stream to a thread (`haetty-hello-limit`) that waits for the limit or for the answer and shuts the stream when the limit passes, which ends the read. One compare-and-swap between "answered" and "late" decides the result, not what the ended read returned, so a `Welcome` that arrives at the limit is either a connection that works or a timeout, never a connection that was shut. The thread is joined before `first_answer` returns: no clone of the stream outlives the wait. The error is `ConnectError::Io` of kind `TimedOut`; its text names the process at the other end (`Stream::peer_pid`) when the system tells it, says that nothing was ended and what to do. Without a limit nothing but the read happens.
 - `is_lost` is set before the sessions' `Exited` events are sent. `heard` is when the daemon last sent anything.
 - `ping` asks for the session list without waiting: its answer only shows the link is alive (design/14 §14.8, decision 4). Answers nobody waited for are dropped first.
 - `query` (stage R3) sends without waiting; the answer comes to the callback set with `on_answer`, which runs on the reader thread. Before `on_answer` is set, answers wait among the replies. `ask` waits for the answer (tests and the command line).
@@ -63,7 +65,7 @@ The observe-only client (DESIGN.md §3.7, §6.1): what `haetty events`, `haetty 
 
 - The boundary is in the type, not only in the role: `ObserverClient` says `Hello` with `Role::Observe` and can then send only the `Request` variants: the event log, one observable session's screen, the session list, an observable session's processes and its Claude Code state (stage P5, for `haetty mcp`).
 - It has no method that takes a `ClientMsg`, no session handle and no input, create, close or settings path; nothing a caller passes can become another message. The daemon checks the role as well, so even a hand-made Observe connection cannot type (§3.7).
-- `connect` never starts a daemon. `over` is for a connection made elsewhere (a bridge: `haetty remote check`).
+- `connect` never starts a daemon and waits `hello_limit(Role::Observe)` for the answer to its `Hello`. `over` is for a connection made elsewhere (a bridge: `haetty remote check`) and has no limit of its own.
 - `events` returns the events after `cursor` that observe-only readers may see and the cursor to continue from. `follow` then calls `each` for every later event until it returns false or the daemon goes (`Ok`: the daemon ended).
 - `screen`, `processes` and `claude` give `PermissionDenied` when observing the session is off. `processes` returns the first program's id and rows without command lines (stage TM).
 - `sessions`: a session whose observing is off keeps only its `id` and `observable: false` (DESIGN.md §6.1); `observable_sessions` lists only those that allow observing, whole.
@@ -117,6 +119,7 @@ The read-only queries of a daemon about the files of its own machine (stage R3, 
 
 The connection of a tool that makes tasks (stage D1, `haetty mcp --tasks`): `TaskClient` says `Hello` with `Role::Task` and can then send only `CreateHeld`.
 
+- `connect` waits `hello_limit(Role::Task)` for the answer to its `Hello`; `over` has no limit of its own.
 - `create_held(spec, by)` makes a session that runs nothing until a Control connection starts it, and answers its id; a refusal (the daemon holds at most 8 waiting sessions) is an error.
 - Like `ObserverClient` it has no method that takes a `ClientMsg`, no input and no start; the daemon refuses every other message from `Role::Task`, and the role is refused through a bridge or the tailnet. A test checks that the source names no message beyond `Hello` and `CreateHeld`, no `Origin` and no other role.
 
@@ -130,6 +133,7 @@ Local transport (DESIGN.md §3.5): a Unix socket on Linux, a per-user named pipe
 - Windows `owner_only` gives a file an access list of one entry, full access for the current user and nothing inherited from its folder (`D:P(A;;FA;;;<sid>)`); it fails on a volume that keeps no access lists.
 - `Stream::shutdown` (or the last clone's drop) closes both directions of a TCP stream, and for `child` and `program` ends the program (`child`: by its PID; `program`: closes the input, then runs `end` once).
 - `Stream::program` is for a program somebody else started (the PTY layer, on a console of its own).
+- `Stream::peer_pid` is the process at the other end of a local stream: the pipe's server on Windows (`GetNamedPipeServerProcessId`), the socket's peer on Linux (`SO_PEERCRED`); `None` on another Unix and for every other kind of stream. It is only used to name the daemon in a message.
 
 ### `crates/haetty-proto/src/wire.rs`
 

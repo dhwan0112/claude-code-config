@@ -1,7 +1,7 @@
 use std::io;
 use std::time::Duration;
 
-use crate::client::ConnectError;
+use crate::client::{first_answer, hello_limit, ConnectError};
 use crate::paths::Endpoint;
 use crate::transport::{dial, Dial, Stream};
 use crate::wire::{read_msg, write_msg, ClientMsg, CreateSpec, DaemonMsg, Role, SessionId, Via, MAGIC, VERSION};
@@ -19,14 +19,18 @@ impl TaskClient {
             Dial::NotRunning => return Err(ConnectError::NotRunning),
             Dial::Failed(e) => return Err(ConnectError::Io(e)),
         };
-        TaskClient::over(stream, name)
+        TaskClient::greet(stream, name, hello_limit(Role::Task))
     }
 
-    pub fn over(mut stream: Stream, name: &str) -> Result<TaskClient, ConnectError> {
+    pub fn over(stream: Stream, name: &str) -> Result<TaskClient, ConnectError> {
+        TaskClient::greet(stream, name, None)
+    }
+
+    fn greet(mut stream: Stream, name: &str, limit: Option<Duration>) -> Result<TaskClient, ConnectError> {
         let hello =
             ClientMsg::Hello { magic: MAGIC, version: VERSION, role: Role::Task, name: name.into(), via: Via::Direct };
         write_msg(&mut stream, &hello)?;
-        match read_msg::<DaemonMsg>(&mut stream)? {
+        match first_answer(&mut stream, limit)? {
             DaemonMsg::Welcome { daemon_pid, .. } => Ok(TaskClient { stream, next: 0, daemon_pid }),
             DaemonMsg::Refused { reason } => Err(ConnectError::Refused(reason)),
             _ => Err(ConnectError::Refused("unexpected answer to Hello".into())),

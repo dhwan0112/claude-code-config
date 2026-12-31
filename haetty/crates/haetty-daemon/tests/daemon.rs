@@ -953,3 +953,27 @@ fn corrections_reach_the_claude_state_an_edit_is_found_by_its_id_and_a_named_che
     ctl.close(&id).unwrap();
     haetty_testkit::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_client_that_gave_up_before_reading_its_answer_is_not_kept_by_the_daemon() {
+    use haetty_proto::transport::{dial, Dial};
+    use haetty_proto::wire::{write_msg, Via, MAGIC, VERSION};
+    let dir = tmp("gave-up");
+    let (ep, daemon) = start(&dir, Duration::from_secs(2));
+    let mut s = match dial(&ep, Duration::from_secs(5)) {
+        Dial::Connected(s) => s,
+        other => panic!("{other:?}"),
+    };
+    let hello =
+        ClientMsg::Hello { magic: MAGIC, version: VERSION, role: Role::Control, name: "gui".into(), via: Via::Direct };
+    write_msg(&mut s, &hello).unwrap();
+    s.shutdown();
+    drop(s);
+    let end = Instant::now() + Duration::from_secs(20);
+    while !daemon.is_finished() {
+        assert!(Instant::now() < end, "the daemon still counts a client that gave up waiting for its answer");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    daemon.join().unwrap().unwrap();
+    haetty_testkit::remove_dir_all(&dir);
+}
