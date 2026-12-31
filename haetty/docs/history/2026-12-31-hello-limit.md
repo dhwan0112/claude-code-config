@@ -81,7 +81,36 @@ protected file is touched.
   takes the connection and does not answer, `claude` typed in a haetty tab would not start. Read from the code and
   held by the unit test of the role's wait; the proxy was not run, because running it starts the real claude. A limit
   for the role in `limit_for` would end that wait and would touch no protected file, but its effect is on the start
-  of claude and not on a hook, which is not what was approved. It waits for the person's answer.
+  of claude and not on a hook, which is not what was approved. It waited for the person's answer, which came the
+  same day: the next section.
+
+## The proxy's report has a limit of 1 s (2026-12-31, protected area, approved)
+
+The person approved, as a question of its own, a limit of about 1 s on the connection that `claude` typed in a tab
+makes to the daemon before it starts claude. The commit before this section's is that change and nothing else, in
+`crates/haetty-cc/src/proxy.rs` alone.
+
+- `report_args` hands its report to a thread (`report_within`) and goes on when the thread is done or after
+  `REPORT_LIMIT`, 1 s, whichever comes first. The report itself (`report_to`) is the code as it was: dial 50 ms,
+  `Hello` as `Role::Report` named `claude-proxy`, the arguments, a `sync` of at most 500 ms. The 1 s is around all
+  of it.
+- Why not a limit for the role in `limit_for`: that would put the watcher thread and the second handle of
+  `first_answer` into every hook's connection, on a daemon that answers too. A hook is not touched this way:
+  `report.rs`, the role's wait and every other role's limit are as they were.
+- Why 1 s: a daemon that answers is expected to do so well inside it (how long a busy daemon takes was not
+  measured), and the report then ends before the limit. With a daemon that takes the connection and is silent,
+  claude starts 1 s later than usual in place of never. Half a
+  second would drop the report of a daemon that is alive and slow for that long; the 30 s of the other roles
+  would leave a person who typed `claude` in front of nothing for half a minute.
+- What is lost at the limit: on Linux the proxy becomes claude (`exec`), the thread ends with it and that one report
+  is not made; the tab's claude then has no arguments noted for a later restart of the tab. On Windows the proxy
+  stays as claude's parent, so the thread stays too: when the daemon answers later, the report still goes out,
+  late. Both are held by the tests as far as a test can: the late report by a test, the `exec` by reading.
+- claude starts whatever the report did: `report_args` returns nothing, and none of the three functions ends the
+  process.
+
+Checked on Windows: in the commit message. No proxy was run, because a proxy that runs starts the real claude; the
+window run is person check 48.
 
 ## Other machines
 

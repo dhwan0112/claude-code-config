@@ -29,9 +29,12 @@ change: the messages are the same, only how long the client waits for the first 
   its output and the exit code are as before.)
 - Not changed: the connection of Claude Code's hooks and of the API proxy has no limit for the daemon's first answer.
   A hook ends by itself all the same, after 250 ms or 1 s, with exit code 0 and no output (measured with a listener
-  that never answers). The proxy has no such end: with a daemon that takes the connection and does not answer,
-  `claude` typed in a haetty tab does not start. That is open and waits for the person's decision. The tailnet
-  connection already had its own 3 seconds.
+  that never answers). The tailnet connection already had its own 3 seconds.
+- **Fixed: `claude` typed in a haetty tab did not start while the daemon took connections and did not answer**
+  (protected area, approved by the person as its own question). The proxy told the daemon the arguments before it
+  started claude and waited for that without end. Now it waits at most 1 s and starts claude. With a daemon that
+  answers nothing changes. At the limit that one report is late (Windows) or not made (Linux): a restart of that
+  tab may then not know the arguments its claude was started with.
 
 **Known problem:**
 - The daemon that does not answer may be one of the version before (it is found by its endpoint, not by its version).

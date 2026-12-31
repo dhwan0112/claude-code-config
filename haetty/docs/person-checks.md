@@ -213,7 +213,21 @@ Git Bash) moved for stage PW to [history/2026-11-19-pm.md](history/2026-11-19-pm
     (as in 42, with the new version not yet confirmed): after a start that ended with that message the next start
     goes back to the version before and the panel says why.
     Not part of this item: with the daemon stopped like that, a hook of Claude Code still ends by itself (250 ms or
-    1 s), and `claude` typed in a tab does not start; that second point is open (the record's "The hooks, measured").
+    1 s); `claude` typed in a tab is item 48.
+48. [new, 2026-12-31: not run] **`claude` in a tab while the daemon does not answer** (Windows; record
+    `history/2026-12-31-hello-limit.md`, "The proxy's report has a limit of 1 s"). With a build of that change run
+    as the dev instance by its own path, as in 44 (a), never the installed program. This step starts the real
+    installed claude, in that dev tab. It shows something only where the proxy reports at all: a shell tab that
+    has haetty's Claude integration (`echo %HAETTY_CLAUDE_SETTINGS%` prints a file's path), and `claude` typed
+    with no arguments; elsewhere claude starts at once, before and after this change. A stopped daemon passes no
+    keys on, so the command must be waiting in the shell before the daemon is stopped: in a `cmd` tab of the dev
+    window type `timeout /t 20 /nobreak >nul & claude` and Enter, then within those 20 s suspend the dev daemon
+    (found by its program's path, as in 44 (a)). The window shows nothing new while the daemon is stopped, so look
+    at the process list: about a second after the 20 s are over, a `claude` process (or the `node` that is claude)
+    runs under the tab's `haetty-headless.exe claude-proxy`. Before this change no such process came while the
+    daemon was stopped. Then let the daemon go on: the tab shows claude. End that claude as usual. On Linux the
+    same with `sleep 20; claude` and `kill -STOP`; there the proxy becomes claude, so look for a `claude` process
+    in place of the proxy.
 
 # Messages between machines (R8)
 
