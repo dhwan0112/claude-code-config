@@ -23,6 +23,8 @@ local branch on `main` `1732a6e9`; the push waits for the person's answer to ite
   leftovers at its next call. A version that is in use stays, with a line in the log.
 - `prune` takes a list of names to keep; `install` gives it both. `haetty install-layout prune`, which no script calls,
   now reads `pending` and gives it `previous` (found by the independent reader).
+- `update.ps1` has the two cases it did not pass through: a switch that is refused and tried again, and a clean-up with
+  versions to remove, one of them running.
 
 ## Order of deletion on Windows, measured
 
@@ -48,8 +50,11 @@ target, and `install` would have taken it as already there.
   branch among it; no test ran there.
 - When putting the old junction back fails too, there is no `current` and nothing repairs it; the CHANGELOG says what to
   type.
-- `update.ps1`, and a switch made by a haetty that itself runs through `current`: the old code removed the junction there,
-  the new one renames it.
+- `update.ps1` with the new cases was not run here. Its new helpers were, without a window, with `install-layout` in a
+  test folder: `current` held open refuses the switch and leaves everything as it was, a running old version stays whole
+  at a prune, and it goes at the next one after it has ended.
+- A switch made by a haetty that itself runs through `current`: the old code removed the junction there, the new one
+  renames it. `update.ps1` does this.
 - A real update with a running daemon of an old version was not seen; the tests use version folders in the test folder
   and a copy of the system's shell as the running program.
 - A leftover `current.new.PID` or `current.old.PID` of another process is not removed. It is no version and does no harm.
