@@ -812,7 +812,8 @@ HAETTY_TEST_TMP=/tmp/haetty-test tools/test-check-test-portability.sh
 Self-test of `tools/check-waits.sh` in a throwaway repository of the test run:
 
 - a loop that waits for a process found by its name or command line fails (the waiting shell's own command line holds the pattern: 2026-12-02 and P6, 15 h); a bare `wait` fails; a wait by PID or a child lookup by parent PID passes;
-- in a `.ps1` every wait without a time limit fails (RULES #139: `.WaitForExit()` and `.WaitOne()` without a time, `Wait-Process` and `Wait-Job` without `-Timeout`, `Start-Process -Wait`, `Receive-Job -Wait`) and the same wait with its limit passes.
+- in a `.ps1` every wait without a time limit fails (RULES #139: `.WaitForExit()` and `.WaitOne()` without a time, `Wait-Process` and `Wait-Job` without `-Timeout`, `Start-Process -Wait`, `Receive-Job -Wait`) and the same wait with its limit passes;
+- outside a git repository `check-waits.sh` answers 2 (`check-comments.sh` does too): both read the file list from git, and an empty list is no pass.
 
 ```text
 HAETTY_TEST_TMP=/tmp/haetty-test tools/test-check-waits.sh
