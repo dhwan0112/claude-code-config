@@ -117,7 +117,7 @@ Most GUI scripts set `HAETTY_E2E_QUIET=1` and run on a desktop of their own whil
 others (`windows/tabs.ps1`, `windows/settings.ps1`) drive a real haetty window with SendInput (`SendKeys`). The scripts
 start haetty with its notices off: `--notifications false`, which `Start-Quiet` adds, or `notifications = false` in the test
 settings where the option does not reach (`haetty ssh`, a restart after an update, a window that haetty opens for a moved
-tab).
+tab). `windows/settings.ps1`, `windows/soak.ps1` and the second window of `windows/themes.ps1` do not yet.
 After a run, `windows/terminal-starts.ps1 -Since <its start>` reads the Windows log for starts of Windows Terminal, which a
 console program started without a console brings up even from a hidden desktop: exit 0 none, 1 found, 2 not known (the log
 no longer reaches back that far). It only reads, without administrator rights. Copy
