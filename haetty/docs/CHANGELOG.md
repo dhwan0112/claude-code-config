@@ -1,5 +1,17 @@
 # Changelog
 
+## After 0.13.0, not on `main` yet: a remote tab whose program ended
+
+**Fixed: when a remote tab's program ended with exit code 255, Enter opened a shell on this computer in its place, so
+what you typed next ran here. The tab now stays ended.** It says `[exited 255]` like any other code, not "connection
+lost", and Devices no longer calls that host lost.
+
+**Fixed: after a dropped connection came back, a remote tab whose program had already ended ran it again, a finished
+`git pull` included.** The tab now shows the last screen and the exit code, also when the program ended during the drop.
+A remote shell that was still running starts again only when the host no longer has its session, as before; a remote Pull
+or Fetch tab never does, and like a local one it is not kept in the tab set. Record
+`docs/history/2026-12-31-reconnect-host.md`.
+
 ## After 0.13.0, on `main`, not released: Backspace inside a Hangul syllable (Windows)
 
 **Fixed: a key the IME took was also sent to the program** (the person's report of 2026-12-29: "백스페이스도 조금 이상함
