@@ -50,7 +50,7 @@ function Version-Of([string]$File) { ((Run-Exe $File @("--version")).out).Trim()
 
 $dying = "$W\haetty-0.90.2.exe"
 $src = 'public static class P { public static int Main(string[] a) { if (a.Length > 0 && a[0] == "--version") { System.Console.WriteLine("haetty 0.90.2 (commit cccccccccccc, built 2026-11-20, instance stable)"); return 0; } return 3; } }'
-& (Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\powershell.exe") -NoProfile -Command "Add-Type -TypeDefinition '$src' -OutputAssembly '$dying' -OutputType ConsoleApplication" 2>&1 | Out-Null
+& (Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\powershell.exe") -NoProfile -Command "Add-Type -TypeDefinition '$src' -OutputAssembly '$dying' -OutputType WindowsApplication" 2>&1 | Out-Null
 if ((Test-Path $dying) -and (Version-Of $dying) -match "0\.90\.2 \(commit cccccccccccc") { Ok "the stand-in for 0.90.2 (ends at once) was made" } else { Bad "stand-in 0.90.2" "not built" }
 
 function Release([string]$Ver, [string]$Commit, [string]$Binary) {
@@ -74,7 +74,7 @@ function Stop-Server {
 for ($i = 0; $i -lt 100 -and -not (Test-Path "$W\srv\port"); $i++) { Start-Sleep -Milliseconds 100 }
 if (-not (Test-Path "$W\srv\port")) { Stop-Server; try { $srvProc.Dispose() } catch {}; Bad "release server" "no port file in $W\srv"; Total "update.ps1"; exit 1 }
 $port = (Get-Content "$W\srv\port").Trim()
-[IO.File]::WriteAllText("$W\cfg\config", "update-url = https://localhost:$port/r`n")
+[IO.File]::WriteAllText("$W\cfg\config", "notifications = false`nupdate-url = https://localhost:$port/r`n")
 
 $Seeds = 1..4 | ForEach-Object { "0.89.$_-eeeeeeeeeeee" }
 New-Item -ItemType Directory -Force "$W\seed" | Out-Null
@@ -149,7 +149,7 @@ function Take-Window([int]$Id) {
     $script:Gui.MainWindowHandle -ne 0
 }
 function Start-Window([string]$File, [string[]]$Program) {
-    $al = @("--cols", "90", "--rows", "20") + $Program
+    $al = @("--notifications", "false", "--cols", "90", "--rows", "20") + $Program
     $win = if ($script:Quiet) { Start-Quiet (@($File) + $al) $W } else { Start-Process -FilePath $File -ArgumentList $al -WorkingDirectory $W -PassThru }
     [void]$win.Handle
     $script:Held.Add($win)

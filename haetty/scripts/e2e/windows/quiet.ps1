@@ -25,8 +25,14 @@ public static class QuietDesk {
 "@
 function Quiet-Line([string[]]$Words) { ($Words | ForEach-Object { if ($_ -eq "" -or $_ -match '[\s"]') { '"' + ($_ -replace '"', '\"') + '"' } else { $_ } }) -join ' ' }
 function Quiet-Desktop { "haetty-e2e-quiet-$PID" }
+function Notices-Off([string[]]$Words) {
+    $first = "$($Words | Select-Object -Skip 1 -First 1)"
+    if ((Split-Path -Leaf $Words[0]) -notmatch '^haetty.*\.exe$' -or $first -eq "ssh" -or $Words -contains "--notifications") { return $Words }
+    $head = if ($first -eq "gui") { 2 } else { 1 }
+    @($Words | Select-Object -First $head) + @("--notifications", "false") + @($Words | Select-Object -Skip $head)
+}
 function Start-Quiet([string[]]$Words, [string]$Cwd) {
-    $p = Get-Process -Id ([QuietDesk]::Start((Quiet-Line $Words), $Cwd, (Quiet-Desktop), 0)); [void]$p.Handle
+    $p = Get-Process -Id ([QuietDesk]::Start((Quiet-Line (Notices-Off $Words)), $Cwd, (Quiet-Desktop), 0)); [void]$p.Handle
     Write-Host "INFO quiet: the window runs on the desktop $(Quiet-Desktop), never the one in use; the desktop in use gets no key or pointer input"
     $p
 }
