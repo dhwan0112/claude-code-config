@@ -602,12 +602,10 @@ impl Win {
     }
 
     pub(super) fn update_tick(&mut self, now: Instant) -> Option<Instant> {
-        if let Some(t) = self.updater.confirm_at {
-            if now >= t {
-                haetty_update::state::confirm(&crate::updater::dir());
-                log::info!("update: this version stayed up; kept");
-                self.updater.confirm_at = None;
-            }
+        if crate::updater::confirms_now(self.updater.confirm_at, now, self.quit.is_some()) {
+            haetty_update::state::confirm(&crate::updater::dir());
+            log::info!("update: this version stayed up; kept");
+            self.updater.confirm_at = None;
         }
         let allowed = self.cfg.update_check && crate::updater::may_check(&self.updater.form);
         if self.updater.due(now, allowed) == Some(true) {

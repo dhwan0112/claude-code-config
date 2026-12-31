@@ -617,13 +617,30 @@ fn forgive_named_program(dir: &Path, me: &str, this: Option<state::Proc>) -> Cou
     }
 }
 
+fn named_program_mistake(
+    dir: &Path,
+    me: &str,
+    this: Option<state::Proc>,
+    named: bool,
+    error: &str,
+    program: &str,
+    env: &[(String, String)],
+) -> Option<Counted> {
+    named_program_not_started(named, error, named && named_program_missing(program, env))
+        .then(|| forgive_named_program(dir, me, this))
+}
+
 pub fn named_program_failed(named: bool, error: &str, program: &str, env: &[(String, String)]) {
-    if !named_program_not_started(named, error, named && named_program_missing(program, env)) {
-        return;
-    }
     let Some(me) = my_name(&form()) else { return };
-    let counted = forgive_named_program(&dir(), &me, this_process());
-    log::warn!("start: the program named on the command line could not be started; this start's count: {counted:?}");
+    if let Some(counted) = named_program_mistake(&dir(), &me, this_process(), named, error, program, env) {
+        log::warn!(
+            "start: the program named on the command line could not be started; this start's count: {counted:?}"
+        );
+    }
+}
+
+pub fn confirms_now(at: Option<Instant>, now: Instant, quitting: bool) -> bool {
+    !quitting && at.is_some_and(|t| now >= t)
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -829,10 +846,10 @@ pub fn still_running(
 #[cfg(test)]
 mod tests {
     use super::{
-        asked_by_a_window, daemon_version, ended_within, forgive_named_program, is_haetty, is_running, layout,
-        named_program_missing, named_program_not_started, newer_current, no_daemon_for_this_version, older_daemon,
-        older_daemon_text, refused_start, restart_wait, roll_back, state, still_running, this_process, Counted, Form,
-        Older, RESTART_WAIT,
+        asked_by_a_window, confirms_now, daemon_version, ended_within, forgive_named_program, is_haetty, is_running,
+        layout, named_program_missing, named_program_mistake, named_program_not_started, newer_current,
+        no_daemon_for_this_version, older_daemon, older_daemon_text, refused_start, restart_wait, roll_back, state,
+        still_running, this_process, Counted, Form, Older, RESTART_WAIT,
     };
     use haetty_proto::client::ConnectError;
     use haetty_proto::{SessionInfo, SessionState};
@@ -1297,6 +1314,60 @@ mod tests {
         haetty_testkit::remove_dir_all(&d);
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn the_one_call_takes_the_count_back_only_for_a_named_program_that_the_lookup_does_not_find() {
+        let d = haetty_testkit::run_dir("update-named-call");
+        let bin = d.join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::write(bin.join("there.cmd"), "").unwrap();
+        let var = |k: &str, v: &str| (k.to_string(), v.to_string());
+        let env = vec![var("PATH", &bin.display().to_string()), var("PATHEXT", ".COM;.EXE;.BAT;.CMD")];
+        const WHY: &str = "cannot start \"nosuch-qz\": program not found";
+        assert!(WHY.starts_with(haetty_daemon::CANNOT_START));
+        let call = |named: bool, error: &str, program: &str| {
+            watched(&d);
+            named_program_mistake(&d, NEWER, Some(ONE), named, error, program, &env)
+        };
+        assert_eq!(call(true, WHY, "nosuch-qz"), Some(Counted::TakenBack));
+        assert!(!state::fail_start(&d, NEWER, ONE), "nothing is left to count");
+        assert_eq!(call(true, WHY, "there"), None, "the lookup finds it: this failure is not the caller's word");
+        assert!(state::fail_start(&d, NEWER, ONE), "so the start stays counted");
+        assert_eq!(call(false, WHY, "nosuch-qz"), None, "not named on the command line");
+        assert!(state::fail_start(&d, NEWER, ONE), "so the start stays counted");
+        assert_eq!(call(true, "attach refused", "nosuch-qz"), None, "another failure");
+        assert!(state::fail_start(&d, NEWER, ONE), "so the start stays counted");
+        haetty_testkit::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_window_that_is_ending_confirms_no_update() {
+        let now = Instant::now();
+        let due = Some(now - Duration::from_secs(1));
+        assert!(confirms_now(due, now, false));
+        assert!(confirms_now(Some(now), now, false));
+        assert!(!confirms_now(due, now, true), "a window whose first tab failed has not stayed up");
+        assert!(!confirms_now(Some(now + Duration::from_secs(1)), now, false));
+        assert!(!confirms_now(None, now, false));
+        let panel = production("app_settings.rs");
+        assert!(
+            panel.contains("if crate::updater::confirms_now(self.updater.confirm_at, now, self.quit.is_some()) {"),
+            "the tick asks with the window's own end"
+        );
+        let app = production("app.rs");
+        let wait = &app[app.find("    fn about_to_wait(").unwrap()..];
+        let wait = &wait[..wait.find("\n    }\n").unwrap()];
+        let (tick, ends) = (wait.find("win.tick()").unwrap(), wait.find("win.quit.take()").unwrap());
+        assert!(tick < ends, "an end that the tick decided is seen before the window waits again");
+        assert!(wait.contains("if win.quit.is_none() {"), "a window that is ending does not tick first");
+        assert_eq!(wait.matches("win.tick()").count(), 1);
+        let ticking = &app[app.find("    fn tick(&mut self) -> Option<Instant> {").unwrap()..];
+        assert!(
+            ticking.find("=> self.start_pending(),").unwrap() < ticking.find("self.update_tick(now)").unwrap(),
+            "the start that can end the window runs before the update's tick"
+        );
+    }
+
     #[test]
     fn a_first_tab_that_fails_without_a_named_program_still_counts_as_a_failed_start() {
         let d = haetty_testkit::run_dir("update-own-program");
@@ -1332,7 +1403,13 @@ mod tests {
         let fallback = body.find("if self.tabs.is_empty() {").unwrap();
         assert!(named < asked && asked < fallback, "the tab opened because a program was named");
         let own = production("updater.rs");
-        assert_eq!(callers(&own, "forgive_named_program("), ["named_program_failed"]);
+        assert_eq!(callers(&own, "forgive_named_program("), ["named_program_mistake"]);
+        assert_eq!(callers(&own, "named_program_mistake("), ["named_program_failed"]);
+        assert!(
+            own.contains("named_program_mistake(&dir(), &me, this_process(), named, error, program, env)"),
+            "handed on in the order it came"
+        );
+        assert_eq!(callers(&own, "named_program_missing(program, env)"), ["named_program_mistake"]);
         assert_eq!(callers(&own, "state::forgive_start("), ["take_back_start", "forgive_named_program"]);
         assert_eq!(callers(&app, "start_tabs("), ["create", "start_pending"], "both ways to the first tab");
     }

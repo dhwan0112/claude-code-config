@@ -3964,6 +3964,10 @@ impl ApplicationHandler<UserEvent> for App {
 
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
         let Some(win) = self.win.as_mut() else { return };
+        let mut next = None;
+        if win.quit.is_none() {
+            next = win.tick();
+        }
         if let Some(code) = win.quit.take() {
             win.window_quits();
             win.panel_prog_end(crate::panelview::Situation::Quit);
@@ -3972,7 +3976,7 @@ impl ApplicationHandler<UserEvent> for App {
             el.exit();
             return;
         }
-        el.set_control_flow(match win.tick() {
+        el.set_control_flow(match next {
             Some(t) => ControlFlow::WaitUntil(t),
             None => ControlFlow::Wait,
         });

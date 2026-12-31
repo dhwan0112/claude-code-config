@@ -76,6 +76,32 @@ program exist?
 Everything else about such a call is as it was: no usable window, the error in the log (and in the message where
 `fatal` shows one), exit code 1.
 
+### After the independent run (2026-12-31)
+
+The independent run on Windows passed the three facts and found two things.
+
+- **The line that puts the facts together had no test.** In `named_program_failed`, `named` in the place of
+  `missing`, or `true` in the place of `named`, left all 35 tests passing, and a copy built with the first did not
+  count a version that can open no tab when it was started as `cmd.exe /k`: that version was not rolled back. The
+  line is now `named_program_mistake(dir, me, this, named, error, program, env)`, which a test calls with a pending
+  update in a folder of its own: a named program that the lookup does not find takes the count back; one that the
+  lookup finds, one that was not named, and another error leave the start counted. Each of the two swaps fails it.
+  `named_program_failed` only finds the folder and the name and hands its arguments on in the order they came; a
+  test reads that line.
+- **A window whose first tab failed did not end at once, and was confirmed as good.** Where the tabs open after the
+  first frame (Windows), `start_pending` runs inside `tick` and sets the window's end there; `about_to_wait` looked
+  for an end only before the tick, so the end was seen at the next wake. With nothing else to wake the window that
+  was the 20 s of the update's confirmation: the tick confirmed the update ("this version stayed up; kept") and the
+  window then ended with code 1, 22 to 26 s after its start. A new version that can open no tab was so confirmed
+  and never rolled back. Measured on a desktop of its own, where no event comes; on the desktop in use a pointer or
+  focus event can end it sooner, which was not measured. The same code is in `1732a6e9` and in `58d86875`.
+  Two changes, both: `about_to_wait` looks for the end after the tick as well, so the window ends in the same turn;
+  and `update_tick` confirms only through `updater::confirms_now(at, now, quitting)`, which is false for a window
+  that is ending.
+
+Known: on a `main` that has `58d86875` but not this commit, a new version that can open no tab is still confirmed
+after 20 s when nothing wakes its window.
+
 ## What is deliberately not forgiven
 
 - The same answer without a named program: the default shell, a profile or `new-tab-program` from the config file.
@@ -98,6 +124,10 @@ program. On Linux and macOS nothing is forgiven yet, so `haetty lisst` in the fi
 See the commit message for the runs. The rule and the count before and after are unit tests of `haetty-gui`; a test of
 `haetty-daemon` asks a running daemon to start a program that does not exist, once by path and once by name, and
 reads the answer's beginning.
+
+After the independent run: the unit tests named above, each shown to fail without its rule (the commit message has
+the stages). No window was run for the second point by this change's author; the independent run repeats its 22 to
+26 s case on the new commit.
 
 ## Not checked
 

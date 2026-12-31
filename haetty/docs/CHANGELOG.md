@@ -22,6 +22,12 @@ it was.
   daemon looks from its own folder there; an empty entry, as in a path that ends with `;`, is passed over), and when
   something of that name is there that is no plain file (a Store app's alias, a folder). A wrong guess on that side
   costs one more rollback, never a version that cannot be left.
+- **Fixed: a new version that can open no tab was kept as good** (Windows; in 0.11.0 to 0.13.0 and on `main` too). A
+  window whose first tab failed ended only at its next wake, which with nothing else going on was the update's
+  20 s mark: it confirmed the update and then ended. Now the window ends in the same turn, and a window that is
+  ending confirms nothing, so the start stays counted and the next start goes back.
+- The line that joins the three facts has a test of its own; before, two of its arguments could be swapped with all
+  tests passing.
 - **What counts as before:** a first tab that fails with the default shell or with the program the config file names;
   every other error of a start; and a named program that did start and ended at once, so that the window closed
   within 20 seconds (`haetty true`; on Windows `haetty help`, because `help.exe` exists). That last case is not part

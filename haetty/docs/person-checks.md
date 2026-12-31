@@ -198,13 +198,17 @@ Git Bash) moved for stage PW to [history/2026-11-19-pm.md](history/2026-11-19-pm
     the 30 s in (b) and for the restart without a wait in (c). From 0.13.0 or older that window waits 15 s in both,
     which is no failure.
 45. [new, 2026-12-31] **A word that is no program does not roll an update back** (Windows; on Linux the start is
-    still counted and `starts` stays 1; record
-    `history/2026-12-31-start-by-word.md`). The new version must have that change. Install an update and, as the
-    first start of the new version, run it from a terminal with a word that is neither a subcommand nor a program,
-    for example `haetty lisst --help`. Expected: no usable window, exit code 1, and `update/pending` in the state
-    folder still there with `starts=0`. Then start haetty normally: the new version opens, the panel shows no
-    rollback note, and `pending` is gone 20 s later. For comparison, and not a failure of this item: `haetty true`
-    (a program that ends at once) as the first start is still counted, and the start after it goes back.
+    still counted and `starts` stays 1; record `history/2026-12-31-start-by-word.md`). Two parts.
+    (a) With a build of that change, never the installed program: in PowerShell `$env:HAETTY_INSTANCE = "dev"; &
+    "<the build's folder>\haetty.exe" lisst --help`, a word that is neither a subcommand nor a program. Expected:
+    no usable window, and the call ends with exit code 1 within a few seconds, not after 20. The bare word
+    `haetty` is the installed one and must not be used for this part.
+    (b) Only after a release, on the installed haetty, by the person; it can roll the install back. Install an
+    update and, as the first start of the new version, run the installed haetty from a terminal with such a
+    word. Expected: no usable window, exit code 1, and `update/pending` in the state folder still there with
+    `starts=0`. Then start it normally: the new version opens, the panel shows no rollback note, and `pending`
+    is gone 20 s later. For comparison, and not a failure of this item: `true` (a program that ends at once) as
+    the first start is still counted, and the start after it goes back.
 
 # Messages between machines (R8)
 
