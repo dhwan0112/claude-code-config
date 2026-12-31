@@ -39,6 +39,7 @@ connection can hold the pipes.
 | `updater.rs` `start_with_my_arguments`, `relaunch` | `haetty.exe` hands over to another version of itself and ends; no connection is made in it |
 | `updater.rs` `restart_after_close` (two) | runs after the window has closed; its connections are ended by then |
 | `haetty-update` `flow.rs` `run_version` | `haetty --version`: ends at once |
+| `links.rs` `open_default` (`ShellExecuteW`, a clicked link on Windows) | whether the started program gets the pipe ends is not known; the call can take long, so the lock is not held around it |
 | `run.rs`, `mcp.rs` `admin`, `mergecli.rs`, `orchcli.rs` `slot_run` | commands of the command line, in a process that makes no connection of the window |
 | `haetty-cc` `proxy.rs`, `haetty-headless` `shim.rs` | a process of its own, which starts one program |
 | `app.rs` `notify`, `titlebar.rs`, `tailnet_setup.rs`, `githubs.rs` `Tree::end` (`kill`), `haetty-proto` `client.rs` (the plain one) | Unix only; `Console::start` is Windows only |
