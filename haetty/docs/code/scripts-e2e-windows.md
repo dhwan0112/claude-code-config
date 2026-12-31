@@ -353,6 +353,7 @@ Finds, holds and ends processes that the calling script started. Dot-sourced by 
 - `Hold-Process ID [SINCE] [-Path EXE]`: opens the process, keeps its handle (its number cannot be given out again while it is held), then checks on that object that it runs, started no earlier than SINCE (default: the calling script's own start) and is EXE. Windows gives no path for a process that has only just started, so with `-Path` it waits up to about 2 s for one. Nothing when a check fails or something cannot be read.
 - `Hold-Listed ROW`: the same for a `Win32_Process` row, and the start time has to be the row's.
 - `Hold-Children PROCESS ROWS`: the processes of ROWS whose parent number is PROCESS's and that started no earlier than it. PROCESS's handle has to be held since before ROWS were read.
+- `Test-Under FILE FOLDER`, `Hold-Under FOLDER [SINCE]`: whether FILE lies below FOLDER (both made whole, a `\\?\` in front left out, compared up to and with the `\` after FOLDER, so `run2` is not in `run`; a drive's root or a path that is not whole is never a FOLDER), and the running processes whose executable does, each held by `Hold-Listed`. It throws when the process list cannot be read, so that "none" is never a guess.
 - `Stop-Held PROCESSES`, `Stop-HeldTree PROCESS`: end the held objects; the second also everything below, and looks a second time for what was starting meanwhile.
 
 ### `scripts/e2e/windows/quiet.ps1`
@@ -739,7 +740,7 @@ pwsh -NoProfile -File scripts\e2e\windows\tailnet.ps1 -Exe C:\...\release\haetty
 
 ### `scripts/e2e/windows/test-own.ps1`
 
-Self-test of `own.ps1` with `cmd.exe` and `ping.exe`; no haetty, no window, no input. An older process whose row carries the parent number of a held one is refused.
+Self-test of `own.ps1` with `cmd.exe` and `ping.exe`; no haetty, no window, no input. An older process whose row carries the parent number of a held one is refused. Copies of `cmd.exe` in two folders of the test root (`run`, `run2`) show that `Hold-Under` takes the first folder's programs only.
 
 ```text
 pwsh -NoProfile -File scripts\e2e\windows\test-own.ps1
@@ -845,6 +846,7 @@ pwsh -File update.ps1 -Old C:\...\haetty-0.90.0.exe -New C:\...\haetty-0.90.1.ex
 - The haetty window must stay in the foreground while it runs.
 - Exit code: the number of failed checks; an error of the script counts as one. A run that did not reach its end (an error, or `Keys` leaving with `exit`) keeps its run folder, also when no check had failed, and its last TOTAL line says `stopped before its end`.
 - The restarted window's PID is read from the log line "restart: ... started (pid N)", never by name. Every window this run started or took over, and every daemon the log names, is held through `Hold-Process` (verifying start time and a path inside this run's folder on the held handle) and stopped through that held handle at the end, whatever way the script ends (`Keys` of `lib.ps1` leaves with `exit` when the focus is lost or somebody types); only processes whose executable lies in this run's folder are stopped.
+- After that, every process whose executable lies in this run's folder is looked for by path (`Hold-Under`). One that is still there is ended by its held handle and is a failed check all the same, with its number, start time, parent, and whether `gui.log` named it. A run without a failed check then removes its folder; a folder that cannot be removed is a failed check, and TOTAL counts both.
 - The Start menu shortcut is made as `install-stable.ps1` makes it, in the run's own APPDATA, naming `current\haetty.exe`. `Run-Exe` reads a program's stdout through a pipe of its own (haetty.exe is a GUI-subsystem program); one still running after 120 s is ended and counts as a failed check.
 
 ### `scripts/e2e/windows/start-folder.ps1`
