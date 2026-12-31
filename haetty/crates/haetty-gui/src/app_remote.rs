@@ -514,7 +514,8 @@ impl Win {
     pub(super) fn link_lost(&mut self, host: &str) {
         if let Some(k) = self.links.iter().position(|l| l.host == host) {
             if matches!(self.links[k].state, State::Up) {
-                self.links[k].lost(Instant::now());
+                let now = Instant::now();
+                self.links[k].lost(now);
                 let kept = self.host_tasks.get(host).map_or(0, Vec::len);
                 if kept > 0 {
                     log::info!(
@@ -522,11 +523,7 @@ impl Win {
                         crate::hosts::short(host)
                     );
                 }
-                log::info!(
-                    "remote {}: connection lost, the next try in {} s",
-                    crate::hosts::short(host),
-                    bridges::backoff(self.links[k].tries).as_secs()
-                );
+                log::info!("remote {}: {}", crate::hosts::short(host), self.links[k].lost_text(now));
             }
         }
         for t in self.tabs.iter_mut().filter(|t| !t.is_desktop()) {

@@ -227,7 +227,7 @@ pub enum Command {
     Bridge { observe: bool },
     RemoteCheck { host: String },
     RemoteInstall { host: String, activate: bool },
-    RemoteTailnetSetup,
+    RemoteTailnetSetup { uninstall: bool },
     Tailnet(Vec<String>),
     SshList { json: bool },
     Daemon,
@@ -457,8 +457,9 @@ fn parse_command(args: Vec<String>) -> Result<Command, String> {
             [c, a, h] if c == "install" && a == "--activate" && !h.starts_with('-') => {
                 Ok(Command::RemoteInstall { host: h.clone(), activate: true })
             }
-            [c] if c == "tailnet-setup" => Ok(Command::RemoteTailnetSetup),
-            _ => Err("usage: haetty remote check HOST | haetty remote install HOST [--activate] | haetty remote tailnet-setup"
+            [c] if c == "tailnet-setup" => Ok(Command::RemoteTailnetSetup { uninstall: false }),
+            [c, u] if c == "tailnet-setup" && u == "--uninstall" => Ok(Command::RemoteTailnetSetup { uninstall: true }),
+            _ => Err("usage: haetty remote check HOST | haetty remote install HOST [--activate] | haetty remote tailnet-setup [--uninstall]"
                 .into()),
         },
         Some("transfer") => transfer::parse_cli(&args[1..]).map(Command::Transfer),
@@ -1077,15 +1078,10 @@ fn main() {
             let mut input = asks::if_answerable();
             std::process::exit(transferrun::cli(&t, &c, input.as_mut().map(|i| i as &mut dyn std::io::BufRead)))
         }
-        Command::RemoteTailnetSetup => {
+        Command::RemoteTailnetSetup { uninstall } => {
             init_log(None);
-            if !tailnet_setup::SUPPORTED {
-                #[cfg(windows)]
-                windows_console(false);
-                std::process::exit(tailnet_setup::run(&mut std::io::empty(), &mut std::io::stdout()))
-            }
             let mut input = asks::gate("remote tailnet-setup");
-            std::process::exit(tailnet_setup::run(&mut input, &mut std::io::stdout()))
+            std::process::exit(tailnet_setup::run(&mut input, &mut std::io::stdout(), uninstall))
         }
         Command::SshList { json } => {
             init_log(None);
@@ -1322,6 +1318,13 @@ mod tests {
     fn implemented_subcommands_come_first() {
         assert!(matches!(parse_command(vec!["daemon".into()]), Ok(Command::Daemon)));
         assert!(matches!(parse_command(vec!["status".into()]), Ok(Command::Status { json: false })));
+        let setup = |a: &[&str]| parse_command(a.iter().map(|s| s.to_string()).collect());
+        assert!(matches!(setup(&["remote", "tailnet-setup"]), Ok(Command::RemoteTailnetSetup { uninstall: false })));
+        assert!(matches!(
+            setup(&["remote", "tailnet-setup", "--uninstall"]),
+            Ok(Command::RemoteTailnetSetup { uninstall: true })
+        ));
+        assert!(setup(&["remote", "tailnet-setup", "--bogus"]).is_err());
         assert!(parse_command(vec!["wait".into(), "pid".into(), "7".into()]).is_ok());
         let bad_timeout = vec!["wait".into(), "--timeout".into(), "x".into(), "pid".into(), "7".into()];
         assert!(parse_command(bad_timeout).unwrap_err().starts_with("error: usage"));

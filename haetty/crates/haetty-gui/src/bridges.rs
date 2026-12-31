@@ -17,6 +17,7 @@ pub const LOST_LINE: &str = "connection lost · reconnecting";
 pub const PING_EVERY: Duration = Duration::from_secs(15);
 pub const SILENT: Duration = Duration::from_secs(45);
 const STEPS: [u64; 6] = [1, 2, 4, 8, 16, 30];
+pub const STEADY: Duration = Duration::from_secs(10);
 
 pub fn backoff(tries: u32) -> Duration {
     Duration::from_secs(STEPS[(tries as usize).min(STEPS.len() - 1)])
@@ -73,6 +74,8 @@ pub struct Link {
     pub client: Option<Arc<Client>>,
     pub state: State,
     pub tries: u32,
+    pub quick: u32,
+    pub up_since: Instant,
     pub prompt: String,
     pub open: bool,
     pub gen: u64,
@@ -98,6 +101,8 @@ impl Link {
             client: None,
             state: State::Lost { next: Instant::now() },
             tries: 0,
+            quick: 0,
+            up_since: Instant::now(),
             prompt: String::new(),
             open: false,
             gen: 0,
@@ -186,11 +191,18 @@ impl Link {
     }
 
     pub fn lost(&mut self, now: Instant) {
+        let was_up = matches!(self.state, State::Up);
         self.relay = None;
         self.client = None;
         self.drop_attempt();
+        if was_up && now.saturating_duration_since(self.up_since) >= STEADY {
+            self.quick = 0;
+        }
         if !matches!(self.state, State::Stopped(_)) {
-            self.state = State::Lost { next: now + backoff(self.tries) };
+            self.state = State::Lost { next: now + backoff(self.tries + self.quick) };
+            if was_up {
+                self.quick += 1;
+            }
         }
     }
 
@@ -223,11 +235,13 @@ impl Link {
         self.open = false;
         self.tty = None;
         self.pinged = Instant::now();
+        self.up_since = self.pinged;
     }
 
     pub fn retry_now(&mut self) {
         self.drop_attempt();
         self.tries = 0;
+        self.quick = 0;
         self.state = State::Lost { next: Instant::now() };
     }
 
@@ -244,6 +258,11 @@ impl Link {
         if pid != 0 && self.client.is_none() {
             end_pid(pid);
         }
+    }
+
+    pub fn lost_text(&self, now: Instant) -> String {
+        let wait = self.next().map_or(Duration::ZERO, |next| next.saturating_duration_since(now));
+        format!("connection lost, the next try in {} s", wait.as_secs())
     }
 
     pub fn due(&self, now: Instant) -> bool {
@@ -887,6 +906,41 @@ mod tests {
             assert_eq!(l.line().as_deref(), Some(LOST_LINE), "a link that was up keeps saying it reconnects");
             clock += secs(wait);
             assert!(l.due(clock));
+        }
+    }
+
+    #[test]
+    fn a_daemon_that_welcomes_and_closes_at_once_is_tried_on_the_back_off_until_a_link_stays_up_ten_seconds() {
+        let mut l = up_link("kim@pauli.tail1.ts.net");
+        for wait in [1, 2, 4, 8, 16, 30, 30] {
+            let now = Instant::now();
+            l.lost(now);
+            assert_eq!(l.next(), Some(now + secs(wait)), "a drop right after the welcome waits {wait} s");
+            l.connected(fake_client());
+        }
+        let later = Instant::now() + secs(10);
+        l.lost(later);
+        assert_eq!(l.next(), Some(later + secs(1)), "a link that stayed up 10 s starts the back off over");
+        l.connected(fake_client());
+        let now = Instant::now();
+        l.lost(now);
+        assert_eq!(l.next(), Some(now + secs(2)));
+        l.retry_now();
+        l.connected(fake_client());
+        let now = Instant::now();
+        l.lost(now);
+        assert_eq!(l.next(), Some(now + secs(1)), "Enter starts the back off over");
+    }
+
+    #[test]
+    fn the_log_of_a_lost_link_names_the_wait_that_was_set() {
+        let mut l = up_link("kim@pauli.tail1.ts.net");
+        for wait in [1, 2, 4, 8, 16, 30, 30] {
+            let now = Instant::now();
+            l.lost(now);
+            assert_eq!(l.next(), Some(now + secs(wait)));
+            assert_eq!(l.lost_text(now), format!("connection lost, the next try in {wait} s"));
+            l.connected(fake_client());
         }
     }
 
