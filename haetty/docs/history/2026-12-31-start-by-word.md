@@ -149,6 +149,30 @@ broken; with C1 by one start for a version that opens and is closed at once.
 
 Checked by unit tests only (below). Not run: any window, any installed update.
 
+## A whole path that leads nowhere is asked about too (2026-12-31, after a run in real windows)
+
+A run of the two commits before in real windows found the rest of the same mistake: `haetty C:\some\folder\nosuch.exe`
+ended within about a second, confirmed nothing and **counted once**, where a mistyped name is not counted. Two such
+calls in the first 20 seconds after an update still rolled it back. That was the rule as written ("only for a bare
+name", above), which called every name with a folder part "not sure". For a relative path that is right; for a whole
+path it was more careful than it had to be.
+
+- Now certain as well: a path with a drive letter and a root (`C:\...`) and a file name, when nothing is at that path,
+  neither as written nor with one of the endings of `PATHEXT`. The daemon's lookup (`haetty_pty::resolve_program`)
+  tries exactly that for a name with a folder part and does not use the search path, so the window needs one
+  `PATHEXT` in what it sent and no `PATH`. Then the call is treated like a mistyped name: no window, exit code 2,
+  not counted; and if a start fails all the same, it is forgiven by the same rule.
+- Still not sure, so counted as before: a relative path (`.\x.exe`, `sub\x`), a root without a drive (`\x.exe`) and a
+  drive without a root (`C:x`), which the daemon tries from its own current folder or drive; something at the path
+  that is no plain file (a folder, a file without an ending); `claude` and `haetty` by any path.
+- Left out on purpose: a path on another machine (`\\server\share\x.exe`). Asking for it can hold the start for as
+  long as that machine does not answer, and the question has no limit of its own. It opens its window as before.
+- The line for a word with a folder part is the one after `--`, `haetty: no program named 'PATH' was found`: a path
+  is no mistyped subcommand.
+- This is wider than what was put to the person for the first-word rule, so it stands alone as a commit.
+
+Checked by unit tests only (the commit message has the runs). Not run: any window.
+
 ## The other side
 
 A new version whose only fault is that it cannot start a program named on the command line is no longer rolled back

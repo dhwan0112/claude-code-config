@@ -576,32 +576,40 @@ pub fn named_program_missing(program: &str, env: &[(String, String)]) -> bool {
     };
     let name = Path::new(program);
     let bare = name.components().count() == 1 && !name.is_absolute();
-    let (Some(path), Some(exts)) = (value("PATH"), value("PATHEXT")) else { return false };
+    let whole = name.is_absolute()
+        && name.file_name().is_some()
+        && matches!(
+            name.components().next(),
+            Some(std::path::Component::Prefix(p)) if matches!(p.kind(), std::path::Prefix::Disk(_))
+        );
+    let Some(exts) = value("PATHEXT") else { return false };
     let stem = name.file_stem().map(|n| n.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
-    if !bare || haetty_cc::settings::is_claude(program) || ["claude", "haetty"].contains(&stem.as_str()) {
+    if !(bare || whole) || haetty_cc::settings::is_claude(program) || ["claude", "haetty"].contains(&stem.as_str()) {
         return false;
     }
+    let not_found = |sent: &[(OsString, OsString)]| {
+        haetty_pty::resolve_program(OsStr::new(program), sent).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+    };
+    let something_at = |plain: &Path| {
+        std::iter::once(plain.as_os_str().to_owned())
+            .chain(exts.split(';').filter(|e| !e.is_empty()).map(|e| {
+                let mut with = plain.as_os_str().to_owned();
+                with.push(e);
+                with
+            }))
+            .any(|candidate| std::fs::symlink_metadata(&candidate).is_ok())
+    };
+    if whole {
+        return not_found(&[("PATHEXT".into(), exts.into())]) && !something_at(name);
+    }
+    let Some(path) = value("PATH") else { return false };
     let dirs: Vec<std::path::PathBuf> = std::env::split_paths(path).filter(|d| !d.as_os_str().is_empty()).collect();
     if dirs.is_empty() || dirs.iter().any(|dir| !dir.is_absolute()) {
         return false;
     }
     let Ok(searched) = std::env::join_paths(&dirs) else { return false };
-    let sent: [(OsString, OsString); 2] = [("PATH".into(), searched), ("PATHEXT".into(), exts.into())];
-    let not_found = haetty_pty::resolve_program(OsStr::new(program), &sent)
-        .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound);
-    let something_there = || {
-        dirs.iter().any(|dir| {
-            let plain = dir.join(name);
-            std::iter::once(plain.clone().into_os_string())
-                .chain(exts.split(';').filter(|e| !e.is_empty()).map(|e| {
-                    let mut with = plain.clone().into_os_string();
-                    with.push(e);
-                    with
-                }))
-                .any(|candidate| std::fs::symlink_metadata(&candidate).is_ok())
-        })
-    };
-    not_found && !something_there()
+    not_found(&[("PATH".into(), searched), ("PATHEXT".into(), exts.into())])
+        && !dirs.iter().any(|dir| something_at(&dir.join(name)))
 }
 
 #[cfg(not(windows))]
@@ -1262,11 +1270,37 @@ mod tests {
         }
         assert!(!named_program_missing("folder", &env), "something of that name is there: not sure");
         assert!(!named_program_missing("noext", &env), "a file without an ending is there: not sure");
-        for unsure in
-            [r"sub\nosuch-qz", r".\nosuch-qz", "sub/nosuch-qz", r"C:\nowhere-qz\nosuch-qz.exe", "C:nosuch-qz", ""]
-        {
-            assert!(!named_program_missing(unsure, &env), "{unsure:?}: a path is tried from the daemon's folder");
+        for unsure in [
+            r"sub\nosuch-qz",
+            r".\nosuch-qz",
+            "sub/nosuch-qz",
+            "C:nosuch-qz",
+            r"\nosuch-qz.exe",
+            r"\\nohost-qz\share\nosuch-qz.exe",
+            "",
+        ] {
+            assert!(
+                !named_program_missing(unsure, &env),
+                "{unsure:?}: tried from the daemon's folder or drive, or on a machine that may not answer"
+            );
         }
+        let at = |rest: &str| bin.join(rest).display().to_string();
+        assert!(
+            bin.is_absolute() && !bin.display().to_string().starts_with(r"\\"),
+            "SETUP: a folder with a drive letter"
+        );
+        let only_exts = vec![var("PATHEXT", ".COM;.EXE;.BAT;.CMD")];
+        for missing in ["nosuch-qz.exe", "nosuch-qz", r"nowhere\tool.exe", r"sub\tool"] {
+            assert!(named_program_missing(&at(missing), &env), "{missing}: a whole path with nothing at it");
+            assert!(named_program_missing(&at(missing), &only_exts), "{missing}: a whole path needs no search path");
+        }
+        for found in ["tool.exe", "tool", "there", "more.com"] {
+            assert!(!named_program_missing(&at(found), &env), "{found}: the daemon finds it at that path");
+        }
+        for unsure in ["folder", "noext", "sub", "claude.exe", "haetty"] {
+            assert!(!named_program_missing(&at(unsure), &env), "{unsure}: something is there, or it is one of the two");
+        }
+        assert!(!named_program_missing(&at("nosuch-qz.exe"), &[var("PATH", &path)]), "no PATHEXT: not sure");
         for own in ["claude", "claude.exe", "Claude.EXE", "haetty", "HAETTY.exe", "claude.cmd"] {
             assert!(!named_program_missing(own, &env), "{own}: the daemon looks in one more folder, which holds both");
         }

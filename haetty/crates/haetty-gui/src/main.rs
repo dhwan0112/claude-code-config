@@ -532,7 +532,7 @@ pub fn not_a_program(o: &Options, missing: impl Fn(&str) -> bool) -> Option<Stri
     if !missing(&word) {
         return None;
     }
-    if o.program_after_dashes {
+    if o.program_after_dashes || std::path::Path::new(&word).components().count() > 1 {
         return Some(format!("haetty: no program named '{word}' was found"));
     }
     let near = nearest_subcommand(&word).map(|s| format!("; did you mean 'haetty {s}'?")).unwrap_or_default();
@@ -1474,6 +1474,12 @@ mod tests {
         let dashed = args(&["--", "stauts"]).unwrap();
         assert!(dashed.program_after_dashes);
         assert_eq!(not_a_program(&dashed, yes).as_deref(), Some("haetty: no program named 'stauts' was found"));
+        let path = args(&[r"C:\nowhere-qz\statu"]).unwrap();
+        assert_eq!(
+            not_a_program(&path, yes).as_deref(),
+            Some(r"haetty: no program named 'C:\nowhere-qz\statu' was found"),
+            "a path is not taken for a mistyped subcommand"
+        );
         assert_eq!(not_a_program(&args(&[]).unwrap(), yes), None, "the shell of a plain start is not asked about");
         let Ok(Command::Gui(ssh)) = ssh_window("box", false) else { panic!() };
         assert_eq!(not_a_program(&ssh, yes), None, "haetty ssh HOST names no program of the person's");

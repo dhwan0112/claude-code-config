@@ -8,6 +8,9 @@ in three places, the first three points:
 - **Changed (Windows): a first word that is neither a subcommand nor a program opens no window.** `haetty lisst`
   says `'lisst' is no haetty subcommand and no program of that name was found`, names a subcommand one or two
   letters away, and ends with exit code 2. On Linux and macOS the window opens and closes as before.
+  The same for a whole path with a drive letter that leads to nothing (`haetty C:\tools\nosuch.exe`: `no program
+  named 'C:\tools\nosuch.exe' was found`). A relative path and a path on another machine open the window as
+  before, and a start that fails there is counted.
 - **New: `haetty help [SUBCOMMAND]` and `haetty version`.** A program called `help` or `version` is run with
   `haetty -- help`.
 - **Changed: a first word that begins with `-` and is no option is an error** (`unknown option -x`, exit code 2); it

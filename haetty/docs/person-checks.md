@@ -204,9 +204,10 @@ Git Bash) moved for stage PW to [history/2026-11-19-pm.md](history/2026-11-19-pm
     "<the build's folder>\haetty.exe" lisst --help`, a word that is neither a subcommand nor a program. Expected:
     no window at all, the line `haetty: 'lisst' is no haetty subcommand and no program of that name was found`,
     and exit code 2 at once. `statu` in its place adds `did you mean 'haetty status'?`; `help` and `version`
-    print the help and the version with exit code 0; `-x` says `unknown option -x`. A relative path with a folder
-    part that does not exist (`.\nothing\x.exe`) still opens a window that closes with exit code 1 within a few
-    seconds. The bare word `haetty` is the installed one and must not be used for this part.
+    print the help and the version with exit code 0; `-x` says `unknown option -x`. A whole path that leads to
+    nothing (`C:\nothing-qz\x.exe`) opens no window either: `haetty: no program named 'C:\nothing-qz\x.exe' was
+    found`, exit code 2. A relative path with a folder part that does not exist (`.\nothing\x.exe`) still opens a
+    window that closes with exit code 1 within a few seconds. The bare word `haetty` is the installed one and must not be used for this part.
     (b) Only after a release, on the installed haetty, by the person; it can roll the install back. Install an
     update and, as the first start of the new version, run the installed haetty from a terminal with such a
     word. Expected: no window, exit code 2, and `update/pending` in the state folder still there with
