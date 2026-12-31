@@ -27,8 +27,11 @@ change: the messages are the same, only how long the client waits for the first 
   its own daemon. What that haetty says when it fails is now shown as `HOST: …`, so the process number in "did not
   answer" is not read as one of this machine. (Every failure the other side reports starts with the host's name now;
   its output and the exit code are as before.)
-- Not changed: the connection of Claude Code's hooks and of the API proxy waits as before (a decision of its own). The
-  tailnet connection already had its own 3 seconds.
+- Not changed: the connection of Claude Code's hooks and of the API proxy has no limit for the daemon's first answer.
+  A hook ends by itself all the same, after 250 ms or 1 s, with exit code 0 and no output (measured with a listener
+  that never answers). The proxy has no such end: with a daemon that takes the connection and does not answer,
+  `claude` typed in a haetty tab does not start. That is open and waits for the person's decision. The tailnet
+  connection already had its own 3 seconds.
 
 **Known problem:**
 - The daemon that does not answer may be one of the version before (it is found by its endpoint, not by its version).

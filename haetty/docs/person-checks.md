@@ -198,13 +198,22 @@ Git Bash) moved for stage PW to [history/2026-11-19-pm.md](history/2026-11-19-pm
     the 30 s in (b) and for the restart without a wait in (c). From 0.13.0 or older that window waits 15 s in both,
     which is no failure.
 44. [new, 2026-12-31] **A daemon that does not answer** (Windows and Linux; record `history/2026-12-31-hello-limit.md`).
-    The version that is started must have that change. Use a test instance and not the one you work in. Stop its `haetty
-    daemon` process without ending it (Linux: `kill -STOP PID`; Windows: Resource Monitor, "Suspend Process"), then
-    start a window of that instance. Expected: the window is empty for 30 s, then a message names the daemon's process,
-    says that nothing was ended and to try again or to end that process. Let the process go on (`kill -CONT PID`,
-    "Resume Process") and start again: the window opens as usual. For an update (as in 42, with the new version not yet
-    confirmed): after a start that ended with that message the next start goes back to the version before and the panel
-    says why.
+    Two parts.
+    (a) With a build of that change run as the dev instance, never the installed program: start it by the build's
+    own path with `HAETTY_INSTANCE=dev` (PowerShell: `$env:HAETTY_INSTANCE = "dev"; & "<the build's
+    folder>\haetty.exe"`) and close its window; its daemon stays. Find that daemon by its path and not by its name:
+    the `haetty daemon` process whose program file is in the build's folder (Windows: Task Manager, Details, column
+    "Image path name"; Linux: `ls -l /proc/PID/exe`). The installed haetty's daemon has the same name and hosts the
+    session you work in; if the path is not the build's, stop nothing. Stop that process without ending it (Linux:
+    `kill -STOP PID`; Windows: Resource Monitor, "Suspend Process"), then start the build again the same way.
+    Expected: the window is empty for 30 s, then a message names the daemon's process, says that nothing was ended
+    and to try again or to end that process. Let the process go on (`kill -CONT PID`, "Resume Process") and start
+    again: the window opens as usual.
+    (b) Only after a release, on the installed haetty, by the person; it can roll the install back. For an update
+    (as in 42, with the new version not yet confirmed): after a start that ended with that message the next start
+    goes back to the version before and the panel says why.
+    Not part of this item: with the daemon stopped like that, a hook of Claude Code still ends by itself (250 ms or
+    1 s), and `claude` typed in a tab does not start; that second point is open (the record's "The hooks, measured").
 
 # Messages between machines (R8)
 

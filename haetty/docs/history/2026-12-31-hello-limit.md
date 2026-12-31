@@ -59,6 +59,30 @@ long as it stayed like that.
   waits on until the listener drops the connection; the two hook files' only call is `connect_with` with `Role::Report`;
   and without a limit `first_answer` does nothing but the read.
 
+## The hooks, measured (2026-12-31, after the push)
+
+The question whether the hook role should get a short limit of its own was put to the person as "so that Claude
+Code's hooks do not wait without end when the daemon has stopped", and approved in those words. Measured before
+anything was written, that does not happen, so nothing was changed: `hello_limit(Role::Report)` stays `None` and no
+protected file is touched.
+
+- A hook already ends by itself. `report::main` hands its work to a thread, waits for it at most its own time (250 ms
+  for `PreToolUse` and `PermissionRequest`, 1000 ms for the rest) and then ends with code 0 whether the thread is done
+  or not.
+- Measured on Windows with a debug build of the window's program run as `hook EVENT`, with `HAETTY_INSTANCE=dev` and
+  `HAETTY_SOCKET` naming a pipe of the test's own whose listener takes the connection and never answers, three runs
+  each: `PreToolUse` 285 and 293 ms (the first run, 2157 ms, is the first load of the 200 MB debug program),
+  `PermissionRequest` 293 to 309 ms, `Stop` 1036 to 1047 ms; each with exit code 0 and nothing on stdout or stderr.
+  With nobody listening: 31 and 34 ms.
+- A limit of 250 ms or more would change nothing a hook does. A shorter one would drop the report of a daemon that is
+  slow and alive, which is the behaviour the protected area is there for. So the item is closed as not applicable.
+- **Open, and a decision of its own:** the proxy's `report_args` calls the same connection (`connect_with`,
+  `Role::Report`, name `claude-proxy`) with no time of its own around it, before it starts claude. With a daemon that
+  takes the connection and does not answer, `claude` typed in a haetty tab would not start. Read from the code and
+  held by the unit test of the role's wait; the proxy was not run, because running it starts the real claude. A limit
+  for the role in `limit_for` would end that wait and would touch no protected file, but its effect is on the start
+  of claude and not on a hook, which is not what was approved. It waits for the person's answer.
+
 ## Other machines
 
 - Over ssh this side's first answer comes from the bridge, after the login on the other machine and the bridge's start.
