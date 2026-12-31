@@ -16,6 +16,11 @@ function Turn-End([string]$Id, [string]$Msg = "ok") { Hk $Id Stop "{`"session_id
 function As([string]$Id, [string[]]$Arguments, [hashtable]$More = @{}) { $e = @{ HAETTY_SESSION_ID = $Id }; foreach ($k in $More.Keys) { $e[$k] = $More[$k] }; Run-Cli $Arguments -Env $e -Cwd $R }
 function Bg-As([string]$Id, [string[]]$Arguments, [hashtable]$More = @{}) { $e = @{ HAETTY_SESSION_ID = $Id }; foreach ($k in $More.Keys) { $e[$k] = $More[$k] }; Start-Cli $Arguments -Env $e -Cwd $R }
 function Session-Of([string]$Id) { @(Sessions | Where-Object { $_.id -eq $Id }) | Select-Object -First 1 }
+function Try-In([string]$Id, [ref]$Why) {
+    $p = [int](Session-Of $Id).pid
+    if ($p -le 0) { $Why.Value = "no pid for session $Id"; return $null }
+    Try-ReadShared "$script:W\fake\in\$p.in" $Why
+}
 function In-Of([string]$Id) { Read-Shared "$W\fake\in\$([int](Session-Of $Id).pid).in" }
 function Got-Line([string]$Id, [string]$Pattern) { [bool](Lines-Of (In-Of $Id) | Where-Object { $_ -match $Pattern }) }
 function Worker-Id { (@(Sessions | Where-Object { $_.cwd.TrimEnd('\') -eq $WT }) | Select-Object -First 1).id }
@@ -38,6 +43,7 @@ $S = Worker-Id
 if ($S -and $res.out -match '^t1 on ') { Ok "task new: worker $S" } else { Bad "task new" "$($res.rc) $($res.all)" }
 $wpid = [int](Session-Of $S).pid
 if (Wait-Until { (Env-Of $S) -match "(?m)^HAETTY_COORDINATOR=$CS\r?$" } $SlowMs) { Ok "worker environment: HAETTY_COORDINATOR is the coordinator's session" } else { Bad "coordinator env" "pid $wpid" }
+[void](Wait-Until { $errText = ""; $null -ne (Try-In $S ([ref]$errText)) } $SlowMs)
 if ((Get-Content "$W\state\tasks\t1.task" -Raw -ErrorAction SilentlyContinue) -match "(?m)^parent=$CS\r?$") { Ok "task record: parent is the coordinator" } else { Bad "parent" (Get-Content "$W\state\tasks\t1.task" -Raw -ErrorAction SilentlyContinue) }
 $res = As $CS @("send", "t1", "Start with the parser tests.")
 if ($res.out -match "^message 1 queued for ${S}: delivered when its turn ends") { Ok "send t1: queued (no turn yet)" } else { Bad "send queued" $res.all }
@@ -46,11 +52,13 @@ if ($res.out -match "(?m)^1 message queued $CS → ${S}: Start with the parser t
 $lj = @((As $CS @("send", "--list", "--json")).out | ConvertFrom-Json)
 if ($lj.Count -ge 1 -and $lj[0].id -eq 1 -and $lj[0].state -eq "queued" -and $lj[0].to -eq $S) { Ok "send --list --json" } else { Bad "list json" ($lj | ConvertTo-Json -Compress) }
 Start-Sleep 0.5
-if (-not (In-Of $S)) { Ok "0 bytes before the worker's first turn" } else { Bad "early" (In-Of $S) }
+$why = ""; $in0 = Try-In $S ([ref]$why)
+if ($null -ne $in0 -and $in0.Length -eq 0) { Ok "0 bytes before the worker's first turn" } else { Bad "early" $(if ($null -eq $in0) { "read failed: $why" } else { $in0 }) }
 Hk $S SessionStart "{`"session_id`":`"c-$S`"}"; Sub $S
 Hk $S PermissionRequest "{`"session_id`":`"c-$S`",`"tool_name`":`"Bash`"}"
 Start-Sleep 0.5
-if (-not (In-Of $S)) { Ok "0 bytes while a permission question waits" } else { Bad "during question" (In-Of $S) }
+$why = ""; $in1 = Try-In $S ([ref]$why)
+if ($null -ne $in1 -and $in1.Length -eq 0) { Ok "0 bytes while a permission question waits" } else { Bad "during question" $(if ($null -eq $in1) { "read failed: $why" } else { $in1 }) }
 Turn-End $S
 [void](Wait-Until { ([regex]::Matches((In-Of $S), "`r")).Count -ge 2 } $SlowMs); Start-Sleep 1
 $in = In-Of $S; $ls = Lines-Of $in
@@ -62,18 +70,21 @@ Sub $S
 $res = As $CS @("send", $S, "never"); $mid = ($res.out -split '\s+')[1]
 if ((As $CS @("send", "--cancel", $mid)).out -match "(?m)^message $mid withdrawn$") { Ok "send --cancel $mid" } else { Bad "cancel" $res.all }
 Turn-End $S; Start-Sleep 1
-if ((In-Of $S) -match "never") { Bad "cancelled" "arrived" } else { Ok "a withdrawn message never arrives" }
+$why = ""; $inCancel = Try-In $S ([ref]$why)
+if ($null -eq $inCancel) { Bad "cancelled" "read failed: $why" } elseif ($inCancel -match "never") { Bad "cancelled" "arrived" } else { Ok "a withdrawn message never arrives" }
 $job = Bg-As $S @("ask", "--timeout", "60", "Which branch is the base?") @{ HAETTY_COORDINATOR = $CS }
 if (Wait-Until { Got-Line $CS "^\[haetty: question \d+ from t1, waiting for your answer; answer with: haetty send $S" } $SlowMs) { Ok "ask: the question reaches the coordinator's tab, from t1" } else { Bad "question" (In-Of $CS) }
 if ((As $CS @("send", "t1", "main")).out -match "answered the question of $S") { Ok "send to an asking worker answers it" } else { Bad "answer" "?" }
 $res = Finish-Cli $job
 if ($res.rc -eq 0 -and $res.out -eq "main") { Ok "haetty ask printed the answer, exit 0" } else { Bad "ask result" "$($res.rc) $($res.all)" }
-if ((Lines-Of (In-Of $S)) -contains "main") { Bad "answer pasted" "the answer reached the worker's input" } else { Ok "the answer is not pasted into the worker" }
+$why = ""; $inAns = Try-In $S ([ref]$why)
+if ($null -eq $inAns) { Bad "answer pasted" "read failed: $why" } elseif ((Lines-Of $inAns) -contains "main") { Bad "answer pasted" "the answer reached the worker's input" } else { Ok "the answer is not pasted into the worker" }
 Sub $CS
 $job = Bg-As $S @("ask", "--timeout", "60", "Run the slow tests too?") @{ HAETTY_COORDINATOR = $CS }
 if (-not (Wait-Until { (As $CS @("send", "--list")).out -match "slow tests" } 20000)) { Bad "asked" "the question is not listed" }
 Start-Sleep 4
-if ((In-Of $CS) -match "Run the slow tests") { Bad "busy" "the question reached a busy coordinator" } else { Ok "the question waits while the coordinator is busy" }
+$why = ""; $inBusy = Try-In $CS ([ref]$why)
+if ($null -eq $inBusy) { Bad "busy" "read failed: $why" } elseif ($inBusy -match "Run the slow tests") { Bad "busy" "the question reached a busy coordinator" } else { Ok "the question waits while the coordinator is busy" }
 Keys "^+e"; Keys "{DOWN}" 200; Keys "{DOWN}"; Keys "{ENTER}"
 Keys "yes, all of them" 300; Keys "{ENTER}"
 $res = Finish-Cli $job
@@ -93,7 +104,8 @@ $res = As $S @("send", $CS, "more")
 if ($res.rc -eq 1 -and $res.all -match "does not receive messages") { Ok "Stop messages: refused afterwards" } else { Bad "stopped" "$($res.rc) $($res.all)" }
 if (-not $gone) { Bad "stop" "the waiting one stayed" } else { Ok "Stop messages: the waiting one withdrawn" }
 Turn-End $CS; Start-Sleep 0.8
-if ((In-Of $CS) -match "halfway") { Bad "stop" "delivered" } else { Ok "nothing delivered after Stop messages" }
+$why = ""; $inStop = Try-In $CS ([ref]$why)
+if ($null -eq $inStop) { Bad "stop" "read failed: $why" } elseif ($inStop -match "halfway") { Bad "stop" "delivered" } else { Ok "nothing delivered after Stop messages" }
 Palette "receive messages"
 $hdir = "$W\state\handoffs\"
 [void](Wait-Until { $script:res = As $CS @("handoff", "--model", "haiku"); $script:res.all -notmatch "does not receive messages" } $SlowMs)

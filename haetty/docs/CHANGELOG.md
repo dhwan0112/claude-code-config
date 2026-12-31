@@ -77,6 +77,17 @@ now taken out only when the tab's program is `claude`. A tab set saved before th
   in the same way; when its session on that machine was gone and had to be made again, the shell got WORDS as a
   file to run. Fixed by the same change.
 
+## After 0.13.0, on `main`, not released: Backspace inside a Hangul syllable (Windows)
+
+**Fixed: a key the IME took was also sent to the program** (the person's report of 2026-12-29: "백스페이스도 조금 이상함
+입력창에서"; asked whether one Backspace in the syllable being composed takes a jamo off it and also deletes the
+character before it: "정확히그 증상"). On Windows a key press that the IME uses for itself reaches the window marked as
+such and without text; haetty held back only keys with text during a composition, so it sent the Backspace on to the
+program as well. A key press with that mark is no longer sent to the tab's program; Enter, Tab and Escape with the mark
+are held back the same way, and one with Ctrl or Super held is sent as before. Measured with posted key messages; that the Microsoft Korean IME marks its Backspace this
+way is read from Windows' and winit's behaviour and is the person's to confirm on the fixed build. The same since
+0.11.0 at least (by reading). Linux gives no such key (by reading). Record `docs/history/2026-12-29-ime-process-key.md`.
+
 ## After 0.13.0, on `main`, not released: on Windows the window comes back after a rollback
 
 **Fixed: when a new version did not stay up for 20 seconds, haetty went back to the version before it and then opened no
