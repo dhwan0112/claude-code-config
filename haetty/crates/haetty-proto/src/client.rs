@@ -580,10 +580,16 @@ fn reader_loop(mut r: Stream, sh: Arc<Shared>, replies: Sender<DaemonMsg>) {
                     }
                 }
             }
-            DaemonMsg::ProgramActivity { session, model, mode, commands, files } => {
+            DaemonMsg::ProgramActivity { session, model, mode, commands, files, conversation } => {
                 let mut ms = sh.mirrors.lock().unwrap_or_else(|p| p.into_inner());
                 if let Some(m) = ms.get_mut(&session) {
-                    let a = ProgramActivity { model, mode, commands: commands.0, files: files.0 };
+                    let a = ProgramActivity {
+                        model,
+                        mode,
+                        commands: commands.0,
+                        files: files.0,
+                        conversation: conversation.0,
+                    };
                     m.activity = (!a.is_empty()).then_some(a);
                     if !m.woken {
                         m.woken = true;

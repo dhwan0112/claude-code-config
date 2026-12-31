@@ -143,6 +143,7 @@ impl Daemon {
                     mode: a.mode.clone(),
                     commands: Secret(a.commands.clone()),
                     files: Secret(a.files.clone()),
+                    conversation: Secret(a.conversation.clone()),
                 });
             }
         }

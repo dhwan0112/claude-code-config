@@ -551,6 +551,7 @@ mod tests {
             messages: Default::default(),
             pty: String::new(),
             program_mark: None,
+            program_conversation: String::new(),
         };
         assert_eq!(
             sync(&path, std::slice::from_ref(&t), std::slice::from_ref(&s)),

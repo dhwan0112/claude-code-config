@@ -843,6 +843,7 @@ mod tests {
             messages: Default::default(),
             pty: String::new(),
             program_mark: None,
+            program_conversation: String::new(),
         }
     }
 

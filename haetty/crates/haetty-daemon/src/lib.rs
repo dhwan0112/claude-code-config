@@ -1798,6 +1798,7 @@ impl Daemon {
             messages: MessageMarks::default(),
             pty,
             program_mark: None,
+            program_conversation: String::new(),
         }
     }
 

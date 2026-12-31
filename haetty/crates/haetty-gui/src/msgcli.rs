@@ -773,6 +773,7 @@ mod tests {
             messages: Default::default(),
             pty: String::new(),
             program_mark: None,
+            program_conversation: String::new(),
         };
         let list = vec![s("a", "/r/t1", true), s("b", "/x", true), s("c", "/r/t2", false)];
         let tasks = vec![

@@ -8,7 +8,7 @@ use haetty_core::{
 use serde::{Deserialize, Serialize};
 
 pub const MAGIC: [u8; 4] = *b"CCTM";
-pub const VERSION: u32 = 40;
+pub const VERSION: u32 = 41;
 pub const MAX_FRAME: usize = 32 << 20;
 
 pub type SessionId = String;
@@ -192,6 +192,7 @@ pub struct SessionInfo {
     pub messages: MessageMarks,
     pub pty: String,
     pub program_mark: Option<ProgramMark>,
+    pub program_conversation: String,
 }
 
 impl SessionInfo {
@@ -219,6 +220,7 @@ impl SessionInfo {
             messages: MessageMarks::default(),
             pty: String::new(),
             program_mark: None,
+            program_conversation: String::new(),
         }
     }
 
@@ -614,17 +616,28 @@ pub struct ProgramActivity {
     pub mode: Option<String>,
     pub commands: Vec<String>,
     pub files: Vec<String>,
+    pub conversation: Option<String>,
 }
 
 impl ProgramActivity {
     pub fn is_empty(&self) -> bool {
-        self.model.is_none() && self.mode.is_none() && self.commands.is_empty() && self.files.is_empty()
+        self.model.is_none()
+            && self.mode.is_none()
+            && self.commands.is_empty()
+            && self.files.is_empty()
+            && self.conversation.is_none()
     }
 }
 
 impl std::fmt::Debug for ProgramActivity {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "<activity: {} commands, {} files>", self.commands.len(), self.files.len())
+        let conversation = if self.conversation.is_some() { "a" } else { "no" };
+        write!(
+            f,
+            "<activity: {} commands, {} files, {conversation} conversation>",
+            self.commands.len(),
+            self.files.len()
+        )
     }
 }
 
@@ -1005,6 +1018,7 @@ pub enum DaemonMsg {
         mode: Option<String>,
         commands: Secret<Vec<String>>,
         files: Secret<Vec<String>>,
+        conversation: Secret<Option<String>>,
     },
     DesktopOpened {
         req: u64,
@@ -1581,6 +1595,7 @@ mod tests {
             mode: None,
             commands: Secret(vec!["secret-command".into()]),
             files: Secret(vec!["secret-file".into()]),
+            conversation: Secret(None),
         };
         let mut buf = vec![];
         write_msg(&mut buf, &msg).unwrap();
@@ -1592,8 +1607,39 @@ mod tests {
     }
 
     #[test]
-    fn the_protocol_of_the_remote_desktop_input_is_40_with_the_view_at_39() {
-        assert_eq!(VERSION, 40);
+    fn a_program_conversation_travels_in_the_activity_and_in_the_session_list_and_is_not_printed() {
+        let with = |id: Option<&str>| DaemonMsg::ProgramActivity {
+            session: "s".into(),
+            model: None,
+            mode: None,
+            commands: Secret(vec![]),
+            files: Secret(vec![]),
+            conversation: Secret(id.map(str::to_string)),
+        };
+        for msg in [with(Some("secret-conversation")), with(None)] {
+            let mut buf = vec![];
+            write_msg(&mut buf, &msg).unwrap();
+            assert_eq!(read_msg::<DaemonMsg>(&mut &buf[..]).unwrap(), msg);
+            assert!(!format!("{msg:?}").contains("secret"), "{msg:?}");
+        }
+        assert_ne!(with(Some("c1")), with(None));
+        let only = ProgramActivity { conversation: Some("secret-conversation".into()), ..Default::default() };
+        assert!(!only.is_empty(), "an activity that holds only the conversation is kept");
+        let shown = format!("{only:?}");
+        assert!(!shown.contains("secret") && shown.contains("a conversation"), "{shown}");
+        assert!(format!("{:?}", ProgramActivity::default()).contains("no conversation"));
+        for id in ["c1", ""] {
+            let info = SessionInfo { program_conversation: id.into(), ..SessionInfo::reduced("s".into()) };
+            let mut buf = vec![];
+            write_msg(&mut buf, &info).unwrap();
+            assert_eq!(read_msg::<SessionInfo>(&mut &buf[..]).unwrap(), info);
+        }
+        assert_eq!(SessionInfo::reduced("s".into()).program_conversation, "");
+    }
+
+    #[test]
+    fn the_protocol_number_is_the_one_after_the_remote_desktop_input() {
+        assert_eq!(VERSION, 41);
     }
 
     #[test]

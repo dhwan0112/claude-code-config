@@ -5126,7 +5126,7 @@ mod tests {
         assert!(codex.program_fields().is_empty());
         assert!(codex.folds_when_empty(), "a program tab with no field folds when the setting is on");
         codex.activity =
-            Some(ProgramActivity { model: Some("m".into()), mode: None, commands: vec!["ls".into()], files: vec![] });
+            Some(ProgramActivity { model: Some("m".into()), commands: vec!["ls".into()], ..Default::default() });
         let f = codex.program_fields();
         assert_eq!((f.model, f.mode, f.commands, f.files.len()), (Some("m"), None, &["ls".to_string()][..], 0));
         assert!(!codex.folds_when_empty());
