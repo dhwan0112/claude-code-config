@@ -81,7 +81,8 @@ The dev machine (the Windows and WSL ones: [history/2026-11-19-pm.md](history/20
   a process is PID plus start time, a child started after its parent (PW3, `tests/common/mod.rs`).
 - Windows: a `std::process::Command` started while `Console::start` starts its program inherits that program's
   pipe ends and keeps its output open after it ended (PW5 F1, 12 % of rounds in `examples/console_inherit.rs`):
-  haetty-pty's console tests and the testkit start programs through `haetty_testkit::platform::starting`; tests
+  a plain `Command::spawn` in a test goes through `haetty_testkit::platform::starting`; `Console::start` and
+  `spawn_serial` hold that same lock themselves (haetty-startlock) and never go inside it, or they wait for ever; tests
   that reach it through product code (haetty-gui's bridges) are open. The product's own starts take `haetty_pty::starting()` since 2026-12-19 (`Console::start` and `SpawnSerial::spawn_serial`; their tests pass on Windows, 2026-12-29): a new `std::process::Command` spawn in the window process takes it too.
 - Windows names the search path `Path` unless Git Bash started the process: compare the name without case; and a
   script's `SendKeys` `{DOWN}` is the keypad's Down (PW4: a run from PowerShell found what runs from Git Bash hid).
