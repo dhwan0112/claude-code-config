@@ -445,6 +445,10 @@ Layout (written by `haetty install-layout` when the built `haetty.exe` has it, e
 - Test isolation: with `HAETTY_TEST_TMP` or `HAETTY_RUN` set, every path written must lie in the test run directory (`scripts/test-guard.ps1`; the worktree goes there too), and the user PATH is never changed. A real prefix is refused before building anything.
 - Claude Code matches Windows paths in POSIX form (`C:\Users\x` becomes `//c/Users/x`, an absolute rule); `Show-Suggestion` prints the suggested Claude Code settings that way and changes nothing.
 
+### `tools/macos-app.sh`
+
+`tools/macos-app.sh [/ABSOLUTE/PATH/haetty.app]` (default `~/Applications/haetty.app`), macOS only: writes an app that starts `~/.local/bin/haetty` in the home folder, with the icon `assets/icon/macos/haetty.icns`, and signs it ad hoc. The app holds no binary, so it follows whichever version the link names. `~/.local/bin` goes on `PATH`, and `LANG` is `en_US.UTF-8` when the Finder gives none. An existing app of the same name is overwritten only when its bundle id is haetty's.
+
 ### `tools/install-stable.sh`
 
 Installs a stable haetty (Linux; also builds the Windows binary for `install-stable.ps1`).
