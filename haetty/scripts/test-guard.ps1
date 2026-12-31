@@ -29,20 +29,48 @@ function Clear-HaettyInherited {
     foreach ($v in @(Get-ChildItem env: | Where-Object { $_.Name -match $script:HaettyInherited })) { Remove-Item -LiteralPath "env:$($v.Name)" }
 }
 
+function Get-HaettyIndexed {
+    @($(if ($env:SystemDrive) { "$env:SystemDrive\Users" }), $env:PUBLIC) | Where-Object { $_ } | ForEach-Object { Get-HaettyNormPath $_ }
+}
+
+function Assert-HaettyTestBase([string]$Name, [string]$Base) {
+    if (-not $Base) { throw "test-guard: refusing: `$env:$Name is unset or empty" }
+    if (-not (Test-HaettyAbsolute $Base)) { throw "test-guard: refusing: `$env:$Name=$Base is not an absolute path" }
+    foreach ($d in Get-HaettyProtected) {
+        if (Test-HaettyInside $Base $d) { throw "test-guard: refusing: `$env:$Name=$Base is (inside) the real $d" }
+    }
+    foreach ($d in Get-HaettyIndexed) {
+        if (Test-HaettyInside $Base $d) {
+            throw "test-guard: refusing: `$env:$Name=$Base is (inside) $d; Windows Search adds a rule for every git repository there. Leave `$env:$Name unset or name a folder elsewhere"
+        }
+    }
+}
+
+function Get-HaettyTestBase {
+    $base = $env:HAETTY_TEST_TMP
+    if (-not $base) {
+        if (-not $env:SystemDrive) { throw "test-guard: refusing: neither `$env:HAETTY_TEST_TMP nor `$env:SystemDrive is set" }
+        $base = "$env:SystemDrive\haetty-test"
+    }
+    Assert-HaettyTestBase HAETTY_TEST_TMP $base
+    $base
+}
+
+function New-HaettyTestFolder([string]$Dir) {
+    try { [void][System.IO.Directory]::CreateDirectory($Dir) }
+    catch { throw "test-guard: refusing: the test folder $Dir cannot be made ($($_.Exception.Message)). Set `$env:HAETTY_TEST_TMP to a folder outside $((Get-HaettyIndexed) -join ' and ')" }
+}
+
 function Initialize-HaettyGuard([string]$Name) {
     $base = [Environment]::GetEnvironmentVariable($Name)
-    if (-not $base) { throw "test-guard: refusing: `$env:$Name is unset or empty" }
-    if (-not (Test-HaettyAbsolute $base)) { throw "test-guard: refusing: `$env:$Name=$base is not an absolute path" }
-    foreach ($d in Get-HaettyProtected) {
-        if (Test-HaettyInside $base $d) { throw "test-guard: refusing: `$env:$Name=$base is (inside) the real $d" }
-    }
+    Assert-HaettyTestBase $Name $base
     Clear-HaettyInherited
     if ($env:HAETTY_RUN -and (Test-Path $env:HAETTY_RUN) -and (Test-HaettyInside $env:HAETTY_RUN $base) -and
         ((Get-HaettyNormPath $env:HAETTY_RUN) -ne (Get-HaettyNormPath $base))) { return $env:HAETTY_RUN }
-    New-Item -ItemType Directory -Force $base | Out-Null
+    New-HaettyTestFolder $base
     Invoke-HaettySweep $base
     $run = Join-Path $base ("haetty-run." + [IO.Path]::GetRandomFileName().Replace('.', ''))
-    New-Item -ItemType Directory $run | Out-Null
+    New-HaettyTestFolder $run
     Set-Content -LiteralPath (Join-Path $run ".owner") -Value $PID
     $env:HAETTY_RUN = $run
     $script:HaettyRunOwner = $run

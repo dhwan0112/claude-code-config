@@ -1,5 +1,5 @@
-if (-not $env:HAETTY_TEST_TMP) { $env:HAETTY_TEST_TMP = Join-Path $env:PUBLIC "haetty-test" }
 . (Join-Path $PSScriptRoot "..\scripts\test-guard.ps1")
+$env:HAETTY_TEST_TMP = Get-HaettyTestBase
 $run = Initialize-HaettyGuard -Name HAETTY_TEST_TMP
 Set-HaettyClaudeGuard
 $T = Join-Path $run "claim-$PID"; Assert-HaettyPath $T

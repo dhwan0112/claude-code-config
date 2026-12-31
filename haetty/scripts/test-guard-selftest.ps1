@@ -1,10 +1,15 @@
 $ErrorActionPreference = "Stop"
 $guard = Join-Path $PSScriptRoot "test-guard.ps1"
-$ok = Join-Path $env:PUBLIC "haetty-test\haetty-test-$PID-guard-selftest"
+. $guard
+$ok = Join-Path (Get-HaettyTestBase) "haetty-test-$PID-guard-selftest"
+New-HaettyTestFolder $ok
+$blocked = Join-Path $ok "a-file"
+Set-Content -LiteralPath $blocked "not a folder"
 $cases = @(
     @("", "refuse"), @("relative\dir", "refuse"), @("C:relative", "refuse"), @("\rooted-no-drive", "refuse"),
     @("$env:APPDATA\haetty-test", "refuse"), @("$env:LOCALAPPDATA\x", "refuse"), @("$env:USERPROFILE", "refuse"),
-    @($ok, "accept")
+    @("$env:PUBLIC\tests", "refuse"), @("$env:SystemDrive\Users\someone-else\tests", "refuse"), @("$env:SystemDrive/USERS", "refuse"),
+    @("$blocked\below", "refuse"), @($ok, "accept")
 )
 $fail = 0
 function Invoke-Child([string]$Shell, [string]$Text) {
@@ -22,6 +27,12 @@ foreach ($shell in "powershell.exe", "pwsh.exe") {
         $got = if ($out -match '(?m)^ACCEPT ') { "accept" } elseif ($out -match '(?m)^REFUSE test-guard: refusing') { "refuse" } else { "error" }
         $shown = if ($base) { $base } else { "(empty)" }
         if ($got -eq $want) { Write-Host "PASS $shell $want $shown" } else { Write-Host "FAIL $shell $shown -> $got (want $want): $($out.Trim())"; $fail++ }
+    }
+    $script = "`$ErrorActionPreference='Continue'; . '$guard'; `$env:HAETTY_TEST_TMP=''; 'DEFAULT [' + (Get-HaettyTestBase) + ']'; `$env:HAETTY_TEST_TMP='$ok'; 'GIVEN [' + (Get-HaettyTestBase) + ']'; `$env:HAETTY_TEST_TMP=`$env:PUBLIC; try { Get-HaettyTestBase } catch { 'WHY ' + `$_ }; `$env:HAETTY_TEST_TMP='$blocked\below'; try { Initialize-HaettyGuard -Name HAETTY_TEST_TMP } catch { 'UNMADE ' + `$_ }"
+    $out = Invoke-Child $shell $script
+    foreach ($w in @("DEFAULT [$env:SystemDrive\haetty-test]", "the default test folder"), @("GIVEN [$ok]", "a test folder that was given is kept"),
+        @("Windows Search adds a rule for every git repository there", "a refusal under the users' folders says why"), @("a-file\below cannot be made (", "a test folder that cannot be made is an error that names it")) {
+        if (($out -replace '\r?\n', '').Contains($w[0])) { Write-Host "PASS $shell $($w[1])" } else { Write-Host "FAIL $shell $($w[1]): $($out.Trim())"; $fail++ }
     }
     $script = "`$ErrorActionPreference='Continue'; `$env:HAETTY_TEST_TMP='$ok'; Remove-Item env:HAETTY_RUN -ErrorAction SilentlyContinue; foreach (`$v in 'HAETTY_SESSION_ID', 'HAETTY_PROXY_DIR', 'HAETTY_PROXIED', 'HAETTY_CLAUDE_SETTINGS', 'HAETTY_IDE_PORT', 'CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT') { Set-Item -LiteralPath env:`$v -Value 'from-the-outer-tab' }; `$env:HAETTY_INSTANCE_KEEP = 'kept'; . '$guard'; [void](Initialize-HaettyGuard -Name HAETTY_TEST_TMP); 'LEFT [' + ((Get-ChildItem env: | Where-Object { `$_.Value -eq 'from-the-outer-tab' } | ForEach-Object { `$_.Name }) -join ' ') + '] KEEP [' + `$env:HAETTY_INSTANCE_KEEP + ']'"
     $out = Invoke-Child $shell $script

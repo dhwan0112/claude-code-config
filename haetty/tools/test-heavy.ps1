@@ -1,7 +1,7 @@
 . (Join-Path $PSScriptRoot "heavy.ps1")
-. (Join-Path $PSScriptRoot "..\scripts\e2e\windows\own.ps1")
+. (Join-Path $PSScriptRoot "..\scripts\test-guard.ps1")
 if (-not (Test-HaettyHeavyWsl)) {
-    $env:HAETTY_HEAVY_WINDIR = Join-Path $env:PUBLIC "haetty-test\heavy-test-$PID"; $env:HAETTY_HEAVY_SLOTS = "2"
+    $env:HAETTY_HEAVY_WINDIR = Join-Path (Get-HaettyTestBase) "heavy-test-$PID"; $env:HAETTY_HEAVY_SLOTS = "2"
     Remove-Item env:HAETTY_HEAVY_SLOT -ErrorAction SilentlyContinue
     $pass = 0; $fail = 0
     function Ok([bool]$c, [string]$what) { if ($c) { $script:pass++; "PASS $what" } else { $script:fail++; "FAIL $what" } }
