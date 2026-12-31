@@ -1929,6 +1929,7 @@ Moving files (stage DV2, design/30 §30.3, §30.6): pure plan and command buildi
 
 ### `crates/haetty-gui/src/transferrun.rs`
 
+- Every ssh and transfer here and in `remote_install.rs` starts with `haetty_core::SpawnSerial`: started plainly on Windows in the moment in which a remote connection starts, it would inherit the connection's pipes and hold back its outcome until it ends.
 The processes of a transfer (stage DV2, design/30 §30.3.2-§30.3.3).
 
 - `dry_count(plan, cancel)` (stage DV3) runs `transfer::dry_command` on pipes, in a process group of its own (Unix; on Windows the group end does nothing, which holds only while `rsync_here` is false there: an rsync allowed on Windows would need a job object for the dry run's tree), under the same cancel and a 120 s limit (`DRY`); a stop or the limit kills the group, so rsync's ssh ends with it (`wait_cancellable` with `group`; `ask`'s single ssh is signalled alone); counts `replaced_line`s while the list streams (no list is kept, however long), and returns the count or `transfer::failure` of rsync's error lines; the CLI's `--ask` prints `counting what y replaces (an rsync dry run, at most 120 s)` and runs it before the `N of M exist` question (`(y replaces N files)` after the names) and ends with 143 when SIGTERM came during it.

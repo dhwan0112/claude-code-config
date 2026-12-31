@@ -1456,6 +1456,59 @@ mod tests {
         }
 
         #[test]
+        #[ignore = "starts 80 programs and takes up to a minute; run by hand"]
+        fn many_transfers_started_beside_an_attempt_do_not_hold_its_outcome() {
+            let dir = haetty_testkit::run_dir("link-beside");
+            let exe = dir.join("ssh.exe");
+            fake::asking(&exe);
+            let over = Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let feeders: Vec<_> = (0..2)
+                .map(|_| {
+                    let over = over.clone();
+                    std::thread::spawn(move || {
+                        let mut runs = vec![];
+                        while !over.load(Ordering::SeqCst) && runs.len() < 40 {
+                            let cancel = over.clone();
+                            runs.push(std::thread::spawn(move || {
+                                let mut c = Command::new("ping.exe");
+                                c.args(["-n", "90", "127.0.0.1"])
+                                    .stdin(Stdio::null())
+                                    .stdout(Stdio::piped())
+                                    .stderr(Stdio::piped());
+                                let _ =
+                                    crate::transferrun::run_cancellable(c, "beside", Duration::from_secs(80), &cancel);
+                            }));
+                            std::thread::sleep(Duration::from_millis(3));
+                        }
+                        for r in runs {
+                            let _ = r.join();
+                        }
+                    })
+                })
+                .collect();
+            let mut late = vec![];
+            for (k, host) in hosts(&dir).into_iter().enumerate() {
+                let mut link = Link::new("me@fake");
+                link.console = host;
+                let told = start(&mut link, asking(&exe, &[]));
+                let asked = told.asked_within(1, 30);
+                let program = Program::of(&link);
+                link.answer(&key_bytes("c", Some("c"), true).unwrap());
+                let gone = program.gone_within(Duration::from_secs(10));
+                let outcome = told.outcome.recv_timeout(Duration::from_secs(20)).is_ok();
+                println!("SCENE host {k}: asked {asked}, its program gone {gone}, outcome within 20 s {outcome}");
+                if !outcome {
+                    late.push(k);
+                }
+            }
+            over.store(true, Ordering::SeqCst);
+            for f in feeders {
+                let _ = f.join();
+            }
+            assert!(late.is_empty(), "the outcome did not come while the transfers ran: hosts {late:?}");
+        }
+
+        #[test]
         fn an_attempt_given_up_while_it_asks_is_ended_at_once() {
             let dir = haetty_testkit::run_dir("link-given-up");
             let exe = dir.join("ssh.exe");

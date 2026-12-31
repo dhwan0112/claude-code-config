@@ -68,13 +68,13 @@ fn read_all(r: Option<impl Read + Send + 'static>, which: usize, tx: mpsc::Sende
     });
 }
 
-fn run_cancellable(
+pub(crate) fn run_cancellable(
     mut c: Command,
     who: &str,
     limit: Duration,
     cancel: &AtomicBool,
 ) -> Result<(i32, String, String), String> {
-    let mut child = c.spawn().map_err(|e| format!("{who}: {e}"))?;
+    let mut child = haetty_core::SpawnSerial::spawn_serial(&mut c).map_err(|e| format!("{who}: {e}"))?;
     let (tx, rx) = mpsc::channel();
     read_all(child.stdout.take(), 0, tx.clone());
     read_all(child.stderr.take(), 1, tx);
@@ -139,7 +139,7 @@ pub fn dry_count(plan: &transfer::Plan, cancel: &AtomicBool) -> Result<usize, St
     c.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut c, 0);
-    let mut child = c.spawn().map_err(|e| format!("{program}: {e}"))?;
+    let mut child = haetty_core::SpawnSerial::spawn_serial(&mut c).map_err(|e| format!("{program}: {e}"))?;
     let (tx, rx) = mpsc::channel();
     read_all(child.stderr.take(), 1, tx);
     let (ctx, crx) = mpsc::channel();
@@ -470,7 +470,7 @@ fn run_piped(program: &str, args: &[String], tool: Tool, cancel: &AtomicBool, on
     crate::hosts::without_console_window(&mut c);
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut c, 0);
-    let mut child = match c.spawn() {
+    let mut child = match haetty_core::SpawnSerial::spawn_serial(&mut c) {
         Ok(ch) => OnPipes(ch),
         Err(e) => return End::Failed(format!("{program}: {e}")),
     };
@@ -590,7 +590,7 @@ fn run_here(plan: &transfer::Plan) -> i32 {
     let mut c = Command::new(&program);
     c.args(&args);
     crate::hosts::without_console_window(&mut c);
-    let mut child = match c.spawn() {
+    let mut child = match haetty_core::SpawnSerial::spawn_serial(&mut c) {
         Ok(ch) => ch,
         Err(e) => {
             eprintln!("failed: {program}: {e}");
@@ -799,6 +799,38 @@ pub fn cli(c: &transfer::Cli, cfg: &crate::config::Config, input: &mut dyn BufRe
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn a_transfer_and_an_ssh_command_wait_while_another_program_is_being_started() {
+        use std::process::Command;
+        let quick = || {
+            let mut c = Command::new("cmd.exe");
+            c.args(["/d", "/c", "exit 3"]).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+            c
+        };
+        let limit = Duration::from_secs(60);
+        type Run = Box<dyn FnOnce() -> i32 + Send>;
+        let runs: [(&str, Run); 2] = [
+            (
+                "a transfer's command",
+                Box::new(move || run_cancellable(quick(), "x", limit, &AtomicBool::new(false)).unwrap().0),
+            ),
+            (
+                "an ssh command",
+                Box::new(move || crate::remote_install::run_limited(quick(), "x", None, limit).unwrap().code),
+            ),
+        ];
+        for (name, run) in runs {
+            let starting = haetty_pty::starting();
+            let (tell, told) = mpsc::channel();
+            let waiting = std::thread::spawn(move || tell.send(run()).unwrap());
+            assert!(told.recv_timeout(Duration::from_secs(2)).is_err(), "{name} started inside another start's moment");
+            drop(starting);
+            assert_eq!(told.recv_timeout(limit), Ok(3), "{name}");
+            waiting.join().unwrap();
+        }
+    }
 
     #[cfg(unix)]
     fn sh(script: &str) -> Vec<String> {

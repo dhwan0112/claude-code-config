@@ -1,5 +1,11 @@
 # Changelog
 
+## After 0.13.0, on `local/2026-12-31-spawn-serial`, not on `main`: a transfer does not hold up a remote connection's failure (Windows)
+
+**Fixed, Windows:** when a file transfer or another `ssh` of haetty started in the same moment as a remote connection,
+it could keep that connection's pipes open. The window then heard that the connection had ended only when the transfer
+was over. The two no longer start in the same moment.
+
 ## After 0.13.0, on `main`, not released: a restored tab continues its agy conversation
 
 **New, with `programs = on`: a tab that comes back continues agy's conversation**, as a Claude Code tab does (the

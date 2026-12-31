@@ -396,7 +396,7 @@ fn ssh_with(
     match limit {
         Some(limit) => run_limited(c, host, input, limit),
         None => {
-            let mut child = c.spawn().map_err(|e| format!("{host}: ssh: {e}"))?;
+            let mut child = haetty_core::SpawnSerial::spawn_serial(&mut c).map_err(|e| format!("{host}: ssh: {e}"))?;
             if let (Some(bytes), Some(mut si)) = (input, child.stdin.take()) {
                 let _ = si.write_all(bytes);
             }
@@ -425,7 +425,7 @@ fn drain(which: usize, r: Option<impl std::io::Read + Send + 'static>, tx: std::
 }
 
 pub(crate) fn run_limited(mut c: Command, who: &str, input: Option<&[u8]>, limit: Duration) -> Result<Answer, String> {
-    let mut child = c.spawn().map_err(|e| format!("{who}: {e}"))?;
+    let mut child = haetty_core::SpawnSerial::spawn_serial(&mut c).map_err(|e| format!("{who}: {e}"))?;
     if let (Some(bytes), Some(mut si)) = (input, child.stdin.take()) {
         let _ = si.write_all(bytes);
     }
