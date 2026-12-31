@@ -765,10 +765,12 @@ pub fn still_running(
 #[cfg(test)]
 mod tests {
     use super::{
-        asked_by_a_window, daemon_version, ended_within, is_haetty, is_running, layout, newer_current,
-        no_daemon_for_this_version, older_daemon, older_daemon_text, refused_start, restart_wait, roll_back, state,
-        still_running, this_process, Counted, Form, Older, RESTART_WAIT,
+        asked_by_a_window, daemon_version, ended_within, layout, newer_current, no_daemon_for_this_version,
+        older_daemon, older_daemon_text, refused_start, restart_wait, roll_back, state, still_running, Counted, Form,
+        Older, RESTART_WAIT,
     };
+    #[cfg(any(windows, target_os = "linux"))]
+    use super::{is_haetty, is_running, this_process};
     use haetty_proto::client::ConnectError;
     use haetty_proto::{SessionInfo, SessionState};
     use std::path::Path;

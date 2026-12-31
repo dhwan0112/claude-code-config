@@ -709,7 +709,9 @@ impl App {
     fn create(&mut self, el: &ActiveEventLoop) -> Result<(), String> {
         #[cfg(windows)]
         let ws = crate::config::WindowSystem::Windows;
-        #[cfg(not(windows))]
+        #[cfg(target_os = "macos")]
+        let ws = crate::config::WindowSystem::MacOs;
+        #[cfg(all(unix, not(target_os = "macos")))]
         let ws = if winit::platform::wayland::ActiveEventLoopExtWayland::is_wayland(el) {
             crate::config::WindowSystem::Wayland
         } else {
