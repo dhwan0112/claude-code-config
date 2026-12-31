@@ -100,7 +100,8 @@ here". The window does know while it runs (`program_mark`, from agy's hooks, wit
   typed into the agy it starts.
 - An agy that had ended when the tab was saved is not continued (its mark is gone); Claude Code's is.
 - A tab set saved while agy ran and opened while that agy is still open starts a second agy on the same
-  conversation. Claude Code's path skips a conversation that is open; agy's cannot without the id.
+  conversation. Claude Code's path skips a conversation that is open; agy's cannot without the id. (With the id:
+  the section "The conversation's id reaches the window" below.)
 - An agy that a script started in a shell tab, still running at the save, is taken for the person's: hooks say
   that agy runs, not who started it. Only another agent program's mark can be seen (the choice above).
 - A window that attaches again starts each tab's track anew: an agy that Codex started before the window was
@@ -108,6 +109,7 @@ here". The window does know while it runs (`program_mark`, from agy's hooks, wit
   narrows the gap; it does not close it.
 - Two agy tabs of one folder that name their conversations with `-r ID` or `--resume ID` can be taken for each
   other when one of them has ended and the window starts again (above); with `--conversation ID` they are not.
+  (Closed with the id, below.)
 - No test covers the four lines that call the tested functions (`open_saved`; in `saved_tab` the agent column and
   the call of `saved_args`; the block that takes over a mark): each can be removed or put back to the old call with
   every test passing. They need a whole window. The person's check 41 covers them: its reopening steps for
@@ -157,9 +159,78 @@ After the second independent read (the commit that keeps a named conversation an
   `haetty-core` tests 52 passed, 0 failed; Linux type check of `haetty-daemon` and `haetty-pty` rc 0; `cargo fmt
   --check` rc 0; `check-docs.py` 0 problems; the pre-commit hook by hand before the commit. No window was run.
 
+## The conversation's id reaches the window (2026-12-31, later the same day)
+
+The person approved one protocol step for it (the commit "Protocol: a program's conversation in the activity and the
+session list" has the wording). Three commits: the protocol, the daemon, the window.
+
+- **Which id.** From every agy hook event `rootConversationId` when it is a valid id, else `conversationId` when it
+  is. An event without one keeps what is held, except a `SessionStart`, which forgets it: a new agy whose id is not
+  known must not continue the agy before it. Held in the session's activity, so it goes when the mark goes.
+- **Who sees it.** `ProgramActivity` goes to Control clients attached to the session; `SessionInfo` carries it in
+  the list, which `roles.rs` builds from a clone of the session's info and reduces for a remote observer of a
+  session that is not observable. No line of `roles.rs` changed. `queries.rs` has its own copy of some fields
+  (`claude_session` among them) and was not given this one.
+- **A tab whose program is agy gets the id; a shell tab does not (the coordinator's choice, 2026-12-31).** Whether
+  `agy --conversation ID` takes the hooks' id is not known. In an agy tab a wrong guess shows agy's message and ends
+  the tab; typed into the person's shell it would be haetty's words failing in their shell. One constant in
+  `tabsets.rs` (`SHELL_LINE_NAMES_THE_CONVERSATION`, false) is where the shell line would get the id after the
+  person's check 43; a test holds the line at `agy --continue` and fails when the constant is turned.
+- **The id replaces a conversation the arguments name.** `agy -r 1` may be on another conversation by the time the
+  tab is saved; the hooks say which. Without an id the named one stays (as before).
+- **Pairing (`tabsets::matched`).** Today's test of program, arguments and folder stays; the conversation is one
+  more condition. First the rows that are on the same conversation as a session, then the others in the order of the
+  rows; a row is never paired with a session on another conversation. A row with an id may take a session of no
+  known conversation (its agy has ended or not reported yet), else a shell whose agy ended while the window was away
+  would get a second tab. A conversation is read from arguments only when the program is agy (`ssh -r`, `grep -r`
+  are not one). With no conversation on either side the result is what it was. For a tab whose program is agy the
+  arguments are compared without agy's own continue and resume words (before: Claude Code's, which do not know
+  `--conversation`). `as_row` gives a session paired through the session column the row's conversation too, so a row
+  keeps its own session whatever that session reports now.
+- **Already open.** Asked of the raw session list and the window's own tabs, with the same conditions as the restore
+  itself (`programs` on, a local tab, the agent column, no Claude Code tab). A session counts when it reported the
+  id or, being agy, was started with it (a tab restored a moment ago has not reported yet).
+- **The id haetty adds is not saved as the person's.** The tab remembers the id it was restored with; the save
+  leaves out the words that name that id or the one held now. Otherwise a tab whose agy had ended would keep
+  `--conversation ID` and be continued, against the rule that an agy that had ended is not.
+
+Of the known limits above this closes or narrows:
+
+- Two agy tabs of one folder named with `-r ID` or `--resume ID` are not taken for each other any more (tests in
+  `tabsets.rs` and `app_windows.rs`, through `by_column`, `adopted` and raw sessions).
+- A tab set opened while its agy is still open does not start a second agy on that conversation, when the id is
+  known.
+- Two agy tabs of one folder do not continue the same conversation when each has an id. Shell tabs still do.
+
+It leaves open:
+
+- An `agy --conversation X` typed into a shell comes back as `agy --continue`: held open by a test until the
+  person's check 43.
+- A window that closes between a tab's restore and agy's first report saves the tab without the id (as it saved a
+  restored tab without `--continue` before).
+- A session that the window attaches to again has lost which id haetty added: if its agy ends before it reports, the
+  words stay in its saved arguments.
+- No test covers the lines of `open_saved`, `saved_tab` and the block that takes over a mark and an activity that
+  call the tested functions; they need a whole window (the person's check 43).
+
+Checks for these three commits (Windows 11, x86_64-pc-windows-gnu; each commit's message has its own list):
+
+- Negative stages, each failing its named tests with the file restored after: three for the daemon's commit (the
+  id left out of the note; not copied to the list; not emptied with the mark), eight for the window's (a session on
+  another conversation taken; no first pass; `as_row` without the conversation; the shell-line constant turned; the
+  already-open check without its conditions; the column not checked on reading; the id not in the row's columns;
+  the id haetty holds kept at the save).
+- As written: `cargo fmt --check` rc 0; clippy `-D warnings` of the changed crates, all targets, rc 0; `haetty-proto`
+  unit tests 34 passed; `haetty-cc` unit tests 236 passed at the daemon's commit and its `programs` tests 77 passed
+  at the window's; `haetty-daemon` unit tests 172 and its test files `programs` 26 and `daemon` 17 passed; the
+  window's whole unit suite 1385 passed, 0 failed, 21 ignored; Linux type check (clippy for
+  `x86_64-unknown-linux-gnu`) of `haetty-proto`, `haetty-cc` and `haetty-daemon` rc 0; `check-docs.py` 0 problems;
+  the pre-commit hook with the files staged, before each commit.
+- Not run: Linux; the workspace suite and the window's integration tests on these commits; any window; any agy.
+
 ## Not done
 
 - No agy was run, by any session, and nothing under the home `.gemini` was opened. The check with a real agy is the
   person's (`docs/person-checks.md`, item 41).
 - Nothing run on Linux beyond the type check named above.
-- The conversation's id (protocol change): not in this commit.
+- With the conversation's id: no window was run and no agy; the person's check is item 43.

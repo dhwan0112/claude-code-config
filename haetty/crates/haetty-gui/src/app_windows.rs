@@ -195,6 +195,7 @@ fn as_row(s: &SessionInfo, t: &SavedTab) -> SessionInfo {
         args: t.args.clone(),
         cwd: t.cwd.clone(),
         claude_session: t.claude_session.clone(),
+        program_conversation: t.conversation.clone(),
         ..s.clone()
     }
 }
@@ -866,6 +867,62 @@ mod tests {
             "paired by its session, then compared as itself"
         );
         assert!(tabsets::not_live(&bare.tabs, &plan).is_empty());
+    }
+
+    #[test]
+    fn a_row_paired_by_its_session_keeps_it_whatever_conversation_that_session_reports_now() {
+        let row = |conversation: &str| SavedTab {
+            agent: "agy".into(),
+            conversation: conversation.into(),
+            ..tab("a", "pwsh.exe", "/w")
+        };
+        let on = |id: &str, conversation: &str| SessionInfo {
+            program_conversation: conversation.into(),
+            ..at(id, "pwsh.exe", "/w", 0)
+        };
+        let me = window(vec![row("c-1"), row("")], &["s1", "s2"]);
+        let live = [on("s1", "c-9"), on("s2", "c-7")];
+        let (plan, _, found) = by_column(&me, &live);
+        assert_eq!(found, [true, true]);
+        assert_eq!(
+            plan.iter().map(|p| p.program_conversation.as_str()).collect::<Vec<_>>(),
+            ["c-1", ""],
+            "compared as the row it was paired with"
+        );
+        assert_eq!(tabsets::matched(&me.tabs, &plan), [Some("s1".into()), Some("s2".into())]);
+        assert!(tabsets::not_live(&me.tabs, &plan).is_empty(), "no second tab for a session that is the row's own");
+        let mine = [Some("s1".to_string()), Some("s2".to_string())];
+        assert!(tabsets::not_live(&me.tabs, &restorer_live(&me, &mine, &live)).is_empty());
+    }
+
+    #[test]
+    fn an_adopted_window_takes_the_detached_agy_of_its_own_conversation_and_opens_the_other_again() {
+        let row = |args: &[&str], conversation: &str| SavedTab {
+            args: args.iter().map(|a| a.to_string()).collect(),
+            agent: "agy".into(),
+            conversation: conversation.into(),
+            ..tab("a", "agy", "/w")
+        };
+        let run = |id: &str, args: &[&str], conversation: &str| SessionInfo {
+            args: args.iter().map(|a| a.to_string()).collect(),
+            program_conversation: conversation.into(),
+            ..at(id, "agy", "/w", 0)
+        };
+        let named = window(vec![row(&["-r", "1"], ""), row(&["-r", "2"], "")], &["gone", "gone too"]);
+        let (plan, detached) = adopted(&named, &[run("s2", &["-r", "2"], "")], &[]);
+        assert_eq!((ids(&plan), ids(&detached)), (vec!["s2"], vec!["s2"]));
+        assert_eq!(
+            tabsets::not_live(&named.tabs, &plan),
+            [named.tabs[0].clone()],
+            "conversation 1 is opened again; 2 is not opened a second time"
+        );
+        let held = window(vec![row(&[], "c-1"), row(&[], "c-2")], &["gone", "gone too"]);
+        let (plan, _) = adopted(&held, &[run("s2", &["--conversation", "c-2"], "c-2")], &[]);
+        assert_eq!(ids(&plan), ["s2"]);
+        assert_eq!(tabsets::not_live(&held.tabs, &plan), [held.tabs[0].clone()]);
+        let (plan, _) = adopted(&held, &[run("s3", &[], "c-3")], &[]);
+        assert!(plan.is_empty(), "an agy on a third conversation is neither row's");
+        assert_eq!(tabsets::not_live(&held.tabs, &plan).len(), 2);
     }
 
     #[test]

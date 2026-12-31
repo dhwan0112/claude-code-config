@@ -134,7 +134,24 @@ fn named_id(a: &str) -> Option<&str> {
     ["-r", "--resume", "--conversation"].iter().find_map(|f| a.strip_prefix(f)?.strip_prefix('='))
 }
 
-fn words(args: &[String], first: bool, ids: bool) -> Words<'_> {
+#[derive(Clone, Copy)]
+enum Ids<'a> {
+    Keep,
+    Drop,
+    KeepBut(&'a [&'a str]),
+}
+
+impl Ids<'_> {
+    fn keeps(self, id: &str) -> bool {
+        match self {
+            Ids::Keep => valid_conversation(id),
+            Ids::Drop => false,
+            Ids::KeepBut(own) => valid_conversation(id) && !own.contains(&id),
+        }
+    }
+}
+
+fn words<'a>(args: &'a [String], first: bool, ids: Ids<'_>) -> Words<'a> {
     let mut kept = vec![];
     let mut once = false;
     let mut named = false;
@@ -149,7 +166,7 @@ fn words(args: &[String], first: bool, ids: bool) -> Words<'_> {
         match a {
             "-c" | "--continue" => {}
             "-r" | "--resume" | "--conversation" => {
-                if ids && word == 1 && valid_conversation(&args[i]) {
+                if word == 1 && ids.keeps(&args[i]) {
                     named = true;
                     kept.extend([a.to_string(), args[i].clone()]);
                 }
@@ -157,7 +174,7 @@ fn words(args: &[String], first: bool, ids: bool) -> Words<'_> {
             }
             "--new-project" if first => {}
             "-i" | "--prompt-interactive" if first => i += word,
-            _ if ids && named_id(a).is_some_and(valid_conversation) => {
+            _ if named_id(a).is_some_and(|id| ids.keeps(id)) => {
                 named = true;
                 kept.push(a.to_string());
             }
@@ -184,7 +201,7 @@ fn resume_words(id: Option<&str>) -> Vec<String> {
 
 pub fn resume_args(args: &[String], id: Option<&str>) -> Vec<String> {
     let id = id.filter(|i| valid_conversation(i));
-    let w = words(args, true, id.is_none());
+    let w = words(args, true, if id.is_none() { Ids::Keep } else { Ids::Drop });
     if w.once {
         return args.to_vec();
     }
@@ -197,13 +214,53 @@ pub fn resume_args(args: &[String], id: Option<&str>) -> Vec<String> {
 }
 
 pub fn saved_args(args: &[String]) -> Vec<String> {
-    let w = words(args, false, true);
+    saved_args_but(args, &[])
+}
+
+pub fn saved_args_but(args: &[String], own: &[&str]) -> Vec<String> {
+    let w = words(args, false, Ids::KeepBut(own));
     if w.once {
         return args.to_vec();
     }
     let mut out = w.kept;
     out.extend(w.rest.iter().cloned());
     out
+}
+
+pub fn without_resume(args: &[String]) -> Vec<String> {
+    let w = words(args, false, Ids::Drop);
+    let mut out = w.kept;
+    out.extend(w.rest.iter().cloned());
+    out
+}
+
+pub fn named_conversation(args: &[String]) -> Option<String> {
+    let mut i = 0;
+    while i < args.len() {
+        let a = args[i].as_str();
+        if a == "--" {
+            return None;
+        }
+        i += 1;
+        let value = args.get(i).filter(|v| !v.starts_with('-'));
+        match a {
+            "-r" | "--resume" | "--conversation" => {
+                if let Some(id) = value.filter(|v| valid_conversation(v)) {
+                    return Some(id.clone());
+                }
+                i += usize::from(value.is_some());
+            }
+            _ => {
+                if let Some(id) = named_id(a).filter(|v| valid_conversation(v)) {
+                    return Some(id.to_string());
+                }
+                if super::activity::AGY_VALUE_FLAGS.contains(&a) && i < args.len() {
+                    i += 1;
+                }
+            }
+        }
+    }
+    None
 }
 
 pub fn resume_line(id: Option<&str>) -> String {
@@ -391,6 +448,58 @@ mod tests {
         assert_eq!(saved_args(&resume_args(&plain, None)), plain);
         assert_eq!(saved_args(&resume_args(&plain, Some("id-1"))), list(&["--mode", "plan", "--conversation", "id-1"]));
         assert_eq!(saved_args(&[]), list(&[]));
+    }
+
+    #[test]
+    fn a_saved_agy_tab_loses_the_id_haetty_holds_for_it_and_keeps_one_the_person_named() {
+        for spelled in
+            [&["-r", "mine"][..], &["--resume", "mine"], &["--conversation", "mine"], &["--conversation=mine"]]
+        {
+            let mut args = list(&["--mode", "plan"]);
+            args.extend(list(spelled));
+            args.push("--sandbox".into());
+            assert_eq!(saved_args_but(&args, &["mine"]), list(&["--mode", "plan", "--sandbox"]), "{spelled:?}");
+            assert_eq!(saved_args_but(&args, &["other"]), args, "{spelled:?}: not the one haetty holds");
+            assert_eq!(saved_args_but(&args, &[]), args, "{spelled:?}");
+        }
+        let two = list(&["-r", "mine", "--conversation", "theirs"]);
+        assert_eq!(saved_args_but(&two, &["mine"]), list(&["--conversation", "theirs"]));
+        assert_eq!(
+            saved_args_but(&two, &["mine", "theirs"]),
+            list(&[]),
+            "the id held and the one added at the restore"
+        );
+        let plain = list(&["--mode", "plan"]);
+        let restored = resume_args(&plain, Some("id-1"));
+        assert_eq!(saved_args_but(&restored, &["id-1"]), plain, "restored and saved again, nothing piles up");
+        assert_eq!(resume_args(&saved_args_but(&restored, &["id-1"]), Some("id-2")), resume_args(&plain, Some("id-2")));
+        let once = list(&["-p", "x", "-r", "mine"]);
+        assert_eq!(saved_args_but(&once, &["mine"]), once, "print mode is left as it was");
+        assert_eq!(saved_args_but(&list(&["--", "-r", "mine"]), &["mine"]), list(&["--", "-r", "mine"]));
+    }
+
+    #[test]
+    fn the_conversation_an_agy_command_line_names_is_read_in_every_spelling_and_left_out_of_the_rest() {
+        for spelled in
+            [&["-r", "c-1"][..], &["--resume", "c-1"], &["--conversation", "c-1"], &["--resume=c-1"], &["-r=c-1"]]
+        {
+            let mut args = list(&["--model", "Gemini Carbon"]);
+            args.extend(list(spelled));
+            args.push("--sandbox".into());
+            assert_eq!(named_conversation(&args).as_deref(), Some("c-1"), "{spelled:?}");
+            assert_eq!(without_resume(&args), list(&["--model", "Gemini Carbon", "--sandbox"]), "{spelled:?}");
+        }
+        for none in [&[][..], &["--sandbox"], &["-c"], &["--continue"], &["-r"], &["-r", "--sandbox"], &["-r", "a b"]] {
+            assert_eq!(named_conversation(&list(none)), None, "{none:?}");
+        }
+        assert_eq!(named_conversation(&list(&["--", "-r", "c-1"])), None, "after -- it is the program's own text");
+        assert_eq!(named_conversation(&list(&["--agent", "-r", "c-1"])), None, "-r is the agent's word, as it is kept");
+        assert_eq!(without_resume(&list(&["--agent", "-r", "c-1"])), list(&["--agent", "-r", "c-1"]));
+        assert_eq!(named_conversation(&list(&["--add-dir", "x", "-r", "c-1"])).as_deref(), Some("c-1"));
+        assert_eq!(named_conversation(&list(&["-r", "one", "-r", "two"])).as_deref(), Some("one"), "the first one");
+        assert_eq!(without_resume(&list(&["-c", "--sandbox", "--continue"])), list(&["--sandbox"]));
+        assert_eq!(without_resume(&list(&["-p", "x", "-r", "c-1"])), list(&["-p", "x"]), "print mode too, to compare");
+        assert_eq!(without_resume(&list(&["--mode", "plan", "--", "-c"])), list(&["--mode", "plan", "--", "-c"]));
     }
 
     fn run(prev: Option<ProgramState>, event: &str, payload: &str) -> Step {

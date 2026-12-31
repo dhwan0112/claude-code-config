@@ -220,6 +220,7 @@ struct Tab {
     desktop: Option<app_desktop::DeskTab>,
     program_mark: Option<haetty_proto::wire::ProgramMark>,
     agent_track: tabsets::AgentTrack,
+    agent_added: Option<String>,
     activity: Option<haetty_proto::wire::ProgramActivity>,
 }
 
@@ -270,6 +271,7 @@ impl Tab {
             desktop: None,
             program_mark: None,
             agent_track: Default::default(),
+            agent_added: None,
             activity: None,
         }
     }
@@ -338,6 +340,18 @@ impl Tab {
 
     fn program_mark(&self) -> Option<haetty_proto::wire::ProgramMark> {
         self.program_mark.filter(|_| self.claude.is_none() && self.exited.is_none())
+    }
+
+    fn agent_columns(&self) -> (String, String) {
+        tabsets::agent_columns(self.agent_track, self.program_mark(), self.activity.as_ref())
+    }
+
+    fn conversations(&self) -> Vec<String> {
+        if self.exited.is_some() {
+            return vec![];
+        }
+        let held = self.activity.as_ref().and_then(|a| a.conversation.as_deref()).unwrap_or("");
+        tabsets::conversations(held, &self.spec.program, &self.spec.args)
     }
 
     fn shell_pid(&self) -> Option<u32> {
@@ -1586,8 +1600,15 @@ impl Win {
                     log::info!("tab set: no transcript for {:?}; starting a new conversation", t.name);
                 }
             }
-            let (args, resume_in_shell) =
-                tabsets::with_agent(t, self.programs, self.restore_claude, args, resume_in_shell);
+            let own: Vec<String> = self.tabs.iter().flat_map(Tab::conversations).collect();
+            let open = tabsets::conversation_open(t, self.programs, &live, &own);
+            let Some((args, resume_in_shell)) =
+                tabsets::with_agent_unless_open(t, self.programs, self.restore_claude, open, args, resume_in_shell)
+            else {
+                log::info!("tab set: agy's conversation of {:?} is already open; skipped", t.name);
+                continue;
+            };
+            let added = tabsets::added_conversation(t, self.programs).filter(|_| !open);
             let spec = TabSpec {
                 program: t.program.clone(),
                 args,
@@ -1600,6 +1621,12 @@ impl Win {
             match self.open_spec(spec) {
                 Ok(()) => {
                     n += 1;
+                    if added.is_some() && self.tabs.len() > before {
+                        if let Some(x) = self.tabs.last_mut() {
+                            x.agent_added = added;
+                        }
+                        self.save_last();
+                    }
                     self.restore_width(before, t.width);
                     if let Some(line) = resume_in_shell {
                         self.tab().session.handle.write(Origin::Program, format!("{line}\r"));
@@ -1618,6 +1645,10 @@ impl Win {
 
     fn saved_tab(&self, i: usize) -> SavedTab {
         let t = &self.tabs[i];
+        let (agent, conversation) = t.agent_columns();
+        let own: Vec<&str> =
+            [conversation.as_str()].into_iter().chain(t.agent_added.as_deref()).filter(|c| !c.is_empty()).collect();
+        let args = tabsets::saved_args_but(&t.spec.program, &t.spec.args, self.programs, &own);
         SavedTab {
             name: t.custom_name.clone().unwrap_or_else(|| {
                 let n = t.saved_name();
@@ -1629,7 +1660,7 @@ impl Win {
             }),
             cwd: if self.restore_claude { t.saved_folder() } else { t.place().unwrap_or_default() },
             program: t.spec.program.clone(),
-            args: tabsets::saved_args(&t.spec.program, &t.spec.args, self.programs),
+            args,
             claude_session: t.claude.as_ref().map(|c| c.claude_session.clone()).unwrap_or_default(),
             active: self.pane_active(i),
             custom: t.custom_name.is_some(),
@@ -1646,7 +1677,8 @@ impl Win {
                 .unwrap_or_default(),
             pane: self.pane_column(i),
             width: t.width,
-            agent: t.agent_track.column(t.program_mark()),
+            agent,
+            conversation,
         }
     }
 
@@ -2739,6 +2771,7 @@ impl Win {
                 self.save_last();
             }
         }
+        let agent_columns = self.tabs[i].agent_columns();
         let activity = if self.programs { self.tabs[i].session.handle.program_activity() } else { None };
         if activity != self.tabs[i].activity {
             self.tabs[i].activity = activity;
@@ -2754,11 +2787,10 @@ impl Win {
                 self.program_noticed(i, body);
             }
             self.recompose();
-            let (track, changed) = self.tabs[i].agent_track.step(before, after);
-            self.tabs[i].agent_track = track;
-            if changed {
-                self.save_last();
-            }
+            self.tabs[i].agent_track = self.tabs[i].agent_track.step(before, after).0;
+        }
+        if agent_columns != self.tabs[i].agent_columns() {
+            self.save_last();
         }
         if i == self.active {
             self.strip_follow();
@@ -5141,6 +5173,10 @@ mod tests {
             agy.program_fields().is_empty() && agy.folds_when_empty(),
             "an activity that holds only the conversation shows as none"
         );
+        assert_eq!(agy.agent_columns(), ("agy".to_string(), "c1".to_string()));
+        assert_eq!(agy.conversations(), ["c1"], "what the already-open check asks of the window's own tabs");
+        agy.exited = Some(None);
+        assert_eq!((agy.agent_columns(), agy.conversations()), ((String::new(), String::new()), vec![]));
         let mut gone = tab("zsh", Some(ProgramKind::Codex));
         gone.activity = Some(ProgramActivity { commands: vec!["ls".into()], ..Default::default() });
         gone.exited = Some(Some(0));

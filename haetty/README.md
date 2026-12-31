@@ -1046,24 +1046,33 @@ the same tab: its start shows `waits`, and its arguments replace the ones read f
 
 A tab that comes back continues agy's conversation (`programs = on`). When haetty opens a saved tab again (at the
 start, after an update, "Reopen a closed tab", a tab set) and agy was running in it when it was saved, a tab whose
-program is agy starts as `agy <its arguments> --continue`, and a shell tab in which you had started agy gets
-`agy --continue` typed into the shell (`restore-claude = shell`: the shell only). The arguments are the ones the tab
-was started with, without an earlier `-c` or `--continue`, `--new-project` and its first prompt (`-i`); the line
-typed into a shell has none, so a restore never turns permission checks off. A conversation you named yourself
-(`--conversation ID`, `-r ID`, `--resume ID`, the id of letters, digits, `-` and `_`) stays as you gave it and
-nothing is added to it: that tab comes back on that conversation, also when haetty saw no agy in it. Write it
-`--conversation ID` when two such tabs share a folder: haetty reads `-r` and `--resume` as Claude Code's words
-when it pairs saved tabs with running sessions, and can take one of the two for the other after a window is
-started again. An agy started for one prompt (`-p`) is started as
-it was. haetty knows that agy ran in a tab only through agy's hooks, so without the hook lines above a tab opens as
-before, and so does a tab in which Codex or OpenCode also reported during that agy run (the hooks do not say which
-started which). Known limits: agy's help calls `--continue` "the most recent conversation" and does not say whether
-that is per folder, so two agy tabs of one folder continue the same conversation, and a tab may continue a
-conversation started elsewhere after it; a tab set saved while agy ran, opened while that agy is still open, starts
-a second agy on the same conversation; an agy that a script of yours started in a shell tab and that still runs
+program is agy starts as `agy <its arguments> --conversation ID`, and a shell tab in which you had started agy gets
+`agy --continue` typed into the shell (`restore-claude = shell`: the shell only). The ID is the one agy's hooks gave
+for the conversation the tab was on when it was saved; when they gave none, the tab starts as `agy <its arguments>
+--continue`. The arguments are the ones the tab was started with, without an earlier `-c` or `--continue`,
+`--new-project` and its first prompt (`-i`); the line typed into a shell has none, so a restore never turns
+permission checks off. A conversation you named yourself (`--conversation ID`, `-r ID`, `--resume ID`) gives way to
+the id from the hooks when there is one, since agy may have moved to another conversation since it started; without
+one it stays as you gave it and nothing is added, also when haetty saw no agy in the tab. An id is letters, digits,
+`-` and `_`; a word with any other character is no id and is dropped with its flag. All of this is for a tab whose
+program is agy: an `agy --conversation ID` that you typed into a shell is not kept, and that shell gets `agy
+--continue` (haetty does not type an id into your shell before it has been seen that agy takes the hooks' id;
+`docs/person-checks.md`, item 43). An agy started for one prompt (`-p`) is started as it was. A conversation that is
+already open, in a tab of this window or in any running session, is not opened a second time: a tab whose program is
+agy is skipped, as a Claude Code conversation that is open is, and a shell tab opens with nothing typed into it.
+When a window is started again, a saved tab is paired with the running session that is on its conversation,
+whichever way the id is written, so two agy tabs of one folder are not taken for each other. haetty knows that agy
+ran in a tab only through agy's hooks, so without the hook lines above a tab opens as before, and so does a tab in
+which Codex or OpenCode also reported during that agy run (the hooks do not say which started which). Known limits:
+no session has run agy, so it is not known whether `--conversation` takes the id the hooks give; if it does not, the
+tab shows agy's own message and the next time it starts as plain `agy`. agy's help calls `--continue` "the most
+recent conversation" and does not say whether that is per folder, so two shell tabs of one folder in which agy ran
+continue the same conversation, as do two agy tabs for which the hooks gave no id, and such a tab may continue a
+conversation started elsewhere after it; an agy that a script of yours started in a shell tab and that still runs
 when the tab is saved gets `agy --continue` typed into that shell later; a tab you started as `agy -c` yourself
-comes back as plain `agy` when haetty saw no agy in it at the save (the words that continue are haetty's to add
-with `programs = on`); and a tab on another machine is not continued.
+comes back as plain `agy` when haetty saw no agy in it at the save (the words that continue are haetty's to add with
+`programs = on`); a window that closes in the moment between a tab's restore and agy's first report saves that tab
+without the id, and it starts as plain `agy` the next time; and a tab on another machine is not continued.
 
 #### Codex
 

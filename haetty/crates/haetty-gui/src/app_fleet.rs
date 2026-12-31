@@ -553,6 +553,7 @@ impl Win {
                 pane: 0,
                 width: None,
                 agent: String::new(),
+                conversation: String::new(),
             };
             if self.open_saved_remote(&saved) {
                 self.close_fleet();

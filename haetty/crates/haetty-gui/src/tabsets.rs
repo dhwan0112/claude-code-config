@@ -19,6 +19,7 @@ pub struct SavedTab {
     pub pane: u8,
     pub width: Option<u16>,
     pub agent: String,
+    pub conversation: String,
 }
 
 pub const CLOSED: &str = "closed";
@@ -88,7 +89,7 @@ const COLUMNS: &str = "name, folder, program, args (U+001F-separated), Claude Co
 
 pub fn format_with(name: &str, tabs: &[SavedTab], layout: Option<&str>) -> String {
     let mut s = format!(
-        "# haetty tabs \"{name}\": {} tab(s). Columns: {COLUMNS}, pane (0 or 1), session (empty here), width (empty: automatic), agent program (agy or empty)\n",
+        "# haetty tabs \"{name}\": {} tab(s). Columns: {COLUMNS}, pane (0 or 1), session (empty here), width (empty: automatic), agent program (agy or empty), agy conversation (empty: none)\n",
         tabs.len()
     );
     if let Some(l) = layout {
@@ -133,7 +134,8 @@ fn after_session(t: &SavedTab) -> String {
     match (t.agent.is_empty(), width.is_empty()) {
         (true, true) => String::new(),
         (true, false) => format!("\t{width}"),
-        (false, _) => format!("\t{width}\t{}", esc(&t.agent)),
+        (false, _) if t.conversation.is_empty() => format!("\t{width}\t{}", esc(&t.agent)),
+        (false, _) => format!("\t{width}\t{}\t{}", esc(&t.agent), esc(&t.conversation)),
     }
 }
 
@@ -145,6 +147,12 @@ fn parse_line(l: &str) -> Option<(SavedTab, String)> {
     if f.len() < 6 || f[2].is_empty() {
         return None;
     }
+    let agent = f.get(14).map(|a| unesc(a)).filter(|a| a == ProgramKind::Agy.name()).unwrap_or_default();
+    let conversation = f
+        .get(15)
+        .map(|c| unesc(c))
+        .filter(|c| !agent.is_empty() && haetty_cc::programs::agy::valid_conversation(c))
+        .unwrap_or_default();
     let tab = SavedTab {
         name: unesc(f[0]),
         cwd: unesc(f[1]),
@@ -163,7 +171,8 @@ fn parse_line(l: &str) -> Option<(SavedTab, String)> {
         ts: f.get(10).map(|h| unesc(h)).unwrap_or_default(),
         pane: f.get(11).and_then(|p| p.trim().parse::<u8>().ok()).filter(|p| *p <= MAX_PANE).unwrap_or(0),
         width: f.get(13).and_then(|w| parse_width(w)),
-        agent: f.get(14).map(|a| unesc(a)).filter(|a| a == ProgramKind::Agy.name()).unwrap_or_default(),
+        agent,
+        conversation,
     };
     Some((tab, f.get(12).map(|s| unesc(s)).unwrap_or_default()))
 }
@@ -222,14 +231,40 @@ fn plain_dir(p: &str) -> String {
     haetty_proto::paths::osc7_folder(p).trim_end_matches('/').to_string()
 }
 
-pub fn saved_args(program: &str, args: &[String], programs: bool) -> Vec<String> {
+pub fn saved_args_but(program: &str, args: &[String], programs: bool, own: &[&str]) -> Vec<String> {
     if haetty_cc::settings::is_claude(program) {
         haetty_cc::resume::without_resume(args)
     } else if programs && haetty_cc::programs::agy::is_agy(program) {
-        haetty_cc::programs::agy::saved_args(args)
+        haetty_cc::programs::agy::saved_args_but(args, own)
     } else {
         args.to_vec()
     }
+}
+
+fn plain_args(program: &str, args: &[String]) -> Vec<String> {
+    if haetty_cc::programs::agy::is_agy(program) {
+        haetty_cc::programs::agy::without_resume(args)
+    } else {
+        haetty_cc::resume::without_resume(args)
+    }
+}
+
+pub fn conversations(held: &str, program: &str, args: &[String]) -> Vec<String> {
+    let held = Some(held.to_string()).filter(|h| haetty_cc::programs::agy::valid_conversation(h));
+    let named = haetty_cc::programs::agy::is_agy(program)
+        .then(|| haetty_cc::programs::agy::named_conversation(args))
+        .flatten()
+        .filter(|n| held.as_ref() != Some(n));
+    held.into_iter().chain(named).collect()
+}
+
+fn same_conversation(t: &SavedTab, s: &SessionInfo) -> Option<bool> {
+    if !t.conversation.is_empty() && !s.program_conversation.is_empty() {
+        return Some(t.conversation == s.program_conversation);
+    }
+    let row = conversations(&t.conversation, &t.program, &t.args);
+    let run = conversations(&s.program_conversation, &s.program, &s.args);
+    (!row.is_empty() && !run.is_empty()).then(|| row.iter().any(|c| run.contains(c)))
 }
 
 pub fn not_live(saved: &[SavedTab], live: &[SessionInfo]) -> Vec<SavedTab> {
@@ -238,23 +273,29 @@ pub fn not_live(saved: &[SavedTab], live: &[SessionInfo]) -> Vec<SavedTab> {
 
 pub fn matched(saved: &[SavedTab], live: &[SessionInfo]) -> Vec<Option<String>> {
     let mut free: Vec<&SessionInfo> = live.iter().filter(|s| s.state == SessionState::Running).collect();
-    let mut out = vec![];
-    for t in saved {
-        if !t.host.is_empty() {
-            out.push(None);
+    let mut out: Vec<Option<String>> = vec![None; saved.len()];
+    let fits = |t: &SavedTab, s: &SessionInfo| {
+        s.program == t.program
+            && plain_args(&s.program, &s.args) == plain_args(&t.program, &t.args)
+            && plain_dir(&s.cwd) == plain_dir(&t.cwd)
+    };
+    for (k, t) in saved.iter().enumerate() {
+        if !t.host.is_empty() || !t.claude_session.is_empty() {
+            continue;
+        }
+        let hit = free.iter().position(|s| same_conversation(t, s) == Some(true) && fits(t, s));
+        out[k] = hit.map(|i| free.remove(i).id.clone());
+    }
+    for (k, t) in saved.iter().enumerate() {
+        if !t.host.is_empty() || out[k].is_some() {
             continue;
         }
         let hit = if !t.claude_session.is_empty() {
             free.iter().position(|s| s.claude_session == t.claude_session)
         } else {
-            let args = haetty_cc::resume::without_resume(&t.args);
-            free.iter().position(|s| {
-                s.program == t.program
-                    && haetty_cc::resume::without_resume(&s.args) == args
-                    && plain_dir(&s.cwd) == plain_dir(&t.cwd)
-            })
+            free.iter().position(|s| same_conversation(t, s) != Some(false) && fits(t, s))
         };
-        out.push(hit.map(|i| free.remove(i).id.clone()));
+        out[k] = hit.map(|i| free.remove(i).id.clone());
     }
     out
 }
@@ -292,6 +333,21 @@ impl AgentTrack {
     }
 }
 
+pub fn agent_columns(
+    track: AgentTrack,
+    mark: Option<haetty_proto::wire::ProgramMark>,
+    activity: Option<&haetty_proto::wire::ProgramActivity>,
+) -> (String, String) {
+    let agent = track.column(mark);
+    let conversation = activity
+        .and_then(|a| a.conversation.clone())
+        .filter(|c| !agent.is_empty() && haetty_cc::programs::agy::valid_conversation(c))
+        .unwrap_or_default();
+    (agent, conversation)
+}
+
+const SHELL_LINE_NAMES_THE_CONVERSATION: bool = false;
+
 pub fn agent_resume(t: &SavedTab, programs: bool, in_shell: bool) -> Option<AgentResume> {
     if !programs
         || !t.host.is_empty()
@@ -300,10 +356,41 @@ pub fn agent_resume(t: &SavedTab, programs: bool, in_shell: bool) -> Option<Agen
     {
         return None;
     }
+    let id = Some(t.conversation.as_str()).filter(|c| !c.is_empty());
     if haetty_cc::programs::agy::is_agy(&t.program) {
-        return Some(AgentResume::Args(haetty_cc::programs::agy::resume_args(&t.args, None)));
+        return Some(AgentResume::Args(haetty_cc::programs::agy::resume_args(&t.args, id)));
     }
-    in_shell.then(|| AgentResume::Line(haetty_cc::programs::agy::resume_line(None)))
+    let id = id.filter(|_| SHELL_LINE_NAMES_THE_CONVERSATION);
+    in_shell.then(|| AgentResume::Line(haetty_cc::programs::agy::resume_line(id)))
+}
+
+pub fn added_conversation(t: &SavedTab, programs: bool) -> Option<String> {
+    let as_arguments = matches!(agent_resume(t, programs, false), Some(AgentResume::Args(_)));
+    (as_arguments && haetty_cc::programs::agy::valid_conversation(&t.conversation)).then(|| t.conversation.clone())
+}
+
+pub fn conversation_open(t: &SavedTab, programs: bool, live: &[SessionInfo], own: &[String]) -> bool {
+    !t.conversation.is_empty()
+        && agent_resume(t, programs, true).is_some()
+        && (own.contains(&t.conversation)
+            || live.iter().any(|s| {
+                s.state == SessionState::Running
+                    && conversations(&s.program_conversation, &s.program, &s.args).contains(&t.conversation)
+            }))
+}
+
+pub fn with_agent_unless_open(
+    t: &SavedTab,
+    programs: bool,
+    in_shell: bool,
+    open: bool,
+    args: Vec<String>,
+    line: Option<String>,
+) -> Option<(Vec<String>, Option<String>)> {
+    if !open {
+        return Some(with_agent(t, programs, in_shell, args, line));
+    }
+    (!haetty_cc::programs::agy::is_agy(&t.program)).then_some((args, line))
 }
 
 pub fn with_agent(
@@ -539,7 +626,7 @@ pub fn parse_rows(text: &str) -> Vec<WindowRow> {
 
 pub fn format_window(set: &str, w: &SavedWindow) -> String {
     let mut s = format!(
-        "# haetty tabs \"{set}/{}\": {} tab(s). Columns: {COLUMNS}, pane (0 to 3), session, width (empty: automatic), agent program (agy or empty)\n",
+        "# haetty tabs \"{set}/{}\": {} tab(s). Columns: {COLUMNS}, pane (0 to 3), session, width (empty: automatic), agent program (agy or empty), agy conversation (empty: none)\n",
         w.row.id,
         w.tabs.len()
     );
@@ -1106,7 +1193,12 @@ mod tests {
             pane: u8::from(name.starts_with("two")),
             width: name.starts_with("two").then_some(44),
             agent: String::new(),
+            conversation: String::new(),
         }
+    }
+
+    fn saved_args(program: &str, args: &[String], programs: bool) -> Vec<String> {
+        saved_args_but(program, args, programs, &[])
     }
 
     fn agy_tab(program: &str, args: &[&str]) -> SavedTab {
@@ -1117,6 +1209,14 @@ mod tests {
             agent: "agy".into(),
             ..t("one", false)
         }
+    }
+
+    fn agy_on(program: &str, args: &[&str], conversation: &str) -> SavedTab {
+        SavedTab { conversation: conversation.into(), cwd: "/w".into(), ..agy_tab(program, args) }
+    }
+
+    fn running(id: &str, program: &str, args: &[&str], conversation: &str) -> SessionInfo {
+        SessionInfo { id: id.into(), program_conversation: conversation.into(), ..live(program, args, "/w", "", true) }
     }
 
     #[test]
@@ -1156,8 +1256,108 @@ mod tests {
         for other in ["", "future", "AGY", "agy ", "codex", "opencode", "claude"] {
             assert_eq!(parse(&twelve.replace('\n', &format!("\t\t\t{other}\n")))[0].agent, "", "{other:?}");
         }
-        let agy = parse(&twelve.replace('\n', "\t\t40\tagy\tlater\n"));
-        assert_eq!((agy[0].agent.as_str(), agy[0].width), ("agy", Some(40)), "a column after it is ignored");
+        let agy = parse(&twelve.replace('\n', "\t\t40\tagy\tc-1\tlater\n"));
+        assert_eq!(
+            (agy[0].agent.as_str(), agy[0].width, agy[0].conversation.as_str()),
+            ("agy", Some(40), "c-1"),
+            "a column after the conversation is ignored"
+        );
+    }
+
+    #[test]
+    fn the_conversation_column_round_trips_only_beside_the_agent_column() {
+        let tabs = vec![
+            agy_on("agy", &["--mode", "plan"], "c-1"),
+            SavedTab { width: Some(30), ..agy_on("pwsh.exe", &[], "0f0f_2") },
+            agy_tab("agy", &[]),
+            SavedTab { agent: String::new(), ..agy_on("agy", &[], "c-9") },
+        ];
+        let text = format("last", &tabs);
+        let lines: Vec<&str> = text.lines().skip(1).collect();
+        assert_eq!(lines.iter().map(|l| l.split('\t').count()).collect::<Vec<_>>(), [16, 16, 15, 12], "{text}");
+        assert!(lines[0].ends_with("\t0\t\t\tagy\tc-1") && lines[1].ends_with("\t0\t\t30\tagy\t0f0f_2"), "{text}");
+        let back = parse(&text);
+        assert_eq!(back[..3], tabs[..3]);
+        assert_eq!(back[3], SavedTab { conversation: String::new(), ..tabs[3].clone() }, "no agy seen: no id kept");
+        let sessions = vec!["s-9".to_string(), String::new(), "s-7".to_string(), String::new()];
+        let w = SavedWindow { row: wrow("w1", 0), tabs: tabs.clone(), sessions: sessions.clone(), layout: None };
+        let text = format_window("last", &w);
+        let f: Vec<&str> = text.lines().nth(1).unwrap().split('\t').collect();
+        assert_eq!((f[12], f[13], f[14], f[15]), ("s-9", "", "agy", "c-1"), "a window file: one column further");
+        assert_eq!(parse_window(&text).0[..3], tabs[..3]);
+        let d = haetty_testkit::run_dir("tabsets-conversation");
+        push_closed(&d, tabs[1].clone()).unwrap();
+        assert_eq!(load(&d, CLOSED).unwrap()[0], tabs[1], "a closed tab keeps its conversation");
+        haetty_testkit::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_conversation_column_that_is_no_id_or_stands_beside_no_agy_reads_as_none() {
+        let twelve = "n\t/p\tagy\t\t\t1\t0\t\t\t\t\t0\n";
+        let row = |rest: &str| parse(&twelve.replace('\n', &format!("\t\t\t{rest}\n"))).remove(0);
+        assert_eq!(row("agy").conversation, "", "a file of before");
+        assert_eq!(row("agy\tc-1").conversation, "c-1");
+        let long = "a".repeat(haetty_cc::programs::agy::CONVERSATION_MAX + 1);
+        for bad in ["", "a b", "-x", "c/1", "c;rm", "$(x)", "한글", long.as_str()] {
+            let t = row(&format!("agy\t{bad}"));
+            assert_eq!((t.agent.as_str(), t.conversation.as_str()), ("agy", ""), "{bad:?}");
+        }
+        for other in ["", "codex", "AGY"] {
+            assert_eq!(row(&format!("{other}\tc-1")).conversation, "", "{other:?}: no agy, no conversation");
+        }
+    }
+
+    #[test]
+    fn the_row_s_agent_columns_change_when_agy_starts_ends_or_changes_its_conversation() {
+        use haetty_proto::wire::{ProgramActivity, ProgramKind, ProgramMark, ProgramSource, ProgramState};
+        let mark = |program, state| Some(ProgramMark { program, state, source: ProgramSource::Hooks, since_ms: 1 });
+        let on = |id: &str| Some(ProgramActivity { conversation: Some(id.into()), ..Default::default() });
+        let model = Some(ProgramActivity { model: Some("m".into()), ..Default::default() });
+        let (waits, works) =
+            (mark(ProgramKind::Agy, ProgramState::Waiting), mark(ProgramKind::Agy, ProgramState::Working));
+        let codex = mark(ProgramKind::Codex, ProgramState::Working);
+        let run = |steps: &[(Option<ProgramMark>, Option<ProgramActivity>)]| {
+            let (mut track, mut before, mut columns, mut out) =
+                (AgentTrack::default(), None, (String::new(), String::new()), vec![]);
+            for (after, activity) in steps {
+                track = track.step(before, *after).0;
+                before = *after;
+                let next = agent_columns(track, *after, activity.as_ref());
+                out.push((next.0.clone(), next.1.clone(), next != columns));
+                columns = next;
+            }
+            out
+        };
+        let s = |agent: &str, id: &str, save: bool| (agent.to_string(), id.to_string(), save);
+        assert_eq!(
+            run(&[
+                (waits, None),
+                (waits, on("c-1")),
+                (works, on("c-1")),
+                (works, on("c-2")),
+                (waits, model.clone()),
+                (None, None)
+            ]),
+            [
+                s("agy", "", true),
+                s("agy", "c-1", true),
+                s("agy", "c-1", false),
+                s("agy", "c-2", true),
+                s("agy", "", true),
+                s("", "", true)
+            ],
+            "saved at the start, when the id arrives or changes, and at the end; not at each state"
+        );
+        assert_eq!(
+            run(&[(None, on("c-1")), (codex, on("c-1")), (waits, on("c-1")), (None, on("c-1"))]),
+            [s("", "", false), s("", "", false), s("", "", false), s("", "", false)],
+            "no agy of the tab's own: an id is not written beside an empty agent column"
+        );
+        assert_eq!(
+            agent_columns(AgentTrack::default(), waits, on("a b").as_ref()),
+            ("agy".to_string(), String::new()),
+            "what is no id is not written"
+        );
     }
 
     #[test]
@@ -1195,6 +1395,212 @@ mod tests {
             "another program under agy: which started which is not known from the marks"
         );
         assert_eq!(run(&[None, codex, oc, None]), [s("", false), s("", false), s("", false), s("", false)]);
+    }
+
+    #[test]
+    fn a_saved_agy_tab_comes_back_on_the_conversation_haetty_holds_for_it() {
+        let words = |w: &[&str]| w.iter().map(|a| a.to_string()).collect::<Vec<_>>();
+        let tab = agy_on(r"C:\bin\agy.cmd", &["--mode", "plan"], "c-1");
+        for in_shell in [true, false] {
+            assert_eq!(
+                agent_resume(&tab, true, in_shell),
+                Some(AgentResume::Args(words(&["--mode", "plan", "--conversation", "c-1"]))),
+                "the id, and no --continue"
+            );
+            assert_eq!(agent_resume(&tab, false, in_shell), None, "programs off: as before");
+        }
+        assert_eq!(added_conversation(&tab, true).as_deref(), Some("c-1"));
+        assert_eq!(added_conversation(&tab, false), None);
+        for named in [&["-r", "old"][..], &["--resume", "old"], &["--conversation", "old"], &["--resume=old", "-c"]] {
+            let mut args = words(&["--mode", "plan"]);
+            args.extend(words(named));
+            let t = SavedTab { args, ..tab.clone() };
+            assert_eq!(
+                agent_resume(&t, true, false),
+                Some(AgentResume::Args(words(&["--mode", "plan", "--conversation", "c-1"]))),
+                "{named:?}: the id of the conversation agy was on replaces the one the tab was started with"
+            );
+        }
+        let once = agy_on("agy", &["-p", "hi"], "c-1");
+        assert_eq!(agent_resume(&once, true, false), Some(AgentResume::Args(words(&["-p", "hi"]))), "one prompt");
+        let none = agy_tab("agy", &["--mode", "plan"]);
+        assert_eq!(agent_resume(&none, true, false), Some(AgentResume::Args(words(&["--mode", "plan", "--continue"]))));
+        assert_eq!(added_conversation(&none, true), None);
+        let ended = SavedTab { agent: String::new(), ..tab.clone() };
+        assert_eq!((agent_resume(&ended, true, true), added_conversation(&ended, true)), (None, None), "no agy seen");
+        let away = SavedTab { host: "me@pauli".into(), ..tab.clone() };
+        assert_eq!((agent_resume(&away, true, true), added_conversation(&away, true)), (None, None));
+        let saved = saved_args_but("agy", &words(&["--mode", "plan", "--conversation", "c-1"]), true, &["c-1"]);
+        assert_eq!(saved, words(&["--mode", "plan"]), "saved again without the id haetty added");
+        let kept = words(&["--mode", "plan", "--conversation", "c-1"]);
+        assert_eq!(saved_args_but("agy", &kept, false, &["c-1"]), kept, "programs off: the arguments as they are");
+        assert_eq!(saved_args_but("agy", &kept, true, &["c-2"]), kept, "another id is the person's own");
+        let shell = words(&["-c", "agy --conversation c-1"]);
+        assert_eq!(saved_args_but("bash", &shell, true, &["c-1"]), shell, "only a tab whose program is agy");
+    }
+
+    #[test]
+    fn a_shell_tab_that_holds_a_conversation_still_gets_the_line_without_an_id() {
+        for shell in ["pwsh.exe", r"C:\WINDOWS\system32\cmd.exe", "/bin/zsh"] {
+            let tab = agy_on(shell, &["-NoLogo"], "c-1");
+            assert_eq!(
+                agent_resume(&tab, true, true),
+                Some(AgentResume::Line("agy --continue".into())),
+                "{shell}: the id is not typed into the person's shell"
+            );
+            assert_eq!(agent_resume(&tab, true, false), None, "{shell}: the shell only");
+            assert_eq!(added_conversation(&tab, true), None, "{shell}: nothing was added to its arguments");
+            assert_eq!(
+                with_agent(&tab, true, true, tab.args.clone(), None),
+                (tab.args.clone(), Some("agy --continue".to_string())),
+                "{shell}: the shell and its own arguments, as without the column"
+            );
+            let bare = SavedTab { conversation: String::new(), ..tab.clone() };
+            assert_eq!(
+                with_agent(&tab, true, true, tab.args.clone(), None),
+                with_agent(&bare, true, true, bare.args.clone(), None),
+                "{shell}: the column changes nothing that is run"
+            );
+        }
+    }
+
+    #[test]
+    fn a_conversation_that_is_already_open_is_not_opened_a_second_time() {
+        let words = |w: &[&str]| w.iter().map(|a| a.to_string()).collect::<Vec<_>>();
+        let agy = agy_on("agy", &["--mode", "plan"], "c-1");
+        let shell = agy_on("pwsh.exe", &["-NoLogo"], "c-1");
+        let none: &[String] = &[];
+        let reported = [running("s1", "pwsh.exe", &[], "c-1")];
+        let named = [running("s1", "agy", &["--conversation", "c-1"], "")];
+        let named_short = [running("s1", "/usr/bin/agy", &["--mode", "plan", "-r=c-1"], "")];
+        for t in [&agy, &shell] {
+            for live in [&reported[..], &named, &named_short] {
+                assert!(conversation_open(t, true, live, none), "{}: {:?}", t.program, live[0].args);
+                assert!(!conversation_open(t, false, live, none), "programs off: as before");
+            }
+            assert!(conversation_open(t, true, &[], &["c-1".to_string()]), "one of the window's own tabs");
+            assert!(!conversation_open(t, true, &[], none));
+            assert!(!conversation_open(t, true, &[running("s1", "agy", &[], "c-2")], &["c-2".to_string()]));
+            assert!(
+                !conversation_open(t, true, &[running("s1", "bash", &["-r", "c-1"], "")], none),
+                "another program's -r is no conversation"
+            );
+            let mut ended = running("s1", "agy", &[], "c-1");
+            ended.state = SessionState::Exited { code: Some(0) };
+            assert!(!conversation_open(t, true, &[ended], none), "a session that ended holds none open");
+            let unseen = SavedTab { agent: String::new(), ..t.clone() };
+            assert!(!conversation_open(&unseen, true, &reported, none), "no agy seen at the save");
+            let bare = SavedTab { conversation: String::new(), ..t.clone() };
+            assert!(!conversation_open(&bare, true, &reported, none), "a row without an id is opened as before");
+        }
+        assert_eq!(with_agent_unless_open(&agy, true, true, true, agy.args.clone(), None), None, "skipped");
+        assert_eq!(
+            with_agent_unless_open(&shell, true, true, true, shell.args.clone(), None),
+            Some((shell.args.clone(), None)),
+            "the shell opens and nothing is typed into it"
+        );
+        let claude = Some("claude --resume 0f0f-1".to_string());
+        assert_eq!(
+            with_agent_unless_open(&shell, true, true, true, shell.args.clone(), claude.clone()),
+            Some((shell.args.clone(), claude)),
+            "a line already chosen for the tab stays"
+        );
+        assert_eq!(
+            with_agent_unless_open(&agy, true, true, false, agy.args.clone(), None),
+            Some((words(&["--mode", "plan", "--conversation", "c-1"]), None))
+        );
+        assert_eq!(
+            with_agent_unless_open(&shell, true, true, false, shell.args.clone(), None),
+            Some((shell.args.clone(), Some("agy --continue".to_string())))
+        );
+    }
+
+    #[test]
+    fn two_agy_rows_of_one_folder_pair_with_their_own_conversations_in_every_spelling() {
+        let ids = |m: Vec<Option<String>>| m.into_iter().map(|x| x.unwrap_or_default()).collect::<Vec<_>>();
+        for flag in ["-r", "--resume", "--conversation"] {
+            let rows = [agy_on("agy", &[flag, "1"], ""), agy_on("agy", &[flag, "2"], "")];
+            let two = running("s2", "agy", &[flag, "2"], "");
+            let one = running("s1", "agy", &[flag, "1"], "");
+            assert_eq!(ids(matched(&rows, std::slice::from_ref(&two))), ["", "s2"], "{flag}: 1 is not taken for 2");
+            assert_eq!(not_live(&rows, std::slice::from_ref(&two)), [rows[0].clone()], "{flag}: 1 is opened again");
+            assert_eq!(
+                ids(matched(&rows[..1], std::slice::from_ref(&two))),
+                [""],
+                "{flag}: nor when 1 is the only row"
+            );
+            assert_eq!(ids(matched(&rows, &[two.clone(), one.clone()])), ["s1", "s2"], "{flag}");
+            let (first, second) = (format!("{flag}=1"), format!("{flag}=2"));
+            let joined = [agy_on("agy", &[first.as_str()], ""), agy_on("agy", &[second.as_str()], "")];
+            assert_eq!(ids(matched(&joined, std::slice::from_ref(&two))), ["", "s2"], "{flag}=: either spelling");
+        }
+        let rows = [agy_on("agy", &[], "c-1"), agy_on("agy", &[], "c-2")];
+        let reported = [running("s2", "agy", &["--continue"], "c-2"), running("s1", "agy", &[], "c-1")];
+        assert_eq!(ids(matched(&rows, &reported[..1])), ["", "s2"], "the ids agy reported");
+        assert_eq!(ids(matched(&rows, &reported)), ["s1", "s2"]);
+        let restored = [running("s2", "agy", &["--conversation", "c-2"], "")];
+        assert_eq!(ids(matched(&rows, &restored)), ["", "s2"], "started with the id, before agy has reported");
+        let moved = [running("s2", "agy", &["--conversation", "c-1"], "c-2")];
+        assert_eq!(ids(matched(&rows, &moved)), ["", "s2"], "what agy reports stands before what it was started with");
+        let shells = [agy_on("pwsh.exe", &[], "c-1"), agy_on("pwsh.exe", &[], "c-2")];
+        let shell = [running("s2", "pwsh.exe", &[], "c-2")];
+        assert_eq!(ids(matched(&shells, &shell)), ["", "s2"], "a shell in which agy runs is told apart the same way");
+        assert_eq!(
+            with_agent(&shells[0], true, true, vec![], None),
+            (vec![], Some("agy --continue".to_string())),
+            "and the shell that is opened again gets what it got before"
+        );
+    }
+
+    #[test]
+    fn a_row_with_a_conversation_takes_a_session_of_no_known_one_and_a_row_without_takes_what_is_left() {
+        let ids = |m: Vec<Option<String>>| m.into_iter().map(|x| x.unwrap_or_default()).collect::<Vec<_>>();
+        let (bare, held) = (agy_on("agy", &["--sandbox"], ""), agy_on("agy", &["--sandbox"], "c-1"));
+        let (plain, on_one) =
+            (running("s0", "agy", &["--sandbox"], ""), running("s1", "agy", &["--sandbox", "--continue"], "c-1"));
+        assert_eq!(ids(matched(&[bare.clone(), held.clone()], &[on_one.clone(), plain.clone()])), ["s0", "s1"]);
+        assert_eq!(ids(matched(&[bare.clone(), held.clone()], &[plain.clone(), on_one.clone()])), ["s0", "s1"]);
+        assert_eq!(
+            ids(matched(std::slice::from_ref(&held), std::slice::from_ref(&plain))),
+            ["s0"],
+            "its agy has not reported, or has ended: the row still finds its tab"
+        );
+        assert_eq!(
+            ids(matched(std::slice::from_ref(&bare), std::slice::from_ref(&on_one))),
+            ["s1"],
+            "a row saved before the column, or before agy started"
+        );
+        let named = running("s2", "agy", &["--sandbox", "--conversation", "x"], "");
+        assert_eq!(ids(matched(std::slice::from_ref(&bare), std::slice::from_ref(&named))), ["s2"]);
+        assert_eq!(ids(matched(std::slice::from_ref(&held), std::slice::from_ref(&named))), [""], "x is another one");
+        let other_words = running("s3", "agy", &["--mode", "plan"], "c-1");
+        assert_eq!(
+            ids(matched(std::slice::from_ref(&held), std::slice::from_ref(&other_words))),
+            [""],
+            "the same conversation with other arguments is still another tab"
+        );
+        let elsewhere = SessionInfo { cwd: "/v".into(), ..on_one.clone() };
+        assert_eq!(ids(matched(std::slice::from_ref(&held), std::slice::from_ref(&elsewhere))), [""]);
+    }
+
+    #[test]
+    fn other_programs_and_claude_code_rows_pair_as_before() {
+        let ids = |m: Vec<Option<String>>| m.into_iter().map(|x| x.unwrap_or_default()).collect::<Vec<_>>();
+        let row = |program: &str, args: &[&str]| SavedTab { agent: String::new(), ..agy_on(program, args, "") };
+        let rows = [row("ssh", &["-r", "one"]), row("grep", &["-r", "a"])];
+        let live = [running("s1", "ssh", &["-r", "two"], ""), running("s2", "grep", &["--resume", "b"], "")];
+        assert_eq!(ids(matched(&rows, &live)), ["s1", "s2"], "their -r is no conversation: compared as before");
+        let claude = SavedTab { claude_session: "aaa".into(), ..agy_on("pwsh.exe", &[], "c-1") };
+        let mut both = running("s3", "pwsh.exe", &[], "c-2");
+        both.claude_session = "aaa".into();
+        assert_eq!(
+            ids(matched(std::slice::from_ref(&claude), std::slice::from_ref(&both))),
+            ["s3"],
+            "a row with a Claude Code conversation goes by that alone"
+        );
+        let plain = [row("bash", &[]), row("bash", &[]), row("bash", &[])];
+        let shells = [running("a", "bash", &[], ""), running("b", "bash", &[], "c-1")];
+        assert_eq!(ids(matched(&plain, &shells)), ["a", "b", ""], "in the order of the rows, as before");
     }
 
     #[test]
@@ -1284,6 +1690,7 @@ mod tests {
             pane: 0,
             width: None,
             agent: String::new(),
+            conversation: String::new(),
         };
         let resume = format!("claude --dangerously-skip-permissions --resume {id}");
         assert_eq!(shell_resume(&tab, &projects, true), Some((work.clone(), resume)));
@@ -1416,6 +1823,7 @@ mod tests {
             pane: 0,
             width: None,
             agent: String::new(),
+            conversation: String::new(),
         };
         let saved = vec![
             tab("claude", "/p", "aaa"),
@@ -1491,7 +1899,7 @@ mod tests {
             .lines()
             .next()
             .unwrap()
-            .ends_with("tailnet address, pane (0 or 1), session (empty here), width (empty: automatic), agent program (agy or empty)"));
+            .ends_with("tailnet address, pane (0 or 1), session (empty here), width (empty: automatic), agent program (agy or empty), agy conversation (empty: none)"));
         assert!(text.lines().nth(1).unwrap().ends_with("\t0"));
         assert_eq!(parse(&text).iter().map(|t| t.pane).collect::<Vec<_>>(), [0, 1, 1]);
         assert_eq!(parse(&text), tabs);
@@ -1767,7 +2175,7 @@ mod tests {
         let lines: Vec<&str> = text.lines().collect();
         assert_eq!(
             lines[0],
-            format!("# haetty tabs \"last/w2\": 3 tab(s). Columns: {COLUMNS}, pane (0 to 3), session, width (empty: automatic), agent program (agy or empty)")
+            format!("# haetty tabs \"last/w2\": 3 tab(s). Columns: {COLUMNS}, pane (0 to 3), session, width (empty: automatic), agent program (agy or empty), agy conversation (empty: none)")
         );
         assert_eq!(lines[1], format!("#layout {LAYOUT}"));
         assert_eq!(lines[2].split('\t').count(), 13);
@@ -1799,7 +2207,7 @@ mod tests {
             .lines()
             .next()
             .unwrap()
-            .ends_with("pane (0 or 1), session (empty here), width (empty: automatic), agent program (agy or empty)"));
+            .ends_with("pane (0 or 1), session (empty here), width (empty: automatic), agent program (agy or empty), agy conversation (empty: none)"));
     }
 
     #[test]

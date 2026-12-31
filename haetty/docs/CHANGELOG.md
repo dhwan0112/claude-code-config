@@ -5,6 +5,35 @@
 **New, with `programs = on`: a tab that comes back continues agy's conversation**, as a Claude Code tab does (the
 person 2026-12-31). It holds wherever a saved tab is opened again: the tabs restored at the start, after an update
 and after the window is started again, "Reopen a closed tab" and a tab set.
+**With the conversation's id (the person 2026-12-31; one protocol step, so a window and a daemon of before and after
+do not talk to each other):** the daemon already got the id of agy's conversation in every hook event; it now passes
+it on to the window and into the session list, where it goes exactly as far as a Claude Code conversation's id does.
+- A tab whose program is `agy` comes back as `agy ARGS --conversation ID` when the hooks gave an id for the
+  conversation it was on at the save, in place of `--continue` and in place of a conversation its arguments named
+  (agy may have moved on since it started). Without an id it comes back as before.
+- A shell tab in which agy ran is opened as before: the shell, and `agy --continue` typed into it. The id is not
+  typed into your shell: whether agy takes the hooks' id with `--conversation` has not been seen (no session runs
+  agy). So an `agy --conversation ID` typed into a shell still comes back as `agy --continue`; that is to be closed
+  after the person's check 43.
+- A conversation that is already open is not opened a second time, as for Claude Code: a tab whose program is agy is
+  skipped, a shell tab opens with nothing typed into it. "Open" is a running session that reported the id or was
+  started with it, or one of the window's own tabs. This is the one change to what a saved shell tab runs.
+- When a window starts again, a saved tab is paired with the running session of its own conversation: the id the
+  hooks gave, else the one the arguments name, in every spelling (`-r`, `--resume`, `--conversation`, with a space
+  or `=`). Two agy tabs of one folder started as `agy -r 1` and `agy -r 2` are no longer taken for each other
+  (before, conversation 2 could be opened twice and 1 not at all). A tab with an id never takes a session that is on
+  another conversation; a tab without one is paired as before. Other programs and Claude Code tabs are paired as
+  before.
+- The tab set file has one more column after the agent column, the id, written only beside `agy`; an older haetty
+  ignores it, and a value that is no id (letters, digits, `-`, `_`, at most 128) reads as none. The tabs are saved
+  when the id arrives or changes. A tab that haetty started with `--conversation ID` is saved without those words,
+  so they do not stay behind after agy has ended.
+- An id-less `SessionStart` forgets the id held for the tab, so a new agy whose id is not known does not continue
+  the conversation of the agy before it.
+- Known limits: not checked with a real agy (the person's check 43): if agy does not take the id, the tab shows
+  agy's own message and comes back as plain `agy` the next time. A window that closes in the moment between a tab's
+  restore and agy's first report saves that tab without the id.
+
 - A tab whose program is `agy` starts as `agy ARGS --continue`: the arguments it was started with, without an earlier
   `-c` or `--continue`, without `--new-project` and without its first
   prompt (`-i`, `--prompt-interactive` and the word after it, unless that word starts with `-`), which is not sent
@@ -25,13 +54,11 @@ and after the window is started again, "Reopen a closed tab" and a tab set.
   `programs = off`, without the hook lines, for a tab on another machine and for an agy that had ended, a tab opens
   as before.
 - Known limit: `--continue` is "the most recent conversation" in agy's own words, and its help does not say whether
-  that is the most recent in the folder or of all. Two agy tabs of one folder continue the same conversation. The
-  conversation's id is not used yet: it reaches the daemon in agy's hooks but not the window. Without the id two
-  more things cannot be told: a tab set saved while agy ran and opened while that agy is still open starts a second
-  agy on the same conversation (a Claude Code conversation that is already open is skipped), and an agy that a
-  script started in a shell tab and that still runs when the tab is saved is taken for yours, so the shell gets
-  `agy --continue`.
-- The tab set file has one more column after the width (`agy` or empty); an older haetty ignores it. The file's
+  that is the most recent in the folder or of all. Two tabs of one folder that come back with `--continue` (shell
+  tabs, and agy tabs without an id) continue the same conversation. An agy that a script started in a shell tab and
+  that still runs when the tab is saved is taken for yours, so the shell gets `agy --continue`.
+- The tab set file has one more column after the width (`agy` or empty; the id's column follows it, above); an
+  older haetty ignores it. The file's
   first line, a `#` comment that names the columns, names the new one also with `programs = off`; readers skip it.
 - Not checked with a real agy: no session runs agy. The person's check is in `docs/person-checks.md`.
 
