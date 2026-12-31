@@ -171,6 +171,8 @@ pub fn remote_ok(plan: &Plan) -> Result<(), String> {
     }
 }
 
+pub const RSYNC_WITH_INFO: (u32, u32, u32) = (3, 1, 0);
+
 pub fn rsync_here(on_path: bool) -> bool {
     on_path && !cfg!(windows)
 }
