@@ -74,7 +74,7 @@ struct Target {
 }
 
 #[cfg(target_os = "linux")]
-fn start_of(pid: u32) -> Option<u64> {
+pub(crate) fn start_of(pid: u32) -> Option<u64> {
     parse_start(&std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?)
 }
 
@@ -90,7 +90,7 @@ fn parse_start(stat: &str) -> Option<u64> {
 }
 
 #[cfg(not(target_os = "linux"))]
-fn start_of(_: u32) -> Option<u64> {
+pub(crate) fn start_of(_: u32) -> Option<u64> {
     None
 }
 

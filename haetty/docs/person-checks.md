@@ -182,6 +182,21 @@ Git Bash) moved for stage PW to [history/2026-11-19-pm.md](history/2026-11-19-pm
     `minimum-contrast = 3` makes dark blue text white.
     In Claude Code, `/theme` → "Dark mode (ANSI colors only)": its screen
     then uses the theme's colours.
+42. [new, 2026-12-31] **An update that a second window or an older daemon does not roll back** (Windows and Linux;
+    record `history/2026-12-31-update-start-count.md`). The new version must have that change. (a) Within the first 20
+    s after the new version's window has appeared, start haetty once more: a second window opens, the panel shows no
+    rollback note, and `update/pending` in the state folder is gone 20 s later. (b) With two installed versions of
+    different protocols: keep a second window open and restart from the first. The first press of "Restart now" names
+    the other window's session and selects "Later"; choose "Restart now" again. Expected: after the wait (30 s when
+    the window that restarts has the change, 15 s from 0.13.0 or older) a message that names the older version and "1
+    session(s) in open windows", says that nothing was ended and that the start was not counted. Close the second
+    window, wait 10 s, start haetty: the new version opens and the panel shows no rollback note. (c) With two versions
+    of the same protocol and a second window open: "Restart now" starts the new version without the 30 s wait, its
+    Claude Code tabs come back, and Settings → Updates in the new window has a Daemon row that names the older build
+    and the other window's session. Which version must have the change: the version that is started for (a), for the
+    message and the uncounted start in (b) and for the Daemon row in (c); the window that presses "Restart now" for
+    the 30 s in (b) and for the restart without a wait in (c). From 0.13.0 or older that window waits 15 s in both,
+    which is no failure.
 
 # Messages between machines (R8)
 

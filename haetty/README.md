@@ -348,15 +348,45 @@ haetty looks for a newer release by itself and installs one when you say so (DES
   somewhere: replaced in place, the old file kept as `haetty.old` until the next start. A dev or cargo build, or a
   folder you cannot write: not updated; the panel shows how to install by hand.
 - **Restart.** Installing changes nothing that runs. **Restart now** (pressed twice; with a permission question or a
-  working worker open, the first press selects Later) saves your tabs, ends this window and its sessions — programs
-  in shell tabs end; Claude Code tabs come back with `--resume` — waits for the daemon to exit, and starts the new
-  version. **Later**: the new version starts the next time haetty starts after its daemon has exited. A new version
-  that does not stay up for 20 seconds is rolled back by itself, and the panel says so.
+  working worker open, the first press selects Later) saves your tabs, ends this window and its sessions — programs in
+  shell tabs end; Claude Code tabs come back with `--resume` — waits up to 30 seconds for the daemon to exit, and
+  starts the new version. It does not wait for the daemon when the new version speaks the same daemon protocol and
+  other sessions or `tailnet-listen` keep the daemon; it then waits only for this window's own programs to end (up to
+  15 seconds). The new window uses the running daemon, which stays the build before until it has exited: the Updates
+  group then shows a **Daemon** row with that build and what keeps it. **Later**: the new version starts the next time
+  haetty starts after its daemon has exited. A new version whose first start ends before it has stayed up for 20
+  seconds is rolled back by itself at the next start, and the panel says so. A start while the first start of the new
+  version is still running is not such a next start: the second window of a saved set, a tab moved to a new window or
+  haetty started once more roll nothing back. That holds for two minutes: a first start that has not come up by then
+  is taken for one that cannot, and the next start rolls back. A start that the daemon of another version refuses is
+  no failure either: it names that daemon and what keeps it running, ends nothing, is not counted and rolls nothing
+  back. Start haetty again once that daemon has exited.
 - **What still runs.** A new version that speaks another daemon protocol starts only once this daemon has ended, and
-  the daemon runs while any session does. So the Updates group shows a **Still running** row before you download:
-  how many sessions are open in other windows and how many run without a window (detached workers, held or ended
-  tabs). **Download and install** then takes a second press, and **Restart now**'s first press names them and selects
-  **Later**. haetty ends none of them; close them yourself, then restart.
+  the daemon runs while any session does, and for as long as `tailnet-listen` is not `off`. So the Updates group
+  shows a **Still running** row before you download: how many sessions are open in other windows, how many run
+  without a window (detached workers, held or ended tabs), and `tailnet-listen` when it is on. **Download and
+  install** then takes a second press, and **Restart now**'s first press names them and selects **Later**. haetty
+  ends none of them; close them yourself (and set `tailnet-listen = off` until the new version runs; the daemon
+  reads the change within 30 seconds), then restart.
+- **Updating from 0.11.0, 0.12.x or 0.13.0.** In those versions **Restart now** starts the new version 15 seconds
+  after the window closed, whether the daemon has exited or not, and a start that their own daemon refuses counts as
+  a failed one. With this version or a later one as the new version, that start says what keeps the old daemon and
+  is not counted; start haetty again once the daemon has exited. With 0.13.0 or older as the new version, the second
+  such start rolls back to the version before, on Windows without opening a window. If that has happened, or to
+  avoid it, go in this order:
+  1. Finish what runs in haetty's tabs. Closing a window ends the programs in its tabs.
+  2. Close every haetty window.
+  3. Wait more than 10 seconds and see that no `haetty` and no `haetty-headless` process is left. One that is still
+     there after 30 seconds is the daemon, kept by sessions without a window, `tailnet-listen` being on or another
+     connected program. Ending that process ends those sessions: that is yours to decide.
+  4. Delete the file `update/pending` in the state directory (Linux `$XDG_STATE_HOME/haetty`, default
+     `~/.local/state/haetty`; Windows `%LOCALAPPDATA%\haetty`). It is the stable install's state file that holds
+     the count of the new version's starts. Without it this start is not watched: the new version starts as usual,
+     and there is no automatic rollback for this one start.
+  5. Start haetty from its usual place (the `haetty` link; on Windows `current\haetty.exe`). The new version's
+     window opens with a daemon of its own. If it says that an old daemon is still running, step 3 was not done:
+     close the message and go on from step 3.
+  6. Check: the settings panel's version line names the new version, and there is no `update/pending`.
 - **Manual installs** stay as they were: `tools/install-stable.sh` (Linux) and `install-stable.ps1` (Windows) use
   the same layout code; releases and keys: `docs/SELF-HOSTING.md`, "Releases".
 

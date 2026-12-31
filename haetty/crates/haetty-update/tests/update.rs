@@ -148,7 +148,10 @@ fn a_newer_signed_release_installs_and_switches_the_link() {
     assert_eq!(d.previous, "0.3.2-aaaaaaaaaaaa");
     assert_eq!(layout::active(&e.link).as_deref(), Some("0.4.0-0123456789ab"));
     assert!(e.opt.join("0.3.2-aaaaaaaaaaaa").join(layout::exe_name()).is_file(), "the old version stays");
-    assert_eq!(haetty_update::state::begin_start(&e.state, "0.4.0-0123456789ab"), haetty_update::state::Start::Watch);
+    assert_eq!(
+        haetty_update::state::begin_start(&e.state, "0.4.0-0123456789ab", None, 0, |_| false),
+        haetty_update::state::Start::Watch
+    );
     let seen: Vec<String> = srv.knobs.lock().unwrap().seen.iter().map(|s| s.0.clone()).collect();
     assert_eq!(
         seen,
