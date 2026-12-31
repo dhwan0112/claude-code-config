@@ -1489,8 +1489,7 @@ mod tests {
             matches!(parse_command(asked), Ok(Command::Status { json: true })),
             "what a new window asks an older one"
         );
-        let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/main.rs")).unwrap();
-        let code = &text[..text.find("#[cfg(test)]\nmod tests").or(text.find("#[cfg(test)]\r\nmod tests")).unwrap()];
+        let code = haetty_testkit::source::product(include_str!("main.rs"));
         assert_eq!(code.matches("updater::start_guard()").count(), 1);
         let guard = code.find("updater::start_guard()").unwrap();
         let arm = code[..guard].rfind("Command::").unwrap();

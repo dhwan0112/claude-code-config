@@ -688,8 +688,7 @@ mod tests {
 
     #[test]
     fn the_server_reaches_the_daemon_only_as_an_observer() {
-        let src = include_str!("mcp.rs");
-        let code = &src[..src.find("#[cfg(test)]").unwrap()];
+        let code = haetty_testkit::source::product(include_str!("mcp.rs"));
         for word in ["Client::", "Role::", "ClientMsg", "RemoteHandle", "Origin", "connect_or_spawn", "send_message"] {
             assert!(!code.contains(word), "mcp.rs names {word}");
         }

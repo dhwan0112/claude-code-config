@@ -55,3 +55,10 @@ Fake programs for tests on Windows, where the Unix tests write `#!/bin/sh` scrip
 ### `crates/haetty-testkit/src/picture.rs` and `examples/picture.rs`
 
 The test picture of stage LY5's program view (design 25 §25.5.6), original work: a ball bouncing between two walls with a frame counter on the last row, plain cells and no colours. `bounce(step, span)` is the triangle wave 0, 1, .., span, .., 1, 0, ..; `frame(cols, rows, step)` gives the `rows` lines of exactly `cols` characters (`O` the ball, `|` the walls, `frame 000007` padded on the last row), the same lines for the same step. The example `cargo build --release -p haetty-testkit --example picture` is the program (`picture [FPS [COLS ROWS]]`, default 30 fps, 30x8; it clears the screen, hides the cursor and rewrites the picture from the home position at a steady rate until its output closes). It is an example of a `publish = false` crate: never in the shipped binary. `panel-prog.sh` and `measure-panel.sh` run it as the panel's program; `refpanel.rs` draws `frame` for the frame `layout-panel-program`.
+
+### `crates/haetty-testkit/src/source.rs`
+
+For tests that read source files and must see product code only (which programs it starts, which words it uses). `product(text)` and `product_of(path)` give the text with LF line ends and with every test module replaced by as many empty lines, so code after a test module is still read and line numbers stay true.
+
+- A test module is `mod NAME {` (any `pub`) under attributes at column 0, one of which is `#[cfg(test)]` or `#[cfg(all(test, ...))]`. It ends at the next line that is `}` at column 0; without one the call panics, and so it does at a `}` with a comment after it (`} // tests`), which would hide the code up to the next bare `}`.
+- Not left out: a single item under `#[cfg(test)]`, `mod NAME;` (its file is another file) and a whole file under `#![cfg(test)]`. A caller that walks the folder leaves such files out itself.
