@@ -33,6 +33,24 @@ fn hello(role: Role, version: u32, magic: [u8; 4]) -> Vec<u8> {
     frame(&postcard::to_stdvec(&m).unwrap())
 }
 
+enum Ended {
+    Found,
+    Closed,
+    TimedOut,
+    Error(String),
+}
+
+impl std::fmt::Display for Ended {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Ended::Found => f.write_str("found"),
+            Ended::Closed => f.write_str("closed"),
+            Ended::TimedOut => f.write_str("time over"),
+            Ended::Error(e) => write!(f, "error: {e}"),
+        }
+    }
+}
+
 #[cfg(unix)]
 fn poke(ep: &Endpoint, bytes: &[u8]) -> Vec<u8> {
     let Ok(mut s) = std::os::unix::net::UnixStream::connect(&ep.0) else { return vec![] };
@@ -47,6 +65,45 @@ fn poke(ep: &Endpoint, bytes: &[u8]) -> Vec<u8> {
         out.extend_from_slice(&buf[..n]);
     }
     out
+}
+
+#[cfg(unix)]
+fn answers(ep: &Endpoint, bytes: &[u8], last: impl Fn(&DaemonMsg) -> bool) -> (Vec<DaemonMsg>, Ended) {
+    let mut s = match std::os::unix::net::UnixStream::connect(&ep.0) {
+        Ok(s) => s,
+        Err(e) => return (vec![], Ended::Error(e.to_string())),
+    };
+    if let Err(e) = s.write_all(bytes) {
+        return (vec![], Ended::Error(e.to_string()));
+    }
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let mut replies = vec![];
+    loop {
+        let Some(left) = deadline.checked_duration_since(Instant::now()) else {
+            return (replies, Ended::TimedOut);
+        };
+        if left.is_zero() {
+            return (replies, Ended::TimedOut);
+        }
+        let _ = s.set_read_timeout(Some(left));
+        match read_msg::<DaemonMsg>(&mut s) {
+            Ok(m) => {
+                let done = last(&m);
+                replies.push(m);
+                if done {
+                    return (replies, Ended::Found);
+                }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => {
+                return (replies, Ended::Closed);
+            }
+            Err(e) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => {
+                return (replies, Ended::TimedOut);
+            }
+            Err(e) => return (replies, Ended::Error(e.to_string())),
+        }
+    }
 }
 
 #[cfg(windows)]
@@ -73,6 +130,61 @@ fn poke(ep: &Endpoint, bytes: &[u8]) -> Vec<u8> {
     s.shutdown();
     let _ = reader.join();
     out
+}
+
+#[cfg(windows)]
+fn answers(ep: &Endpoint, bytes: &[u8], last: impl Fn(&DaemonMsg) -> bool) -> (Vec<DaemonMsg>, Ended) {
+    let mut s = match dial(ep, Duration::from_secs(5)) {
+        Dial::Connected(s) => s,
+        other => return (vec![], Ended::Error(format!("dial: {other:?}"))),
+    };
+    if let Err(e) = s.write_all(bytes) {
+        return (vec![], Ended::Error(e.to_string()));
+    }
+    let mut r = match s.try_clone() {
+        Ok(r) => r,
+        Err(e) => return (vec![], Ended::Error(e.to_string())),
+    };
+    let (tx, rx) = std::sync::mpsc::channel();
+    let reader = std::thread::spawn(move || loop {
+        match read_msg::<DaemonMsg>(&mut r) {
+            Ok(m) => {
+                if tx.send(Ok(m)).is_err() {
+                    break;
+                }
+            }
+            Err(e) => {
+                let _ = tx.send(Err(e));
+                break;
+            }
+        }
+    });
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let mut replies = vec![];
+    let ended = loop {
+        let Some(left) = deadline.checked_duration_since(Instant::now()) else {
+            break Ended::TimedOut;
+        };
+        match rx.recv_timeout(left) {
+            Ok(Ok(m)) => {
+                let done = last(&m);
+                replies.push(m);
+                if done {
+                    break Ended::Found;
+                }
+            }
+            Ok(Err(e)) if e.kind() == std::io::ErrorKind::UnexpectedEof => {
+                break Ended::Closed;
+            }
+            Ok(Err(e)) => break Ended::Error(e.to_string()),
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => break Ended::TimedOut,
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break Ended::Closed,
+        }
+    };
+    drop(rx);
+    s.shutdown();
+    let _ = reader.join();
+    (replies, ended)
 }
 
 fn spec() -> CreateSpec {
@@ -148,9 +260,11 @@ fn malformed_connections_drop_alone_and_the_daemon_keeps_serving() {
     alive(&ep, &s, "bad length prefixes");
 
     for (v, m) in [(VERSION - 1, MAGIC), (VERSION + 1, MAGIC), (u32::MAX, MAGIC), (VERSION, *b"XXXX")] {
-        let got = poke(&ep, &hello(Role::Control, v, m));
-        let reply: DaemonMsg = read_msg(&mut got.as_slice()).expect("a Refused reply");
-        assert!(matches!(reply, DaemonMsg::Refused { .. }), "version {v}: {reply:?}");
+        let (replies, ended) = answers(&ep, &hello(Role::Control, v, m), |r| matches!(r, DaemonMsg::Refused { .. }));
+        assert!(
+            matches!(ended, Ended::Found) && matches!(replies.as_slice(), [DaemonMsg::Refused { .. }]),
+            "version {v} ended ({ended}) with {replies:?}"
+        );
     }
     alive(&ep, &s, "version mismatch");
 
@@ -269,16 +383,24 @@ fn malformed_connections_drop_alone_and_the_daemon_keeps_serving() {
             let mut bytes = hello(role, VERSION, MAGIC);
             bytes.extend(frame(&postcard::to_stdvec(m).unwrap()));
             bytes.extend(frame(&postcard::to_stdvec(&ClientMsg::Sync).unwrap()));
-            let got = poke(&ep, &bytes);
-            let mut cur = got.as_slice();
-            let mut replies = vec![];
-            while let Ok(r) = read_msg::<DaemonMsg>(&mut cur) {
-                replies.push(r);
-            }
+            let (replies, ended) = answers(&ep, &bytes, |r| matches!(r, DaemonMsg::Synced));
             assert!(
-                role == Role::Report || replies.iter().any(|r| matches!(r, DaemonMsg::Synced)),
-                "message {i} as {role:?} was answered with {replies:?}"
+                matches!(ended, Ended::Found) && replies.iter().any(|r| matches!(r, DaemonMsg::Synced)),
+                "message {i} as {role:?} ended ({ended}) with {replies:?}"
             );
+            if i == 12 && role == Role::Control {
+                assert!(
+                    matches!(
+                        replies.as_slice(),
+                        [
+                            DaemonMsg::Welcome { .. },
+                            DaemonMsg::MessageResult { req: 9, result: Err(_) },
+                            DaemonMsg::Synced,
+                        ]
+                    ),
+                    "message {i} as {role:?} order ({ended}): {replies:?}"
+                );
+            }
         }
     }
     alive(&ep, &s, "hostile messages of the machine-to-machine kind");
