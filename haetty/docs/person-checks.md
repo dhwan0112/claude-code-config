@@ -209,7 +209,9 @@ Git Bash) moved for stage PW to [history/2026-11-19-pm.md](history/2026-11-19-pm
     found`, exit code 2. A relative path with a folder part that leads to nothing (`.\nothing\x.exe`), typed in a folder on a drive
     with a letter, opens no window either (the same line, exit code 2); `\nothing-qz\x.exe` still opens a window
     that closes with exit code 1 within a few seconds. In a folder that has `tools\hello.cmd`, `.\tools\hello.cmd`
-    opens a tab that runs it, whatever folder the first window of that daemon was started in. The bare word `haetty` is the installed one and must not be used for this part.
+    opens a tab that runs it, whatever folder the first window of that daemon was started in (with `start-folder`
+    `auto` or `launch`; with `start-folder = home` the tab opens at home and the file is looked for there, so this
+    part fails unless the home folder has the file). The bare word `haetty` is the installed one and must not be used for this part.
     (b) Only after a release, on the installed haetty, by the person; it can roll the install back. Install an
     update and, as the first start of the new version, run the installed haetty from a terminal with such a
     word. Expected: no window, exit code 2, and `update/pending` in the state folder still there with

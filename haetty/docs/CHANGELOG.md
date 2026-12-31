@@ -16,11 +16,20 @@ in three places, the first three points:
 - **Changed (Windows): a program given as a relative path with a folder part is looked for from the folder its tab
   starts in.** It used to be looked for from the folder the daemon had been started in, whatever the tab's folder
   was, so `haetty .\tools\x.cmd` worked or failed depending on where the daemon had been started.
-  **A start that only worked because the daemon's folder happened to hold the file no longer starts.** One case
-  to know: a window not started from a terminal opens its first tab in your home folder (`start-folder` `auto`), so a
-  shortcut with a "Start in" folder and a relative program now looks under the home folder; give such a shortcut
-  the whole path. A bare name (the search path) and a whole path are found as before; `\x.exe` and `C:x` are still
-  tried from the daemon's folder and drive.
+  **A start that only worked because the daemon's folder happened to hold the file no longer starts.** Cases to
+  know, all with a relative program:
+  - The first tab opens in your home folder when the window was not started from a terminal (`start-folder`
+    `auto`), and always with `start-folder = home`. The program is then looked for under the home folder, not
+    under the folder the window was started in: a shortcut's "Start in" folder, or, with `start-folder = home`,
+    the folder you typed `haetty .\tools\x.cmd` in. Give the whole path there. Such a start that fails is counted.
+  - A new tab of a window started with such a program looks for it again, from the active tab's folder (from the
+    home folder with `new-tab-folder = home`), and fails where the file is not under that folder.
+  - A `new-tab-program` given as a relative path is checked by the window in the window's own folder and started
+    by the daemon from the tab's folder, so the fall-back to the default shell can miss: the tab fails to start
+    where the window found the file, or the default shell opens where the tab's folder has the file.
+
+  A bare name (the search path) and a whole path are found as before; `\x.exe` and `C:x` are still tried from the
+  daemon's folder and drive.
 - **New: `haetty help [SUBCOMMAND]` and `haetty version`.** A program called `help` or `version` is run with
   `haetty -- help`.
 - **Changed: a first word that begins with `-` and is no option is an error** (`unknown option -x`, exit code 2); it

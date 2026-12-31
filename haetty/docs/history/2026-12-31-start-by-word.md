@@ -195,6 +195,18 @@ start rolled the update back. Read in the code; put to the person as two changes
   folder was not read for this change). The window cannot be sure there (the file is under one of the two folders), so such a start is **counted**, and as the
   first start after an update it can still roll the update back. Not solved here; a whole path in the shortcut does
   not have it.
+  The same holds from a terminal with `start-folder = home`: `haetty .\tools\hello.cmd` typed in `D:\w` opens
+  its first tab at home, the file is looked for under the home folder and not found, the window was not sure (the
+  file is under the launch folder), and the start is counted. Only with `start-folder` `auto` or `launch` does a
+  terminal start look where it was typed.
+  Two more places where the folder of the lookup now moves with the tab, read in the code, not changed here: a new
+  tab of a window started with a relative program asks for the same program again, and it is looked for from the
+  active tab's folder (from the home folder with `new-tab-folder = home`); and a `new-tab-program` given as a
+  relative path is checked by the window in the window's own folder (`newtab::program_found`) while the daemon
+  starts it from the tab's folder, so the fall-back to the default shell can miss in both directions.
+  A limit of the new test of the window's question: it hands the folders in. That the first tab gets no third
+  folder is read in `app.rs` (`start_tabs` opens the command line's tab first, with no folder of its own, so it
+  gets `start_folder`: launch or home); if that came to change, the test would not see it.
   An example, step by step: a shortcut with "Start in" `D:\w` and the target `haetty sub\x.exe`, where
   `D:\w\sub\x.exe` is there. The window is not started from a terminal, so with `start-folder` `auto` its first tab
   gets the home folder (`%USERPROFILE%`), not `D:\w`. The daemon joins the word to the folder the tab gets and
