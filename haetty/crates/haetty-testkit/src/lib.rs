@@ -77,6 +77,32 @@ pub fn refusal(path: &Path, root: &Path, protected: &[PathBuf]) -> Option<String
     None
 }
 
+fn indexed_dirs() -> Vec<PathBuf> {
+    if !cfg!(windows) {
+        return vec![];
+    }
+    let drive = std::env::var("SystemDrive").ok().map(|d| PathBuf::from(format!(r"{d}\Users")));
+    drive.into_iter().chain(std::env::var_os("PUBLIC").filter(|v| !v.is_empty()).map(PathBuf::from)).collect()
+}
+
+pub fn indexed_refusal(base: &Path, indexed: &[PathBuf]) -> Option<String> {
+    let d = indexed.iter().find(|d| inside(base, d))?;
+    Some(format!(
+        "{} is (inside) {}; Windows Search adds a rule for every git repository there. Leave HAETTY_TEST_TMP unset or \
+         name a folder elsewhere",
+        base.display(),
+        d.display()
+    ))
+}
+
+fn default_base() -> PathBuf {
+    if !cfg!(windows) {
+        return std::env::temp_dir();
+    }
+    let drive = std::env::var("SystemDrive").expect("test isolation: neither HAETTY_TEST_TMP nor %SystemDrive% is set");
+    PathBuf::from(format!(r"{drive}\haetty-test"))
+}
+
 pub fn base_refusal(base: &Path) -> Option<String> {
     if base.as_os_str().is_empty() {
         return Some("HAETTY_TEST_TMP is set but empty".into());
@@ -98,11 +124,11 @@ fn guard() -> &'static Guard {
                 }
                 v
             }
-            None if cfg!(windows) => {
-                PathBuf::from(std::env::var_os("PUBLIC").expect("test isolation: %PUBLIC% unset")).join("haetty-test")
-            }
-            None => std::env::temp_dir(),
+            None => default_base(),
         };
+        if let Some(why) = indexed_refusal(&base, &indexed_dirs()) {
+            panic!("test isolation: {why} — refusing to run");
+        }
         let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
         let root = base.join(format!("haetty-test-{}-{stamp}", std::process::id()));
         if let Some(p) = protected.iter().find(|d| inside(&root, d)) {
@@ -112,7 +138,12 @@ fn guard() -> &'static Guard {
                 p.display()
             );
         }
-        std::fs::create_dir_all(&root).unwrap_or_else(|e| panic!("test isolation: {}: {e}", root.display()));
+        std::fs::create_dir_all(&root).unwrap_or_else(|e| {
+            panic!(
+                "test isolation: the test folder {} cannot be made ({e}); set HAETTY_TEST_TMP to another folder",
+                root.display()
+            )
+        });
         Guard { root, protected }
     })
 }
@@ -217,6 +248,24 @@ pub fn output_within(child: std::process::Child, limit: std::time::Duration, wha
 mod tests {
     use super::*;
 
+    #[cfg(windows)]
+    #[test]
+    fn a_test_folder_under_the_users_folders_is_refused() {
+        let indexed = [PathBuf::from(r"C:\Users"), PathBuf::from(r"D:\Shared")];
+        for bad in
+            [r"C:\Users", r"c:\users\Public\tests", "C:/Users/someone/tests", r"C:\x\..\Users\a", r"D:\Shared\tests"]
+        {
+            let why = indexed_refusal(Path::new(bad), &indexed).unwrap_or_else(|| panic!("{bad} is taken"));
+            assert!(why.contains("Windows Search"), "{why}");
+        }
+        for good in [r"C:\haetty-test", r"C:\UsersElsewhere\tests", r"D:\tests"] {
+            assert_eq!(indexed_refusal(Path::new(good), &indexed), None);
+        }
+        assert_eq!(indexed_refusal(&default_base(), &indexed_dirs()), None);
+        assert_eq!(indexed_refusal(root(), &indexed_dirs()), None);
+        assert!(indexed_dirs().iter().any(|d| inside(Path::new(&std::env::var_os("PUBLIC").unwrap()), d)));
+    }
+
     #[test]
     fn refuses_real_home_config_and_outside_paths() {
         let home = PathBuf::from(if cfg!(windows) { r"C:\Users\someone" } else { "/home/someone" });
@@ -224,7 +273,7 @@ mod tests {
             .iter()
             .map(|s| if s.is_empty() { home.clone() } else { home.join(s) })
             .collect();
-        let root = PathBuf::from(if cfg!(windows) { r"C:\Users\Public\haetty-test\run-1" } else { "/tmp/run-1" });
+        let root = PathBuf::from(if cfg!(windows) { r"C:\haetty-test\run-1" } else { "/tmp/run-1" });
         assert_eq!(refusal(&root.join("a/b.txt"), &root, &protected), None);
         assert!(refusal(&root.join("../escape"), &root, &protected).is_some(), "`..` out of the run");
         assert!(refusal(&home, &root, &protected).is_some());
