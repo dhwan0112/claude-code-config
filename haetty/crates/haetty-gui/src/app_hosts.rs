@@ -1,5 +1,5 @@
 use super::app_remote::TsStart;
-use super::{SidebarEvent, TabSpec, UserEvent, Win};
+use super::{SidebarEvent, Tab, TabSpec, UserEvent, Win};
 use crate::hosts::{self, Host};
 use crate::hostview::{self, HostView};
 use crate::keymap::Chord;
@@ -9,6 +9,20 @@ use crate::tsway::{self, First, Then};
 enum Started {
     Tab,
     Trying,
+}
+
+pub(super) struct LocalSsh(TabSpec);
+
+impl LocalSsh {
+    pub(super) fn dropped(tab: &Tab) -> Option<LocalSsh> {
+        let lost = crate::hosts::lost(&tab.spec.program, &tab.spec.args, tab.exited.flatten());
+        (tab.remote.is_none() && lost).then(|| LocalSsh(tab.spec.clone()))
+    }
+
+    #[cfg(test)]
+    pub(super) fn spec(&self) -> &TabSpec {
+        &self.0
+    }
 }
 
 impl Win {
@@ -291,7 +305,11 @@ impl Win {
 
     pub(super) fn reconnect(&mut self) {
         let i = self.active;
-        let spec = self.tabs[i].spec.clone();
+        let Some(LocalSsh(spec)) = LocalSsh::dropped(&self.tabs[i]) else {
+            let host = self.host_of(i).map_or("this tab".into(), |h| crate::hosts::short(&h).to_string());
+            self.show_hint(format!("not reconnected: {host} has no lost connection of this computer's own ssh"));
+            return;
+        };
         let observable = self.tabs[i].observable;
         let old = self.tabs[i].session.id.clone();
         if let Err(e) = self.open_spec(spec) {

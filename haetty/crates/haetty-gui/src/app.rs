@@ -479,11 +479,7 @@ impl Tab {
     }
 
     fn dropped(&self) -> bool {
-        let code = self.exited.flatten();
-        if self.remote.is_some() {
-            return code == Some(crate::hosts::LOST);
-        }
-        crate::hosts::lost(&self.spec.program, &self.spec.args, code)
+        app_hosts::LocalSsh::dropped(self).is_some()
     }
 
     fn saved_name(&self) -> String {
@@ -5013,6 +5009,32 @@ mod tests {
         for pwd in ["file://pc/c/Users/u/proj", "file://kramers/w/proj", "file://pc/C:/Users/u/proj"] {
             assert_eq!(place(None, pwd), Some(osc7_path(pwd)), "{pwd} in a tab of this machine");
         }
+    }
+
+    #[test]
+    fn a_program_that_ends_with_255_in_a_remote_tab_is_no_lost_connection_and_is_never_started_here() {
+        use super::app_remote::Remote;
+        use super::{app_hosts::LocalSsh, Tab, TabSpec};
+        use haetty_core::GridSize;
+        use haetty_proto::RemoteSession;
+        let ended = |host: Option<&str>, live: bool, program: &str, code: u32| {
+            let remote =
+                host.map(|h| Remote { host: h.into(), live, known: true, ts: false, view: false, refused: None });
+            let spec = TabSpec { program: program.into(), args: vec!["box".into()], ..TabSpec::default() };
+            let mut t = Tab::new(RemoteSession::unreachable("s1"), spec, GridSize::new(80, 24), false, remote);
+            t.exited = Some(Some(code));
+            (t.dropped(), LocalSsh::dropped(&t).map(|s| s.spec().program.clone()))
+        };
+        for live in [true, false] {
+            for program in ["cmd.exe", "/bin/sh", "ssh"] {
+                for code in [0, 1, 255] {
+                    assert_eq!(ended(Some("pauli"), live, program, code), (false, None), "{program} {code} {live}");
+                }
+            }
+        }
+        assert_eq!(ended(None, true, "ssh", 255), (true, Some("ssh".into())), "a connection of this computer's own");
+        assert_eq!(ended(None, true, "ssh", 1), (false, None));
+        assert_eq!(ended(None, true, "cmd.exe", 255), (false, None));
     }
 
     #[test]

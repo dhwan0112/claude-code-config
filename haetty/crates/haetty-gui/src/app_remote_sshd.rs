@@ -11,7 +11,7 @@ use haetty_proto::paths::Endpoint;
 use haetty_proto::wire::{CreateSpec, DaemonMsg, Grid, Origin, Role, SessionInfo, SessionState};
 use haetty_proto::{Client, RemoteSession};
 
-use super::{remote_spec, still_running, TabSpec};
+use super::{back, remote_spec, Back, TabSpec};
 use crate::bridges::{key_bytes, Connected, Link, State, LOST_LINE, PING_EVERY, SILENT};
 use crate::config::{RemoteShell, SshHost};
 use crate::tabsets::{self, SavedTab};
@@ -308,7 +308,7 @@ impl Window {
         let client = self.link.up().expect("up");
         let mut again = vec![];
         for t in &mut self.tabs {
-            let running = still_running(t.known, &t.id, live);
+            let running = back(t.known.then_some(t.id.as_str()), false, live) == Back::Attach;
             again.push(running);
             if running {
                 t.session = Some(client.attach(&t.id, None).expect("attach"));
