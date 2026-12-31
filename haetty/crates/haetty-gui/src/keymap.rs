@@ -1,4 +1,8 @@
+use std::borrow::Cow;
 use std::fmt;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+static COMMAND_SHOWN: AtomicBool = AtomicBool::new(false);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {
@@ -453,7 +457,7 @@ impl fmt::Display for Chord {
             parts.push("Alt".to_string());
         }
         if self.sup {
-            parts.push("Super".to_string());
+            parts.push(if cfg!(target_os = "macos") { "Cmd" } else { "Super" }.to_string());
         }
         if self.shift {
             parts.push("Shift".to_string());
@@ -470,6 +474,98 @@ impl fmt::Display for Chord {
 #[derive(Clone, Debug)]
 pub struct Keymap {
     binds: Vec<(Chord, Action)>,
+    edits: Vec<(Chord, Option<Action>)>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum KeySet {
+    Control,
+    Command,
+}
+
+const COMMAND: &[(&str, Action)] = &[
+    ("cmd+t", Action::NewTab),
+    ("cmd+w", Action::CloseTab),
+    ("ctrl+tab", Action::NextTab),
+    ("ctrl+shift+tab", Action::PreviousTab),
+    ("cmd+shift+]", Action::NextTab),
+    ("cmd+shift+[", Action::PreviousTab),
+    ("cmd+shift+t", Action::ReopenClosedTab),
+    ("cmd+shift+p", Action::CommandPalette),
+    ("cmd+,", Action::Settings),
+    ("cmd+shift+y", Action::DiffView),
+    ("cmd+shift+s", Action::StatusPanel),
+    ("cmd+shift+b", Action::GitStrip),
+    ("cmd+alt+[", Action::GitStripNarrow),
+    ("cmd+alt+]", Action::GitStripWide),
+    ("cmd+shift+j", Action::PanelView),
+    ("cmd+shift+h", Action::PanelFold),
+    ("cmd+shift+a", Action::AllAgents),
+    ("cmd+shift+o", Action::Sessions),
+    ("cmd+shift+k", Action::Processes),
+    ("cmd+shift+f", Action::Fleet),
+    ("cmd+shift+e", Action::FocusSidebar),
+    ("cmd+shift+g", Action::FocusDiff),
+    ("cmd+shift+r", Action::RenameTab),
+    ("cmd+d", Action::SplitRight),
+    ("cmd+shift+d", Action::SplitDown),
+    ("cmd+alt+left", Action::FocusPaneLeft),
+    ("cmd+alt+right", Action::FocusPaneRight),
+    ("cmd+alt+up", Action::FocusPaneUp),
+    ("cmd+alt+down", Action::FocusPaneDown),
+    ("cmd+alt+shift+left", Action::MoveTabToPaneLeft),
+    ("cmd+alt+shift+right", Action::MoveTabToPaneRight),
+    ("cmd+alt+shift+up", Action::MoveTabToPaneUp),
+    ("cmd+alt+shift+down", Action::MoveTabToPaneDown),
+    ("cmd+shift+x", Action::ClosePane),
+    ("cmd+shift+n", Action::NoteCorrection),
+    ("cmd+c", Action::Copy),
+    ("cmd+v", Action::Paste),
+    ("shift+insert", Action::Paste),
+    ("paste", Action::Paste),
+];
+
+fn command_binds() -> Vec<(Chord, Action)> {
+    let chord = |s: &str| Chord::parse(s).expect("default chord");
+    let mut binds: Vec<(Chord, Action)> = COMMAND.iter().map(|(s, a)| (chord(s), *a)).collect();
+    for n in 1..=9u8 {
+        binds.push((chord(&format!("cmd+{n}")), Action::GotoTab(n)));
+        binds.push((chord(&format!("cmd+alt+{n}")), Action::OpenProfile(n)));
+    }
+    binds
+}
+
+pub fn shown(text: &str) -> Cow<'_, str> {
+    if COMMAND_SHOWN.load(Ordering::Relaxed) {
+        Cow::Owned(in_command_keys(text))
+    } else {
+        Cow::Borrowed(text)
+    }
+}
+
+fn in_command_keys(text: &str) -> String {
+    let command = command_binds();
+    let mut names: Vec<(String, String)> = Keymap::default()
+        .binds
+        .iter()
+        .filter_map(|(c, a)| {
+            let to = &command.iter().find(|(_, x)| x == a)?.0;
+            Some((c.to_string(), to.to_string()))
+        })
+        .collect();
+    names.sort_by_key(|(from, _)| std::cmp::Reverse(from.len()));
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(c) = rest.chars().next() {
+        if let Some((from, to)) = names.iter().find(|(from, _)| rest.starts_with(from.as_str())) {
+            out.push_str(to);
+            rest = &rest[from.len()..];
+        } else {
+            out.push(c);
+            rest = &rest[c.len_utf8()..];
+        }
+    }
+    out
 }
 
 impl Default for Keymap {
@@ -523,7 +619,7 @@ impl Default for Keymap {
         if cfg!(windows) {
             b("ctrl+v", Action::Paste);
         }
-        Keymap { binds }
+        Keymap { binds, edits: vec![] }
     }
 }
 
@@ -531,13 +627,32 @@ impl Keymap {
     pub fn apply(&mut self, value: &str) -> Result<(), String> {
         let (chord, action) = value.rsplit_once('=').ok_or_else(|| format!("keybind {value:?}: want CHORD=ACTION"))?;
         let chord = Chord::parse(chord).ok_or_else(|| format!("keybind {value:?}: bad key {chord:?}"))?;
-        self.binds.retain(|(c, _)| *c != chord);
-        if action.trim() == "unbind" {
-            return Ok(());
-        }
-        let a = Action::parse(action.trim()).ok_or_else(|| format!("keybind {value:?}: unknown action {action:?}"))?;
-        self.binds.push((chord, a));
+        let action = match action.trim() {
+            "unbind" => None,
+            name => Some(Action::parse(name).ok_or_else(|| format!("keybind {value:?}: unknown action {action:?}"))?),
+        };
+        self.edit(&chord, action);
+        self.edits.push((chord, action));
         Ok(())
+    }
+
+    fn edit(&mut self, chord: &Chord, action: Option<Action>) {
+        self.binds.retain(|(c, _)| c != chord);
+        self.binds.extend(action.map(|a| (chord.clone(), a)));
+    }
+
+    pub fn use_set(&mut self, set: KeySet) {
+        self.binds = match set {
+            KeySet::Control => Keymap::default().binds,
+            KeySet::Command => command_binds(),
+        };
+        for (chord, action) in self.edits.clone() {
+            self.edit(&chord, action);
+        }
+    }
+
+    pub fn show_set(set: KeySet) {
+        COMMAND_SHOWN.store(set == KeySet::Command, Ordering::Relaxed);
     }
 
     pub fn action(&self, chord: &Chord) -> Option<Action> {
@@ -604,6 +719,62 @@ mod tests {
         assert_eq!(k.action(&ch("ctrl+shift+1")), Some(Action::GotoTab(4)));
         for a in Action::all() {
             assert_eq!(Action::parse(&a.name()), Some(a));
+        }
+    }
+
+    #[test]
+    fn command_keys_cover_every_control_action_once_and_keep_keybind_lines() {
+        let ch = |s: &str| Chord::parse(s).unwrap();
+        let control = Keymap::default();
+        let mut k = Keymap::default();
+        k.apply("cmd+t=git").unwrap();
+        k.apply("cmd+w=unbind").unwrap();
+        k.apply("ctrl+shift+u=new_tab").unwrap();
+        k.use_set(KeySet::Command);
+        assert_eq!(k.action(&ch("cmd+t")), Some(Action::Git), "a keybind line wins over the set");
+        assert_eq!(k.action(&ch("cmd+w")), None);
+        assert_eq!(k.action(&ch("ctrl+shift+u")), Some(Action::NewTab));
+        assert_eq!(k.action(&ch("ctrl+shift+t")), None, "the control keys go to the program");
+        k.use_set(KeySet::Control);
+        assert_eq!(k.action(&ch("ctrl+shift+t")), Some(Action::NewTab));
+        assert_eq!(k.action(&ch("cmd+c")), None);
+        assert_eq!(k.action(&ch("cmd+t")), Some(Action::Git), "kept over a change of the set");
+
+        let mut k = Keymap::default();
+        k.use_set(KeySet::Command);
+        for (_, a) in &control.binds {
+            assert!(k.chord_for(*a).is_some(), "{a:?} has a command key");
+        }
+        let mut seen = std::collections::HashSet::new();
+        for (c, _) in &k.binds {
+            assert!(seen.insert(c.clone()), "duplicate {c}");
+            assert!(c.sup || !c.ctrl || c.key == "tab", "{c} leaves Ctrl to the program");
+        }
+        for s in ["cmd+q", "cmd+h", "cmd+alt+h", "cmd+alt+d", "cmd+shift+3", "cmd+shift+4", "cmd+shift+5", "cmd+tab"] {
+            assert_eq!(k.action(&ch(s)), None, "{s} is the system's");
+        }
+        for (s, a) in [
+            ("cmd+c", Action::Copy),
+            ("cmd+v", Action::Paste),
+            ("cmd+1", Action::GotoTab(1)),
+            ("cmd+alt+9", Action::OpenProfile(9)),
+            ("cmd+d", Action::SplitRight),
+            ("cmd+shift+d", Action::SplitDown),
+        ] {
+            assert_eq!(k.action(&ch(s)), Some(a), "{s}");
+        }
+    }
+
+    #[test]
+    fn a_hint_names_the_command_keys() {
+        let sup = if cfg!(target_os = "macos") { "Cmd" } else { "Super" };
+        for (from, to) in [
+            ("empty · Ctrl+Shift+T new tab · Ctrl+Shift+X close pane", "empty · @+T new tab · @+Shift+X close pane"),
+            ("Ctrl+Shift+Down, Ctrl+Shift+D", "Alt+@+Down, @+Shift+Y"),
+            ("Ctrl+Shift+\\ splits; Ctrl+, opens", "@+D splits; @+, opens"),
+            ("input on · Ctrl+Shift+I to stop", "input on · Ctrl+Shift+I to stop"),
+        ] {
+            assert_eq!(in_command_keys(from), to.replace('@', sup));
         }
     }
 

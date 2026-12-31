@@ -341,7 +341,7 @@ impl Win {
             return;
         }
         if self.panel_cols() == 0 {
-            self.show_hint(DOCKED_HINT.into());
+            self.show_hint(crate::keymap::shown(DOCKED_HINT).into_owned());
             return;
         }
         match a {

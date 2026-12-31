@@ -179,6 +179,8 @@ when its program exits and `haetty` returns the program's exit code.
 
 Application shortcuts use Ctrl+Shift (plus Ctrl+Tab, Alt+digit and Ctrl+, for the
 settings); plain Ctrl+letter keys go to the program.
+On macOS haetty starts with the Mac's shortcuts instead ([Command keys on macOS](#command-keys-on-macos)); the keys this
+README names elsewhere are those of `mac-keys = control`.
 
 Shell profiles: haetty looks for the shells installed on the machine (Linux and macOS: your login shell, `/etc/shells`, and bash, zsh, fish,
 nu, pwsh, dash, ksh, tcsh, xonsh and elvish on `PATH`, each file once; Windows: `cmd`, Windows PowerShell, `pwsh` when installed, Git Bash, each WSL distribution
@@ -251,6 +253,28 @@ Ctrl+Shift+digit goes to haetty and not to the program in the tab (with the kitt
 | Save tabs as the set "saved" | — (palette) | `save_tabs` |
 | Open saved tabs | — (palette) | `open_saved_tabs` |
 | Open the previous run's tabs | — (palette) | `open_previous_tabs` |
+
+#### Command keys on macOS
+
+`mac-keys` (Settings, Terminal; it applies at once) picks one of two sets on macOS. `command` (the default) is the table
+below; every Ctrl+Shift key then goes to the program. `control` is the table above. Linux and Windows always have the
+table above.
+
+| Action | `mac-keys = command` |
+|---|---|
+| New tab / close tab (press twice) / reopen a closed tab | ⌘T / ⌘W / ⇧⌘T |
+| Next tab / previous tab | ⇧⌘] or Ctrl+Tab / ⇧⌘[ or Ctrl+Shift+Tab |
+| Go to tab N / new tab with shell profile N | ⌘1 … ⌘9 / ⌥⌘1 … ⌥⌘9 |
+| Copy / paste | ⌘C / ⌘V |
+| Settings / command palette | ⌘, / ⇧⌘P |
+| Split pane right / down / close pane | ⌘D / ⇧⌘D / ⇧⌘X |
+| Focus a pane / move the tab to a pane | ⌥⌘ and an arrow / ⌥⇧⌘ and an arrow |
+| Diff overlay | ⇧⌘Y |
+| Git strip: narrow / wide | ⌥⌘[ / ⌥⌘] |
+| Rename tab, sidebar (show, keyboard), docked diff, Git strip, panel (next view, fold), all agents, sessions, processes, fleet, note a correction | ⇧⌘ and the letter of the table above (R, S, E, G, B, J, H, A, O, K, F, N) |
+
+⌘Q closes the window as its close button does, tabs saved. The key that turns input to a remote desktop on or off stays
+Ctrl+Shift+I in both sets. In a `keybind` line ⌘ is `cmd`: `keybind = cmd+shift+u=new_tab`.
 
 - Close: while the program runs, the first Ctrl+Shift+W shows a hint over
   the bottom row ("Ctrl+Shift+W again closes this tab"); the same chord
@@ -509,6 +533,7 @@ keybind = ctrl+shift+n=new_tab
 | `clear-hint` | a percentage, 0 for off: a worker tab shows a dim `/clear` once its context has passed that share of `context-window`. A hint only: nothing is sent ([Orchestrator](#orchestrator-tasks-and-workers)) | `60` |
 | `context-window` | the context window of the workers' model, in tokens, for `clear-hint` (at least 1000) | `200000` |
 | `saving-mode` | `true` / `false` — saving mode: Claude Code sessions haetty starts get `BASH_MAX_OUTPUT_LENGTH=12000` and `MAX_MCP_OUTPUT_TOKENS=12000`, the official limits on Bash output read back and on MCP tool output ([the values and sources](docs/tokens/README.md#saving-mode)); the status row shows a dim `◆ saving` | `false` |
+| `mac-keys` | `command` / `control` — which shortcuts haetty has on macOS: `command` the Mac's (⌘T, ⌘W, ⌘C, ⌘V …), `control` those of Linux and Windows (Ctrl+Shift+T …); see [Command keys on macOS](#command-keys-on-macos); `keybind` lines apply on top of either. Nothing changes on Linux and Windows | `command` |
 | `keybind` | `CHORD=ACTION` or `CHORD=unbind` (file only, may repeat) | see [Tabs and keys](#tabs-and-keys) |
 | `theme` | a built-in theme, a theme file's name in the themes folder, or a path (see [Themes](#themes)) | `IBM 5153 CGA` |
 | `palette` | `N=COLOR`, N 0–15 (may repeat) — on top of the theme | the theme's |

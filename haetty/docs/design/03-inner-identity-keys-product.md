@@ -217,6 +217,10 @@ Alt+M/P/T/O/Y/B/F/D/V.
 Linux: GNOME/KDE terminals use the same Ctrl+Shift family inside their own
 windows only; haetty's window gets the keys first. Windows: Windows
 Terminal uses Ctrl+Shift+T/W and Ctrl+Tab the same way; Alt+digit is free.
+macOS (2027-01-01, the person's choice): `mac-keys = command | control`,
+`command` by default. The command set uses ⌘ (README "Command keys on
+macOS"), which no terminal program receives, so the Ctrl+Shift family goes
+to the program there.
 Every binding can be changed in the config file (`keybind = CHORD=ACTION`,
 `CHORD=unbind`). Irreversible actions (close) ask for the same chord again
 within 3 s, with a short hint over the bottom row; no dialog.

@@ -1008,6 +1008,7 @@ impl App {
             pending_since: None,
             requested_grid,
         };
+        win.use_key_set();
         app_query::answers_to(&win.client, &self.proxy, None);
         win.tasks = win.local_tasks();
         let start = PendingStart {
@@ -3188,25 +3189,26 @@ impl Win {
                 return;
             }
             let action = self.keys.action(&chord);
+            let typed = input::palette_text(ev.text.as_deref()).filter(|_| !chord.sup);
             if action.is_none() && (self.over_terminal() || self.sidebar_keys()) {
                 let taken = if self.transfers.view.is_some() {
-                    self.transfer_key(&chord, input::palette_text(ev.text.as_deref()))
+                    self.transfer_key(&chord, typed)
                 } else if self.fleet_view.is_some() {
                     self.fleet_key(&chord)
                 } else if self.proc_view.is_some() {
                     self.proc_key(&chord)
                 } else if self.conn_view.is_some() {
-                    self.conn_key(&chord, input::palette_text(ev.text.as_deref()))
+                    self.conn_key(&chord, typed)
                 } else if self.host_view.is_some() {
-                    self.host_key(&chord, input::palette_text(ev.text.as_deref()))
+                    self.host_key(&chord, typed)
                 } else if self.session_view.is_some() {
-                    self.session_key(&chord, input::palette_text(ev.text.as_deref()))
+                    self.session_key(&chord, typed)
                 } else if self.lesson_view.is_some() {
                     self.lesson_key(&chord)
                 } else if self.agent_view.is_some() {
                     self.agent_key(&chord)
                 } else if self.git_view.is_some() {
-                    self.git_key(&chord, input::palette_text(ev.text.as_deref()))
+                    self.git_key(&chord, typed)
                 } else if self.graph_view.is_some() {
                     self.graph_key(&chord)
                 } else {
@@ -3972,6 +3974,17 @@ impl ApplicationHandler<UserEvent> for App {
         }
         if let Err(e) = self.create(el) {
             crate::fatal(&e);
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    fn exiting(&mut self, el: &ActiveEventLoop) {
+        if el.exiting() {
+            return;
+        }
+        if let Some(win) = self.win.as_mut() {
+            log::info!("quit from the menu: the window closes first");
+            close_window(win, el);
         }
     }
 

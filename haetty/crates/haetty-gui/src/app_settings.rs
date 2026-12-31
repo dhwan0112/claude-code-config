@@ -347,9 +347,19 @@ impl Win {
         self.full = true;
     }
 
+    pub(super) fn use_key_set(&mut self) {
+        let set = self.cfg.key_set();
+        self.keys.use_set(set);
+        crate::keymap::Keymap::show_set(set);
+    }
+
     pub(super) fn apply_config(&mut self, next: Config, fonts: Option<Fonts>) -> bool {
         let old = std::mem::replace(&mut self.cfg, next);
         let c = self.cfg.clone();
+        if old.key_set() != c.key_set() {
+            self.use_key_set();
+            self.full = true;
+        }
         let (theme0, look0) = (self.theme.clone(), self.look);
         self.show_theme(&c);
         let mut changed = self.theme != theme0 || self.look != look0;

@@ -1,5 +1,13 @@
 # Changelog
 
+## After 0.13.0, on `haetty/macos-gui`, not on `main`: shortcuts with the Command key on macOS
+
+**New, macOS only:** haetty has the Mac's shortcuts (⌘T, ⌘W, ⌘C, ⌘V, ⌘1 … ⌘9, ⌘D, ⌘,; README "Command keys on macOS").
+`mac-keys = control`, also in the settings under Terminal, brings the Ctrl+Shift keys of Linux and Windows back.
+`keybind` lines apply on top of either.
+
+**Fixed, macOS:** ⌘Q ended haetty without closing its tabs; it now does what the window's close button does.
+
 ## After 0.13.0, not on `main` yet: a remote tab whose program ended
 
 **Fixed: when a remote tab's program ended with exit code 255, Enter opened a shell on this computer in its place, so
