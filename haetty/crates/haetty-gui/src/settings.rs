@@ -986,7 +986,8 @@ impl SettingsPanel {
         let room = if key.is_empty() { cols - 2 } else { kx.saturating_sub(3) };
         let text = match (&self.note, self.selected()) {
             (Some(n), _) => n.clone(),
-            (None, Some(Item::Setting(s))) => s.line.to_string(),
+            (None, Some(Item::Setting(s))) if s.key == "mac-keys" => s.line.to_string(),
+            (None, Some(Item::Setting(s))) => crate::keymap::shown(s.line).into_owned(),
             (None, Some(Item::OpenFile)) => "Opens the file in a new tab with $EDITOR (none: only the path).".into(),
             (None, Some(Item::Reload)) => "Reads the config file again.".into(),
             (None, Some(Item::Update(u))) => match u {

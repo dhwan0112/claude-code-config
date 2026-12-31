@@ -1069,7 +1069,7 @@ impl Compose<'_> {
                     for c in line.iter_mut() {
                         *c = blank(g.dim, g.bg);
                     }
-                    put(line, 0, &fit(EMPTY_PANE, w), g.dim, g.bg, false);
+                    put(line, 0, &fit(&crate::keymap::shown(EMPTY_PANE), w), g.dim, g.bg, false);
                 }
                 continue;
             };

@@ -1,5 +1,6 @@
 use std::path::Path;
 
+use crate::keymap::KeySet;
 use haetty_core::theme::{self, Theme};
 
 use crate::tabwidth;
@@ -167,6 +168,7 @@ pub struct Config {
     pub program_status: bool,
     pub programs: bool,
     pub program_colour: ProgramColour,
+    pub mac_keys: KeySet,
     pub copy_on_select: CopyOnSelect,
     pub selection_clear_on_typing: bool,
     pub selection_esc: SelectionEsc,
@@ -251,6 +253,7 @@ impl Default for Config {
             program_status: false,
             programs: false,
             program_colour: ProgramColour::Off,
+            mac_keys: KeySet::Command,
             copy_on_select: CopyOnSelect::Primary,
             selection_clear_on_typing: true,
             selection_esc: SelectionEsc::Clear,
@@ -1528,6 +1531,18 @@ pub const SETTINGS: &[Setting] = &[
         cli: true,
     },
     Setting {
+        key: "mac-keys",
+        kind: Kind::Choice(&["command", "control"]),
+        default: "command",
+        default_note: None,
+        doc: "`command` / `control` — which shortcuts haetty has on macOS: `command` the Mac's (⌘T, ⌘W, ⌘C, ⌘V …), `control` those of Linux and Windows (Ctrl+Shift+T …); see [Command keys on macOS](#command-keys-on-macos); `keybind` lines apply on top of either. Nothing changes on Linux and Windows",
+        line: "Shortcuts: the Mac's (command: Cmd+T, Cmd+C) or those of Linux (control: Ctrl+Shift+T).",
+        group: Group::Terminal,
+        when: When::Live,
+        panel: cfg!(target_os = "macos"),
+        cli: true,
+    },
+    Setting {
         key: "keybind",
         kind: Kind::Repeat,
         default: "",
@@ -2019,6 +2034,9 @@ impl Config {
                     _ => ProgramColour::Off,
                 }
             }
+            "mac-keys" => {
+                self.mac_keys = if text() == "control" { KeySet::Control } else { KeySet::Command };
+            }
             "copy-on-select" => {
                 self.copy_on_select = match text().as_str() {
                     "false" => CopyOnSelect::Off,
@@ -2218,6 +2236,11 @@ impl Config {
                 ProgramColour::Off => "off",
                 ProgramColour::Dot => "dot",
                 ProgramColour::Line => "line",
+            }
+            .into(),
+            "mac-keys" => match self.mac_keys {
+                KeySet::Command => "command",
+                KeySet::Control => "control",
             }
             .into(),
             "copy-on-select" => match self.copy_on_select {
@@ -2452,6 +2475,14 @@ impl Config {
             system_name()
         } else {
             own.to_string()
+        }
+    }
+
+    pub fn key_set(&self) -> KeySet {
+        if cfg!(target_os = "macos") {
+            self.mac_keys
+        } else {
+            KeySet::Control
         }
     }
 
@@ -3134,6 +3165,7 @@ mod tests {
             program_status: false,
             programs: false,
             program_colour: ProgramColour::Off,
+            mac_keys: KeySet::Command,
             copy_on_select: CopyOnSelect::Primary,
             selection_clear_on_typing: true,
             selection_esc: SelectionEsc::Clear,
