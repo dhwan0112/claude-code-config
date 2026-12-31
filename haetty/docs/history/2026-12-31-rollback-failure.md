@@ -54,8 +54,16 @@ that test having been run; the push hook runs unit tests only. A trial merge of 
 The test now asks for `back_by_hand`, `rollback_single` and the functions between them in all of `src/`, and also names
 the two ways that go back without the person, after a version that did not stay up. Tried on copies of the source: it
 fails when `back_by_hand` is also called from `update_tick` or from `start_failed`, `rollback_single` from the command
-line, or `roll_back` from `start_failed`. Version folders are covered with it, since `roll_back` serves both install
-forms; before, only the single executable was asked about.
+line, or `roll_back` from `start_failed`. Version folders are covered on the way through `roll_back`, which serves both
+install forms; before, only the single executable was asked about.
+
+The independent reader found two holes in that. The test left out everything from the first test module to the end of the
+file, and `cli.rs` has product code after its tests: a rollback called there was not seen. And a direct call of
+`layout::activate`, which is what moves a version folder back, was not seen either. Now only the test modules are left
+out, all crates are read, and the three places that name `layout::activate` are listed. Tried again on copies with LF and
+with CRLF: a call in `cli.rs` after its tests, `layout::activate` in `start_failed`, imported by name, or given on as a
+value each make it fail, and so do the four from before. Not seen: a new name for these functions made inside
+`haetty-update`.
 
 ## Not checked
 

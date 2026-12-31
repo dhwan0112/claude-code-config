@@ -36,25 +36,46 @@ fn sources(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
     }
 }
 
+fn without_test_modules(text: &str) -> Vec<&str> {
+    let mut out = vec![];
+    let mut lines = text.lines().peekable();
+    while let Some(line) = lines.next() {
+        let only_for_tests = line == "#[cfg(test)]" || line.starts_with("#[cfg(all(test, ");
+        if only_for_tests && lines.peek().is_some_and(|l| l.starts_with("mod ") && l.ends_with(" {")) {
+            lines.by_ref().find(|l| *l == "}").expect("the end of a test module");
+        } else {
+            out.push(line);
+        }
+    }
+    out
+}
+
 fn mentions(name: &str) -> Vec<String> {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let crates = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
     let mut files = vec![];
-    sources(&root, &mut files);
+    for e in std::fs::read_dir(crates).unwrap() {
+        let src = e.unwrap().path().join("src");
+        if src.is_dir() {
+            sources(&src, &mut files);
+        }
+    }
     let mut out = vec![];
     for p in files {
-        let text = std::fs::read_to_string(&p).unwrap().replace("\r\n", "\n");
-        let end = text.find("\n#[cfg(test)]\nmod tests {").unwrap_or(text.len());
-        let file = p.strip_prefix(&root).unwrap().to_string_lossy().replace('\\', "/");
+        let text = std::fs::read_to_string(&p).unwrap();
+        let file = p.strip_prefix(crates).unwrap().to_string_lossy().replace('\\', "/").replace("/src/", "/");
         let mut current = String::new();
-        for line in text[..end].lines() {
+        for line in without_test_modules(&text) {
             if let Some((before, rest)) = line.split_once("fn ") {
                 let words = ["const", "async", "unsafe", "extern", "\"system\"", "\"C\""];
                 if before.split_whitespace().all(|w| w.starts_with("pub") || words.contains(&w)) {
                     current = rest.split(['(', '<']).next().unwrap_or("").to_string();
                 }
             }
-            let called = line.replace(&format!("fn {name}("), "");
-            if called.split(|c: char| !c.is_alphanumeric() && c != '_').any(|w| w == name) {
+            let imported = line.trim_start().starts_with("use ") || line.contains("pub use ");
+            let name = if imported { name.rsplit("::").next().unwrap() } else { name };
+            let used = line.replace(&format!("fn {name}("), "");
+            let mut words = used.split(|c: char| !c.is_alphanumeric() && c != '_' && c != ':');
+            if words.any(|w| w.strip_suffix(name).is_some_and(|path| path.is_empty() || path.ends_with("::"))) {
                 out.push(format!("{file}: {current}"));
             }
         }
@@ -77,12 +98,23 @@ fn update_actions_are_reached_only_from_the_persons_input() {
         assert_eq!(callers(&all, f), want, "{f}");
     }
     for (f, want) in [
-        ("back_by_hand", vec!["app_settings.rs: update_effect"]),
-        ("rollback_single", vec!["updater.rs: roll_back"]),
-        ("roll_back", vec!["updater.rs: back_by_hand", "updater.rs: back_to"]),
-        ("back_to", vec!["updater.rs: back_after_a_failed_start", "updater.rs: back_at_the_start"]),
-        ("back_after_a_failed_start", vec!["updater.rs: restart_after_close"]),
-        ("back_at_the_start", vec!["updater.rs: start_guard"]),
+        ("back_by_hand", vec!["haetty-gui/app_settings.rs: update_effect"]),
+        ("rollback_single", vec!["haetty-gui/updater.rs: roll_back"]),
+        ("roll_back", vec!["haetty-gui/updater.rs: back_by_hand", "haetty-gui/updater.rs: back_to"]),
+        (
+            "back_to",
+            vec!["haetty-gui/updater.rs: back_after_a_failed_start", "haetty-gui/updater.rs: back_at_the_start"],
+        ),
+        ("back_after_a_failed_start", vec!["haetty-gui/updater.rs: restart_after_close"]),
+        ("back_at_the_start", vec!["haetty-gui/updater.rs: start_guard"]),
+        (
+            "layout::activate",
+            vec![
+                "haetty-gui/updatecli.rs: install_layout",
+                "haetty-gui/updater.rs: roll_back",
+                "haetty-update/flow.rs: install",
+            ],
+        ),
     ] {
         assert_eq!(mentions(f), want, "{f}");
     }
