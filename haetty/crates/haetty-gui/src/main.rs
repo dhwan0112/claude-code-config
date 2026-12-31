@@ -677,6 +677,8 @@ fn exit_with(msg: &str, code: i32) -> ! {
             if !std_handle_valid(code != 0) {
                 if remote_install::SSH_COULD_NOT_ASK.load(std::sync::atomic::Ordering::Relaxed) {
                     log::warn!("an ssh that could not ask ended this command (exit {code})");
+                } else if no_one_can_see(window_station_flags()) {
+                    log::warn!("this command ended where no one can see a message box (exit {code})");
                 } else {
                     message_box(msg);
                 }
@@ -904,6 +906,43 @@ fn set_app_user_model_id() {
         unsafe { CoTaskMemFree(out.cast()) };
         log::info!("AppUserModelID {got}");
     }
+}
+
+#[cfg(any(windows, test))]
+fn no_one_can_see(station: Option<u32>) -> bool {
+    const WSF_VISIBLE: u32 = 1;
+    station.is_some_and(|flags| flags & WSF_VISIBLE == 0)
+}
+
+#[cfg(windows)]
+fn window_station_flags() -> Option<u32> {
+    #[repr(C)]
+    struct UserObjectFlags {
+        inherit: i32,
+        reserved: i32,
+        flags: u32,
+    }
+    #[link(name = "user32")]
+    extern "system" {
+        fn GetProcessWindowStation() -> *mut core::ffi::c_void;
+        fn GetUserObjectInformationW(
+            object: *mut core::ffi::c_void,
+            which: i32,
+            to: *mut UserObjectFlags,
+            size: u32,
+            needed: *mut u32,
+        ) -> i32;
+    }
+    const UOI_FLAGS: i32 = 1;
+    let mut read = UserObjectFlags { inherit: 0, reserved: 0, flags: 0 };
+    let mut needed = 0;
+    let size = std::mem::size_of::<UserObjectFlags>() as u32;
+    // SAFETY: the station's handle is this process's own and is not closed; `read` is `size` bytes and outlives the call.
+    let known = unsafe {
+        let station = GetProcessWindowStation();
+        !station.is_null() && GetUserObjectInformationW(station, UOI_FLAGS, &mut read, size, &mut needed) != 0
+    };
+    known.then_some(read.flags)
 }
 
 #[cfg(windows)]
@@ -1277,6 +1316,15 @@ mod tests {
 
     fn args(s: &[&str]) -> Result<Options, String> {
         parse_args(s.iter().map(|s| s.to_string()))
+    }
+
+    #[test]
+    fn a_message_box_is_left_out_only_on_a_window_station_known_to_be_unseen() {
+        const WSF_VISIBLE: u32 = 1;
+        assert!(no_one_can_see(Some(0)));
+        assert!(no_one_can_see(Some(WSF_VISIBLE << 1)));
+        assert!(!no_one_can_see(Some(WSF_VISIBLE)));
+        assert!(!no_one_can_see(None), "not known: the box is shown as before");
     }
 
     #[test]

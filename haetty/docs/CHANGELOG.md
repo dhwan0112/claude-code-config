@@ -1,5 +1,13 @@
 # Changelog
 
+## After 0.13.0, on `local/2026-12-31-no-viewer-box`, not on `main`: a command that nobody can see ends without a message box (Windows)
+
+**Fixed, Windows release builds:** a haetty command without a console and with no output redirected shows what it has to
+say in a message box. In a scheduled task that runs whether you are logged on or not, or in a service, nobody can see or
+close that box, and the command never ended, not even after a success. It now ends there with its exit code, and the log
+file says so if `HAETTY_LOG_FILE` names one. A task that runs only when you are logged on still shows the box; redirect
+its output to a file to avoid it.
+
 ## After 0.13.0, on `windows/2026-12-31-ssh-no-terminal`, not on `main`: an ssh that cannot ask ends with the reason (Windows)
 
 **Fixed, Windows:** `haetty task new`, `handoff` and `wait worker` with `--host`, started where no terminal is (a hook,
@@ -10,8 +18,7 @@ install` with its input handed over and its output redirected. A jump host's `ss
 `ssh` of each command ends after 60 seconds, and for `wait worker` when `--timeout` is over. In a tab `ssh` asks as
 before. If `SSH_ASKPASS` is set with `SSH_ASKPASS_REQUIRE=force`, or `prefer` and `DISPLAY`, your own dialog is still
 used. When `ssh` could not ask and there is no console and no output at all (a scheduled task), the command ends without a
-message box and the log says that it happened. Every other ending there still shows a box, a success too, and holds the
-task until somebody closes it, as before.
+message box, and the log file says so if `HAETTY_LOG_FILE` names one.
 
 **Changed:** a host that only takes a password can be used with these commands from a tab only; without a terminal they
 waited for ever before. A remote link that stops at the host key says "the host key changed" when it did, and else "the

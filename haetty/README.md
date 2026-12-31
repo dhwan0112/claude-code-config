@@ -1264,6 +1264,9 @@ commands instead of the palette:
 - `haetty wait worker ID|any [--until STATE,...]`: waits until that worker's (or any worker's) state changes, or is
   one of the named states, and prints one line, e.g. `t3: running -> needs_review after 412.0 s`. Exit 124 after
   `--timeout` (600 s), 1 for an unknown task.
+- On Windows, send the output of a haetty command in a scheduled task to a file (`cmd /c "haetty ... > FILE 2>&1"`).
+  Without that, a task that runs only when you are logged on shows it in a message box and waits until you close it; one
+  that runs whether you are logged on or not ends without a box, with the exit code only.
 
 The worker gets haetty's environment without the coordinator's Claude Code markers and without the `claude` proxy of
 the coordinator's tab. `observe-workers = true` makes worker tabs observable at their start, so the coordinator can
