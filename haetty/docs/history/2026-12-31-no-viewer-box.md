@@ -32,3 +32,9 @@ On this PC, with windowed builds:
 Not checked: a real scheduled task. The person approved making two for a moment, without administrator rights. Windows
 refused the first (run whether logged on or not, no stored password) with "access denied", so it stopped there as
 planned: no task was made, the second was not tried. A service was not tried either.
+
+## Texts corrected afterwards
+
+- README and CHANGELOG say that the ending without a box was tested on a hidden window station, not with a real task.
+- From `windows/2026-12-31-ssh-no-terminal`, which this branch holds: with a jump host the key that is new or changed can
+  be the jump host's. The advice after a failed `ssh` no longer says that it is HOST's. Found by the second reader.

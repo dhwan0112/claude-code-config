@@ -191,12 +191,13 @@ pub(crate) fn unasked_advice(host: &str, a: &Answer, file: &str) -> String {
     let Some(line) = unasked_line(a) else { return String::new() };
     if a.err.contains(CHANGED_KEY) {
         return format!(
-            "\nThe key of {host} has CHANGED: this is not the machine ssh knows by that name, or it was set up anew. \
+            "\nA key has CHANGED, that of {host} or of a host on the way to it: it is not the machine ssh knows by that name, \
+             or it was set up anew. \
              Find out which before you log in there."
         );
     }
     let what = if line.contains(NEW_KEY) {
-        format!("Connect once with `ssh {host}` in a tab and check the host's key.")
+        format!("Connect once with `ssh {host}` in a tab and check the key it asks about.")
     } else if file.is_empty() {
         "Log in with a key in ssh-agent, or run this in the shell of a haetty tab.".into()
     } else {
@@ -648,13 +649,13 @@ mod tests {
         let changed = "@@@@@@@@\n@ WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED! @\nHost key verification failed.\n";
         assert_eq!(
             ssh_text("p", &a(true, changed), ""),
-            "p: ssh failed (exit 255): Host key verification failed.\nThe key of p has CHANGED: this is not the machine \
-             ssh knows by that name, or it was set up anew. Find out which before you log in there."
+            "p: ssh failed (exit 255): Host key verification failed.\nA key has CHANGED, that of p or of a host on \
+             the way to it: it is not the machine ssh knows by that name, or it was set up anew. Find out which before you log in there."
         );
         assert_eq!(
             ssh_text("p", &a(true, "Host key verification failed.\n"), ""),
             "p: ssh failed (exit 255): Host key verification failed.\nssh could not ask here (no terminal). Connect \
-             once with `ssh p` in a tab and check the host's key."
+             once with `ssh p` in a tab and check the key it asks about."
         );
         assert!(!ssh_text("p", &a(false, refused), "").contains('\n'), "ssh could ask: only its own line");
         assert!(!ssh_text("p", &a(true, "ssh: connect to host p port 22: Connection refused\n"), "").contains('\n'));

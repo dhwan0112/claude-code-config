@@ -6,7 +6,7 @@
 say in a message box. In a scheduled task that runs whether you are logged on or not, or in a service, nobody can see or
 close that box, and the command never ended, not even after a success. It now ends there with its exit code, and the log
 file says so if `HAETTY_LOG_FILE` names one. A task that runs only when you are logged on still shows the box; redirect
-its output to a file to avoid it.
+its output to a file to avoid it. Tested on a hidden window station, not with a real task or service.
 
 ## After 0.13.0, on `windows/2026-12-31-ssh-no-terminal`, not on `main`: an ssh that cannot ask ends with the reason (Windows)
 
