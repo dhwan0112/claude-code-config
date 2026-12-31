@@ -644,6 +644,10 @@ impl Win {
         }
         self.windows.opened = true;
         if !self.save_last() && !end.drops.is_empty() {
+            if self.windows.refused.get() {
+                log::warn!("tab set last: this window no longer saves; {} window(s) stay in the set", end.drops.len());
+                return false;
+            }
             log::error!("tab set last: not written; {} window(s) stay in the set until it is", end.drops.len());
             self.unended_start(StartEnd { drops: end.drops, ..Default::default() }, SET_UNWRITTEN);
             return false;
@@ -775,20 +779,24 @@ impl Win {
         f.at.is_some() || f.inner.is_some()
     }
 
-    fn write_row(&mut self, row: WindowRow) {
-        let Some(id) = self.windows.id.clone() else { return };
+    fn write_row(&mut self, row: WindowRow) -> bool {
+        let Some(id) = self.windows.id.clone() else { return false };
         if row == self.windows.row {
-            return;
+            return true;
         }
         self.windows.row = row.clone();
         match tabsets::update_row(&tabsets::dir(), LAST, &id, std::process::id(), &mut |r| *r = row.clone()) {
-            Ok(true) => {}
+            Ok(true) => true,
             Ok(false) => {
                 if !self.windows.refused.replace(true) {
                     log::warn!("tab set last: window {id} belongs to another process now; this window no longer saves");
                 }
+                false
             }
-            Err(e) => log::warn!("tab set last: window {id}: {e}"),
+            Err(e) => {
+                log::warn!("tab set last: window {id}: {e}");
+                false
+            }
         }
     }
 
@@ -831,13 +839,25 @@ impl Win {
         if !row.ended {
             row.closed_ms = super::now_ms().max(1);
         }
+        let (by_person, closed_ms) = (!row.ended, row.closed_ms);
         log::info!(
             "window {}: closing ({})",
             self.windows.id.as_deref().unwrap_or_default(),
             if row.ended { "ended, comes back at the next start" } else { "closed by the person" }
         );
         self.windows.due = None;
-        self.write_row(row);
+        if self.write_row(row) && by_person {
+            self.close_held(closed_ms);
+        }
+    }
+
+    fn close_held(&self, closed_ms: u64) {
+        let Some(u) = self.windows.unended.as_ref().filter(|u| !u.end.drops.is_empty()) else { return };
+        let me = std::process::id();
+        match tabsets::close_with(&tabsets::dir(), LAST, &u.end.drops, closed_ms, me, &tabsets::alive) {
+            Ok(n) => log::info!("tab set last: {n} window(s) whose tabs are open here close with this one"),
+            Err(e) => log::warn!("tab set last: the windows whose tabs are open here do not close with this one: {e}"),
+        }
     }
 
     pub(super) fn window_quits(&mut self) {
@@ -1216,6 +1236,41 @@ mod tests {
         let plan = body(&windows, "    pub(super) fn start_plan(");
         assert!(plan.contains("plan.drops.push(w.row.id.clone());"));
         assert_eq!(plan.matches("drop_window(").count(), 1, "only a window with no tabs is dropped before the start");
+    }
+
+    #[test]
+    fn a_window_closed_by_the_person_closes_the_windows_it_still_holds_and_a_refused_save_is_said_once() {
+        let windows = include_str!("app_windows.rs");
+        let code = &windows[..windows.find("#[cfg(test)]").unwrap()];
+        let at = |s: &str| code.find(s).unwrap_or_else(|| panic!("not found: {s}"));
+        let close = &code[at("    fn close_row(&mut self) {")..at("    fn close_held(&self, closed_ms: u64) {")];
+        assert!(close.contains("let (by_person, closed_ms) = (!row.ended, row.closed_ms);"));
+        assert!(
+            close.contains(
+                "        if self.write_row(row) && by_person {\n            self.close_held(closed_ms);\n        }"
+            ),
+            "only after this window's own row is written as closed, and only for a window the person closed"
+        );
+        let write =
+            &code[at("    fn write_row(&mut self, row: WindowRow) -> bool {")..at("    pub(super) fn mark_ended(")];
+        assert_eq!(write.matches("false").count(), 4, "a row that is refused or not written is not a written row");
+        assert_eq!(code.matches("close_held(").count(), 2);
+        let held =
+            &code[at("    fn close_held(&self, closed_ms: u64) {")..at("    pub(super) fn window_quits(&mut self) {")];
+        assert!(held.contains("self.windows.unended.as_ref().filter(|u| !u.end.drops.is_empty()) else { return };"));
+        assert!(
+            held.contains("tabsets::close_with(&tabsets::dir(), LAST, &u.end.drops, closed_ms, me, &tabsets::alive)")
+        );
+        let end =
+            &code[at("        if !self.save_last() && !end.drops.is_empty() {")..at("        for id in &end.drops {")];
+        let refused = end.find("if self.windows.refused.get() {").unwrap();
+        let again = end.find("self.unended_start(").unwrap();
+        assert!(refused < again);
+        assert!(
+            end[refused..again].contains("return false;"),
+            "a save that another process's row refuses is not tried again"
+        );
+        assert_eq!(end.matches("self.unended_start(").count(), 1);
     }
 
     #[test]

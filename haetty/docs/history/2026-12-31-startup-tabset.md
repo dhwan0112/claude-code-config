@@ -139,6 +139,31 @@ no file). Taking such a session back at the late end, in place of keeping its ro
   on screen; the reason is in the log. (Longer when nothing wakes the window, because an end decided in a tick is
   seen at the next wake; that is older and is not changed here.)
 
+## The fourth commit: after the independent run of the third
+
+The independent run passed the third commit (24 of 24; a set of two windows whose first file is held while the
+second window cannot start keeps its 2 + 1 rows, and is written whole once the file is let go) and found one gap.
+
+- **Closed while the set still could not be written, the window came back without its own tabs.** With the file
+  still held, closing the window wrote the time of closing into its own row only. The window it still had to drop,
+  whose tabs were open in it, kept a row that reads as open, so the next start took that row alone: one row of
+  three, the other two to the closed tabs. Now a window that is closed by the person while its start has not ended
+  writes the same time into the rows of the windows it still holds (`tabsets::close_with`; `Win::close_held`, from
+  `close_row`), so they read as closed together and all come back. It does so only after its own row is written as
+  closed: if that write is refused or fails, the other rows stay as they are, and both come back as open rows, as
+  before. A row that a living process of another window owns is left alone. A window that ended without being
+  closed writes no time, as before, and both stay open rows.
+  Checked by a unit test on files (`close_with`: the rows that come back before and after) and by a test that
+  reads the source for the call from `close_row`. Not run in a window by this change: the independent run's
+  scenario (the first window's file held, the second window unable to start, the window closed) is not in
+  `startup-tabset.ps1`.
+- **A save that can never work was tried again every 10 s.** When the window's own row belongs to another process,
+  `save_window` refuses for good; the end of the start then said so every 10 s, in the log and on the screen. Now
+  that case says it once (`tab set last: this window no longer saves`) and is not tried again.
+- For the record, not changed here: in the independent run a start without a session list closed its window after
+  29.9 s. The second list had failed after 10.2 s; where the other 20 s go was not measured. The change on
+  `windows/2026-12-31-start-by-word` that looks for a window's end after the tick as well may be what shortens it.
+
 ## Choices made
 
 - Not saved during the start, rather than saved with all planned rows and the session ids filled in as they open.
@@ -243,8 +268,6 @@ The third commit (24 checks):
 - From the same read: a window that is closed while `closed.tsv` can never be written leaves the tabs opened
   after its start in no file. One way: save the rows that could not be moved together with the tabs of that
   moment into the set.
-- A window whose row another process has taken, with windows still to drop, keeps the line about the set that
-  could not be written for as long as it lives.
 
 ## Merge note
 

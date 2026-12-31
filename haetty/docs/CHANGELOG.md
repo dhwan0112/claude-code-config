@@ -32,6 +32,9 @@ No protocol change; the files of a tab set are as they were.
   its row and opens the rest. Four kinds of row can then show a tab twice (a Claude Code row without a transcript,
   a shell row whose conversation is not resumed, a row without a folder, a shell whose profile changes folder); the
   record names them. One tab more, never a row less.
+- A window that is closed while its set could not be written yet comes back with all its tabs: the windows whose
+  tabs it had taken over are closed with it. A save that another process's row refuses is said once, not every
+  10 s.
 - `scripts/e2e/windows/startup-tabset.ps1`, new: ends a window, ends the daemon, halts the daemon and lets it go
   on, each partway through a start; rows that cannot open; closed tabs that cannot be written, with the wait and
   with a close of the window; a first session list that does not come. 24 checks pass; on `1732a6e9` 16 of the first 20 fail. The record has the runs.
