@@ -11,7 +11,7 @@ What automation could not show: real keyboards, IMEs, displays, desktops,
 and a logged-in Claude Code (the tests use a fake key, so Claude Code never
 answers, edits or asks for permission). "Real account" = Claude Code logged
 in. Commands below assume `haetty` is on `PATH` (or run it by its path);
-for a build beside your stable one use `HAETTY_INSTANCE=dev haetty …`.
+for a build beside your stable one use `HAETTY_INSTANCE=dev /path/to/build/haetty …` (always by the build's own path, never bare `haetty` from `PATH`, which starts the installed binary).
 
 #### A. Linux, no real account needed (a shell, `vim`/`less`, or Claude Code's start screen)
 
