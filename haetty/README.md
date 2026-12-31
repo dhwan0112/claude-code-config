@@ -1058,7 +1058,8 @@ on: with `programs = on` a tab that runs agy shows `agy` and its state, and come
 nothing added to agy's config (seen on macOS, 2027-01-01). Idle is `waits`, working is `working`, a question is `asks`.
 haetty takes the line only when an `agy` process runs in that tab on this computer, so an agy inside WSL or on another
 machine is not shown, nor one started under another name. agy says "working" for about two
-seconds when it starts, so a turn of less than five seconds reported this way gives no "agy is waiting for you". The
+seconds when it starts, so a turn of less than five seconds gives no "agy is waiting for you" when the last report before
+its end was this line, also when the hooks are set up. The
 hooks below are needed only for an agy without that line, and for the model, the mode, and the last commands and files
 in the sidebar.
 
@@ -1093,7 +1094,9 @@ What shows: `SessionStart` is `waits`; `PreInvocation`, `PreToolUse`, `PostToolU
 `Stop` is `error` when it carries a non-empty `error`, `done` when `fullyIdle` is true, and `working` otherwise (agy
 continues by itself: `continuationActive`). **agy has no asking state through its hooks:** it has no hook for a permission question
 (its status line knows one, but the status line also carries your account's email and quota, so haetty does not use
-it), so only the OSC 7501 line can show `?` on an agy tab. agy has no hook for
+it), so only the OSC 7501 line can show `?` on an agy tab. With both, the last report wins: a
+hook's `working` that arrives after the line's question takes the `?` away (whether agy sends them in that order is not
+known). agy has no hook for
 its end: the state goes when the tab's program exits.
 
 What is never read: agy's transcript, conversations, settings and login files under `~/.gemini`, its status line, the
