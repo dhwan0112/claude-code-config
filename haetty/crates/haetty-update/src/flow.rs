@@ -253,7 +253,15 @@ const BUSY_PAUSE: std::time::Duration = std::time::Duration::from_millis(50);
 fn run_version(exe: &Path) -> std::io::Result<std::process::Output> {
     let mut tries = 1;
     loop {
-        match std::process::Command::new(exe).arg("--version").env_remove("HAETTY_INSTANCE").output() {
+        let mut c = std::process::Command::new(exe);
+        c.arg("--version").env_remove("HAETTY_INSTANCE");
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            c.creation_flags(CREATE_NO_WINDOW);
+        }
+        match c.output() {
             Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy && tries < BUSY_TRIES => {
                 tries += 1;
                 std::thread::sleep(BUSY_PAUSE);

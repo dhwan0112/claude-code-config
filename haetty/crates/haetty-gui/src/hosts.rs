@@ -797,8 +797,47 @@ mod tests {
         rest.split(['(', '<']).next()
     }
 
+    fn without_test_modules(src: &str) -> String {
+        let src = src.replace("\r\n", "\n");
+        let (mut code, mut lines) = (String::new(), src.lines().peekable());
+        while let Some(line) = lines.next() {
+            let of_tests = line == "#[cfg(test)]" || line.starts_with("#[cfg(all(test");
+            let module = lines.peek().is_some_and(|l| {
+                let l = l.strip_prefix("pub(crate) ").unwrap_or(l);
+                l.starts_with("mod ") && l.ends_with('{')
+            });
+            if of_tests && module {
+                assert!(lines.any(|l| l == "}"), "a test module without its closing brace");
+                continue;
+            }
+            code.push_str(line);
+            code.push('\n');
+        }
+        code
+    }
+
     #[test]
-    fn a_program_this_crate_starts_gets_no_console_window_or_has_a_reason_here() {
+    fn code_between_and_after_test_modules_is_read_and_so_is_a_file_with_windows_line_ends() {
+        let src =
+            "a\n#[cfg(test)]\nmod tests {\n    b\n}\nc\n#[cfg(all(test, windows))]\npub(crate) mod more {\n    d\n}\n\
+                   #[cfg(test)]\nmod e;\n";
+        assert_eq!(without_test_modules(src), "a\nc\n#[cfg(test)]\nmod e;\n");
+        assert_eq!(without_test_modules(&src.replace('\n', "\r\n")), without_test_modules(src));
+    }
+
+    fn sources(dir: &std::path::Path, found: &mut Vec<std::path::PathBuf>) {
+        for e in std::fs::read_dir(dir).unwrap().flatten() {
+            let path = e.path();
+            if path.is_dir() {
+                sources(&path, found);
+            } else if path.extension().is_some_and(|x| x == "rs") {
+                found.push(path);
+            }
+        }
+    }
+
+    #[test]
+    fn a_program_haetty_starts_gets_no_console_window_or_has_a_reason_here() {
         let not_hidden = [
             ("app.rs", "notify", "notify-send, Linux only"),
             ("coord.rs", "window_command", "haetty.exe, a program with a window of its own"),
@@ -814,25 +853,34 @@ mod tests {
             ("updater.rs", "start_with_my_arguments", "haetty.exe, a program with a window of its own"),
             ("updater.rs", "relaunch", "haetty.exe, a program with a window of its own"),
             ("updater.rs", "restart_after_close", "haetty.exe, a program with a window of its own"),
+            ("haetty-cc/proxy.rs", "main", "the real claude, on the console of the tab that called it"),
+            ("haetty-daemon/desktop/testx.rs", "start", "Xvfb, Linux only, for tests"),
+            ("haetty-daemon/desktop/testx.rs", "drop", "kill, Linux only, for tests"),
+            ("haetty-headless/shim.rs", "main", "a console program: its child gets the same console"),
+            ("haetty-proto/client.rs", "daemon_command", "start_daemon gives it DETACHED_PROCESS: no console at all"),
+            ("haetty-vtdiff/refs.rs", "new", "the reference helper of a development tool"),
         ];
-        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let crates = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
         let mut files = vec![];
-        for dir in [src.clone(), src.join("render")] {
-            for e in std::fs::read_dir(&dir).unwrap().flatten() {
-                if e.path().extension().is_some_and(|x| x == "rs") {
-                    let name = e.path().strip_prefix(&src).unwrap().to_string_lossy().replace('\\', "/");
-                    files.push((name, std::fs::read_to_string(e.path()).unwrap()));
-                }
+        for e in std::fs::read_dir(crates).unwrap().flatten() {
+            let (src, name) = (e.path().join("src"), e.file_name().to_string_lossy().into_owned());
+            if name == "haetty-testkit" || !src.is_dir() {
+                continue;
             }
+            let mut found = vec![];
+            sources(&src, &mut found);
+            for path in found {
+                let file = path.strip_prefix(&src).unwrap().to_string_lossy().replace('\\', "/");
+                let file = if name == "haetty-gui" { file } else { format!("{name}/{file}") };
+                files.push((file, std::fs::read_to_string(path).unwrap()));
+            }
+        }
+        for known in ["app.rs", "haetty-update/flow.rs", "haetty-cc/gitview.rs"] {
+            assert!(files.iter().any(|(f, _)| f == known), "{known} was not read");
         }
         let (mut named, mut shown) = (vec![], vec![]);
         for (file, text) in &files {
-            let text = text.replace("\r\n", "\n");
-            let production = ["\n#[cfg(test)]\nmod ", "\n#[cfg(test)]\npub(crate) mod "]
-                .iter()
-                .filter_map(|m| text.find(m))
-                .min()
-                .map_or(text.as_str(), |i| &text[..i]);
+            let production = without_test_modules(text);
             let lines: Vec<&str> = production.lines().collect();
             for (i, line) in lines.iter().enumerate() {
                 if !line.contains("Command::new(") || line.trim_start().starts_with("//") {
@@ -845,6 +893,7 @@ mod tests {
                 if body.contains("without_console_window(")
                     || body.contains("output_within(")
                     || body.contains("run_within(")
+                    || body.contains("creation_flags(CREATE_NO_WINDOW)")
                 {
                     continue;
                 }
