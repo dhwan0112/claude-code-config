@@ -182,11 +182,17 @@ Git Bash) moved for stage PW to [history/2026-11-19-pm.md](history/2026-11-19-pm
     `minimum-contrast = 3` makes dark blue text white.
     In Claude Code, `/theme` → "Dark mode (ANSI colors only)": its screen
     then uses the theme's colours.
-41. [new, KC2 2026-12-31] **Hangul and a waiting `haetty sudo`** (Windows, the Microsoft Korean IME; whether it takes
-    Esc for itself has not been measured): with the last syllable still underlined and the line `Esc: refuse` on the
-    tab, press Esc once: the line says `refused` and Windows' security-key window does not open. Then type Hangul
-    while the finished line is still there: it goes away with the first key. Without such a line, one Backspace in a
-    syllable takes one jamo and nothing before it.
+49. [new, KC2 2026-12-31: not run] **Hangul and a waiting `haetty sudo`** (Windows, a `HAETTY_INSTANCE=dev` build of
+    `windows/2026-12-27-keychain-kc2`; the Microsoft Korean IME: whether it takes Esc for itself has not been measured).
+    - Start its window from PowerShell with that build's own file by its full path: `$env:HAETTY_INSTANCE = "dev"; &
+      "<the build's folder>\haetty.exe"`. In a PowerShell tab of that window, in a folder without a `haetty.exe`:
+      `$h = (Get-Command haetty).Source; $h; Get-Content (Join-Path (Split-Path $h) haetty.path)`. The first line must
+      be a file in the dev build's run folder, the second this build's `haetty.exe`; if either is not so, stop here.
+      `haetty` in this item is that first file.
+    - With the last syllable still underlined and the line `Esc: refuse` on the tab, press Esc once: the line says
+      `refused` and Windows' security-key window does not open. Then type Hangul while the finished line is still there:
+      it goes away with the first key. Without such a line, one Backspace in a syllable takes one jamo and nothing
+      before it.
 
 # Messages between machines (R8)
 
