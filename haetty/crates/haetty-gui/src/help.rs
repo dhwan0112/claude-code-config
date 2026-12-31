@@ -351,7 +351,7 @@ pub const SUBS: &[Sub] = &[
     Sub {
         name: "program-hook",
         usage: "haetty program-hook PROGRAM [EVENT]",
-        about: "run by agy or Codex for their hooks, when `programs = on` (reads stdin, never prints)",
+        about: "run by agy or Codex for their hooks, when `programs = on` (reads stdin; prints `{}` for agy, nothing for Codex)",
         options: &[],
     },
     Sub {

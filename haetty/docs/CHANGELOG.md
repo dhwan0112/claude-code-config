@@ -45,6 +45,17 @@ the person 2026-12-26).
 - Protocol 41: a haetty with this and a daemon of another version refuse each other, as with every protocol
   change.
 
+## After 0.13.0, on `main`, not released: Backspace inside a Hangul syllable (Windows)
+
+**Fixed: a key the IME took was also sent to the program** (the person's report of 2026-12-29: "백스페이스도 조금 이상함
+입력창에서"; asked whether one Backspace in the syllable being composed takes a jamo off it and also deletes the
+character before it: "정확히그 증상"). On Windows a key press that the IME uses for itself reaches the window marked as
+such and without text; haetty held back only keys with text during a composition, so it sent the Backspace on to the
+program as well. A key press with that mark is no longer sent to the tab's program; Enter, Tab and Escape with the mark
+are held back the same way, and one with Ctrl or Super held is sent as before. Measured with posted key messages; that the Microsoft Korean IME marks its Backspace this
+way is read from Windows' and winit's behaviour and is the person's to confirm on the fixed build. The same since
+0.11.0 at least (by reading). Linux gives no such key (by reading). Record `docs/history/2026-12-29-ime-process-key.md`.
+
 ## After 0.13.0, on `main`, not released: on Windows the window comes back after a rollback
 
 **Fixed: when a new version did not stay up for 20 seconds, haetty went back to the version before it and then opened no
@@ -293,10 +304,12 @@ off by default). Record `docs/history/2026-12-25-ly.md`.
   and the MCP `fleet` tool (asking rows are in "Waiting for you"), and `haetty wait event SESSION --stop|--permission`.
   New tabs answer OSC 7501's probe when it is on.
 - agy: `haetty program-hook agy` is the command for agy's hooks (SessionStart, PreInvocation, PostInvocation,
-  PreToolUse, PostToolUse, Stop), which you add to `~/.gemini/config/hooks.json` yourself (README, "Other agent
-  programs"); haetty never writes it. agy has no hook for a permission question, so an agy tab never asks. `haetty
-  program-hook PROGRAM [EVENT]` takes `agy` and `codex`, prints nothing, always exits 0 and does nothing unless
-  `programs = on`. OpenCode's OSC 7501 records (`app=opencode`) are stored for tabs that are not Claude Code tabs.
+  PreToolUse, PostToolUse, Stop), which you add to your project's `.agents/hooks.json` (or to the global
+  `~/.gemini/config/hooks.json`) yourself (README, "Other agent programs"); haetty never writes it. agy has no hook for a permission question, so an agy tab never asks. `haetty
+  program-hook PROGRAM [EVENT]` takes `agy` (printing `{}` on stdout, waiting item 105; one-release aliases `haetty
+  hook --agy`, `haetty-headless program-hook`, `haetty-headless agy-hook`) and `codex`
+  (printing nothing), always exits 0 and reports nothing unless `programs = on` (and for `agy`, no Claude Code child
+  marker is set). OpenCode's OSC 7501 records (`app=opencode`) are stored for tabs that are not Claude Code tabs.
 - The daemon keeps the state in `SessionInfo.program_mark` and `ScreenView.program_mark` (kept in the list for a
   window that attaches later) and sends `DaemonMsg::Program`; each change is a `program` line in the event log. It
   never touches Claude Code's state, its attention, its input hold or the delivery of messages (a program's
@@ -325,9 +338,13 @@ off by default). Record `docs/history/2026-12-25-ly.md`.
 - Program sidebar (the person 2026-12-27): a tab running agy, OpenCode, Codex or Grok gets one sidebar template: the
   header `codex · working · 2m 10s` (program, state, time in the state; no timer of its own), a `model` line (model and
   mode), the last five `commands` and five `files` (newest first, cut to the width) and the tab's Git branch and changed
-  files from the reader haetty already runs for the folder. A field with no data is not drawn. agy and OpenCode show
-  state, time and Git only on this branch (agy's model, commands and files come with the separate agy branch, which
-  fills the same slots); Grok and Cursor are recognised by name only. Codex fills model (`model`), mode
+  files from the reader haetty already runs for the folder. A field with no data is not drawn. OpenCode shows state,
+  time and Git only; Grok and Cursor are recognised by name only. agy fills model, mode, commands and files from
+  its hooks (the README's table "What the sidebar shows per program" lists every field read) and, for `--model`,
+  `--effort`, `--mode` and `--dangerously-skip-permissions`, from the arguments of the tab's own `agy` process, read
+  once per run of agy (an `--effort` that is not one of agy's levels is not shown; with `--mode` and
+  `--dangerously-skip-permissions` both given, `dangerously-skip-permissions` is shown in either order: before, the
+  mode alone was shown and the wider permission was hidden); Codex fills model (`model`), mode
   (`permission_mode`), commands (`tool_input.command` of the shell tool) and files (paths of the edit tools and
   `apply_patch`) from its hooks, kept in the daemon's memory per session (five of each), sent only to your own windows
   as `DaemonMsg::ProgramActivity` (appended last, protocol stays 37), dropped when the session ends or the mark clears,

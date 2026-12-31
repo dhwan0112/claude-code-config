@@ -802,6 +802,381 @@ fn codex_activity_is_dropped_when_another_program_takes_the_mark() {
     haetty_testkit::remove_dir_all(&dir);
 }
 
+#[test]
+fn agy_model_and_mode_reach_a_control_client_only_without_setting_claude_state() {
+    let dir = tmp("agy-model-mode");
+    let ep = start(&dir);
+    let gui = Client::connect(&ep, Role::Control, "gui").unwrap();
+    let id = gui.create(sleeper_named(&dir, "agy")).unwrap();
+    gui.set_observable(&id, true).unwrap();
+    let control = gui.attach(&id, None).unwrap();
+    let watcher = Client::connect(&ep, Role::Observe, "watcher").unwrap();
+    let observed = watcher.attach(&id, None).unwrap();
+    let rep = Client::connect(&ep, Role::Report, "hook").unwrap();
+
+    report(
+        &rep,
+        &id,
+        "agy:SessionStart",
+        r#"{"hookEventName":"SessionStart","conversationId":"c1","modelName":"Gemini Carbon (High)"}"#,
+    );
+    haetty_testkit::wait_until("the Control client's agy model and effort", Duration::from_secs(20), || {
+        activity_of(&control)
+            .is_some_and(|a| a.model.as_deref() == Some("Gemini Carbon") && a.mode.as_deref() == Some("high"))
+    });
+    assert!(control.handle.claude().is_none(), "an agy tab never sets s.claude");
+
+    report(
+        &rep,
+        &id,
+        "agy:PreInvocation",
+        r#"{"hookEventName":"PreInvocation","modelName":"Gemini Neon (Medium)","mode":"accept-edits"}"#,
+    );
+    haetty_testkit::wait_until("the explicit agy mode", Duration::from_secs(20), || {
+        activity_of(&control).is_some_and(|a| {
+            a.model.as_deref() == Some("Gemini Neon (Medium)") && a.mode.as_deref() == Some("accept-edits")
+        })
+    });
+
+    assert!(watcher.sync(Duration::from_secs(5)));
+    assert_eq!(activity_of(&observed), None, "an Observe client is sent no agy activity");
+    assert!(!events(&dir).contains("Gemini Neon") && !events(&dir).contains("accept-edits"));
+
+    gui.close(&id).unwrap();
+    assert!(gui.sync(Duration::from_secs(5)));
+    haetty_testkit::remove_dir_all(&dir);
+}
+
+#[test]
+fn agy_cli_persists_across_hooks_clears_stale_effort_and_rebuilds_mode_on_fast_restart() {
+    let dir = tmp("agy-cli-lifecycle");
+    let ep = start(&dir);
+    let gui = Client::connect(&ep, Role::Control, "gui").unwrap();
+    let rep = Client::connect(&ep, Role::Report, "hook").unwrap();
+
+    #[cfg(unix)]
+    let agy_bin = {
+        let b = dir.join("bin/agy");
+        std::fs::create_dir_all(b.parent().unwrap()).unwrap();
+        haetty_testkit::executable_script(&b, "#!/bin/sh\nsleep 60\n");
+        b
+    };
+    #[cfg(windows)]
+    let agy_bin = {
+        let b = dir.join(r"bin\agy.exe");
+        haetty_testkit::fake::recording(&b);
+        b
+    };
+
+    let mut sp = sleeper();
+    sp.program = agy_bin.to_string_lossy().into_owned();
+    sp.args =
+        ["--model", "Gemini Carbon", "--mode", "plan", "--effort", "high"].into_iter().map(String::from).collect();
+    #[cfg(windows)]
+    sp.env.push((haetty_testkit::fake::STAY_MS.into(), "60000".into()));
+    let cli_tab = gui.create(sp).unwrap();
+    let cli_watch = gui.attach(&cli_tab, None).unwrap();
+
+    report(&rep, &cli_tab, "agy:SessionStart", r#"{"hookEventName":"SessionStart","conversationId":"c1"}"#);
+    haetty_testkit::wait_until("CLI model, effort and mode on SessionStart", Duration::from_secs(20), || {
+        activity_of(&cli_watch)
+            .is_some_and(|a| a.model.as_deref() == Some("Gemini Carbon (high)") && a.mode.as_deref() == Some("plan"))
+    });
+    report(
+        &rep,
+        &cli_tab,
+        "agy:PreInvocation",
+        r#"{"hookEventName":"PreInvocation","conversationId":"c1","modelName":"Gemini Carbon"}"#,
+    );
+    report(
+        &rep,
+        &cli_tab,
+        "agy:PreToolUse",
+        r#"{"hookEventName":"PreToolUse","toolCall":{"id":"t1","name":"run_command","args":{"CommandLine":"cargo test"}}}"#,
+    );
+    haetty_testkit::wait_until(
+        "CLI effort and mode preserved after untagged PreInvocation",
+        Duration::from_secs(20),
+        || {
+            activity_of(&cli_watch).is_some_and(|a| {
+                a.commands == ["cargo test"]
+                    && a.model.as_deref() == Some("Gemini Carbon (high)")
+                    && a.mode.as_deref() == Some("plan")
+            })
+        },
+    );
+
+    let shell_tab = gui.create(sleeper_named(&dir.join("shell"), "agy")).unwrap();
+    let shell_watch = gui.attach(&shell_tab, None).unwrap();
+    report(
+        &rep,
+        &shell_tab,
+        "agy:SessionStart",
+        r#"{"hookEventName":"SessionStart","modelName":"Gemini Carbon (High)","mode":"plan"}"#,
+    );
+    haetty_testkit::wait_until("run 1 explicit plan mode", Duration::from_secs(20), || {
+        activity_of(&shell_watch).is_some_and(|a| a.mode.as_deref() == Some("plan"))
+    });
+    report(
+        &rep,
+        &shell_tab,
+        "agy:SessionStart",
+        r#"{"hookEventName":"SessionStart","modelName":"Gemini Carbon (High)"}"#,
+    );
+    haetty_testkit::wait_until("fast restart SessionStart drops old plan mode", Duration::from_secs(20), || {
+        activity_of(&shell_watch)
+            .is_some_and(|a| a.model.as_deref() == Some("Gemini Carbon") && a.mode.as_deref() == Some("high"))
+    });
+    report(&rep, &shell_tab, "agy:PreInvocation", r#"{"hookEventName":"PreInvocation","modelName":"Gemini Flash"}"#);
+    haetty_testkit::wait_until("untagged model clears effort from mode slot", Duration::from_secs(20), || {
+        activity_of(&shell_watch).is_some_and(|a| a.model.as_deref() == Some("Gemini Flash") && a.mode.is_none())
+    });
+
+    for id in [cli_tab, shell_tab] {
+        gui.close(&id).unwrap();
+    }
+    assert!(gui.sync(Duration::from_secs(5)));
+    haetty_testkit::remove_dir_all(&dir);
+}
+
+struct HeldAgy {
+    bin: PathBuf,
+    started: PathBuf,
+    running: PathBuf,
+}
+
+fn held_agy(dir: &Path, run: &str) -> HeldAgy {
+    let started = dir.join(format!("{run}.started"));
+    let running = dir.join(format!("{run}.running"));
+    std::fs::write(&running, "").unwrap();
+    #[cfg(unix)]
+    let bin = {
+        let bin = dir.join(run).join("agy");
+        std::fs::create_dir_all(bin.parent().unwrap()).unwrap();
+        haetty_testkit::executable_script(
+            &bin,
+            format!(
+                "#!/bin/sh\necho > '{}'\nwhile [ -e '{}' ]; do sleep 0.2; done\n",
+                started.display(),
+                running.display()
+            ),
+        );
+        bin
+    };
+    #[cfg(windows)]
+    let bin = {
+        let bin = dir.join(run).join("agy.exe");
+        let q = |p: &Path| p.display().to_string().replace('\'', "''");
+        haetty_testkit::fake::named(
+            &bin,
+            &format!(
+                "Set-Content -LiteralPath '{}' -Value x\n\
+                 while (Test-Path -LiteralPath '{}') {{ Start-Sleep -Milliseconds 200 }}\n",
+                q(&started),
+                q(&running)
+            ),
+        );
+        bin
+    };
+    HeldAgy { bin, started, running }
+}
+
+fn shell_running_agy_one_then_agy_two(dir: &Path) -> (CreateSpec, HeldAgy, HeldAgy) {
+    let (one, two) = (held_agy(dir, "one"), held_agy(dir, "two"));
+    #[cfg(unix)]
+    let script = format!(
+        "'{}' --model 'Gemini One' --mode plan; '{}' --model 'Gemini Two'; sleep 60",
+        one.bin.display(),
+        two.bin.display()
+    );
+    #[cfg(windows)]
+    let script = {
+        let q = |p: &Path| p.display().to_string().replace('\'', "''");
+        format!(
+            "& '{}' --model 'Gemini One' --mode plan; & '{}' --model 'Gemini Two'; Start-Sleep 60",
+            q(&one.bin),
+            q(&two.bin)
+        )
+    };
+    (spec(&script), one, two)
+}
+
+fn until_agy_shows(watch: &haetty_proto::RemoteSession, what: &str, model: &str, mode: Option<&str>) {
+    haetty_testkit::wait_until(what, Duration::from_secs(30), || {
+        activity_of(watch).is_some_and(|a| a.model.as_deref() == Some(model) && a.mode.as_deref() == mode)
+    });
+}
+
+#[test]
+fn agy_arguments_are_read_again_on_session_start_while_the_mark_stays() {
+    let dir = tmp("agy-cli-reread");
+    let ep = start(&dir);
+    let gui = Client::connect(&ep, Role::Control, "gui").unwrap();
+    let rep = Client::connect(&ep, Role::Report, "hook").unwrap();
+    let (sp, one, two) = shell_running_agy_one_then_agy_two(&dir);
+    let id = gui.create(sp).unwrap();
+    let watch = gui.attach(&id, None).unwrap();
+
+    haetty_testkit::wait_until("the first agy to run", Duration::from_secs(30), || one.started.exists());
+    report(&rep, &id, "agy:PreInvocation", r#"{"hookEventName":"PreInvocation","conversationId":"c1"}"#);
+    until_agy_shows(&watch, "the first agy's arguments, read from the tab's process tree", "Gemini One", Some("plan"));
+
+    std::fs::remove_file(&one.running).unwrap();
+    haetty_testkit::wait_until("the second agy to run", Duration::from_secs(30), || two.started.exists());
+    report(&rep, &id, "agy:SessionStart", r#"{"hookEventName":"SessionStart","conversationId":"c2"}"#);
+    until_agy_shows(&watch, "the second agy's arguments on its SessionStart", "Gemini Two", None);
+    let lines = program_lines(&dir);
+    assert!(lines.iter().all(|l| !l.contains("state=clear")), "the mark never cleared in between: {lines:?}");
+
+    std::fs::remove_file(&two.running).unwrap();
+    gui.close(&id).unwrap();
+    assert!(gui.sync(Duration::from_secs(5)));
+    haetty_testkit::remove_dir_all(&dir);
+}
+
+#[test]
+fn agy_arguments_are_forgotten_when_another_program_takes_the_mark() {
+    let dir = tmp("agy-cli-forget");
+    let ep = start(&dir);
+    let gui = Client::connect(&ep, Role::Control, "gui").unwrap();
+    let rep = Client::connect(&ep, Role::Report, "hook").unwrap();
+    let (sp, one, two) = shell_running_agy_one_then_agy_two(&dir);
+    let id = gui.create(sp).unwrap();
+    let watch = gui.attach(&id, None).unwrap();
+
+    haetty_testkit::wait_until("the first agy to run", Duration::from_secs(30), || one.started.exists());
+    report(&rep, &id, "agy:PreInvocation", r#"{"hookEventName":"PreInvocation","conversationId":"c1"}"#);
+    until_agy_shows(&watch, "the first agy's arguments, read from the tab's process tree", "Gemini One", Some("plan"));
+
+    report(&rep, &id, "codex:SessionStart", &codex_payload("SessionStart", ""));
+    until_mark(&gui, &id, Some((CODEX, ProgramState::Waiting, HOOKS)));
+    std::fs::remove_file(&one.running).unwrap();
+    haetty_testkit::wait_until("the second agy to run", Duration::from_secs(30), || two.started.exists());
+    report(&rep, &id, "agy:PreInvocation", r#"{"hookEventName":"PreInvocation","conversationId":"c2"}"#);
+    until_agy_shows(&watch, "the second agy's arguments on a hook that is not SessionStart", "Gemini Two", None);
+
+    std::fs::remove_file(&two.running).unwrap();
+    gui.close(&id).unwrap();
+    assert!(gui.sync(Duration::from_secs(5)));
+    haetty_testkit::remove_dir_all(&dir);
+}
+
+const FAKE_AGY_COMMAND: &str = "invoke-secret-agy-build --token kp73";
+
+#[test]
+fn agy_commands_reach_a_control_client_only_and_leave_no_trace_in_logs_or_files() {
+    let _ = log::set_logger(&CAPTURE);
+    log::set_max_level(log::LevelFilter::Trace);
+    let dir = tmp("agy-commands");
+    let ep = start(&dir);
+    let gui = Client::connect(&ep, Role::Control, "gui").unwrap();
+    let id = gui.create(sleeper_named(&dir, "agy")).unwrap();
+    gui.set_observable(&id, true).unwrap();
+    let control = gui.attach(&id, None).unwrap();
+    let watcher = Client::connect(&ep, Role::Observe, "watcher").unwrap();
+    let observed = watcher.attach(&id, None).unwrap();
+    let rep = Client::connect(&ep, Role::Report, "hook").unwrap();
+
+    report(
+        &rep,
+        &id,
+        "agy:SessionStart",
+        r#"{"hookEventName":"SessionStart","conversationId":"c1","modelName":"Gemini Carbon (High)"}"#,
+    );
+    let pre1 = format!(
+        r#"{{"hookEventName":"PreToolUse","conversationId":"c1","toolCall":{{"id":"ac1","name":"run_command","args":{{"CommandLine":"{FAKE_AGY_COMMAND}"}}}}}}"#
+    );
+    let post1 = format!(
+        r#"{{"hookEventName":"PostToolUse","conversationId":"c1","toolCall":{{"id":"ac1","name":"run_command","args":{{"CommandLine":"{FAKE_AGY_COMMAND}"}}}},"result":"ok"}}"#
+    );
+    report(&rep, &id, "agy:PreToolUse", &pre1);
+    report(
+        &rep,
+        &id,
+        "agy:",
+        r#"{"hookEventName":"PreToolUse","conversationId":"c1","toolCall":{"id":"ac2","name":"run_command","args":{"CommandLine":"git status --short"}}}"#,
+    );
+    report(&rep, &id, "agy:PostToolUse", &post1);
+    assert!(gui.sync(Duration::from_secs(5)));
+
+    haetty_testkit::wait_until("the Control client's agy commands", Duration::from_secs(20), || {
+        activity_of(&control).is_some_and(|a| a.commands.len() == 2)
+    });
+    let a = activity_of(&control).unwrap();
+    assert_eq!(a.commands, ["git status --short", FAKE_AGY_COMMAND]);
+
+    assert!(watcher.sync(Duration::from_secs(5)));
+    assert_eq!(activity_of(&observed), None, "an Observe client is sent no agy commands");
+    let listed = format!("{:?}", info(&watcher, &id));
+    assert!(!listed.contains("invoke-secret-agy-build") && !listed.contains("kp73"));
+
+    let text = tree_text(&dir);
+    for secret in ["invoke-secret-agy-build", "kp73"] {
+        assert!(!text.contains(secret), "{secret} reached a file under the daemon's folders");
+        assert!(!CAPTURE.0.lock().unwrap().contains(secret), "{secret} reached the daemon log");
+    }
+
+    gui.close(&id).unwrap();
+    assert!(gui.sync(Duration::from_secs(5)));
+    haetty_testkit::remove_dir_all(&dir);
+}
+
+const FAKE_AGY_FILE: &str = "private-agy-design-notes-rm58.md";
+
+#[test]
+fn agy_files_reach_a_control_client_only_and_leave_no_trace_in_logs_or_files() {
+    let _ = log::set_logger(&CAPTURE);
+    log::set_max_level(log::LevelFilter::Trace);
+    let dir = tmp("agy-files");
+    let ep = start(&dir);
+    let gui = Client::connect(&ep, Role::Control, "gui").unwrap();
+    let id = gui.create(sleeper_named(&dir, "agy")).unwrap();
+    gui.set_observable(&id, true).unwrap();
+    let control = gui.attach(&id, None).unwrap();
+    let watcher = Client::connect(&ep, Role::Observe, "watcher").unwrap();
+    let observed = watcher.attach(&id, None).unwrap();
+    let rep = Client::connect(&ep, Role::Report, "hook").unwrap();
+
+    report(
+        &rep,
+        &id,
+        "agy:SessionStart",
+        r#"{"hookEventName":"SessionStart","conversationId":"c1","modelName":"Gemini Carbon (High)"}"#,
+    );
+    let edit_pre = format!(
+        r#"{{"hookEventName":"PreToolUse","conversationId":"c1","toolCall":{{"id":"af1","name":"edit_file","args":{{"Path":"/w/{FAKE_AGY_FILE}","Target":"x","Replacement":"y"}}}}}}"#
+    );
+    let edit_post = format!(
+        r#"{{"hookEventName":"PostToolUse","conversationId":"c1","toolCall":{{"id":"af1","name":"edit_file","args":{{"Path":"/w/{FAKE_AGY_FILE}"}}}},"result":"ok"}}"#
+    );
+    let write_pre = r#"{"hookEventName":"PreToolUse","conversationId":"c1","toolCall":{"id":"af2","name":"write_file","args":{"Path":"/w/src/lib.rs","Content":"pub fn f() {}"}}}"#;
+    report(&rep, &id, "agy:PreToolUse", &edit_pre);
+    report(&rep, &id, "agy:PreToolUse", write_pre);
+    report(&rep, &id, "agy:PostToolUse", &edit_post);
+    assert!(gui.sync(Duration::from_secs(5)));
+
+    haetty_testkit::wait_until("the Control client's agy files", Duration::from_secs(20), || {
+        activity_of(&control).is_some_and(|a| a.files.len() == 2)
+    });
+    let a = activity_of(&control).unwrap();
+    assert_eq!(a.files, ["/w/src/lib.rs", &format!("/w/{FAKE_AGY_FILE}")]);
+
+    assert!(watcher.sync(Duration::from_secs(5)));
+    assert_eq!(activity_of(&observed), None, "an Observe client is sent no agy files");
+    let listed = format!("{:?}", info(&watcher, &id));
+    assert!(!listed.contains(FAKE_AGY_FILE) && !listed.contains("rm58"));
+
+    let text = tree_text(&dir);
+    for secret in [FAKE_AGY_FILE, "rm58"] {
+        assert!(!text.contains(secret), "{secret} reached a file under the daemon's folders");
+        assert!(!CAPTURE.0.lock().unwrap().contains(secret), "{secret} reached the daemon log");
+    }
+
+    gui.close(&id).unwrap();
+    assert!(gui.sync(Duration::from_secs(5)));
+    haetty_testkit::remove_dir_all(&dir);
+}
+
 mod ended_program {
     use super::*;
 

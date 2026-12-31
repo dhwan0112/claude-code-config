@@ -151,6 +151,7 @@ struct Sess {
     signals: haetty_cc::correct::Signals,
     mark_turns: u32,
     codex_turn: haetty_cc::programs::codex::CodexTurn,
+    agy_cli: Option<haetty_cc::programs::activity::AgyCli>,
     activity: haetty_cc::programs::activity::Tracker,
 }
 
@@ -1773,6 +1774,7 @@ impl Daemon {
             opencode_session: None,
             program_misses: 0,
             codex_turn: haetty_cc::programs::codex::CodexTurn::default(),
+            agy_cli: None,
             activity: Default::default(),
             spawn_args: spec.args.clone(),
             signals: Default::default(),
