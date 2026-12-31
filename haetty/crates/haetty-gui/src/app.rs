@@ -146,6 +146,7 @@ pub enum UserEvent {
     LinkSaid(String, u64, haetty_proto::wire::Secret<String>, bool),
     Answer(Option<String>, Box<haetty_proto::query::Answer>),
     HostSessions(String, Option<Vec<SessionInfo>>),
+    SessionLog(app_sidebar::LogOf, Option<Vec<haetty_proto::wire::LogEvent>>),
     Git(crate::gitscreen::Event),
     Transfer(crate::transferrun::Event),
     Desktop,
@@ -612,6 +613,7 @@ struct Win {
     host_tasks: std::collections::HashMap<String, Vec<tasks::Task>>,
     host_sessions: std::collections::HashMap<String, Vec<SessionInfo>>,
     host_reading: std::collections::HashSet<String>,
+    log_reading: std::collections::HashSet<app_sidebar::LogOf>,
     host_seen: std::collections::HashMap<(String, String), &'static str>,
     last: app_last::Last,
     token_status: bool,
@@ -840,6 +842,7 @@ impl App {
             host_tasks: std::collections::HashMap::new(),
             host_sessions: std::collections::HashMap::new(),
             host_reading: std::collections::HashSet::new(),
+            log_reading: std::collections::HashSet::new(),
             host_seen: std::collections::HashMap::new(),
             last: app_last::Last::default(),
             token_status: self.opts.config.token_status,
@@ -4007,6 +4010,10 @@ impl ApplicationHandler<UserEvent> for App {
             }
             UserEvent::Answer(host, a) => {
                 win.answered(host, *a);
+                return;
+            }
+            UserEvent::SessionLog(at, log) => {
+                win.log_got(at, log);
                 return;
             }
             UserEvent::HostSessions(host, list) => {

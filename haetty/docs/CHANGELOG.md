@@ -1,5 +1,13 @@
 # Changelog
 
+## After 0.13.0, not on `main` yet: a remote host that stops answering holds the window less
+
+**Fixed: while a connected remote host did not answer, the window took no keys for seconds, again and again, with nothing
+done by the person** (seen in a real window; the cause found by reading). The sidebar's questions to every host waited for
+another question's answer, also with a local tab in front, and the log of a remote tab was asked for on the window's own
+thread. Both no longer wait. What the person starts on such a host (a new tab, the Sessions screen, the diff view) can
+still wait. Record `docs/history/2026-12-31-remote-no-stall.md`.
+
 ## After 0.13.0, not on `main` yet: a long copy in a remote tab, and tabs of two hosts
 
 **Fixed: in a remote tab a selection longer than the screen was not copied** (found by reading): the rows beyond the

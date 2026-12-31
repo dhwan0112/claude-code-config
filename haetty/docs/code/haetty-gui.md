@@ -319,6 +319,7 @@ The window's side of the tab widths (design/24; the rules are `tabwidth.rs`).
 
 The window's side of the sidebar (DESIGN.md §13.3, stage PH H2): what it shows of the active tab, clicks and the overlay's keys, an agent's record, and the background reads (a shell tab's git changes, the record), which never run on the UI thread. The drawing is `crate::sidebar`.
 
+- `read_log(from, session, tell)`: the log of a tab of this computer is read at once (`LogRead::Now`); that of a remote tab on the thread `haetty-log-read`, and comes as `UserEvent::SessionLog` (`log_got`). `Win::log_reading` holds the reads that run, one for a host and session.
 - `attach_local` and `attach_remote` (`app.rs`): a local tab's handle carries its shell's process id from the daemon's session list, which the foreground check needs; a remote tab's carries none, since the id is another machine's. `Tab::shell_pid` and `Tab::outside_integration` give nothing once the tab has ended: the system may have given the id to another program.
 - Timers: `GIT_EVERY` (10 s) for a shell tab's git changes while shown; `FG_EVERY` (2 s) for the foreground check of a shell tab (Linux; Windows: the scan of `app_fg` for all shell tabs) and the Log's refresh; `LESSONS_EVERY` (1 s) for the lessons file and correction mark. Elapsed times of running agents redraw each second.
 - Keyboard: when the sidebar has it (over a narrow window, or docked after Ctrl+Shift+E): Up/Down select a row, Enter acts, Left/Right fold, Esc closes the overlay or gives the keyboard back; every other key is taken too.
