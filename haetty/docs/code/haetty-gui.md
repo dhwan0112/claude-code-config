@@ -72,7 +72,7 @@ The Connections screen and the sidebar's Tools section (stage P5). Claude Code's
 
 - The active tab's tool list is reread every `TOOLS_EVERY` (15 s) while the sidebar shows it, one read at a time.
 - While the screen is shown nothing reaches the program.
-- `run_connection`: Claude Code's command runs with its own integration off (`claude mcp ...` takes no `--settings`), or a shell tab gets the text typed and not run.
+- `run_connection`: Claude Code's command runs with its own integration off (`claude mcp ...` takes no `--settings`), or a shell tab gets the text typed and not run; both set `TabSpec.plain`.
 - `tools_tick` does nothing for a tab that is not `Tab::shows_tools()` (agy, OpenCode, Codex, Grok): the Tools section is Claude-side data and the Claude folders are not read for those tabs.
 
 ### `crates/haetty-gui/src/app_fg.rs`
@@ -545,7 +545,7 @@ The Connections screen (stage P5, DESIGN.md §2.1): what Claude Code has connect
 The conversations of the session browser and of `haetty sessions` (stage P4): the transcript index (`haetty_cc::convo`, kept in haetty's state folder), the person's marks, and where each conversation is now (the daemon's sessions, this window's tabs, the orchestrator's tasks).
 
 - `read_index` reads the saved index, brings it up to the transcripts and saves it again.
-- `unintegrated_sessions`: live shell sessions whose foreground program is a claude without the integration (Linux), as tabs without a window; for `haetty sessions`. Known limit: it sees sessions, not a window's tabs, so it cannot tell a tab made without the integration on purpose (`TabSpec.plain`) and may list a claude in one as `integration off` (since `bdf7efb4`); the window's own browser skips such tabs.
+- `unintegrated_sessions`: live shell sessions that run a claude without the integration (Linux: in front; Windows: below the shell), as tabs without a window; for `haetty sessions`. Known limit: it sees sessions, not a window's tabs, so it cannot tell a tab made without the integration on purpose (`TabSpec.plain`) and may list a claude in one as `integration off` (since `bdf7efb4`); the window's own browser skips such tabs.
 - `cli`: `haetty sessions [--json]` (Observe) lists every conversation of the transcripts with where it is now. A conversation open in a session that does not allow observing shows only its id and that it is open.
 
 ### `crates/haetty-gui/src/coord.rs`
@@ -692,7 +692,6 @@ The Win32 half (Windows only, cross-compiled on Linux, never run there). `uninte
 
 `image_of_pid(pid)` is the full path of a running process's program (the same `OpenProcess` and `QueryFullProcessImageNameW`), for `updater::older_daemon`. For a program started through an install's `current` junction Windows gives the path in the version folder, also after the junction has moved (a test starts one). `born_of_pid(pid)` is a process's creation time (`GetProcessTimes`), also for an ended process whose handle someone still holds, which is why `updater::is_running` asks `wait::pid_ended` as well.
 
-### `crates/haetty-gui/src/font.rs`
 ### `crates/haetty-gui/src/font.rs`
 
 Font discovery and per-character face resolution.

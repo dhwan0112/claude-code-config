@@ -114,12 +114,7 @@ impl Win {
                 None => Err("no claude on PATH".into()),
             },
             Run::Type(text) => {
-                let spec = TabSpec {
-                    program: self.command.0.clone(),
-                    args: self.command.1.clone(),
-                    cwd: Some(root),
-                    ..TabSpec::default()
-                };
+                let spec = type_tab_spec(&self.command, root);
                 self.open_spec(spec).map(|()| {
                     if let Some(t) = self.tabs.last() {
                         t.session.handle.paste(Origin::Human, text);
@@ -138,5 +133,25 @@ impl Win {
                 }
             }
         }
+    }
+}
+
+fn type_tab_spec(command: &(String, Vec<String>), root: String) -> TabSpec {
+    TabSpec { program: command.0.clone(), args: command.1.clone(), cwd: Some(root), plain: true, ..TabSpec::default() }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::type_tab_spec;
+
+    #[test]
+    fn add_a_server_opens_a_plain_shell_tab_in_the_project_root() {
+        let cmd = ("my-shell".to_string(), vec!["-l".to_string()]);
+        let spec = type_tab_spec(&cmd, "/work/repo".into());
+        assert!(spec.plain);
+        assert_eq!(spec.program, "my-shell");
+        assert_eq!(spec.args, vec!["-l"]);
+        assert_eq!(spec.cwd.as_deref(), Some("/work/repo"));
+        assert!(!spec.custom);
     }
 }
