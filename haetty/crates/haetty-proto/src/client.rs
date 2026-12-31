@@ -57,6 +57,7 @@ pub(crate) struct Shared {
     heard: Mutex<Instant>,
     answers: Mutex<Option<AnswerFn>>,
     awaited: Mutex<Vec<u32>>,
+    given_up: Mutex<Vec<u32>>,
     outgoing: Mutex<Option<OutgoingFn>>,
     view: bool,
 }
@@ -64,10 +65,41 @@ pub(crate) struct Shared {
 type AnswerFn = Box<dyn Fn(u32, crate::query::Answer) + Send>;
 type OutgoingFn = Box<dyn Fn(WireMessage) + Send>;
 
+pub const CREATE_LIMIT: Duration = Duration::from_secs(10);
+pub const GIVEN_UP_MAX: usize = 64;
+
+fn creation(m: DaemonMsg, req: u32) -> Option<Result<SessionId, String>> {
+    match m {
+        DaemonMsg::Created { req: r, session } if r == req => Some(Ok(session)),
+        DaemonMsg::CreateFailed { req: r, error } if r == req => Some(Err(error)),
+        _ => None,
+    }
+}
+
 impl Shared {
     pub(crate) fn send(&self, msg: &ClientMsg) -> io::Result<()> {
         let mut w = self.writer.lock().unwrap_or_else(|p| p.into_inner());
         write_msg(&mut *w, msg)
+    }
+
+    fn creation_answered(&self, answer: DaemonMsg, replies: &Sender<DaemonMsg>) {
+        let (req, made) = match &answer {
+            DaemonMsg::Created { req, session } => (*req, Some(session.clone())),
+            DaemonMsg::CreateFailed { req, .. } => (*req, None),
+            _ => return,
+        };
+        let mut gone = self.given_up.lock().unwrap_or_else(|p| p.into_inner());
+        let Some(at) = gone.iter().position(|r| *r == req) else {
+            let _ = replies.send(answer);
+            return;
+        };
+        gone.remove(at);
+        drop(gone);
+        let Some(session) = made else { return };
+        log::warn!("the daemon made session {session} after the wait for it had ended: closing it");
+        if let Err(e) = self.send(&ClientMsg::Close { session }) {
+            log::warn!("the late session could not be closed: {e}");
+        }
     }
 }
 
@@ -115,6 +147,7 @@ impl Client {
             heard: Mutex::new(Instant::now()),
             answers: Mutex::new(None),
             awaited: Mutex::new(Vec::new()),
+            given_up: Mutex::new(Vec::new()),
             outgoing: Mutex::new(None),
             view: role == Role::View,
             desks: crate::deskclient::Desks::default(),
@@ -444,12 +477,31 @@ impl Client {
         *g += 1;
         let req = *g;
         self.send(&ClientMsg::Create { req, spec })?;
-        self.wait_reply(Duration::from_secs(10), |m| match m {
-            DaemonMsg::Created { req: r, session } if r == req => Some(Ok(session)),
-            DaemonMsg::CreateFailed { req: r, error } if r == req => Some(Err(error)),
-            _ => None,
-        })?
-        .map_err(io::Error::other)
+        self.created(req, CREATE_LIMIT)
+    }
+
+    fn created(&self, req: u32, limit: Duration) -> io::Result<SessionId> {
+        match self.wait_reply(limit, |m| creation(m, req)) {
+            Ok(answer) => answer.map_err(io::Error::other),
+            Err(e) => match self.gave_up(req) {
+                Some(answer) => answer.map_err(io::Error::other),
+                None => Err(e),
+            },
+        }
+    }
+
+    fn gave_up(&self, req: u32) -> Option<Result<SessionId, String>> {
+        let mut gone = self.shared.given_up.lock().unwrap_or_else(|p| p.into_inner());
+        while let Ok(m) = self.replies.try_recv() {
+            if let Some(answer) = creation(m, req) {
+                return Some(answer);
+            }
+        }
+        if gone.len() >= GIVEN_UP_MAX {
+            gone.remove(0);
+        }
+        gone.push(req);
+        None
     }
 
     pub fn create_held(&self, spec: CreateSpec, by: &str) -> io::Result<SessionId> {
@@ -457,12 +509,7 @@ impl Client {
         *g += 1;
         let req = *g;
         self.send(&ClientMsg::CreateHeld { req, spec, by: by.to_owned() })?;
-        self.wait_reply(Duration::from_secs(10), |m| match m {
-            DaemonMsg::Created { req: r, session } if r == req => Some(Ok(session)),
-            DaemonMsg::CreateFailed { req: r, error } if r == req => Some(Err(error)),
-            _ => None,
-        })?
-        .map_err(io::Error::other)
+        self.created(req, CREATE_LIMIT)
     }
 
     pub fn start_held(&self, session: &str, origin: crate::wire::Origin) -> io::Result<()> {
@@ -625,6 +672,9 @@ fn reader_loop(mut r: Stream, sh: Arc<Shared>, replies: Sender<DaemonMsg>) {
                     f(*m);
                 }
             }
+            answer @ (DaemonMsg::Created { .. } | DaemonMsg::CreateFailed { .. }) => {
+                sh.creation_answered(answer, &replies);
+            }
             DaemonMsg::Answer { req, answer } => {
                 let awaited = sh.awaited.lock().unwrap_or_else(|p| p.into_inner()).contains(&req);
                 let f = sh.answers.lock().unwrap_or_else(|p| p.into_inner());
@@ -675,6 +725,7 @@ impl RemoteSession {
             heard: Mutex::new(Instant::now()),
             answers: Mutex::new(None),
             awaited: Mutex::new(Vec::new()),
+            given_up: Mutex::new(Vec::new()),
             outgoing: Mutex::new(None),
             view: false,
             desks: crate::deskclient::Desks::default(),
@@ -1090,5 +1141,203 @@ mod disconnect {
         }
         assert_eq!(seen, Ok(Some(0)), "the daemon did not see the client go");
         assert!(later.is_err());
+    }
+}
+
+#[cfg(test)]
+mod late_created {
+    use super::*;
+    use crate::transport::Listener;
+    use std::sync::mpsc::{channel, Receiver as Seen, Sender as Tell};
+
+    const SOON: Duration = Duration::from_secs(30);
+    const SHORT: Duration = Duration::from_millis(300);
+
+    fn endpoint(name: &str) -> Endpoint {
+        #[cfg(windows)]
+        return Endpoint(format!(r"\\.\pipe\haetty-test-late-{name}-{}", std::process::id()).into());
+        #[cfg(unix)]
+        return Endpoint(
+            std::env::var_os("HAETTY_TEST_TMP")
+                .map(std::path::PathBuf::from)
+                .unwrap_or_else(std::env::temp_dir)
+                .join(format!("lc-{name}-{}", std::process::id()))
+                .join("s"),
+        );
+    }
+
+    fn tidy(ep: &Endpoint) {
+        #[cfg(unix)]
+        if let Some(dir) = ep.0.parent() {
+            let _ = std::fs::remove_dir_all(dir);
+        }
+        #[cfg(windows)]
+        let _ = ep;
+    }
+
+    fn spec() -> CreateSpec {
+        CreateSpec {
+            program: "p".into(),
+            args: Vec::new(),
+            cwd: None,
+            env: Vec::new(),
+            size: Grid { cols: 80, rows: 24, cell_width: 8, cell_height: 16 },
+            scrollback_limit: 0,
+            default_fg: [0; 3],
+            default_bg: [0; 3],
+            palette: Vec::new(),
+            cursor_color: None,
+            claude_integration: false,
+            shell_integration: false,
+            ide_integration: false,
+            engine: String::new(),
+            program_status: false,
+        }
+    }
+
+    fn daemon(name: &str) -> (Endpoint, Client, Tell<DaemonMsg>, Seen<ClientMsg>) {
+        let ep = endpoint(name);
+        let listener = Listener::bind(&ep).unwrap();
+        let (say, said) = channel::<DaemonMsg>();
+        let (saw, seen) = channel::<ClientMsg>();
+        std::thread::spawn(move || {
+            let mut s = listener.accept().unwrap();
+            let _: ClientMsg = read_msg(&mut s).unwrap();
+            write_msg(&mut s, &DaemonMsg::Welcome { version: VERSION, daemon_pid: 1 }).unwrap();
+            let mut w = s.try_clone().unwrap();
+            std::thread::spawn(move || {
+                while let Ok(m) = said.recv() {
+                    if write_msg(&mut w, &m).is_err() {
+                        break;
+                    }
+                }
+            });
+            while let Ok(m) = read_msg::<ClientMsg>(&mut s) {
+                if saw.send(m).is_err() {
+                    break;
+                }
+            }
+        });
+        let client = Client::connect_with(&ep, Role::Control, "t", Duration::from_secs(5)).unwrap();
+        (ep, client, say, seen)
+    }
+
+    fn asked(seen: &Seen<ClientMsg>) -> u32 {
+        match seen.recv_timeout(SOON) {
+            Ok(ClientMsg::Create { req, .. } | ClientMsg::CreateHeld { req, .. }) => req,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    fn request(client: &Client) -> u32 {
+        let mut g = client.request.lock().unwrap();
+        *g += 1;
+        *g
+    }
+
+    #[test]
+    fn a_session_the_daemon_makes_after_the_wait_ended_is_closed_and_not_handed_on() {
+        let (ep, client, say, seen) = daemon("late");
+        let req = request(&client);
+        client.send(&ClientMsg::Create { req, spec: spec() }).unwrap();
+        assert_eq!(asked(&seen), req);
+        let gave = client.created(req, SHORT);
+        say.send(DaemonMsg::Created { req, session: "late-1".into() }).unwrap();
+        let after = seen.recv_timeout(SOON);
+        let handed = client.next_reply(SHORT);
+        client.set_receive("mark", true).unwrap();
+        let then = seen.recv_timeout(SOON);
+        say.send(DaemonMsg::Created { req, session: "again".into() }).unwrap();
+        let second = client.next_reply(SOON);
+        tidy(&ep);
+        assert_eq!(gave.map_err(|e| e.kind()), Err(io::ErrorKind::TimedOut));
+        assert_eq!(after, Ok(ClientMsg::Close { session: "late-1".into() }));
+        assert!(handed.is_none(), "{handed:?}");
+        assert!(matches!(then, Ok(ClientMsg::SetReceive { .. })), "{then:?}");
+        assert_eq!(second, Some(DaemonMsg::Created { req, session: "again".into() }), "a number is closed for once");
+    }
+
+    #[test]
+    fn a_session_made_in_time_is_returned_and_stays() {
+        let (ep, client, say, seen) = daemon("in-time");
+        let answer = std::thread::spawn(move || {
+            let req = asked(&seen);
+            say.send(DaemonMsg::Created { req, session: "s1".into() }).unwrap();
+            let next = seen.recv_timeout(SOON);
+            (say, next)
+        });
+        let made = client.create(spec());
+        client.set_receive("mark", true).unwrap();
+        let (_say, next) = answer.join().unwrap();
+        tidy(&ep);
+        assert_eq!(made.map_err(|e| e.to_string()), Ok("s1".to_string()));
+        assert!(matches!(next, Ok(ClientMsg::SetReceive { .. })), "{next:?}");
+    }
+
+    #[test]
+    fn a_creation_that_failed_late_closes_nothing_and_is_forgotten() {
+        let (ep, client, say, seen) = daemon("failed");
+        let req = request(&client);
+        assert!(client.gave_up(req).is_none());
+        say.send(DaemonMsg::CreateFailed { req, error: "no".into() }).unwrap();
+        client.set_receive("mark", true).unwrap();
+        let next = seen.recv_timeout(SOON);
+        let handed = client.next_reply(SHORT);
+        let left = client.shared.given_up.lock().unwrap().clone();
+        tidy(&ep);
+        assert!(matches!(next, Ok(ClientMsg::SetReceive { .. })), "{next:?}");
+        assert!(handed.is_none(), "{handed:?}");
+        assert!(left.is_empty(), "{left:?}");
+    }
+
+    #[test]
+    fn an_answer_that_came_between_the_end_of_the_wait_and_the_note_is_the_answer() {
+        let (ep, client, say, seen) = daemon("between");
+        let req = request(&client);
+        say.send(DaemonMsg::Synced).unwrap();
+        say.send(DaemonMsg::Created { req, session: "just".into() }).unwrap();
+        let end = Instant::now() + SOON;
+        while client.replies.len() < 2 && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let got = client.gave_up(req);
+        let left = client.shared.given_up.lock().unwrap().clone();
+        client.set_receive("mark", true).unwrap();
+        let next = seen.recv_timeout(SOON);
+        tidy(&ep);
+        assert_eq!(got, Some(Ok("just".to_string())));
+        assert!(left.is_empty(), "{left:?}");
+        assert!(matches!(next, Ok(ClientMsg::SetReceive { .. })), "{next:?}");
+    }
+
+    #[test]
+    fn only_the_newest_numbers_are_remembered() {
+        let (ep, client, say, seen) = daemon("many");
+        let first = request(&client);
+        assert!(client.gave_up(first).is_none());
+        let mut last = first;
+        for _ in 0..GIVEN_UP_MAX {
+            last = request(&client);
+            assert!(client.gave_up(last).is_none());
+        }
+        let held = client.shared.given_up.lock().unwrap().len();
+        say.send(DaemonMsg::Created { req: first, session: "oldest".into() }).unwrap();
+        let handed = client.next_reply(SOON);
+        say.send(DaemonMsg::Created { req: last, session: "newest".into() }).unwrap();
+        let closed = seen.recv_timeout(SOON);
+        tidy(&ep);
+        assert_eq!(held, GIVEN_UP_MAX);
+        assert_eq!(handed, Some(DaemonMsg::Created { req: first, session: "oldest".into() }));
+        assert_eq!(closed, Ok(ClientMsg::Close { session: "newest".into() }));
+    }
+
+    #[test]
+    fn both_ways_to_make_a_session_wait_through_the_same_function() {
+        let whole = include_str!("client.rs");
+        let code = &whole[..whole.find("#[cfg(test)]").unwrap()];
+        assert_eq!(code.matches("self.created(req, CREATE_LIMIT)").count(), 2);
+        assert_eq!(code.matches("DaemonMsg::Created { req: r, session } if r == req").count(), 1);
+        assert_eq!(code.matches("self.wait_reply(limit, |m| creation(m, req))").count(), 1);
+        assert_eq!(CREATE_LIMIT, Duration::from_secs(10));
     }
 }
