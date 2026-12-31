@@ -106,6 +106,7 @@ typ() { xdotool type --delay 30 "$1"; sleep 0.3; }
 pal() { key ctrl+shift+p; typ "$1"; key Return; }
 shot() { [ -n "$OUT" ] && sleep 0.5 && pnmtopng $W/f.ppm > "$OUT/$1.png"; }
 waitlog() { local n=0; until [ "$(grep -c "$1" $W/gui.log 2>/dev/null)" -ge "${2:-1}" ]; do n=$((n+1)); [ $n -gt ${3:-80} ] && return 1; sleep 0.25; done; }
+waitfile() { local n=0; until [ -s "$1" ]; do n=$((n+1)); [ $n -gt "${2:-80}" ] && return 1; sleep 0.25; done; }
 host_tab() { pal "SSH: connect"; waitlog "hosts: .* rows" "$1"; key slash; typ "$2"; key Return; key "${3:-Return}"; }
 start() {
   setsid $BIN --cols 140 --rows 30 "$@" > /dev/null 2>&1 < /dev/null & GP=$!
@@ -131,7 +132,8 @@ waitlog "remote test-r: the tab's tools came from there: 2 MCP server(s), 0 skil
 waitlog "git (on test-r): 1 changed" 1 60 && ok "R3: the remote tab's git line is the remote repository's" || bad "remote git" "$(grep -E 'git' $W/gui.log | tail -3)"
 shot r3-e2e-remote-sidebar
 
-typ "while :; do date +%s%N > $W/tick; sleep 0.2; done & echo \$! > $W/tick.pid"; key Return; sleep 1
+typ "while :; do date +%s%N > $W/tick; sleep 0.2; done & echo \$! > $W/tick.pid"; key Return
+waitfile "$W/tick.pid" 60; waitfile "$W/tick" 60
 RPID=$(rfield "$RS" pid)
 CH=$(pgrep -P $SP)
 kill $SP; haetty_reap 10 $SP
@@ -140,7 +142,7 @@ waitlog "remote test-r: connection lost" && ok "the drop is seen: connection los
 sleep 1; t1=$(cat $W/tick); sleep 1.5; t2=$(cat $W/tick)
 [ "$t2" != "$t1" ] && kill -0 "$RPID" 2>/dev/null && ok "the remote session (pid $RPID) and its program keep running during the drop" || bad "running" "$RPID $t1 $t2"
 typ "touch $W/typed-during-drop"; key Return
-waitlog "remote test-r: a key was not sent" 1 8 && ok "the keys typed during the drop were dropped with a note" || bad "note" "$(grep remote $W/gui.log | tail -3)"
+waitlog "remote test-r: a key was not sent" 1 60 && ok "the keys typed during the drop were dropped with a note" || bad "note" "$(grep remote $W/gui.log | tail -3)"
 sleep 3.5; shot r2-e2e-2-lost
 sshd_up 2 || bad "sshd again" "$(tail -2 $W/sshd.log)"
 waitlog "remote test-r: connected" 2 200 && ok "the tab reconnected by itself (back-off)" || bad "reconnect" "$(grep remote $W/gui.log | tail -4)"
@@ -182,7 +184,7 @@ grep -q "Enter passphrase" $W/gui.log && bad "logged" "the question is in the lo
 
 NA=$(ls $W/in/*.args | wc -l)
 host_tab 4 test-n
-sleep 2
+n=0; until [ "$(ls $W/in/*.args 2>/dev/null | wc -l)" -gt "$NA" ] || [ $n -gt 80 ]; do n=$((n+1)); sleep 0.25; done
 A=$(tr '\n' ' ' < "$(ls -t $W/in/*.args | head -1)")
 echo "$A" | grep -q bridge && bad "bridge" "$A" || ok "test-n (no daemon line): a plain ssh tab, no bridge ($A)"
 
@@ -193,13 +195,15 @@ for side in "home $LID local-only-talk" "rhome $RID remote-only-talk"; do
 done
 key ctrl+shift+o
 waitlog "sessions: 1 conversation(s) on test-p" 1 60 && ok "R4: the connected host's list came through its bridge" || bad "host list" "$(grep 'sessions:' $W/gui.log | tail -3)"
+waitfile "$W/state/conversations-on-test-p.idx" 80
 grep -q $RID $W/state/conversations-on-test-p.idx 2>/dev/null && ! grep -q $LID $W/state/conversations-on-test-p.idx && ok "R4: test-p's list has the remote transcript only, kept for later" || bad "host idx" "$(ls $W/state)"
-sleep 1; grep -q $LID $W/state/conversations.idx && ! grep -q $RID $W/state/conversations.idx && ok "R4: this machine's list has the local transcript only" || bad "local idx" "$(cat $W/state/conversations.idx 2>&1 | head -3)"
+waitfile "$W/state/conversations.idx" 80
+grep -q $LID $W/state/conversations.idx && ! grep -q $RID $W/state/conversations.idx && ok "R4: this machine's list has the local transcript only" || bad "local idx" "$(cat $W/state/conversations.idx 2>&1 | head -3)"
 shot r4-e2e-1-sessions-hosts
 RN=$(rcount) L0=$(lcount)
 key slash; typ remote-only; key Return; key Return
-n=0; until [ "$(rcount)" -gt "$RN" ] || [ $n -gt 40 ]; do n=$((n+1)); sleep 0.25; done
-n=0; until grep -q -- "--resume $RID" $W/rhome/claude.args 2>/dev/null || [ $n -gt 40 ]; do n=$((n+1)); sleep 0.25; done
+n=0; until [ "$(rcount)" -gt "$RN" ] || [ $n -gt 80 ]; do n=$((n+1)); sleep 0.25; done
+n=0; until grep -q -- "--resume $RID" $W/rhome/claude.args 2>/dev/null || [ $n -gt 80 ]; do n=$((n+1)); sleep 0.25; done
 RA=$(tail -1 $W/rhome/claude.args 2>/dev/null)
 echo "$RA" | grep -q -- "--resume $RID" && [ "$(lcount)" = "$L0" ] && ok "R4: Enter on the host's row: claude --resume on test-p's daemon, nothing here" || bad "resume" "$RN -> $(rcount), $RA"
 shot r4-e2e-2-resumed
