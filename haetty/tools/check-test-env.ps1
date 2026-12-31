@@ -29,6 +29,7 @@ $NoGuard = [ordered]@{
     "scripts\e2e\windows\test-own.ps1" = "own.ps1's self-test; it starts cmd.exe and ping.exe, no haetty"
     "scripts\e2e\windows\test-idle.ps1" = "idle.ps1's self-test; it starts no haetty"
     "scripts\e2e\windows\test-kit.ps1" = "kit.ps1's self-test; it starts no haetty"
+    "scripts\e2e\windows\terminal-starts.ps1" = "reads the Windows log for starts of Windows Terminal; it starts no program"
     "scripts\e2e\windows\test-soak-verdict.ps1" = "soak-verdict.ps1's self-test; it starts no haetty"
     "scripts\e2e\windows\quiet.ps1" = "Start-Quiet, dot-sourced by lib.ps1, daemon-crash.ps1 and daemon-kill-shells.ps1, which guard before they start a window; it starts only what its caller gives"
     "scripts\e2e\windows\own.ps1" = "finds, holds and ends processes that the calling script started; it starts nothing"

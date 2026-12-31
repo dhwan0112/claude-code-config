@@ -14,6 +14,7 @@ $NoEnding = [ordered]@{
     "scripts\e2e\windows\shared-read.ps1" = "reads a file another program writes, dot-sourced by lessons, messages, orchestrator and panel"
     "scripts\e2e\windows\soak-verdict.ps1" = "the soak's rule, dot-sourced"
     "scripts\e2e\windows\sshd.ps1" = "the test sshd, dot-sourced"
+    "scripts\e2e\windows\terminal-starts.ps1" = "reads the Windows log; its exit code is its answer: 0 none, 1 found, 2 not known"
     "scripts\e2e\windows\soak.ps1" = "a known gap: it ends with 0 on VERDICT FAIL too; overnight-soak.ps1 and windows-catchup.ps1 read the VERDICT line; to be changed when a soak can run"
 }
 $e2e = Join-Path $Root "scripts\e2e\windows"
