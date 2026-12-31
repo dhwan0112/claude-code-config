@@ -1260,6 +1260,20 @@ pwsh -File tabwidth.ps1 -Exe C:\...\haetty.exe
      checks on the edge and one positive check on free title-bar space, all reported as `INFO` skips because
      `Decorations::Integrated` maps to `Native` on Windows and those log lines are never written).
 
+### `scripts/e2e/windows/tab-ctrl-c.ps1`
+
+Ctrl+C in a tab of a daemon that the window started, on a quiet desktop. A test that starts `haetty daemon` itself does
+not show the fault: only the window's way of starting it sets "ignore Ctrl+C".
+
+```text
+$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File tab-ctrl-c.ps1 -Exe C:\...\haetty.exe
+```
+
+- `haetty-headless.exe` must be beside `-Exe`. The script clears its own attribute first, so that the daemon has it only
+  from its start.
+- A `ping` runs in a first tab; in a second one Ctrl+C must end a `ping` in cmd and one in Windows PowerShell, while the
+  first tab's `ping`, the daemon and both tabs stay. At the end no program of the run may be left.
+
 ### `scripts/e2e/windows/remote-start-refused.ps1`
 
 Windows quiet-desktop twin of `scripts/e2e/remote-start-refused.sh` (waiting item 93, `1ae7c60c`). Runs while the PC
