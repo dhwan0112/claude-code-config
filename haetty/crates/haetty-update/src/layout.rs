@@ -160,7 +160,7 @@ pub fn remove_version(opt: &Path, name: &str) -> std::io::Result<()> {
     if gone.exists() {
         remove_folder(&gone)?;
     }
-    std::fs::rename(&dir, &gone)?;
+    rename_version(&dir, &gone)?;
     remove_folder(&gone)
 }
 
@@ -206,7 +206,13 @@ fn in_use(dir: &Path) -> bool {
     })
 }
 
-#[cfg(not(any(windows, target_os = "linux")))]
+#[cfg(target_os = "macos")]
+fn in_use(dir: &Path) -> bool {
+    let Ok(dir) = std::fs::canonicalize(dir) else { return false };
+    haetty_pty::macproc::pids().into_iter().any(|p| haetty_pty::macproc::exe(p).is_some_and(|e| e.starts_with(&dir)))
+}
+
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
 fn in_use(_: &Path) -> bool {
     false
 }
@@ -288,7 +294,20 @@ fn rename_patiently(
 
 #[cfg(not(windows))]
 fn rename_into_place(stage: &Path, dest: &Path) -> std::io::Result<()> {
-    std::fs::rename(stage, dest)
+    rename_version(stage, dest)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn rename_version(from: &Path, to: &Path) -> std::io::Result<()> {
+    std::fs::rename(from, to)
+}
+
+#[cfg(target_os = "macos")]
+fn rename_version(from: &Path, to: &Path) -> std::io::Result<()> {
+    set_read_only(from, false)?;
+    let renamed = std::fs::rename(from, to);
+    let locked = set_read_only(if renamed.is_ok() { to } else { from }, true);
+    renamed.and(locked)
 }
 
 pub fn activate(opt: &Path, link: &Path, name: &str) -> Result<Option<String>, String> {
@@ -810,7 +829,7 @@ mod windows_tests {
 mod version_tests {
     use super::*;
 
-    #[cfg(any(windows, target_os = "linux"))]
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
     #[test]
     fn a_version_whose_program_runs_is_left_whole_and_goes_once_it_has_ended() {
         let opt = haetty_testkit::run_dir("layout-in-use").join("opt").join("haetty");
@@ -818,7 +837,10 @@ mod version_tests {
         let (shell, args) = if cfg!(windows) {
             (PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join(r"System32\cmd.exe"), ["/d", "/k"])
         } else {
-            (PathBuf::from("/bin/sh"), ["-c", "read line; exit 0"])
+            (
+                PathBuf::from(if cfg!(target_os = "macos") { "/bin/bash" } else { "/bin/sh" }),
+                ["-c", "read line; exit 0"],
+            )
         };
         let files = vec![
             (exe_name().to_string(), std::fs::read(shell).unwrap()),

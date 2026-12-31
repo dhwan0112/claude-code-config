@@ -870,6 +870,7 @@ dependencies = [
  "blake2",
  "ed25519-dalek",
  "haetty-json",
+ "haetty-pty",
  "haetty-testkit",
  "haetty-update",
  "log",
