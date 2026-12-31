@@ -3822,11 +3822,14 @@ fn program_notice(
     before: Option<haetty_proto::wire::ProgramMark>,
     after: Option<haetty_proto::wire::ProgramMark>,
 ) -> Option<&'static str> {
-    use haetty_proto::wire::{ProgramKind, ProgramState};
+    use haetty_proto::wire::{ProgramKind, ProgramSource, ProgramState};
+    const START_MS: u64 = 5000;
     let after = after.filter(|m| m.program == ProgramKind::Agy)?;
     let was_working = before.is_some_and(|m| m.program == ProgramKind::Agy && m.state == ProgramState::Working);
     let ended = matches!(after.state, ProgramState::Done | ProgramState::Waiting | ProgramState::Error);
-    (was_working && ended).then_some("agy is waiting for you")
+    let starting =
+        before.is_some_and(|m| m.source == ProgramSource::Osc && after.since_ms.saturating_sub(m.since_ms) < START_MS);
+    (was_working && ended && !starting).then_some("agy is waiting for you")
 }
 
 #[cfg(all(unix, not(target_os = "macos")))]
@@ -4676,6 +4679,13 @@ mod tests {
         assert_eq!(program_notice(None, mark(ProgramKind::Agy, ProgramState::Waiting)), None, "a start is no turn end");
         assert_eq!(program_notice(working, mark(ProgramKind::Agy, ProgramState::Working)), None);
         assert_eq!(program_notice(working, None), None, "a cleared mark gives no notice");
+        let osc = |state, since_ms| {
+            Some(ProgramMark { program: ProgramKind::Agy, state, source: ProgramSource::Osc, since_ms })
+        };
+        let (began, soon, later) =
+            (osc(ProgramState::Working, 1), osc(ProgramState::Waiting, 2400), osc(ProgramState::Waiting, 5001));
+        assert_eq!(program_notice(began, soon), None, "agy reports working for a moment when it starts");
+        assert_eq!(program_notice(began, later), Some("agy is waiting for you"));
         let codex = mark(ProgramKind::Codex, ProgramState::Working);
         assert_eq!(program_notice(codex, mark(ProgramKind::Codex, ProgramState::Done)), None, "Codex: not approved");
         let oc = mark(ProgramKind::OpenCode, ProgramState::Working);
