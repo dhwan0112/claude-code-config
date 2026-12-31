@@ -848,7 +848,7 @@ own files and never written: the MCP servers by scope (local, project, user) wit
 skills, commands, subagents and plugins, and the hook events by name. A server's state is "unknown" until checked.
 Every row shows Claude Code's own command on the last line and Enter runs it in a new tab of the project's folder:
 `claude mcp get NAME`, `claude mcp list` ("Check every server's state"), `claude mcp remove NAME --scope S` (`x` on a
-server first), haetty's own registration; "Add a server…" types `claude mcp add --scope local ` in a new shell tab
+server first), haetty's own registration; "Add a server…" types `claude mcp add --scope local ` in a new shell tab (on Linux, if zsh shows no prompt within 5 s, nothing is typed and the status row shows the command)
 for you to finish. The sidebar's Tools section shows the servers and opens the screen.
 
 **haetty as an MCP server.** `haetty mcp` is a read-only MCP server for Claude Code and other tools (sessions, screen,

@@ -1,5 +1,16 @@
 # Changelog
 
+## After 0.13.0, on `local/2026-12-31-add-server-paste`, not on `main`: "Add a server" waits for the shell's prompt (Linux)
+
+**Fixed (Linux):** "Add a server…" typed its command as soon as the tab was open. When zsh then showed its first-run
+screen (a home without a `.zshrc`, and `claude-integration` or `shell-integration` off, or a shell with arguments), that
+screen took the letters as its answers. haetty now waits until zsh, bash or fish is at its prompt. If zsh shows none
+within 5 seconds, nothing is typed and the status row shows the command for 15 seconds. Leave the first-run screen
+within the 5 seconds and the command is typed. Other shells, and Windows, are as before.
+
+**Known:** in a bash with `set enable-bracketed-paste off` in `.inputrc`, the command is typed 5 seconds later than
+before, since that bash never tells its prompt.
+
 ## After 0.13.0, not on `main` yet: a long copy in a remote tab, and tabs of two hosts
 
 **Fixed: in a remote tab a selection longer than the screen was not copied** (found by reading): the rows beyond the
