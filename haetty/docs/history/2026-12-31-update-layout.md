@@ -1,7 +1,7 @@
 # 2026-12-31: switching and removing version folders (item 139)
 
-Found by reading `layout.rs` and `flow.rs` for the eighth batch. Both files are the same as in 0.13.0. Prepared on a
-local branch on `main` `1732a6e9`; the push waits for the person's answer to item 139.
+Found by reading `layout.rs` and `flow.rs` for the eighth batch. Both files are the same as in 0.13.0. Branch
+`windows/2026-12-31-update-layout`, on `main` `1732a6e9`; the person approved its push on 2026-12-31 (item 139).
 
 ## Causes
 

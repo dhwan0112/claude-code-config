@@ -1,6 +1,6 @@
 # Changelog
 
-## After 0.13.0, on `local/2026-12-31-update-layout`, not released: old versions are removed only when nothing runs them
+## After 0.13.0, on `windows/2026-12-31-update-layout`, not on `main` yet: old versions are removed only when nothing runs them
 
 **Fixed: three gaps in how an update switches and removes version folders** (item 139, found by reading; in 0.13.0 and
 before). Installs with version folders only. Record `docs/history/2026-12-31-update-layout.md`.
