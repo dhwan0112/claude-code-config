@@ -58,7 +58,26 @@ Two tests in other crates failed the same night, in whole runs only:
   needs a finished answer and then looks for the program's mark, and git waits for that program before it ends. A git
   that ran out of time is an error and fails the test, so heavy load can still fail it there. With
   `core.fsmonitor=false` taken out of `gitq` the test fails at Status, taken out of `gitview::tree` at Tree.
-- `ping` has 120 s now in both tests that wait for it. With a close that always waits the whole grace the test fails
+- `ping` has 120 s now in both tests that wait for it. It runs for 180 s (first 60 s, less than the wait; a second
+  reader saw it). With a close that always waits the whole grace the test fails
   ("nothing was waited for").
 - Under 4 threads per processor: the three `haetty-gui` tests passed (1 run), `gitq` 2 of 2, the `haetty-pty` test 1 of 1.
 - `cargo test --lib`: `haetty-daemon` 172 passed, `haetty-pty` 23 passed. Not run: Linux and macOS.
+
+## The 3 s that the git tests take from the product (2027-01-01)
+
+The first commit left them: `gitview::Limits` and `gitq`'s `TIME` are 3 s in use, and the tests ran with the same. The
+product is not changed.
+
+- `haetty-cc`: the tests give 60 s in their own `Limits`. That also covers a view that answers Ok and leaves out a file
+  that had no time ("over the view's limit"), which would fail on its contents. The control step of the fsmonitor test
+  had 5 s and has 60 s.
+- `haetty-daemon`: the limit is fixed inside, so the unit tests ask again while the answer is "time limit", for up to
+  60 s. An answer that is a real fault is still the first one. The integration tests (`tests/gitq.rs`) are not changed.
+- Load was not made again, the PC was in use. Instead the product's limit was cut for one run each and put back. With
+  60 ms: `haetty-cc` 5 tests failed before, 0 after. With 5 ms for two of three questions: `gitq` 9 of 16 failed before,
+  4 after.
+- Those 4 can still fail under load. Three read the list of worktrees, which leaves out what had no time without saying
+  so; one reads the text of an error. They were left as they are.
+- With `core.fsmonitor=false` taken out, both fsmonitor tests fail on their own assertion.
+- `cargo test -p haetty-cc -p haetty-daemon --tests`: 0 failed. Not run: Linux and macOS.
