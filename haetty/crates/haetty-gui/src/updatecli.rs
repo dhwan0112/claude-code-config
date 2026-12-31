@@ -72,11 +72,17 @@ pub fn install_layout(args: &[String]) -> Result<String, String> {
         }
         Some("prune") => {
             let keep: usize = flag(args, "--keep").and_then(|k| k.parse().ok()).unwrap_or(2);
-            let removed = layout::prune(&opt, &link, keep, &[]);
+            let removed = prune(&opt, &link, keep, &crate::updater::dir());
             Ok(format!("removed: {}", if removed.is_empty() { "nothing".into() } else { removed.join(" ") }))
         }
         _ => Err("usage: haetty install-layout put|activate|list|prune --opt DIR …".into()),
     }
+}
+
+fn prune(opt: &Path, link: &Path, keep: usize, state: &Path) -> Vec<String> {
+    let pending = std::fs::read_to_string(haetty_update::state::pending_path(state)).unwrap_or_default();
+    let previous: Vec<&str> = pending.lines().filter_map(|l| l.strip_prefix("previous=")).collect();
+    layout::prune(opt, link, keep, &previous)
 }
 
 pub fn release_manifest(args: &[String]) -> Result<String, String> {
@@ -146,5 +152,29 @@ pub fn check(json: bool) -> String {
         (Err(e), true) => {
             format!(r#"{{"current":{},"error":{}}}"#, q(&current.to_string()), q(haetty_update::flow::loggable(&e)))
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_prune_by_hand_keeps_the_version_a_pending_update_goes_back_to() {
+        let dir = haetty_testkit::run_dir("updatecli-prune");
+        let opt = dir.join("opt").join("haetty");
+        let link = layout::link_of(&opt).unwrap();
+        let names = ["0.1.0-aaaaaaaaaaaa", "0.2.0-bbbbbbbbbbbb", "0.3.0-cccccccccccc"];
+        for v in names {
+            let info = Installed { version: v, reference: "t", commit: "t", source: "t" };
+            layout::put_version(&opt, v, &[(layout::exe_name().into(), b"x".to_vec())], &info).unwrap();
+        }
+        layout::activate(&opt, &link, names[2]).unwrap();
+        let state = dir.join("state");
+        std::fs::create_dir_all(&state).unwrap();
+        haetty_update::state::set_pending(&state, names[2], names[0]).unwrap();
+        assert_eq!(prune(&opt, &link, 0, &state), [names[1]]);
+        haetty_update::state::confirm(&state);
+        assert_eq!(prune(&opt, &link, 0, &state), [names[0]], "nothing pending any more");
     }
 }

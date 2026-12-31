@@ -10,7 +10,12 @@ before). Installs with version folders only. Record `docs/history/2026-12-31-upd
   a later update.
 - **Windows: a switch that fails leaves `current` on the version before.** `current` was removed before the new one was
   in place, so a refused rename left none, and a second try in the same window was refused as well.
-- **The version a failed update goes back to is no longer removed** by the install that names it.
+- **The version a failed update goes back to is no longer removed** by the install that names it, nor by
+  `haetty install-layout prune` typed by hand.
+
+**Known problem, not changed:** when a switch fails on Windows and putting the old `current` back fails as well, there
+is no `current` (only `current.old.PID`) and haetty does not repair it. By hand, in the versions folder:
+`<version>\haetty.exe install-layout activate <version> --opt <versions folder>`.
 
 ## After 0.13.0, on `main`, not released: Backspace inside a Hangul syllable (Windows)
 

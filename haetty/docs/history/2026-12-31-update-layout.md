@@ -21,7 +21,8 @@ local branch on `main` `1732a6e9`; the push waits for the person's answer to ite
   Each rename is tried again for up to 2 s, as `put_version` already did. Leftovers of the same process are removed first.
 - `remove_version` asks `in_use` first and renames the folder to `.<name>.removed` before it deletes. `prune` deletes such
   leftovers at its next call. A version that is in use stays, with a line in the log.
-- `prune` takes a list of names to keep; `install` gives it both.
+- `prune` takes a list of names to keep; `install` gives it both. `haetty install-layout prune`, which no script calls,
+  now reads `pending` and gives it `previous` (found by the independent reader).
 
 ## Order of deletion on Windows, measured
 
@@ -45,6 +46,8 @@ target, and `install` would have taken it as already there.
 
 - Linux: only compiled. Clippy of `haetty-update` with its tests for `x86_64-unknown-linux-gnu` is clean, the `/proc`
   branch among it; no test ran there.
+- When putting the old junction back fails too, there is no `current` and nothing repairs it; the CHANGELOG says what to
+  type.
 - `update.ps1`, and a switch made by a haetty that itself runs through `current`: the old code removed the junction there,
   the new one renames it.
 - A real update with a running daemon of an old version was not seen; the tests use version folders in the test folder
