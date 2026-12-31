@@ -908,12 +908,12 @@ pub fn still_running(
 mod tests {
     use super::{
         asked_by_a_window, confirms_now, daemon_version, ended_within, ends_as_meant, forgive_named_program, is_haetty,
-        is_running, layout, named_program_missing, named_program_mistake, named_program_not_started, newer_current,
+        is_running, layout, named_program_missing, named_program_not_started, newer_current,
         no_daemon_for_this_version, older_daemon, older_daemon_text, quick_end_in, refused_start, restart_wait,
         roll_back, state, still_running, this_process, Counted, Form, Older, RESTART_WAIT,
     };
     #[cfg(windows)]
-    use super::{first_tab_folders, named_program_missing_in};
+    use super::{first_tab_folders, named_program_missing_in, named_program_mistake};
     use haetty_proto::client::ConnectError;
     use haetty_proto::{SessionInfo, SessionState};
     use std::path::Path;

@@ -254,5 +254,12 @@ the stages). No window was run for the second point by this change's author; the
 
 - Linux: not compiled as a whole and not run. The daemon test is not limited to Windows; that a program given by name
   and not found is an error of the start there, and not a child that ends with 127, is not confirmed by a run.
+  The window crate cannot be built for Linux on the Windows PC (a build script of a dependency needs a C compiler
+  for Linux), so its Linux side was only read there. The first Linux lint of the branch then failed on an unused
+  import in `updater.rs`'s test module: `named_program_mistake`, which only
+  `the_one_call_takes_the_count_back_only_for_a_named_program_that_the_lookup_does_not_find` calls. That test stays
+  Windows only: off Windows the lookup is not read and the rule answers "not certain", so the `TakenBack` it asserts
+  cannot come there; the import went under `#[cfg(windows)]` with the two others. A scan of that test module for
+  other imports and helpers that no test compiled on Linux uses found none.
 - An installed update with a real `pending`: person check 45.
 - The message a person sees for such a call on each platform.
