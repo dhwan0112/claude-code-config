@@ -1,5 +1,11 @@
 # Changelog
 
+## After 0.13.0, on `local/2026-12-31-link-end`, not on `main`: a remote connection's ssh is ended by its process, not its number
+
+**Fixed (Linux, macOS):** when a remote connection failed or was lost, haetty sent an end signal to the number of its ssh
+after that ssh had ended and been waited for. Another program could have that number by then. haetty now ends the
+process it holds, and does nothing when it has ended. Found by reading; no case of it is known.
+
 ## After 0.13.0, on `main`, not released: a restored tab continues its agy conversation
 
 **New, with `programs = on`: a tab that comes back continues agy's conversation**, as a Claude Code tab does (the

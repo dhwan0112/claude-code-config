@@ -1,12 +1,8 @@
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::Arc;
-#[cfg(windows)]
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use haetty_proto::client::Spawned;
-#[cfg(windows)]
 use haetty_proto::transport::Stream;
 use haetty_proto::wire::SessionInfo;
 use haetty_proto::{Client, Role};
@@ -79,7 +75,7 @@ pub struct Link {
     pub pinged: Instant,
     pub was_up: bool,
     tty: Option<Tty>,
-    pid: Arc<AtomicU32>,
+    attempt: Attempt,
     pub ts: Option<Target>,
     pub trying_ts: bool,
     pub skip_ts: bool,
@@ -104,7 +100,7 @@ impl Link {
             pinged: Instant::now(),
             was_up: false,
             tty: None,
-            pid: Arc::new(AtomicU32::new(0)),
+            attempt: Attempt::default(),
             ts: None,
             trying_ts: false,
             skip_ts: false,
@@ -240,9 +236,9 @@ impl Link {
             tty.0.end();
         }
         self.tty = None;
-        let pid = self.pid.swap(0, Ordering::SeqCst);
-        if pid != 0 && self.client.is_none() {
-            end_pid(pid);
+        let attempt = std::mem::take(&mut self.attempt);
+        if self.client.is_none() {
+            attempt.end();
         }
     }
 
@@ -273,10 +269,9 @@ impl Link {
         #[cfg(windows)]
         let mut prepared = with_tty(cmd, gen, said, &self.console);
         self.tty = prepared.tty.take();
-        self.pid = Arc::new(AtomicU32::new(0));
-        let pid = self.pid.clone();
+        let attempt = self.attempt.clone();
         let spawned = std::thread::Builder::new().name("haetty-link".into()).spawn(move || {
-            let r = connect(prepared, &pid);
+            let r = connect(prepared, &attempt);
             done(gen, Connected(r));
         });
         if let Err(e) = spawned {
@@ -320,26 +315,31 @@ impl Drop for Link {
     }
 }
 
-fn connect(prepared: Prepared, pid: &AtomicU32) -> Result<(Client, Vec<SessionInfo>), String> {
+#[derive(Clone, Default)]
+struct Attempt(Arc<Mutex<Option<Stream>>>);
+
+impl Attempt {
+    fn held(&self) -> std::sync::MutexGuard<'_, Option<Stream>> {
+        self.0.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    fn end(self) {
+        let Some(stream) = self.held().take() else { return };
+        let ended = std::thread::Builder::new().name("haetty-link-end".into()).spawn(move || stream.shutdown());
+        if let Err(e) = ended {
+            log::warn!("remote: an attempt's ssh is left to end by itself: {e}");
+        }
+    }
+}
+
+fn connect(prepared: Prepared, attempt: &Attempt) -> Result<(Client, Vec<SessionInfo>), String> {
     let sp = prepared.start().map_err(|e| format!("ssh: {e}"))?;
-    pid.store(sp.stream.child_pid().unwrap_or(0), Ordering::SeqCst);
+    *attempt.held() = Some(sp.stream.try_clone().map_err(|e| e.to_string())?);
     let stream = sp.stream.try_clone().map_err(|e| e.to_string())?;
     let client = Client::over(stream, Role::Control, "gui").map_err(|e| sp.why(e).to_string())?;
     let live = client.list_sessions().map_err(|e| e.to_string())?;
     Ok((client, live))
 }
-
-#[cfg(unix)]
-fn end_pid(pid: u32) {
-    if let Ok(p) = i32::try_from(pid) {
-        unsafe {
-            libc::kill(p, libc::SIGTERM);
-        }
-    }
-}
-
-#[cfg(windows)]
-fn end_pid(_pid: u32) {}
 
 #[cfg(unix)]
 struct Tty(std::fs::File);
@@ -865,6 +865,49 @@ mod tests {
         l
     }
 
+    fn held_by(link: &Link) -> (Stream, std::sync::mpsc::Receiver<&'static str>) {
+        let (tell, told) = std::sync::mpsc::channel();
+        let ssh = Stream::program(std::io::empty(), std::io::sink(), 4242, move || tell.send("ended").unwrap());
+        *link.attempt.held() = Some(ssh.try_clone().unwrap());
+        (ssh, told)
+    }
+
+    const HEARD: Duration = Duration::from_secs(30);
+
+    #[test]
+    fn an_attempt_given_up_ends_its_ssh_through_the_process_it_holds() {
+        let mut link = Link::new("kim@pauli");
+        let (ssh, told) = held_by(&link);
+        assert!(told.try_recv().is_err());
+        link.retry_now();
+        assert_eq!(told.recv_timeout(HEARD), Ok("ended"));
+        assert!(link.attempt.held().is_none());
+        drop(ssh);
+        assert!(told.recv_timeout(HEARD).is_err(), "once");
+    }
+
+    #[test]
+    fn an_ssh_that_was_ended_with_its_attempt_is_not_ended_again_by_the_failure() {
+        let mut link = Link::new("kim@pauli");
+        let (ssh, told) = held_by(&link);
+        ssh.shutdown();
+        assert_eq!(told.try_recv(), Ok("ended"));
+        link.failed("ssh: connect to host pauli port 22: Connection refused", Instant::now());
+        drop(ssh);
+        assert!(told.recv_timeout(HEARD).is_err(), "the ended process is let go and nothing is ended by its number");
+    }
+
+    #[test]
+    fn a_connection_s_ssh_is_ended_when_it_is_lost_and_not_when_only_the_attempt_is_dropped() {
+        let mut link = up_link("kim@pauli");
+        let (ssh, told) = held_by(&link);
+        link.drop_attempt();
+        assert!(told.recv_timeout(Duration::from_millis(200)).is_err(), "the connection goes on");
+        *link.attempt.held() = Some(ssh.try_clone().unwrap());
+        link.lost(Instant::now());
+        assert_eq!(told.recv_timeout(HEARD), Ok("ended"));
+    }
+
     fn secs(n: u64) -> Duration {
         Duration::from_secs(n)
     }
@@ -1063,8 +1106,8 @@ mod tests {
             fn of(link: &Link) -> Program {
                 let end = Instant::now() + Duration::from_secs(20);
                 loop {
-                    let pid = link.pid.load(Ordering::SeqCst);
-                    if pid != 0 {
+                    let pid = link.attempt.held().as_ref().and_then(|stream| stream.child_pid());
+                    if let Some(pid) = pid {
                         let process = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, 0, pid) };
                         assert!(!process.is_null(), "the attempt's program {pid} runs");
                         return Program { pid, process };
