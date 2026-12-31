@@ -42,6 +42,9 @@ the person 2026-12-26).
   again under a plain name.
 - `haetty sudo` can end with `failed`: the host was tried after the touch and could not be reached, gave no login,
   or showed another key than the stored one. Nothing was sent and nothing ran.
+- Holding Esc down does one thing only: once an Esc was taken (it closed a panel, cleared a selection or refused a
+  request), its repeats are dropped until it is let go. On `main` they do not reach the tab's program either, but they
+  can close the next panel (by reading).
 - Protocol 41: a haetty with this and a daemon of another version refuse each other, as with every protocol
   change.
 
