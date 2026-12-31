@@ -447,7 +447,7 @@ Layout (written by `haetty install-layout` when the built `haetty.exe` has it, e
 
 ### `tools/macos-app.sh`
 
-`tools/macos-app.sh [/ABSOLUTE/PATH/haetty.app]` (default `~/Applications/haetty.app`), macOS only: writes an app that starts `~/.local/bin/haetty` in the home folder, with the icon `assets/icon/macos/haetty.icns`, and signs it ad hoc. The app holds no binary, so it follows whichever version the link names. `~/.local/bin` goes on `PATH`, and `LANG` is `en_US.UTF-8` when the Finder gives none. An existing app of the same name is overwritten only when its bundle id is haetty's.
+`tools/macos-app.sh [/ABSOLUTE/PATH/haetty.app]` (default `~/Applications/haetty.app`), macOS only: writes an app that starts `~/.local/bin/haetty` in the home folder, with the icon `assets/icon/macos/haetty.icns`, and signs it ad hoc. The app holds no binary, so it follows whichever version the link names. The Finder gives an app only the system's folders in `PATH`, so the app adds those of `/etc/paths` (`path_helper`, as a login shell does; `/usr/local/bin` among them) and `~/.local/bin`, and `LANG` is `en_US.UTF-8` when the Finder gives none. An existing app of the same name is overwritten only when its bundle id is haetty's.
 
 ### `tools/install-stable.sh`
 
