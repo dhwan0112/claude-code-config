@@ -15,6 +15,7 @@ cp "$here/assets/icon/macos/haetty.icns" "$app/Contents/Resources/haetty.icns"
 cat > "$app/Contents/MacOS/haetty" <<'SH'
 #!/bin/sh
 cd "$HOME" || exit 1
+[ ! -x /usr/libexec/path_helper ] || eval "$(/usr/libexec/path_helper -s)"
 export LANG="${LANG:-en_US.UTF-8}" PATH="$HOME/.local/bin:$PATH"
 exec "$HOME/.local/bin/haetty" "$@"
 SH
