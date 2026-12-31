@@ -25,6 +25,8 @@ copied, no folder made); a transfer without a question runs as before.
 **Known problems (Windows):**
 - A password that `ssh` asks for in a shell outside haetty (`haetty transfer`, `haetty remote install` with an input
   handed over) is read from the same console as that shell, which does not wait. Run it in a tab.
+- `haetty remote check` in a tab has no time limit any more: when the other side takes the connection and never
+  answers, it waits until you end it.
 - `haetty task new`, `handoff` and `wait worker` with `--host`, started without a terminal as their input, let `ssh`
   ask in a console nobody sees: from a hook, an MCP server or Claude Code, and also in a tab when the brief comes
   through a pipe. With a host that needs a password they wait for ever, and `--timeout` does not end them. As before

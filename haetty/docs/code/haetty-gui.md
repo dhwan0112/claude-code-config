@@ -378,12 +378,12 @@ Where a command that asks the person gets its answer, and when it may ask at all
 
 | Command | Starts it in | In a tab's shell | In a shell outside haetty | Without a terminal as input |
 | --- | --- | --- | --- | --- |
-| `remote install` | `remote_install::ssh` | the tab (run) | that shell's console if an input was handed over, else refused before ssh | refused before ssh; with an input and an output handed over, a hidden console, no limit |
+| `remote install` | `remote_install::ssh` | the tab (run) | with an input handed over: that shell's console, or a hidden one, no limit, if the output is redirected; without one refused before ssh | refused before ssh; with an input and an output handed over, a hidden console, no limit |
 | `remote check` | `remote::check` | the tab, no limit (run) | a hidden console, ends after 30 s | a hidden console, ends after 30 s (run) |
 | `task new --host`, `handoff --host`, `wait worker --host` | `hostrun::run_ssh` | the tab (run) | a hidden console, no limit | a hidden console, no limit; `--timeout` is only looked at between two tries (run for `handoff` and `wait worker`) |
 | the same with `--host pool`, `--dry-run` with a pool | `remote_install::ssh_batch` for the choice | never asks (BatchMode, 24 s); the start on the chosen host is the row above | the same | the same |
 | `transfer` | `transferrun::ask`, `run` | never asks (BatchMode) | the same | the same |
-| `transfer --ask` | `transferrun::ask`, `dry_count`, `run_here` | the tab (run) | that shell's console if an input was handed over, else a hidden console | a hidden console: the check ends after 10 min, the count after 2 min, the copy has no limit |
+| `transfer --ask` | `transferrun::ask`, `dry_count`, `run_here` | the tab (run) | that shell's console, with an input handed over or not (`if_answerable` takes it to have a place for the output); a hidden one if the output is redirected | a hidden console: the check ends after 10 min, the count after 2 min, the copy has no limit |
 | every command with `--host`, `haetty ssh`, the Hosts screen | `hosts::resolve` (`ssh -G`) | asks nothing: no connection is made | the same | the same |
 
   Not from the command line: a remote tab's link and an `ssh` tab have a console of their own in the window, and the transfer screen starts its ssh with BatchMode. A `git` or a merge command that haetty runs for the person may start an ssh of its own; those are not in the table.
