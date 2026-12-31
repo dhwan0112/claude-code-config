@@ -228,8 +228,18 @@ fn powershell(cmd: &str) -> String {
     String::from_utf8_lossy(&out.stdout).into_owned()
 }
 
+#[cfg(target_os = "macos")]
+fn ps(args: &[&str]) -> String {
+    let out = Command::new("/bin/ps").args(args).stdin(Stdio::null()).stderr(Stdio::null()).output().expect("ps");
+    String::from_utf8_lossy(&out.stdout).into_owned()
+}
+
 pub fn alive(pid: u32) -> bool {
-    #[cfg(unix)]
+    #[cfg(target_os = "macos")]
+    {
+        ps(&["-o", "stat=", "-p", &pid.to_string()]).trim_start().starts_with(|c: char| c != 'Z')
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
     {
         std::fs::read_to_string(format!("/proc/{pid}/stat"))
             .is_ok_and(|s| s.rsplit_once(')').is_some_and(|(_, r)| !r.trim_start().starts_with(['Z', 'X'])))
@@ -242,7 +252,11 @@ pub fn alive(pid: u32) -> bool {
 }
 
 pub fn threads(pid: u32) -> usize {
-    #[cfg(unix)]
+    #[cfg(target_os = "macos")]
+    {
+        ps(&["-M", "-p", &pid.to_string()]).lines().count().saturating_sub(1)
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
     {
         std::fs::read_dir(format!("/proc/{pid}/task")).map_or(0, |d| d.count())
     }
@@ -253,7 +267,11 @@ pub fn threads(pid: u32) -> usize {
 }
 
 pub fn thread_names(pid: u32) -> String {
-    #[cfg(unix)]
+    #[cfg(target_os = "macos")]
+    {
+        format!("{} threads", threads(pid))
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
     {
         let mut m = std::collections::BTreeMap::new();
         for e in std::fs::read_dir(format!("/proc/{pid}/task")).into_iter().flatten().flatten() {
@@ -269,7 +287,16 @@ pub fn thread_names(pid: u32) -> String {
 }
 
 pub fn children(pid: u32) -> Vec<u32> {
-    #[cfg(unix)]
+    #[cfg(target_os = "macos")]
+    {
+        ps(&["-axo", "ppid=,pid="])
+            .lines()
+            .filter_map(|l| l.trim().split_once(char::is_whitespace))
+            .filter(|(parent, _)| parent.parse() == Ok(pid))
+            .filter_map(|(_, p)| p.trim().parse().ok())
+            .collect()
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
     {
         let mut v = vec![];
         for e in std::fs::read_dir("/proc").into_iter().flatten().flatten() {

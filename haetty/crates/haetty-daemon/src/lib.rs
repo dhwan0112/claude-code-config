@@ -537,11 +537,11 @@ fn client_reader(id: ClientId, mut s: Stream, tx: Sender<Ev>, mut door: Option<t
 }
 
 fn process_folder(pid: u32) -> Option<String> {
-    if cfg!(target_os = "linux") {
-        std::fs::read_link(format!("/proc/{pid}/cwd")).ok().map(|p| p.to_string_lossy().into_owned())
-    } else {
-        None
-    }
+    #[cfg(target_os = "macos")]
+    let folder = haetty_pty::macproc::folder(pid);
+    #[cfg(not(target_os = "macos"))]
+    let folder = cfg!(target_os = "linux").then(|| std::fs::read_link(format!("/proc/{pid}/cwd"))).and_then(Result::ok);
+    folder.map(|p| p.to_string_lossy().into_owned())
 }
 
 fn session_folder(s: &Sess) -> String {

@@ -89,7 +89,12 @@ fn parse_start(stat: &str) -> Option<u64> {
     fields.nth(18)?.parse().ok()
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "macos")]
+pub(crate) fn start_of(pid: u32) -> Option<u64> {
+    haetty_pty::macproc::info(pid).map(|i| i.start)
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 pub(crate) fn start_of(_: u32) -> Option<u64> {
     None
 }
@@ -612,7 +617,7 @@ mod tests {
         assert!(late[7] < Duration::from_millis(8), "three of four waits were later than {:?}: {late:?}", late[7]);
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     mod process {
         use super::*;
         use std::sync::mpsc;
@@ -649,7 +654,7 @@ mod tests {
         fn gone(pid: u32, within: Duration) -> bool {
             let t0 = Instant::now();
             while t0.elapsed() < within {
-                if std::fs::metadata(format!("/proc/{pid}")).is_err() {
+                if crate::wait::pid_ended(pid) == Ok(true) {
                     return true;
                 }
                 thread::sleep(Duration::from_millis(20));
