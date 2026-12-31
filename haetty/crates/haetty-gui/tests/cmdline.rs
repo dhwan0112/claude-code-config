@@ -90,9 +90,11 @@ fn a_plan_thrown_away_is_refused_before_an_answer_is_read() {
     ] {
         std::fs::write(cfg.join("config"), before).unwrap();
         let script = format!("@{}\r\n", line.replace("HAETTY", &format!("\"{}\"", exe.display())));
-        std::fs::write(dir.join("run.cmd"), script).unwrap();
+        let run = dir.join("run.cmd");
+        std::fs::write(&run, script).unwrap();
         let spec = haetty_pty::CommandSpec::new("cmd.exe")
-            .args(["/d", "/c", "run.cmd"])
+            .args(["/d", "/c"])
+            .arg(&run)
             .cwd(&dir)
             .env("HAETTY_INSTANCE", "dev")
             .env("HAETTY_STATE_DIR", dir.join("state"))
