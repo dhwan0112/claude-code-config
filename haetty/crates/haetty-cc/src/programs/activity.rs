@@ -63,6 +63,8 @@ pub struct Note {
     pub tool_id: Option<String>,
     pub command: Option<String>,
     pub files: Vec<String>,
+    pub conversation: Option<String>,
+    pub clear_conversation: bool,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -91,6 +93,11 @@ impl Tracker {
             self.view.mode = Some(m);
         } else if n.clear_mode {
             self.view.mode = None;
+        }
+        if let Some(c) = n.conversation {
+            self.view.conversation = Some(c);
+        } else if n.clear_conversation {
+            self.view.conversation = None;
         }
         let fresh = match &n.tool_id {
             Some(id) if self.seen.contains(id) => false,
@@ -379,6 +386,12 @@ fn agy_input_files(args: &Json) -> Vec<String> {
     out
 }
 
+pub fn agy_conversation(json: &Json) -> Option<String> {
+    ["rootConversationId", "conversationId"].iter().find_map(|key| {
+        json.get(key).and_then(Json::str).filter(|id| super::agy::valid_conversation(id)).map(str::to_string)
+    })
+}
+
 pub fn agy_note(event: &str, json: &Json, current: &ProgramActivity, cli: Option<&AgyCli>) -> Note {
     let event = if event.is_empty() { event_name(json).unwrap_or("") } else { event };
     let is_start = event == "SessionStart";
@@ -431,7 +444,9 @@ pub fn agy_note(event: &str, json: &Json, current: &ProgramActivity, cli: Option
         }
     };
     let clear_model = is_start && model.is_none();
-    let mut note = Note { model, mode, clear_model, clear_mode, ..Note::default() };
+    let conversation = agy_conversation(json);
+    let clear_conversation = is_start && conversation.is_none();
+    let mut note = Note { model, mode, clear_model, clear_mode, conversation, clear_conversation, ..Note::default() };
     if !matches!(event, "PreToolUse" | "PostToolUse") {
         return note;
     }
@@ -651,6 +666,50 @@ mod tests {
         let untagged = parse(r#"{"hookEventName":"PreInvocation","modelName":"Gemini Flash"}"#);
         assert!(t.note(agy_note("PreInvocation", &untagged, t.view(), None)));
         assert_eq!((t.view().model.as_deref(), t.view().mode.as_deref()), (Some("Gemini Flash"), None));
+    }
+
+    #[test]
+    fn the_agy_conversation_is_the_root_id_before_the_conversation_id_and_only_a_valid_one() {
+        let of = |text: &str| agy_conversation(&parse(text));
+        assert_eq!(of(r#"{"conversationId":"c1","rootConversationId":"r1"}"#).as_deref(), Some("r1"));
+        assert_eq!(of(r#"{"conversationId":"c1"}"#).as_deref(), Some("c1"));
+        assert_eq!(of(r#"{"conversationId":"c1","rootConversationId":"not valid"}"#).as_deref(), Some("c1"));
+        assert_eq!(of(r#"{"conversationId":"c1","rootConversationId":""}"#).as_deref(), Some("c1"));
+        let long = "a".repeat(super::super::agy::CONVERSATION_MAX + 1);
+        for bad in ["", "-r", "a b", "a;b", "$(x)", long.as_str()] {
+            assert_eq!(of(&format!(r#"{{"conversationId":"{bad}"}}"#)), None, "{bad:?}");
+        }
+        assert_eq!(of(r#"{"conversationId":7}"#), None);
+        assert_eq!(of("{}"), None);
+    }
+
+    #[test]
+    fn the_tracker_holds_the_conversation_of_the_last_agy_event_that_named_one() {
+        let note = |t: &Tracker, event: &str, rest: &str| {
+            agy_note(event, &parse(&format!(r#"{{"hookEventName":"{event}"{rest}}}"#)), t.view(), None)
+        };
+        let mut t = Tracker::default();
+        assert!(t.note(note(&t, "SessionStart", r#","conversationId":"c1""#)), "the id alone is a change");
+        assert_eq!(t.view().conversation.as_deref(), Some("c1"));
+        assert!(!t.is_empty(), "an activity that holds only the id is sent");
+        assert!(!t.note(note(&t, "PreInvocation", r#","conversationId":"c1""#)), "the same id again");
+        assert!(!t.note(note(&t, "PreInvocation", "")), "an event without an id keeps what is held");
+        assert!(!t.note(note(&t, "PreInvocation", r#","conversationId":"not valid""#)), "so does an invalid one");
+        assert_eq!(t.view().conversation.as_deref(), Some("c1"));
+        assert!(t.note(note(&t, "PreToolUse", r#","conversationId":"inner""#)), "a run inside it shows its id");
+        assert!(t.note(note(&t, "PostInvocation", r#","conversationId":"c1""#)), "and the outer one's next event");
+        assert_eq!(t.view().conversation.as_deref(), Some("c1"));
+        assert!(t.note(note(&t, "SessionStart", r#","conversationId":"c2""#)), "another agy in the same tab");
+        assert_eq!(t.view().conversation.as_deref(), Some("c2"));
+        assert!(t.note(note(&t, "SessionStart", "")), "a start that names none does not keep the one before");
+        assert_eq!(t.view().conversation, None);
+        assert!(t.is_empty());
+    }
+
+    #[test]
+    fn a_codex_note_names_no_conversation() {
+        let n = codex_note("SessionStart", &parse(r#"{"hook_event_name":"SessionStart","conversationId":"c1"}"#));
+        assert_eq!((n.conversation, n.clear_conversation), (None, false));
     }
 
     #[test]

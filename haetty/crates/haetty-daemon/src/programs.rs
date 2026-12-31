@@ -121,7 +121,9 @@ impl Daemon {
                         }
                         ProgramKind::OpenCode => return false,
                     };
-                    s.activity.note(note)
+                    let changed = s.activity.note(note);
+                    s.info.program_conversation = s.activity.view().conversation.clone().unwrap_or_default();
+                    changed
                 });
             if changed {
                 self.push_program_activity(sid, None);
@@ -213,6 +215,7 @@ impl Daemon {
         if changed {
             s.activity = Default::default();
             s.agy_cli = None;
+            s.info.program_conversation.clear();
         }
         if new.is_none() {
             s.opencode_session = None;

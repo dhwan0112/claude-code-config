@@ -793,10 +793,14 @@ fn codex_activity_is_dropped_when_another_program_takes_the_mark() {
     haetty_testkit::wait_until("the activity", Duration::from_secs(20), || activity_of(&control).is_some());
     report(&rep, &id, "agy:SessionStart", r#"{"hookEventName":"SessionStart","conversationId":"c1","cwd":"/w"}"#);
     until_mark(&gui, &id, Some((ProgramKind::Agy, ProgramState::Waiting, ProgramSource::Hooks)));
-    haetty_testkit::wait_until("the Codex activity to go", Duration::from_secs(20), || activity_of(&control).is_none());
+    let agy_only = Some(haetty_proto::wire::ProgramActivity { conversation: Some("c1".into()), ..Default::default() });
+    haetty_testkit::wait_until("the Codex activity to go", Duration::from_secs(20), || {
+        activity_of(&control) == agy_only
+    });
     let late = gui.attach(&id, None).unwrap();
-    assert!(gui.sync(Duration::from_secs(5)));
-    assert_eq!(activity_of(&late), None, "a later attach is sent none");
+    haetty_testkit::wait_until("a later attach to get agy's and none of Codex's", Duration::from_secs(20), || {
+        activity_of(&late) == agy_only
+    });
     gui.close(&id).unwrap();
     assert!(gui.sync(Duration::from_secs(5)));
     haetty_testkit::remove_dir_all(&dir);
@@ -1056,6 +1060,105 @@ fn agy_arguments_are_forgotten_when_another_program_takes_the_mark() {
     until_agy_shows(&watch, "the second agy's arguments on a hook that is not SessionStart", "Gemini Two", None);
 
     std::fs::remove_file(&two.running).unwrap();
+    gui.close(&id).unwrap();
+    assert!(gui.sync(Duration::from_secs(5)));
+    haetty_testkit::remove_dir_all(&dir);
+}
+
+fn conversation_of(c: &haetty_proto::RemoteSession) -> Option<String> {
+    activity_of(c).and_then(|a| a.conversation)
+}
+
+#[test]
+fn an_agy_conversation_reaches_the_window_and_the_session_list_and_goes_with_the_mark() {
+    let dir = tmp("agy-conversation");
+    let ep = start(&dir);
+    let gui = Client::connect(&ep, Role::Control, "gui").unwrap();
+    let id = gui.create(sleeper_named(&dir, "agy")).unwrap();
+    gui.set_observable(&id, true).unwrap();
+    let control = gui.attach(&id, None).unwrap();
+    let watcher = Client::connect(&ep, Role::Observe, "watcher").unwrap();
+    let observed = watcher.attach(&id, None).unwrap();
+    let rep = Client::connect(&ep, Role::Report, "hook").unwrap();
+    let until = |what: &str, want: Option<&str>| {
+        haetty_testkit::wait_until(what, Duration::from_secs(20), || conversation_of(&control).as_deref() == want);
+        assert_eq!(info(&gui, &id).program_conversation, want.unwrap_or_default(), "{what}: the session list");
+    };
+
+    assert_eq!(info(&gui, &id).program_conversation, "");
+    report(
+        &rep,
+        &id,
+        "agy:SessionStart",
+        r#"{"hookEventName":"SessionStart","conversationId":"inner-qz82","rootConversationId":"root-qz81"}"#,
+    );
+    until("the root id of the first event", Some("root-qz81"));
+
+    report(&rep, &id, "agy:PreInvocation", r#"{"hookEventName":"PreInvocation","conversationId":"not valid"}"#);
+    report(&rep, &id, "agy:PreInvocation", r#"{"hookEventName":"PreInvocation"}"#);
+    assert_eq!(
+        conversation_of(&control).as_deref(),
+        Some("root-qz81"),
+        "an invalid id and an event without one change nothing"
+    );
+    assert_eq!(info(&gui, &id).program_conversation, "root-qz81");
+
+    report(&rep, &id, "agy:SessionStart", r#"{"hookEventName":"SessionStart","conversationId":"second-qz83"}"#);
+    until("the id of a second agy in the same tab", Some("second-qz83"));
+
+    let late = gui.attach(&id, None).unwrap();
+    haetty_testkit::wait_until("a window that attaches later", Duration::from_secs(20), || {
+        conversation_of(&late).as_deref() == Some("second-qz83")
+    });
+    assert!(watcher.sync(Duration::from_secs(5)));
+    assert_eq!(activity_of(&observed), None, "an Observe client is sent no activity, so no id that way");
+    assert_eq!(
+        info(&watcher, &id).program_conversation,
+        "second-qz83",
+        "the list of an observable session, as claude_session"
+    );
+    assert!(
+        !events(&dir).contains("second-qz83") && !events(&dir).contains("root-qz81"),
+        "the event log does not hold the id"
+    );
+
+    report(&rep, &id, "codex:SessionStart", &codex_payload("SessionStart", ""));
+    until_mark(&gui, &id, Some((CODEX, ProgramState::Waiting, HOOKS)));
+    until("another program took the mark", None);
+
+    report(&rep, &id, "agy:SessionStart", r#"{"hookEventName":"SessionStart","conversationId":"third-qz84"}"#);
+    until("agy again", Some("third-qz84"));
+    report(&rep, &id, "agy:Stop", r#"{"hookEventName":"Stop","conversationId":"third-qz84","fullyIdle":true}"#);
+    assert_eq!(info(&gui, &id).program_conversation, "third-qz84", "a turn's end keeps the mark and the id");
+
+    gui.close(&id).unwrap();
+    assert!(gui.sync(Duration::from_secs(5)));
+    haetty_testkit::remove_dir_all(&dir);
+}
+
+#[test]
+fn an_agy_conversation_is_forgotten_when_the_tab_s_program_ends() {
+    let dir = tmp("agy-conversation-exit");
+    let ep = start(&dir);
+    let gui = Client::connect(&ep, Role::Control, "gui").unwrap();
+    let id = gui.create(spec(os("sleep 3", "Start-Sleep 3"))).unwrap();
+    let control = gui.attach(&id, None).unwrap();
+    let rep = Client::connect(&ep, Role::Report, "hook").unwrap();
+    report(&rep, &id, "agy:SessionStart", r#"{"hookEventName":"SessionStart","conversationId":"c1"}"#);
+    haetty_testkit::wait_until("the id", Duration::from_secs(20), || {
+        conversation_of(&control).as_deref() == Some("c1")
+    });
+    assert_eq!(info(&gui, &id).program_conversation, "c1");
+    haetty_testkit::wait_until("the program to end", Duration::from_secs(30), || {
+        matches!(info(&gui, &id).state, SessionState::Exited { .. })
+    });
+    haetty_testkit::wait_until("the id to go with the mark", Duration::from_secs(20), || {
+        activity_of(&control).is_none()
+    });
+    assert_eq!(info(&gui, &id).program_conversation, "", "an ended session lists none");
+    report(&rep, &id, "agy:PreInvocation", r#"{"hookEventName":"PreInvocation","conversationId":"c1"}"#);
+    assert!(gui.sync(Duration::from_secs(5)));
+    assert_eq!((activity_of(&control), info(&gui, &id).program_conversation), (None, String::new()));
     gui.close(&id).unwrap();
     assert!(gui.sync(Duration::from_secs(5)));
     haetty_testkit::remove_dir_all(&dir);

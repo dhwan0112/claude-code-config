@@ -5135,6 +5135,12 @@ mod tests {
         assert!(!codex.folds_when_empty(), "a Git branch is a field");
         assert!(!tab("bash", None).folds_when_empty(), "a plain shell tab never folds");
         assert!(!tab("claude", None).folds_when_empty(), "nor does a Claude tab");
+        let mut agy = tab("zsh", Some(ProgramKind::Agy));
+        agy.activity = Some(ProgramActivity { conversation: Some("c1".into()), ..Default::default() });
+        assert!(
+            agy.program_fields().is_empty() && agy.folds_when_empty(),
+            "an activity that holds only the conversation shows as none"
+        );
         let mut gone = tab("zsh", Some(ProgramKind::Codex));
         gone.activity = Some(ProgramActivity { commands: vec!["ls".into()], ..Default::default() });
         gone.exited = Some(Some(0));
