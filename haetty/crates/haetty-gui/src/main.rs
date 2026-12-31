@@ -1079,6 +1079,11 @@ fn main() {
         }
         Command::RemoteTailnetSetup => {
             init_log(None);
+            if !tailnet_setup::SUPPORTED {
+                #[cfg(windows)]
+                windows_console(false);
+                std::process::exit(tailnet_setup::run(&mut std::io::empty(), &mut std::io::stdout()))
+            }
             let mut input = asks::gate("remote tailnet-setup");
             std::process::exit(tailnet_setup::run(&mut input, &mut std::io::stdout()))
         }
