@@ -48,3 +48,22 @@ three failures found that one of them, and a rule in `gitpatch`, are faults of t
 - A file that was never changed can be shown with "Only its line ends differ from HEAD." when it is compared with HEAD
   under `core.autocrlf=true`. Not urgent; not changed here.
 - The pre-push hook still runs the tests outside the isolated test environment.
+
+## 2027-01-01: git settings from outside no longer reach the tests
+
+- A trial merge that held this branch failed in three `gitpatch` tests (`one_hunk_of_a_crlf_file_...`,
+  `one_hunk_is_refused_where_safecrlf_...`, `mixed_line_ends_...`). Its checks ran as for `git -c core.autocrlf=false
+  push`: git hands that value on in `GIT_CONFIG_PARAMETERS`, and it wins over the `core.autocrlf` that the tests set in
+  their own repository. Made again on this branch: the same three, at the same lines.
+- The product's git is started inside the test process and inherits its environment, so it is not enough to change the
+  git that the tests start themselves. `haetty_testkit` takes `GIT_CONFIG_PARAMETERS`, `GIT_CONFIG_COUNT`, `_KEY_n` and
+  `_VALUE_n` out of the process at the first `run_dir`.
+- The limit: only tests do this. The product's git is not changed, since a person may give settings that way.
+- A new test of the test kit starts itself with each of the two forms; it fails without the change.
+- `gitpatch::` and `gitops::`: 30 passed with the setting given from outside, 30 passed without.
+- All tests with the setting given from outside: `haetty-testkit`, `haetty-cc` and `haetty-daemon` 484 passed, 0 failed, 17 groups;
+  `haetty-gui` 1488 passed, 0 failed, 34 groups. Not run: Linux and macOS.
+- A setting given with `-c` does not reach these tests any more, so a tree whose tests need `core.autocrlf=false` from
+  outside has to set it in the test's own repository, as the `gitops` tests here do.
+- The commits of this branch with code were pushed without that setting; `f7e7f6e4` was pushed with it, but has only
+  documents, so the hook ran no test.
