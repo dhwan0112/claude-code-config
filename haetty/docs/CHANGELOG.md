@@ -50,6 +50,84 @@ now taken out only when the tab's program is `claude`. A tab set saved before th
   in the same way; when its session on that machine was gone and had to be made again, the shell got WORDS as a
   file to run. Fixed by the same change.
 
+## After 0.13.0, on `main`, not released: on Windows the window comes back after a rollback
+
+**Fixed: when a new version did not stay up for 20 seconds, haetty went back to the version before it and then opened no
+window** (Windows, installs with version folders; item 115, found by reading). It tried to start the folder `current`;
+it now starts `current\haetty.exe`. A program that cannot be started is written to the log and haetty ends with 1, not
+0. Record `docs/history/2026-12-29-rollback-start.md`.
+
+## After 0.13.0, on `main`, not released: an old taskbar pin opens the newest version
+
+Windows only (item 106; the person's 0.11.0 pin). Record `docs/history/2026-12-29-taskbar-current.md`.
+- A haetty started from an older version's folder starts `current\haetty.exe` in its place. Not after a rollback, from
+  a terminal, from another haetty window, or while a daemon runs, or may run, that the older version can
+  use (a session left without a window keeps one up).
+- A window tells Windows to pin `current\haetty.exe`, not the running version's folder.
+- Pins of 0.13.0 and older versions are corrected by hand once: README, "A pin that opens an old version".
+
+## After 0.13.0, on `main`, not released: `haetty remote install` to a Windows host
+
+No protocol change, no screen, no protected file. Design `design/14-remote-daemon.md` §14.15; record
+`docs/history/2026-12-29-remote-install-win.md` (decision 7 reopened on 2026-12-29, the person's answers W1 to W4).
+
+**New: a Windows host as a `remote install` target.**
+- For a host with Windows' own OpenSSH and `ssh-host.NAME.shell = cmd` or `powershell` (and, as for every install,
+  `ssh-host.NAME.daemon = yes`): Windows 10 1809 or later on x86_64. The release's signed `x86_64-windows` zip goes
+  into `%LOCALAPPDATA%\Programs\haetty\<version>-<commit>\` (read-only files, `INSTALLED`), the layout the in-app
+  updater and the bridge already use; `current` is set only when there is none, or with `--activate`.
+- Each step is one `powershell -EncodedCommand` line, so it works whether that OpenSSH runs commands through `cmd.exe`
+  or PowerShell; the files go through standard input and their sha256 is checked here.
+- Nothing is elevated, started, registered or stopped there, and `PATH`, the Start menu and the registry stay as
+  they are. The plan says what a daemon started over ssh lacks (Windows credentials), and on an administrator
+  account that it runs elevated.
+
+- A rename on the host is tried again for 2 s when another program (an antivirus scan) holds the file, and a failed
+  `--activate` swap puts the old `current` back. A PowerShell error that arrives as CLIXML is shown as its text.
+
+**Changed.**
+- With `shell = posix` on a host that answers like cmd or PowerShell (Windows PowerShell 5.1 included), the install
+  stops and names the setting; any other failure of that probe but ssh's own names the setting as a possibility.
+- A Windows answer to `uname -sm` (a POSIX sshd on Windows: MSYS, Cygwin) is refused as not served, no longer as
+  "not yet (PW)".
+
+Windows: the step scripts ran under Windows PowerShell 5.1 and PowerShell 7 on the Windows PC, and haetty's own ssh path
+ran against a fake Windows host there (Git's sshd with cmd and PowerShell logins, code page 949 included); the record
+has the numbers. Unverified: a host with Windows' own OpenSSH server, an administrator account, the daemon started
+after an install, the UTF-8 line in a process with no console, and a cmd host set to `shell = posix` under code page
+949, whose cmd error stays garbled (no script has started yet).
+
+## After 0.13.0, on `main`, not released: dispatch marks are not lost without a word
+
+**Fixed: `haetty dispatch` no longer drops its marks silently** (waiting item 105, the person 2026-12-29). When the
+state file `dispatch.json` could not be written (its lock busy for 3 s, or a write error), the run's "started" marks
+were dropped and the exit code did not say so. It now prints `haetty dispatch: the dispatch marks were not saved: …`
+on standard error and exits 1. A script sees the same standard output as before; only the exit code and that line
+are new.
+- The lock file `dispatch.lock` names its holder's process id: a lock left by a `haetty dispatch` stopped with
+  Ctrl+C or a window that was killed is taken over at once instead of after 30 s. A lock of an older haetty keeps
+  the 30 s rule, and old and new versions still wait for each other.
+- In the window, "dispatch to HOST is on again" says `HOST: the dispatch marks are busy, try again` when the file
+  was busy, instead of `HOST: no mark to lift`; `haetty hosts --dispatch-again HOST` says so and exits 1.
+
+## After 0.13.0, on `main`, not released: a shell tab with a claude outside haetty's integration says so again
+
+**Fixed (Linux):** the sidebar's line "claude is running without haetty's integration" and the tab's Claude mark never
+came for a `claude` started in a shell tab past haetty's proxy. A window's tabs were attached without their shell's
+process id, so the check had nothing to look at. A local tab now takes the id from the daemon's session list; a remote
+tab still has none (the id belongs to the other machine). No protocol change. Windows needs the
+same id for its own check.
+
+**Changed with it (the person's item 103):** the window reads the foreground claude's command line before it says
+anything. A claude whose arguments start with haetty's own `--settings` file is integrated and only waiting for its
+first report: no line (before, the line showed for a moment at every start). A command the proxy leaves without
+haetty's settings on purpose (`remote-control`, `mcp`, `update`, `-p` and the rest of the proxy's list) gets the dim
+note "claude <command>: haetty's integration is left out for this command" and keeps a shell tab's look, instead of a
+cause about `PATH` that was wrong for it. A tab made without the integration on purpose ("Add a server"'s shell, the Git
+and Hosts screens' command tabs) says nothing about a claude in it (the person's item 108). Any other claude keeps the
+three lines. The command line is read on Linux; on Windows, where the proxy stays the parent of what it starts and the
+window never looks under it, only a claude outside the proxy is seen, so integrated and bare ones get no line there.
+
 ## After 0.13.0, on `main`, not released: the window names an ignored config line; `on` and `off` for booleans
 
 - A line of the config file that haetty ignores was only logged. The window now names it in the bottom row, without its
@@ -91,6 +169,7 @@ Control connection may open a desktop; View is refused (waiting item 89). At mos
 - Protocol 39: 35 on its branch; programs' 37 reached `main` first and 38 is KC2's. 38 and older refuse it.
 - Checks: `scripts/e2e/desktop.sh` joins `run-all.sh` (waiting item 90).
 - Windows: a desktop tab against a Windows machine shows the daemon's refusal; the window side is unverified there.
+- Input to that desktop (stage RD2, off by default, protocol 40, branch `haetty/rd2-r`) goes off, held keys released, when the sidebar, the docked diff, the transfer form, the workflow graph or an empty pane takes the keyboard.
 
 ## After 0.13.0, on `main`, not released: `claude remote-control` in a haetty tab (rcproxy)
 
@@ -101,6 +180,52 @@ Control connection may open a desktop; View is refused (waiting item 89). At mos
 When a local repository's status takes a second or more, the Git screen refreshes git's index once (`git update-index
 -q --refresh`, the write a plain `git status` does), so the next reads stop re-hashing files whose content did not
 change. Nothing visible changes; remote repositories are never written. Record `docs/history/2026-12-26-g6a.md`.
+
+## After 0.13.0, on `main`, not released: a tray balloon on Windows when the window is unfocused (2026-12-19)
+
+- When a tab starts waiting or asking while the window is not focused, Windows shows a balloon from a notification-area
+  icon with the texts of the Linux notification (`<product> — <tab>`, "Claude Code is waiting for you" or "Claude Code
+  asks you something"); the taskbar flash stays. The icon exists only while the balloon does: it is removed after 8 s,
+  when the window is focused again and when haetty ends. `notifications = false` turns it off, as it does
+  `notify-send`. No new crate (`windows-sys` features only; `Cargo.lock` is unchanged). The person decided on
+  2026-12-19 (waiting 9 (a)). The notice of an agent program that ends its turn (`agy is waiting for you`) uses the
+  same balloon. The text and the icon's lifetime are tested on Windows; the balloon itself can only be seen and is the
+  person's check (`docs/history/2026-12-19-windows-choices.md`).
+
+## After 0.13.0, on `main`, not released: copy-on-select copies to the clipboard on Windows (2026-12-19)
+
+- On Windows `copy-on-select = true` (the default) now copies a finished mouse selection to the clipboard; it copied
+  nothing, because Windows has no primary selection. `clipboard` copies to the clipboard as before, `false` copies
+  nothing until Ctrl+Shift+C. Linux is unchanged. The person decided on 2026-12-19 (C 9): to the clipboard, as on Linux.
+  Each finished selection replaces what the clipboard holds. A middle click still pastes nothing on Windows. The
+  decision is a pure function, tested on Windows too; test
+  scripts keep their windows' clipboard in memory, so they never write the person's.
+
+## After 0.13.0, on `main`, not released: `remote install` to a Windows host says what holds (2026-12-19)
+
+- `haetty remote install HOST` to a Windows host (`uname` MINGW, MSYS, Cygwin, Windows) says
+  `HOST: a Windows host is reached by the bridge only: nothing is installed`; it said `a Windows remote: not yet (PW)`,
+  which read as if it were coming. The person decided on 2026-12-19 (C 7) that a Windows host stays bridge-only. The
+  refusal is as before (before the plan, nothing copied). The person reopened C 7 on 2026-12-29, so this text
+  may change again with the new design.
+
+## After 0.13.0, on `main`, not released: a program started beside a remote tab's `ssh.exe` no longer keeps its link open (2026-12-19)
+
+- Windows. `Console::start` makes the three ends of ssh's pipes inheritable for the moment between its `SetHandleInformation` and its `CreateProcessW`. A `std::process::Command` spawn on another thread of the window in that moment (a host probe, a link, the daemon start, another tab's bridge) got those ends too and kept the link's standard output and error from ending until it ended itself (measured 235 of 2,000 rounds with `examples/console_inherit.rs`). `Console::start` and the window's own starts (`Spawned::start_with`, the daemon start, the Hosts probes, links, new windows, the updater's start, git, `gh` and the shell search) now take one process-wide lock (`haetty_pty::starting`, `SpawnSerial::spawn_serial`) for that moment. Tested on Windows (`a_program_started_at_the_same_time_does_not_keep_the_link_open`, `a_console_start_waits_for_a_start_that_is_under_way`); a real remote tab is not. Unix: unchanged.
+
+## After 0.13.0, on `main`, not released: `integration off` on Windows (2026-12-19)
+
+- A `claude` that runs under a shell tab without haetty's integration (an absolute path, an alias, another `claude`
+  first on PATH) now gets the sidebar line "claude is running without haetty's integration" and the session browser's
+  state `integration off` on Windows too. On Windows the line means "a claude runs under this tab's shell", not "in
+  front": a Toolhelp snapshot of the shell's descendants on a worker thread (nothing on the UI thread, no protocol
+  change, no new crate), the image path through the same test as everywhere, the npm form by the command line of the
+  `node`. haetty's own proxy and what it started never count. Not seen: a claude in another console window, in
+  `wsl.exe` or over `ssh`, or below a process that has ended. Linux unchanged. The decision's tests
+  pass on Windows, one of them on real processes. `sessions.ps1` passes
+  (49 of 49, three times).
+- With `claude-integration = false` that line gives "claude-integration is off" as the reason, not "PATH, an absolute
+  path or an alias" (Linux and Windows).
 
 ## After 0.13.0, on `main`, not released: a queue of tasks, `haetty orch` (stage OQ1, off by default)
 
@@ -1358,7 +1483,7 @@ host answers). Git's MSYS `ssh.exe` first on `PATH` cannot show its questions on
 `haetty remote check` cannot ask a passphrase, password or host-key question. A Windows host behind a POSIX sshd
 (MSYS, Cygwin) gets no remote tabs. A hook or statusline payload with a byte order mark (Windows PowerShell 5.1) is
 refused. A program that the window starts at the instant a remote tab's `ssh.exe` starts can keep that tab's
-link from ending until the program ends (measured with `examples/console_inherit.rs`, not fixed).
+link from ending until the program ends (measured with `examples/console_inherit.rs`; since 2026-12-19 the window's starts are serialised, not yet run on Windows).
 
 ## 0.9.0 (2026-12-12, candidate)
 

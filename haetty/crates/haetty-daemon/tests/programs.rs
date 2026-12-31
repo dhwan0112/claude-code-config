@@ -215,6 +215,43 @@ fn proxy_shell() -> CreateSpec {
 
 #[cfg(unix)]
 #[test]
+fn a_shell_tab_with_claude_integration_off_gets_no_proxy_folder_and_no_settings_and_with_it_on_it_does() {
+    let dir = tmp("integration-off");
+    let ep = start(&dir);
+    let gui = Client::connect(&ep, Role::Control, "gui").unwrap();
+    let proxy_dir = dir.join("rt").join("bin");
+    let env_of = |integration: bool, name: &str| {
+        let out = dir.join(format!("{name}.env"));
+        let tmp = dir.join(format!("{name}.tmp"));
+        let mut sp =
+            spec(&format!("env > '{}' && mv '{}' '{}'; exec sleep 60", tmp.display(), tmp.display(), out.display()));
+        sp.claude_integration = integration;
+        let id = gui.create(sp).unwrap();
+        let text = haetty_testkit::wait_for(&format!("{name}'s environment"), Duration::from_secs(20), || {
+            std::fs::read_to_string(&out).ok()
+        });
+        (id, text)
+    };
+    let path_of = |env: &str| {
+        env.lines().find_map(|l| l.strip_prefix("PATH=")).map(|p| std::env::split_paths(p).collect::<Vec<_>>())
+    };
+    let (off_id, off) = env_of(false, "off");
+    assert!(!off.lines().any(|l| l.starts_with("HAETTY_PROXY_DIR=")), "{off}");
+    assert!(!off.lines().any(|l| l.starts_with("HAETTY_CLAUDE_SETTINGS=")), "{off}");
+    assert!(!path_of(&off).unwrap_or_default().contains(&proxy_dir), "{off}");
+    let (on_id, on) = env_of(true, "on");
+    assert!(on.lines().any(|l| l == format!("HAETTY_PROXY_DIR={}", proxy_dir.display())), "{on}");
+    assert!(on.lines().any(|l| l.starts_with("HAETTY_CLAUDE_SETTINGS=")), "{on}");
+    assert_eq!(path_of(&on).unwrap_or_default().first(), Some(&proxy_dir), "{on}");
+    for id in [off_id, on_id] {
+        gui.close(&id).unwrap();
+    }
+    assert!(gui.sync(Duration::from_secs(5)));
+    haetty_testkit::remove_dir_all(&dir);
+}
+
+#[cfg(unix)]
+#[test]
 fn a_program_report_never_sets_claude_attention_or_asking_or_creates_a_claude_in_a_proxy_tab() {
     let dir = tmp("proxy");
     let ep = start(&dir);

@@ -4,7 +4,7 @@ param([Parameter(Mandatory = $true)][string]$Exe)
 $W = New-HaettyRun "coord"
 if (-not $W) { throw "coordinator.ps1: no run folder (lib.ps1 failed)" }
 [void](New-Fakes)
-"worker-command = $W\bin\claude.exe`nsidebar = true" | Set-Content "$W\cfg\config" -Encoding ascii
+"worker-command = $W\bin\claude.exe`nsidebar = auto" | Set-Content "$W\cfg\config" -Encoding ascii
 $R = "$W\proj"; New-Item -ItemType Directory -Force $R | Out-Null
 RepoGit $R init -q -b main; Set-Content "$R\a.txt" "one" -Encoding ascii; RepoGit $R add .; RepoGit $R commit -qm one
 [IO.File]::WriteAllText("$W\brief.md", "# Fix the parser`n`nHandle CRLF line ends; cargo test passes.`n")
@@ -30,7 +30,7 @@ $wp = Fake-LastPid
 $st = @(Fake-Starts)[-1]
 if ($st -and ($st -split '\|')[1].TrimEnd('\') -eq $WT) { Ok "worker started in the worktree" } else { Bad "worker cwd" "$st" }
 $argText = (Fake-Args $wp) -join "`n"
-if (($st -split '\|', 3)[2].StartsWith("[--model][haiku]") -and $argText -match "Handle CRLF line ends" -and $argText -match [regex]::Escape("STATUS: verified | blocked | needs_review")) {
+if (($st -split '\|', 3)[2].Contains("[--model][haiku]") -and $argText -match "Handle CRLF line ends" -and $argText -match [regex]::Escape("STATUS: verified | blocked | needs_review")) {
     Ok "worker arguments: --model, the prompt with the brief and the report request" } else { Bad "worker args" ($argText.Substring(0, [Math]::Min(300, $argText.Length))) }
 $envText = if (Test-Path "$W\fake\in\$wp.env") { [IO.File]::ReadAllText("$W\fake\in\$wp.env") } else { "" }
 $pathLine = ($envText -split "`n" | Where-Object { $_ -match '^PATH=' }) -join ''
@@ -71,7 +71,7 @@ if ((Tabs-Count) -eq 2) { Ok "a click on the worker's line in the sidebar opens 
 if ("$((Session-Where { $_.id -eq $S }).attached)" -eq "1") { Ok "worker session attached" } else { Bad "attached after" "$((Session-Where { $_.id -eq $S }).attached)" }
 $second = @(Get-Content "$W\state\tabs\last.tsv" -Encoding utf8 -ErrorAction SilentlyContinue | Where-Object { $_ -and -not $_.StartsWith("#") })
 if ($second.Count -ge 2 -and ($second[1] -split "`t")[3] -match "haetty task") { Bad "saved args" "the task prompt in the tab set" } else { Ok "the tab set stores no task prompt" }
-"worker-command = $W\bin\claude.exe`nsidebar = true`nobserve-workers = true" | Set-Content "$W\cfg\config" -Encoding ascii
+"worker-command = $W\bin\claude.exe`nsidebar = auto`nobserve-workers = true" | Set-Content "$W\cfg\config" -Encoding ascii
 $res = Run-Cli @("task", "new", "--title", "Second", "--base", "main", "--json") -Cwd $R
 $j = $null; try { $j = $res.out | ConvertFrom-Json } catch {}
 if ($j -and $j.id -eq "t2" -and $j.observable -eq $true) { Ok "observe-workers: the worker starts observable" } else { Bad "observable" "$($res.rc) $($res.all)" }

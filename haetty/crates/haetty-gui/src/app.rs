@@ -47,6 +47,8 @@ mod app_conn;
 mod app_desktop;
 #[path = "app_devices.rs"]
 mod app_devices;
+#[path = "app_fg.rs"]
+mod app_fg;
 #[path = "app_fleet.rs"]
 mod app_fleet;
 #[path = "app_git.rs"]
@@ -157,6 +159,7 @@ pub enum SidebarEvent {
     Ping(String, String),
     Tailnet(Option<crate::tailnet::Tailnet>),
     TsTried(crate::hosts::Host, bool, crate::tsway::Target, crate::tsway::Tried),
+    Unintegrated(Vec<(String, bool)>),
     Devices(u64, Vec<(String, crate::hosts::Resolved)>, Vec<crate::hosts::Host>),
 }
 
@@ -208,7 +211,7 @@ struct Tab {
     log: Vec<haetty_proto::wire::LogEvent>,
     log_at: Option<Instant>,
     ide_seen: Option<u64>,
-    unintegrated: bool,
+    fg_claude: Option<crate::fgproc::ClaudeKind>,
     fg_at: Option<Instant>,
     waiting_since: Option<Instant>,
     patches: app_inline::TabPatches,
@@ -258,7 +261,7 @@ impl Tab {
             log: vec![],
             log_at: None,
             ide_seen: None,
-            unintegrated: false,
+            fg_claude: None,
             fg_at: None,
             waiting_since: None,
             patches: Default::default(),
@@ -337,8 +340,31 @@ impl Tab {
         self.program_mark.filter(|_| self.claude.is_none() && self.exited.is_none())
     }
 
+    fn shell_pid(&self) -> Option<u32> {
+        running_only(self.exited, self.session.handle.pid())
+    }
+
+    fn fg_claude(&self) -> Option<&crate::fgproc::ClaudeKind> {
+        visible_kind(self.fg_claude.as_ref(), self.exited, self.claude.is_some(), self.spec.plain)
+    }
+
+    fn outside_integration(&self) -> bool {
+        self.fg_claude() == Some(&crate::fgproc::ClaudeKind::Outside)
+    }
+
+    fn bare_claude(&self) -> Option<&str> {
+        match self.fg_claude() {
+            Some(crate::fgproc::ClaudeKind::Bare(w)) => Some(w),
+            _ => None,
+        }
+    }
+
     fn program_id(&self) -> Option<ProgramId> {
-        if self.claude.is_some() || haetty_cc::settings::is_claude(&self.spec.program) || self.unintegrated {
+        let claude_in_front = matches!(
+            self.fg_claude(),
+            Some(crate::fgproc::ClaudeKind::Outside | crate::fgproc::ClaudeKind::Integrated)
+        );
+        if self.claude.is_some() || haetty_cc::settings::is_claude(&self.spec.program) || claude_in_front {
             return Some(ProgramId::Claude);
         }
         if let Some(m) = self.program_mark() {
@@ -500,6 +526,10 @@ struct PendingStart {
 const SCALE_WAIT: Duration = Duration::from_millis(300);
 
 struct Win {
+    #[cfg(windows)]
+    tray: Option<crate::balloon::Tray>,
+    #[cfg(windows)]
+    _pinned: Option<crate::taskbar::Pinned>,
     window: Rc<Window>,
     renderer: Box<dyn Renderer>,
     layout: Layout,
@@ -622,6 +652,8 @@ struct Win {
     tailscale_sudo: bool,
     sessions_index: haetty_cc::convo::Index,
     sessions_reading: bool,
+    fg_scan_at: Option<Instant>,
+    fg_scan_busy: bool,
     lessons: app_lessons::LessonsState,
     lessons_at: Option<Instant>,
     sidebar_second: Option<Instant>,
@@ -756,6 +788,8 @@ impl App {
             chrome::attributes(attrs, theme.background, theme.foreground).with_decorations(deco == Decorations::Native);
         let chrome = Chrome::new(theme.background, theme.foreground);
         let window = Rc::new(el.create_window(attrs).map_err(|e| format!("window: {e}"))?);
+        #[cfg(windows)]
+        let pinned = crate::taskbar::Pinned::of(&window, &crate::updater::form());
         window.set_ime_allowed(true);
         window.set_ime_purpose(ImePurpose::Terminal);
         let scale = window.scale_factor();
@@ -788,6 +822,10 @@ impl App {
         let clipboard = Clipboard::new(&window);
         let ui_state = load_ui_state();
         let mut win = Win {
+            #[cfg(windows)]
+            tray: crate::balloon::Tray::new(&window),
+            #[cfg(windows)]
+            _pinned: pinned,
             window,
             renderer,
             layout,
@@ -910,6 +948,8 @@ impl App {
             tailscale_sudo: false,
             sessions_index: haetty_cc::convo::Index::default(),
             sessions_reading: false,
+            fg_scan_at: None,
+            fg_scan_busy: false,
             lessons: Default::default(),
             lessons_at: None,
             sidebar_second: None,
@@ -1687,7 +1727,7 @@ impl Win {
     }
 
     fn add_tab(&mut self, id: String, spec: TabSpec, size: GridSize, integrated: bool) -> Result<(), String> {
-        let session = attach_on(&self.client, &id, id.clone(), &self.proxy)?;
+        let session = forward_events(attach_local(&self.client, &id)?, id.clone(), &self.proxy)?;
         log::info!(
             "tab {} = session {id} in daemon {}, grid {}x{}",
             self.tabs.len() + 1,
@@ -2773,13 +2813,8 @@ impl Win {
                 winit::window::UserAttentionType::Informational
             };
             self.window.request_user_attention(Some(kind));
-            if self.notifications {
-                let body = if now == Attention::Ask {
-                    "Claude Code asks you something"
-                } else {
-                    "Claude Code is waiting for you"
-                };
-                notify(&self.tabs[i].name(), body);
+            if let Some(n) = crate::balloon::notice(self.notifications, self.focused, now, &self.tabs[i].name()) {
+                self.notify(&n);
             }
         }
     }
@@ -2790,9 +2825,47 @@ impl Win {
         }
         self.window.request_user_attention(Some(winit::window::UserAttentionType::Informational));
         if self.notifications {
-            notify(&self.tabs[i].name(), body);
+            let n = crate::balloon::Notice::of(&self.tabs[i].name(), body);
+            self.notify(&n);
         }
     }
+
+    #[cfg(all(unix, not(target_os = "macos")))]
+    fn notify(&self, n: &crate::balloon::Notice) {
+        notify(n);
+    }
+
+    #[cfg(windows)]
+    fn notify(&mut self, n: &crate::balloon::Notice) {
+        if let Some(t) = self.tray.as_mut() {
+            t.show(n, Instant::now());
+        }
+    }
+
+    #[cfg(not(any(windows, all(unix, not(target_os = "macos")))))]
+    fn notify(&self, n: &crate::balloon::Notice) {
+        let _ = n;
+    }
+
+    #[cfg(windows)]
+    fn balloon_tick(&mut self, now: Instant) -> Option<Instant> {
+        self.tray.as_mut().and_then(|t| t.tick(now))
+    }
+
+    #[cfg(not(windows))]
+    fn balloon_tick(&mut self, _now: Instant) -> Option<Instant> {
+        None
+    }
+
+    #[cfg(windows)]
+    fn balloon_clear(&mut self) {
+        if let Some(t) = self.tray.as_mut() {
+            t.clear();
+        }
+    }
+
+    #[cfg(not(windows))]
+    fn balloon_clear(&mut self) {}
 
     fn seen(&self) {
         let t = self.tab();
@@ -3272,6 +3345,9 @@ impl Win {
         if ev.state == ElementState::Pressed && self.cfg.selection_clear_on_typing && !input::is_modifier(code) {
             self.clear_selection();
         }
+        if self.desk_raw_key(&raw) {
+            return;
+        }
         if self.view_blocks(ev.state == ElementState::Pressed && !input::is_modifier(code)) {
             return;
         }
@@ -3313,10 +3389,10 @@ impl Win {
                     }
                     Some(Pick::Dispatch(i)) => {
                         let note = match self.dispatch_pick.get(i).cloned() {
-                            Some(h) if crate::dispatchstate::update(|s| s.lift(&h)) => {
-                                format!("dispatch to {} is on again", crate::hosts::short(&h))
+                            Some(h) => {
+                                let saved = crate::dispatchstate::change(|s| s.lift(&h));
+                                crate::dispatchstate::lift_note(crate::hosts::short(&h), &saved)
                             }
-                            Some(h) => format!("{}: no mark to lift", crate::hosts::short(&h)),
                             None => "no host chosen".to_string(),
                         };
                         self.recompose();
@@ -3501,7 +3577,12 @@ impl Win {
                     p.query.push_str(&text);
                     p.selected = 0;
                     self.recompose();
-                } else if self.transfer_text(&text) || self.git_text(&text) || self.diff_keys() || self.sidebar_keys() {
+                } else if self.transfer_text(&text)
+                    || self.git_text(&text)
+                    || self.diff_keys()
+                    || self.sidebar_keys()
+                    || self.desk_commit(&text)
+                {
                 } else if !text.is_empty()
                     && self.tab().exited.is_none()
                     && !self.focused_empty()
@@ -3640,22 +3721,53 @@ impl Win {
         let hint = self.hint.as_ref().filter(|_| !self.daemon_lost).map(|(_, t)| *t + CONFIRM);
         let select = self.select_tick(now);
         let links = self.links_tick(now);
+        let balloon = self.balloon_tick(now);
         let desk = self.desk_tick(now);
         let strip = if self.daemon_lost { None } else { self.strip_tick(now) };
-        [hint, relayout, geometry, update, sidebar, dock, procs, fleet, beat, select, links, strip, desk]
+        [hint, relayout, geometry, update, sidebar, dock, procs, fleet, beat, select, links, strip, balloon, desk]
             .into_iter()
             .flatten()
             .min()
     }
 }
 
-fn attach_on(
+fn visible_kind(
+    kind: Option<&crate::fgproc::ClaudeKind>,
+    exited: Option<Option<u32>>,
+    reporting: bool,
+    plain: bool,
+) -> Option<&crate::fgproc::ClaudeKind> {
+    running_only(exited, kind).filter(|_| !reporting && !plain)
+}
+
+fn running_only<T>(exited: Option<Option<u32>>, of: Option<T>) -> Option<T> {
+    of.filter(|_| exited.is_none())
+}
+
+fn attach_remote_on(
     client: &Client,
     id: &str,
     key: String,
     proxy: &EventLoopProxy<UserEvent>,
 ) -> Result<RemoteSession, String> {
-    let session = client.attach(id, None).map_err(|e| format!("attach: {e}"))?;
+    forward_events(attach_remote(client, id)?, key, proxy)
+}
+
+fn attach_local(client: &Client, id: &str) -> Result<RemoteSession, String> {
+    let live = client.list_sessions().unwrap_or_default();
+    let pid = live.iter().find(|s| s.id == id).and_then(|s| s.pid);
+    client.attach(id, pid).map_err(|e| format!("attach: {e}"))
+}
+
+fn attach_remote(client: &Client, id: &str) -> Result<RemoteSession, String> {
+    client.attach(id, None).map_err(|e| format!("attach: {e}"))
+}
+
+fn forward_events(
+    session: RemoteSession,
+    key: String,
+    proxy: &EventLoopProxy<UserEvent>,
+) -> Result<RemoteSession, String> {
     let events = session.events.clone();
     let proxy = proxy.clone();
     std::thread::Builder::new()
@@ -3701,26 +3813,22 @@ fn program_notice(
     (was_working && ended).then_some("agy is waiting for you")
 }
 
-fn notify(tab: &str, body: &str) {
-    #[cfg(all(unix, not(target_os = "macos")))]
-    {
-        let r = std::process::Command::new("notify-send")
-            .args(["--app-name", &haetty_proto::product::display_name(), "--expire-time", "8000"])
-            .arg(format!("{} — {tab}", haetty_proto::product::display_name()))
-            .arg(body)
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .spawn();
-        match r {
-            Ok(mut c) => {
-                std::thread::spawn(move || c.wait());
-            }
-            Err(e) => log::debug!("notify-send: {e}"),
+#[cfg(all(unix, not(target_os = "macos")))]
+fn notify(n: &crate::balloon::Notice) {
+    let r = std::process::Command::new("notify-send")
+        .args(["--app-name", &haetty_proto::product::display_name(), "--expire-time", "8000"])
+        .arg(&n.title)
+        .arg(&n.body)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn();
+    match r {
+        Ok(mut c) => {
+            std::thread::spawn(move || c.wait());
         }
+        Err(e) => log::debug!("notify-send: {e}"),
     }
-    #[cfg(not(all(unix, not(target_os = "macos"))))]
-    let _ = (tab, body);
 }
 
 pub(crate) struct UiState {
@@ -4076,11 +4184,15 @@ impl ApplicationHandler<UserEvent> for App {
                 }
                 win.update_link_hover();
                 win.gear_pointer();
+                win.desk_moved();
                 if !win.strip_motion() && !win.panel_motion() && !win.select_motion() && win.mouse_tracking() {
                     win.mouse_event(MouseAction::Motion, win.held.first().copied());
                 }
             }
             WindowEvent::MouseInput { state, button, .. } => {
+                if win.desk_button(button, state) {
+                    return;
+                }
                 let Some(b) = input::mouse_button(button) else { return };
                 let action = match state {
                     ElementState::Pressed => {
@@ -4198,6 +4310,9 @@ impl ApplicationHandler<UserEvent> for App {
                 }
             }
             WindowEvent::MouseWheel { delta, .. } => {
+                if win.desk_wheel(delta) {
+                    return;
+                }
                 let n = win.wheel.notches(delta, win.layout.cell.height);
                 if n != 0 {
                     let (wheel_col, wheel_row) = win.pointer();
@@ -4237,10 +4352,12 @@ impl ApplicationHandler<UserEvent> for App {
                         win.tab_resize_end();
                     }
                 }
+                win.desk_input_sync();
                 if !win.focused_empty() {
                     win.handle().focus(f);
                 }
                 if f {
+                    win.balloon_clear();
                     win.seen();
                     win.reload_config(false);
                     win.strip_event();
@@ -4428,6 +4545,79 @@ fn diff_key(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_claude_in_a_tab_made_without_integration_gets_no_note_and_no_mark() {
+        use super::visible_kind;
+        use crate::fgproc::ClaudeKind;
+        for k in [ClaudeKind::Outside, ClaudeKind::Integrated, ClaudeKind::Bare("mcp".into())] {
+            assert_eq!(visible_kind(Some(&k), None, false, false), Some(&k), "an ordinary shell tab");
+            assert_eq!(visible_kind(Some(&k), None, false, true), None, "a plain tab: the proxy was never in its PATH");
+            assert_eq!(visible_kind(Some(&k), None, true, false), None, "claude's own reports win");
+            assert_eq!(visible_kind(Some(&k), Some(Some(0)), false, false), None, "an ended tab");
+        }
+        assert_eq!(visible_kind(None, None, false, false), None);
+    }
+
+    #[test]
+    fn an_ended_tab_has_no_process_to_look_at_and_keeps_no_claude_mark() {
+        use super::running_only;
+        assert_eq!(running_only(None, Some(4242)), Some(4242), "a running shell");
+        for ended in [None, Some(0), Some(1)] {
+            assert_eq!(running_only(Some(ended), Some(4242)), None, "the id may be another program's by now");
+            assert_eq!(running_only(Some(ended), Some(true)), None, "what the last look saw ended with the tab");
+        }
+    }
+
+    #[test]
+    fn a_local_tab_knows_its_shells_process_and_a_remote_one_does_not() {
+        use haetty_proto::paths::Endpoint;
+        use haetty_proto::wire::CreateSpec;
+        use haetty_proto::{Client, Role};
+        use std::time::Duration;
+        let dir = haetty_testkit::run_dir("tabpid");
+        let endpoint = Endpoint(haetty_testkit::platform::endpoint_path(&dir));
+        drop(haetty_daemon::spawn(haetty_daemon::Config {
+            endpoint: endpoint.clone(),
+            state_dir: dir.join("state"),
+            run_dir: dir.join("rt"),
+            idle_exit: None,
+            health_every: haetty_daemon::HEALTH_EVERY,
+        }));
+        let client = haetty_testkit::wait_for("the daemon", Duration::from_secs(10), || {
+            Client::connect(&endpoint, Role::Control, "test").ok()
+        });
+        let shell = CreateSpec {
+            program: haetty_testkit::platform::os("/bin/sh", "cmd.exe").into(),
+            args: vec![],
+            cwd: None,
+            env: vec![],
+            size: haetty_core::GridSize::new(80, 24).into(),
+            scrollback_limit: 100_000,
+            default_fg: [208, 208, 208],
+            default_bg: [16, 16, 16],
+            palette: vec![],
+            cursor_color: None,
+            claude_integration: false,
+            shell_integration: false,
+            ide_integration: false,
+            engine: String::new(),
+            program_status: false,
+        };
+        let ids = [client.create(shell.clone()).unwrap(), client.create(shell).unwrap()];
+        let live = client.list_sessions().unwrap();
+        for id in &ids {
+            let known = live.iter().find(|s| s.id == *id).and_then(|s| s.pid);
+            assert!(known.is_some(), "the daemon knows the shell's process");
+            let remote = super::attach_remote(&client, id).unwrap();
+            assert_eq!(remote.handle.pid(), None, "a process id of another machine is not looked up on this one");
+            let local = super::attach_local(&client, id).unwrap();
+            assert_eq!(local.handle.pid(), known, "the sidebar looks for a claude at this process");
+        }
+        for id in &ids {
+            client.close(id).unwrap();
+        }
+    }
+
     #[test]
     fn only_an_agy_turn_that_ends_gives_the_agy_notice() {
         use super::program_notice;

@@ -2,6 +2,7 @@ param([Parameter(Mandatory = $true)][string]$Exe, [switch]$LockOnly)
 $env:HAETTY_E2E_QUIET = "1"
 . (Join-Path $PSScriptRoot "lib.ps1")
 . (Join-Path $PSScriptRoot "kit.ps1")
+. (Join-Path $PSScriptRoot "shared-read.ps1")
 $LockRounds = 6; $LockCalls = 8
 function New-WindowlessRun([string]$Name) {
     $run = Initialize-HaettyGuard -Name HAETTY_TEST_TMP
@@ -41,7 +42,7 @@ if ($LockOnly) {
 $W = New-HaettyRun "lessonrun"
 if (-not $W) { throw "lessons.ps1: no run folder (lib.ps1 failed)" }
 [void](New-Fakes)
-"worker-command = $W\bin\claude.exe`nsidebar = true" | Set-Content "$W\cfg\config" -Encoding ascii
+"worker-command = $W\bin\claude.exe`nsidebar = auto" | Set-Content "$W\cfg\config" -Encoding ascii
 $Utf8 = New-Object Text.UTF8Encoding $false
 $R = "$W\proj"; New-Item -ItemType Directory -Force "$R\docs", "$R\src" | Out-Null
 $RulesFile = "$R\docs\RULES.md"
@@ -72,7 +73,7 @@ function Sub([string]$Id) { Hk $Id UserPromptSubmit }
 function Turn-End([string]$Id, [string]$Msg = "ok") { Hk $Id Stop @{ last_assistant_message = $Msg } }
 function As([string]$Id, [string[]]$Arguments) { Run-Cli $Arguments -Env @{ HAETTY_SESSION_ID = $Id } -Cwd $R }
 function Col([string]$Id, [int]$N) {
-    foreach ($line in @(Get-Content $L -Encoding utf8 -ErrorAction SilentlyContinue)) { $f = $line -split "`t"; if ($f[0] -ceq $Id) { return "$($f[$N - 1])" } }
+    foreach ($line in @(Shared-Lines $L)) { $f = $line -split "`t"; if ($f[0] -ceq $Id) { return "$($f[$N - 1])" } }
     ""
 }
 function Book-Text { (@(Get-Content $L -Encoding utf8 -ErrorAction SilentlyContinue) -join ' / ') -replace "`t", ' | ' }
@@ -100,13 +101,15 @@ if ((Log-Lines "correction mark shown") -eq 0) { Ok "no mark while the question 
 Sub $C
 if (Wait-Log "correction mark shown") { Ok "the rejected write: the dim mark" } else { Bad "mark" (Lesson-Log) }
 if (-not (Test-Path $L)) { Ok "nothing recorded by itself" } else { Bad "auto record" (Book-Text) }
-Keys "^+n"; Keys "Wrote a.py instead of renaming it" 300; Keys "{ENTER}"; Keys "names" 300; Keys "{ENTER}"; Start-Sleep -Milliseconds 500
+Keys "^+n"; Keys "Wrote a.py instead of renaming it" 300; Keys "{ENTER}"; Keys "names" 300; Keys "{ENTER}"
+[void](Wait-Until { (Col L1 7) -ceq "open" } $SlowMs)
 if ((Col L1 4) -ceq "rejected" -and (Col L1 3) -ceq "src/a.py" -and (Col L1 6) -ceq "names" -and (Col L1 7) -ceq "open") { Ok "L1: rejected, src/a.py, group names, open" } else { Bad "note 1" (Book-Text) }
 if (Wait-Log "correction mark gone") { Ok "the mark goes once the note is written" } else { Bad "mark gone" (Lesson-Log) }
 Start-Sleep -Milliseconds 1100; Turn-End $C; Sub $C
 foreach ($n in 1, 2) { Hk $C PostToolUseFailure @{ tool_name = "Bash"; tool_use_id = "b$n"; cwd = $R; tool_input = @{ command = "make lint" }; error = "exit 2"; is_interrupt = $false } }
 if (-not (Wait-Log "correction mark shown" 2)) { Bad "second mark" (Lesson-Log) }
-Palette "note a correction"; Keys "Ran the linter again without reading it" 300; Keys "{ENTER}"; Keys "nam" 300; Keys "{ENTER}"; Start-Sleep -Milliseconds 500
+Palette "note a correction"; Keys "Ran the linter again without reading it" 300; Keys "{ENTER}"; Keys "nam" 300; Keys "{ENTER}"
+[void](Wait-Until { (Col L2 7) -ceq "open" } $SlowMs)
 if ((Col L2 4) -ceq "repeated-failure" -and (Col L2 6) -ceq "names" -and -not (Col L2 3)) { Ok "L2: repeated-failure, the known group chosen by typing part of it" } else { Bad "note 2" (Book-Text) }
 if (Wait-Log "lessons: 1 group(s) waiting") { Ok "two open notes in names: the sidebar's encode line" } else { Bad "waiting" (Lesson-Log) }
 $res = As $C @("lesson", "list")
@@ -124,19 +127,22 @@ $res = As $C @("lesson", "show", "L3")
 if ($res.out -cmatch "(?m)^evidence  $([regex]::Escape("edit:e1@$C")) \(kept\)\r?$") { Ok "lesson show: the snapshot is kept" } else { Bad "show" $res.all }
 if (Wait-Log "lessons: 2 group(s) waiting") { Ok "one incident alone asks for a check" } else { Bad "incident" (Lesson-Log) }
 Palette "lessons"; Start-Sleep -Milliseconds 500
-Press "{DOWN}" 4; Keys "m"; Keys "misc" 300; Keys "{ENTER}"; Start-Sleep -Milliseconds 500
-if ((Col L3 6) -ceq "misc") { Ok "m: L3 moved to misc" } else { Bad "move" (Book-Text) }
+Press "{DOWN}" 4; Keys "m"; Keys "misc" 300; Keys "{ENTER}"
+if (Wait-Until { (Col L3 6) -ceq "misc" } $SlowMs) { Ok "m: L3 moved to misc" } else { Bad "move" (Book-Text) }
 Palette "lessons"; Start-Sleep -Milliseconds 500
-Press "{DOWN}" 4; Keys "x"; Start-Sleep -Milliseconds 500
-if ((Col L3 7) -ceq "dropped") { Ok "x: L3 dropped" } else { Bad "drop" (Book-Text) }
-Press "{UP}" 4; Keys "e" 2000
-$task = Read-Text "$W\state\tasks\t1.task"
+Press "{DOWN}" 4; Keys "x"
+if (Wait-Until { (Col L3 7) -ceq "dropped" } $SlowMs) { Ok "x: L3 dropped" } else { Bad "drop" (Book-Text) }
+Press "{UP}" 4; Keys "e"
+[void](Wait-Until { Test-Path -LiteralPath (Join-Path "$W\state\tasks" "t1.task") } $SlowMs)
+$task = Read-Shared "$W\state\tasks\t1.task"
 if ($task -cmatch '(?m)^lesson=names\r?$') { Ok "e: task t1 encodes names" } else { Bad "encode" "the task record: $($task -replace "`r?`n", ' / '); $(Lesson-Log)" }
 $brief = Read-Text (Task-Field $task "briefing")
 if ($brief.Contains("Follow the encode-in-structure skill") -and $brief.Contains("L1") -and $brief.Contains("L2") -and $brief.Contains("CHECK: <name>")) { Ok "the briefing: the notes, the instruction, CHECK" } else { Bad "briefing" ((@($brief -split "`r?`n") | Select-Object -First 20) -join ' / ') }
 if ($brief -and -not $brief.Contains("make lint")) { Ok "no command string in the briefing" } else { Bad "briefing command" $(if ($brief) { "make lint" } else { "no briefing was read" }) }
-$WT = Task-Field $task "worktree"; Start-Sleep 1
-$S = (@(Sessions | Where-Object { Same-Folder $_.cwd $WT }) | Select-Object -First 1).id
+$WT = Task-Field $task "worktree"
+function Worker-Id { (@(Sessions | Where-Object { Same-Folder $_.cwd $WT }) | Select-Object -First 1).id }
+[void](Wait-Until { [bool](Worker-Id) } $SlowMs)
+$S = Worker-Id
 if ($S) { Ok "the worker runs (detached): $S" } else { Bad "worker" "worktree '$WT'; sessions in: $((Sessions | ForEach-Object { $_.cwd }) -join ', ')" }
 Hk $S SessionStart; Sub $S
 Turn-End $S "Done.`n`nSTATUS: verified`nARTIFACT: CHECK: tools/check-names.sh; docs/RULES.md row 3`nEVIDENCE: tools/check-names.sh failed on the old a.py, passes now`nBLOCKERS: none`nNEXT_ACTION: merge t1"
@@ -153,9 +159,9 @@ $d = @(Compare-Object @($before -split "`n") @((Read-Text $RulesFile) -split "`n
 $row3 = '| 3 | Names follow the glossary. | Check: `tools/check-glossary.sh` (lessons, "glossary"). | CLAUDE.md |'
 if (($d -ccontains $row3) -and @($d | Where-Object { $_ -cmatch '1 of 3\.$' }).Count -and ($d -ccontains '#2') -and $d.Count -eq 6) { Ok "RULES.md: row 3, the count and the list, nothing else" } else { Bad "rules" "$($d.Count) changed lines: $(($d | ForEach-Object { $_ -replace "`r", '\r' }) -join ' / ')" }
 Hk $C PostToolUseFailure @{ tool_name = "Bash"; tool_use_id = "b9"; cwd = $R; tool_input = @{ command = "tools/check-names.sh" }; error = "FAIL tools/check-names.sh: src/a.py"; is_interrupt = $false }
-Start-Sleep -Milliseconds 500
-$events = @(Get-Content "$W\state\events.log" -Encoding utf8 -ErrorAction SilentlyContinue)
-if (@($events | Where-Object { $_ -cmatch "`tlesson_caught`t" -and $_ -cmatch "names" }).Count) { Ok "caught by names (event log; the sidebar's Log: caught by names)" } else { Bad "caught" ((@($events | Where-Object { $_ -cmatch "`t(lesson_caught|correction)" }) | Select-Object -Last 3) -join ' / ') }
+$caught = Wait-Until { @(Shared-Lines "$W\state\events.log" | Where-Object { $_ -cmatch "`tlesson_caught`t" -and $_ -cmatch "names" }).Count -gt 0 } $SlowMs
+$events = Shared-Lines "$W\state\events.log"
+if ($caught) { Ok "caught by names (event log; the sidebar's Log: caught by names)" } else { Bad "caught" ((@($events | Where-Object { $_ -cmatch "`t(lesson_caught|correction)" }) | Select-Object -Last 3) -join ' / ') }
 Sub $S
 $res = As $C @("send", $S, "later", "--wait", "--timeout", "2")
 if ($res.rc -eq 124 -and $res.all.Contains("still waits for $S after 2 s")) { Ok "send --wait: 124 while the worker's turn runs" } else { Bad "wait busy" "rc $($res.rc): $($res.all)" }

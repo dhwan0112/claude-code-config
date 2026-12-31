@@ -40,6 +40,7 @@ public class KeyForm : Form {
 . (Join-Path $PSScriptRoot "quiet.ps1")
 . (Join-Path $PSScriptRoot "own.ps1")
 $run = Initialize-HaettyGuard -Name HAETTY_TEST_TMP
+Set-HaettyClaudeGuard
 $W = Join-Path $run "quiet"; Assert-HaettyPath $W; New-Item -ItemType Directory -Force $W | Out-Null
 if ($BlockMs -lt 0) {
     $parts = foreach ($ms in 0, 30, 100, 300) {

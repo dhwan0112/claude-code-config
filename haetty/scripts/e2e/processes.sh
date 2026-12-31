@@ -5,7 +5,7 @@ W=$HAETTY_RUN/procsrun; haetty_guard $W; rm -rf $W; mkdir -p $W/rt $W/xrt $W/hom
 chmod 700 $W/rt $W/xrt
 export HAETTY_INSTANCE=dev HAETTY_SOCKET=$W/rt/d.sock HAETTY_STATE_DIR=$W/state HAETTY_CONFIG_DIR=$W/cfg XDG_RUNTIME_DIR=$W/xrt
 export HAETTY_LOG=debug HAETTY_LOG_FILE=$W/gui.log HAETTY_DUMP_FRAME=$W/f.ppm CLAUDE_CONFIG_DIR=$W/claude HOME=$W/home
-printf 'sidebar = true\n' > $W/cfg/config
+printf 'sidebar = auto\n' > $W/cfg/config
 P=0 F=0; ok() { P=$((P+1)); echo "PASS $1"; }; bad() { F=$((F+1)); echo "FAIL $1: $2"; }
 key() { xdotool key --clearmodifiers "$@"; sleep 0.6; }
 typ() { xdotool type --delay 30 "$1"; sleep 0.3; }

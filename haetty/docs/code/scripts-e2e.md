@@ -352,21 +352,47 @@ remap.sh [PNG-DIR]
 
 A window that is unmapped and mapped again is painted in full (issue #1, fixed in 70f97a4). X11 keeps no contents of an unmapped window; on map the server sends Expose (winit: `RedrawRequested`), and an unchanged screen must still be drawn whole. Xvfb has no window manager, so the window is unmapped and mapped directly (what a minimize and restore do to it). The window's own pixels are read from the X server (`import`, not haetty's frame dump, which is haetty's canvas and was right all along) and compared with the pixels before. The program is idle with text on several rows, so a lost frame cannot pass for an empty one.
 
+### `scripts/e2e/claude-kind.sh`
+
+```text
+claude-kind.sh [PNG-DIR]
+```
+
+The kind of claude in a shell tab's foreground (`fgproc.rs`, the person's item 103), Linux only: a stand-in `claude` (`claude-standin.c`, built with `cc` into the run folder; it records its arguments and waits) runs in the first of two tabs by its absolute path (outside), as a plain `claude` through the proxy (integrated: its first argument is haetty's `--settings`), as `claude remote-control`, `claude mcp serve` and `claude -p hi` (bare). Each kind is read from the window's debug line `claude in front: …` within 4 s (two checks), and `none` within 4 s after Ctrl+C; the log never names a command word. What the sidebar draws for each kind is in `sidebar.rs`'s unit tests.
+
 ### `scripts/e2e/remote-install.sh`
 
 ```text
 remote-install.sh
 ```
 
-`haetty remote install HOST [--activate]` (stage R5, `design/14 §14.8`) against an isolated sshd (127.0.0.1, its own keys, known_hosts and ssh config through `HAETTY_SSH_CONFIG`) whose logins start in a fake remote `HOME` under the run folder, with a fake `uname` first in the remote PATH. The installing haetty is a test build (`--features update-test`: it trusts the TEST-ONLY key and CA) that reports 0.90.1 at a known commit; a local HTTPS release server serves that exact release, signed. Checks:
+`haetty remote install HOST [--activate]` (stage R5, `design/14 §14.8`) against an isolated sshd (127.0.0.1, its own keys, known_hosts and ssh config through `HAETTY_SSH_CONFIG`) whose logins start in a fake remote `HOME` under the run folder, with a fake `uname` first in the remote PATH. Before it replaces `HOME` it keeps the real home's rustup, cargo and zig caches (`RUSTUP_HOME`, `CARGO_HOME`, `ZIG_GLOBAL_CACHE_DIR`), so its builds fetch nothing: with an empty zig cache a build fetched libghostty's dependencies from the network and once stalled for 3 h. The installing haetty is a test build (`--features update-test`: it trusts the TEST-ONLY key and CA) that reports 0.90.1 at a known commit; a local HTTPS release server serves that exact release, signed. Checks:
 
 - Linux x86_64 with Enter copies the files into `~/.local/opt/haetty/<version>-<commit>/` of the fake home (sha256 equal, `INSTALLED`, read-only folder) and sets the link;
 - a second run over another link leaves it; `--activate` moves it;
-- aarch64 and a Windows answer are refused with nothing copied; a host whose glibc is older than the binary needs is refused before the plan's Enter;
+- aarch64 and a Windows answer (a POSIX sshd on Windows: not served) are refused with nothing copied; a host whose glibc is older than the binary needs is refused before the plan's Enter;
 - end of input, a letter or a space instead of Enter copies nothing;
 - a host without `daemon = yes` (or with `daemon = no`) is refused before any ssh runs;
 - a release of another version or commit is refused after `uname`;
 - no remote daemon was started or touched.
+
+### `scripts/e2e/remote-install-win.sh`
+
+```text
+remote-install-win.sh
+```
+
+`haetty remote install HOST [--activate]` to a Windows host (design/14 §14.15) with no login at all: a fake `ssh` first in `PATH` (`fake-win-ssh.py`, run with `python3 -I`) records its arguments, decodes each `-EncodedCommand`, recognises the step by its `$haettyStep` line and plays it on a fake `%LOCALAPPDATA%\Programs\haetty` under the run folder (a symlink stands for the junction); its answers (`os`, `build`, `arch`, `localappdata`, `elevated`, a file whose bytes it changes, a cmd-style failure for a POSIX probe) come from `conf.json`. The installing haetty and the signed release are `remote-install.sh`'s, with an `x86_64-windows` zip. Checks:
+
+- with Enter, the steps run in order (resolve, probe, exists, prepare, four files, sums, finish, link), the files land read-only with equal sha256 and `INSTALLED`, and `current` points at the new folder; nothing else appears under the fake `LOCALAPPDATA`;
+- the plan names the build, the folder, what stays untouched and what a daemon started over ssh lacks; no output shows a command line; every step is one `powershell -EncodedCommand` line under 8191 characters, with no ssh option of haetty's own;
+- another version's `current` stays (with the `--activate` hint), `--activate` swaps it, a real folder named `current` is never touched;
+- a file changed in transit is refused and its `.partial` folder removed;
+- `ARM64`, build 17134, no `LOCALAPPDATA` and a non-Windows answer are refused before the plan (exit 2); an administrator account is installed with the plan's line on the elevated daemon;
+- end of input or a letter instead of Enter copies nothing; a host without `daemon = yes` is refused before any ssh;
+- `shell = posix` on a host that answers like cmd ends with the setting's name (exit 2).
+
+It shows the client's side only: whether the PowerShell does on a real Windows host what the fake plays is the Windows PC's check (`history/2026-12-29-remote-install-win.md`, "Checks on a real Windows host").
 
 ### `scripts/e2e/remote-messages.sh`
 

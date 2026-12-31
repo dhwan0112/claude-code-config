@@ -11,6 +11,7 @@ $NoEnding = [ordered]@{
     "scripts\e2e\windows\own.ps1" = "finds, holds and ends the caller's processes, dot-sourced"
     "scripts\e2e\windows\quiet.ps1" = "the desktop of the run's own, dot-sourced"
     "scripts\e2e\windows\real-claude.ps1" = "functions dot-sourced by real-claude-check.ps1 and real-runs.ps1"
+    "scripts\e2e\windows\shared-read.ps1" = "reads a file another program writes, dot-sourced by lessons, messages, orchestrator and panel"
     "scripts\e2e\windows\soak-verdict.ps1" = "the soak's rule, dot-sourced"
     "scripts\e2e\windows\sshd.ps1" = "the test sshd, dot-sourced"
     "scripts\e2e\windows\soak.ps1" = "a known gap: it ends with 0 on VERDICT FAIL too; overnight-soak.ps1 and windows-catchup.ps1 read the VERDICT line; to be changed when a soak can run"

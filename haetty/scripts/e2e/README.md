@@ -91,8 +91,10 @@ night run"). The way below (building in WSL, copying the test executables) is th
 | `windows/measure-panel.ps1` | `measure-panel.sh` on Windows, on a quiet desktop (a measurement, about 2 minutes a round): key-to-present, frame times, GUI CPU and snapshots without the panel, with a program that draws 30 frames a second (the window takes about 29.7 since `panel-fps`, 21 before it) and folded; the numeric rules count only with `-Strict` |
 
 `integration off` (a `claude` running in a shell tab without haetty's integration: the sidebar's line, the browser's
-state) does not show on Windows: `fgproc.rs` finds it through `/proc` (the shell's terminal foreground process group
-and that process's command line), and Windows has neither; `sessions.ps1` skips those two checks of `sessions.sh`.
+state): Linux reads `/proc` (the shell's terminal foreground process group and that process's command line). Windows
+has neither, so `fgwin.rs` looks at the shell's descendants (a Toolhelp snapshot on a worker thread) and the line means
+"a claude runs under this tab's shell", not "in front"; `sessions.ps1` has the two checks of `sessions.sh` (written for
+that stage, not run on Windows yet; `docs/history/2026-12-19-windows-integration-off.md` lists what the Windows PC runs).
 
 The integration tests `orchestrator`, `daemoncrash` and `threads` run on Windows too. Build the test executables in
 WSL and run them natively, pointing them at a Windows `haetty.exe` (the path cargo compiled into them is a WSL

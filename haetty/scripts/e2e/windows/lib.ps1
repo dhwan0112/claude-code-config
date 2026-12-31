@@ -138,7 +138,7 @@ function New-HaettyRun([string]$Name, [switch]$NoDesktop) {
     $env:HAETTY_INSTANCE = "dev"; $env:HAETTY_SOCKET = "\\.\pipe\haetty-e2e-$Name-$PID"
     $env:HAETTY_STATE_DIR = "$w\state"; $env:HAETTY_CONFIG_DIR = "$w\cfg"; $env:HAETTY_LOG = "debug"; $env:HAETTY_LOG_FILE = "$w\gui.log"
     $env:CLAUDE_CONFIG_DIR = "$w\claude"; $env:USERPROFILE = "$w\home"; $env:HOME = "$w\home"
-    $env:GIT_CONFIG_NOSYSTEM = "1"; $env:GIT_CONFIG_GLOBAL = "NUL"
+    $env:GIT_CONFIG_NOSYSTEM = "1"; $env:GIT_CONFIG_GLOBAL = "NUL"; $env:HAETTY_TEST_CLIPBOARD = "memory"
     $ps = Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\powershell.exe"
     @'
 using System;

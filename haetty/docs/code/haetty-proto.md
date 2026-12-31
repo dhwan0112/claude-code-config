@@ -37,11 +37,14 @@ A daemon client. `RemoteSession` has the shape of `haetty_core::Session` (the sa
   - Windows: no console, out of the caller's job object when the job allows it, and without the caller's own standard handles. Windows hands a new process every inheritable handle of its parent, so a daemon would otherwise hold the pipe a caller reads this process's output from, and the caller would wait for it to end. The inherit flag is taken off this process's own three standard handles; a child given `Stdio::inherit()` still gets them.
   - If the caller's job forbids breakaway, the daemon is started inside the job and ends with it (a warning is logged).
   - A thread reaps the daemon when it ends.
+- `Spawned::start_with` and the Windows start of the daemon start their program through `haetty_core::SpawnSerial::spawn_serial` (the PTY layer's start lock): a program started at the same instant as a remote tab's `ssh.exe` does not inherit that ssh's pipe ends.
 - `Spawned` is a started bridge command and the tail (last 4096 bytes) of its standard error. `Spawned::over` takes a command somebody else started (Windows: the PTY layer, on a console of its own, where ssh asks its questions). `Spawned::why` gives a failed `Hello` in the remote's words: its refusal, or, when the command ended before answering, its last standard-error line (ssh's own message).
 - `version_refusal` is what the bridge answers a `Hello` of another protocol version with (design/14 §14.8).
 - Programs (protocol 37): the attached session's mirror keeps the last `ProgramMark` (`DaemonMsg::Program` sets it and wakes the client); `RemoteHandle::program_mark()` reads it, `DaemonMsg::ProgramActivity` (appended last, no version change; sent to Control clients only, `commands` and `files` in `Secret`) fills `RemoteHandle::program_activity()` (a `ProgramActivity`: model, mode, commands and files, `Debug` shows counts only; a cleared mark or an empty message drops it) and `seed_program_mark(mark)` sets it from a `SessionInfo` when a window reattaches (the daemon sends no `Program` on `Attach`; the list carries it).
 
 ### `crates/haetty-proto/src/deskclient.rs`
+
+RD2 (design/29) adds two methods to `Desktop`: `send_input(msg)` sends one of the five desktop input messages on the desk's link and says whether it was sent (any other message is refused, so the handle is no general sender); `take_input_state()` returns the daemon's latest `InputState` for the desk once. The window's `deskinput.rs` is the only builder of the messages. `Client`'s reader hands `DesktopInputState` to the desk.
 
 The window's side of a remote desktop (stage RD1, design/28; protocol 39). `Client::open_desktop(source, wake)` is non-blocking: it sends `DesktopOpen` and returns a `Desktop` in state `Opening` at once, so a UI thread never waits for the portal's dialog (the daemon may wait up to 120 s for the person). `wake` (`Arc<dyn Fn() + Send + Sync>`) is called from the client's reader thread on every state change and every completed picture; it must only wake the UI.
 
@@ -129,6 +132,8 @@ Local transport (DESIGN.md §3.5): a Unix socket on Linux, a per-user named pipe
 - `Stream::program` is for a program somebody else started (the PTY layer, on a console of its own).
 
 ### `crates/haetty-proto/src/wire.rs`
+
+Protocol 40 (stage RD2, design/29 section 29.10; 36 on its branch, renumbered after RD1's 39): `ClientMsg::DesktopInput(Arm)`, `DesktopKey(Key)`, `DesktopPointer(Pointer)`, `DesktopButton(Button)`, `DesktopWheel(Wheel)` and `DaemonMsg::DesktopInputState { desk, state }`, appended after the RD1 variants (the payload types are `haetty_desktop::input`). All five are for Control clients only. Protocol 35 is RD1's view and 36 is RD2's input, so a daemon of one refuses the other's Hello.
 
 Protocol 39 (stage RD1, design/28; 35 on its branch until programs' 37 reached `main` first, and 38 is KC2's): `ClientMsg::DesktopOpen { req, source }`, `DesktopNext { desk, seq }`, `DesktopClose { desk }` and `DaemonMsg::DesktopOpened { req, opened }`, `DesktopUpdate(Update)`, `DesktopClosed { desk, reason }`, appended at the end of their enums (the types are `haetty_desktop::wire`, re-exported as `haetty_proto::desktop`); `DaemonMsg`'s three come after programs' `Program` and `ProgramActivity`. Only a Control client may send the three client messages; 37 and older refuse each other in `Hello` (`the_protocol_of_the_remote_desktop_after_programs_is_39` pins the number).
 

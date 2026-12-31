@@ -300,5 +300,7 @@ Uses (`crates/haetty-gui/src/icon.rs`, `build.rs`):
   `spacer` entries are ignored.
 - Windows: the GUI process sets its AppUserModelID to the app id
   (`io.github.dhwan0112.haetty`, a dev instance `….haetty.dev`) before any
-  window exists, so the taskbar groups haetty windows and a pinned icon
-  stays the same whatever folder the executable runs from.
+  window exists, so the taskbar groups haetty windows whatever folder the
+  executable runs from. What a pin starts is not decided by it: an
+  installed window carries its relaunch command (`current\haetty.exe`),
+  and an older version's program hands over to a newer `current`.

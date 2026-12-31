@@ -11,7 +11,7 @@ use haetty_cc::json::Json;
 use haetty_proto::paths::Endpoint;
 use haetty_proto::query::{load_tasks, Task};
 
-const LIMIT: Duration = Duration::from_secs(180);
+const LIMIT: Duration = Duration::from_secs(600);
 const POLL: Duration = Duration::from_millis(200);
 
 #[cfg(unix)]

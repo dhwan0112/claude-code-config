@@ -69,7 +69,7 @@ pub(crate) fn open(display: Option<&str>) -> io::Result<Box<dyn Source>> {
     open_with(display, true)
 }
 
-fn choose_display(display: Option<&str>) -> io::Result<String> {
+pub(super) fn choose_display(display: Option<&str>) -> io::Result<String> {
     let var = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
     pick_display(Displays {
         given: display.filter(|d| !d.is_empty()).map(str::to_string),

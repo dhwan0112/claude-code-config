@@ -7,7 +7,7 @@ if (-not $W) { throw "processes.ps1: no run folder (lib.ps1 failed)" }
 foreach ($d in "$W\appdata", "$W\localappdata") { New-Item -ItemType Directory -Force $d | Out-Null }
 $env:APPDATA = "$W\appdata"; $env:LOCALAPPDATA = "$W\localappdata"
 $env:HAETTY_DUMP_FRAME = "$W\f.ppm"
-[IO.File]::WriteAllText("$W\cfg\config", "sidebar = true`n")
+[IO.File]::WriteAllText("$W\cfg\config", "sidebar = auto`n")
 
 function Ps-Rows {
     $r = Run-Cli @("ps", "--json")

@@ -115,6 +115,7 @@ pub struct SshHost {
     pub command: String,
     pub daemon: bool,
     pub desktop: bool,
+    pub desktop_input: bool,
     pub shell: RemoteShell,
     pub messages: haetty_cc::msg::Mode,
     pub messages_bypass: bool,
@@ -202,6 +203,7 @@ pub struct Config {
     pub inline_min_cols: u16,
     pub tailnet: haetty_daemon::tailnet::Settings,
     pub tailnet_discover: bool,
+    pub desktop_input: bool,
     pub opencode: haetty_daemon::opencode::Settings,
 }
 
@@ -285,6 +287,7 @@ impl Default for Config {
             inline_min_cols: 110,
             tailnet: haetty_daemon::tailnet::Settings::default(),
             tailnet_discover: false,
+            desktop_input: false,
             opencode: haetty_daemon::opencode::Settings::default(),
         }
     }
@@ -556,7 +559,7 @@ pub const SETTINGS: &[Setting] = &[
         kind: Kind::Choice(&["true", "false", "clipboard"]),
         default: "true",
         default_note: None,
-        doc: "`true` / `false` / `clipboard` — what a finished mouse selection is copied to, as in Ghostty: `true` the primary selection (pasted with a middle click; Linux), `clipboard` the primary selection and the clipboard, `false` nothing until Ctrl+Shift+C ([Selecting and copying](#selecting-and-copying)); Windows has no primary selection: `true` copies nothing there",
+        doc: "`true` / `false` / `clipboard` — what a finished mouse selection is copied to, as in Ghostty: `true` the primary selection (pasted with a middle click; Linux), `clipboard` the primary selection and the clipboard, `false` nothing until Ctrl+Shift+C ([Selecting and copying](#selecting-and-copying)); Windows has no primary selection: `true` and `clipboard` both copy to the clipboard there",
         line: "Copy a finished mouse selection: true = primary selection, clipboard = also the clipboard.",
         group: Group::Terminal,
         when: When::Live,
@@ -1116,6 +1119,18 @@ pub const SETTINGS: &[Setting] = &[
         cli: false,
     },
     Setting {
+        key: "ssh-host.NAME.desktop-input",
+        kind: Kind::Bool,
+        default: "no",
+        default_note: None,
+        doc: "whether this window may send keys and mouse to the desktop of the host NAME once you turn input on for a desk with Ctrl+Shift+I (stage RD2); `no` hides the chord for that host. It is one of two switches: the machine shown must also have `desktop-input = on` in its own file, and a permission question or a working Claude Code session there refuses input (file only, one line per host)",
+        line: "Whether this window may type into an SSH host's desktop.",
+        group: Group::Advanced,
+        when: When::NextStart,
+        panel: false,
+        cli: false,
+    },
+    Setting {
         key: "ssh-host.NAME.shell",
         kind: Kind::Choice(&["posix", "cmd", "powershell"]),
         default: "posix",
@@ -1254,6 +1269,18 @@ pub const SETTINGS: &[Setting] = &[
         default_note: Some("empty: nobody"),
         doc: "the node names (as Tailscale shows them, without the tailnet suffix) that may connect, separated by commas or spaces, or `NAME=STABLEID` to accept only the device with that StableID (`haetty tailnet allow NAME` writes it); a suffix `/view` (`NAME/view`, `NAME=STABLEID/view`) lets the device only watch, no suffix or `/input` also lets it type (`haetty tailnet allow NAME --view` or `--input`); empty accepts nobody, so a listener with no names is never used; within 30 s the running daemon closes the open connections of a device that is no longer listed, and of one whose entry no longer lets it type (file only)",
         line: "The Tailscale nodes that may connect to this daemon.",
+        group: Group::Advanced,
+        when: When::NextStart,
+        panel: false,
+        cli: false,
+    },
+    Setting {
+        key: "desktop-input",
+        kind: Kind::Choice(&["off", "on"]),
+        default: "off",
+        default_note: None,
+        doc: "`off` / `on` — on a machine that runs the daemon: let a window that has `ssh-host.NAME.desktop-input = yes` and that you armed with Ctrl+Shift+I inject keys and mouse into this machine's desktop (stage RD2). Only this machine's owner sets it, in this file; no message, window or command changes it. `off` stops all input within seconds and releases every key. Input is also refused while any session here has a permission question open or Claude Code is working (file only)",
+        line: "Whether this machine lets a window type into its shown desktop.",
         group: Group::Advanced,
         when: When::NextStart,
         panel: false,
@@ -1420,7 +1447,7 @@ pub const SETTINGS: &[Setting] = &[
         kind: BOOL,
         default: "true",
         default_note: None,
-        doc: "`true` / `false` — desktop notification (Linux `notify-send`) when Claude Code waits and the window is unfocused",
+        doc: "`true` / `false` — desktop notification (Linux `notify-send`; Windows a tray balloon) when Claude Code waits and the window is unfocused",
         line: "A desktop notification when Claude Code waits and the window is not focused.",
         group: Group::Terminal,
         when: When::Live,
@@ -2024,6 +2051,7 @@ impl Config {
             }
             "tailnet-port" => self.tailnet.port = int() as u16,
             "tailnet-discover" => self.tailnet_discover = text() == "on",
+            "desktop-input" => self.desktop_input = text() == "on",
             "opencode-events" => self.opencode.on = text() == "on",
             "opencode-port" => self.opencode.port = int() as u16,
             "tailnet-allow" => self.tailnet.allow = haetty_daemon::tailnet::parse_allow(&text()),
@@ -2215,6 +2243,7 @@ impl Config {
             .into(),
             "tailnet-port" => self.tailnet.port.to_string(),
             "tailnet-discover" => (if self.tailnet_discover { "on" } else { "off" }).into(),
+            "desktop-input" => (if self.desktop_input { "on" } else { "off" }).into(),
             "opencode-events" => if self.opencode.on { "on" } else { "off" }.into(),
             "opencode-port" => self.opencode.port.to_string(),
             "tailnet-allow" => self.tailnet.allow.join(", "),
@@ -2333,7 +2362,7 @@ impl Config {
         let bad = || {
             format!(
                 "unknown setting \"ssh-host.{rest}\" (ssh-host.NAME.dir, ssh-host.NAME.command, ssh-host.NAME.daemon, \
-                 ssh-host.NAME.desktop, ssh-host.NAME.shell, ssh-host.NAME.messages, ssh-host.NAME.messages-bypass, \
+                 ssh-host.NAME.desktop, ssh-host.NAME.desktop-input, ssh-host.NAME.shell, ssh-host.NAME.messages, ssh-host.NAME.messages-bypass, \
                  ssh-host.NAME.dispatch, ssh-host.NAME.max-workers or ssh-host.NAME.priority)"
             )
         };
@@ -2355,6 +2384,11 @@ impl Config {
                 "yes" | "true" | "1" => h.desktop = true,
                 "no" | "false" | "0" => h.desktop = false,
                 _ => return Err(format!("ssh-host.{name}.desktop is yes or no, not {v:?}")),
+            },
+            "desktop-input" => match v.to_lowercase().as_str() {
+                "yes" | "true" | "1" => h.desktop_input = true,
+                "no" | "false" | "0" => h.desktop_input = false,
+                _ => return Err(format!("ssh-host.{name}.desktop-input is yes or no, not {v:?}")),
             },
             "messages" => {
                 h.messages = haetty_cc::msg::Mode::parse(&v)
@@ -3136,6 +3170,7 @@ mod tests {
             inline_min_cols: 110,
             tailnet: haetty_daemon::tailnet::Settings::default(),
             tailnet_discover: false,
+            desktop_input: false,
             opencode: haetty_daemon::opencode::Settings::default(),
         };
         assert_eq!(Config::default(), defaults);
@@ -3629,6 +3664,24 @@ mod tests {
     }
 
     #[test]
+    fn desktop_input_is_off_by_default_file_only_and_reads_back_as_written() {
+        assert!(!Config::default().desktop_input);
+        assert_eq!(Config::default().value("desktop-input").unwrap(), "off");
+        let mut c = Config::default();
+        let bad = c.apply_file("desktop-input = on\n", &mut crate::keymap::Keymap::default());
+        assert!(bad.is_empty(), "{bad:?}");
+        assert!(c.desktop_input);
+        assert_eq!(c.value("desktop-input").unwrap(), "on");
+        let mut c = Config::default();
+        let msgs = c.apply_file("desktop-input = yes", &mut crate::keymap::Keymap::default());
+        assert_eq!(msgs.len(), 1);
+        assert!(!c.desktop_input);
+        assert!(!is_cli_key("desktop-input"), "file only");
+        assert_eq!(Setting::find("desktop-input").map(|s| (s.panel, s.cli)), Some((false, false)));
+        assert_eq!(Setting::find("ssh-host.NAME.desktop-input").map(|s| (s.panel, s.cli)), Some((false, false)));
+    }
+
+    #[test]
     fn profile_lines_add_rename_hide_and_order() {
         let text = "profile.Dev.command = \"C:\\Program Files\\PowerShell\\7\\pwsh.exe\" -NoLogo\n\
                     profile.dev.title = Quick shell\nprofile.bash.hidden = yes\nprofile.bash.title = B\n\
@@ -3711,6 +3764,16 @@ mod tests {
         );
         assert!(c.ssh_host("pauli").desktop && !c.ssh_host("dirac").desktop && !c.ssh_host("hpc").desktop);
         assert!(!SshHost::default().desktop, "no desktop row unless the file says yes");
+        let d_input = c.apply_file(
+            "ssh-host.pauli.desktop-input = yes\nssh-host.dirac.desktop-input = no\nssh-host.hpc.desktop-input = on\n\
+             ssh-host.pauli.desktop = yes\n",
+            &mut crate::keymap::Keymap::default(),
+        );
+        assert_eq!(d_input.len(), 1, "{d_input:?}");
+        assert!(d_input[0].contains("desktop-input is yes or no"), "{d_input:?}");
+        assert!(c.ssh_host("pauli").desktop_input && c.ssh_host("pauli").desktop, "the two settings are separate");
+        assert!(!c.ssh_host("dirac").desktop_input && !c.ssh_host("hpc").desktop_input);
+        assert!(!SshHost::default().desktop_input, "no typing into a host unless the file says yes");
         assert_eq!(d.len(), 1, "{d:?}");
         assert!(d[0].starts_with("line 3:") && d[0].contains("yes or no"), "{d:?}");
         assert_eq!(c.ssh_host("pauli").max_workers, None);
