@@ -1,5 +1,16 @@
 # Changelog
 
+## After 0.13.0, on `windows/2026-12-31-late-created`, not released: no session left behind by a late answer
+
+**Fixed: a tab that could not be opened in 10 s could leave its session running with no tab** (record
+`docs/history/2026-12-31-late-created.md`). No protocol change.
+- A window waits 10 s for the daemon to make a session. A daemon that was slow or halted made it afterwards all the
+  same, and the answer was dropped: the session ran on in the daemon, in no window. In a window that opened six
+  tabs while its daemon was halted: six sessions for one tab before, one for one now.
+- Now the window remembers what it stopped waiting for and closes such a session when its answer comes. An answer
+  that comes just as the wait ends is taken as the answer.
+- Known: the 64 newest are remembered; a window that has ended before the answer comes closes nothing.
+
 ## After 0.13.0, on `main`, not released: Backspace inside a Hangul syllable (Windows)
 
 **Fixed: a key the IME took was also sent to the program** (the person's report of 2026-12-29: "백스페이스도 조금 이상함
