@@ -345,8 +345,10 @@ impl Client {
         timeout: Duration,
     ) -> io::Result<haetty_core::TextRows> {
         let _g = self.request.lock().unwrap_or_else(|p| p.into_inner());
+        self.send(&ClientMsg::Sync)?;
         self.send(&ClientMsg::GetRows { session: session.to_string(), from, count })?;
         self.wait_reply(timeout, |m| match m {
+            _ if !self.nothing_late() => None,
             DaemonMsg::Rows { session: s, rows } if s == session => Some(Ok(crate::wire::wire_to_rows(rows.0))),
             DaemonMsg::NoSession { session: s } if s == session => {
                 Some(Err(io::Error::new(io::ErrorKind::NotFound, format!("no session {s}"))))

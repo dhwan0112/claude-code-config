@@ -558,6 +558,7 @@ enum NotCopied {
     Slow,
     Unasked(&'static str),
     Lost,
+    Gone,
     Refused(String),
 }
 
@@ -567,6 +568,7 @@ impl NotCopied {
             NotCopied::Slow => format!("not copied: {from} took too long"),
             NotCopied::Unasked(_) => format!("not copied: {from} sent rows that were not asked for"),
             NotCopied::Lost => format!("not copied: the connection to {from} was lost"),
+            NotCopied::Gone => format!("not copied: {from} no longer has the selected rows"),
             NotCopied::Refused(_) => format!("not copied: {from} did not give the rows"),
         }
     }
@@ -583,6 +585,7 @@ fn rows_as_text(
     let mut out = String::new();
     let mut next = b.0.row;
     let mut bytes = 0usize;
+    let mut any = false;
     while next <= b.1.row && bytes <= COPY_LIMIT {
         let left = end.saturating_duration_since(Instant::now());
         if left.is_zero() {
@@ -603,6 +606,10 @@ fn rows_as_text(
         if got.first < next {
             return Err(NotCopied::Unasked("rows from before the place asked for"));
         }
+        if got.first > b.1.row {
+            break;
+        }
+        any = true;
         let after =
             got.first.checked_add(got.rows.len() as u64).ok_or(NotCopied::Unasked("rows past the last number"))?;
         let col = if got.first == b.0.row || rect { b.0.col } else { 0 };
@@ -610,6 +617,9 @@ fn rows_as_text(
         bytes += text.len().max(got.rows.len());
         out.push_str(&text);
         next = after;
+    }
+    if !any {
+        return Err(NotCopied::Gone);
     }
     let cut = out.len() > COPY_LIMIT || next <= b.1.row;
     Ok((cap(out), cut))
@@ -752,7 +762,11 @@ pub(super) mod tests {
             assert!(matches!(read_msg::<ClientMsg>(&mut s), Ok(ClientMsg::Hello { .. })));
             write_msg(&mut s, &DaemonMsg::Welcome { version: VERSION, daemon_pid: 1 }).unwrap();
             while let Ok(m) = read_msg::<ClientMsg>(&mut s) {
-                let ClientMsg::GetRows { session, from, count } = m else { continue };
+                let (session, from, count) = match m {
+                    ClientMsg::GetRows { session, from, count } => (session, from, count),
+                    ClientMsg::Sync if write_msg(&mut s, &DaemonMsg::Synced).is_ok() => continue,
+                    _ => break,
+                };
                 let Some((first, rows)) = answer(from, count) else { break };
                 let rows = Secret(rows_to_wire(&haetty_core::TextRows { first, rows }));
                 if write_msg(&mut s, &DaemonMsg::Rows { session, rows }).is_err() {
@@ -811,6 +825,36 @@ pub(super) mod tests {
         let asked = Instant::now();
         assert_eq!(copied(&c, 199, Duration::from_secs(1)), Err(NotCopied::Slow));
         assert!(asked.elapsed() < Duration::from_secs(15), "{:?}", asked.elapsed());
+    }
+
+    #[test]
+    fn an_answer_that_came_too_late_for_one_copy_is_not_taken_by_the_next() {
+        let asked = std::sync::atomic::AtomicUsize::new(0);
+        let c = odd_host(move |from, n| {
+            if asked.fetch_add(1, std::sync::atomic::Ordering::SeqCst) < 2 {
+                std::thread::sleep(Duration::from_millis(700));
+            }
+            Some((from, (0..n as u64).map(|i| line(&format!("row-{}", from + i))).collect()))
+        });
+        let of = |from: u64, limit: u64| {
+            let b = (Point { row: from, col: 0 }, Point { row: from + 1, col: 79 });
+            rows_as_text(&c, "s1", b, false, Duration::from_millis(limit))
+        };
+        assert_eq!(of(50, 200), Err(NotCopied::Slow));
+        std::thread::sleep(Duration::from_millis(800));
+        assert_eq!(of(40, 200), Err(NotCopied::Slow), "the rows of the first copy came as the second one's");
+        std::thread::sleep(Duration::from_millis(800));
+        assert_eq!(of(10, 10_000), Ok(("row-10\nrow-11".into(), false)));
+        assert_eq!(of(20, 10_000), Ok(("row-20\nrow-21".into(), false)));
+    }
+
+    #[test]
+    fn rows_that_are_gone_are_not_copied_as_an_empty_text() {
+        let c = odd_host(|_, _| Some((0, vec![])));
+        assert_eq!(copied(&c, 9, SOON), Err(NotCopied::Gone));
+        let c = odd_host(|_, n| Some((500, vec![line("x"); n as usize])));
+        assert_eq!(copied(&c, 9, SOON), Err(NotCopied::Gone));
+        assert_eq!(NotCopied::Gone.hint("pauli"), "not copied: pauli no longer has the selected rows");
     }
 
     #[test]

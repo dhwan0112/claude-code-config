@@ -36,13 +36,24 @@ it comes, so the rows are not kept. `a_copy_in_pieces_is_the_text_of_the_wholeâ€
 go, also when the scrollback has dropped the first rows. There a rectangle now starts at its own column; before, it
 started at column 0.
 
-`Synced` has no number, so a late one was taken by the next `Sync`. The client now counts the `Sync`s it has sent
+An answer to `GetRows` has no number. One that came after its copy had given up stayed in the shared connection, and the
+next copy of that session took it for its own (found by the same reader). `rows_within` now sends a `Sync` before each
+question, under the same lock, and takes rows only after the answers to all `Sync`s the client has sent; the daemon
+handles one client's messages one after another and answers both on the same channel (by reading: `roles.rs`,
+`Daemon::message`).
+
+`Synced` has no number either, so a late one was taken by the next `Sync`. The client now counts the `Sync`s it has sent
 and the answers it has taken, and `sync`, `confirmed` (`set_relay`, `relay_result`) and `start_held` wait until none is
 missing. So these three also change, outside a copy: after a `Sync` that timed out, they wait for their own answer within
 the same time limits as before. No protocol change.
 
 `Client::wait_reply` also ends when other messages keep coming past its time. Each of the three calls and this end has a
 test that fails without the change.
+
+Rows that are gone (an empty first answer, or one that starts after the selection) gave an empty text, which emptied the
+clipboard; for an empty first answer with a hint about the first 16 MiB, which came with the limits above. Now nothing is
+copied and a hint says so. Not changed: when rows go in the middle of a copy, the part that came is copied, with that
+same hint.
 
 ### The wait beside a long copy
 
