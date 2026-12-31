@@ -737,23 +737,22 @@ mod tests {
         }
     }
 
-    fn code(src: &str) -> &str {
-        &src[..src.find("#[cfg(test)]").unwrap_or(src.len())]
-    }
+    use haetty_testkit::source::{product, product_of};
 
-    fn body<'a>(src: &'a str, start: &str) -> &'a str {
+    fn body(src: &str, start: &str) -> String {
+        let src = product(src);
         let i = src.find(start).unwrap_or_else(|| panic!("no {start}"));
-        let end = src[i..].find("\n}\n").map_or(src.len(), |j| i + j);
-        &src[i..end]
+        let end = src[i..].find("\n}\n").unwrap_or_else(|| panic!("no end of {start}"));
+        src[i..i + end].to_string()
     }
 
     #[test]
     fn every_path_out_of_this_machine_reads_the_daemon_through_the_observer() {
         let paths = [
-            ("mcp.rs", code(include_str!("mcp.rs"))),
-            ("wait.rs", code(include_str!("wait.rs"))),
-            ("hosts.rs", code(include_str!("hosts.rs"))),
-            ("hostview.rs", code(include_str!("hostview.rs"))),
+            ("mcp.rs", product(include_str!("mcp.rs"))),
+            ("wait.rs", product(include_str!("wait.rs"))),
+            ("hosts.rs", product(include_str!("hosts.rs"))),
+            ("hostview.rs", product(include_str!("hostview.rs"))),
             ("cli.rs events", body(include_str!("cli.rs"), "pub fn events(")),
             ("cli.rs observe_screen", body(include_str!("cli.rs"), "pub fn observe_screen(")),
         ];
@@ -765,7 +764,7 @@ mod tests {
                 );
             }
         }
-        assert!(code(include_str!("cli.rs")).contains("ObserverClient::connect(&ep, cmd)"));
+        assert!(product(include_str!("cli.rs")).contains("ObserverClient::connect(&ep, cmd)"));
 
         let local = ["cli.rs", "convos.rs", "coord.rs"];
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
@@ -775,8 +774,7 @@ mod tests {
             if !name.ends_with(".rs") {
                 continue;
             }
-            let src = std::fs::read_to_string(e.path()).unwrap();
-            if code(&src).contains("Role::Observe") {
+            if product_of(&e.path()).contains("Role::Observe") {
                 found.push(name);
             }
         }

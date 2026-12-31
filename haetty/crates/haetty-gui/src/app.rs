@@ -4748,7 +4748,7 @@ mod tests {
 
     #[test]
     fn the_focus_rule_only_reads_attention() {
-        let src = include_str!("app.rs");
+        let src = haetty_testkit::source::product(include_str!("app.rs"));
         let f = &src[src.find("    fn diff_keys(&mut self) -> bool {").unwrap()..];
         let f = &f[..f.find("\n    }\n").unwrap()];
         for forbidden in
@@ -4972,7 +4972,7 @@ mod tests {
         assert_eq!(status_mark(p(StatusState::Error, None)), Attention::Wait);
         assert_eq!(status_mark(p(StatusState::Working, None)), Attention::None);
         assert_eq!(status_mark(p(StatusState::Clear, None)), Attention::None);
-        let src = include_str!("app.rs");
+        let src = haetty_testkit::source::product(include_str!("app.rs"));
         let asking = &src[src.find("    fn asking(&self) -> bool {").unwrap()..];
         let asking = &asking[..asking.find("\n    }\n").unwrap()];
         assert!(!asking.contains("program_status"), "the input hold never reads a program's record");

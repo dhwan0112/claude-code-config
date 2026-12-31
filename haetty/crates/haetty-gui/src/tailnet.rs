@@ -194,8 +194,7 @@ mod tests {
         assert_eq!(Change::ExitNode(Some("pauli".into())).line(false), "tailscale set --exit-node=pauli");
         assert_eq!(Change::ExitNode(None).line(false), "tailscale set --exit-node=");
         assert_eq!(Change::Up.line(true), if cfg!(windows) { "tailscale up" } else { "sudo tailscale up" });
-        let src = include_str!("tailnet.rs");
-        let code = &src[..src.find("#[cfg(test)]").unwrap()];
+        let code = haetty_testkit::source::product(include_str!("tailnet.rs"));
         for admin in ["\"lock", "\"cert", "\"serve", "\"funnel", "--advertise", "--auth-key", "\"login", "\"logout"] {
             assert!(!code.contains(admin), "{admin}");
         }

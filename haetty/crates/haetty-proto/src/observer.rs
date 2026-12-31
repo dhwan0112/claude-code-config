@@ -161,8 +161,7 @@ impl ObserverClient {
 mod tests {
     #[test]
     fn observer_cannot_build_other_messages() {
-        let src = include_str!("observer.rs");
-        let code = &src[..src.find("#[cfg(test)]").unwrap()];
+        let code = haetty_testkit::source::product(include_str!("observer.rs"));
         let used: std::collections::BTreeSet<&str> = code
             .match_indices("ClientMsg::")
             .map(|(i, _)| {

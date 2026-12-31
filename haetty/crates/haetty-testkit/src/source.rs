@@ -35,8 +35,16 @@ fn test_module(lines: &[&str], at: usize) -> Option<usize> {
     }
     let head = at + attributes;
     let name = lines.get(head).and_then(|l| module_name(l))?;
-    let end = (head + 1..lines.len()).find(|&n| lines[n].trim_end() == "}" && lines[n].starts_with('}'));
-    Some(end.unwrap_or_else(|| panic!("line {}: the test module {name} has no closing brace", head + 1)))
+    for (n, line) in lines.iter().enumerate().skip(head + 1) {
+        match line.strip_prefix('}').map(str::trim) {
+            Some("") => return Some(n),
+            Some(more) if more.starts_with("//") || more.starts_with("/*") => {
+                panic!("line {}: a comment after the closing brace of {name}: is it the end?", n + 1)
+            }
+            _ => {}
+        }
+    }
+    panic!("line {}: the test module {name} has no closing brace", head + 1)
 }
 
 fn module_name(line: &str) -> Option<&str> {
@@ -96,6 +104,12 @@ mod tests {
     #[should_panic(expected = "line 3: the test module tests has no closing brace")]
     fn a_module_without_its_closing_brace_is_not_read_to_the_end() {
         product("fn a() {}\n#[cfg(test)]\nmod tests {\n    fn t() {}\nfn b() {}\n");
+    }
+
+    #[test]
+    #[should_panic(expected = "line 4: a comment after the closing brace of tests")]
+    fn a_closing_brace_with_a_comment_does_not_hide_the_code_after_it() {
+        product("#[cfg(test)]\nmod tests {\n    fn t() {}\n} // tests\nfn b() {}\n#[cfg(test)]\nmod more {\n}\n");
     }
 
     #[test]

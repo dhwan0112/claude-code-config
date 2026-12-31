@@ -59,5 +59,5 @@ The test picture of stage LY5's program view (design 25 §25.5.6), original work
 
 For tests that read source files and must see product code only (which programs it starts, which words it uses). `product(text)` and `product_of(path)` give the text with LF line ends and with every test module replaced by as many empty lines, so code after a test module is still read and line numbers stay true.
 
-- A test module is `mod NAME {` (any `pub`) under attributes at column 0, one of which is `#[cfg(test)]` or `#[cfg(all(test, ...))]`. It ends at the next line that is `}` at column 0; without one the call panics.
+- A test module is `mod NAME {` (any `pub`) under attributes at column 0, one of which is `#[cfg(test)]` or `#[cfg(all(test, ...))]`. It ends at the next line that is `}` at column 0; without one the call panics, and so it does at a `}` with a comment after it (`} // tests`), which would hide the code up to the next bare `}`.
 - Not left out: a single item under `#[cfg(test)]`, `mod NAME;` (its file is another file) and a whole file under `#![cfg(test)]`. A caller that walks the folder leaves such files out itself.
