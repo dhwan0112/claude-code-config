@@ -577,15 +577,8 @@ impl Win {
                 self.restart_req = Some(previous);
             }
             UpdateCmd::RollBack => {
-                let r = match &self.updater.form {
-                    haetty_update::layout::Form::Versioned { opt, link, .. } => match self.updater.rollback_target() {
-                        Some(t) => haetty_update::layout::activate(opt, link, &t).map(|_| ()),
-                        None => Err("no version to go back to".into()),
-                    },
-                    haetty_update::layout::Form::Single { exe } => haetty_update::layout::rollback_single(exe),
-                    f => Err(f.refusal().unwrap_or_default()),
-                };
-                match r {
+                let target = self.updater.rollback_target();
+                match crate::updater::back_by_hand(&self.updater.form, target.as_deref()) {
                     Ok(()) => {
                         log::info!("update: rolled back by the person");
                         haetty_update::state::confirm(&crate::updater::dir());

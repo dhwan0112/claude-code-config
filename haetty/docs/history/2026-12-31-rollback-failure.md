@@ -25,6 +25,13 @@ written: no window, no line in the log, no note. A version before that could not
   is "Last update" now. A failed one says first what to do: `use the "Roll back to" row below`, when that row is there
   (`note_shown`). It does not repeat the version, which that row names: a test that draws the panel 120 columns wide showed
   a longer text cut before its end. The reason after it can still be cut; the log has it.
+- The "Roll back to" row, which the note names, had the same fault when it failed: `not rolled back:` with the error's
+  text, a full path (found by the independent reader). `back_by_hand` gives the panel "the log says why" and the log the
+  text; before, the log had nothing there.
+- A single executable rolled back by hand, whose older version then ended at its start, was put back once more; that found
+  no file, and the note said that the rollback had failed and the new version had ended. Neither was true. Without a
+  version to go back to (`previous` is `None` after a rollback by hand) nothing is tried and no note is left, as with
+  version folders before.
 - For a single executable the note now ends with "to the version before".
 
 ## Checked on Windows
@@ -34,9 +41,18 @@ junction in the test folder, for both ways: with the error's text in the note, a
 31 `updater::` tests fails each time; with the fix all pass. Clippy of
 `haetty-gui`, all targets, warnings as errors: clean.
 `the_note_of_a_failed_rollback_does_not_say_that_it_rolled_back` draws the panel: it fails with the label "Rolled back".
-The whole workspace: clippy with warnings as errors, the build of all targets, unit tests 2186 passed, 0 failed.
+`a_rollback_by_hand_that_fails_names_no_path` fails with the error's text on the panel, and
+`a_single_executable_put_back_by_hand_is_not_put_back_once_more` fails without the check for `previous`.
+The whole workspace: clippy with warnings as errors, the build of all targets, unit tests: all passed.
 
 ## Not checked
 
 - Linux: not compiled, not run.
 - The whole restart with two real versions was not seen, and the line about a version that does not start has no test.
+
+## What is left
+
+- The log has full paths, on purpose: it says why something failed. Whether logs should be free of them is a decision of
+  its own.
+- `not installed:` in the same panel can hold a path too (by reading; older than this change).
+- An older version that was chosen by hand and ends at its start leaves one line in the log and no note.

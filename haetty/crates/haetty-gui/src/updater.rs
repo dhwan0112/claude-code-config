@@ -342,6 +342,17 @@ fn roll_back(form: &Form, previous: &str) -> Option<Result<PathBuf, String>> {
     }
 }
 
+const BEFORE: &str = "the version before";
+
+pub fn back_by_hand(form: &Form, target: Option<&str>) -> Result<(), String> {
+    let to = if matches!(form, Form::Versioned { .. }) { target.ok_or("no version to go back to")? } else { BEFORE };
+    let tried = roll_back(form, to).ok_or_else(|| form.refusal().unwrap_or_default())?;
+    tried.map(|_| ()).map_err(|e| {
+        log::error!("update: the rollback to {to} by hand failed: {e}");
+        "the log says why".to_string()
+    })
+}
+
 const FAILED: &str = " failed; ";
 
 fn note_with_the_way_back(note: &str, target: bool) -> String {
@@ -368,7 +379,8 @@ fn back_to(form: &Form, to: &str, why: &str, d: &Path) -> Option<PathBuf> {
 }
 
 fn back_after_a_failed_start(form: &Form, previous: Option<&str>, d: &Path) -> Option<PathBuf> {
-    let to = if matches!(form, Form::Versioned { .. }) { previous? } else { "the version before" };
+    let previous = previous?;
+    let to = if matches!(form, Form::Versioned { .. }) { previous } else { BEFORE };
     back_to(form, to, "the new version ended at its start", d)
 }
 
@@ -781,10 +793,10 @@ pub fn still_running(
 #[cfg(test)]
 mod tests {
     use super::{
-        asked_by_a_window, back_after_a_failed_start, back_at_the_start, daemon_version, ended_within, is_haetty,
-        is_running, launcher, layout, newer_current, no_daemon_for_this_version, note_with_the_way_back, older_daemon,
-        older_daemon_text, refused_start, restart_wait, roll_back, state, still_running, this_process, Counted, Form,
-        Older, RESTART_WAIT,
+        asked_by_a_window, back_after_a_failed_start, back_at_the_start, back_by_hand, daemon_version, ended_within,
+        is_haetty, is_running, launcher, layout, newer_current, no_daemon_for_this_version, note_with_the_way_back,
+        older_daemon, older_daemon_text, refused_start, restart_wait, roll_back, state, still_running, this_process,
+        Counted, Form, Older, RESTART_WAIT,
     };
     use haetty_proto::client::ConnectError;
     use haetty_proto::{SessionInfo, SessionState};
@@ -1089,6 +1101,41 @@ mod tests {
             assert!(!state::pending_path(&d).exists(), "{tag}");
         }
         assert_eq!(back_after_a_failed_start(&Form::Dev("x".into()), Some(before), Path::new("unused")), None);
+    }
+
+    #[test]
+    fn a_rollback_by_hand_that_fails_names_no_path() {
+        let (new, before) = ("0.14.0-bbbbbbbbbbbb", "0.13.0-aaaaaaaaaaaa");
+        let l = Layout::new("rollback-hand", &[new, before], new);
+        let form = Form::Versioned { opt: l.opt.clone(), link: l.link.clone(), current: new.into() };
+        let aside = l.link.with_file_name("aside");
+        std::fs::rename(&l.link, &aside).unwrap();
+        std::fs::write(&l.link, b"not a link").unwrap();
+        assert_eq!(back_by_hand(&form, Some(before)), Err("the log says why".into()));
+        std::fs::remove_file(&l.link).unwrap();
+        std::fs::rename(&aside, &l.link).unwrap();
+        assert_eq!(back_by_hand(&form, None), Err("no version to go back to".into()));
+        assert_eq!(back_by_hand(&form, Some(before)), Ok(()));
+        assert_eq!(layout::active(&l.link).as_deref(), Some(before));
+        let dev = Form::Dev("x".into());
+        assert_eq!(back_by_hand(&dev, Some(before)), Err(dev.refusal().unwrap()));
+    }
+
+    #[test]
+    fn a_single_executable_put_back_by_hand_is_not_put_back_once_more() {
+        let d = haetty_testkit::run_dir("rollback-single");
+        let exe = d.join(layout::exe_name());
+        let old = d.join(format!("{}.old", layout::exe_name()));
+        std::fs::write(&exe, "new").unwrap();
+        std::fs::write(&old, "before").unwrap();
+        let form = Form::Single { exe: exe.clone() };
+        assert_eq!(back_by_hand(&form, None), Ok(()));
+        assert_eq!(std::fs::read_to_string(&exe).unwrap(), "before");
+        assert_eq!(back_after_a_failed_start(&form, None, &d), None);
+        assert_eq!(state::take_note(&d), None, "the rollback by hand had worked");
+        std::fs::write(&old, "older").unwrap();
+        assert_eq!(back_after_a_failed_start(&form, Some("0.13.0"), &d), Some(exe.clone()));
+        assert_eq!(std::fs::read_to_string(&exe).unwrap(), "older", "after an update it is put back");
     }
 
     const NEWER: &str = "0.14.0-cccccccccccc";
