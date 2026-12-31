@@ -1041,19 +1041,24 @@ impl Win {
             self.open_tab(None)?;
         }
         let mut back = 0;
+        let mut refused = false;
         for s in &detached {
             match self.reattach(s) {
                 Ok(()) => back += 1,
-                Err(e) => log::warn!("reattach {}: {e}", s.id),
+                Err(e) => {
+                    log::warn!("reattach {}: {e}", s.id);
+                    refused = true;
+                }
             }
         }
         if let Some(s) = &attach {
             if let Err(e) = self.reattach(s) {
                 log::warn!("reattach {}: {e}", s.id);
+                refused = true;
             }
         }
         self.restore_attached_widths(&plan.tabs, &plan.live);
-        let reopened = self.open_saved(&missing);
+        let (reopened, unopened) = self.reopen(&missing);
         if self.tabs.is_empty() {
             self.open_tab(None)?;
         }
@@ -1077,10 +1082,39 @@ impl Win {
         if let Some(h) = crate::config::start_hint(&self.ignored, p.first_hint.take()) {
             self.show_hint(h);
         }
-        self.save_last();
-        self.windows.opened = true;
+        self.end_start(refused, &unopened, &plan.drops);
         self.geometry_changed();
         Ok(())
+    }
+
+    fn end_start(&mut self, refused: bool, unopened: &[SavedTab], drops: &[String]) {
+        let doubt = refused || !unopened.is_empty();
+        let lost = self.client.is_lost() || (doubt && self.client.list_sessions().is_err());
+        if lost {
+            log::error!("the daemon did not last while the tabs opened; the tab set stays as it was before this start");
+            self.show_hint(
+                "haetty's daemon did not answer while the tabs opened: this window does not save its tabs".into(),
+            );
+            return;
+        }
+        let dir = tabsets::dir();
+        let kept = app_windows::kept_closed(unopened);
+        if !kept.is_empty() {
+            log::warn!("tab set: {} tab(s) did not open; kept in the closed tabs", kept.len());
+            self.show_hint(format!("{} tab(s) did not open: kept under \"Reopen a closed tab\"", kept.len()));
+        }
+        for t in kept {
+            if let Err(e) = tabsets::push_closed(&dir, t) {
+                log::warn!("tab set closed: {e}");
+            }
+        }
+        self.windows.opened = true;
+        self.save_last();
+        for id in drops {
+            if let Err(e) = tabsets::drop_window(&dir, tabsets::LAST, id) {
+                log::warn!("tab set last: window {id} not dropped: {e}");
+            }
+        }
     }
 
     fn blank_frame(&mut self) {
@@ -1526,17 +1560,27 @@ impl Win {
     }
 
     fn open_saved(&mut self, set: &[SavedTab]) -> usize {
+        self.reopen(set).0
+    }
+
+    fn reopen(&mut self, set: &[SavedTab]) -> (usize, Vec<SavedTab>) {
         let live = self.client.list_sessions().unwrap_or_default();
         let mut n = 0;
+        let mut unopened = vec![];
         for (j, t) in set.iter().enumerate() {
             self.slot_row(j);
             if !t.host.is_empty() {
-                n += usize::from(self.open_saved_remote(t));
+                match self.open_saved_remote(t) {
+                    app_remote::Reopened::Opened => n += 1,
+                    app_remote::Reopened::AlreadyOpen => {}
+                    app_remote::Reopened::Failed => unopened.push(t.clone()),
+                }
                 continue;
             }
             let before = self.tabs.len();
             if !t.cwd.is_empty() && !std::path::Path::new(&t.cwd).is_dir() {
                 log::warn!("tab set: folder {:?} is gone; tab {:?} skipped", t.cwd, t.name);
+                unopened.push(t.clone());
                 continue;
             }
             let mut args = t.args.clone();
@@ -1601,11 +1645,14 @@ impl Win {
                         self.tab().session.handle.write(Origin::Program, format!("{line}\r"));
                     }
                 }
-                Err(e) => log::warn!("tab set: {:?}: {e}", t.name),
+                Err(e) => {
+                    log::warn!("tab set: {:?}: {e}", t.name);
+                    unopened.push(t.clone());
+                }
             }
         }
         self.clear_slot();
-        n
+        (n, unopened)
     }
 
     fn saved_tabs(&self) -> Vec<SavedTab> {
@@ -1646,10 +1693,9 @@ impl Win {
     }
 
     fn save_last(&self) {
-        if self.shutting_down || self.daemon_lost {
-            return;
+        if app_windows::saves_now(self.windows.opened, self.shutting_down, self.daemon_lost) {
+            self.save_window();
         }
-        self.save_window();
     }
 
     fn session_env(&self, program: &str) -> Vec<(String, String)> {

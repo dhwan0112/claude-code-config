@@ -1,0 +1,134 @@
+param([Parameter(Mandatory = $true)][string]$Exe, [int]$Rows = 24, [int]$Tries = 6)
+$env:HAETTY_E2E_QUIET = "1"
+. (Join-Path $PSScriptRoot "lib.ps1")
+. (Join-Path $PSScriptRoot "own.ps1")
+$Exe = (Resolve-Path -LiteralPath $Exe).ProviderPath
+$W = New-HaettyRun "startset" -NoDesktop
+if (-not $W) { throw "startup-tabset.ps1: no run folder (lib.ps1 failed)" }
+New-Item -ItemType Directory -Force "$W\work" | Out-Null
+$Tabs = "$W\state\tabs"
+$Utf8 = New-Object Text.UTF8Encoding $false
+Write-Host "INFO every window runs on the desktop $(Quiet-Desktop), never the one in use; no key or pointer input is sent"
+
+function Row([string]$Mark, [string]$Cwd = "$W\work", [string]$Program = "cmd.exe") {
+    (@($Mark, $Cwd, $Program, (@("/d", "/k", "rem", $Mark) -join [char]0x1f), "", "0", "", "", "", "", "") | ForEach-Object { $_ -replace '\\', '\\' }) -join "`t"
+}
+function Seed([string[]]$Lines) {
+    Remove-Item -LiteralPath $Tabs -Recurse -Force -ErrorAction SilentlyContinue
+    New-Item -ItemType Directory -Force $Tabs | Out-Null
+    [IO.File]::WriteAllText("$Tabs\last.tsv", "# startup-tabset.ps1`n" + ($Lines -join "`n") + "`n", $Utf8)
+    Remove-Item -LiteralPath "$W\gui.log" -Force -ErrorAction SilentlyContinue
+}
+function Marks([string]$Set) {
+    @(Get-Content "$Tabs\$Set.tsv" -Encoding utf8 -ErrorAction SilentlyContinue | Where-Object { $_ -and -not $_.StartsWith("#") } | ForEach-Object { (($_ -split "`t")[3] -split [char]0x1f)[-1] })
+}
+function Log-Text {
+    try {
+        $s = New-Object IO.FileStream "$W\gui.log", ([IO.FileMode]::Open), ([IO.FileAccess]::Read), ([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete)
+        try { (New-Object IO.StreamReader $s).ReadToEnd() } finally { $s.Dispose() }
+    } catch { "" }
+}
+function Start-Window { Start-Quiet @($Exe, "--cols", "90", "--rows", "20") "$W\work" }
+function Wait-Opening([int]$Starts = 1, [int]$Ms = 20000) {
+    $until = [DateTime]::UtcNow.AddMilliseconds($Ms)
+    while ([DateTime]::UtcNow -lt $until) { if ([regex]::Matches((Log-Text), 'opening tabs at a ').Count -ge $Starts) { return $true }; Start-Sleep -Milliseconds 5 }
+    $false
+}
+function Wait-Settled([int]$Starts = 1, [int]$Ms = 60000) {
+    if (-not (Wait-Opening $Starts)) { Write-Host "DIAG start ${Starts} of this seed never logged that it opens its tabs"; return -1 }
+    $until = [DateTime]::UtcNow.AddMilliseconds($Ms); $last = -1; $same = 0
+    while ([DateTime]::UtcNow -lt $until) {
+        Start-Sleep -Milliseconds 1000
+        $n = @(Running).Count
+        if ($n -eq $last -and $n -gt 0) { $same++ } else { $same = 0 }
+        $last = $n
+        if ($same -ge 3) { return $n }
+    }
+    $last
+}
+function End-Run {
+    Stop-Gui
+    $script:Gui = $null
+}
+function End-Window {
+    try { if ($script:Gui -and -not $script:Gui.HasExited) { $script:Gui.Kill() } } catch {}
+    $script:Gui = $null
+    Start-Sleep -Milliseconds 500
+}
+
+$all = @(1..$Rows | ForEach-Object { "t$_" })
+$want = $all -join ","
+$k = -1; $delay = 120
+for ($try = 1; $try -le $Tries; $try++) {
+    Seed @($all | ForEach-Object { Row $_ })
+    $script:Gui = Start-Window
+    if (-not (Wait-Opening)) { Write-Host "DIAG try ${try}: the window never logged that it opens its tabs"; End-Run; continue }
+    Start-Sleep -Milliseconds $delay
+    try { if (-not $script:Gui.HasExited) { $script:Gui.Kill() } } catch {}
+    Start-Sleep -Milliseconds 500
+    $k = @(Running).Count
+    Write-Host "INFO try ${try}: the window was ended $delay ms after it began to open its tabs; $k of $Rows sessions run"
+    if ($k -ge 1 -and $k -lt $Rows) { break }
+    $delay = if ($k -lt 1) { $delay * 2 } else { [Math]::Max(10, [int]($delay / 3)) }
+    End-Run
+    $k = -1
+}
+if ($k -lt 1) {
+    Bad "a start cut short" "not measured: in $Tries tries the window never ended with some but not all of its $Rows tabs open"
+} else {
+    $got = (Marks "last") -join ","
+    if ($got -eq $want) { Ok "a start ended after $k of $Rows tabs leaves the tab set whole" } else { Bad "a start cut short" "the tab set holds $(@(Marks 'last').Count) of $Rows rows after a start that was ended at tab $k ($got)" }
+    $script:Gui = Start-Window
+    $n = Wait-Settled 2
+    if ($n -eq $Rows) { Ok "the next start ends with $Rows sessions: the $k left running came back, the rest opened once" } else { Bad "the next start" "$n sessions run, not $Rows (the start before it had opened $k)" }
+    $got = (Marks "previous") -join ","
+    if ($got -eq $want) { Ok "the set of the start before, as that start found it, is whole in previous" } else { Bad "previous" "previous holds $(@(Marks 'previous').Count) of $Rows rows ($got)" }
+    $got = (Marks "last") -join ","
+    if ($got -eq $want) { Ok "the finished start saved all $Rows rows" } else { Bad "the finished start" "the tab set holds $(@(Marks 'last').Count) of $Rows rows ($got)" }
+    End-Run
+}
+
+$k = -1; $delay = 150; $daemon = $null
+for ($try = 1; $try -le $Tries; $try++) {
+    Seed @($all | ForEach-Object { Row $_ })
+    $script:Gui = Start-Window
+    if (-not (Wait-Opening)) { Write-Host "DIAG try ${try}: the window never logged that it opens its tabs"; End-Run; continue }
+    $daemon = if ((Log-Text) -match 'daemon (\d+) listening on ') { Hold-Process ([int]$Matches[1]) -Path $Exe }
+    if (-not $daemon) { Write-Host "DIAG try ${try}: the log names no daemon that this run started"; End-Run; continue }
+    Start-Sleep -Milliseconds $delay
+    try { $daemon.Kill() } catch {}
+    Start-Sleep -Milliseconds 2500
+    $k = ([regex]::Matches((Log-Text), 'tab \d+ = session ')).Count
+    Write-Host "INFO try ${try}: the daemon was ended $delay ms after the window began to open its tabs; $k of $Rows tabs had opened"
+    if ($k -ge 1 -and $k -lt $Rows) { break }
+    $delay = if ($k -lt 1) { $delay * 2 } else { [Math]::Max(10, [int]($delay / 3)) }
+    End-Window
+    $k = -1
+}
+if ($k -lt 1) {
+    Bad "a daemon lost during a start" "not measured: in $Tries tries the daemon never ended with some but not all of the $Rows tabs open"
+} else {
+    $got = (Marks "last") -join ","
+    if ($got -eq $want) { Ok "a daemon lost after $k of $Rows tabs leaves the tab set whole" } else { Bad "a daemon lost during a start" "the tab set holds $(@(Marks 'last').Count) of $Rows rows after the daemon ended at tab $k ($got)" }
+    $got = (Marks "closed") -join ","
+    if ($got -eq "") { Ok "no row went to the closed tabs for a daemon that was lost" } else { Bad "closed tabs" "the closed tabs hold '$got' after the daemon was lost" }
+    if ($script:Gui -and -not $script:Gui.HasExited) { Ok "the window stays" } else { Bad "window" "the window closed with the daemon" }
+    End-Window
+    $script:Gui = Start-Window
+    $n = Wait-Settled 2
+    $got = (Marks "last") -join ","
+    if ($n -eq $Rows -and $got -eq $want) { Ok "the next start, with a new daemon, opens all $Rows rows" } else { Bad "the start after a lost daemon" "$n sessions run; the tab set holds $(@(Marks 'last').Count) of $Rows rows" }
+    End-Run
+}
+
+Seed @((Row "ok1"), (Row "gone" "$W\no-such-folder"), (Row "noprog" "$W\work" "$W\bin\no-such-program.exe"), (Row "ok2"))
+$script:Gui = Start-Window
+$n = Wait-Settled
+$got = (Marks "last") -join ","
+if ($n -eq 2 -and $got -eq "ok1,ok2") { Ok "rows that cannot open leave the set once the start is done; the others run" } else { Bad "rows that cannot open" "$n sessions run; the tab set holds '$got', not 'ok1,ok2'" }
+$got = (Marks "closed") -join ","
+if ($got -eq "gone,noprog") { Ok "the rows that did not open are kept in the closed tabs, the first on top" } else { Bad "closed tabs" "the closed tabs hold '$got', not 'gone,noprog'" }
+if ((Log-Text) -match '2 tab\(s\) did not open; kept in the closed tabs') { Ok "the log says how many tabs did not open" } else { Bad "log" "no line says that 2 tabs did not open" }
+End-Run
+Total "startup-tabset (Windows)"
+exit (Get-HaettyFailed)

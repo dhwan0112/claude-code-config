@@ -553,7 +553,7 @@ impl Win {
                 pane: 0,
                 width: None,
             };
-            if self.open_saved_remote(&saved) {
+            if self.open_saved_remote(&saved) == super::app_remote::Reopened::Opened {
                 self.close_fleet();
                 self.select(self.tabs.len() - 1);
             } else {

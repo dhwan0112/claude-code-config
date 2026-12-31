@@ -1,5 +1,35 @@
 # Changelog
 
+## After 0.13.0, on `windows/2026-12-31-startup-tabset`, not released: a start that stops midway keeps the tab set
+
+**Fixed: a window whose start ended after some of its tabs came back with only those tabs, and the start after that
+had no copy of the others** (record `docs/history/2026-12-31-startup-tabset.md`). In 0.11.0, 0.12.2 and 0.13.0 too.
+No protocol change; the files of a tab set are as they were.
+- A window wrote the tab set `last` each time a tab opened, also while it restored the tabs of the run before. A
+  start that ended at the third of twelve tabs (a kill, a crash, the power) left three rows; the next start restored
+  three and copied those three over `previous`.
+- **Now a window writes nothing while its start runs.** The one save of a start is at its end; until then the files
+  hold the rows of the run before. After the start, every opened, closed, renamed or moved tab is saved as before.
+- **A tab that cannot open is kept**: a row whose folder is gone, whose program does not start or whose host is no
+  longer set up goes to the closed tabs (the first on top), and the hint place says `N tab(s) did not open: kept
+  under "Reopen a closed tab"`. Before, it was passed over with a line in the log and was gone after the next start.
+  A row passed over because its conversation is already open is not one of these. The list holds 20.
+- **A daemon lost while the tabs open changes no file**: no save, no row to the closed tabs; the next start has the
+  whole set of the run before. Before, the tabs that had opened were saved as the set.
+- A saved window that cannot start as a window of its own, whose tabs open in the first window, leaves the set only
+  after the first window has saved them.
+- After a start that was cut, the daemon still runs the sessions that start had opened; the next start gives each to
+  its row and opens the rest. Two rare cases can show a tab twice when the next start follows within seconds; the
+  record names them.
+- New `scripts/e2e/windows/startup-tabset.ps1`: ends a window, and then the daemon, partway through a start of 24
+  rows and reads the files and the daemon's sessions after it and after the next start; a start with a row whose
+  folder is gone and one whose program does not exist. 11 checks pass; on `1732a6e9` 8 of them fail. The record has
+  both runs.
+- A window whose start ended with a daemon that did not answer does not save its tabs for as long as it lives (the
+  hint place says so once, the log keeps it); the next start restores the set of the run before.
+- Not checked: Linux (the code is shared; no Linux run), a daemon that is alive but does not answer, a remote row, a
+  saved window that does not start.
+
 ## After 0.13.0, on `main`, not released: Backspace inside a Hangul syllable (Windows)
 
 **Fixed: a key the IME took was also sent to the program** (the person's report of 2026-12-29: "백스페이스도 조금 이상함

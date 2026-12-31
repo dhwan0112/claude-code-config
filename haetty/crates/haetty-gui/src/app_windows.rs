@@ -183,6 +183,15 @@ pub(super) struct StartPlan {
     pub(super) closes_exited: bool,
     pub(super) hints: bool,
     pub(super) notes: Vec<String>,
+    pub(super) drops: Vec<String>,
+}
+
+pub(super) fn saves_now(opened: bool, shutting_down: bool, daemon_lost: bool) -> bool {
+    opened && !shutting_down && !daemon_lost
+}
+
+pub(super) fn kept_closed(unopened: &[SavedTab]) -> Vec<SavedTab> {
+    unopened.iter().rev().cloned().collect()
 }
 
 fn running(s: &SessionInfo) -> bool {
@@ -424,6 +433,7 @@ impl Win {
             closes_exited: false,
             hints: true,
             notes: vec![],
+            drops: vec![],
         };
         match start {
             Start::Fresh { .. } => plan.closes_exited = true,
@@ -447,9 +457,7 @@ impl Win {
                         }
                         Err(e) => {
                             log::warn!("window {} did not start: {e}; its tabs open here", w.row.id);
-                            if let Err(d) = tabsets::drop_window(&tabsets::dir(), LAST, &w.row.id) {
-                                log::warn!("tab set last: window {} not dropped: {d}", w.row.id);
-                            }
+                            plan.drops.push(w.row.id.clone());
                             plan.notes.push(format!("window {} did not start; its tabs opened here", w.row.id));
                             plan.extra
                                 .extend(w.tabs.iter().zip(mine).filter(|(_, m)| m.is_none()).map(|(t, _)| t.clone()));
@@ -820,6 +828,62 @@ mod tests {
 
     fn ids(v: &[SessionInfo]) -> Vec<&str> {
         v.iter().map(|s| s.id.as_str()).collect()
+    }
+
+    #[test]
+    fn a_window_saves_its_tabs_only_once_its_start_is_done() {
+        assert!(saves_now(true, false, false));
+        assert!(!saves_now(false, false, false), "a start that stops after some tabs must not shorten the set");
+        assert!(!saves_now(true, true, false));
+        assert!(!saves_now(true, false, true));
+        assert!(!saves_now(false, true, true));
+    }
+
+    #[test]
+    fn the_rows_that_did_not_open_are_kept_with_the_first_one_on_top() {
+        let rows = vec![tab("a", "cmd.exe", "/gone"), tab("b", "no-such-program", "/w")];
+        let names = |v: &[SavedTab]| v.iter().map(|t| t.name.clone()).collect::<Vec<_>>();
+        assert_eq!(names(&kept_closed(&rows)), ["b", "a"], "pushed last, the first row ends on top");
+        assert!(kept_closed(&[]).is_empty());
+        let dir = haetty_testkit::run_dir("windows-kept-closed");
+        tabsets::push_closed(&dir, tab("closed by hand", "cmd.exe", "/w")).unwrap();
+        for t in kept_closed(&rows) {
+            tabsets::push_closed(&dir, t).unwrap();
+        }
+        let closed = tabsets::load(&dir, tabsets::CLOSED).unwrap();
+        assert_eq!(names(&closed), ["a", "b", "closed by hand"]);
+    }
+
+    #[test]
+    fn a_start_saves_at_its_end_only_and_drops_a_window_only_after_that_save() {
+        let src = include_str!("app.rs").replace("\r\n", "\n");
+        let f = &src[src.find("    fn end_start(&mut self").unwrap()..];
+        let f = &f[..f.find("\n    }\n").unwrap()];
+        let at = |what: &str| f.find(what).unwrap_or_else(|| panic!("end_start has no {what}"));
+        assert!(at("if lost {") < at("kept_closed("), "nothing is kept or saved when the daemon was lost");
+        let lost = &f[at("if lost {")..at("kept_closed(")];
+        assert!(lost.contains("return;") && !lost.contains("save_last") && !lost.contains("opened = true"));
+        assert!(f.contains("let doubt = refused || !unopened.is_empty();"));
+        assert!(f.contains("self.client.is_lost() || (doubt && self.client.list_sessions().is_err())"));
+        assert!(at("kept_closed(") < at("push_closed("));
+        assert!(at("push_closed(") < at("self.save_last();"));
+        assert!(at("self.windows.opened = true;") < at("self.save_last();"), "the save at the end must pass the rule");
+        assert!(
+            at("self.save_last();") < at("drop_window("),
+            "a window leaves the set only after this one holds its tabs"
+        );
+        let start = &src[src.find("    fn start_tabs(&mut self").unwrap()..];
+        let start = &start[..start.find("\n    fn end_start(").unwrap()];
+        assert_eq!(start.matches("self.end_start(refused, &unopened, &plan.drops);").count(), 1);
+        assert_eq!(start.matches("refused = true;").count(), 2, "a reattach that fails makes the start ask the daemon");
+        for early in ["self.save_last()", "self.save_window()", "self.windows.opened = true", "drop_window("] {
+            assert!(!start.contains(early), "start_tabs itself must not {early}");
+        }
+        let plan = include_str!("app_windows.rs").replace("\r\n", "\n");
+        let plan = &plan[plan.find("    pub(super) fn start_plan(").unwrap()..];
+        let plan = &plan[..plan.find("\n    }\n").unwrap()];
+        assert!(plan.contains("plan.drops.push(w.row.id.clone());"));
+        assert_eq!(plan.matches("drop_window(").count(), 1, "only a window with no tabs is dropped before the start");
     }
 
     #[test]

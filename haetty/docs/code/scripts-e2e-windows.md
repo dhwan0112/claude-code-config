@@ -850,6 +850,34 @@ $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File start-folder.ps1 -E
   wins over a shortcut-like start; a restored tab opens in its own folder.
 - Exit code: the number of failed checks; the run folder stays when there is one.
 
+### `scripts/e2e/windows/startup-tabset.ps1`
+
+A start that stops midway, and rows that cannot open (record `docs/history/2026-12-31-startup-tabset.md`; no Linux
+counterpart yet). Runs while the PC is in use: every window is on a desktop of its own, and no key or pointer input
+is sent.
+
+```text
+$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File startup-tabset.ps1 -Exe C:\...\haetty.exe
+```
+
+- Seeds `last.tsv` with `-Rows` rows (24), each `cmd.exe /d /k rem tN` in the run's `work` folder; the last argument
+  is the row's mark, which `Marks` reads back from a set's file (names are recomputed, arguments are not).
+- The cut: starts the window, waits for the log line `opening tabs at a`, sleeps a delay and ends the window by its
+  held handle. `status --json` then gives k, the sessions that start had opened. With k = 0 the delay doubles, with
+  k = all rows it is cut to a third, up to `-Tries` (6) times, each from a fresh seed and a fresh daemon. No try with
+  0 < k < all is a failed check ("not measured"), never a pass.
+- Checks after the cut: `last.tsv` holds all rows. Then a second start, awaited from its own `opening tabs at a` line in
+  the log until the count of running sessions is the same three times 1 s apart: that count is the number of rows; `previous.tsv` holds all rows; `last.tsv`
+  holds all rows.
+- The lost daemon: the same seed and wait, then the daemon named in the log line `daemon N listening on` is ended
+  by its held handle after a delay; k is the count of `tab N = session` lines in the log, and the delay is adjusted
+  as above. Checks: `last.tsv` holds all rows; `closed.tsv` holds none; the window is still there. The window is
+  then ended and started again, with a new daemon: as many sessions as rows, and `last.tsv` holds all rows.
+- A last run from a fresh seed of four rows, the second with a folder that does not exist and the third with a
+  program that does not exist: two sessions run and `last.tsv` holds the other two rows; `closed.tsv` holds the two,
+  the earlier row on top; the log says that 2 tabs did not open.
+- Exit code: the number of failed checks; the run folder stays when there is one.
+
 ### `scripts/e2e/windows/firehose.ps1`
 
 CLI responsiveness (`status --json`) under sustained stdout flood (Linux `firehose.sh`, which counts nothing; all 7
