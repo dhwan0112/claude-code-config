@@ -824,7 +824,7 @@ impl SettingsPanel {
                     let v = &self.update;
                     let (label, value): (String, String) = match u {
                         Up::Current => ("Version".into(), v.current.clone()),
-                        Up::Note => ("Rolled back".into(), v.note.clone().unwrap_or_default()),
+                        Up::Note => ("Last update".into(), v.note.clone().unwrap_or_default()),
                         Up::Latest => ("New version".into(), v.latest.clone().unwrap_or_default()),
                         Up::Remains => ("Still running".into(), v.remains.clone().unwrap_or_default()),
                         Up::Daemon => ("Daemon".into(), v.daemon.clone().unwrap_or_default()),
@@ -1270,6 +1270,29 @@ mod tests {
 
     fn select_up(p: &mut SettingsPanel, u: Up) {
         p.sel = p.items().iter().position(|i| *i == Item::Update(u)).unwrap();
+    }
+
+    fn panel_text(p: &mut SettingsPanel, cols: usize) -> String {
+        let g = Greys::from(Rgb { r: 200, g: 200, b: 200 }, Rgb { r: 20, g: 20, b: 20 });
+        let mut grid = vec![vec![Cell::default(); cols]; 30];
+        p.draw(&mut grid, g, &mut fake());
+        grid.iter().map(|r| r.iter().map(|c| c.text.as_str()).collect::<String>() + "\n").collect()
+    }
+
+    #[test]
+    fn the_note_of_a_failed_rollback_does_not_say_that_it_rolled_back() {
+        let mut p = update_panel(None);
+        let mut v = p.update.clone();
+        v.note =
+            Some("the rollback failed: use the \"Roll back to\" row below; the new version did not stay up".into());
+        v.rollback = Some("0.4.0-aaaaaaaaaaaa".into());
+        p.set_update(v);
+        let shown = panel_text(&mut p, 120);
+        let at = |what: &str| shown.lines().position(|l| l.contains(what)).unwrap_or_else(|| panic!("{what}: {shown}"));
+        let line = shown.lines().nth(at("the rollback failed")).unwrap();
+        assert!(line.contains("Last update") && !line.contains("Rolled back"), "{line}");
+        assert!(line.contains("use the \"Roll back to\" row below"), "{line}");
+        assert!(at("Roll back to 0.4.0-aaaaaaaaaaaa") > at("the rollback failed"), "the row is below: {shown}");
     }
 
     #[test]

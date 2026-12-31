@@ -377,6 +377,12 @@ now taken out only when the tab's program is `claude`. A tab set saved before th
 - A new version that really cannot start is rolled back as before: at the next start after its counted start has ended
   unconfirmed, already while its error message is still open, and two minutes after a first start that never came up
   and never ended.
+- **A rollback that fails is told** (found by reading; it was silent), after "Restart now" and at the start of a new
+  version that did not stay up: the reason goes to the log, and the note in the settings panel says that it failed and
+  which row below it goes back by hand, without a path of this computer. The note's label is now "Last update"; it was
+  "Rolled back", also when the rollback had failed. A failed rollback by hand no longer shows a path either, and a single
+  executable rolled back by hand is not put back once more when that version ends at its start. Record
+  `docs/history/2026-12-31-rollback-failure.md`.
 - This reaches you when the new version has this change, also from 0.11.0. For an update to 0.13.0 or older, the README's
   "Updating from 0.11.0, 0.12.x or 0.13.0" has the order by hand.
 
