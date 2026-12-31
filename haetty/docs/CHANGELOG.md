@@ -9,7 +9,8 @@ says what to do: a key in ssh-agent, the shell of a haetty tab, or `ssh HOST` on
 install` with its input handed over and its output redirected. A jump host's `ssh` can still ask there, so the first
 `ssh` of each command ends after 60 seconds, and for `wait worker` when `--timeout` is over. In a tab `ssh` asks as
 before. If `SSH_ASKPASS` is set with `SSH_ASKPASS_REQUIRE=force`, or `prefer` and `DISPLAY`, your own dialog is still
-used. Linux is as before.
+used. Without any console and output (a scheduled task) the command ends without a message box; the log says that it
+happened. Linux is as before.
 
 **Changed:** a host that only takes a password can be used with these commands from a tab only; without a terminal they
 waited for ever before. A remote link that stops at the host key now says "the host key is not the known one, or not

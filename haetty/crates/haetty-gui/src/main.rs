@@ -675,7 +675,11 @@ fn exit_with(msg: &str, code: i32) -> ! {
     {
         if !windows_console(code != 0) {
             if !std_handle_valid(code != 0) {
-                message_box(msg);
+                if remote_install::SSH_COULD_NOT_ASK.load(std::sync::atomic::Ordering::Relaxed) {
+                    log::warn!("an ssh that could not ask ended this command (exit {code})");
+                } else {
+                    message_box(msg);
+                }
             }
             std::process::exit(code);
         }

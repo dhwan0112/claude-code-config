@@ -167,12 +167,6 @@ for a build beside your stable one use `HAETTY_INSTANCE=dev haetty …`.
     one pane with `1/2`; Claude Code redraws once per act, not on every event. Real mouse: a click into the other pane
     only focuses it, a selection stays inside its pane, the wheel scrolls the pane under the pointer.
 
-47. [new, 2026-12-31: not run] **An ssh that cannot ask** (Windows; record `history/2026-12-31-ssh-no-terminal.md`; a
-    dev build of that branch). In a tab, with a host that asks for a password or a passphrase: `haetty handoff --summary
-    FILE --to new-tab --host HOST` asks in the tab, and the same line with `< NUL` ends within seconds and says to use
-    ssh-agent or a tab. If you log in with a security key: the `< NUL` line with a key that only wants a touch (expected:
-    it works after the touch) and with one that wants a PIN (expected: refused with that text). Note down what happens.
-
 #### C. Windows 11 (and 10 where noted)
 
 Items 18–23 (name and icon, migration, the Korean IME, keys and HiDPI, a real account, the status line without
@@ -188,6 +182,18 @@ Git Bash) moved for stage PW to [history/2026-11-19-pm.md](history/2026-11-19-pm
     `minimum-contrast = 3` makes dark blue text white.
     In Claude Code, `/theme` → "Dark mode (ANSI colors only)": its screen
     then uses the theme's colours.
+
+47. [new, 2026-12-31: not run] **An ssh that cannot ask** (a `HAETTY_INSTANCE=dev` release build of
+    `windows/2026-12-31-ssh-no-terminal`; record `history/2026-12-31-ssh-no-terminal.md`). Start its window from
+    PowerShell with that build's own file by its full path: `$env:HAETTY_INSTANCE = "dev"; & "<the build's
+    folder>\haetty.exe"`. In a PowerShell tab of that window `(Get-Command haetty).Source` must name a file in the dev
+    build's run folder, not the installed haetty; if it does not, stop here. That file is the console program which
+    lets ssh ask in the tab; the build's own path would not. Then, with a host that asks for a password or a
+    passphrase: `haetty handoff --summary FILE --to new-tab --host HOST` asks in the tab, and
+    `cmd /c "haetty handoff --summary FILE --to new-tab --host HOST < NUL"` ends within seconds and says to use
+    ssh-agent or a tab. If you log in with a security key: the `< NUL` line with a key that only wants a touch
+    (expected: it works after the touch) and with one that wants a PIN (expected: refused with that text). Note down
+    what happens.
 
 # Messages between machines (R8)
 

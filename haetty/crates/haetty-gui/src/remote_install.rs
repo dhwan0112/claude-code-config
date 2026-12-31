@@ -373,6 +373,8 @@ pub(crate) struct Answer {
 
 pub(crate) const FIRST_LIMIT: Duration = Duration::from_secs(60);
 
+pub(crate) static SSH_COULD_NOT_ASK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 pub(crate) fn ssh(host: &str, cmd: &str, input: Option<&[u8]>) -> Result<Answer, String> {
     ssh_with(host, cmd, input, Questions::WhereSeen { first: None })
 }
@@ -420,6 +422,12 @@ pub(crate) fn unseen_question(host: &str, limit: Duration) -> String {
     )
 }
 
+fn note_unasked(code: Option<i32>) {
+    if code.is_none_or(|c| c == 255) {
+        SSH_COULD_NOT_ASK.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
 fn ssh_with(host: &str, cmd: &str, input: Option<&[u8]>, questions: Questions) -> Result<Answer, String> {
     if cfg!(test) {
         panic!("a unit test reached the real ssh");
@@ -433,8 +441,9 @@ fn ssh_with(host: &str, cmd: &str, input: Option<&[u8]>, questions: Questions) -
     c.stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() }).stdout(Stdio::piped()).stderr(Stdio::piped());
     match limit {
         Some(limit) if unasked => {
-            let a = run_until(c, host, input, limit)?.ok_or_else(|| unseen_question(host, limit))?;
-            Ok(Answer { unasked, ..a })
+            let a = run_until(c, host, input, limit)?;
+            note_unasked(a.as_ref().map(|a| a.code));
+            Ok(Answer { unasked, ..a.ok_or_else(|| unseen_question(host, limit))? })
         }
         Some(limit) => run_limited(c, host, input, limit),
         None => {
@@ -443,6 +452,9 @@ fn ssh_with(host: &str, cmd: &str, input: Option<&[u8]>, questions: Questions) -
                 let _ = si.write_all(bytes);
             }
             let o = child.wait_with_output().map_err(|e| format!("{host}: ssh: {e}"))?;
+            if unasked {
+                note_unasked(o.status.code());
+            }
             Ok(Answer {
                 code: o.status.code().unwrap_or(-1),
                 out: String::from_utf8_lossy(&o.stdout).into_owned(),

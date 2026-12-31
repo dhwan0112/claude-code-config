@@ -60,14 +60,14 @@ public static class FakeSsh {
     string all = string.Join(" ", a);
     if (Path.GetFileNameWithoutExtension(Environment.GetCommandLineArgs()[0]).ToLowerInvariant() == "scp") { Note("scp"); return 0; }
     string cmd = a.Length > 0 ? a[a.Length - 1] : "";
+    if (Array.IndexOf(a, "-G") >= 0) { Console.Write("user t\nhostname 127.0.0.1\nport 22\n"); return 0; }
     Batch = all.Contains("BatchMode=yes");
     if (cmd == "as-jump") { Note("jump"); Password(); return 255; }
-    if (Array.IndexOf(a, "test-j") >= 0) {
+    if (Array.IndexOf(a, "test-y") >= 0) {
       Note("through a jump");
       var s = new System.Diagnostics.ProcessStartInfo(Environment.GetCommandLineArgs()[0], "as-jump"); s.UseShellExecute = false;
       var j = System.Diagnostics.Process.Start(s); j.WaitForExit(); return j.ExitCode;
     }
-    if (Array.IndexOf(a, "-G") >= 0) { Console.Write("user t\nhostname 127.0.0.1\nport 22\n"); return 0; }
     if (cmd.Contains("uname -sm")) { Note("uname"); Console.Write("Linux x86_64\nglibc 99.0\n"); return 0; }
     if (cmd.Contains("cat-file -e")) {
       Note("task check");
@@ -176,10 +176,13 @@ public static class QuietOthers {
   [DllImport("user32.dll")] static extern bool EnumDesktopWindows(IntPtr d, P p, IntPtr l);
   [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr w);
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr w, out uint p);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassNameW(IntPtr w, System.Text.StringBuilder s, int n);
+  public static string Seen = "";
   public static int Count(string desktop, int gui) {
+    Seen = "";
     IntPtr d = OpenDesktopW(desktop, 0, false, 0x10000000); if (d == IntPtr.Zero) return -1;
     int n = 0;
-    EnumDesktopWindows(d, delegate(IntPtr w, IntPtr l) { uint p; GetWindowThreadProcessId(w, out p); if (IsWindowVisible(w) && p != (uint)gui) n++; return true; }, IntPtr.Zero);
+    EnumDesktopWindows(d, delegate(IntPtr w, IntPtr l) { uint p; GetWindowThreadProcessId(w, out p); if (IsWindowVisible(w) && p != (uint)gui) { n++; var c = new System.Text.StringBuilder(128); GetClassNameW(w, c, 128); string o = "gone"; try { o = System.Diagnostics.Process.GetProcessById((int)p).ProcessName; } catch (Exception) { } Seen += c + " of " + o + "; "; } return true; }, IntPtr.Zero);
     CloseDesktop(d); return n;
   }
 }
@@ -215,13 +218,15 @@ function Empty-Tab([string]$Why) {
     Start-Sleep 3
     $others = [QuietOthers]::Count((Quiet-Desktop), $script:Gui.Id)
     Check ($t -and (Body $t) -eq "" -and (Ran-Count "uname") -eq $u) "$Why, install: the tab stays empty and no ssh is started" $t
-    if ($others -eq 0) { Ok "$Why, install: no message box" } else { Bad "$Why, install: a window beside haetty's" "$others" }
+    if ($others -eq 0) { Ok "$Why, install: no message box" } else { Bad "$Why, install: a window beside haetty's" "${others}: $([QuietOthers]::Seen)" }
     foreach ($k in @("task", "task check", { Open-Task }), @("transfer", "transfer check", { Open-Transfer })) {
         $n = Ran-Count $k[1]; $p = Ran-Count "password of 2 characters"
         $t = New-Tab $k[2]
         [void](Wait-For { (Ran-Count $k[1]) -gt $n })
         Keys "pw{ENTER}" 1500
         Check ($t -and (Body $t) -eq "" -and (Ran-Count $k[1]) -eq $n + 1 -and (Ran-Count "password of 2 characters") -eq $p) "$Why, $($k[0]): the tab stays empty and takes no answer" $t
+        $others = [QuietOthers]::Count((Quiet-Desktop), $script:Gui.Id)
+        if ($others -eq 0) { Ok "$Why, $($k[0]): no message box" } else { Bad "$Why, $($k[0]): a window beside haetty's" "${others}: $([QuietOthers]::Seen)" }
     }
 }
 
@@ -241,9 +246,9 @@ try {
     $port = (Get-Content -LiteralPath "$W\srv\port" -Raw).Trim()
 
     Write-Lf "$W\fake\version.txt" "$(Run-Haetty @('--version'))`n"
-    Write-Lf "$W\ssh_config" "Host test-r`n  HostName 127.0.0.1`nHost test-x`n  HostName 127.0.0.1`nHost test-j`n  HostName 127.0.0.1`n"
+    Write-Lf "$W\ssh_config" "Host test-r`n  HostName 127.0.0.1`nHost test-x`n  HostName 127.0.0.1`nHost test-y`n  HostName 127.0.0.1`n"
     Write-Lf "$W\s.md" "a summary`n"
-    Write-Lf "$W\cfg\config" "update-url = https://localhost:$port/r`nssh-host.test-r.daemon = yes`nssh-host.test-x.daemon = yes`nssh-host.test-j.daemon = yes`nobserve-new-tabs = true`nrestore-tabs = false`nsidebar = hide`ntransfer-tool = scp`n"
+    Write-Lf "$W\cfg\config" "update-url = https://localhost:$port/r`nssh-host.test-r.daemon = yes`nssh-host.test-x.daemon = yes`nssh-host.test-y.daemon = yes`nobserve-new-tabs = true`nrestore-tabs = false`nsidebar = hide`ntransfer-tool = scp`n"
     Write-Lf "$W\a.txt" "one`n"
     [void](RepoGit "$W\home\projects\repo" init -q -b main)
 
@@ -261,8 +266,8 @@ try {
     $wait = "haetty wait worker any --host test-r --timeout 60"
     $waitShort = "haetty wait worker any --host test-r --timeout 5"
     $brief = "haetty task new --title x --brief - --host test-r"
-    $jump = "haetty handoff --summary $W\s.md --to new-tab --host test-j"
-    $waitJump = "haetty wait worker any --host test-j --timeout 5"
+    $jump = "haetty handoff --summary $W\s.md --to new-tab --host test-y"
+    $waitJump = "haetty wait worker any --host test-y --timeout 5"
     $noTerminal = "ssh could not ask here (no terminal). Log in with a key in ssh-agent, or run this in the shell of a haetty tab"
     Typed $shell $check "bridge" "remote check" "test-x: the password was read (test)"
     Typed $shell $handoff "task check" "handoff --host" "handed over (test)"
@@ -272,7 +277,7 @@ try {
     No-Terminal $shell $waitShort "version" "wait worker --host" "test-r: the login was refused $noTerminal."
     No-Terminal $shell $brief "task check" "task new --host with the brief from a pipe" "$noTerminal with ``--brief FILE`` in place of the pipe." 45 "type $W\s.md |"
     No-Terminal $shell $waitJump "jump" "wait worker --timeout 5 through a jump host that asks" "timed out after 5 s:" 15
-    No-Terminal $shell $jump "jump" "handoff through a jump host that asks" "test-j: no answer within 60 s." 75
+    No-Terminal $shell $jump "jump" "handoff through a jump host that asks" "test-y: no answer within 60 s." 75
     Keys "cls{ENTER}" 500
 
     Palette "SSH: connect"; Start-Sleep 1

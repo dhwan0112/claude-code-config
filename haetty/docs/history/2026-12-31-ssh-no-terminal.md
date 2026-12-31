@@ -49,6 +49,19 @@ with `CREATE_NO_WINDOW`, looked at after 6 s:
   decides whether anybody can see a question.
 - A changed host key: haetty shows ssh's last line, not its first, which is a row of `@`.
 
+## Script on Windows
+
+`tab-programs.ps1`, windowed builds on a desktop of their own. The program of `23918991`: 27 passed, 10 failed, all ten
+of them the new cases without a terminal. This branch: 41 passed, 0 failed.
+
+Two faults of the script itself came out first: its fake ssh played the jump host also for `ssh -G`, which only reads
+the configuration, and the jump host's name came first in the list of hosts, so the task case took it.
+
+The script then showed a fault of this branch: without any console and without a standard error (a scheduled task, or a
+tab that runs the windowed program itself) the command, which used to wait for ever, now ended in a message box, and a
+box holds a scheduled task until somebody closes it. It now ends without one, as `asks::gate` does, and writes one line
+without host or text to the log. Other errors there keep their box.
+
 ## Not checked
 
 A security key (touch, PIN) with BatchMode, and a real remote machine: `docs/person-checks.md` 47.
