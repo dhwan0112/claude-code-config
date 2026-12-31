@@ -526,6 +526,8 @@ const SCALE_WAIT: Duration = Duration::from_millis(300);
 struct Win {
     #[cfg(windows)]
     tray: Option<crate::balloon::Tray>,
+    #[cfg(windows)]
+    _pinned: Option<crate::taskbar::Pinned>,
     window: Rc<Window>,
     renderer: Box<dyn Renderer>,
     layout: Layout,
@@ -784,6 +786,8 @@ impl App {
             chrome::attributes(attrs, theme.background, theme.foreground).with_decorations(deco == Decorations::Native);
         let chrome = Chrome::new(theme.background, theme.foreground);
         let window = Rc::new(el.create_window(attrs).map_err(|e| format!("window: {e}"))?);
+        #[cfg(windows)]
+        let pinned = crate::taskbar::Pinned::of(&window, &crate::updater::form());
         window.set_ime_allowed(true);
         window.set_ime_purpose(ImePurpose::Terminal);
         let scale = window.scale_factor();
@@ -818,6 +822,8 @@ impl App {
         let mut win = Win {
             #[cfg(windows)]
             tray: crate::balloon::Tray::new(&window),
+            #[cfg(windows)]
+            _pinned: pinned,
             window,
             renderer,
             layout,
@@ -3329,6 +3335,9 @@ impl Win {
         if ev.state == ElementState::Pressed && self.cfg.selection_clear_on_typing && !input::is_modifier(code) {
             self.clear_selection();
         }
+        if self.desk_raw_key(&raw) {
+            return;
+        }
         if self.view_blocks(ev.state == ElementState::Pressed && !input::is_modifier(code)) {
             return;
         }
@@ -3370,10 +3379,10 @@ impl Win {
                     }
                     Some(Pick::Dispatch(i)) => {
                         let note = match self.dispatch_pick.get(i).cloned() {
-                            Some(h) if crate::dispatchstate::update(|s| s.lift(&h)) => {
-                                format!("dispatch to {} is on again", crate::hosts::short(&h))
+                            Some(h) => {
+                                let saved = crate::dispatchstate::change(|s| s.lift(&h));
+                                crate::dispatchstate::lift_note(crate::hosts::short(&h), &saved)
                             }
-                            Some(h) => format!("{}: no mark to lift", crate::hosts::short(&h)),
                             None => "no host chosen".to_string(),
                         };
                         self.recompose();
@@ -3558,7 +3567,12 @@ impl Win {
                     p.query.push_str(&text);
                     p.selected = 0;
                     self.recompose();
-                } else if self.transfer_text(&text) || self.git_text(&text) || self.diff_keys() || self.sidebar_keys() {
+                } else if self.transfer_text(&text)
+                    || self.git_text(&text)
+                    || self.diff_keys()
+                    || self.sidebar_keys()
+                    || self.desk_commit(&text)
+                {
                 } else if !text.is_empty()
                     && self.tab().exited.is_none()
                     && !self.focused_empty()
@@ -4160,11 +4174,15 @@ impl ApplicationHandler<UserEvent> for App {
                 }
                 win.update_link_hover();
                 win.gear_pointer();
+                win.desk_moved();
                 if !win.strip_motion() && !win.panel_motion() && !win.select_motion() && win.mouse_tracking() {
                     win.mouse_event(MouseAction::Motion, win.held.first().copied());
                 }
             }
             WindowEvent::MouseInput { state, button, .. } => {
+                if win.desk_button(button, state) {
+                    return;
+                }
                 let Some(b) = input::mouse_button(button) else { return };
                 let action = match state {
                     ElementState::Pressed => {
@@ -4282,6 +4300,9 @@ impl ApplicationHandler<UserEvent> for App {
                 }
             }
             WindowEvent::MouseWheel { delta, .. } => {
+                if win.desk_wheel(delta) {
+                    return;
+                }
                 let n = win.wheel.notches(delta, win.layout.cell.height);
                 if n != 0 {
                     let (wheel_col, wheel_row) = win.pointer();
@@ -4321,6 +4342,7 @@ impl ApplicationHandler<UserEvent> for App {
                         win.tab_resize_end();
                     }
                 }
+                win.desk_input_sync();
                 if !win.focused_empty() {
                     win.handle().focus(f);
                 }

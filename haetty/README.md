@@ -445,6 +445,7 @@ keybind = ctrl+shift+n=new_tab
 | `ssh-host.NAME.command` | what `c` on the Hosts screen and `haetty ssh --claude NAME` run on the host NAME, through its login shell (file only, one line per host) | `claude` |
 | `ssh-host.NAME.daemon` | whether haetty may run its own daemon on the host NAME through `haetty bridge` (remote tabs, `haetty remote check NAME`); nothing of haetty is ever started on a host without `yes`, such as an HPC login node (file only, one line per host) | `no` |
 | `ssh-host.NAME.desktop` | whether the Hosts screen offers the desktop of the host NAME: one more row, `desktop`, right under its host row, and Enter on it opens the machine's screen in a tab, view only (no key and no mouse is sent to it); the host also needs `daemon = yes`, and it is the person at that machine who consents to the sharing (file only, one line per host) | `no` |
+| `ssh-host.NAME.desktop-input` | whether this window may send keys and mouse to the desktop of the host NAME once you turn input on for a desk with Ctrl+Shift+I (stage RD2); `no` hides the chord for that host. It is one of two switches: the machine shown must also have `desktop-input = on` in its own file, and a permission question or a working Claude Code session there refuses input (file only, one line per host) | `no` |
 | `ssh-host.NAME.shell` | the login shell of the SSH host NAME, which runs the command that starts `haetty bridge` there: `posix` (sh, bash, zsh: Linux, macOS), `cmd` or `powershell` (a Windows host with Windows' own OpenSSH server, whose default shell is cmd; its remote tabs then run `cmd.exe` or `powershell.exe` there instead of `/bin/sh`) (file only, one line per host) | `posix` |
 | `ssh-host.NAME.dispatch` | whether `haetty task new --host auto` and `haetty handoff --host auto` may choose the SSH host NAME (it also needs `daemon = yes`); `--host any:NAME,…` names its hosts and does not need it (file only, one line per host) | `no` |
 | `ssh-host.NAME.max-workers` | how many running workers the SSH host NAME may have before `haetty task new --host any:…` and `haetty handoff --host any:…` leave it out of the choice: a number from 1, or `none` (the choice only; a task sent to NAME by name is never refused for it) (file only, one line per host) | `none` |
@@ -457,6 +458,7 @@ keybind = ctrl+shift+n=new_tab
 | `opencode-events` | `off` / `on` — on a machine that runs the daemon, and only with `programs = on` too: read OpenCode's event stream on 127.0.0.1 (`GET /api/event`, never another address) to mark the tab that runs OpenCode in the folder the event names. haetty sends no password: OpenCode's server answers 401 when it wants one, and the stream then stays off until the daemon starts again (file only) | `off` |
 | `opencode-port` | the port of OpenCode's local server on 127.0.0.1: 49374 on Linux and macOS, 28894 on Windows (file only) | `49374` (Windows: `28894`) |
 | `tailnet-allow` | the node names (as Tailscale shows them, without the tailnet suffix) that may connect, separated by commas or spaces, or `NAME=STABLEID` to accept only the device with that StableID (`haetty tailnet allow NAME` writes it); a suffix `/view` (`NAME/view`, `NAME=STABLEID/view`) lets the device only watch, no suffix or `/input` also lets it type (`haetty tailnet allow NAME --view` or `--input`); empty accepts nobody, so a listener with no names is never used; within 30 s the running daemon closes the open connections of a device that is no longer listed, and of one whose entry no longer lets it type (file only) | empty: nobody |
+| `desktop-input` | `off` / `on` — on a machine that runs the daemon: let a window that has `ssh-host.NAME.desktop-input = yes` and that you armed with Ctrl+Shift+I inject keys and mouse into this machine's desktop (stage RD2). Only this machine's owner sets it, in this file; no message, window or command changes it. `off` stops all input within seconds and releases every key. Input is also refused while any session here has a permission question open or Claude Code is working (file only) | `off` |
 | `tailnet-discover` | `off` / `on` — on: while the Fleet screen or the session browser is open (and again on `r` in Fleet, `R` in the browser), this window asks the devices of your own Tailscale user that are online and carry no tag, one connection each (at most 8 at a time, never ssh, never another user's device), whether they run haetty, and shows the ones that answer as machines with their sessions. Nothing is asked in the background or while neither screen is open. A device that refuses or does not answer is remembered with its reason and shown only by `haetty fleet --json` (file only) | `off` |
 | `mcp-task-repos` | the repositories a tool started as `haetty mcp --tasks NAME` may make tasks in, separated by commas: absolute folders, each the top folder of a git repository (file only) | empty: no repository, so `haetty mcp --tasks` makes no task |
 | `git-github-hosts` | more host names the `gh` tool serves (GitHub Enterprise), separated by commas, for the Git screen's hubs column (key H); github.com needs no entry (file only) | empty: the Git screen's hubs column knows github.com only |
@@ -1430,9 +1432,16 @@ never writes it, never handles a key, password or passphrase, never turns on age
   host that command reaches `cmd.exe` as one argument quoted the way Windows programs read theirs, so a double quote
   in it arrives as `\"`, which `cmd.exe` does not read as a quote: write it without double quotes there, or use
   `powershell`. A Windows host
-  behind a POSIX sshd (MSYS, Cygwin) has no `/bin/sh` for a remote tab either: not served. A Windows host is
-  bridge-only: `haetty remote install` installs only on Linux x86_64 and refuses any other host (a Windows host: `a Windows host
-  is reached by the bridge only: nothing is installed`), so install haetty on a Windows host yourself. On Windows, when haetty has no console of its own, `haetty remote check` runs ssh without a
+  behind a POSIX sshd (MSYS, Cygwin) has no `/bin/sh` for a remote tab either: not served. `haetty remote install`
+  installs on Linux x86_64, and on a Windows host (Windows 10 1809 or later, x86_64) with Windows' own OpenSSH and
+  `ssh-host.NAME.shell = cmd` or `powershell`: it copies the release into `%LOCALAPPDATA%\Programs\haetty\<version>-
+  <commit>\` and sets the `current` junction there only when there is none (or with `--activate`, which also changes
+  the version that host's Start-menu haetty starts). It never elevates, and leaves `PATH`, the Start menu and the
+  registry alone. A daemon that a remote tab starts on a Windows host over ssh runs with the key login's token: its
+  tabs have no Windows credentials (no Credential Manager for an https git remote, no network shares), and the
+  person's own window on that host joins the same daemon while it runs; on an administrator account it runs elevated,
+  and that window may not reach it (not yet checked on a real host). With `shell = posix` on such a host the install
+  stops and names the setting. On Windows, when haetty has no console of its own, `haetty remote check` runs ssh without a
   window and so cannot ask a passphrase, a password or a host key: it gives up after 30 s and says to connect once
   with `ssh HOST` in a terminal, or to use ssh-agent.
 - **The remote shell** gets `COLORTERM=truecolor` and `TERM_PROGRAM=haetty` without any server setting: haetty's
@@ -1675,10 +1684,29 @@ pwsh -ExecutionPolicy Bypass -File \\wsl.localhost\Ubuntu\home\<you>\projects\cl
   active version — the one fixed path: the installer adds it to the user
   `PATH` (`-NoPath` to skip) and creates the Start menu shortcut "haetty" →
   `current\haetty.exe` (`-NoShortcut` to skip). Pin haetty from the Start
-  menu or from a running window: the pin keeps `current\haetty.exe`, so it
-  follows updates and rollbacks (the AppUserModelID is the same in every
-  version, and the shortcut carries it, so Windows ties a haetty window to
-  the shortcut).
+  menu: that pin keeps `current\haetty.exe`, so it follows updates and
+  rollbacks.
+- **A pin that opens an old version.** A pin made from a running window can
+  hold the folder of the version that was running
+  (`…\haetty\0.11.0-…\haetty.exe`); updates never change it. Two things
+  help from the version after 0.13.0 on:
+  - a haetty started from an older version's folder starts
+    `current\haetty.exe` in its place when `current` is a newer version. It
+    stays on its own version after a rollback, when it is started from a
+    terminal or by another haetty window, and while a daemon that it can use
+    runs or may run (your tabs are there; a session left without a window
+    keeps that daemon up too);
+  - a window tells Windows to start `current\haetty.exe` when it is pinned
+    (not checked with a real pin yet).
+
+  A pin of 0.13.0 or older keeps opening that version, because its program
+  does not have this. To correct such a pin by hand (not tried yet): right-click
+  the pinned icon, right-click "haetty" in the list that opens, Properties,
+  and set Target to
+  `%LOCALAPPDATA%\Programs\haetty\current\haetty.exe`. Do not unpin and
+  pin the window that this old pin opened: the new pin would hold the old
+  folder again. Do not delete the old version's folder while the pin still
+  points into it.
 - Rolling back: `-Activate <version>` re-points the junction (by hand:
   `cmd /c rmdir %LOCALAPPDATA%\Programs\haetty\current` then
   `New-Item -ItemType Junction -Path …\current -Target …\<version>`;

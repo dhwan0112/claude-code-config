@@ -8,7 +8,7 @@ use haetty_core::{
 use serde::{Deserialize, Serialize};
 
 pub const MAGIC: [u8; 4] = *b"CCTM";
-pub const VERSION: u32 = 39;
+pub const VERSION: u32 = 40;
 pub const MAX_FRAME: usize = 32 << 20;
 
 pub type SessionId = String;
@@ -423,6 +423,11 @@ pub enum ClientMsg {
     DesktopClose {
         desk: crate::desktop::DeskId,
     },
+    DesktopInput(haetty_desktop::input::Arm),
+    DesktopKey(haetty_desktop::input::Key),
+    DesktopPointer(haetty_desktop::input::Pointer),
+    DesktopButton(haetty_desktop::input::Button),
+    DesktopWheel(haetty_desktop::input::Wheel),
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -1010,6 +1015,10 @@ pub enum DaemonMsg {
         desk: crate::desktop::DeskId,
         reason: String,
     },
+    DesktopInputState {
+        desk: crate::desktop::DeskId,
+        state: haetty_desktop::input::InputState,
+    },
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -1481,7 +1490,7 @@ mod tests {
         let HelloOf24::Hello { version, .. } = read_msg::<HelloOf24>(&mut &buf[..]).unwrap();
         assert_eq!(version, VERSION, "a daemon of version 24 reads the version of a new Hello and refuses it");
 
-        for older in [25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37] {
+        for older in [25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 39] {
             let mut buf = vec![];
             let hello = ClientMsg::Hello {
                 magic: MAGIC,
@@ -1494,7 +1503,7 @@ mod tests {
             assert_eq!(
                 read_hello(&mut &buf[..]).unwrap(),
                 HelloRead::Version(older),
-                "0.8.0 (25), T1·P-R1 (26), R3 (27), TS (28), FL (29), R8 (30), D1 (31), DF3 (32), TV2's branch before main (33), G5 with TV2 (34), RD1 (35), RD2 (36), programs (37) and the remote desktop ({VERSION}) refuse each other"
+                "0.8.0 (25), T1·P-R1 (26), R3 (27), TS (28), FL (29), R8 (30), D1 (31), DF3 (32), TV2's branch before main (33), G5 with TV2 (34), RD1 (35), RD2 (36), programs (37), the remote desktop's view (39) and its input ({VERSION}) refuse each other"
             );
         }
 
@@ -1583,8 +1592,25 @@ mod tests {
     }
 
     #[test]
-    fn the_protocol_of_the_remote_desktop_after_programs_is_39() {
-        assert_eq!(VERSION, 39);
+    fn the_protocol_of_the_remote_desktop_input_is_40_with_the_view_at_39() {
+        assert_eq!(VERSION, 40);
+    }
+
+    #[test]
+    fn the_input_messages_come_last_and_a_39_peer_cannot_read_them() {
+        let key =
+            ClientMsg::DesktopKey(haetty_desktop::input::Key { desk: "d".into(), keysym: 0x61, code: 30, down: true });
+        let bytes = postcard::to_stdvec(&key).unwrap();
+        let close = postcard::to_stdvec(&ClientMsg::DesktopClose { desk: "d".into() }).unwrap();
+        assert!(bytes[0] > close[0], "the input variants are appended after DesktopClose");
+        let state =
+            DaemonMsg::DesktopInputState { desk: "d".into(), state: haetty_desktop::input::InputState::Granted };
+        let closed =
+            postcard::to_stdvec(&DaemonMsg::DesktopClosed { desk: "d".into(), reason: String::new() }).unwrap();
+        assert!(postcard::to_stdvec(&state).unwrap()[0] > closed[0]);
+        let mut buf = vec![];
+        write_msg(&mut buf, &key).unwrap();
+        assert_eq!(read_msg::<ClientMsg>(&mut &buf[..]).unwrap(), key);
     }
 
     #[test]

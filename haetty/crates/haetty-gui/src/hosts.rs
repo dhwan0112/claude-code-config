@@ -811,6 +811,7 @@ mod tests {
             ("remote.rs", "bridge_command", "remote::check hides it; the window starts it on a console of its own"),
             ("tailnet_setup.rs", "run_systemctl", "systemctl, Linux only: the command returns before it on Windows"),
             ("titlebar.rs", "run", "Linux only"),
+            ("updater.rs", "start_with_my_arguments", "haetty.exe, a program with a window of its own"),
             ("updater.rs", "relaunch", "haetty.exe, a program with a window of its own"),
             ("updater.rs", "restart_after_close", "haetty.exe, a program with a window of its own"),
             ("updater.rs", "old_daemon_note", "haetty.exe, a program with a window of its own, its output read"),
