@@ -57,7 +57,7 @@ fn after_check(misses: u8, found: bool) -> (u8, bool) {
 }
 
 fn watched(m: ProgramMark) -> bool {
-    matches!(m.source, ProgramSource::Hooks | ProgramSource::Events)
+    m.program == ProgramKind::Agy || matches!(m.source, ProgramSource::Hooks | ProgramSource::Events)
 }
 
 fn hook_kind(prefix: &str) -> Option<ProgramKind> {
@@ -66,6 +66,7 @@ fn hook_kind(prefix: &str) -> Option<ProgramKind> {
 
 fn osc_kind(app: Option<StatusApp>) -> Option<ProgramKind> {
     match app {
+        Some(StatusApp::Antigravity) => Some(ProgramKind::Agy),
         Some(StatusApp::OpenCode) => Some(ProgramKind::OpenCode),
         Some(StatusApp::Other) | None => None,
     }
@@ -152,6 +153,11 @@ impl Daemon {
         let Some(s) = self.sessions.get(sid).filter(|s| s.claude.is_none()) else { return };
         let step = programs::osc_step(status);
         let Some(kind) = osc_target(status.app, step, s.info.program_mark) else { return };
+        let known = s.info.program_mark.is_some_and(|m| m.program == kind);
+        if kind == ProgramKind::Agy && !known && !s.info.pid.is_some_and(|root| runs(kind, &procs::tree(root))) {
+            log::debug!("session {sid}: an agy status, but no agy runs on this computer in that tab");
+            return;
+        }
         self.apply_program(sid, kind, ProgramSource::Osc, step, now_ms());
     }
 
@@ -277,15 +283,17 @@ mod tests {
     }
 
     #[test]
-    fn only_hooks_and_events_marks_are_watched() {
+    fn marks_that_no_end_report_clears_are_watched() {
+        assert!(watched(mark(ProgramKind::Agy, ProgramSource::Osc).unwrap()));
         assert!(watched(mark(ProgramKind::Codex, ProgramSource::Hooks).unwrap()));
         assert!(watched(mark(ProgramKind::OpenCode, ProgramSource::Events).unwrap()));
         assert!(!watched(mark(ProgramKind::OpenCode, ProgramSource::Osc).unwrap()));
     }
 
     #[test]
-    fn a_record_that_names_opencode_targets_it() {
+    fn a_record_that_names_its_program_targets_it() {
         let step = Step::Set(ProgramState::Working);
+        assert_eq!(osc_target(Some(StatusApp::Antigravity), step, None), Some(ProgramKind::Agy));
         assert_eq!(osc_target(Some(StatusApp::OpenCode), step, None), Some(ProgramKind::OpenCode));
         assert_eq!(osc_target(Some(StatusApp::Other), step, None), None);
     }

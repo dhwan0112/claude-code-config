@@ -1014,7 +1014,7 @@ is each program's own hooks or output; haetty reads nothing else.
 
 | Row | Claude | agy | Codex | OpenCode | Grok / Cursor |
 |---|---|---|---|---|---|
-| state and time | its own hooks and status line | hooks (`haetty program-hook agy`) | hooks (`haetty program-hook codex`) | OSC 7501 (and the optional event stream) | not shown: only recognised by the tab's program name (the colour mark) |
+| state and time | its own hooks and status line | OSC 7501 (agy 1.6.7), or hooks (`haetty program-hook agy`) | hooks (`haetty program-hook codex`) | OSC 7501 (and the optional event stream) | not shown: only recognised by the tab's program name (the colour mark) |
 | model | yes (model and effort, from its status line) | `modelName` of every hook, or a `model` field that is a string; without one, `--model` of the tab's `agy`. When an execution mode is shown, the effort follows the model in brackets | `model` of every hook | no | no |
 | mode | only `bypass permissions` | an execution mode from the hook (`mode`, `approvalMode`, `permissionMode`, `toolPermission`, `permission_mode`) or from `--mode` / `--dangerously-skip-permissions` of the tab's `agy` (with both on the command line, `dangerously-skip-permissions` is shown, whichever comes first); without one, the effort: the hook's `effort`, the tag at the end of `modelName` (`(High)`, `-medium`) or `--effort` of the tab's `agy` (`none`, `low`, `medium`, `high`, `xhigh`, `extra` or `max`; another word there is not shown) | `permission_mode` of every hook | no | no |
 | commands | no (its Agents and Log sections show its work) | `CommandLine` (`commandLine`, `command`, `cmd`) in `toolCall.args` (or `tool_input`) of `run_command` and the shell tools (`bash`, `shell`, `local_shell`, `exec_command`; the tool is named by `toolCall.name` or `tool_name`), on `PreToolUse` and `PostToolUse`; `toolCall.id` (or `tool_use_id`) counts the two hooks of one call once | `tool_input.command` of the shell tool | no | no |
@@ -1052,6 +1052,14 @@ on the command line included, are not kept, shown or logged.
 
 #### agy
 
+agy 1.6.7 reports its state itself, with the OSC 7501 line that haetty understands (`app=antigravity`), from its start
+on: with `programs = on` a tab that runs agy shows `agy` and its state, and comes back on its conversation, with
+nothing added to agy's config (seen on macOS, 2027-01-01). Idle is `waits`, working is `working`, a question is `asks`.
+haetty takes the line only when an `agy` process runs in that tab on this computer. agy says "working" for about two
+seconds when it starts, so a turn of less than five seconds reported this way gives no "agy is waiting for you". The
+hooks below are needed only for an agy without that line, and for the model, the mode, and the last commands and files
+in the sidebar.
+
 agy has hooks, and `haetty program-hook agy` is the command they run (it is an observe-only reporter: it reads the
 hook's JSON on standard input, prints `{}` on standard output as agy's hook contract expects, always exits 0, and
 reports nothing to the daemon unless `programs = on`, the command runs inside a haetty tab and no Claude Code child
@@ -1081,9 +1089,9 @@ looked at in that run: a turn with tools, a second turn, and what agy logs about
 
 What shows: `SessionStart` is `waits`; `PreInvocation`, `PreToolUse`, `PostToolUse` and `PostInvocation` are `working`;
 `Stop` is `error` when it carries a non-empty `error`, `done` when `fullyIdle` is true, and `working` otherwise (agy
-continues by itself: `continuationActive`). **agy has no asking state here:** it has no hook for a permission question
+continues by itself: `continuationActive`). **agy has no asking state through its hooks:** it has no hook for a permission question
 (its status line knows one, but the status line also carries your account's email and quota, so haetty does not use
-it), so an agy tab never shows `?`, and `haetty wait event SESSION --permission` never ends on one. agy has no hook for
+it), so only the OSC 7501 line can show `?` on an agy tab. agy has no hook for
 its end: the state goes when the tab's program exits.
 
 What is never read: agy's transcript, conversations, settings and login files under `~/.gemini`, its status line, the
@@ -1110,7 +1118,7 @@ nothing is added to it: that tab comes back on that conversation, also when haet
 `--conversation ID` when two such tabs share a folder: haetty reads `-r` and `--resume` as Claude Code's words
 when it pairs saved tabs with running sessions, and can take one of the two for the other after a window is
 started again. An agy started for one prompt (`-p`) is started as
-it was. haetty knows that agy ran in a tab only through agy's hooks, so without the hook lines above a tab opens as
+it was. haetty knows that agy ran in a tab through agy's OSC 7501 line or its hooks; with neither, a tab opens as
 before, and so does a tab in which Codex or OpenCode also reported during that agy run (the hooks do not say which
 started which). Known limits: agy's help calls `--continue` "the most recent conversation" and does not say whether
 that is per folder, so two agy tabs of one folder continue the same conversation, and a tab may continue a
