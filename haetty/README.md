@@ -256,7 +256,8 @@ Ctrl+Shift+digit goes to haetty and not to the program in the tab (with the kitt
 
 #### Command keys on macOS
 
-`mac-keys` (Settings, Terminal; it applies at once) picks one of two sets on macOS. `command` (the default) is the table
+`mac-keys` (Settings, Terminal; it applies at once) picks one of two sets on macOS. On Linux and Windows the line is
+accepted without a message and does nothing, so one config file can serve all. `command` (the default) is the table
 below; every Ctrl+Shift key then goes to the program. `control` is the table above. Linux and Windows always have the
 table above.
 
@@ -1055,7 +1056,8 @@ on the command line included, are not kept, shown or logged.
 agy 1.6.7 reports its state itself, with the OSC 7501 line that haetty understands (`app=antigravity`), from its start
 on: with `programs = on` a tab that runs agy shows `agy` and its state, and comes back on its conversation, with
 nothing added to agy's config (seen on macOS, 2027-01-01). Idle is `waits`, working is `working`, a question is `asks`.
-haetty takes the line only when an `agy` process runs in that tab on this computer. agy says "working" for about two
+haetty takes the line only when an `agy` process runs in that tab on this computer, so an agy inside WSL or on another
+machine is not shown, nor one started under another name. agy says "working" for about two
 seconds when it starts, so a turn of less than five seconds reported this way gives no "agy is waiting for you". The
 hooks below are needed only for an agy without that line, and for the model, the mode, and the last commands and files
 in the sidebar.

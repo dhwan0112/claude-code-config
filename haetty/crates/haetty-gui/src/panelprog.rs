@@ -654,7 +654,12 @@ mod tests {
         fn gone(pid: u32, within: Duration) -> bool {
             let t0 = Instant::now();
             while t0.elapsed() < within {
-                if crate::wait::pid_ended(pid) == Ok(true) {
+                let ended = if cfg!(target_os = "linux") {
+                    std::fs::metadata(format!("/proc/{pid}")).is_err()
+                } else {
+                    crate::wait::pid_ended(pid) == Ok(true)
+                };
+                if ended {
                     return true;
                 }
                 thread::sleep(Duration::from_millis(20));

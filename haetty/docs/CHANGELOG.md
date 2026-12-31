@@ -8,8 +8,13 @@
 
 **New, with `programs = on`:** agy 1.6.7 is recognised from its own OSC 7501 report (`app=antigravity`), so an agy tab
 shows its name and state and comes back on its conversation without hook lines in agy's config. A tab is now wide
-enough for the program's short name, which is left out when the tab's name is the same word. Shared code; tried with a
-real agy on macOS only.
+enough for the program's short name (in a full bar the other tabs get narrower), which is left out when the tab's name is the same word. Shared code; tried with a
+real agy on macOS only. An agy turn shorter than five seconds reported this way gives no notice; an agy in WSL, on
+another machine or started under another name is not recognised.
+
+**Changed, all platforms:** a `keybind` line with an unknown action is reported and leaves the key as it was; it used to
+take the key's default away. An OSC 7501 `clear` that names agy no longer clears an OpenCode mark. The time beside a
+program's state goes on when a hook and OSC 7501 report the same state.
 
 **Fixed, macOS:** a window closed while maximized came back smaller than its content, which cut off the sidebar and
 the last lines; it now comes back maximized.
