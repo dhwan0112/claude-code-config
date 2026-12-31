@@ -207,6 +207,16 @@ fn tool_words(program: &str, arg: &str) -> Option<String> {
     Some(format!("{out}{err}"))
 }
 
+pub fn rsync_here() -> bool {
+    static USABLE: OnceLock<bool> = OnceLock::new();
+    transfer::rsync_here(crate::hosts::on_path("rsync"))
+        && (cfg!(any(test, not(target_os = "macos")))
+            || *USABLE.get_or_init(|| {
+                let version = tool_words("rsync", "--version").and_then(|t| transfer::rsync_version(&t));
+                version.is_some_and(|v| v >= transfer::RSYNC_WITH_INFO)
+            }))
+}
+
 pub fn versions() -> transfer::Versions {
     static SEEN: OnceLock<transfer::Versions> = OnceLock::new();
     *SEEN.get_or_init(|| {
@@ -674,7 +684,7 @@ pub fn cli(c: &transfer::Cli, cfg: &crate::config::Config, mut input: Option<&mu
         Err(code) => return code,
     };
     let setting = c.tool.unwrap_or(cfg.transfer_tool);
-    let tool = transfer::choose(setting, transfer::rsync_here(crate::hosts::on_path("rsync")), shell, answer.rsync);
+    let tool = transfer::choose(setting, rsync_here(), shell, answer.rsync);
     println!("tool: {}", tool.name());
     let next = match c.dir {
         transfer::Dir::Send => transfer::send_next(&answer, &from),
@@ -904,8 +914,7 @@ mod tests {
         assert!(took >= GRACE && took < GRACE + Duration::from_secs(3), "{took:?}");
         for pid in listed {
             haetty_testkit::wait_until("the group ended", Duration::from_secs(5), || {
-                std::fs::read_to_string(format!("/proc/{pid}/stat"))
-                    .map_or(true, |s| s.rsplit_once(')').is_some_and(|(_, r)| r.trim_start().starts_with(['Z', 'X'])))
+                crate::wait::pid_ended(pid) == Ok(true)
             });
         }
         let quick = Arc::new(AtomicBool::new(true));
@@ -934,10 +943,7 @@ mod tests {
             let r = wait_cancellable(&mut child, "sh", Duration::from_secs(30), &AtomicBool::new(true), group);
             assert_eq!(r, Err("cancelled".into()));
             assert!(t0.elapsed() < Duration::from_secs(2), "{:?}", t0.elapsed());
-            let gone = || {
-                std::fs::read_to_string(format!("/proc/{grandchild}/stat"))
-                    .map_or(true, |s| s.rsplit_once(')').is_some_and(|(_, r)| r.trim_start().starts_with(['Z', 'X'])))
-            };
+            let gone = || crate::wait::pid_ended(grandchild) == Ok(true);
             if group {
                 haetty_testkit::wait_until("the grandchild ended with the group", Duration::from_secs(5), gone);
             } else {
