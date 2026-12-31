@@ -1372,9 +1372,11 @@ fn main() {
     let restarting = restart.is_some();
     let exit_code = app.exit_code;
     drop(app);
+    let openings = std::thread::spawn(app::end_openings);
     if let Some(r) = restart {
         updater::restart_after_close(r);
     }
+    let _ = openings.join();
     if let Err(e) = ran {
         fatal(&format!("event loop: {e}"));
     }

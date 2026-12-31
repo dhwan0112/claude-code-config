@@ -1,5 +1,15 @@
 # Changelog
 
+## After 0.13.0, not on `main` yet: a remote host that stops answering holds the window less
+
+**Fixed: while a connected remote host did not answer, the window took no keys for seconds, again and again, with
+nothing done by the person** (seen in a real window; the cause found by reading). The sidebar's questions to every host
+waited for another question's answer, also with a local tab in front, and the log of a remote tab was asked for on the
+window's own thread. Both no longer wait. Opening a tab on such a host does not hold the window either: the tab says
+`HOST: opening the tab` until the host answers or 10 seconds are over. When haetty is closed in that time, the window
+closes at once and the process stays for up to 11 seconds, to close the session that the host was making. The Sessions
+screen and the diff view can still wait. Record `docs/history/2026-12-31-remote-no-stall.md`.
+
 ## After 0.13.0, not on `main` yet: the old window after Restart now
 
 **Fixed: after "Restart now" the old window stayed on the screen, frozen, until its process ended**: about 10 seconds

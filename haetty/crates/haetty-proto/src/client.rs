@@ -106,7 +106,8 @@ impl Shared {
 pub struct Client {
     shared: Arc<Shared>,
     replies: Receiver<DaemonMsg>,
-    request: Mutex<u32>,
+    request: Mutex<()>,
+    number: std::sync::atomic::AtomicU32,
     syncs: Mutex<u32>,
     pub daemon_pid: u32,
     pub role: Role,
@@ -156,7 +157,15 @@ impl Client {
         let (rtx, rrx) = unbounded();
         let sh = shared.clone();
         std::thread::Builder::new().name("haetty-client-reader".into()).spawn(move || reader_loop(reader, sh, rtx))?;
-        Ok(Client { shared, replies: rrx, request: Mutex::new(0), syncs: Default::default(), daemon_pid, role })
+        Ok(Client {
+            shared,
+            replies: rrx,
+            request: Mutex::new(()),
+            number: Default::default(),
+            syncs: Default::default(),
+            daemon_pid,
+            role,
+        })
     }
 
     pub fn open_desktop(
@@ -209,6 +218,10 @@ impl Client {
         self.shared.send(msg)
     }
 
+    fn next_number(&self) -> u32 {
+        self.number.fetch_add(1, std::sync::atomic::Ordering::Relaxed).wrapping_add(1)
+    }
+
     fn syncs(&self) -> std::sync::MutexGuard<'_, u32> {
         self.syncs.lock().unwrap_or_else(|p| p.into_inner())
     }
@@ -251,17 +264,14 @@ impl Client {
     }
 
     pub fn query(&self, query: crate::query::Query) -> io::Result<u32> {
-        let mut g = self.request.lock().unwrap_or_else(|p| p.into_inner());
-        *g = g.wrapping_add(1);
-        let req = *g;
+        let req = self.next_number();
         self.send(&ClientMsg::Query { req, query })?;
         Ok(req)
     }
 
     pub fn ask(&self, query: crate::query::Query, timeout: Duration) -> io::Result<crate::query::Answer> {
-        let mut g = self.request.lock().unwrap_or_else(|p| p.into_inner());
-        *g = g.wrapping_add(1);
-        let req = *g;
+        let _g = self.request.lock().unwrap_or_else(|p| p.into_inner());
+        let req = self.next_number();
         self.shared.awaited.lock().unwrap_or_else(|p| p.into_inner()).push(req);
         let r = self.send(&ClientMsg::Query { req, query }).and_then(|()| {
             self.wait_reply(timeout, |m| match m {
@@ -280,9 +290,8 @@ impl Client {
         pid: u32,
         start: u64,
     ) -> io::Result<Result<crate::wire::EndSignal, String>> {
-        let mut g = self.request.lock().unwrap_or_else(|p| p.into_inner());
-        *g = g.wrapping_add(1);
-        let req = *g;
+        let _g = self.request.lock().unwrap_or_else(|p| p.into_inner());
+        let req = self.next_number();
         self.send(&ClientMsg::EndProcess { req, session: session.to_owned(), origin, pid, start })?;
         self.wait_reply(Duration::from_secs(5), |m| match m {
             DaemonMsg::ProcessEnd { req: r, result } if r == req => Some(result),
@@ -414,9 +423,8 @@ impl Client {
     }
 
     fn post(&self, p: Post) -> io::Result<Result<u64, String>> {
-        let mut g = self.request.lock().unwrap_or_else(|p| p.into_inner());
-        *g += 1;
-        let req = *g;
+        let _g = self.request.lock().unwrap_or_else(|p| p.into_inner());
+        let req = self.next_number();
         self.send(&ClientMsg::SendMessage {
             req,
             from: p.from.map(str::to_owned),
@@ -468,9 +476,8 @@ impl Client {
     }
 
     pub fn cancel_message(&self, id: u64) -> io::Result<Result<u64, String>> {
-        let mut g = self.request.lock().unwrap_or_else(|p| p.into_inner());
-        *g += 1;
-        let req = *g;
+        let _g = self.request.lock().unwrap_or_else(|p| p.into_inner());
+        let req = self.next_number();
         self.send(&ClientMsg::CancelMessage { req, id })?;
         self.message_result(req)
     }
@@ -510,9 +517,8 @@ impl Client {
     }
 
     pub fn create(&self, spec: CreateSpec) -> io::Result<SessionId> {
-        let mut g = self.request.lock().unwrap_or_else(|p| p.into_inner());
-        *g += 1;
-        let req = *g;
+        let _g = self.request.lock().unwrap_or_else(|p| p.into_inner());
+        let req = self.next_number();
         self.send(&ClientMsg::Create { req, spec })?;
         self.created(req, CREATE_LIMIT)
     }
@@ -542,9 +548,8 @@ impl Client {
     }
 
     pub fn create_held(&self, spec: CreateSpec, by: &str) -> io::Result<SessionId> {
-        let mut g = self.request.lock().unwrap_or_else(|p| p.into_inner());
-        *g += 1;
-        let req = *g;
+        let _g = self.request.lock().unwrap_or_else(|p| p.into_inner());
+        let req = self.next_number();
         self.send(&ClientMsg::CreateHeld { req, spec, by: by.to_owned() })?;
         self.created(req, CREATE_LIMIT)
     }
@@ -1167,6 +1172,54 @@ mod late_answers {
         c.disconnect();
     }
 
+    #[test]
+    fn a_question_that_only_sends_does_not_wait_for_one_that_waits() {
+        let (heard, asked) = std::sync::mpsc::channel();
+        let c = host(move |mut s| {
+            while let Ok(m) = read_msg::<ClientMsg>(&mut s) {
+                let _ = heard.send(m);
+            }
+        });
+        std::thread::scope(|on| {
+            let waiting = on.spawn(|| c.list_sessions());
+            let first = asked.recv_timeout(Duration::from_secs(10)).unwrap();
+            assert!(matches!(first, ClientMsg::ListSessions), "the other thread waits now");
+            let start = Instant::now();
+            let a = c.query(crate::query::Query::ListTasks).unwrap();
+            let b = c.query(crate::query::Query::ListTasks).unwrap();
+            let took = start.elapsed();
+            assert!(took < Duration::from_secs(2), "the question waited {took:?} for another one's answer");
+            assert_ne!(a, b);
+            for want in [a, b] {
+                let got = asked.recv_timeout(Duration::from_secs(10)).unwrap();
+                assert!(matches!(got, ClientMsg::Query { req, .. } if req == want), "whole and in order");
+            }
+            assert!(waiting.join().unwrap().is_err(), "the silent host never answered");
+        });
+    }
+
+    #[test]
+    fn questions_from_many_threads_arrive_whole_and_each_with_its_own_number() {
+        let (heard, asked) = std::sync::mpsc::channel();
+        let c = host(move |mut s| {
+            while let Ok(ClientMsg::Query { req, .. }) = read_msg::<ClientMsg>(&mut s) {
+                let _ = heard.send(req);
+            }
+        });
+        std::thread::scope(|on| {
+            for _ in 0..4 {
+                on.spawn(|| {
+                    for _ in 0..200 {
+                        c.query(crate::query::Query::ListTasks).unwrap();
+                    }
+                });
+            }
+        });
+        let mut got: Vec<u32> = (0..800).map(|_| asked.recv_timeout(Duration::from_secs(10)).unwrap()).collect();
+        got.sort_unstable();
+        assert_eq!(got, (1..=800).collect::<Vec<u32>>());
+    }
+
     fn waits_for_its_own_answer_after_a_late_one(call: impl FnOnce(&Client) -> bool) {
         let c = host(|mut s| {
             let mut n = 0;
@@ -1334,9 +1387,7 @@ mod late_created {
     }
 
     fn request(client: &Client) -> u32 {
-        let mut g = client.request.lock().unwrap();
-        *g += 1;
-        *g
+        client.next_number()
     }
 
     #[test]
