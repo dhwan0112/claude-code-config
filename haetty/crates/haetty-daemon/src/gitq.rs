@@ -115,7 +115,7 @@ fn base(state_dir: &Path, config_dir: &Path, session_folders: &[String]) -> List
     out
 }
 
-type Paths = (Instant, Vec<Option<String>>);
+type Paths = (Instant, Option<Vec<Option<String>>>);
 
 #[derive(Default)]
 pub struct Cache {
@@ -136,20 +136,23 @@ impl Cache {
             g.get(top).filter(|(at, _)| now.duration_since(*at) < LISTED_FOR).map(|(_, v)| v.clone())
         };
         if let Some(v) = fresh {
-            return Ok(v);
+            return v.ok_or_else(|| OUT_OF_TIME.into());
         }
         self.runs.fetch_add(1, Ordering::Relaxed);
-        let found: Vec<Option<String>> = run_for(top, &gitargs::WORKTREES, wait)?
-            .split(|&b| b == b'\n')
-            .filter_map(|l| l.strip_prefix(b"worktree "))
-            .map(|p| std::str::from_utf8(p).ok().map(str::to_string))
-            .collect();
+        let (at, found) = match run_for(top, &gitargs::WORKTREES, wait) {
+            Ok(out) => {
+                let paths = out.split(|&b| b == b'\n').filter_map(|l| l.strip_prefix(b"worktree "));
+                (now, Some(paths.map(|p| std::str::from_utf8(p).ok().map(str::to_string)).collect()))
+            }
+            Err(e) if e == OUT_OF_TIME => (Instant::now(), None),
+            Err(e) => return Err(e),
+        };
         let mut g = self.worktrees.lock().unwrap_or_else(|p| p.into_inner());
         g.retain(|_, (at, _)| now.duration_since(*at) < LISTED_FOR);
         if g.len() < MAX_REPOS {
-            g.insert(top.to_path_buf(), (now, found.clone()));
+            g.insert(top.to_path_buf(), (at, found.clone()));
         }
-        Ok(found)
+        found.ok_or_else(|| OUT_OF_TIME.into())
     }
 }
 
@@ -759,9 +762,9 @@ mod tests {
 
     const LONG: Waits = Waits { list: Duration::from_secs(120), git: Duration::from_secs(60) };
 
-    fn with_worktree(base_dir: &Path) -> Option<(PathBuf, PathBuf)> {
-        let a = repo(base_dir, "a")?;
-        let wt = base_dir.join("a-wt");
+    fn with_worktree(base_dir: &Path, name: &str) -> Option<(PathBuf, PathBuf)> {
+        let a = repo(base_dir, name)?;
+        let wt = base_dir.join(format!("{name}-wt"));
         assert!(sh(&a, &["worktree", "add", "-q", "-b", "side", &s(&wt)]));
         Some((a, std::fs::canonicalize(&wt).map(plain).unwrap()))
     }
@@ -769,7 +772,7 @@ mod tests {
     #[test]
     fn a_worktree_list_that_failed_is_asked_for_again_at_the_next_question() {
         let base_dir = haetty_testkit::run_dir("gitq-failed");
-        let Some((a, wt)) = with_worktree(&base_dir) else { return };
+        let Some((a, wt)) = with_worktree(&base_dir, "a") else { return };
         let seed = || Listed { tops: vec![a.clone()], ..Listed::default() };
         let cache = Cache::default();
         let head = a.join(".git").join("HEAD");
@@ -785,20 +788,40 @@ mod tests {
     }
 
     #[test]
+    fn a_list_that_ran_out_of_time_does_not_take_the_time_of_the_next_question() {
+        let base_dir = haetty_testkit::run_dir("gitq-slow");
+        let Some((slow, slow_wt)) = with_worktree(&base_dir, "slow") else { return };
+        let Some((sound, sound_wt)) = with_worktree(&base_dir, "sound") else { return };
+        let seed =
+            |tops: &[&PathBuf]| Listed { tops: tops.iter().map(|t| (*t).clone()).collect(), ..Listed::default() };
+        let cache = Cache::default();
+        assert!(expand(&cache, seed(&[&slow]), Waits { git: Duration::ZERO, ..LONG }).cut);
+        assert_eq!(cache.runs(), 1);
+        let next = expand(&cache, seed(&[&slow, &sound]), LONG);
+        assert_eq!(cache.runs(), 2, "the slow list was asked for again at once");
+        assert_eq!(next.tops, vec![slow, sound, sound_wt.clone()]);
+        assert!(next.cut, "the list still says that it is not whole");
+        assert_eq!(resolve(&s(&sound_wt), &next), Ok(sound_wt));
+        assert_eq!(resolve(&s(&slow_wt), &next), Err(NOT_LISTED));
+        haetty_testkit::remove_dir_all(&base_dir);
+    }
+
+    #[test]
     fn a_list_cut_by_time_says_time_limit_for_every_folder_it_does_not_hold() {
         let base_dir = haetty_testkit::run_dir("gitq-cut");
-        let Some((a, wt)) = with_worktree(&base_dir) else { return };
+        let Some((a, wt)) = with_worktree(&base_dir, "a") else { return };
         let Some(unlisted) = repo(&base_dir, "unlisted") else { return };
         let missing = base_dir.join("missing");
         let seed = || Listed { tops: vec![a.clone()], ..Listed::default() };
-        let cache = Cache::default();
         for waits in [Waits { list: Duration::ZERO, ..LONG }, Waits { git: Duration::ZERO, ..LONG }] {
+            let cache = Cache::default();
             assert!(expand(&cache, seed(), waits).cut);
             for dir in [s(&wt), s(&unlisted), s(&missing), "a".into(), format!("{}/../unlisted", s(&a))] {
                 assert_eq!(find(&cache, seed(), &dir, waits), Err(OUT_OF_TIME), "{dir}");
             }
             assert_eq!(find(&cache, seed(), &s(&a), waits), Ok(a.clone()), "a folder listed by itself needs no list");
         }
+        let cache = Cache::default();
         assert_eq!(find(&cache, seed(), &s(&wt), LONG), Ok(wt));
         assert_eq!(find(&cache, seed(), &s(&unlisted), LONG), Err(NOT_LISTED));
         assert_eq!(find(&cache, seed(), &s(&missing), LONG), Err(NOT_LISTED));
