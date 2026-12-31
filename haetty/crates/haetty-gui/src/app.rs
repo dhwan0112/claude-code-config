@@ -183,6 +183,12 @@ struct TabSpec {
     plain: bool,
 }
 
+impl TabSpec {
+    fn integrates(&self, setting: bool) -> bool {
+        setting && !self.plain
+    }
+}
+
 struct Tab {
     uid: crate::panes::TabId,
     session: RemoteSession,
@@ -1685,7 +1691,7 @@ impl Win {
             crate::config::home_folder(),
         )
         .map(|p| osc7_path(&p));
-        let integrated = !spec.plain && self.is_integrated(&spec.program);
+        let integrated = spec.integrates(self.is_integrated(&spec.program));
         let size = self.grid_for_new(integrated);
         let create = CreateSpec {
             program: spec.program.clone(),
@@ -1698,9 +1704,9 @@ impl Win {
             default_bg: rgb(self.theme.background),
             palette: self.theme.palette.iter().map(|c| rgb(*c)).collect(),
             cursor_color: self.theme.cursor_color.map(rgb),
-            claude_integration: self.claude_integration && !spec.plain,
+            claude_integration: spec.integrates(self.claude_integration),
             shell_integration: self.shell_integration,
-            ide_integration: self.ide_integration && !spec.plain,
+            ide_integration: spec.integrates(self.ide_integration),
             engine: self.engine.name().into(),
             program_status: self.program_status || self.programs,
         };
