@@ -258,6 +258,10 @@ pub fn conversations(held: &str, program: &str, args: &[String]) -> Vec<String> 
     held.into_iter().chain(named).collect()
 }
 
+pub fn conversation_now(held: &str, program: &str, args: &[String]) -> Option<String> {
+    conversations(held, program, args).into_iter().next()
+}
+
 fn same_conversation(t: &SavedTab, s: &SessionInfo) -> Option<bool> {
     if !t.conversation.is_empty() && !s.program_conversation.is_empty() {
         return Some(t.conversation == s.program_conversation);
@@ -375,7 +379,7 @@ pub fn conversation_open(t: &SavedTab, programs: bool, live: &[SessionInfo], own
         && (own.contains(&t.conversation)
             || live.iter().any(|s| {
                 s.state == SessionState::Running
-                    && conversations(&s.program_conversation, &s.program, &s.args).contains(&t.conversation)
+                    && conversation_now(&s.program_conversation, &s.program, &s.args).as_ref() == Some(&t.conversation)
             }))
 }
 
@@ -1481,6 +1485,13 @@ mod tests {
             assert!(conversation_open(t, true, &[], &["c-1".to_string()]), "one of the window's own tabs");
             assert!(!conversation_open(t, true, &[], none));
             assert!(!conversation_open(t, true, &[running("s1", "agy", &[], "c-2")], &["c-2".to_string()]));
+            assert!(
+                !conversation_open(t, true, &[running("s1", "agy", &["--conversation", "c-1"], "c-2")], none),
+                "an agy that was started on it and reports another one now has left it, as in the pairing"
+            );
+            assert_eq!(conversation_now("c-2", "agy", &["-r".to_string(), "c-1".to_string()]).as_deref(), Some("c-2"));
+            assert_eq!(conversation_now("", "agy", &["-r".to_string(), "c-1".to_string()]).as_deref(), Some("c-1"));
+            assert_eq!(conversation_now("", "bash", &["-r".to_string(), "c-1".to_string()]), None);
             assert!(
                 !conversation_open(t, true, &[running("s1", "bash", &["-r", "c-1"], "")], none),
                 "another program's -r is no conversation"

@@ -188,8 +188,9 @@ session list" has the wording). Three commits: the protocol, the daemon, the win
   `--conversation`). `as_row` gives a session paired through the session column the row's conversation too, so a row
   keeps its own session whatever that session reports now.
 - **Already open.** Asked of the raw session list and the window's own tabs, with the same conditions as the restore
-  itself (`programs` on, a local tab, the agent column, no Claude Code tab). A session counts when it reported the
-  id or, being agy, was started with it (a tab restored a moment ago has not reported yet).
+  itself (`programs` on, a local tab, the agent column, no Claude Code tab). A session counts when it reports the
+  id, or, being an agy that has reported none yet, was started with it (a tab restored a moment ago). One that was
+  started with the id and reports another now has left it, as in the pairing.
 - **The id haetty adds is not saved as the person's.** The tab remembers the id it was restored with; the save
   leaves out the words that name that id or the one held now. Otherwise a tab whose agy had ended would keep
   `--conversation ID` and be continued, against the rule that an agy that had ended is not.

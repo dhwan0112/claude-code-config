@@ -346,12 +346,12 @@ impl Tab {
         tabsets::agent_columns(self.agent_track, self.program_mark(), self.activity.as_ref())
     }
 
-    fn conversations(&self) -> Vec<String> {
+    fn conversation(&self) -> Option<String> {
         if self.exited.is_some() {
-            return vec![];
+            return None;
         }
         let held = self.activity.as_ref().and_then(|a| a.conversation.as_deref()).unwrap_or("");
-        tabsets::conversations(held, &self.spec.program, &self.spec.args)
+        tabsets::conversation_now(held, &self.spec.program, &self.spec.args)
     }
 
     fn shell_pid(&self) -> Option<u32> {
@@ -1600,7 +1600,7 @@ impl Win {
                     log::info!("tab set: no transcript for {:?}; starting a new conversation", t.name);
                 }
             }
-            let own: Vec<String> = self.tabs.iter().flat_map(Tab::conversations).collect();
+            let own: Vec<String> = self.tabs.iter().filter_map(Tab::conversation).collect();
             let open = tabsets::conversation_open(t, self.programs, &live, &own);
             let Some((args, resume_in_shell)) =
                 tabsets::with_agent_unless_open(t, self.programs, self.restore_claude, open, args, resume_in_shell)
@@ -5180,9 +5180,9 @@ mod tests {
             "an activity that holds only the conversation shows as none"
         );
         assert_eq!(agy.agent_columns(), ("agy".to_string(), "c1".to_string()));
-        assert_eq!(agy.conversations(), ["c1"], "what the already-open check asks of the window's own tabs");
+        assert_eq!(agy.conversation().as_deref(), Some("c1"), "what the already-open check asks of the window's tabs");
         agy.exited = Some(None);
-        assert_eq!((agy.agent_columns(), agy.conversations()), ((String::new(), String::new()), vec![]));
+        assert_eq!((agy.agent_columns(), agy.conversation()), ((String::new(), String::new()), None));
         let mut gone = tab("zsh", Some(ProgramKind::Codex));
         gone.activity = Some(ProgramActivity { commands: vec!["ls".into()], ..Default::default() });
         gone.exited = Some(Some(0));

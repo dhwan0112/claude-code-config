@@ -16,8 +16,9 @@ it on to the window and into the session list, where it goes exactly as far as a
   agy). So an `agy --conversation ID` typed into a shell still comes back as `agy --continue`; that is to be closed
   after the person's check 43.
 - A conversation that is already open is not opened a second time, as for Claude Code: a tab whose program is agy is
-  skipped, a shell tab opens with nothing typed into it. "Open" is a running session that reported the id or was
-  started with it, or one of the window's own tabs. This is the one change to what a saved shell tab runs.
+  skipped, a shell tab opens with nothing typed into it. "Open" is a running session, or one of the window's own
+  tabs, that reports the id, or that was started with it and has reported none yet. This is the one change to what a
+  saved shell tab runs.
 - When a window starts again, a saved tab is paired with the running session of its own conversation: the id the
   hooks gave, else the one the arguments name, in every spelling (`-r`, `--resume`, `--conversation`, with a space
   or `=`). Two agy tabs of one folder started as `agy -r 1` and `agy -r 2` are no longer taken for each other
