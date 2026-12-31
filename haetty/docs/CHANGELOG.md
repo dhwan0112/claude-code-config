@@ -23,6 +23,10 @@ change: the messages are the same, only how long the client waits for the first 
   an older one there waits as before. The wait on this side for the bridge's own answer has no limit, as before: it
   covers the login there, which may ask you something. `haetty remote check` without a window of its own still ends
   after its own 30 seconds first.
+- `haetty task new --host HOST`, `handoff --host` and `wait worker --host` run haetty on the other machine, which asks
+  its own daemon. What that haetty says when it fails is now shown as `HOST: …`, so the process number in "did not
+  answer" is not read as one of this machine. (Every failure the other side reports starts with the host's name now;
+  its output and the exit code are as before.)
 - Not changed: the connection of Claude Code's hooks and of the API proxy waits as before (a decision of its own). The
   tailnet connection already had its own 3 seconds.
 

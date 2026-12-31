@@ -181,9 +181,11 @@ pub fn relay(host: &str, a: &Answer) -> (String, i32) {
     if a.code == 255 {
         return (ssh_text(host, a), 255);
     }
-    let text = if a.code == 0 { a.out.trim_end() } else { a.err.trim_end() };
-    let text = if text.is_empty() { a.out.trim_end() } else { text };
-    (text.to_string(), a.code)
+    let said = a.err.trim_end();
+    if a.code != 0 && !said.is_empty() {
+        return (format!("{host}: {said}"), a.code);
+    }
+    (a.out.trim_end().to_string(), a.code)
 }
 
 pub fn task_new(n: &NewTask, host: &str) -> (String, i32) {
@@ -558,11 +560,23 @@ mod tests {
     }
 
     #[test]
-    fn the_remote_s_answer_is_relayed_as_it_is() {
+    fn the_remote_s_answer_is_relayed_and_what_it_said_when_it_failed_names_its_machine() {
         let a = |code, out: &str, err: &str| Answer { code, out: out.into(), err: err.into() };
         assert_eq!(relay("p", &a(0, "t1 on b\n", "")), ("t1 on b".into(), 0));
-        assert_eq!(relay("p", &a(1, "", "haetty task: x\n")), ("haetty task: x".into(), 1));
-        assert_eq!(relay("p", &a(124, "timed out after 5 s: worker t1 is verified\n", "")).1, 124);
+        assert_eq!(relay("p", &a(0, "t1 on b\n", "a warning\n")), ("t1 on b".into(), 0));
+        assert_eq!(relay("p", &a(1, "", "haetty task: x\n")), ("p: haetty task: x".into(), 1));
+        let silent = "haetty task: the daemon (process 4321) did not answer within 30 s. Nothing was ended.";
+        assert_eq!(
+            relay("p", &a(1, "", silent)),
+            (format!("p: {silent}"), 1),
+            "the number is a process of that machine, so the line starts with its name"
+        );
+        assert_eq!(
+            relay("p", &a(124, "timed out after 5 s: worker t1 is verified\n", "")),
+            ("timed out after 5 s: worker t1 is verified".into(), 124),
+            "a result on its output is the result, as it is"
+        );
+        assert_eq!(relay("p", &a(1, "half\n", "")), ("half".into(), 1));
         let (t, c) = relay("p", &a(255, "", "ssh: connect to host p port 22: Connection refused\n"));
         assert_eq!(c, 255);
         assert_eq!(t, "p: ssh failed (exit 255): ssh: connect to host p port 22: Connection refused");

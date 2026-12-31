@@ -78,6 +78,12 @@ long as it stayed like that.
 - A link stopped by this refusal is not tried again by itself, also after that machine's daemon has recovered: the
   person presses Enter on its line. That is how every `remote: ` refusal is treated; a retry for this one alone is
   not made here.
+- `task new --host`, `handoff --host` and `wait worker --host` do not go through a bridge: ssh runs haetty on the
+  other machine, that haetty asks its own daemon, and `hostrun::relay` showed what it wrote on its error output as it
+  was, so "the daemon (process N) did not answer" appeared here with a number of that machine and no host. `relay`
+  now puts `HOST: ` before what a failed remote command said on its error output. The output and the exit code are
+  untouched (a `wait` that timed out answers on its output with 124, and that line stays as it is). Found by the
+  second read, in the source; not run over a real ssh.
 - The two mixed pairs: a bridge with this change and a window without it get the same result, since the refusal is an
   ordinary `Refused` message that every version shows that way. A bridge without this change and a window with it stay
   as they were: the bridge waits without end and the attempt stays "connecting".
