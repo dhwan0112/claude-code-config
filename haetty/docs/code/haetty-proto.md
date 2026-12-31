@@ -131,7 +131,7 @@ Local transport (DESIGN.md §3.5): a Unix socket on Linux, a per-user named pipe
 - `Stream::shutdown` (or the last clone's drop) closes both directions of a TCP stream, and for `child` and `program` ends the program (`child`: by its PID; `program`: closes the input, then runs `end` once).
 - `Stream::tcp_shared` reads and writes one shared socket instead of clones: on Windows a read time limit belongs to the socket's handle, so a limit set on one clone does not hold for another.
 - `end_tcp` ends a socket: it shuts down both directions and, on Windows, cancels the socket's pending I/O (`CancelIoEx`), because `shutdown` there does not wake a blocked `recv`. A `tcp_shared` stream ends through it; `Stream::tcp` (the window's side) only shuts down.
-- `Stream::set_write_timeout` sets the write time limit of a `tcp_shared` stream's socket; any other stream answers `Unsupported`.
+- `Stream::set_read_timeout` and `Stream::set_write_timeout` set the time limits of a `tcp_shared` stream's socket; any other stream answers `Unsupported`. A read that waits already keeps the limit it began with, so `Client::over` lifts the read limit of the handshake after the welcome and before its reader thread starts.
 - `Stream::program` is for a program somebody else started (the PTY layer, on a console of its own).
 
 ### `crates/haetty-proto/src/wire.rs`

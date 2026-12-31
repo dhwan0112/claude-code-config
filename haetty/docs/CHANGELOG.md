@@ -1,5 +1,11 @@
 # Changelog
 
+## After 0.13.0, on `main`, not released: a slow first answer over the tailnet
+
+No protocol change, no screen. Record `docs/history/2027-01-01-tsway-read-limit.md`.
+- **The 3 s limit for a tailnet host's welcome can no longer cut the answer after it:** the first list of sessions has
+  its own 5 s. Found by reading the code and shown with a planted delay; nobody has reported a lost connection.
+
 ## After 0.13.0, on `main`, not released: tailnet links that misbehave (waiting item 38)
 
 The person's answer of 2026-12-29 ("전부 승인", the coordinator's item 87: (a) to (c) as recommended; (d) stays as it
