@@ -1001,7 +1001,7 @@ mod tests {
 
     #[test]
     fn a_session_s_program_starts_in_its_job_and_the_closed_console_ends_it() {
-        let mut s = start(&cmd("ping -n 60 127.0.0.1"), PtySize::cells(80, 24), &in_box(), Job::new()).unwrap();
+        let mut s = start(&cmd("ping -n 180 127.0.0.1"), PtySize::cells(80, 24), &in_box(), Job::new()).unwrap();
         let job = EndedWithTheTest(Some(s.pc.job.take().expect("the session keeps its job")));
         assert!(in_job(&s.child, job.job()), "the program is in the session's job");
         assert!(shows(s.reader, "TTL=", 120), "the program started ping, and ping writes its answers on the console");
@@ -1216,7 +1216,7 @@ mod tests {
         let dir = haetty_testkit::run_dir("grace-not-waited");
         let long = Duration::from_secs(60);
         let opts = PtyOptions { end_grace: Some(long), ..in_box() };
-        let mut s = start(&cmd("ping -n 60 127.0.0.1"), PtySize::cells(80, 24), &opts, Job::new()).unwrap();
+        let mut s = start(&cmd("ping -n 180 127.0.0.1"), PtySize::cells(80, 24), &opts, Job::new()).unwrap();
         assert!(shows(s.reader.try_clone().unwrap(), "TTL=", 120), "ping writes its answers on the console");
         let t0 = Instant::now();
         drop(s.pc);

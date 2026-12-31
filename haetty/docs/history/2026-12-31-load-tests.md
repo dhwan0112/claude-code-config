@@ -58,7 +58,8 @@ Two tests in other crates failed the same night, in whole runs only:
   needs a finished answer and then looks for the program's mark, and git waits for that program before it ends. A git
   that ran out of time is an error and fails the test, so heavy load can still fail it there. With
   `core.fsmonitor=false` taken out of `gitq` the test fails at Status, taken out of `gitview::tree` at Tree.
-- `ping` has 120 s now in both tests that wait for it. With a close that always waits the whole grace the test fails
+- `ping` has 120 s now in both tests that wait for it. It runs for 180 s (first 60 s, less than the wait; a second
+  reader saw it). With a close that always waits the whole grace the test fails
   ("nothing was waited for").
 - Under 4 threads per processor: the three `haetty-gui` tests passed (1 run), `gitq` 2 of 2, the `haetty-pty` test 1 of 1.
 - `cargo test --lib`: `haetty-daemon` 172 passed, `haetty-pty` 23 passed. Not run: Linux and macOS.
