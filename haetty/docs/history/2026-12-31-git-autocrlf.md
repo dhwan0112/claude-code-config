@@ -25,11 +25,12 @@ three failures found that one of them, and a rule in `gitpatch`, are faults of t
 - Whether git stores LF is asked of git (`hash-object` with and without its conversion), not worked out from the
   settings: attributes, `core.eol` and filters count too. If the two hashes differ, or git fails, the hunk is refused as
   before.
-- Two of the three tests set `core.autocrlf=false` in their own repository, since they compare whole files. The third,
-  a merge over local changes, does not: its reason is found because the product is fixed. It compares the kept file
-  without its line ends, because git itself changes them: before it refuses, `git merge` puts the local changes away
-  (`git stash create`) and back, and writes them with CRLF under `core.autocrlf=true`. Seen with git alone; the text
-  stays.
+- It is asked with `hash-object -w`: without `-w` git does not look at `core.safecrlf`, so with `core.safecrlf=true` one
+  hunk was taken of a file that `git add` refuses. A second session found it by trying git 2.53. The price is one unused
+  object in the repository, which `git add` of the file would have written too.
+- The three tests that failed set `core.autocrlf=false` in their own repository, since they compare whole files. The
+  warning has a test of its own with `true`. git itself changes line ends when it refuses a merge: it puts the local
+  changes away (`git stash create`) and back, and writes them with CRLF under `core.autocrlf=true`. Seen with git alone.
 
 ## Checks (Windows)
 

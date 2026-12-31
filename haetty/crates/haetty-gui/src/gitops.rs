@@ -368,14 +368,14 @@ mod tests {
     #[test]
     fn a_merge_over_local_changes_is_refused_with_gits_line_and_nothing_stays_open() {
         let Some(r) = clashing("g3o-dirty") else { return };
+        assert!(sh(&r, &["config", "core.autocrlf", "false"]));
         put(&r, "f.txt", "one\nLOCAL\nthree\n");
         match merge(&r, "side") {
             Outcome::Refused(m) => assert!(m.contains("local changes"), "{m}"),
             other => panic!("{other:?}"),
         }
         assert_eq!(in_progress(&r), None);
-        let kept = std::fs::read_to_string(r.join("f.txt")).unwrap();
-        assert_eq!(kept.replace("\r\n", "\n"), "one\nLOCAL\nthree\n");
+        assert_eq!(std::fs::read_to_string(r.join("f.txt")).unwrap(), "one\nLOCAL\nthree\n");
     }
 
     #[test]

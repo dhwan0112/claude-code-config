@@ -6,7 +6,8 @@ Git for Windows sets `core.autocrlf=true` unless you choose otherwise when you i
 
 - **Fixed:** one hunk of a file with CRLF line ends can be staged. It was always refused with "CRLF in the file: stage
   the whole file: Space", although git stores such a file with LF anyway. Where git would store the CRLF
-  (`core.autocrlf=false`), and where the index holds CRLF, it is still refused.
+  (`core.autocrlf=false`), where the index holds CRLF, and where your `core.safecrlf=true` makes git refuse the file, it
+  is still refused.
 - **Fixed:** a merge, a rebase or another git command that is refused shows git's reason. If git first warned about line
   ends ("LF will be replaced by CRLF"), only that warning was shown.
 

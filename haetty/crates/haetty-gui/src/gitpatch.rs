@@ -57,7 +57,7 @@ const CRLF_IN_FILE: &str = "CRLF in the file";
 
 fn git_stores_lf(top: &Path, path: &str, text: &str) -> bool {
     let deadline = Instant::now() + WRITE;
-    let stored = run_git(top, &["hash-object", "--", path], deadline);
+    let stored = run_git(top, &["hash-object", "-w", "--", path], deadline);
     let as_lf = run_git_input(top, &["hash-object", "--no-filters", "--stdin"], lf(text).into_bytes(), deadline);
     matches!((stored, as_lf), (Ok(a), Ok(b)) if !a.is_empty() && a == b)
 }
@@ -290,6 +290,46 @@ mod tests {
         std::fs::write(r.join(".gitattributes"), "*.txt text=auto\n").unwrap();
         apply_hunk(&r, "f.txt", false, 1).unwrap();
         assert!(cached(&r).contains("+twenty-seven\n"));
+    }
+
+    #[test]
+    fn one_hunk_is_refused_where_safecrlf_refuses_the_file() {
+        for (name, autocrlf, mixed) in
+            [("gp-safe-input", "input", false), ("gp-safe-mixed", "true", true), ("gp-safe-mixed-input", "input", true)]
+        {
+            let Some((r, now)) = crlf_file(name, autocrlf) else { return };
+            assert!(sh(&r, &["config", "core.safecrlf", "true"]));
+            if mixed {
+                std::fs::write(r.join("f.txt"), now.replacen("\r\n", "\n", 10)).unwrap();
+            }
+            assert_eq!(apply_hunk(&r, "f.txt", false, 1).unwrap_err(), "CRLF in the file: stage the whole file: Space");
+            assert_eq!(cached(&r), "");
+            assert!(gitrepos::stage_file(&r, "f.txt").is_err(), "{name}: git refuses the whole file too");
+        }
+        let Some((r, _)) = crlf_file("gp-safe-true", "true") else { return };
+        assert!(sh(&r, &["config", "core.safecrlf", "true"]));
+        apply_hunk(&r, "f.txt", false, 1).unwrap();
+        assert!(cached(&r).contains("+twenty-seven\n"), "nothing is lost there, so git takes it");
+    }
+
+    #[test]
+    fn mixed_line_ends_and_attributes_follow_what_git_would_store() {
+        for (name, autocrlf, attributes, mixed, taken) in [
+            ("gp-mixed-true", "true", "", true, true),
+            ("gp-mixed-false", "false", "", true, false),
+            ("gp-minus-text", "true", "*.txt -text\n", false, false),
+            ("gp-eol-crlf", "false", "*.txt eol=crlf\n", false, true),
+        ] {
+            let Some((r, now)) = crlf_file(name, autocrlf) else { return };
+            let now = if mixed { now.replacen("\r\n", "\n", 10) } else { now };
+            std::fs::write(r.join("f.txt"), &now).unwrap();
+            std::fs::write(r.join(".gitattributes"), attributes).unwrap();
+            let done = apply_hunk(&r, "f.txt", false, 1);
+            assert_eq!(done.is_ok(), taken, "{name}: {done:?}");
+            assert_eq!(cached(&r).contains("+twenty-seven\n"), taken, "{name}");
+            assert!(!cached(&r).contains('\r') && !cached(&r).contains("+three"), "{name}");
+            assert_eq!(std::fs::read_to_string(r.join("f.txt")).unwrap(), now, "{name}: the file itself stays");
+        }
     }
 
     #[test]
