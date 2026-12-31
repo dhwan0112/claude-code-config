@@ -380,7 +380,7 @@ fn with_tty(mut cmd: Command, gen: u64, said: impl Fn(u64, String, bool) + Send 
     use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
     use std::os::unix::process::CommandExt;
     let (mut m, mut s) = (-1, -1);
-    let r = unsafe { libc::openpty(&mut m, &mut s, std::ptr::null_mut(), std::ptr::null(), std::ptr::null()) };
+    let r = unsafe { libc::openpty(&mut m, &mut s, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut()) };
     if r != 0 {
         log::warn!("remote: no terminal for ssh's questions: {}", std::io::Error::last_os_error());
         return Prepared { cmd, stderr: None, tty: None };

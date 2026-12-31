@@ -39,7 +39,7 @@ impl ButtonLayout {
         ButtonLayout { left: vec![], right: vec![] }
     }
 
-    #[cfg_attr(windows, allow(dead_code))]
+    #[cfg_attr(any(windows, target_os = "macos"), allow(dead_code))]
     pub fn parse(s: &str) -> Option<ButtonLayout> {
         let s = s.trim().trim_matches(['\'', '"']);
         let (l, r) = s.split_once(':')?;
@@ -60,7 +60,7 @@ impl ButtonLayout {
         Some(ButtonLayout { left: side(l), right: side(r) })
     }
 
-    #[cfg_attr(windows, allow(dead_code))]
+    #[cfg_attr(any(windows, target_os = "macos"), allow(dead_code))]
     pub fn parse_xfwm(s: &str) -> Option<ButtonLayout> {
         let (l, r) = s.trim().split_once('|')?;
         let side = |x: &str| -> Vec<Button> {
@@ -81,7 +81,7 @@ impl ButtonLayout {
     }
 }
 
-#[cfg_attr(windows, allow(dead_code))]
+#[cfg_attr(any(windows, target_os = "macos"), allow(dead_code))]
 fn is_xfce(current_desktop: &str) -> bool {
     current_desktop.split(':').any(|d| d.trim().eq_ignore_ascii_case("xfce"))
 }

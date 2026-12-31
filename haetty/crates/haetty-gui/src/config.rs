@@ -24,6 +24,7 @@ pub enum WindowSystem {
     Windows,
     X11,
     Wayland,
+    MacOs,
 }
 
 impl WindowSystem {
@@ -37,7 +38,7 @@ impl Decorations {
         match (self, ws) {
             (Decorations::Auto, WindowSystem::Wayland) => Decorations::Integrated,
             (Decorations::Auto, _) => Decorations::Native,
-            (Decorations::Integrated, WindowSystem::Windows) => Decorations::Native,
+            (Decorations::Integrated, WindowSystem::Windows | WindowSystem::MacOs) => Decorations::Native,
             (d, _) => d,
         }
     }
@@ -3403,6 +3404,7 @@ mod tests {
             assert_eq!((D::Auto.effective(W::X11), D::Auto.effective(W::Windows)), (D::Native, D::Native));
             assert_eq!(D::Integrated.effective(W::X11), D::Integrated, "Linux: integrated on request");
             assert_eq!(D::Integrated.effective(W::Windows), D::Native, "not on Windows yet");
+            assert_eq!((D::Auto.effective(W::MacOs), D::Integrated.effective(W::MacOs)), (D::Native, D::Native));
             assert_eq!((D::None.effective(W::Wayland), D::Native.effective(W::Wayland)), (D::None, D::Native));
             assert!(W::Wayland.opens_tabs_after_first_frame(), "the scale is known only once shown");
             assert!(W::Windows.opens_tabs_after_first_frame(), "the default-size Resized passes first");
