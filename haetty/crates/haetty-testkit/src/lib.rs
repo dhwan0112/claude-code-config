@@ -3,6 +3,8 @@ use std::sync::OnceLock;
 
 #[cfg(windows)]
 pub mod fake;
+#[cfg(windows)]
+mod job;
 pub mod picture;
 pub mod platform;
 
@@ -144,6 +146,8 @@ fn guard() -> &'static Guard {
                 root.display()
             )
         });
+        #[cfg(windows)]
+        job::end_with_this_process();
         Guard { root, protected }
     })
 }

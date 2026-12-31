@@ -21,6 +21,18 @@ Functions:
 - `wait_for(what, limit, poll)` / `wait_until(what, limit, ready)`: poll every 10 ms until the closure returns `Some(value)` / `true`, at most `limit`; past it the test fails with `what` and the limit. A wait ends at the event, so its limit is long (30 s and more) and costs nothing when the event comes; the time it took is written to the test's output (`waited N ms for WHAT (limit L ms)`, visible with `--nocapture`) so a slowdown shows before it fails. A test that asserts something did NOT happen, or that a time bound holds, keeps its own fixed wait or clock.
 - `output_within`: waits for a child at most `limit`; past it the child is killed and the test fails with `what`. A test that starts a program that may wait for input (a real Claude Code started by mistake) ends instead of hanging the gate.
 
+### `crates/haetty-testkit/src/job.rs` (Windows only)
+
+What a test process starts ends with it. The first call that makes the run directory (`root`, `run_dir`, `check`) puts the test process into a job object with `KILL_ON_JOB_CLOSE` and keeps its only handle, so Windows ends every program still in the job when the test process ends, whether its tests passed, failed or it was killed.
+
+- This cleans up after tests. It is no fix of the product: a tab closed in its first moments can still leave its program (`haetty-pty.md`), and with the job a test run no longer shows it.
+- `HAETTY_TEST_KEEP_LEFT`: with any value but an empty one no job is made and what a test leaves stays, to be counted by whoever runs the tests. Unset by default; the hooks and the gate do not set it. After such a run, end what is left by its process id.
+- A test process that never asks for the run directory is in no job. A test that starts its own program again and wants what that one starts to outlive it relies on this: the second process must not call the test kit.
+- A program that asks to leave its job (`CREATE_BREAKAWAY_FROM_JOB`, as `start_daemon` does) is refused under a test and starts inside the job.
+- When no job can be made the tests run as before, with a line on stderr.
+- The Windows functions are declared in the file, so the test kit still has no dependency.
+- `tests/leaves_nothing.rs`: test processes that pass, fail and are killed, each leaving a running program: it ends, and the exit codes of the first two stay 0 and 101. With `HAETTY_TEST_KEEP_LEFT` it stays.
+
 ### `crates/haetty-testkit/src/platform.rs`
 
 What a test that runs on Linux and Windows writes once: the script of this platform, the shell that runs it, and where its daemon listens.
