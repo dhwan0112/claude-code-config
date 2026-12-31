@@ -57,7 +57,8 @@ three failures found that one of them, and a rule in `gitpatch`, are faults of t
   their own repository. Made again on this branch: the same three, at the same lines.
 - The product's git is started inside the test process and inherits its environment, so it is not enough to change the
   git that the tests start themselves. `haetty_testkit` takes `GIT_CONFIG_PARAMETERS`, `GIT_CONFIG_COUNT`, `_KEY_n` and
-  `_VALUE_n` out of the process at the first `run_dir`.
+  `_VALUE_n` out of the process at the first `run_dir`. The count goes before its keys and values: a git started by
+  another thread in between would stop at a count whose key is missing.
 - The limit: only tests do this. The product's git is not changed, since a person may give settings that way.
 - A new test of the test kit starts itself with each of the two forms; it fails without the change.
 - `gitpatch::` and `gitops::`: 30 passed with the setting given from outside, 30 passed without.
