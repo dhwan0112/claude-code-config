@@ -1,5 +1,14 @@
 # Changelog
 
+## After 0.13.0, not on `main` yet: the old window after Restart now
+
+**Fixed: after "Restart now" the old window stayed on the screen, frozen, until its process ended**: about 10 seconds
+alone and then about 20 seconds beside the new window. It now goes at once. The new window comes as late as before,
+about 10 seconds later in the measured case, and nothing is shown until then. Every other way of closing haetty hides
+the window at once too. On Windows haetty also lets the new window come to the front, unless another program was used
+in the meantime. Seen in a real window before the fix; the fix itself is not yet seen in one. Record
+`docs/history/2027-01-01-close-hides-window.md`.
+
 ## After 0.13.0, not on `main` yet: a remote host that stops answering holds the window less
 
 **Fixed: while a connected remote host did not answer, the window took no keys for seconds, again and again, with
@@ -40,6 +49,161 @@ now says `HOST: no answer to the session list · Enter to retry`.
 **Known:** the script of `ssh-host.NAME.command` can still run a second time when it ends during a drop and its session
 is gone from the host's list before the connection is back (haetty opened a window on that host, or its daemon or the
 machine started again). Record `docs/history/2026-12-31-reconnect-host.md`.
+
+## After 0.13.0, on `local/2026-12-31-console-prompts`, not on `main`: commands that ask are answered on Windows
+
+**Fixed, Windows release builds:** `haetty remote install`, `haetty tailnet allow` and `deny` show their plan and take
+the Enter in the shell of a haetty tab; there they were always cancelled. Started from a PowerShell or cmd outside
+haetty, where the plan was not shown and no answer could be read, these and `haetty mcp install` refuse at once and
+say so; an Enter handed over through a pipe no longer agrees to a plan that had nowhere to appear (no output, or
+`> NUL`). A plan that goes to a file or a pipe is still agreed to that way, as on Linux. `haetty tailnet list` prints
+there. The tabs that haetty opens for itself ("Enter installs" on a host, a transfer tried again, a task on another
+host) show their output and take answers; they were empty. In a tab `ssh` can ask for a password for `haetty remote
+install`, `remote check`, `transfer --ask`, `task new`, `handoff` and `wait worker` with `--host`; it asked in a
+console nobody saw. `remote check` then waits for the answer; its limit of 30 seconds is only for a start without a
+terminal. An Enter typed before a question is not taken as its answer.
+
+Since when, read in the tags 0.11.0, 0.12.2 and 0.13.0: `remote install` to a Linux host and `mcp install` in all
+three, `tailnet allow` and `deny` since 0.13.0; older versions were not read. `mcp install` was answered in a tab's
+shell in all three.
+
+**Changed (Windows release builds, outside a tab and without an input):** these commands end with 2, also where they had
+nothing to ask: `tailnet allow NAME` for a name that is already allowed ended with 0. Without any console they end
+without a message box. `haetty transfer --ask` stops at a question that nobody can answer there (exit 3, nothing
+copied, no folder made); a transfer without a question runs as before.
+
+**Known problems (Windows):**
+- A password that `ssh` asks for in a shell outside haetty (`haetty transfer`, `haetty remote install` with an input
+  handed over) is read from the same console as that shell, which does not wait. Run it in a tab.
+- `haetty remote check` in a tab has no time limit any more: when the other side takes the connection and never
+  answers, it waits until you end it.
+- `haetty task new`, `handoff` and `wait worker` with `--host`, started without a terminal as their input, let `ssh`
+  ask in a console nobody sees: from a hook, an MCP server or Claude Code, and also in a tab when the brief comes
+  through a pipe. With a host that needs a password they wait for ever, and `--timeout` does not end them. As before
+  this change; use a key in ssh-agent.
+- From a Windows PowerShell outside haetty, an Enter handed over through a pipe with `> $null` changes nothing, and no
+  reason is shown.
+- While the daemon is still another version than the window, or its console `haetty.exe` is missing, the tabs above
+  stay empty as before.
+- A release build has not been run with this yet; a debug build linked as a windowed program was.
+
+## After 0.13.0, on `main`, not released: Ctrl+C ends a program in a tab (Windows)
+
+**Fixed: in a cmd or PowerShell tab Ctrl+C did not end a running program** (`ping -t`, a build, a server). haetty's
+daemon was started with Windows' "ignore Ctrl+C" switched on, and every program of its tabs inherited that. In every
+version with a daemon (read in 0.11.0, 0.12.2 and 0.13.0). A program that reads the key itself, such as Claude Code or
+an editor, was not touched, and neither was Git Bash, which switches it off for what it starts.
+- Only tabs of a daemon started by the new version have the fix: a daemon that is running already keeps the old state,
+  and its tabs with it, until it ends.
+- cmd now asks "Terminate batch job (Y/N)?" after Ctrl+C in a batch file, as in any other terminal.
+- A program started with `start /b` in cmd still does not end with Ctrl+C: cmd itself switches it off for that program
+  (`start /?` says so).
+- Known: haetty has no key that sends Ctrl+Break to a tab.
+- Record `docs/history/2026-12-31-tab-ctrl-c.md`.
+
+## After 0.13.0, on `windows/2026-12-31-update-layout`, not on `main` yet: old versions are removed only when nothing runs them
+
+**Fixed: three gaps in how an update switches and removes version folders** (item 139, found by reading; in 0.13.0 and
+before). Installs with version folders only. Record `docs/history/2026-12-31-update-layout.md`.
+- **A version that still runs is no longer removed.** After several updates the clean-up could delete the folder of a
+  version whose daemon or window was still running: on Linux its new sessions then had no Claude Code integration, on
+  Windows part of the folder went and the rest still counted as an installed version. It now stays whole and goes with
+  a later update.
+- **Windows: a switch that fails leaves `current` on the version before.** `current` was removed before the new one was
+  in place, so a refused rename left none, and a second try in the same window was refused as well.
+- **The version a failed update goes back to is no longer removed** by the install that names it, nor by
+  `haetty install-layout prune` typed by hand.
+
+**Known problem, not changed:** when a switch fails on Windows and putting the old `current` back fails as well, there
+is no `current` (only `current.old.PID`) and haetty does not repair it. By hand, in the versions folder:
+`<version>\haetty.exe install-layout activate <version> --opt <versions folder>`.
+
+## After 0.13.0, on `main`, not released: a restored tab continues its agy conversation
+
+**New, with `programs = on`: a tab that comes back continues agy's conversation**, as a Claude Code tab does (the
+person 2026-12-31). It holds wherever a saved tab is opened again: the tabs restored at the start, after an update
+and after the window is started again, "Reopen a closed tab" and a tab set.
+- A tab whose program is `agy` starts as `agy ARGS --continue`: the arguments it was started with, without an earlier
+  `-c` or `--continue`, without `--new-project` and without its first
+  prompt (`-i`, `--prompt-interactive` and the word after it, unless that word starts with `-`), which is not sent
+  again. An agy started for one prompt (`-p`, `--print`,
+  `--prompt`) is started as it was.
+- A conversation you named yourself (`--conversation ID`, `-r ID`, `--resume ID`, with an id of letters, digits,
+  `-` and `_`) stays in the tab's arguments as you gave it, and nothing is added to it: the tab comes back on that
+  conversation, whether haetty saw agy in it or not.
+- With `programs = on` a tab whose program is `agy` is saved without `-c` and `--continue`, as a Claude Code tab is
+  saved without its own: haetty adds `--continue` again when it saw agy in the tab, and a tab in which it did not
+  starts agy without it. With `programs = off` the tab's arguments are saved as they are.
+- A shell tab in which agy ran gets the shell and the line `agy --continue` typed into it, with
+  `restore-claude = resume` (the default); `restore-claude = shell` opens the shell only. The line carries no other
+  argument, so a restore never brings back `--dangerously-skip-permissions` or a mode.
+- It applies only to a tab in which haetty saw agy running through agy's hooks when the tab was saved; the tabs are
+  saved when agy starts or ends in one. A tab in which another agent program (Codex, OpenCode) reported during the
+  same run is not continued: the hooks do not say which started which. With
+  `programs = off`, without the hook lines, for a tab on another machine and for an agy that had ended, a tab opens
+  as before.
+- Known limit: `--continue` is "the most recent conversation" in agy's own words, and its help does not say whether
+  that is the most recent in the folder or of all. Two agy tabs of one folder continue the same conversation. The
+  conversation's id is not used yet: it reaches the daemon in agy's hooks but not the window. Without the id two
+  more things cannot be told: a tab set saved while agy ran and opened while that agy is still open starts a second
+  agy on the same conversation (a Claude Code conversation that is already open is skipped), and an agy that a
+  script started in a shell tab and that still runs when the tab is saved is taken for yours, so the shell gets
+  `agy --continue`.
+- The tab set file has one more column after the width (`agy` or empty); an older haetty ignores it. The file's
+  first line, a `#` comment that names the columns, names the new one also with `programs = off`; readers skip it.
+- Not checked with a real agy: no session runs agy. The person's check is in `docs/person-checks.md`.
+
+## After 0.13.0, on `main`, not released: a saved tab keeps its program's own arguments
+
+**Fixed: a tab whose program is not Claude Code lost some of its arguments when it was saved**: `-c`, `--continue`,
+`-r WORD`, `--resume WORD` and `--resume=WORD`. A tab opened as `bash -c "..."` or `pwsh -c ...` came back from a tab
+set, from "Reopen a closed tab" or after a restart as `bash "..."`. These are Claude Code's requests to continue or
+resume a conversation; they were taken out of every program's arguments (since 2026-11-05, in every release) and are
+now taken out only when the tab's program is `claude`. A tab set saved before this keeps what it had lost.
+
+- What you will see: a tab opened as `bash -c "COMMAND"` or `pwsh -c COMMAND` now runs COMMAND again when it comes
+  back, as a tab of any other program runs its program again (`bash -lc` and `cmd /c` tabs already did). Before, the
+  command did not run: the shell got it without `-c`.
+- A tab on another machine with a POSIX shell is started there as `/bin/sh -c WORDS` and was saved without the `-c`
+  in the same way; when its session on that machine was gone and had to be made again, the shell got WORDS as a
+  file to run. Fixed by the same change.
+
+## After 0.13.0, on `main`, not released: an update is not rolled back by a second window or by an older daemon's refusal
+
+**Fixed: two ways in which an update rolled itself back although the new version was fine** (the person's request of
+2026-12-31; record `docs/history/2026-12-31-update-start-count.md`). No protocol change.
+- **A second start of the new version while its first window still runs** rolled back: the second window of a saved
+  set (since 0.13.0, which starts those windows itself), a tab moved to a new window, or haetty started once more
+  within 20 seconds. The first start is now counted with its process, and a start beside a running counted one is
+  neither counted nor rolled back.
+- **A start that the daemon of the version before refused** was counted as a failed one, so the next start went back.
+  That happened when the daemon was still running at the restart, kept by a session in another window, a session
+  without a window or `tailnet-listen` being on. That start is no longer counted. Its message names the version of the
+  daemon that still runs, what keeps it, that nothing was ended and when to start again.
+- **Restart now waits up to 30 seconds for the daemon** (it was 15). It does not wait for the daemon when the new
+  version speaks the same protocol and something else keeps the daemon; it then waits up to 15 seconds for this
+  window's own programs to end, the new window uses that daemon, and the Updates group shows a **Daemon** row with the
+  build the daemon still is and what keeps it. The Updates group's **Still running** row and the first press of
+  Restart now also name `tailnet-listen` when it is on: the daemon does not exit by itself then.
+- A new version that really cannot start is rolled back as before: at the next start after its counted start has ended
+  unconfirmed, already while its error message is still open, and two minutes after a first start that never came up
+  and never ended.
+- This reaches you when the new version has this change, also from 0.11.0. For an update to 0.13.0 or older, the README's
+  "Updating from 0.11.0, 0.12.x or 0.13.0" has the order by hand.
+
+**Known problems, not changed:**
+- A first start that ends within 20 seconds for another reason still counts as a failed one, and the start after it
+  rolls back: a command line with a word that is no subcommand (it is a window start that ends at once), or the only
+  window closed by the person within 20 seconds. Neither does harm when it comes after a first window of the new
+  version that still runs.
+- A new version that hangs at its start (a daemon that never answers; its window stays empty): starts in the two minutes
+  after the first one wait in the same way; a start after that rolls back. Before this change the second start rolled
+  back at once.
+- With `tailnet-listen` on, an update to another protocol cannot start until the setting is `off`; haetty says so and
+  does not change it.
+
+**Windows: checked** by unit tests in test installs. **Linux: not compiled, not run.** An update between two real
+versions was not seen.
 
 ## After 0.13.0, on `main`, not released: Backspace inside a Hangul syllable (Windows)
 
@@ -101,7 +265,7 @@ after an install, the UTF-8 line in a process with no console, and a cmd host se
 
 ## After 0.13.0, on `main`, not released: dispatch marks are not lost without a word
 
-**Fixed: `haetty dispatch` no longer drops its marks silently** (waiting item 105, the person 2026-12-29). When the
+**Fixed: `haetty dispatch` no longer drops its marks silently** (the coordinator's item 105 of 2026-12-29). When the
 state file `dispatch.json` could not be written (its lock busy for 3 s, or a write error), the run's "started" marks
 were dropped and the exit code did not say so. It now prints `haetty dispatch: the dispatch marks were not saved: …`
 on standard error and exits 1. A script sees the same standard output as before; only the exit code and that line
@@ -125,9 +289,9 @@ anything. A claude whose arguments start with haetty's own `--settings` file is 
 first report: no line (before, the line showed for a moment at every start). A command the proxy leaves without
 haetty's settings on purpose (`remote-control`, `mcp`, `update`, `-p` and the rest of the proxy's list) gets the dim
 note "claude <command>: haetty's integration is left out for this command" and keeps a shell tab's look, instead of a
-cause about `PATH` that was wrong for it. A tab made without the integration on purpose ("Add a server"'s shell, the Git
-and Hosts screens' command tabs) says nothing about a claude in it (the person's item 108). Any other claude keeps the
-three lines. The command line is read on Linux; on Windows, where the proxy stays the parent of what it starts and the
+cause about `PATH` that was wrong for it. A tab made without the integration on purpose (the Connections, Git
+and Hosts screens' command tabs) says nothing about a claude in it (the person's item 108); the shell that "Add a
+server" opens is not one of them but an ordinary shell tab. Any other claude keeps the three lines. The command line is read on Linux; on Windows, where the proxy stays the parent of what it starts and the
 window never looks under it, only a claude outside the proxy is seen, so integrated and bare ones get no line there.
 
 ## After 0.13.0, on `main`, not released: the window names an ignored config line; `on` and `off` for booleans

@@ -110,3 +110,7 @@ For the same reason the second tab's failure is shown later than after 10 s. Fou
 
 By the independent reader, against `main` at `40d5443e`: conflicts in `main.rs` (keep both: the `openings` thread, and
 `restart_after_close(r)` as `main` has it), `docs/code/haetty-gui.md` and `docs/person-checks.md`.
+
+Merged on 2027-01-01, with `main` at `40d5443e` under it, as `local/2027-01-01-close-hides-window`: these three and the
+changelog, both sides kept. With that branch the window is hidden as soon as haetty is closed, so the process that
+stays to close a session has no window. That was not seen in a real window yet.

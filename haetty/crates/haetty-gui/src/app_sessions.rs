@@ -210,6 +210,7 @@ impl Win {
                     ts: if self.cfg.ssh_host(host).daemon { String::new() } else { self.last.found.addr_text(host) },
                     pane: 0,
                     width: None,
+                    agent: String::new(),
                 };
                 if self.open_saved_remote(&t) {
                     Ok(())
@@ -295,6 +296,7 @@ impl Win {
             ts: String::new(),
             pane: 0,
             width: None,
+            agent: String::new(),
         }
     }
 

@@ -11,7 +11,7 @@ What automation could not show: real keyboards, IMEs, displays, desktops,
 and a logged-in Claude Code (the tests use a fake key, so Claude Code never
 answers, edits or asks for permission). "Real account" = Claude Code logged
 in. Commands below assume `haetty` is on `PATH` (or run it by its path);
-for a build beside your stable one use `HAETTY_INSTANCE=dev haetty …`.
+for a build beside your stable one use `HAETTY_INSTANCE=dev /path/to/build/haetty …` (always by the build's own path, never bare `haetty` from `PATH`, which starts the installed binary).
 
 #### A. Linux, no real account needed (a shell, `vim`/`less`, or Claude Code's start screen)
 
@@ -182,6 +182,39 @@ Git Bash) moved for stage PW to [history/2026-11-19-pm.md](history/2026-11-19-pm
     `minimum-contrast = 3` makes dark blue text white.
     In Claude Code, `/theme` → "Dark mode (ANSI colors only)": its screen
     then uses the theme's colours.
+41. [new, 2026-12-31: not run] **A tab that comes back continues agy** (a `HAETTY_INSTANCE=dev` build of
+    `windows/2026-12-31-agy-tab-restart`, `programs = on`, agy's hook lines from the README in place). In a
+    shell tab of folder A start `agy`, say one thing and wait for the answer (the tab bar shows `agy`). Close
+    the tab (the close key twice), then "Reopen a closed tab": the shell opens and `agy --continue` is typed
+    into it; agy shows the conversation from before. Then the same with a tab whose program is agy (the
+    dev build started with `agy` as its program): it comes back as agy with that conversation. What no session
+    could check, to note down: (a) start agy in folder B, say one thing, leave it, then reopen the closed tab
+    of folder A: does it continue A's conversation or B's; (b) with `restore-claude = shell` only the shell
+    opens; (c) with `programs = off` both tabs open as before, a new agy and a bare shell; (d) the save at
+    agy's start and end: in a shell tab start `agy` and touch nothing else; once the tab bar shows `agy`, the
+    tab's row in the dev instance's `tabs/last.tsv` (the window's file in `tabs/last/` with more than one
+    window) ends with `agy`, and after agy is quit it ends without it (that can take about four seconds:
+    the daemon looks twice, two seconds apart, before it drops the mark); (e) after the tab whose program is agy
+    has come back, its row there has no `--continue` among its arguments; (f) if Codex is set up with its hook
+    lines: a shell tab in which Codex started agy has no `agy` at the end of its row and comes back as a bare
+    shell.
+
+42. [new, 2026-12-31] **An update that a second window or an older daemon does not roll back** (Windows and Linux;
+    record `history/2026-12-31-update-start-count.md`). The new version must have that change. (a) Within the first 20
+    s after the new version's window has appeared, start haetty once more: a second window opens, the panel shows no
+    rollback note, and `update/pending` in the state folder is gone 20 s later. (b) With two installed versions of
+    different protocols: keep a second window open and restart from the first. The first press of "Restart now" names
+    the other window's session and selects "Later"; choose "Restart now" again. Expected: after the wait (30 s when
+    the window that restarts has the change, 15 s from 0.13.0 or older) a message that names the older version and "1
+    session(s) in open windows", says that nothing was ended and that the start was not counted. Close the second
+    window, wait 10 s, start haetty: the new version opens and the panel shows no rollback note. (c) With two versions
+    of the same protocol and a second window open: "Restart now" starts the new version without the 30 s wait, its
+    Claude Code tabs come back, and Settings → Updates in the new window has a Daemon row that names the older build
+    and the other window's session. Which version must have the change: the version that is started for (a), for the
+    message and the uncounted start in (b) and for the Daemon row in (c); the window that presses "Restart now" for
+    the 30 s in (b) and for the restart without a wait in (c). From 0.13.0 or older that window waits 15 s in both,
+    which is no failure.
+
 46. [new, 2026-12-31] **One computer under two host names** (Windows window; record `history/2026-12-31-tab-by-host.md`).
     Use a haetty built from the source, started by its whole path with `HAETTY_INSTANCE=dev`, so that the installed one is
     not touched. PowerShell: `$env:HAETTY_INSTANCE = 'dev'; & '<folder of the build>\haetty.exe'`.

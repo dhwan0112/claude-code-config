@@ -60,6 +60,7 @@ pub fn check(host: &str, set: &SshHost) -> (String, i32) {
         Ok(c) => c,
         Err(e) => return (e, 2),
     };
+    crate::asks::attach_tab();
     let hidden = crate::hosts::without_console_window(&mut cmd);
     let sp = match Spawned::start(cmd) {
         Ok(s) => s,

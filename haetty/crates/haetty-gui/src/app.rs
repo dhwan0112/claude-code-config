@@ -174,7 +174,7 @@ pub struct App {
     fonts: Option<Fonts>,
     win: Option<Win>,
     pub exit_code: i32,
-    pub restart: Option<(haetty_update::layout::Form, Option<String>, u32)>,
+    pub restart: Option<crate::updater::Restart>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -186,6 +186,12 @@ struct TabSpec {
     custom: bool,
     once: Vec<String>,
     plain: bool,
+}
+
+impl TabSpec {
+    fn integrates(&self, setting: bool) -> bool {
+        setting && !self.plain
+    }
 }
 
 struct Tab {
@@ -225,6 +231,7 @@ struct Tab {
     program_status: Option<haetty_core::ProgramStatus>,
     desktop: Option<app_desktop::DeskTab>,
     program_mark: Option<haetty_proto::wire::ProgramMark>,
+    agent_track: tabsets::AgentTrack,
     activity: Option<haetty_proto::wire::ProgramActivity>,
 }
 
@@ -275,6 +282,7 @@ impl Tab {
             program_status: None,
             desktop: None,
             program_mark: None,
+            agent_track: Default::default(),
             activity: None,
         }
     }
@@ -568,6 +576,8 @@ struct Win {
     tasks: Vec<Task>,
     detached_workers: Vec<SessionInfo>,
     update_remains: Option<String>,
+    update_daemon: Option<String>,
+    daemon_older: Option<String>,
     at_once_started: std::collections::HashSet<String>,
     open_asks: std::collections::HashMap<String, (u64, String)>,
     workers_at: Option<Instant>,
@@ -809,12 +819,15 @@ impl App {
         renderer.resize(size.width, size.height);
 
         let ep = Endpoint::default_for_user().map_err(|e| format!("daemon socket: {e}"))?;
-        let client = Client::connect_or_spawn(&ep, Role::Control, "gui").map_err(|e| match &e {
-            haetty_proto::client::ConnectError::Refused(r) if r.starts_with("protocol version") => {
-                crate::updater::old_daemon_note(&crate::updater::form()).unwrap_or_else(|| e.to_string())
-            }
-            _ => e.to_string(),
-        })?;
+        let listens = self.opts.config.tailnet.mode != haetty_daemon::tailnet::Mode::Off;
+        let client = Client::connect_or_spawn(&ep, Role::Control, "gui")
+            .map_err(|e| crate::updater::connect_failure(&e, listens))?;
+        let daemon_older = crate::updater::daemon_older(client.daemon_pid);
+        if let Some(v) = &daemon_older {
+            log::warn!(
+                "start: the daemon is still the build of {v}; this version's own daemon starts once that one has exited"
+            );
+        }
         install_panic_report(client.reporter());
         let cmd = &self.opts.command;
         let command = (
@@ -873,6 +886,8 @@ impl App {
             tasks: vec![],
             detached_workers: vec![],
             update_remains: None,
+            update_daemon: None,
+            daemon_older,
             at_once_started: Default::default(),
             open_asks: Default::default(),
             workers_at: None,
@@ -1589,6 +1604,8 @@ impl Win {
                     log::info!("tab set: no transcript for {:?}; starting a new conversation", t.name);
                 }
             }
+            let (args, resume_in_shell) =
+                tabsets::with_agent(t, self.programs, self.restore_claude, args, resume_in_shell);
             let spec = TabSpec {
                 program: t.program.clone(),
                 args,
@@ -1630,7 +1647,7 @@ impl Win {
             }),
             cwd: if self.restore_claude { t.saved_folder() } else { t.place().unwrap_or_default() },
             program: t.spec.program.clone(),
-            args: haetty_cc::resume::without_resume(&t.spec.args),
+            args: tabsets::saved_args(&t.spec.program, &t.spec.args, self.programs),
             claude_session: t.claude.as_ref().map(|c| c.claude_session.clone()).unwrap_or_default(),
             active: self.pane_active(i),
             custom: t.custom_name.is_some(),
@@ -1647,6 +1664,7 @@ impl Win {
                 .unwrap_or_default(),
             pane: self.pane_column(i),
             width: t.width,
+            agent: t.agent_track.column(t.program_mark()),
         }
     }
 
@@ -1682,7 +1700,7 @@ impl Win {
             crate::config::home_folder(),
         )
         .map(|p| osc7_path(&p));
-        let integrated = !spec.plain && self.is_integrated(&spec.program);
+        let integrated = spec.integrates(self.is_integrated(&spec.program));
         let size = self.grid_for_new(integrated);
         let create = CreateSpec {
             program: spec.program.clone(),
@@ -1695,9 +1713,9 @@ impl Win {
             default_bg: rgb(self.theme.background),
             palette: self.theme.palette.iter().map(|c| rgb(*c)).collect(),
             cursor_color: self.theme.cursor_color.map(rgb),
-            claude_integration: self.claude_integration && !spec.plain,
+            claude_integration: spec.integrates(self.claude_integration),
             shell_integration: self.shell_integration,
-            ide_integration: self.ide_integration && !spec.plain,
+            ide_integration: spec.integrates(self.ide_integration),
             engine: self.engine.name().into(),
             program_status: self.program_status || self.programs,
         };
@@ -2754,6 +2772,11 @@ impl Win {
                 self.program_noticed(i, body);
             }
             self.recompose();
+            let (track, changed) = self.tabs[i].agent_track.step(before, after);
+            self.tabs[i].agent_track = track;
+            if changed {
+                self.save_last();
+            }
         }
         if i == self.active {
             self.strip_follow();
@@ -3452,12 +3475,9 @@ impl Win {
                     }
                     Some(Pick::HostTask(host, title)) => {
                         self.recompose();
-                        let me = std::env::current_exe()
-                            .map(|p| p.to_string_lossy().into_owned())
-                            .unwrap_or_else(|_| "haetty".into());
                         let args = ["task", "new", "--host", host.as_str(), "--title", title.as_str()];
                         let spec = TabSpec {
-                            program: me,
+                            program: crate::asks::tab_program(),
                             args: args.iter().map(|a| a.to_string()).collect(),
                             ..TabSpec::default()
                         };
@@ -3978,6 +3998,12 @@ impl ApplicationHandler<UserEvent> for App {
         });
     }
 
+    fn exiting(&mut self, _el: &ActiveEventLoop) {
+        if let Some(win) = &self.win {
+            win.window.set_visible(false);
+        }
+    }
+
     fn user_event(&mut self, _el: &ActiveEventLoop, ev: UserEvent) {
         let Some(win) = self.win.as_mut() else { return };
         let (sid, ev) = match ev {
@@ -4396,9 +4422,10 @@ impl ApplicationHandler<UserEvent> for App {
             if let Some(previous) = win.restart_req.take() {
                 let form = win.updater.form.clone();
                 let daemon = win.client.daemon_pid;
+                let (wait, ending) = win.restart_plan(previous.is_some());
                 win.mark_ended();
                 close_window(win, el);
-                self.restart = Some((form, previous, daemon));
+                self.restart = Some(crate::updater::Restart { form, previous, daemon, wait, ending });
             }
         }
     }
@@ -4748,6 +4775,14 @@ mod tests {
                 assert_eq!(dock_keys(true, asking, att), want, "focused, {att:?}, asking {asking}");
             }
         }
+    }
+
+    #[test]
+    fn the_window_is_hidden_when_its_loop_ends() {
+        let src = include_str!("app.rs").replace("\r\n", "\n");
+        let src = src.split("\n#[cfg(test)]\nmod tests {").next().unwrap();
+        let body = src.split("    fn exiting(").nth(1).and_then(|s| s.split("\n    }\n").next()).unwrap_or_default();
+        assert!(body.contains("window.set_visible(false)"), "a dropped window stays until the process ends: {body}");
     }
 
     #[test]

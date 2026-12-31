@@ -348,15 +348,45 @@ haetty looks for a newer release by itself and installs one when you say so (DES
   somewhere: replaced in place, the old file kept as `haetty.old` until the next start. A dev or cargo build, or a
   folder you cannot write: not updated; the panel shows how to install by hand.
 - **Restart.** Installing changes nothing that runs. **Restart now** (pressed twice; with a permission question or a
-  working worker open, the first press selects Later) saves your tabs, ends this window and its sessions — programs
-  in shell tabs end; Claude Code tabs come back with `--resume` — waits for the daemon to exit, and starts the new
-  version. **Later**: the new version starts the next time haetty starts after its daemon has exited. A new version
-  that does not stay up for 20 seconds is rolled back by itself, and the panel says so.
+  working worker open, the first press selects Later) saves your tabs, ends this window and its sessions — programs in
+  shell tabs end; Claude Code tabs come back with `--resume` — waits up to 30 seconds for the daemon to exit, and
+  starts the new version. It does not wait for the daemon when the new version speaks the same daemon protocol and
+  other sessions or `tailnet-listen` keep the daemon; it then waits only for this window's own programs to end (up to
+  15 seconds). The new window uses the running daemon, which stays the build before until it has exited: the Updates
+  group then shows a **Daemon** row with that build and what keeps it. **Later**: the new version starts the next time
+  haetty starts after its daemon has exited. A new version whose first start ends before it has stayed up for 20
+  seconds is rolled back by itself at the next start, and the panel says so. A start while the first start of the new
+  version is still running is not such a next start: the second window of a saved set, a tab moved to a new window or
+  haetty started once more roll nothing back. That holds for two minutes: a first start that has not come up by then
+  is taken for one that cannot, and the next start rolls back. A start that the daemon of another version refuses is
+  no failure either: it names that daemon and what keeps it running, ends nothing, is not counted and rolls nothing
+  back. Start haetty again once that daemon has exited.
 - **What still runs.** A new version that speaks another daemon protocol starts only once this daemon has ended, and
-  the daemon runs while any session does. So the Updates group shows a **Still running** row before you download:
-  how many sessions are open in other windows and how many run without a window (detached workers, held or ended
-  tabs). **Download and install** then takes a second press, and **Restart now**'s first press names them and selects
-  **Later**. haetty ends none of them; close them yourself, then restart.
+  the daemon runs while any session does, and for as long as `tailnet-listen` is not `off`. So the Updates group
+  shows a **Still running** row before you download: how many sessions are open in other windows, how many run
+  without a window (detached workers, held or ended tabs), and `tailnet-listen` when it is on. **Download and
+  install** then takes a second press, and **Restart now**'s first press names them and selects **Later**. haetty
+  ends none of them; close them yourself (and set `tailnet-listen = off` until the new version runs; the daemon
+  reads the change within 30 seconds), then restart.
+- **Updating from 0.11.0, 0.12.x or 0.13.0.** In those versions **Restart now** starts the new version 15 seconds
+  after the window closed, whether the daemon has exited or not, and a start that their own daemon refuses counts as
+  a failed one. With this version or a later one as the new version, that start says what keeps the old daemon and
+  is not counted; start haetty again once the daemon has exited. With 0.13.0 or older as the new version, the second
+  such start rolls back to the version before, on Windows without opening a window. If that has happened, or to
+  avoid it, go in this order:
+  1. Finish what runs in haetty's tabs. Closing a window ends the programs in its tabs.
+  2. Close every haetty window.
+  3. Wait more than 10 seconds and see that no `haetty` and no `haetty-headless` process is left. One that is still
+     there after 30 seconds is the daemon, kept by sessions without a window, `tailnet-listen` being on or another
+     connected program. Ending that process ends those sessions: that is yours to decide.
+  4. Delete the file `update/pending` in the state directory (Linux `$XDG_STATE_HOME/haetty`, default
+     `~/.local/state/haetty`; Windows `%LOCALAPPDATA%\haetty`). It is the stable install's state file that holds
+     the count of the new version's starts. Without it this start is not watched: the new version starts as usual,
+     and there is no automatic rollback for this one start.
+  5. Start haetty from its usual place (the `haetty` link; on Windows `current\haetty.exe`). The new version's
+     window opens with a daemon of its own. If it says that an old daemon is still running, step 3 was not done:
+     close the message and go on from step 3.
+  6. Check: the settings panel's version line names the new version, and there is no `update/pending`.
 - **Manual installs** stay as they were: `tools/install-stable.sh` (Linux) and `install-stable.ps1` (Windows) use
   the same layout code; releases and keys: `docs/SELF-HOSTING.md`, "Releases".
 
@@ -434,7 +464,7 @@ keybind = ctrl+shift+n=new_tab
 | `inline-diff` | `split` / `unified` — Claude Code's edit blocks: split: haetty redraws a block side by side in place when it matches an edit the hooks reported (the program and its output do not change); unified: as Claude Code draws them | `split` |
 | `inline-diff-min-cols` | columns (40–400): the program area's width from which `inline-diff = split` redraws edit blocks | `110` |
 | `claude-integration` | `true` / `false` — hooks and status line in Claude Code tabs | `true` |
-| `shell-integration` | `auto` / `off` — a zsh or bash shell tab started without arguments keeps haetty's `claude` first on `PATH` after your own startup files ran ([Claude Code integration](#claude-code-integration)); `off`, or `claude-integration = false`, leaves the shell alone | `auto` |
+| `shell-integration` | `auto` / `off` — a zsh or bash shell tab started without arguments (on Windows, Git Bash; PowerShell and cmd have no prompt hook) keeps haetty's `claude` first on `PATH` after your own startup files ran ([Claude Code integration](#claude-code-integration)); `off`, or `claude-integration = false`, leaves the shell alone | `auto` |
 | `ide-integration` | `true` / `false` — haetty acts as Claude Code's editor in new Claude Code tabs: an Edit or Write it asks about also shows in the diff overlay, answered with `a` (accept) or `d` (reject). Unofficial protocol, may break with any Claude Code release ([Claude Code integration](#claude-code-integration)); needs `claude-integration` | `false` |
 | `program-status` | `on` / `off` — new tabs answer the Program Status Protocol (OSC 7501) that Claude Code 2.1.295 and later asks about; an SSH tab to a host without haetty's daemon then gets its `●` and `?` marks from the program's own reports. Observation only: nothing is answered, held or run because of them. Claude Code leaves its status glyph out of the title when the terminal answers | `off` |
 | `programs` | `on` / `off` — tabs running agy, OpenCode or Codex show their state (working, waits, asks, done, error) in the tab bar, the sidebar, Fleet and `haetty wait event`. agy and Codex report it through `haetty program-hook PROGRAM`, a hook line you add to the program's own config by hand ([Other agent programs](#other-agent-programs-agy-opencode-codex)); OpenCode reports it through OSC 7501 (`app=opencode`), which new tabs answer when this is on. Observation only: nothing is answered, sent, held or run because of a state, and no program's login, token or password is read | `off` |
@@ -856,7 +886,7 @@ measured). Not done: a shell command with arguments, other shells (fish …), a 
 nested shell (they inherit `PATH` but not the hook), a `.zshrc` that empties `precmd_functions`, a `.bashrc` that
 sets `PROMPT_COMMAND` without keeping the old value, and a `ZDOTDIR` set in `/etc/zsh/zshenv`. Then, as with an
 absolute path or an alias, that `claude` runs without the integration and the sidebar says "claude is running without
-haetty's integration", with the likely reason below it: "PATH, an absolute path or an alias", or "claude-integration is off" when that setting is off (on Linux when that `claude` is the program in front; on Windows when any `claude` runs under the tab's shell, in the foreground or not, never haetty's own proxy or what it started; it is not seen in another console window, in `wsl.exe` or over `ssh`, nor when the process between it and the shell has ended). On Linux the window also tells that case from two others by the foreground `claude`'s command line: one that starts with haetty's own `--settings` file is integrated and waits for its first report, so it gets no line; a command the proxy leaves without haetty's settings on purpose (`remote-control`, `mcp`, `update`, `-p` and the rest of the proxy's list) gets one dim note, "claude <command>: haetty's integration is left out for this command", and the tab keeps a shell tab's look. On Windows those two get no line when they went through haetty's proxy, which the window never looks into; a `claude -p` or `claude mcp` started past the proxy (by an absolute path) is outside it there and gets the reason line, where Linux shows the dim note. A tab haetty makes without the integration on purpose ("Add a server"'s shell, the command tabs of the Git and Hosts screens) says nothing about a claude in it and keeps its shell look, on both systems. A tab set keeps such a tab's conversation: when haetty starts again it opens the shell and runs
+haetty's integration", with the likely reason below it: "PATH, an absolute path or an alias", or "claude-integration is off" when that setting is off (on Linux when that `claude` is the program in front; on Windows when any `claude` runs under the tab's shell, in the foreground or not, never haetty's own proxy or what it started; it is not seen in another console window, in `wsl.exe` or over `ssh`, nor when the process between it and the shell has ended). On Linux the window also tells that case from two others by the foreground `claude`'s command line: one that starts with haetty's own `--settings` file is integrated and waits for its first report, so it gets no line; a command the proxy leaves without haetty's settings on purpose (`remote-control`, `mcp`, `update`, `-p` and the rest of the proxy's list) gets one dim note, "claude <command>: haetty's integration is left out for this command", and the tab keeps a shell tab's look. On Windows those two get no line when they went through haetty's proxy, which the window never looks into; a `claude -p` or `claude mcp` started past the proxy (by an absolute path) is outside it there and gets the reason line, where Linux shows the dim note. A tab haetty makes without the integration on purpose (the command tabs of the Connections, Git and Hosts screens) says nothing about a claude in it and keeps its shell look, on both systems; the shell that "Add a server" opens is not one of them but an ordinary shell tab. A tab set keeps an ordinary shell tab's conversation: when haetty starts again it opens the shell and runs
 `claude <its arguments> --resume <id>` in it (`restore-claude = shell`: the shell only). The arguments are the ones
 `claude` was started with (`--model`, `--permission-mode`, `--add-dir`, …) without its first prompt, its resume,
 continue and session-id requests, `--settings` (injected again and merged as always) and values that look like keys
@@ -1043,6 +1073,27 @@ Two known limits of what an agy tab shows. A mode read from the command line sta
 mode: if you change the mode inside agy and its hooks do not carry one (whether they do is not known), the sidebar
 keeps the mode agy was started with. And an agy that agy itself starts inside the tab (`agy -p ...`) reports into
 the same tab: its start shows `waits`, and its arguments replace the ones read for the tab's own agy.
+
+A tab that comes back continues agy's conversation (`programs = on`). When haetty opens a saved tab again (at the
+start, after an update, "Reopen a closed tab", a tab set) and agy was running in it when it was saved, a tab whose
+program is agy starts as `agy <its arguments> --continue`, and a shell tab in which you had started agy gets
+`agy --continue` typed into the shell (`restore-claude = shell`: the shell only). The arguments are the ones the tab
+was started with, without an earlier `-c` or `--continue`, `--new-project` and its first prompt (`-i`); the line
+typed into a shell has none, so a restore never turns permission checks off. A conversation you named yourself
+(`--conversation ID`, `-r ID`, `--resume ID`, the id of letters, digits, `-` and `_`) stays as you gave it and
+nothing is added to it: that tab comes back on that conversation, also when haetty saw no agy in it. Write it
+`--conversation ID` when two such tabs share a folder: haetty reads `-r` and `--resume` as Claude Code's words
+when it pairs saved tabs with running sessions, and can take one of the two for the other after a window is
+started again. An agy started for one prompt (`-p`) is started as
+it was. haetty knows that agy ran in a tab only through agy's hooks, so without the hook lines above a tab opens as
+before, and so does a tab in which Codex or OpenCode also reported during that agy run (the hooks do not say which
+started which). Known limits: agy's help calls `--continue` "the most recent conversation" and does not say whether
+that is per folder, so two agy tabs of one folder continue the same conversation, and a tab may continue a
+conversation started elsewhere after it; a tab set saved while agy ran, opened while that agy is still open, starts
+a second agy on the same conversation; an agy that a script of yours started in a shell tab and that still runs
+when the tab is saved gets `agy --continue` typed into that shell later; a tab you started as `agy -c` yourself
+comes back as plain `agy` when haetty saw no agy in it at the save (the words that continue are haetty's to add
+with `programs = on`); and a tab on another machine is not continued.
 
 #### Codex
 

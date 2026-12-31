@@ -99,6 +99,38 @@ observe a state from outside (SessionStart, the invocation and tool events, Stop
 The format of `transcript.jsonl`, the SQLite path, whether hook commands inherit the environment, the behaviour of an
 empty-stdout Stop hook beyond the page's silence, and any Windows-specific behaviour of the hook runner.
 
+### `agy --help`, 2026-12-31
+
+The person ran `agy --help` on Windows and gave the output; no session ran agy. The version is not in the output.
+The flags, with the help's own words where haetty depends on them:
+
+- Continue and resume: `--continue` "Continue the most recent conversation", `-c` "Short alias for --continue";
+  `--conversation` "Resume a previous conversation by ID", `-r` "Short alias for --conversation", `--resume` "Alias
+  for --conversation".
+- One prompt: `--print` "Run a single prompt non-interactively and print the response", `-p` "Short alias for
+  --print", `--prompt` "Alias for --print", `--print-timeout`, `--input-format`, `--output-format`, `--json-schema`,
+  `--disable-slash-commands`. `--prompt-interactive` "Run an initial prompt interactively and continue the session",
+  `-i` its short alias.
+- Session: `--model`, `--effort` (none|low|medium|high|xhigh|max), `--mode` (accept-edits, auto, plan), `--agent`,
+  `--add-dir` (repeatable), `--settings`, `--sandbox`, `--dangerously-skip-permissions` "Auto-approve all tool
+  permission requests without prompting", `--log-file`.
+- Projects and servers: `--project` "Project ID or project name for the current CLI session", `--new-project` "Create
+  a new project for this session", `--remote-agent`, `--remote-control`, `--hub`, `--hub-port`, `--server`,
+  `--no-server`.
+- Subcommands: `acp`, `agent`, `agents`, `agentview`, `changelog`, `conversations` ("Manage saved conversations
+  (list, clean, compact)"), `help`, `install`, `login`, `logout`, `mcp`, `mic-serve`, `models`, `plugin`, `plugins`,
+  `remote-control`, `server`, `update`, `usage`. haetty runs none of them.
+
+What the output does not say:
+
+- Whether "the most recent conversation" of `--continue` is the most recent in the current folder, in the project or
+  of all.
+- Whether the ID of `--conversation` is the `conversationId` of the hooks' stdin (or `rootConversationId`).
+- What agy does with an ID it does not know, and with `--continue` when there is no conversation.
+- Which flags take a value: the output shows no value names. haetty's list (`AGY_VALUE_FLAGS`, and `--model`,
+  `--effort`, `--mode`) is read from the descriptions; `-p`, `--print` and `--prompt` are taken as flags without a
+  value, which the output neither confirms nor contradicts.
+
 ## OpenCode
 
 ### OSC 7501

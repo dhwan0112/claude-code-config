@@ -533,7 +533,7 @@ $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File sessions.ps1 -Exe C
 - The script writes fake Claude Code transcripts (no Python: `fake-transcripts.py`'s shapes in PowerShell) into a folder shaped like `%USERPROFILE%\.claude` inside the run directory: `-Count` conversations over five projects (one with broken lines, one whose last line is still being written, one without any name, one named with `/rename`, one with an Edit result, some with subagents), one of `-BigMB` megabytes (default 20; the test folder has a size limit, `HAETTY_TEST_TMP_MAX_MB`), and what Windows adds: one project folder whose transcripts spell its path four ways (drive letter in either case, `\` or `/`, a separator at the end), a path whose parts start with the letters of JSON escapes (`\t \n \r \b \f \u`), a Hangul folder with a space, a transcript without any folder.
 - First, without a window (`-NoWindow` runs this half alone: no window, no keys, no daemon, no idle desktop): `haetty sessions --json` cold and from the saved index (read by a strict JSON parser; every `project` and `transcript` compared with the path as written), counts, names, tokens, times, subagents, the saved index, the marks file, the text list with the home folder as `~`, the Claude folder found through `USERPROFILE` alone and through `CLAUDE_CONFIG_DIR` in another spelling, nothing written under the Claude folder, no daemon started. The Linux budgets (200 ms from the saved index, +10 MB) are reported: a slower Windows run prints INFO, not FAIL.
 - Then a window with a cmd tab: the overlay from Ctrl+Shift+O and the palette; Enter continues a closed conversation in a new tab (`--resume ID` to the configured claude, the fake of `kit.ps1`) and then goes to that tab instead of a second one; `f` forks (`--resume ID --fork-session`); `d` shows the last Edit; `r` names, `p` pins, `h` hides (haetty's state folder only); no name or prompt in the log.
-- `integration off` (two checks, written for stage WIO and not run on Windows yet): a copy of `cmd.exe` named `claude.exe` in the run folder (`/k`, so no fake start is recorded) is typed into the cmd tab; the project's newest conversation must show `integration off` within 20 s (`haetty sessions --json`, a process of its own), and Enter on it in the browser must go to that tab (no new tab, no new claude start).
+- `integration off` (two checks): a copy of `cmd.exe` named `claude.exe` in the run folder (`/k`, so no fake start is recorded) is typed into the cmd tab; the project's newest conversation must show `integration off` within 20 s (`haetty sessions --json`, a process of its own), and Enter on it in the browser must go to that tab (3 running sessions within 10 s, no new claude start).
 - Not ported: mode 600 of the index file, the frame PNGs.
 - The real profile and the real `%USERPROFILE%\.claude` are never read, listed or written.
 - Helpers: `Set-SessionsProfile` (a profile in the run folder), `Write-Transcript` (`$Cwd` is what the records say; "" means nothing, and the project is then `$FolderCwd`, what the other transcripts of that folder say, or without any the folder's name), `Read-List` (one `haetty sessions --json`: exit code, time, peak working set, the document read by `System.Text.Json`, strict so a wrong escape is an error).
@@ -825,6 +825,7 @@ pwsh -File update.ps1 -Old C:\...\haetty-0.90.0.exe -New C:\...\haetty-0.90.1.ex
 - `-From` is the folder `tools\build.ps1 -UpdateTest` prints: `haetty-0.90.0.exe`, `haetty-0.90.1.exe` (`--features update-test` builds with `HAETTY_BUILD_VERSION` 0.90.0 / 0.90.1 and `HAETTY_BUILD_COMMIT` `aaaaaaaaaaaa0000000000000000000000000000` / `bbbbbbbbbbbb0000000000000000000000000000`, the same as `update.sh`) and `fake_release_server.exe`, the TEST-ONLY HTTPS release server (`crates\haetty-update\examples`), started with this run's folder `$W\srv` as its argument and stopped through its held process handle.
 - `-Ca`: the test CA the client trusts (default: the checkout's `crates\haetty-update\tests\TEST-ONLY-ca.pem`).
 - Form (a): 0.90.0 as a version folder and junction, then the panel's Download and install, Restart now, 0.90.1 runs with the tab back, Roll back, 0.90.0 again; a version that ends at once (0.90.2, compiled here with Windows PowerShell 5.1: it answers `--version` correctly and ends otherwise) is rolled back by the restart's watch.
+- Form (a) also has four older versions (0.89.1 to 0.89.4, `haetty.exe` a copy of `cmd.exe`) put before 0.90.0. The first try to install runs while the script holds `current` itself open without sharing (`HaettyTestHold`), so the switch's first rename (`current` to `current.old.PID`) is refused: the panel says "not installed", `current` still starts 0.90.0 and nothing is left beside it. The other way, the old junction already aside and the new one refused, so that the old one is put back, is not seen here: only the unit tests of `haetty_update::layout` pass through it; the second try of the same window installs. 0.89.1 runs meanwhile: it is left whole, 0.89.2 goes, the newest two stay (`update-keep` 2), and 0.89.1 goes with the next install after it has ended.
 - Form (b): a single haetty.exe replaced while it runs; `haetty.exe.old` stays through the next start (the watched one: what Roll back and the start guard go back to) and is gone at the start after it.
 - The windows run without `HAETTY_INSTANCE` (the update needs the stable instance's rules) with every folder inside the run directory: own pipe, state, config, `LOCALAPPDATA` and `APPDATA`. The real install folder and Start menu are compared before and after.
 - `-SetupOnly`: everything up to the first window (no key is sent, so it runs while the desktop is in use), to check the plumbing.
@@ -1258,6 +1259,46 @@ pwsh -File tabwidth.ps1 -Exe C:\...\haetty.exe
   3. Three integrated-title-bar `title bar: drag_window` / `double click -> maximized` checks in `(A)` (two absence
      checks on the edge and one positive check on free title-bar space, all reported as `INFO` skips because
      `Decorations::Integrated` maps to `Native` on Windows and those log lines are never written).
+
+### `scripts/e2e/windows/tab-programs.ps1`
+
+The three tabs in which the window runs haetty itself, on a quiet desktop: `haetty remote install` (Enter on a host of
+another version), `haetty task new --host` (the palette) and `haetty transfer --ask` (`t` on a failed transfer).
+
+```text
+$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File tab-programs.ps1 -From C:\...\update-test
+```
+
+- `-From` holds `haetty-0.90.1.exe` (`--features update-test`, commit `bbbbbbbbbbbb`), `haetty-headless.exe` and
+  `fake_release_server.exe`; without them `SKIP`, exit 0. Only a windowed program shows the fault, so a debug build is
+  linked with `cargo rustc -p haetty-gui --bin haetty --features update-test -- -C debug-assertions=off`.
+- `ssh.exe` and `scp.exe` on the isolated `PATH` are one fake that answers by the command it is given, asks its
+  password on `CONIN$`, and notes in `ran.log` which step ran and how long the password was, never what was typed.
+  The script refuses to go on if another `ssh.exe` comes first or a `tailscale.exe` is found. Nothing is on the network
+  except the release server on localhost.
+- A tab is read with `haetty screen` (`observe-new-tabs = true`).
+- In the first tab's cmd, `haetty remote check`, `handoff --host` and `wait worker --host` are typed twice: as they are,
+  where the password must be asked and read in the tab, and with `< NUL`, where nothing may be asked in the tab and no
+  answer taken. `remote check` must then end by itself; the other two wait at a hidden question (a known problem), so
+  the script ends their fake ssh by its process handle.
+- At its end the script checks that no program of its run is left, the release server included.
+- The last part points `bin\haetty.path` at another program, then removes the console `haetty.exe`: the tabs must stay
+  empty, start no install, take no answer and show no message box (visible windows of other processes on the quiet
+  desktop are counted). A console program skips this part with `INFO`.
+
+### `scripts/e2e/windows/tab-ctrl-c.ps1`
+
+Ctrl+C in a tab of a daemon that the window started, on a quiet desktop. A test that starts `haetty daemon` itself does
+not show the fault: only the window's way of starting it sets "ignore Ctrl+C".
+
+```text
+$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File tab-ctrl-c.ps1 -Exe C:\...\haetty.exe
+```
+
+- `haetty-headless.exe` must be beside `-Exe`. The script clears its own attribute first, so that the daemon has it only
+  from its start.
+- A `ping` runs in a first tab; in a second one Ctrl+C must end a `ping` in cmd and one in Windows PowerShell, while the
+  first tab's `ping`, the daemon and both tabs stay. At the end no program of the run may be left.
 
 ### `scripts/e2e/windows/remote-start-refused.ps1`
 

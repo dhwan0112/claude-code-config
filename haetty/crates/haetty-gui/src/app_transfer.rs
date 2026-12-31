@@ -419,8 +419,7 @@ impl Win {
         });
         let args = transfer::cli_words(&p.plan, setting, &p.decided);
         let name = format!("haetty transfer {} {}", p.plan.dir.verb(), crate::hosts::short(&p.plan.host));
-        let program =
-            std::env::current_exe().map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|_| "haetty".into());
+        let program = crate::asks::tab_program();
         let spec = TabSpec { program, args, name: Some(name), custom: true, plain: true, ..TabSpec::default() };
         match self.open_spec(spec) {
             Ok(()) => {

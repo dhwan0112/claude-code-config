@@ -558,7 +558,12 @@ fn catch_signals() {
 pub const REFUSED: i32 = 3;
 pub const CANCELLED: i32 = 143;
 
-fn reply(input: &mut dyn BufRead, question: &str) -> String {
+fn reply(input: &mut Option<&mut dyn BufRead>, question: &str) -> String {
+    let Some(input) = input else {
+        println!("{question}");
+        eprintln!("no answer can be read here: run this in the shell of a haetty tab");
+        return String::new();
+    };
     print!("{question} ");
     let _ = std::io::stdout().flush();
     let mut line = String::new();
@@ -642,7 +647,7 @@ fn run_here(plan: &transfer::Plan) -> i32 {
     }
 }
 
-pub fn cli(c: &transfer::Cli, cfg: &crate::config::Config, input: &mut dyn BufRead) -> i32 {
+pub fn cli(c: &transfer::Cli, cfg: &crate::config::Config, mut input: Option<&mut dyn BufRead>) -> i32 {
     catch_signals();
     let shell = transfer::shell_of(cfg, &c.host);
     let batch = !c.ask;
@@ -706,7 +711,8 @@ pub fn cli(c: &transfer::Cli, cfg: &crate::config::Config, input: &mut dyn BufRe
             return 1;
         }
         transfer::Next::Create
-            if c.create || (c.ask && reply(input, &format!("{place} does not exist: create it? [y/N]")) == "y") =>
+            if c.create
+                || (c.ask && reply(&mut input, &format!("{place} does not exist: create it? [y/N]")) == "y") =>
         {
             let made = match c.dir {
                 transfer::Dir::Send => create(&c.host, shell, &to, batch, &STOP),
@@ -730,7 +736,7 @@ pub fn cli(c: &transfer::Cli, cfg: &crate::config::Config, input: &mut dyn BufRe
                 have.len(),
                 have.join(", ")
             );
-            match reply(input, &q).as_str() {
+            match reply(&mut input, &q).as_str() {
                 "y" => {}
                 "n" => plan.names = transfer::Names::Keep(have),
                 _ => {
@@ -798,6 +804,19 @@ pub fn cli(c: &transfer::Cli, cfg: &crate::config::Config, input: &mut dyn BufRe
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_question_nobody_can_answer_stops_before_anything_is_copied() {
+        assert_eq!(super::reply(&mut None, "replace them?"), "", "the word that stops: neither y nor n");
+        assert_eq!(super::reply(&mut Some(&mut &b"Y\n"[..]), "replace them?"), "y");
+        let src = include_str!("transferrun.rs").replace("\r\n", "\n");
+        let cli = &src[src.find("\npub fn cli(").unwrap()..src.find("\n#[cfg(test)]\nmod tests {").unwrap()];
+        let last = cli.rfind("reply(&mut input").unwrap();
+        for copies in ["run_here(&plan)", "run(&program"] {
+            let at: Vec<usize> = cli.match_indices(copies).map(|(i, _)| i).collect();
+            assert!(at.len() == 1 && last < at[0], "every question comes before {copies}");
+        }
+    }
+
     use super::*;
 
     #[cfg(unix)]

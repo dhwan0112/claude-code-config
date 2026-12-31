@@ -2,7 +2,12 @@ use std::time::{Duration, Instant};
 
 use crate::config::SshHost;
 use crate::coord::{NewTask, WorkerWait};
-use crate::remote_install::{ssh as run_ssh, Answer};
+use crate::remote_install::Answer;
+
+fn run_ssh(host: &str, cmd: &str, input: Option<&[u8]>) -> Result<Answer, String> {
+    crate::asks::attach_tab();
+    crate::remote_install::ssh(host, cmd, input)
+}
 
 pub fn default_repo(name: &str) -> String {
     format!("~/projects/{name}")

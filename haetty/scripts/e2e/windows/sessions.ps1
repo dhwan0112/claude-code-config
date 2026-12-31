@@ -330,7 +330,7 @@ if (Args-With @("--fork-session", "--resume", $C4)) { Ok "f forks: --resume ID -
 
 $starts = (Args-Files).Count
 Open-Browser; Filter-To (Id-Start $GAMMA); Keys "{ENTER}" 1000
-if ((Running-Count) -eq 3 -and (Args-Files).Count -eq $starts) { Ok "Enter on integration off goes to the shell tab that runs it" } else { Bad "unintegrated enter" "$(Running-Count) running sessions, $((Args-Files).Count) claude starts of $starts" }
+if ((Wait-Until { (Running-Count) -eq 3 } 10000) -and (Args-Files).Count -eq $starts) { Ok "Enter on integration off goes to the shell tab that runs it" } else { Bad "unintegrated enter" "$(Running-Count) running sessions, $((Args-Files).Count) claude starts of $starts" }
 
 Open-Browser; Filter-To (Id-Start $C6); Keys "d"
 if (Wait-Log "sessions: last change shown (+1 -1)") { Ok "d: the last Edit of its transcript (a Windows file path) in the diff screen" } else { Bad "d" (Log-Tail "sessions:") }

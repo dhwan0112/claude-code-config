@@ -111,12 +111,7 @@ impl Win {
                 None => Err("no claude on PATH".into()),
             },
             Run::Type(text) => {
-                let spec = TabSpec {
-                    program: self.command.0.clone(),
-                    args: self.command.1.clone(),
-                    cwd: Some(root),
-                    ..TabSpec::default()
-                };
+                let spec = type_tab_spec(&self.command, root);
                 self.open_spec(spec).map(|()| {
                     if let Some(t) = self.tabs.last() {
                         t.session.handle.paste(Origin::Human, text);
@@ -135,5 +130,29 @@ impl Win {
                 }
             }
         }
+    }
+}
+
+fn type_tab_spec(command: &(String, Vec<String>), root: String) -> TabSpec {
+    TabSpec { program: command.0.clone(), args: command.1.clone(), cwd: Some(root), ..TabSpec::default() }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::type_tab_spec;
+
+    #[test]
+    fn add_a_server_types_into_a_shell_that_has_haettys_integration() {
+        let cmd = ("my-shell".to_string(), vec![]);
+        let spec = type_tab_spec(&cmd, "/work/repo".into());
+        assert!(
+            spec.integrates(true),
+            "without it zsh gets no ZDOTDIR and its first-run screen takes the typed command"
+        );
+        assert!(!spec.integrates(false), "the person's setting still counts");
+        assert_eq!(spec.program, "my-shell");
+        assert!(spec.args.is_empty(), "the daemon gives ZDOTDIR only to a shell without arguments");
+        assert_eq!(spec.cwd.as_deref(), Some("/work/repo"));
+        assert!(!spec.custom);
     }
 }
