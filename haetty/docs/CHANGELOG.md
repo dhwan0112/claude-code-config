@@ -6,6 +6,9 @@
 `mac-keys = control`, also in the settings under Terminal, brings the Ctrl+Shift keys of Linux and Windows back.
 `keybind` lines apply on top of either.
 
+**Fixed, macOS:** with a Korean input source the letter shortcuts did nothing, and a Ctrl+letter could reach the program
+as the Hangul on the key.
+
 **Fixed, macOS:** ⌘Q ended haetty without closing its tabs; it now does what the window's close button does.
 
 ## After 0.13.0, on `main`, not released: tailnet links that misbehave (waiting item 38)

@@ -3340,7 +3340,7 @@ impl Win {
             return;
         }
         let unshifted = match ev.key_without_modifiers() {
-            WKey::Character(s) => s.chars().next(),
+            WKey::Character(s) => s.chars().next().map(|c| input::latin_letter(c, code)),
             WKey::Named(NamedKey::Space) => Some(' '),
             _ => None,
         };
@@ -3943,7 +3943,13 @@ pub(crate) use haetty_proto::paths::osc7_folder as osc7_path;
 
 fn chord_of(ev: &KeyEvent, m: ModifiersState) -> Option<Chord> {
     let key = match ev.key_without_modifiers() {
-        WKey::Character(s) => s.to_lowercase(),
+        WKey::Character(s) => {
+            let code = match ev.physical_key {
+                PhysicalKey::Code(c) => Some(c),
+                PhysicalKey::Unidentified(_) => None,
+            };
+            s.chars().map(|c| input::latin_letter(c, code)).collect::<String>().to_lowercase()
+        }
         WKey::Named(n) => match n {
             NamedKey::Tab => "tab".into(),
             NamedKey::Enter => "enter".into(),
