@@ -322,6 +322,7 @@ Other contracts:
 
 - In a worktree someone claimed (`tools\worktree-claim.ps1`, `tools/worktree-claim.sh`) `Enter-HaettyHeavy` lets a job in only under the holder's name, `$env:HAETTY_CLAIM`: under another name or none it throws before it takes or waits for a slot, without naming the holder. It reads the claim file itself (no git, no Git Bash); a nested job was asked at its outer one. A worktree without a claim, or a copy of this file outside any checkout: nothing changes.
 - No `param()` block: the command's own switches (`-NoProfile`, …) must not be bound as this script's parameters.
+- A run that breaks inside this script, before the command's exit code is read (the command cannot be started, the console is gone), exits 1. The hooks read this exit code, so 0 means that the command itself ended with 0.
 - Arguments reach the child as one string (Windows PowerShell 5.1 has no `ArgumentList`); quotes are taken out of the label.
 - `heavy.sh --hold` answers `SLOT n WAITED s`; reading that line blocks while every slot is in use.
 
@@ -970,6 +971,7 @@ Self-test of the door in `tools\heavy.ps1` and of `tools\worktree-claim.ps1` und
 - in a claimed worktree a job without a name or under another name is refused and does not run, also when the claim was not seen for three hours (and is told it is stale);
 - a refusal never names the holder, not even to a replaced start after a take-over;
 - the holder's job runs and the claim counts as seen; `heavy.ps1 -Label .. -- CMD` passes the holder's exit code on;
+- a `heavy.ps1` run that breaks before the command's exit code is read exits 1 and gives its slot back itself (an `end` line in the log);
 - a job nested in a slot is not asked again;
 - a linked worktree (a `.git` file, an absolute or a relative gitdir) has a claim of its own;
 - a claim file without a name lets nobody in.

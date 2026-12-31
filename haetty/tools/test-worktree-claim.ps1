@@ -53,6 +53,14 @@ function Direct([string]$Shell, [string]$Name) {
     $rc
 }
 
+function Broken([string]$Shell) {
+    & $Shell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $rt "heavy.ps1") -Label broken -- "haetty-no-such-program-$PID" 2>&1 | Out-Null
+    $LASTEXITCODE
+}
+function Logged([string]$What, [string]$Label) {
+    @(Get-Content -LiteralPath (Join-Path $env:HAETTY_HEAVY_WINDIR "heavy.log") | Where-Object { ($_ -split "`t")[1] -eq $What -and ($_ -split "`t")[5] -eq $Label }).Count
+}
+
 $claim = Join-Path $repo ".git\haetty-claim"
 $outside = $true
 for ($d = $plain; $d; $d = Split-Path -Parent $d) { if (Test-Path -LiteralPath (Join-Path $d ".git")) { $outside = $false } }
@@ -68,6 +76,11 @@ foreach ($s in @(@("powershell.exe", "51"), @("pwsh.exe", "7"))) {
     $r = Job $shell $rt ""
     Ok ($r.rc -eq 0 -and $r.ran) "$shell no claim: a job without a name runs as before (exit $($r.rc))"
     Ok ((Direct $shell "") -eq 7) "$shell no claim: heavy.ps1 -Label .. -- CMD passes the exit code on"
+    $started = Logged start broken; $ended = Logged end broken
+    $rc = Broken $shell
+    $started = (Logged start broken) - $started; $ended = (Logged end broken) - $ended
+    Ok ($rc -eq 1) "$shell a run that breaks before its exit code is read is a failure (exit $rc)"
+    Ok ($started -eq 1 -and $ended -eq 1) "$shell ... and it gives its slot back itself ($started start and $ended end in the log)"
 
     $c = Claim $shell $rt claim $one self-test
     Ok ($c.rc -eq 0 -and $c.out -match "'$one' holds ") "$shell worktree-claim.ps1 claim $one (exit $($c.rc))"
