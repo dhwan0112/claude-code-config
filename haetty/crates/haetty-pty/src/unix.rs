@@ -74,6 +74,7 @@ fn set_nonblocking(fd: RawFd) -> io::Result<()> {
     Ok(())
 }
 
+#[cfg(not(target_os = "macos"))]
 fn close_pipe() -> io::Result<(OwnedFd, OwnedFd)> {
     let mut p = [0 as RawFd; 2];
     // SAFETY: pipe2 fills `p` with two new descriptors on success.
@@ -82,6 +83,24 @@ fn close_pipe() -> io::Result<(OwnedFd, OwnedFd)> {
     }
     // SAFETY: both are fresh descriptors owned by nobody else.
     Ok(unsafe { (OwnedFd::from_raw_fd(p[0]), OwnedFd::from_raw_fd(p[1])) })
+}
+
+#[cfg(target_os = "macos")]
+fn close_pipe() -> io::Result<(OwnedFd, OwnedFd)> {
+    let mut p = [0 as RawFd; 2];
+    // SAFETY: pipe fills `p` with two new descriptors on success.
+    if unsafe { libc::pipe(p.as_mut_ptr()) } < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: both are fresh descriptors owned by nobody else.
+    let fds = unsafe { (OwnedFd::from_raw_fd(p[0]), OwnedFd::from_raw_fd(p[1])) };
+    for fd in [&fds.0, &fds.1] {
+        // SAFETY: `fd` is open for the whole call.
+        if unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_SETFD, libc::FD_CLOEXEC) } < 0 {
+            return Err(io::Error::last_os_error());
+        }
+    }
+    Ok(fds)
 }
 
 fn wait_ready(fd: &OwnedFd, events: libc::c_short, closed: &OwnedFd) -> io::Result<bool> {
