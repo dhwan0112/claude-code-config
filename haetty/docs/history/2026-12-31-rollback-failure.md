@@ -1,6 +1,7 @@
 # 2026-12-31: a rollback that fails after "Restart now" is told
 
-Found by reading `restart_after_close` for item 139. Prepared on a local branch on
+Found by reading `restart_after_close` for item 139. Branch
+`windows/2026-12-31-rollback-failure` (its push approved by the person on 2026-12-31, item 139), on
 `windows/2026-12-31-update-start-count` `58d86875`, because both change `updater.rs`.
 
 ## Cause
@@ -20,6 +21,10 @@ written: no window, no line in the log, no note. A version before that could not
   note as well (`back_at_the_start`; both share `back_to`).
 - The note no longer has the error's text: it held the full path of `current`, on Windows with the account's folder
   name, and the note is shown on the screen. It says "the log says why"; the log has the text.
+- The panel's label for every note was "Rolled back", also for a rollback that failed (found by the independent reader). It
+  is "Last update" now. A failed one says first what to do: `use the "Roll back to" row below`, when that row is there
+  (`note_shown`). It does not repeat the version, which that row names: a test that draws the panel 120 columns wide showed
+  a longer text cut before its end. The reason after it can still be cut; the log has it.
 - For a single executable the note now ends with "to the version before".
 
 ## Checked on Windows
@@ -28,7 +33,8 @@ written: no window, no line in the log, no note. A version before that could not
 junction in the test folder, for both ways: with the error's text in the note, and with no note from `start_guard`, 1 of
 31 `updater::` tests fails each time; with the fix all pass. Clippy of
 `haetty-gui`, all targets, warnings as errors: clean.
-The whole workspace: clippy with warnings as errors, the build of all targets, unit tests 2185 passed, 0 failed.
+`the_note_of_a_failed_rollback_does_not_say_that_it_rolled_back` draws the panel: it fails with the label "Rolled back".
+The whole workspace: clippy with warnings as errors, the build of all targets, unit tests 2186 passed, 0 failed.
 
 ## Not checked
 

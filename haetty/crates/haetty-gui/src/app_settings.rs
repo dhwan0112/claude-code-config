@@ -521,7 +521,7 @@ impl Win {
             last_check,
             warn: (!warn.is_empty()).then(|| warn.join(" · ")),
             tabs: self.tabs.len(),
-            note: u.note.clone(),
+            note: u.note_shown(),
             remains: self.update_remains.clone(),
             daemon: self.update_daemon.clone(),
         }

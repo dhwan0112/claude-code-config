@@ -240,6 +240,10 @@ impl Updater {
         Some(true)
     }
 
+    pub fn note_shown(&self) -> Option<String> {
+        self.note.as_deref().map(|n| note_with_the_way_back(n, self.rollback_target().is_some()))
+    }
+
     pub fn rollback_target(&self) -> Option<String> {
         match &self.form {
             Form::Versioned { opt, link, current } => {
@@ -338,6 +342,15 @@ fn roll_back(form: &Form, previous: &str) -> Option<Result<PathBuf, String>> {
     }
 }
 
+const FAILED: &str = " failed; ";
+
+fn note_with_the_way_back(note: &str, target: bool) -> String {
+    match note.split_once(FAILED).filter(|_| target) {
+        Some((_, why)) => format!("the rollback failed: use the \"Roll back to\" row below; {why}"),
+        None => note.to_string(),
+    }
+}
+
 fn back_to(form: &Form, to: &str, why: &str, d: &Path) -> Option<PathBuf> {
     match roll_back(form, to)? {
         Ok(start) => {
@@ -348,7 +361,7 @@ fn back_to(form: &Form, to: &str, why: &str, d: &Path) -> Option<PathBuf> {
         }
         Err(e) => {
             log::error!("update: {why}, and the rollback to {to} failed: {e}");
-            state::set_note(d, &format!("{why}, and the rollback to {to} failed; the log says why"));
+            state::set_note(d, &format!("the rollback to {to}{FAILED}{why}; the log says why"));
             None
         }
     }
@@ -769,8 +782,9 @@ pub fn still_running(
 mod tests {
     use super::{
         asked_by_a_window, back_after_a_failed_start, back_at_the_start, daemon_version, ended_within, is_haetty,
-        is_running, launcher, layout, newer_current, no_daemon_for_this_version, older_daemon, older_daemon_text,
-        refused_start, restart_wait, roll_back, state, still_running, this_process, Counted, Form, Older, RESTART_WAIT,
+        is_running, launcher, layout, newer_current, no_daemon_for_this_version, note_with_the_way_back, older_daemon,
+        older_daemon_text, refused_start, restart_wait, roll_back, state, still_running, this_process, Counted, Form,
+        Older, RESTART_WAIT,
     };
     use haetty_proto::client::ConnectError;
     use haetty_proto::{SessionInfo, SessionState};
@@ -1057,13 +1071,21 @@ mod tests {
             std::fs::write(&l.link, b"not a link").unwrap();
             assert_eq!(back(&form, &d), None, "{tag}");
             let note = state::take_note(&d).unwrap_or_default();
-            assert_eq!(note, format!("{why}, and the rollback to {before} failed; the log says why"), "{tag}");
+            assert_eq!(note, format!("the rollback to {before} failed; {why}; the log says why"), "{tag}");
+            assert_eq!(
+                note_with_the_way_back(&note, true),
+                format!("the rollback failed: use the \"Roll back to\" row below; {why}; the log says why"),
+                "{tag}"
+            );
+            assert_eq!(note_with_the_way_back(&note, false), note, "{tag}: no version to go back to");
             assert!(state::pending_path(&d).exists(), "{tag}: a failed rollback forgets nothing");
             std::fs::remove_file(&l.link).unwrap();
             std::fs::rename(&aside, &l.link).unwrap();
             assert_eq!(back(&form, &d), Some(launcher(&form)), "{tag}");
             assert_eq!(layout::active(&l.link).as_deref(), Some(before), "{tag}");
-            assert_eq!(state::take_note(&d), Some(format!("{why}: rolled back to {before}")), "{tag}");
+            let note = state::take_note(&d).unwrap_or_default();
+            assert_eq!(note, format!("{why}: rolled back to {before}"), "{tag}");
+            assert_eq!(note_with_the_way_back(&note, true), note, "{tag}: nothing left to do");
             assert!(!state::pending_path(&d).exists(), "{tag}");
         }
         assert_eq!(back_after_a_failed_start(&Form::Dev("x".into()), Some(before), Path::new("unused")), None);
