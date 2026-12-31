@@ -54,12 +54,12 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
         Excluded folders); (b) a tool change on a Windows branch: the build and test folders get the "not content
         indexed" attribute when they are made, checked first on this PC that the index then drops them. Recommended:
         (a) at once, and (b) so every Windows machine and every new folder is covered. Other option: leave it.
-11. **The Windows tailnet listener: answered 2026-12-19, not finished** (branch `windows/2026-12-18-tn`, not in main).
+11. **The Windows tailnet listener: answered 2026-12-19, not finished** (branch `windows/2026-12-29-tn-r`, not in main).
    - Answer: yes to the Windows transport (LocalAPI over the named pipe) and to `haetty remote tailnet-setup
      --uninstall` (`history/2026-12-19-decisions.md`, 11).
-   - Waits for: the Windows PC to run the record's list (`history/2026-12-18-windows-tailnet.md` on the branch) and to
-     confirm the two pipe assumptions (the pipe needs no token; only an administrator can make it). The branch merges
-     after that, not before. Then this item goes into the stage's record.
+   - Run on the Windows PC 2026-12-29 with fakes; a normal user cannot make the pipe (confirmed). Waits for: the real
+     Tailscale answering without a token, step 1 of the list in `history/2026-12-29-windows-tailnet-run.md`. The branch
+     merges after that, not before. Then this item goes into the stage's record.
    - Also: stage TV4 (Linux works the Windows PC's sessions, later, not started) waits for the same run
      (`history/2026-12-25-tv4-plan.md`).
 23. **Stored secrets (the proposal's keychain): not decided** (2026-12-21, `history/2026-12-21-architecture-proposal-review.md`,

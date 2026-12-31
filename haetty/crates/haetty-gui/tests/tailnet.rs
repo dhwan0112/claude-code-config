@@ -1,11 +1,10 @@
-#![cfg(all(unix, not(target_os = "macos")))]
+#![cfg(not(target_os = "macos"))]
 
 mod common;
 
 use std::collections::HashMap;
 use std::io::{Read, Write};
-use std::net::{Ipv4Addr, SocketAddr, TcpStream};
-use std::os::unix::net::UnixListener;
+use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -13,11 +12,12 @@ use std::time::{Duration, Instant};
 use common::{endpoint, spec, TestDaemon};
 use haetty_core::{KeyInput, MouseAction, MouseButton, MouseInput, SessionEvent};
 use haetty_proto::paths::Endpoint;
-use haetty_proto::transport::Stream;
+use haetty_proto::transport::{Listener, Stream};
 use haetty_proto::wire::{
     read_msg, write_msg, Attention, ClientMsg, DaemonMsg, Origin, Role, Secret, Via, WireMouse, MAGIC, VERSION,
 };
 use haetty_proto::{Client, ConnectError};
+use sock::{dial_from, reset, small_receive_buffer};
 
 const SERVER: &str = "127.0.0.2";
 const LOGIN: &str = "someone@example.com";
@@ -65,32 +65,40 @@ fn standard_fixtures() -> HashMap<String, Fixture> {
     f
 }
 
+fn localapi_path(dir: &Path, name: &str) -> PathBuf {
+    if cfg!(windows) {
+        let run = dir.file_name().unwrap().to_string_lossy();
+        format!(r"\\.\pipe\haetty-test-localapi-{name}-{run}-{}", std::process::id()).into()
+    } else {
+        dir.join("rt").join(format!("{name}.sock"))
+    }
+}
+
 struct Api {
     path: PathBuf,
     asked: Arc<Mutex<Vec<String>>>,
+    status: Arc<Mutex<String>>,
 }
 
 fn fake_localapi(dir: &Path, status: String, fixtures: HashMap<String, Fixture>) -> Api {
-    let path = dir.join("tailscaled.sock");
-    let listener = UnixListener::bind(&path).unwrap();
+    let path = localapi_path(dir, "ts");
+    let listener = Listener::bind(&Endpoint(path.clone())).unwrap();
     let asked = Arc::new(Mutex::new(vec![]));
     let seen = asked.clone();
     let fixtures = Arc::new(fixtures);
+    let status = Arc::new(Mutex::new(status));
+    let now = status.clone();
     std::thread::spawn(move || {
-        for conn in listener.incoming().flatten() {
-            let (fixtures, status, seen) = (fixtures.clone(), status.clone(), seen.clone());
+        while let Ok(conn) = listener.accept() {
+            let status = now.lock().unwrap().clone();
+            let (fixtures, seen) = (fixtures.clone(), seen.clone());
             std::thread::spawn(move || answer(conn, &status, &fixtures, &seen));
         }
     });
-    Api { path, asked }
+    Api { path, asked, status }
 }
 
-fn answer(
-    mut conn: std::os::unix::net::UnixStream,
-    status: &str,
-    fixtures: &HashMap<String, Fixture>,
-    seen: &Mutex<Vec<String>>,
-) {
+fn answer(mut conn: Stream, status: &str, fixtures: &HashMap<String, Fixture>, seen: &Mutex<Vec<String>>) {
     let mut raw = vec![];
     let mut buf = [0u8; 1024];
     while !raw.windows(4).any(|w| w == b"\r\n\r\n") {
@@ -106,13 +114,16 @@ fn answer(
     let clean =
         lower.contains("host: local-tailscaled.sock\r\n") && !lower.contains("referer") && !lower.contains("origin");
     seen.lock().unwrap().push(format!("{} {}", if clean { "ok" } else { "BAD-HEADERS" }, target));
-    let reply = |conn: &mut std::os::unix::net::UnixStream, code: u16, body: &str| {
+    let reply = |conn: &mut Stream, code: u16, body: &str| {
         let head = format!(
             "HTTP/1.1 {code} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
             body.len()
         );
         let _ = conn.write_all(head.as_bytes());
         let _ = conn.write_all(body.as_bytes());
+        if cfg!(windows) {
+            let _ = conn.read(&mut [0u8; 16]);
+        }
     };
     if !clean {
         return reply(&mut conn, 403, "bad headers");
@@ -184,7 +195,7 @@ fn start(plan: Plan) -> Rig {
     let ep = endpoint(&dir, plan.name);
     let (port, port_held) = reserve_port();
     let api = fake_localapi(&dir, plan.status.clone(), standard_fixtures());
-    let socket = if plan.socket_missing { dir.join("missing.sock") } else { api.path.clone() };
+    let socket = if plan.socket_missing { localapi_path(&dir, "missing") } else { api.path.clone() };
     let config = dir.join("config");
     std::fs::create_dir_all(&config).unwrap();
     std::fs::write(config.join("config"), format!("{}tailnet-port = {port}\n", plan.config)).unwrap();
@@ -286,32 +297,138 @@ impl Rig {
     }
 }
 
-fn dial_from(src: &str, dst: SocketAddr) -> std::io::Result<TcpStream> {
-    use std::os::fd::FromRawFd;
-    let SocketAddr::V4(dst) = dst else { return Err(std::io::Error::other("v4 only")) };
-    let src: Ipv4Addr = src.parse().unwrap();
-    let sockaddr = |ip: Ipv4Addr, port: u16| libc::sockaddr_in {
-        sin_family: libc::AF_INET as libc::sa_family_t,
-        sin_port: port.to_be(),
-        sin_addr: libc::in_addr { s_addr: u32::from(ip).to_be() },
-        sin_zero: [0; 8],
-    };
-    let size = std::mem::size_of::<libc::sockaddr_in>() as libc::socklen_t;
-    unsafe {
-        let fd = libc::socket(libc::AF_INET, libc::SOCK_STREAM | libc::SOCK_CLOEXEC, 0);
-        if fd < 0 {
-            return Err(std::io::Error::last_os_error());
+#[cfg(unix)]
+mod sock {
+    use std::net::{Ipv4Addr, SocketAddr, TcpStream};
+    use std::os::fd::AsRawFd;
+
+    pub fn dial_from(src: &str, dst: SocketAddr) -> std::io::Result<TcpStream> {
+        use std::os::fd::FromRawFd;
+        let SocketAddr::V4(dst) = dst else { return Err(std::io::Error::other("v4 only")) };
+        let src: Ipv4Addr = src.parse().unwrap();
+        let sockaddr = |ip: Ipv4Addr, port: u16| libc::sockaddr_in {
+            sin_family: libc::AF_INET as libc::sa_family_t,
+            sin_port: port.to_be(),
+            sin_addr: libc::in_addr { s_addr: u32::from(ip).to_be() },
+            sin_zero: [0; 8],
+        };
+        let size = std::mem::size_of::<libc::sockaddr_in>() as libc::socklen_t;
+        unsafe {
+            let fd = libc::socket(libc::AF_INET, libc::SOCK_STREAM | libc::SOCK_CLOEXEC, 0);
+            if fd < 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            let (from, to) = (sockaddr(src, 0), sockaddr(*dst.ip(), dst.port()));
+            if libc::bind(fd, &from as *const _ as *const libc::sockaddr, size) < 0
+                || libc::connect(fd, &to as *const _ as *const libc::sockaddr, size) < 0
+            {
+                let e = std::io::Error::last_os_error();
+                libc::close(fd);
+                return Err(e);
+            }
+            Ok(TcpStream::from_raw_fd(fd))
         }
-        let (from, to) = (sockaddr(src, 0), sockaddr(*dst.ip(), dst.port()));
-        if libc::bind(fd, &from as *const _ as *const libc::sockaddr, size) < 0
-            || libc::connect(fd, &to as *const _ as *const libc::sockaddr, size) < 0
-        {
-            let e = std::io::Error::last_os_error();
-            libc::close(fd);
-            return Err(e);
-        }
-        Ok(TcpStream::from_raw_fd(fd))
     }
+
+    pub fn reset(s: TcpStream) {
+        let linger = libc::linger { l_onoff: 1, l_linger: 0 };
+        let size = std::mem::size_of::<libc::linger>() as libc::socklen_t;
+        let set = unsafe {
+            libc::setsockopt(
+                s.as_raw_fd(),
+                libc::SOL_SOCKET,
+                libc::SO_LINGER,
+                &linger as *const _ as *const libc::c_void,
+                size,
+            )
+        };
+        assert_eq!(set, 0, "{}", std::io::Error::last_os_error());
+        drop(s);
+    }
+
+    pub fn small_receive_buffer(s: &TcpStream) {
+        let small: libc::c_int = 4096;
+        let size = std::mem::size_of::<libc::c_int>() as libc::socklen_t;
+        let set = unsafe {
+            libc::setsockopt(
+                s.as_raw_fd(),
+                libc::SOL_SOCKET,
+                libc::SO_RCVBUF,
+                &small as *const _ as *const libc::c_void,
+                size,
+            )
+        };
+        assert_eq!(set, 0);
+    }
+}
+
+#[cfg(windows)]
+mod sock {
+    use std::net::{Ipv4Addr, SocketAddr, TcpStream};
+    use std::os::windows::io::{AsRawSocket, FromRawSocket};
+
+    use windows_sys::Win32::Networking::WinSock::{
+        bind, closesocket, connect, setsockopt, WSAGetLastError, WSASocketW, AF_INET, INVALID_SOCKET, IN_ADDR,
+        IN_ADDR_0, LINGER, SOCKADDR, SOCKADDR_IN, SOCKET, SOCK_STREAM, SOL_SOCKET, SO_LINGER, SO_RCVBUF,
+        WSA_FLAG_NO_HANDLE_INHERIT, WSA_FLAG_OVERLAPPED,
+    };
+
+    fn last_error() -> std::io::Error {
+        std::io::Error::from_raw_os_error(unsafe { WSAGetLastError() })
+    }
+
+    pub fn dial_from(src: &str, dst: SocketAddr) -> std::io::Result<TcpStream> {
+        let SocketAddr::V4(dst) = dst else { return Err(std::io::Error::other("v4 only")) };
+        let src: Ipv4Addr = src.parse().unwrap();
+        let sockaddr = |ip: Ipv4Addr, port: u16| SOCKADDR_IN {
+            sin_family: AF_INET,
+            sin_port: port.to_be(),
+            sin_addr: IN_ADDR { S_un: IN_ADDR_0 { S_addr: u32::from(ip).to_be() } },
+            sin_zero: [0; 8],
+        };
+        let size = std::mem::size_of::<SOCKADDR_IN>() as i32;
+        let flags = WSA_FLAG_OVERLAPPED | WSA_FLAG_NO_HANDLE_INHERIT;
+        unsafe {
+            let s = WSASocketW(AF_INET as i32, SOCK_STREAM, 0, std::ptr::null(), 0, flags);
+            if s == INVALID_SOCKET {
+                return Err(last_error());
+            }
+            let (from, to) = (sockaddr(src, 0), sockaddr(*dst.ip(), dst.port()));
+            if bind(s, &from as *const _ as *const SOCKADDR, size) != 0
+                || connect(s, &to as *const _ as *const SOCKADDR, size) != 0
+            {
+                let e = last_error();
+                closesocket(s);
+                return Err(e);
+            }
+            Ok(TcpStream::from_raw_socket(s as _))
+        }
+    }
+
+    fn set<T>(s: &TcpStream, name: i32, value: &T) {
+        let size = std::mem::size_of::<T>() as i32;
+        let set =
+            unsafe { setsockopt(s.as_raw_socket() as SOCKET, SOL_SOCKET, name, value as *const T as *const u8, size) };
+        assert_eq!(set, 0, "{}", last_error());
+    }
+
+    pub fn reset(s: TcpStream) {
+        set(&s, SO_LINGER, &LINGER { l_onoff: 1, l_linger: 0 });
+        drop(s);
+    }
+
+    pub fn small_receive_buffer(s: &TcpStream) {
+        set(s, SO_RCVBUF, &4096i32);
+    }
+}
+
+fn run(unix: &str, windows: &str) -> haetty_proto::wire::CreateSpec {
+    let (program, args) = haetty_testkit::platform::shell(haetty_testkit::platform::os(unix, windows));
+    spec(&program, &args.iter().map(String::as_str).collect::<Vec<_>>())
+}
+
+fn waiting() -> haetty_proto::wire::CreateSpec {
+    run("sleep 30", "Start-Sleep 30")
 }
 
 fn assert_refusal_line(line: &str, node: &str, reason: &str) {
@@ -333,7 +450,9 @@ fn a_node_of_my_user_that_is_allowed_gets_a_welcome_and_its_input_reaches_a_shel
     let rig = start(Plan::new("ts-same-user"));
     rig.listening();
     let c = rig.over("127.0.0.3");
-    let id = c.create(spec("sh", &["-c", "read x; echo GOT-$x; sleep 20"])).unwrap();
+    let id = c
+        .create(run("read x; echo GOT-$x; sleep 20", "$x = [Console]::ReadLine(); \"GOT-$x\"; Start-Sleep 20"))
+        .unwrap();
     let s = c.attach(&id, None).unwrap();
     s.handle.write(Origin::Human, b"hello\r".to_vec());
     let end = Instant::now() + Duration::from_secs(30);
@@ -560,13 +679,18 @@ fn a_session_made_over_the_tailnet_gets_the_daemon_s_environment_not_the_client_
     let rig = start(plan);
     rig.listening();
     let out = rig.dir.join("env.txt");
-    let script = format!("env > '{0}.part'; mv '{0}.part' '{0}'; sleep 20", out.display());
+    let unix = format!("env > '{0}.part'; mv '{0}.part' '{0}'; sleep 20", out.display());
+    let windows = format!(
+        "[IO.File]::WriteAllLines('{0}.part', [string[]](Get-ChildItem Env: | ForEach-Object {{ $_.Name + '=' + \
+         $_.Value }})); Move-Item '{0}.part' '{0}'; Start-Sleep 20",
+        out.display()
+    );
     let c = rig.over("127.0.0.3");
-    let mut sp = spec("sh", &["-c", &script]);
+    let mut sp = run(&unix, &windows);
     sp.env = vec![("TS_CLIENT_ONLY".into(), "yes".into()), ("TERM".into(), "dumb".into())];
     c.create(sp).unwrap();
     let end = Instant::now() + Duration::from_secs(30);
-    while std::fs::read_to_string(&out).map_or(true, |t| !t.ends_with('\n') || !t.contains("PATH=")) {
+    while std::fs::read_to_string(&out).map_or(true, |t| !t.ends_with('\n') || !t.to_uppercase().contains("PATH=")) {
         assert!(Instant::now() < end, "the session wrote no environment");
         std::thread::sleep(Duration::from_millis(50));
     }
@@ -587,7 +711,7 @@ fn tailnet_listen_observe_accepts_observe_only_and_an_observer_sees_a_reduced_li
     let rig = start(plan);
     rig.listening();
     let local = rig.local();
-    local.create(spec("sh", &["-c", "sleep 30"])).unwrap();
+    local.create(waiting()).unwrap();
     assert!(!local.list_sessions().unwrap()[0].program.is_empty());
     assert!(rig.refused_with("127.0.0.3", Role::Control).contains("Observe and View only"));
     let mut s = rig.welcomed("127.0.0.3", Role::Observe);
@@ -599,7 +723,10 @@ fn tailnet_listen_observe_accepts_observe_only_and_an_observer_sees_a_reduced_li
 }
 
 fn ticking() -> haetty_proto::wire::CreateSpec {
-    spec("sh", &["-c", "i=0; while :; do i=$((i+1)); echo tick$i; sleep 0.2; done"])
+    run(
+        "i=0; while :; do i=$((i+1)); echo tick$i; sleep 0.2; done",
+        "$i = 0; while ($true) { $i++; \"tick$i\"; Start-Sleep -Milliseconds 200 }",
+    )
 }
 
 fn frames_within(s: &mut TcpStream, session: &str, wait: Duration) -> (usize, Vec<DaemonMsg>) {
@@ -679,15 +806,18 @@ fn the_daemon_stays_while_the_listener_is_set_and_the_hello_has_five_seconds() {
 
 impl Rig {
     fn daemon_alive(&self) -> bool {
-        std::path::Path::new(&format!("/proc/{}", self.daemon.id())).exists()
+        common::alive(self.daemon.id())
     }
 }
 
 fn fake_claude(rig: &Rig) -> (Client, String) {
     let bin = rig.dir.join("bin");
     std::fs::create_dir_all(&bin).unwrap();
-    let fake = bin.join("claude");
+    let fake = bin.join(haetty_testkit::platform::os("claude", "claude.exe"));
+    #[cfg(unix)]
     haetty_testkit::executable_script(&fake, "#!/bin/sh\nexec sleep 60\n");
+    #[cfg(windows)]
+    haetty_testkit::fake::named(&fake, "Start-Sleep 60\n");
     let c = rig.local();
     let mut sp = spec(&fake.to_string_lossy(), &[]);
     sp.claude_integration = true;
@@ -770,7 +900,7 @@ fn rights_rig(name: &str) -> Rig {
 }
 
 fn read_shell() -> haetty_proto::wire::CreateSpec {
-    spec("sh", &["-c", "read x; echo GOT-$x; sleep 30"])
+    run("read x; echo GOT-$x; sleep 30", "$x = [Console]::ReadLine(); \"GOT-$x\"; Start-Sleep 30")
 }
 
 fn text_of(c: &Client, id: &str) -> String {
@@ -878,7 +1008,7 @@ fn a_view_client_lists_every_session_attaches_and_gets_frames_but_its_input_reac
         ClientMsg::Scroll { session: session.clone(), to: haetty_proto::wire::WireScroll::Top },
         ClientMsg::SetColorScheme { session: session.clone(), scheme: 1 },
         ClientMsg::SetObservable { session: session.clone(), on: true },
-        ClientMsg::Create { req: 1, spec: spec("sh", &["-c", "sleep 5"]) },
+        ClientMsg::Create { req: 1, spec: waiting() },
         ClientMsg::Close { session: session.clone() },
         ClientMsg::EndProcess { req: 2, session: session.clone(), origin: Origin::Human, pid: 1, start: 1 },
         ClientMsg::ReadEvents { cursor: 0, follow: false },
@@ -1005,7 +1135,7 @@ fn listed_repo(name: &str) -> PathBuf {
             .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false"])
             .args(args)
             .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_GLOBAL", haetty_testkit::platform::os("/dev/null", "NUL"))
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
             .status()
@@ -1016,7 +1146,7 @@ fn listed_repo(name: &str) -> PathBuf {
     std::fs::write(repo.join("a.txt"), "one\n").unwrap();
     git(&["add", "."]);
     git(&["commit", "-qm", "first"]);
-    std::fs::canonicalize(&repo).unwrap()
+    haetty_cc::winpath::plain_path(&std::fs::canonicalize(&repo).unwrap())
 }
 
 #[test]
@@ -1026,7 +1156,8 @@ fn a_view_client_over_the_tailnet_gets_no_git_answer_for_a_listed_repository_and
     let dir = repo.to_string_lossy().into_owned();
     let mut plan = Plan::new("ts-view-git");
     plan.config = format!("{RIGHTS}git-repos = {dir}\n");
-    plan.daemon_env = vec![("GIT_CONFIG_NOSYSTEM", "1"), ("GIT_CONFIG_GLOBAL", "/dev/null")];
+    plan.daemon_env =
+        vec![("GIT_CONFIG_NOSYSTEM", "1"), ("GIT_CONFIG_GLOBAL", haetty_testkit::platform::os("/dev/null", "NUL"))];
     let rig = start(plan);
     rig.listening();
     let ask = |c: &Client, dir: &str, op: GitOp| {
@@ -1071,8 +1202,14 @@ fn a_control_client_over_the_tailnet_types_answers_creates_resizes_and_closes() 
     let rig = start(Plan::new("ts-control-works"));
     rig.listening();
     let c = rig.over("127.0.0.3");
-    let script = "trap 'echo SIZE-$(stty size)' WINCH; echo SIZE0-$(stty size); read x; echo GOT-$x; while :; do sleep 0.1; done";
-    let id = c.create(spec("sh", &["-c", script])).unwrap();
+    let id = c
+        .create(run(
+            "trap 'echo SIZE-$(stty size)' WINCH; echo SIZE0-$(stty size); read x; echo GOT-$x; while :; do sleep 0.1; done",
+            "function size { \"$([Console]::WindowHeight) $([Console]::WindowWidth)\" }; $was = size; \"SIZE0-$was\"; \
+             $x = [Console]::ReadLine(); \"GOT-$x\"; while ($true) { $now = size; if ($now -ne $was) { $was = $now; \
+             \"SIZE-$now\" }; Start-Sleep -Milliseconds 100 }",
+        ))
+        .unwrap();
     assert!(c.list_sessions().unwrap().iter().any(|i| i.id == id), "the created session is listed");
     let s = c.attach(&id, None).unwrap();
     let shows = |needle: &str| {
@@ -1108,7 +1245,7 @@ fn a_control_client_over_the_tailnet_types_answers_creates_resizes_and_closes() 
     assert!(shows("SIZE-11 57"), "a Control client's Resize changes the PTY size the shell sees");
     let seen = c.list_sessions().unwrap().into_iter().find(|i| i.id == id).unwrap();
     assert_eq!((seen.cols, seen.rows), (57, 11));
-    let second = c.create(spec("sh", &["-c", "sleep 30"])).unwrap();
+    let second = c.create(waiting()).unwrap();
     let ids = |c: &Client| c.list_sessions().unwrap().into_iter().map(|i| i.id).collect::<Vec<_>>();
     assert!(ids(&c).contains(&second) && ids(&c).contains(&id));
     c.detach(&second).unwrap();
@@ -1134,7 +1271,7 @@ struct Lane {
 }
 
 fn lane(name: &'static str, client: Client) -> Lane {
-    let mut sp = spec("cat", &[]);
+    let mut sp = run("exec cat", "while ($true) { [void][Console]::ReadLine() }");
     sp.size = haetty_proto::wire::Grid { cols: 120, rows: 36, cell_width: 9, cell_height: 18 };
     let id = client.create(sp).unwrap();
     let session = client.attach(&id, None).unwrap();
@@ -1252,7 +1389,15 @@ fn deny_rig(name: &str, allow: &str) -> Rig {
 
 impl Rig {
     fn set_allow(&self, allow: &str) {
-        let text = format!("tailnet-listen = on\ntailnet-allow = {allow}\ntailnet-port = {}\n", self.port);
+        self.set_listen("on", allow);
+    }
+
+    fn set_status(&self, status: String) {
+        *self.api.as_ref().unwrap().status.lock().unwrap() = status;
+    }
+
+    fn set_listen(&self, mode: &str, allow: &str) {
+        let text = format!("tailnet-listen = {mode}\ntailnet-allow = {allow}\ntailnet-port = {}\n", self.port);
         std::fs::write(self.dir.join("config").join("config"), text).unwrap();
     }
 }
@@ -1304,6 +1449,77 @@ fn an_entry_that_drops_to_view_closes_control_and_observe_but_a_view_connection_
 }
 
 #[test]
+fn a_refused_client_that_does_not_read_has_its_input_ignored_and_is_gone_within_the_deadline() {
+    let rig = deny_rig("ts-deny-stuck", "writer=nwriterCNTRL, kramers=nkramersCNTRL");
+    let local = rig.local();
+    let big = local.create(screenfuls()).unwrap();
+    let typed = local.create(waiting()).unwrap();
+    let watcher = local.attach(&typed, None).unwrap();
+    let mut stuck = rig.welcomed("127.0.0.14", Role::Control);
+    small_receive_buffer(&stuck);
+    write_msg(&mut stuck, &ClientMsg::Attach { session: big.clone() }).unwrap();
+    write_msg(&mut stuck, &ClientMsg::Attach { session: typed.clone() }).unwrap();
+    wait_attached(&local, &big, 1);
+    let flood = Instant::now() + Duration::from_secs(4);
+    while Instant::now() < flood {
+        write_msg(&mut stuck, &ClientMsg::NextFrame { session: big.clone() }).unwrap();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let mut reads = rig.welcomed("127.0.0.14", Role::Control);
+    assert!(answers(&mut reads));
+    rig.set_allow("kramers=nkramersCNTRL");
+    assert_eq!(closed_with(&mut reads), "not allowed", "a client that reads gets the refusal as before");
+    let refused = Instant::now();
+    let after = ClientMsg::Write {
+        session: typed.clone(),
+        origin: Origin::Human,
+        bytes: Secret(b"zz-after-refusal\r".to_vec()),
+    };
+    for _ in 0..20 {
+        if write_msg(&mut stuck, &after).is_err() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    wait_attached(&local, &big, 0);
+    assert!(refused.elapsed() < Duration::from_secs(10), "gone {:?} after the refusal", refused.elapsed());
+    std::thread::sleep(Duration::from_secs(1));
+    let text = watcher.handle.snapshot().unwrap().text();
+    assert!(!text.contains("zz-after-refusal"), "input sent after the refusal was taken: {text}");
+}
+
+#[test]
+fn refused_clients_that_send_nothing_more_are_gone_within_the_deadline() {
+    let rig = deny_rig("ts-deny-silent", "writer=nwriterCNTRL, kramers=nkramersCNTRL");
+    let local = rig.local();
+    let big = local.create(screenfuls()).unwrap();
+    let calm = local.create(waiting()).unwrap();
+    let mut stuck = rig.welcomed("127.0.0.14", Role::Control);
+    small_receive_buffer(&stuck);
+    write_msg(&mut stuck, &ClientMsg::Attach { session: big.clone() }).unwrap();
+    let mut idle = rig.welcomed("127.0.0.14", Role::Control);
+    write_msg(&mut idle, &ClientMsg::Attach { session: calm.clone() }).unwrap();
+    wait_attached(&local, &big, 1);
+    wait_attached(&local, &calm, 1);
+    let flood = Instant::now() + Duration::from_secs(4);
+    while Instant::now() < flood {
+        write_msg(&mut stuck, &ClientMsg::NextFrame { session: big.clone() }).unwrap();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    rig.set_allow("kramers=nkramersCNTRL");
+    rig.wait_log("tailnet: closed (writer): not allowed");
+    let refused = Instant::now();
+    wait_attached(&local, &calm, 0);
+    if cfg!(windows) {
+        std::thread::sleep(Duration::from_secs(2).saturating_sub(refused.elapsed()));
+        assert_eq!(attached_to(&local, &big), 1, "the writes to the stuck client were not blocked");
+    }
+    wait_attached(&local, &big, 0);
+    assert!(refused.elapsed() < Duration::from_secs(10), "gone {:?} after the refusal", refused.elapsed());
+    drop((stuck, idle));
+}
+
+#[test]
 fn emptying_the_list_closes_every_tailnet_connection_and_the_local_socket_is_untouched() {
     let rig = deny_rig("ts-deny-empty", "kramers=nkramersCNTRL");
     let local = rig.local();
@@ -1315,21 +1531,44 @@ fn emptying_the_list_closes_every_tailnet_connection_and_the_local_socket_is_unt
     assert!(local.list_sessions().is_ok(), "a local-socket client is never closed by the list");
 }
 
-fn reset(s: TcpStream) {
-    use std::os::fd::AsRawFd;
-    let linger = libc::linger { l_onoff: 1, l_linger: 0 };
-    let size = std::mem::size_of::<libc::linger>() as libc::socklen_t;
-    let set = unsafe {
-        libc::setsockopt(
-            s.as_raw_fd(),
-            libc::SOL_SOCKET,
-            libc::SO_LINGER,
-            &linger as *const _ as *const libc::c_void,
-            size,
-        )
-    };
-    assert_eq!(set, 0, "{}", std::io::Error::last_os_error());
-    drop(s);
+#[test]
+fn turning_the_listener_to_observe_closes_live_control_connections_and_keeps_observe_and_view() {
+    let rig = deny_rig("ts-mode-observe", "writer=nwriterCNTRL");
+    let mut control = rig.welcomed("127.0.0.14", Role::Control);
+    let mut observe = rig.welcomed("127.0.0.14", Role::Observe);
+    let mut view = rig.welcomed("127.0.0.14", Role::View);
+    assert!(answers(&mut control) && answers(&mut observe) && answers(&mut view));
+    rig.set_listen("observe", "writer=nwriterCNTRL");
+    assert!(closed_with(&mut control).contains("Observe and View only"));
+    assert!(answers(&mut observe), "an Observe connection stays in observe mode");
+    assert!(answers(&mut view), "a View connection stays in observe mode");
+}
+
+#[test]
+fn turning_the_listener_to_observe_while_it_is_not_ready_closes_live_control_connections_all_the_same() {
+    let rig = deny_rig("ts-mode-observe-down", "writer=nwriterCNTRL");
+    let mut control = rig.welcomed("127.0.0.14", Role::Control);
+    let mut view = rig.welcomed("127.0.0.14", Role::View);
+    assert!(answers(&mut control) && answers(&mut view));
+    rig.set_status(status_json("Stopped", true, false));
+    rig.set_listen("observe", "writer=nwriterCNTRL");
+    assert!(closed_with(&mut control).contains("Observe and View only"));
+    assert!(answers(&mut view), "a View connection stays in observe mode");
+}
+
+#[test]
+fn turning_the_listener_off_closes_every_live_tailnet_connection_and_the_local_socket_is_untouched() {
+    let rig = deny_rig("ts-mode-off", "writer=nwriterCNTRL, kramers=nkramersCNTRL");
+    let local = rig.local();
+    let mut a = rig.welcomed("127.0.0.14", Role::Control);
+    let mut view = rig.welcomed("127.0.0.14", Role::View);
+    let mut b = rig.welcomed("127.0.0.3", Role::Observe);
+    assert!(answers(&mut a) && answers(&mut view) && answers(&mut b));
+    rig.set_listen("off", "writer=nwriterCNTRL, kramers=nkramersCNTRL");
+    for s in [&mut a, &mut view, &mut b] {
+        assert_eq!(closed_with(s), "the tailnet listener is off on this daemon (tailnet-listen = off)");
+    }
+    assert!(local.list_sessions().is_ok(), "a local-socket client is never closed by the mode");
 }
 
 fn attached_to(local: &Client, id: &str) -> u32 {
@@ -1369,7 +1608,10 @@ fn wait_shows(session: &haetty_proto::client::RemoteSession, needle: &str) {
 }
 
 fn fast_ticking() -> haetty_proto::wire::CreateSpec {
-    spec("sh", &["-c", "i=0; while :; do i=$((i+1)); echo tick$i; sleep 0.02; done"])
+    run(
+        "i=0; while :; do i=$((i+1)); echo tick$i; sleep 0.02; done",
+        "$i = 0; while ($true) { $i++; \"tick$i\"; Start-Sleep -Milliseconds 20 }",
+    )
 }
 
 fn counts(local: &Client) -> (u32, u32, u32) {
@@ -1434,21 +1676,7 @@ fn a_tailnet_client_that_stops_reading_does_not_stall_the_others_and_leaves_noth
     wait_shows(&watcher, "tick");
     let before = counts(&local);
     let mut stuck = rig.welcomed("127.0.0.3", Role::Control);
-    {
-        use std::os::fd::AsRawFd;
-        let small: libc::c_int = 4096;
-        let size = std::mem::size_of::<libc::c_int>() as libc::socklen_t;
-        let set = unsafe {
-            libc::setsockopt(
-                stuck.as_raw_fd(),
-                libc::SOL_SOCKET,
-                libc::SO_RCVBUF,
-                &small as *const _ as *const libc::c_void,
-                size,
-            )
-        };
-        assert_eq!(set, 0);
-    }
+    small_receive_buffer(&stuck);
     write_msg(&mut stuck, &ClientMsg::Attach { session: id.clone() }).unwrap();
     for _ in 0..200 {
         write_msg(&mut stuck, &ClientMsg::NextFrame { session: id.clone() }).unwrap();
@@ -1474,6 +1702,47 @@ fn a_tailnet_client_that_stops_reading_does_not_stall_the_others_and_leaves_noth
         let now = counts(&local);
         now.0 == before.0 && now.1 <= before.1 && now.2 <= before.2
     });
+}
+
+#[test]
+fn a_tailnet_client_whose_writer_stays_blocked_is_dropped_and_the_others_go_on() {
+    let mut plan = Plan::new("ts-drop-blocked");
+    plan.daemon_env = vec![("HAETTY_TEST_TAILNET_WRITE_MS", "1500")];
+    let rig = start(plan);
+    rig.listening();
+    let local = rig.local();
+    let id = local.create(screenfuls()).unwrap();
+    let watcher = local.attach(&id, None).unwrap();
+    let mut stuck = rig.welcomed("127.0.0.3", Role::Control);
+    small_receive_buffer(&stuck);
+    write_msg(&mut stuck, &ClientMsg::Attach { session: id.clone() }).unwrap();
+    wait_attached(&local, &id, 2);
+    let end = Instant::now() + Duration::from_secs(30);
+    let mut asked = 0u32;
+    while Instant::now() < end && (!asked.is_multiple_of(20) || attached_to(&local, &id) == 2) {
+        if write_msg(&mut stuck, &ClientMsg::NextFrame { session: id.clone() }).is_err() {
+            break;
+        }
+        asked += 1;
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    wait_attached(&local, &id, 1);
+    let seen = watcher.handle.snapshot().unwrap().text();
+    haetty_testkit::wait_until("the watcher goes on", Duration::from_secs(20), || {
+        watcher.handle.snapshot().is_some_and(|s| s.text() != seen)
+    });
+    assert!(local.list_sessions().unwrap().iter().any(|i| i.id == id));
+    drop(stuck);
+}
+
+fn screenfuls() -> haetty_proto::wire::CreateSpec {
+    let mut s = run(
+        "while :; do head -c 30000 /dev/urandom | base64 -w 398; done",
+        "while ($true) { -join (1..398 | ForEach-Object { [char](65 + (Get-Random 26)) }) }",
+    );
+    s.size.cols = 400;
+    s.size.rows = 120;
+    s
 }
 
 #[test]
@@ -1571,7 +1840,12 @@ fn a_remote_tab_that_returns_attaches_the_same_session_and_its_screen_comes_back
     let rig = start(Plan::new("ts-drop-screen"));
     rig.listening();
     let local = rig.local();
-    let id = local.create(spec("sh", &["-c", "echo MARK-42; read x; echo GOT-$x; sleep 60"])).unwrap();
+    let id = local
+        .create(run(
+            "echo MARK-42; read x; echo GOT-$x; sleep 60",
+            "'MARK-42'; $x = [Console]::ReadLine(); \"GOT-$x\"; Start-Sleep 60",
+        ))
+        .unwrap();
     let first = rig.over("127.0.0.3");
     let session = first.attach(&id, None).unwrap();
     wait_shows(&session, "MARK-42");
