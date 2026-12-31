@@ -49,7 +49,7 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
         incident (`powershell -File \tab.ps1 -Mode 3` in `C:\proj`), restored at each start today; `last.tsv` holds
         two `cmd` tabs in `System32`. Close those tabs in the window, or delete the two files while haetty is closed.
         `C:\proj` from that incident still exists.
-     5. A decision, if check 1 shows build copies in Start: (a) yours: exclude `C:\Users\denny\haetty-pw` and
+     5. A decision, if check 1 shows build copies in Start: (a) yours: exclude `%USERPROFILE%\haetty-pw` and
         `C:\Users\Public\haetty-test*` from Windows Search (Settings → Privacy & security → Searching Windows →
         Excluded folders); (b) a tool change on a Windows branch: the build and test folders get the "not content
         indexed" attribute when they are made, checked first on this PC that the index then drops them. Recommended:

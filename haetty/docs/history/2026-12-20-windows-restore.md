@@ -18,7 +18,7 @@ signalled, and nothing was started from the stray copy or its `.new` file.
 - `tabs\previous.tsv`, tab 1: name "haetty Windows 로고·아이콘 반영", folder `C:\WINDOWS\system32`, program
   `C:\WINDOWS\system32\cmd.exe`, Claude Code session `b080398c-...`, claude's arguments
   `--dangerously-skip-permissions`. Tabs 2 and 3 also have session ids, every folder is `System32`. Their transcripts
-  are under `~\.claude\projects\C--Users-denny-haetty-pw-wt-pw\` and `~\.claude\projects\C--Users-denny\`: claude ran
+  are under `~\.claude\projects\C--Users-<user>-haetty-pw-wt-pw\` and `~\.claude\projects\C--Users-<user>\`: claude ran
   in a folder the person had `cd`'d to inside `cmd`, not in `System32` (only file names were listed).
 - The window is PID 411584, image
   `%USERPROFILE%\haetty-pw\wt-pw\haetty\target-win\stable-install\x86_64-pc-windows-gnu\dist\deps\haetty-1221ca881bb7652d.exe`
@@ -148,7 +148,7 @@ own `LOCALAPPDATA`, `APPDATA`, `USERPROFILE`; no `claude` on `PATH`), each run u
   unit tests of the decision (`shell_resume`, `folder_in`), not on the screen; `Tab::learn_claude_folder` and the
   save path are not covered by a test (they need a window and a hook-reporting claude).
 - The person's real transcript was read only for its first `cwd` (PowerShell, the field only): tab 1's
-  `b080398c-....jsonl` has it on line 7, `C:\Users\denny\haetty-pw\wt-pw`, whose project key is the transcript's
+  `b080398c-....jsonl` has it on line 7, `%USERPROFILE%\haetty-pw\wt-pw`, whose project key is the transcript's
   folder name and which exists, so `folder_in` would open tab 1 there. Not run through haetty's own code on that
   file. Claude Code's key for folders whose key it shortens (long paths) is not handled: such a tab opens as before.
 - Why the 0.11.0 program ended at 13:33:00 (a fit above), and what the PowerShell `haetty` did.
