@@ -166,18 +166,20 @@ impl Opened {
         Ok((way, Some(session)))
     }
 
-    fn undo(self, wait: bool) {
+    fn undo(self) {
         let Ok((Back::Start, Some(id))) = self.found else { return };
         let short = crate::hosts::short(&self.host);
         log::info!("remote {short}: session {id} was made for a tab that is gone: closing it");
         if let Err(e) = self.from.close(&id) {
             log::warn!("remote {short}: session {id} could not be closed: {e}");
         }
-        if wait && !self.from.sync(Duration::from_secs(1)) {
+        if !self.from.sync(UNDO_WAIT) {
             log::warn!("remote {short}: no answer after the close");
         }
     }
 }
+
+const UNDO_WAIT: Duration = Duration::from_secs(5);
 
 pub(super) const OPENING_END: Duration = Duration::from_secs(11);
 
@@ -221,7 +223,7 @@ impl Openings {
         let mut s = self.state();
         if s.ended {
             drop(s);
-            o.undo(true);
+            o.undo();
             return false;
         }
         s.done.push(o);
@@ -232,8 +234,18 @@ impl Openings {
         std::mem::take(&mut self.state().done)
     }
 
-    pub(super) fn end(&self, limit: Duration) {
-        let until = Instant::now() + limit;
+    fn undo(&'static self, o: Opened) {
+        let running = self.thread();
+        let spawned = std::thread::Builder::new().name("haetty-open-undo".into()).spawn(move || {
+            let _running = running;
+            o.undo();
+        });
+        if let Err(e) = spawned {
+            log::warn!("remote: a session made for a tab that is gone can be left on its host: {e}");
+        }
+    }
+
+    pub(super) fn end(&'static self, limit: Duration) {
         let mut s = self.state();
         s.ended = true;
         let left = std::mem::take(&mut s.done);
@@ -241,9 +253,8 @@ impl Openings {
             log::info!("a remote tab was still opening: waiting up to {} s for its host", limit.as_secs());
         }
         drop(s);
-        left.into_iter().for_each(|o| o.undo(true));
-        let rest = until.saturating_duration_since(Instant::now());
-        let waited = self.idle.wait_timeout_while(self.state(), rest, |s| s.threads > 0);
+        left.into_iter().for_each(|o| self.undo(o));
+        let waited = self.idle.wait_timeout_while(self.state(), limit, |s| s.threads > 0);
         if waited.unwrap_or_else(|p| p.into_inner()).0.threads > 0 {
             log::warn!("a remote tab was still opening: its host did not answer, and a session can be left there");
         }
@@ -647,7 +658,7 @@ impl Win {
 
     pub(super) fn tab_opened(&mut self, o: Opened) {
         let Some(i) = self.tabs.iter().position(|t| t.uid == o.uid && t.opening == Some(o.number)) else {
-            o.undo(false);
+            OPENINGS.undo(o);
             return;
         };
         let short = crate::hosts::short(&o.host).to_string();
@@ -1297,12 +1308,12 @@ mod back_tests {
             t.opening.is_none() && t.waits_to_open("pauli"),
             "a lost link ends the start: the next one begins anew"
         );
-        o.undo(false);
+        o.undo();
         assert_eq!(count(&c), 1, "the session that was there before runs on");
         t.remote.as_mut().unwrap().known = false;
         let o = opened(&mut t, &c, None);
         assert_eq!(count(&c), 2);
-        o.undo(false);
+        o.undo();
         haetty_testkit::wait_for("the new session to be gone", WAIT, || (count(&c) == 1).then_some(()));
         assert_eq!(c.list_sessions().unwrap()[0].id, id);
         c.close(&id).unwrap();
@@ -1333,6 +1344,36 @@ mod back_tests {
         assert_eq!(t.settle(o.attached(super::super::attach_remote), false, false), Ok(Back::Start));
         assert!(c.sync(WAIT));
         assert_eq!((t.session.id.as_str(), seen.lock().unwrap().as_slice()), ("s1", &["create", "attach"][..]));
+    }
+
+    #[test]
+    fn a_session_is_closed_though_its_tab_was_the_last_one_of_its_host() {
+        use haetty_proto::wire::{ClientMsg, DaemonMsg};
+        let held = Arc::new(Mutex::new(std::sync::Weak::<Client>::new()));
+        let (closed, link) = (Arc::new(Mutex::new(Vec::new())), held.clone());
+        let log = closed.clone();
+        let c = far(move |m| match m {
+            ClientMsg::Create { req, .. } => Some(DaemonMsg::Created { req, session: "s1".into() }),
+            ClientMsg::Close { session } => {
+                std::thread::sleep(Duration::from_millis(1500));
+                let ssh_runs = link.lock().unwrap().strong_count() > 0;
+                log.lock().unwrap().push((session, ssh_runs));
+                None
+            }
+            ClientMsg::Sync => Some(DaemonMsg::Synced),
+            _ => None,
+        });
+        *held.lock().unwrap() = Arc::downgrade(&c);
+        let on: &'static Openings = Box::leak(Box::new(Openings::new()));
+        let wanted = Wanted { uid: 1, number: 1, known: None, stays: false, create: create(&shell(None, false)) };
+        open_there(on, "pauli", &c, Some(vec![]), vec![wanted], || ());
+        drop(c);
+        let asked = Instant::now();
+        on.undo(on.take().remove(0));
+        assert!(asked.elapsed() < Duration::from_secs(1), "the window waited {:?}", asked.elapsed());
+        haetty_testkit::wait_until("the close", WAIT, || !closed.lock().unwrap().is_empty());
+        assert_eq!(*closed.lock().unwrap(), [("s1".to_string(), true)], "ssh ends with the last handle on the link");
+        haetty_testkit::wait_until("the end of the link", WAIT, || held.lock().unwrap().strong_count() == 0);
     }
 
     #[test]
@@ -1384,7 +1425,7 @@ mod back_tests {
                 "from.list_sessions().map_err(|e| {"
             ]
         );
-        for own in ["bring(from, there", "open_there(on, &host"] {
+        for own in ["bring(from, there", "open_there(on, &host", "OPENINGS.undo(o)"] {
             assert_eq!(source.matches(own).count(), 1, "{own}");
         }
     }
