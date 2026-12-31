@@ -107,6 +107,7 @@ pub struct Client {
     shared: Arc<Shared>,
     replies: Receiver<DaemonMsg>,
     request: Mutex<u32>,
+    syncs: Mutex<u32>,
     pub daemon_pid: u32,
     pub role: Role,
 }
@@ -155,7 +156,7 @@ impl Client {
         let (rtx, rrx) = unbounded();
         let sh = shared.clone();
         std::thread::Builder::new().name("haetty-client-reader".into()).spawn(move || reader_loop(reader, sh, rtx))?;
-        Ok(Client { shared, replies: rrx, request: Mutex::new(0), daemon_pid, role })
+        Ok(Client { shared, replies: rrx, request: Mutex::new(0), syncs: Default::default(), daemon_pid, role })
     }
 
     pub fn open_desktop(
@@ -173,7 +174,9 @@ impl Client {
 
     pub fn ping(&self) {
         if let Ok(_g) = self.request.try_lock() {
-            while self.replies.try_recv().is_ok() {}
+            while let Ok(m) = self.replies.try_recv() {
+                self.took(&m);
+            }
         }
         let _ = self.send(&ClientMsg::ListSessions);
     }
@@ -200,7 +203,25 @@ impl Client {
     }
 
     pub fn send(&self, msg: &ClientMsg) -> io::Result<()> {
+        if matches!(msg, ClientMsg::Sync) {
+            *self.syncs() += 1;
+        }
         self.shared.send(msg)
+    }
+
+    fn syncs(&self) -> std::sync::MutexGuard<'_, u32> {
+        self.syncs.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    fn took(&self, m: &DaemonMsg) {
+        if matches!(m, DaemonMsg::Synced) {
+            let mut n = self.syncs();
+            *n = n.saturating_sub(1);
+        }
+    }
+
+    fn nothing_late(&self) -> bool {
+        *self.syncs() == 0
     }
 
     fn wait_reply<T>(&self, timeout: Duration, mut pick: impl FnMut(DaemonMsg) -> Option<T>) -> io::Result<T> {
@@ -212,8 +233,12 @@ impl Client {
                     return Err(io::Error::new(io::ErrorKind::PermissionDenied, format!("denied: {what}")))
                 }
                 Ok(m) => {
+                    self.took(&m);
                     if let Some(t) = pick(m) {
                         return Ok(t);
+                    }
+                    if left.is_zero() {
+                        return Err(io::Error::new(io::ErrorKind::TimedOut, "only other answers from the daemon"));
                     }
                 }
                 Err(_) => return Err(io::Error::new(io::ErrorKind::TimedOut, "no answer from the daemon")),
@@ -270,7 +295,7 @@ impl Client {
         self.send(&ClientMsg::Sync).is_ok()
             && self
                 .wait_reply(timeout, |m| match m {
-                    DaemonMsg::Synced => Some(()),
+                    DaemonMsg::Synced if self.nothing_late() => Some(()),
                     _ => None,
                 })
                 .is_ok()
@@ -342,9 +367,21 @@ impl Client {
     }
 
     pub fn rows(&self, session: &str, from: u64, count: u32) -> io::Result<haetty_core::TextRows> {
+        self.rows_within(session, from, count, Duration::from_secs(10))
+    }
+
+    pub fn rows_within(
+        &self,
+        session: &str,
+        from: u64,
+        count: u32,
+        timeout: Duration,
+    ) -> io::Result<haetty_core::TextRows> {
         let _g = self.request.lock().unwrap_or_else(|p| p.into_inner());
+        self.send(&ClientMsg::Sync)?;
         self.send(&ClientMsg::GetRows { session: session.to_string(), from, count })?;
-        self.wait_reply(Duration::from_secs(10), |m| match m {
+        self.wait_reply(timeout, |m| match m {
+            _ if !self.nothing_late() => None,
             DaemonMsg::Rows { session: s, rows } if s == session => Some(Ok(crate::wire::wire_to_rows(rows.0))),
             DaemonMsg::NoSession { session: s } if s == session => {
                 Some(Err(io::Error::new(io::ErrorKind::NotFound, format!("no session {s}"))))
@@ -421,7 +458,7 @@ impl Client {
         self.send(msg)?;
         self.send(&ClientMsg::Sync)?;
         self.wait_reply(Duration::from_secs(5), |m| match m {
-            DaemonMsg::Synced => Some(()),
+            DaemonMsg::Synced if self.nothing_late() => Some(()),
             _ => None,
         })
     }
@@ -517,7 +554,7 @@ impl Client {
         self.send(&ClientMsg::StartHeld { session: session.to_owned(), origin })?;
         self.send(&ClientMsg::Sync)?;
         self.wait_reply(Duration::from_secs(10), |m| match m {
-            DaemonMsg::Synced => Some(()),
+            DaemonMsg::Synced if self.nothing_late() => Some(()),
             _ => None,
         })
     }
@@ -558,7 +595,7 @@ impl Client {
     }
 
     pub fn next_reply(&self, timeout: Duration) -> Option<DaemonMsg> {
-        self.replies.recv_timeout(timeout).ok()
+        self.replies.recv_timeout(timeout).ok().inspect(|m| self.took(m))
     }
 
     pub fn close(&self, id: &str) -> io::Result<()> {
@@ -1097,6 +1134,73 @@ mod refusal_text {
         let t = ConnectError::Refused("protocol version 24, daemon speaks 23".into()).to_string();
         assert!(t.starts_with("a haetty daemon of another version is running (protocol version 24, daemon speaks 23)."));
         assert!(!t.contains("  "), "{t}");
+    }
+}
+
+#[cfg(test)]
+mod late_answers {
+    use super::*;
+
+    fn host(serve: impl FnOnce(std::net::TcpStream) + Send + 'static) -> Client {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let to = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            let (mut s, _) = listener.accept().unwrap();
+            let _: ClientMsg = read_msg(&mut s).unwrap();
+            write_msg(&mut s, &DaemonMsg::Welcome { version: VERSION, daemon_pid: 1 }).unwrap();
+            serve(s);
+        });
+        let s = std::net::TcpStream::connect(to).unwrap();
+        Client::over(Stream::pipes(s.try_clone().unwrap(), s), Role::Control, "t").unwrap()
+    }
+
+    #[test]
+    fn other_messages_without_an_end_do_not_keep_a_question_past_its_time() {
+        let c = host(|mut s| while write_msg(&mut s, &DaemonMsg::Sessions(vec![])).is_ok() {});
+        let asked = Instant::now();
+        let r = c.wait_reply(Duration::from_millis(200), |_| {
+            assert!(asked.elapsed() < Duration::from_secs(5), "still asking after 5 s");
+            std::thread::sleep(Duration::from_millis(1));
+            None::<()>
+        });
+        assert_eq!(r.unwrap_err().kind(), io::ErrorKind::TimedOut);
+        c.disconnect();
+    }
+
+    fn waits_for_its_own_answer_after_a_late_one(call: impl FnOnce(&Client) -> bool) {
+        let c = host(|mut s| {
+            let mut n = 0;
+            while let Ok(m) = read_msg::<ClientMsg>(&mut s) {
+                if matches!(m, ClientMsg::Sync) {
+                    std::thread::sleep(Duration::from_millis(if n < 2 { 600 } else { 0 }));
+                    n += 1;
+                    if write_msg(&mut s, &DaemonMsg::Synced).is_err() {
+                        break;
+                    }
+                }
+            }
+        });
+        assert!(!c.sync(Duration::from_millis(100)), "the first one gives up");
+        std::thread::sleep(Duration::from_millis(700));
+        let asked = Instant::now();
+        assert!(call(&c), "it gets its own answer");
+        assert!(asked.elapsed() > Duration::from_millis(300), "the first one's answer was taken for this one's");
+        assert!(c.sync(Duration::from_secs(10)), "nothing is left over");
+    }
+
+    #[test]
+    fn a_sync_does_not_take_the_late_answer_of_an_earlier_one() {
+        waits_for_its_own_answer_after_a_late_one(|c| c.sync(Duration::from_secs(10)));
+    }
+
+    #[test]
+    fn a_confirmed_message_does_not_take_the_late_answer_of_an_earlier_sync() {
+        waits_for_its_own_answer_after_a_late_one(|c| c.relay_result(1, Ok(1)).is_ok());
+    }
+
+    #[test]
+    fn starting_a_held_tab_does_not_take_the_late_answer_of_an_earlier_sync() {
+        waits_for_its_own_answer_after_a_late_one(|c| c.start_held("s1", crate::wire::Origin::Human).is_ok());
     }
 }
 

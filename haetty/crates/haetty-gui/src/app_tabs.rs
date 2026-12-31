@@ -158,6 +158,7 @@ impl Win {
     }
 
     pub(super) fn restore_attached_widths(&mut self, previous: &[SavedTab], live: &[SessionInfo]) {
+        debug_assert!(self.tabs.iter().all(|t| t.remote.is_none()), "widths are given back before a remote tab opens");
         for (t, m) in previous.iter().zip(tabsets::matched(previous, live)) {
             let (Some(id), Some(w)) = (m, t.width) else { continue };
             if let Some(x) = self.tabs.iter_mut().find(|x| x.session.id == id) {

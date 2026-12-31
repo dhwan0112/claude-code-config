@@ -83,6 +83,8 @@ mod app_settings;
 mod app_sidebar;
 #[path = "app_strip.rs"]
 mod app_strip;
+#[path = "app_tabat.rs"]
+pub(crate) mod app_tabat;
 #[path = "app_tabs.rs"]
 mod app_tabs;
 #[path = "app_transfer.rs"]
@@ -138,7 +140,8 @@ pub enum UserEvent {
     Session(String, SessionEvent),
     Update(crate::updater::Event),
     Sidebar(SidebarEvent),
-    Copied { to: app_select::Target, text: haetty_proto::wire::Secret<String>, cut: bool },
+    NotCopied(String),
+    Copied { to: app_select::Target, text: haetty_proto::wire::Secret<String>, hint: Option<String> },
     Link(String, u64, crate::bridges::Connected),
     LinkSaid(String, u64, haetty_proto::wire::Secret<String>, bool),
     Answer(Option<String>, Box<haetty_proto::query::Answer>),
@@ -4052,8 +4055,12 @@ impl ApplicationHandler<UserEvent> for App {
                 win.sidebar_event(e);
                 return;
             }
-            UserEvent::Copied { to, text, cut } => {
-                win.put(to, text.0, cut);
+            UserEvent::NotCopied(why) => {
+                win.show_hint(why);
+                return;
+            }
+            UserEvent::Copied { to, text, hint } => {
+                win.put(to, text.0, hint);
                 return;
             }
             UserEvent::Link(host, gen, r) => {

@@ -1,5 +1,19 @@
 # Changelog
 
+## After 0.13.0, not on `main` yet: a long copy in a remote tab, and tabs of two hosts
+
+**Fixed: in a remote tab a selection longer than the screen was not copied** (found by reading): the rows beyond the
+screen were asked of this computer's daemon, which does not have that session. They now come from the tab's own host.
+Such a copy takes at most 30 seconds, and takes no rows from the host that it did not ask for. When nothing is copied
+(the host is not connected, the connection is lost, no answer in time, the host no longer has the rows), haetty says so
+and leaves the clipboard alone. When only some of the rows are left, in any tab, those are copied and haetty says that it
+is a part.
+
+**Fixed: two tabs whose hosts give the same session id were taken for one** (found by reading; it happens when one
+computer is open under two host names): a selection in the second tab was treated as the first one's, the tools read
+for one tab went to the other, and a click on a worker in the sidebar opened the first. The Connections screen also took
+an answer from another host when only the folder had the same name. Record `docs/history/2026-12-31-tab-by-host.md`.
+
 ## After 0.13.0, on `windows/2026-12-31-git-autocrlf`, not on `main`: the Git screen with `core.autocrlf=true`
 
 Git for Windows sets `core.autocrlf=true` unless you choose otherwise when you install it. With it:

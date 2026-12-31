@@ -4,6 +4,7 @@ use haetty_proto::query::{Answer, Collected, GitAnswer, GitScope, Query, Task};
 use haetty_proto::Client;
 use winit::event_loop::EventLoopProxy;
 
+use super::app_tabat::{tab_of, TabAt};
 use super::{UserEvent, Win};
 
 const ASK_WAIT: Duration = Duration::from_secs(8);
@@ -53,7 +54,7 @@ impl Win {
     }
 
     fn tab_at(&self, host: &Option<String>, session: &str) -> Option<usize> {
-        self.tabs.iter().position(|t| t.session.id == session && t.remote.as_ref().map(|r| &r.host) == host.as_ref())
+        tab_of(&self.tabs, host, session).as_ref().map(TabAt::index)
     }
 
     pub(super) fn ask_tokens(&mut self, now: Instant) {
@@ -105,7 +106,7 @@ impl Win {
                 }
             }
             Answer::Toolset { session, folder, toolset } => {
-                if self.tab_at(&host, &session).is_some() {
+                if let Some(at) = tab_of(&self.tabs, &host, &session) {
                     if let Some(h) = &host {
                         log::info!(
                             "remote {}: the tab's tools came from there: {} MCP server(s), {} skill(s)",
@@ -114,7 +115,7 @@ impl Win {
                             toolset.skills
                         );
                     }
-                    self.tools_read(&session, &folder, *toolset);
+                    self.tools_read(at, &folder, *toolset);
                     self.recompose();
                 }
             }

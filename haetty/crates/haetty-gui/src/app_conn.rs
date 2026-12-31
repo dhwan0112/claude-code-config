@@ -29,7 +29,7 @@ impl Win {
         self.tabs[i].tools_at.map(|t| t + TOOLS_EVERY)
     }
 
-    pub(super) fn tools_read(&mut self, sid: &str, dir: &str, t: haetty_cc::toolset::Toolset) {
+    pub(super) fn tools_read(&mut self, at: super::app_tabat::TabAt, dir: &str, t: haetty_cc::toolset::Toolset) {
         log::info!(
             "tools: {} MCP servers, {} skills, {} commands, {} subagents, {} plugins, {} hook events, {} unreadable",
             t.servers.len(),
@@ -40,14 +40,13 @@ impl Win {
             t.hooks.len(),
             t.unreadable.len()
         );
-        if let Some(v) = self.conn_view.as_mut().filter(|v| v.folder == dir) {
-            v.set_tools(t.clone());
+        let i = at.index();
+        if let Some(v) = self.conn_view.as_mut() {
+            v.answered(self.tabs[i].uid, dir, &t);
         }
-        if let Some(i) = self.tabs.iter().position(|x| x.session.id == sid) {
-            self.tabs[i].tools_busy = false;
-            self.tabs[i].tools = Some(Arc::new(t));
-            self.keep_last_tools(i);
-        }
+        self.tabs[i].tools_busy = false;
+        self.tabs[i].tools = Some(Arc::new(t));
+        self.keep_last_tools(i);
     }
 
     pub(super) fn open_connections(&mut self) {
@@ -55,10 +54,8 @@ impl Win {
         let exe = haetty_proto::product::exe_path();
         let admin = crate::mcp::Admin { install: true, scope: "user".into(), print: true };
         let install = crate::mcp::claude_args(&admin, &crate::mcp::server_exe(&exe));
-        let mut v = ConnView::new(dir.clone(), install, crate::mcp::server_name());
-        if let Some(t) = self.tabs[self.active].tools.as_deref() {
-            v.set_tools(t.clone());
-        }
+        let tab = &self.tabs[self.active];
+        let v = ConnView::new(tab.uid, dir, install, crate::mcp::server_name(), tab.tools.as_deref());
         self.conn_view = Some(v);
         self.host_view = None;
         self.transfers.view = None;

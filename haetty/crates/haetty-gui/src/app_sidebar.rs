@@ -160,6 +160,7 @@ impl Win {
                     question: None,
                     summary: None,
                     host: named.then(|| crate::hosts::short(host).to_string()),
+                    at: Some(host.to_string()),
                     held: None,
                 }
             })
@@ -252,6 +253,7 @@ impl Win {
                         .then(|| t.briefing.clone())
                         .filter(|b| !b.is_empty()),
                     host: None,
+                    at: tab.and_then(|x| x.remote.as_ref()).map(|r| r.host.clone()),
                     held: l.held,
                 }
             })
@@ -367,8 +369,8 @@ impl Win {
                     self.recompose();
                 }
             }
-            Hit::Worker(sid) => {
-                if let Some(s) = self.detached_workers.iter().find(|s| s.id == sid).cloned() {
+            Hit::Worker(at) => {
+                if let Some(s) = at.without_a_tab(&self.detached_workers).cloned() {
                     if s.state == haetty_proto::SessionState::Held {
                         if let Err(e) = self.client.start_held(&s.id, haetty_proto::wire::Origin::Human) {
                             self.show_hint(format!("worker not started: {e}"));
@@ -378,12 +380,12 @@ impl Win {
                     if let Err(e) = self.reattach(&s) {
                         self.show_hint(format!("worker not opened: {e}"));
                     }
-                    self.detached_workers.retain(|x| x.id != sid);
+                    self.detached_workers.retain(|x| x.id != s.id);
                 }
-                if let Some(i) = self.tabs.iter().position(|t| t.session.id == sid) {
+                if let Some(tab) = at.tab(&self.tabs) {
                     self.sidebar_overlay = false;
                     self.sidebar_focus = false;
-                    self.select(i);
+                    self.select(tab.index());
                 }
             }
             Hit::File(path) => {
