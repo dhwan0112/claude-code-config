@@ -61,7 +61,7 @@ impl Section {
 pub enum Hit {
     Fold(Section),
     Agent(String),
-    Worker(String),
+    Worker(Option<String>, String),
     File(String),
     Answer(String),
     Note,
@@ -86,6 +86,7 @@ pub struct WorkerRow {
     pub question: Option<String>,
     pub summary: Option<String>,
     pub host: Option<String>,
+    pub at: Option<String>,
     pub held: Option<(String, String)>,
 }
 
@@ -350,7 +351,7 @@ pub fn draw_with(
                     left.push((hint.as_str(), g.dim, false));
                     left.push((title.as_str(), g.normal, false));
                 }
-                o.line(0, &left, Some((&n, g.dim)), Some(Hit::Worker(wr.session.clone())));
+                o.line(0, &left, Some((&n, g.dim)), Some(Hit::Worker(wr.at.clone(), wr.session.clone())));
                 if let Some(q) = &wr.question {
                     let hit = Some(Hit::Answer(wr.session.clone()));
                     o.line(2, &[("asks", g.dim, false), (" ", g.dim, false), (q, g.normal, false)], None, hit);
@@ -1300,7 +1301,11 @@ mod tests {
         let all = text(&plain);
         assert!(all.contains("– t5 held · by bot · click to start · Fix the parser"), "{all}");
         assert!(!all.contains("running · held"), "{all}");
-        assert!(hits.iter().any(|(_, h)| matches!(h, Hit::Worker(s) if s == "s5")));
+        let worker = |at: Option<&str>, s: &str| Hit::Worker(at.map(String::from), s.into());
+        assert!(hits.iter().any(|(_, h)| *h == worker(None, "s5")));
+        let far = [WorkerRow { session: "s5".into(), at: Some("me@pauli".into()), ..Default::default() }];
+        let (_, hits) = draw(&Model { workers: &far, ..model(None, 62_000) }, 60, 30, g);
+        assert!(hits.iter().any(|(_, h)| *h == worker(Some("me@pauli"), "s5")), "the row's own host");
         let y =
             plain.iter().position(|r| r.iter().map(|c| c.text.as_str()).collect::<String>().contains("held")).unwrap();
         let chars: Vec<String> = plain[y].iter().map(|c| c.text.clone()).collect();

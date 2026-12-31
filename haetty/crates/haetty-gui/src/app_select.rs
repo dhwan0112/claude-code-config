@@ -8,6 +8,7 @@ use winit::event_loop::EventLoopProxy;
 
 use crate::bridges::Link;
 use crate::config::{CopyOnSelect, SelectionEsc};
+use crate::panes::TabId;
 use crate::selection::{self, Point, Rows, Selection, Unit};
 
 use super::{Tab, UserEvent, Win};
@@ -37,7 +38,7 @@ pub(super) fn select_target(mode: CopyOnSelect, has_primary: bool) -> Option<Tar
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum Over {
-    Term { session: String, cols: u16, alt: bool },
+    Term { tab: TabId, session: String, cols: u16, alt: bool },
     Overlay,
 }
 
@@ -89,6 +90,21 @@ impl Rows for DrawnRows<'_> {
     }
 }
 
+fn over_of(tab: &Tab) -> Over {
+    let s = tab.snap.as_ref();
+    Over::Term {
+        tab: tab.uid,
+        session: tab.session.id.clone(),
+        cols: s.map_or(0, |s| s.cols),
+        alt: s.is_some_and(|s| s.modes.alt_screen),
+    }
+}
+
+fn selected_tab(tabs: &[Tab], over: &Over) -> Option<usize> {
+    let Over::Term { tab, session, .. } = over else { return None };
+    tabs.iter().position(|t| t.uid == *tab && t.session.id == *session)
+}
+
 fn top_of(s: &Snapshot) -> u64 {
     s.scrollbar.dropped + s.scrollbar.offset
 }
@@ -110,8 +126,7 @@ impl Win {
     }
 
     fn sel_tab(&self) -> Option<usize> {
-        let Over::Term { session, .. } = &self.sel.as_ref()?.over else { return None };
-        self.tabs.iter().position(|t| t.session.id == *session)
+        selected_tab(&self.tabs, &self.sel.as_ref()?.over)
     }
 
     fn sel_snap(&self) -> Option<&Snapshot> {
@@ -169,12 +184,7 @@ impl Win {
         if self.overlay_open() {
             return Over::Overlay;
         }
-        let s = self.tab().snap.as_ref();
-        Over::Term {
-            session: self.tab().session.id.clone(),
-            cols: s.map_or(0, |s| s.cols),
-            alt: s.is_some_and(|s| s.modes.alt_screen),
-        }
+        over_of(self.tab())
     }
 
     fn click_count(&mut self, col: u16, row: u16) -> u8 {
@@ -582,10 +592,10 @@ fn copy_in_background(
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
 
-    fn tab_on(host: Option<&str>, id: &str) -> Tab {
+    pub(in crate::app) fn tab_on(host: Option<&str>, id: &str) -> Tab {
         let remote = host.map(|h| super::super::app_remote::Remote {
             host: h.into(),
             live: true,
@@ -601,6 +611,20 @@ mod tests {
             false,
             remote,
         )
+    }
+
+    #[test]
+    fn a_selection_belongs_to_its_own_tab_when_two_hosts_give_the_same_session_id() {
+        for hosts in [[None, Some("pauli")], [Some("pauli"), None], [Some("pauli"), Some("pauli-lan")]] {
+            let mut tabs = hosts.map(|h| tab_on(h, "s1"));
+            (tabs[0].uid, tabs[1].uid) = (4, 7);
+            for (i, tab) in tabs.iter().enumerate() {
+                assert_eq!(selected_tab(&tabs, &over_of(tab)), Some(i), "{hosts:?}");
+            }
+            let over = over_of(&tabs[1]);
+            tabs[1].session.id = "s2".into();
+            assert_eq!(selected_tab(&tabs, &over), None, "another session in the same tab");
+        }
     }
 
     fn daemon(name: &str) -> Arc<Client> {

@@ -1,10 +1,15 @@
 # Changelog
 
-## After 0.13.0, not on `main` yet: a long copy in a remote tab
+## After 0.13.0, not on `main` yet: a long copy in a remote tab, and tabs of two hosts
 
 **Fixed: in a remote tab a selection longer than the screen was not copied** (found by reading): the rows beyond the
 screen were asked of this computer's daemon, which does not have that session. They now come from the tab's own host.
-When that host is not connected, haetty says so. Record `docs/history/2026-12-31-tab-by-host.md`.
+When that host is not connected, haetty says so.
+
+**Fixed: two tabs whose hosts give the same session id were taken for one** (found by reading; it happens when one
+computer is open under two host names): a selection in the second tab was treated as the first one's, the tools read
+for one tab went to the other, and a click on a worker in the sidebar opened the first. The Connections screen also took
+an answer from another host when only the folder had the same name. Record `docs/history/2026-12-31-tab-by-host.md`.
 
 ## After 0.13.0, on `main`, not released: Backspace inside a Hangul syllable (Windows)
 
