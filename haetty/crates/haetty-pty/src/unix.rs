@@ -15,6 +15,8 @@ fn err(e: impl std::fmt::Display) -> io::Error {
 }
 
 pub(crate) fn spawn(spec: &CommandSpec, size: PtySize) -> io::Result<Spawned> {
+    #[cfg(target_os = "macos")]
+    let alone = crate::serial::starting();
     let pair = native_pty_system().openpty(to_pp(size)).map_err(err)?;
 
     let mut cmd = CommandBuilder::new(&spec.program);
@@ -39,6 +41,8 @@ pub(crate) fn spawn(spec: &CommandSpec, size: PtySize) -> io::Result<Spawned> {
 
     let mfd = pair.master.as_raw_fd().ok_or_else(|| err("the PTY master has no descriptor"))?;
     let (close_r, close_w) = close_pipe()?;
+    #[cfg(target_os = "macos")]
+    drop(alone);
     let close_r = Arc::new(close_r);
     let reader = MasterReader { fd: dup_cloexec(mfd)?, closed: close_r.clone() };
     let writer = MasterWriter { fd: dup_cloexec(mfd)?, closed: close_r };
