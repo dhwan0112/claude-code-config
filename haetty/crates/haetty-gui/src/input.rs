@@ -34,6 +34,26 @@ pub fn palette_text(text: Option<&str>) -> Option<&str> {
     text.filter(|t| !t.is_empty() && t.chars().all(|c| !c.is_control()))
 }
 
+pub fn latin_letter(c: char, code: Option<KeyCode>) -> char {
+    if cfg!(target_os = "macos") {
+        letter_on_the_key(c, code)
+    } else {
+        c
+    }
+}
+
+fn letter_on_the_key(c: char, code: Option<KeyCode>) -> char {
+    const LATIN_END: char = '\u{250}';
+    if c < LATIN_END {
+        return c;
+    }
+    let name = code.map(|k| format!("{k:?}")).unwrap_or_default();
+    match name.strip_prefix("Key").map(|l| l.chars().collect::<Vec<_>>()).as_deref() {
+        Some([l]) => l.to_ascii_lowercase(),
+        _ => c,
+    }
+}
+
 pub fn key_input(k: &RawKey) -> KeyInput {
     let key = match (k.code, k.named) {
         (Some(code), Some(named)) => keypad_navigation(code, named).unwrap_or_else(|| map_code(code)),
@@ -344,6 +364,24 @@ mod tests {
 
     fn raw<'a>(code: KeyCode, text: Option<&'a str>, unshifted: Option<char>, mods: ModifiersState) -> RawKey<'a> {
         RawKey { code: Some(code), named: None, state: ElementState::Pressed, repeat: false, text, unshifted, mods }
+    }
+
+    #[test]
+    fn a_hangul_layout_gives_shortcuts_the_letter_on_the_key() {
+        for (typed, code, want) in [
+            ('ㅅ', KeyCode::KeyT, 't'),
+            ('ㅈ', KeyCode::KeyW, 'w'),
+            ('ㅊ', KeyCode::KeyC, 'c'),
+            ('ㅍ', KeyCode::KeyV, 'v'),
+            ('1', KeyCode::Digit1, '1'),
+            (',', KeyCode::Comma, ','),
+            ('é', KeyCode::Digit2, 'é'),
+            ('a', KeyCode::KeyQ, 'a'),
+        ] {
+            assert_eq!(letter_on_the_key(typed, Some(code)), want, "{typed}");
+        }
+        assert_eq!(letter_on_the_key('ㅅ', None), 'ㅅ');
+        assert_eq!(latin_letter('ㅊ', Some(KeyCode::KeyC)), if cfg!(target_os = "macos") { 'c' } else { 'ㅊ' });
     }
 
     #[test]
