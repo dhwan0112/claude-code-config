@@ -1,4 +1,5 @@
-use std::time::Instant;
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
 
 use haetty_core::GridSize;
 use haetty_proto::client::RemoteSession;
@@ -51,14 +52,14 @@ impl Remote {
     }
 }
 
-fn start_there(c: &Client, host: &str, create: CreateSpec) -> Result<String, String> {
-    c.create(create).map_err(|e| format!("{}: {e}", crate::hosts::short(host)))
-}
-
 pub(super) enum TsStart {
     Up(Client, Vec<SessionInfo>),
     ThenSsh(String),
     Failed(String),
+}
+
+fn opening_line(host: &str) -> String {
+    format!("{}: opening the tab", crate::hosts::short(host))
 }
 
 pub(super) fn event_key(host: &str, id: &str) -> String {
@@ -130,44 +131,234 @@ fn back(known: Option<&str>, stays: bool, there: &[SessionInfo]) -> Back {
     }
 }
 
-fn listed(c: &Client, tabs: &mut [Tab], host: &str) -> Option<Vec<SessionInfo>> {
-    match c.list_sessions() {
-        Ok(there) => Some(there),
-        Err(e) => {
-            log::warn!("remote {}: no session list ({e}); nothing is started", crate::hosts::short(host));
-            let waiting = tabs.iter_mut().filter(|t| !t.is_desktop()).filter_map(|t| t.remote.as_mut());
-            waiting.filter(|r| r.waits_on(host)).for_each(|r| r.refuse("no answer to the session list"));
-            None
+const NO_LIST: &str = "no answer to the session list";
+
+struct Wanted {
+    uid: crate::panes::TabId,
+    number: u64,
+    known: Option<String>,
+    stays: bool,
+    create: CreateSpec,
+}
+
+type Found = (Back, Option<String>);
+
+pub(super) struct Opened {
+    host: String,
+    uid: crate::panes::TabId,
+    number: u64,
+    from: Arc<Client>,
+    found: Result<Found, String>,
+}
+
+impl Opened {
+    fn attached(
+        self,
+        attach: impl Fn(&Client, &str) -> Result<RemoteSession, String>,
+    ) -> Result<(Back, Option<RemoteSession>), String> {
+        let (way, id) = self.found?;
+        let Some(id) = id else { return Ok((way, None)) };
+        let session = attach(&self.from, &id).inspect_err(|_| {
+            if way == Back::Start {
+                let _ = self.from.close(&id);
+            }
+        })?;
+        Ok((way, Some(session)))
+    }
+
+    fn undo(self, wait: bool) {
+        let Ok((Back::Start, Some(id))) = self.found else { return };
+        let short = crate::hosts::short(&self.host);
+        log::info!("remote {short}: session {id} was made for a tab that is gone: closing it");
+        if let Err(e) = self.from.close(&id) {
+            log::warn!("remote {short}: session {id} could not be closed: {e}");
+        }
+        if wait && !self.from.sync(Duration::from_secs(1)) {
+            log::warn!("remote {short}: no answer after the close");
         }
     }
 }
 
-fn bring_back(
-    tab: &mut Tab,
-    c: &Client,
-    there: &[SessionInfo],
-    create: CreateSpec,
-    attach: impl FnOnce(&Client, &str) -> Result<RemoteSession, String>,
-) -> Result<Back, String> {
-    let known = tab.remote.as_ref().filter(|r| r.known).map(|_| tab.session.id.as_str());
-    let way = back(known, tab.exited.is_some() || tab.spec.plain, there);
-    let id = match way {
-        Back::StayEnded => {
-            tab.exited.get_or_insert(None);
-            return Ok(way);
+pub(super) const OPENING_END: Duration = Duration::from_secs(11);
+
+pub(super) static OPENINGS: Openings = Openings::new();
+
+pub(super) struct Openings {
+    state: Mutex<Opening>,
+    idle: Condvar,
+}
+
+struct Opening {
+    ended: bool,
+    threads: usize,
+    done: Vec<Opened>,
+}
+
+struct OneThread(&'static Openings);
+
+impl Drop for OneThread {
+    fn drop(&mut self) {
+        self.0.state().threads -= 1;
+        self.0.idle.notify_all();
+    }
+}
+
+impl Openings {
+    const fn new() -> Openings {
+        Openings { state: Mutex::new(Opening { ended: false, threads: 0, done: vec![] }), idle: Condvar::new() }
+    }
+
+    fn state(&self) -> MutexGuard<'_, Opening> {
+        self.state.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    fn thread(&'static self) -> OneThread {
+        self.state().threads += 1;
+        OneThread(self)
+    }
+
+    fn put(&self, o: Opened) -> bool {
+        let mut s = self.state();
+        if s.ended {
+            drop(s);
+            o.undo(true);
+            return false;
         }
-        Back::Start => c.create(create).map_err(|e| e.to_string())?,
-        Back::Attach | Back::ShowEnded(_) => tab.session.id.clone(),
-    };
-    tab.session = attach(c, &id)?;
-    match way {
-        Back::ShowEnded(code) => tab.exited = Some(code),
-        _ => {
-            tab.exited = None;
-            tab.size = GridSize { cols: 0, rows: 0, cell_width: 0, cell_height: 0 };
+        s.done.push(o);
+        true
+    }
+
+    pub(super) fn take(&self) -> Vec<Opened> {
+        std::mem::take(&mut self.state().done)
+    }
+
+    pub(super) fn end(&self, limit: Duration) {
+        let until = Instant::now() + limit;
+        let mut s = self.state();
+        s.ended = true;
+        let left = std::mem::take(&mut s.done);
+        if s.threads > 0 {
+            log::info!("a remote tab was still opening: waiting up to {} s for its host", limit.as_secs());
+        }
+        drop(s);
+        left.into_iter().for_each(|o| o.undo(true));
+        let rest = until.saturating_duration_since(Instant::now());
+        let waited = self.idle.wait_timeout_while(self.state(), rest, |s| s.threads > 0);
+        if waited.unwrap_or_else(|p| p.into_inner()).0.threads > 0 {
+            log::warn!("a remote tab was still opening: its host did not answer, and a session can be left there");
         }
     }
-    Ok(way)
+}
+
+fn bring(c: &Client, there: &[SessionInfo], w: &Wanted) -> Result<Found, String> {
+    let way = back(w.known.as_deref(), w.stays, there);
+    let id = match (&way, &w.known) {
+        (Back::StayEnded, _) => None,
+        (Back::Attach | Back::ShowEnded(_), Some(id)) => Some(id.clone()),
+        _ => Some(c.create(w.create.clone()).map_err(|e| e.to_string())?),
+    };
+    Ok((way, id))
+}
+
+fn open_there(
+    on: &Openings,
+    host: &str,
+    from: &Arc<Client>,
+    there: Option<Vec<SessionInfo>>,
+    wanted: Vec<Wanted>,
+    tell: impl Fn(),
+) {
+    let there = there.map_or_else(
+        || {
+            from.list_sessions().map_err(|e| {
+                log::warn!("remote {}: no session list ({e}); nothing is started", crate::hosts::short(host));
+                NO_LIST.to_string()
+            })
+        },
+        Ok,
+    );
+    for w in wanted {
+        if on.state().ended {
+            return;
+        }
+        let found = there.as_ref().map_err(String::clone).and_then(|there| bring(from, there, &w));
+        if on.put(Opened { host: host.to_string(), uid: w.uid, number: w.number, from: from.clone(), found }) {
+            tell();
+        }
+    }
+}
+
+fn open_in_background(
+    on: &'static Openings,
+    host: &str,
+    from: Arc<Client>,
+    there: Option<Vec<SessionInfo>>,
+    wanted: Vec<Wanted>,
+    tell: impl Fn() + Send + 'static,
+) -> std::io::Result<()> {
+    let (host, running) = (host.to_string(), on.thread());
+    std::thread::Builder::new()
+        .name("haetty-open".into())
+        .spawn(move || {
+            let _running = running;
+            open_there(on, &host, &from, there, wanted, tell)
+        })
+        .map(drop)
+}
+
+impl Tab {
+    fn waits_to_open(&self, host: &str) -> bool {
+        !self.is_desktop() && self.opening.is_none() && self.remote.as_ref().is_some_and(|r| r.waits_on(host))
+    }
+
+    fn wanted(&mut self, number: u64, create: CreateSpec) -> Wanted {
+        self.opening = Some(number);
+        Wanted {
+            uid: self.uid,
+            number,
+            known: self.remote.as_ref().filter(|r| r.known).map(|_| self.session.id.clone()),
+            stays: self.exited.is_some() || self.spec.plain,
+            create,
+        }
+    }
+
+    fn settle(
+        &mut self,
+        found: Result<(Back, Option<RemoteSession>), String>,
+        ts: bool,
+        view: bool,
+    ) -> Result<Back, String> {
+        self.opening = None;
+        let (way, session) = found.inspect_err(|e| {
+            if let Some(r) = self.remote.as_mut() {
+                r.refuse(e);
+            }
+        })?;
+        if let Some(session) = session {
+            self.session = session;
+        }
+        match way {
+            Back::StayEnded => {
+                self.exited.get_or_insert(None);
+            }
+            Back::ShowEnded(code) => self.exited = Some(code),
+            Back::Attach | Back::Start => {
+                self.exited = None;
+                self.size = GridSize { cols: 0, rows: 0, cell_width: 0, cell_height: 0 };
+            }
+        }
+        if let Some(r) = self.remote.as_mut() {
+            (r.live, r.known, r.ts, r.view) = (true, true, ts, view);
+        }
+        Ok(way)
+    }
+
+    fn link_dropped(&mut self) {
+        self.opening = None;
+        if let Some(r) = self.remote.as_mut() {
+            r.drop_link();
+        }
+    }
 }
 
 impl Tab {
@@ -232,20 +423,9 @@ impl Win {
     pub(super) fn open_remote_in(&mut self, host: &str, cwd: &str, command: Option<&str>) -> Result<(), String> {
         let up = self.link_of(host).and_then(Link::up).is_some();
         let spec = remote_tab_spec(&self.cfg.ssh_host(host), up, host, cwd, command)?;
-        let short = crate::hosts::short(host);
-        let size = self.grid_for_new(false);
-        let create = self.create_spec(&spec, size);
-        let link = self.link_of(host).ok_or_else(|| format!("{short} is not connected"))?;
-        let c = link.up().ok_or_else(|| format!("{short} is not connected"))?;
-        let (ts, view) = (link.by_ts(), link.by_view());
-        let id = start_there(c, host, create).inspect_err(|e| log::warn!("remote {e}"))?;
-        let session =
-            super::attach_remote_on(c, &id, event_key(host, &id), &self.proxy).map_err(|e| format!("{short}: {e}"))?;
-        log::info!("remote {short}: tab {} = session {id} there", self.tabs.len() + 1);
-        let remote = Remote { host: host.to_string(), live: true, known: true, ts, view, refused: None };
-        self.push_tab(session, spec, size, false, Some(remote))?;
-        self.full = true;
-        self.recompose();
+        log::info!("remote {}: a new tab in a folder", crate::hosts::short(host));
+        self.placeholder(host, spec, None)?;
+        self.realize_or_connect(host);
         Ok(())
     }
 
@@ -300,10 +480,8 @@ impl Win {
 
     fn realize_or_connect(&mut self, host: &str) {
         let k = self.link_at(host);
-        if let Some(c) = self.links[k].up() {
-            if let Some(there) = listed(c, &mut self.tabs, host) {
-                self.realize(host, &there);
-            }
+        if self.links[k].up().is_some() {
+            self.realize(host, None);
         } else if !matches!(self.links[k].state, State::Connecting) {
             self.connect_link(k);
         }
@@ -416,7 +594,7 @@ impl Win {
             if ts { " over the tailnet" } else { "" },
             live.len()
         );
-        self.realize(&host, &live);
+        self.realize(&host, Some(live));
         self.git_link_up(&host);
     }
 
@@ -435,60 +613,74 @@ impl Win {
         }
     }
 
-    fn realize(&mut self, host: &str, live: &[SessionInfo]) {
-        let short = crate::hosts::short(host).to_string();
+    fn realize(&mut self, host: &str, there: Option<Vec<SessionInfo>>) {
+        let mut wanted = vec![];
         for i in 0..self.tabs.len() {
-            let Some(r) = self.tabs[i].remote.clone() else { continue };
-            if !r.waits_on(host) || self.tabs[i].is_desktop() {
-                continue;
-            }
-            let create = self.create_spec(&self.tabs[i].spec, self.grid_for_tab(i));
-            let link = self.links.iter().find(|l| l.host == host);
-            let ts = link.is_some_and(Link::by_ts);
-            let view = link.is_some_and(Link::by_view);
-            let proxy = &self.proxy;
-            let tab = &mut self.tabs[i];
-            let brought = link.and_then(Link::up).ok_or_else(|| "not connected".to_string()).and_then(|c| {
-                bring_back(tab, c, live, create, |c, id| super::attach_remote_on(c, id, event_key(host, id), proxy))
-            });
-            match brought {
-                Ok(way) => {
-                    let id = &tab.session.id;
-                    match way {
-                        Back::Start if r.known => log::info!(
-                            "remote {short}: tab {} has no session there any more; it starts again as session {id}",
-                            i + 1
-                        ),
-                        Back::Start | Back::Attach => {
-                            log::info!("remote {short}: tab {} = session {id} there", i + 1)
-                        }
-                        Back::ShowEnded(code) => log::info!(
-                            "remote {short}: tab {} = session {id} there, which ended ({code:?}); it is not started again",
-                            i + 1
-                        ),
-                        Back::StayEnded => log::info!(
-                            "remote {short}: tab {} ended and its session is gone there; it is not started again",
-                            i + 1
-                        ),
-                    }
-                    tab.remote = Some(Remote { live: true, known: true, ts, view, ..r });
-                }
-                Err(e) => {
-                    log::warn!("remote {short}: tab {}: {e}", i + 1);
-                    if let Some(r) = self.tabs[i].remote.as_mut() {
-                        r.refuse(&e);
-                    }
-                }
+            if self.tabs[i].waits_to_open(host) {
+                let create = self.create_spec(&self.tabs[i].spec, self.grid_for_tab(i));
+                self.remote_seq += 1;
+                wanted.push(self.tabs[i].wanted(self.remote_seq, create));
             }
         }
-        if self.focused {
-            if let Some(t) = self.tabs.get(self.active) {
-                t.session.handle.focus(true);
+        if !wanted.is_empty() {
+            let numbers: Vec<u64> = wanted.iter().map(|w| w.number).collect();
+            if let Err(e) = self.open_waiting(host, there, wanted) {
+                log::warn!("remote {}: {e}", crate::hosts::short(host));
+                for t in self.tabs.iter_mut().filter(|t| t.opening.is_some_and(|n| numbers.contains(&n))) {
+                    let _ = t.settle(Err(e.clone()), false, false);
+                }
             }
         }
         self.start_desktops(host);
         self.relayout();
         self.save_last();
+    }
+
+    fn open_waiting(&self, host: &str, there: Option<Vec<SessionInfo>>, wanted: Vec<Wanted>) -> Result<(), String> {
+        let from = self.link_of(host).and_then(Link::shared).ok_or("not connected")?;
+        let proxy = self.proxy.clone();
+        let tell = move || {
+            let _ = proxy.send_event(UserEvent::TabOpened);
+        };
+        open_in_background(&OPENINGS, host, from, there, wanted, tell).map_err(|e| e.to_string())
+    }
+
+    pub(super) fn tab_opened(&mut self, o: Opened) {
+        let Some(i) = self.tabs.iter().position(|t| t.uid == o.uid && t.opening == Some(o.number)) else {
+            o.undo(false);
+            return;
+        };
+        let short = crate::hosts::short(&o.host).to_string();
+        let link = self.link_of(&o.host);
+        let (ts, view) = (link.is_some_and(Link::by_ts), link.is_some_and(Link::by_view));
+        let known = self.tabs[i].remote.as_ref().is_some_and(|r| r.known);
+        let host = o.host.clone();
+        let found = o.attached(|c, id| super::attach_remote_on(c, id, event_key(&host, id), &self.proxy));
+        let settled = self.tabs[i].settle(found, ts, view);
+        let id = &self.tabs[i].session.id;
+        let n = i + 1;
+        match settled {
+            Ok(Back::Start) if known => {
+                log::info!("remote {short}: tab {n} has no session there any more; it starts again as session {id}")
+            }
+            Ok(Back::Start | Back::Attach) => log::info!("remote {short}: tab {n} = session {id} there"),
+            Ok(Back::ShowEnded(code)) => {
+                log::info!(
+                    "remote {short}: tab {n} = session {id} there, which ended ({code:?}); it is not started again"
+                )
+            }
+            Ok(Back::StayEnded) => {
+                log::info!("remote {short}: tab {n} ended and its session is gone there; it is not started again")
+            }
+            Err(e) => log::warn!("remote {short}: tab {n}: {e}"),
+        }
+        if self.focused && i == self.active {
+            self.tabs[i].session.handle.focus(true);
+        }
+        self.relayout();
+        self.save_last();
+        self.full = true;
+        self.recompose();
     }
 
     fn create_spec(&self, spec: &TabSpec, size: GridSize) -> CreateSpec {
@@ -529,11 +721,8 @@ impl Win {
                 );
             }
         }
-        for t in self.tabs.iter_mut().filter(|t| !t.is_desktop()) {
-            if let Some(r) = t.remote.as_mut().filter(|r| r.host == host) {
-                r.drop_link();
-            }
-        }
+        let there = |t: &Tab| !t.is_desktop() && t.remote.as_ref().is_some_and(|r| r.host == host);
+        self.tabs.iter_mut().filter(|t| there(t)).for_each(Tab::link_dropped);
         self.git_sync_hosts();
         self.full = true;
         self.recompose();
@@ -572,8 +761,9 @@ impl Win {
     }
 
     pub(super) fn remote_line(&self) -> Option<String> {
-        let r = self.tabs.get(self.active)?.remote.as_ref()?;
-        r.line(self.link_of(&r.host).and_then(Link::line))
+        let t = self.tabs.get(self.active)?;
+        let r = t.remote.as_ref()?;
+        r.line(self.link_of(&r.host).and_then(Link::line).or_else(|| t.opening.map(|_| opening_line(&r.host))))
     }
 
     pub(super) fn remote_key(&mut self, key: &str, text: Option<&str>, ctrl: bool) -> bool {
@@ -606,6 +796,12 @@ impl Win {
             self.connect_link(k);
             self.git_sync_hosts();
             self.recompose();
+            return true;
+        }
+        if up && self.tabs[self.active].opening.is_some() {
+            if text.is_some() || key == "enter" {
+                self.show_hint(format!("not sent: the tab on {} is still opening", crate::hosts::short(&host)));
+            }
             return true;
         }
         if text.is_some() || key == "enter" {
@@ -876,14 +1072,28 @@ mod refused_start_tests {
     }
 
     #[test]
-    fn a_tab_asked_for_in_a_folder_gives_back_the_refusal_with_its_host() {
+    fn a_tab_asked_for_in_a_folder_shows_the_refusal_and_starts_on_enter() {
         let far = far();
         let set = SshHost { daemon: true, ..SshHost::default() };
         let spec = remote_tab_spec(&set, true, "kim@pauli", "/srv/rapid", Some("git pull --ff-only")).unwrap();
-        let refused = start_there(&far.client, "kim@pauli", create(&spec.program));
-        assert_eq!(refused.unwrap_err(), format!("pauli: {WHY}"));
+        let (new, host) = (RemoteSession::unreachable("pending-1"), Some(waiting("kim@pauli")));
+        let mut t = Tab::new(new, spec, GridSize::new(80, 24), false, host);
+        let from = Arc::new(far.client);
+        let open = |t: &mut Tab, number: u64| {
+            let on = Openings::new();
+            let create = create(&t.spec.program);
+            let wanted = vec![t.wanted(number, create)];
+            open_there(&on, "kim@pauli", &from, Some(vec![]), wanted, || ());
+            let found = on.take().remove(0).attached(|_, id| Ok(RemoteSession::unreachable(id)));
+            t.settle(found, false, false)
+        };
+        assert_eq!(open(&mut t, 1), Err(WHY.into()));
+        assert_eq!(t.remote.as_ref().unwrap().line(None).as_deref(), Some(LINE));
+        assert!(!t.waits_to_open("kim@pauli"));
+        assert!(t.remote.as_mut().unwrap().start_again("enter", false) && t.waits_to_open("kim@pauli"));
         far.starts.store(true, Ordering::SeqCst);
-        assert_eq!(start_there(&far.client, "kim@pauli", create(&spec.program)).unwrap(), "s1");
+        assert_eq!(open(&mut t, 2), Ok(Back::Start));
+        assert_eq!((t.session.id.as_str(), t.remote.as_ref().unwrap().line(None)), ("s1", None));
         assert_eq!(*far.asked.lock().unwrap(), ["/bin/sh", "/bin/sh"]);
     }
 }
@@ -912,8 +1122,8 @@ mod back_tests {
         endpoint
     }
 
-    fn link(to: &Endpoint) -> Client {
-        haetty_testkit::wait_for("the daemon", WAIT, || Client::connect(to, Role::Control, "test").ok())
+    fn link(to: &Endpoint) -> Arc<Client> {
+        haetty_testkit::wait_for("the daemon", WAIT, || Client::connect(to, Role::Control, "test").ok().map(Arc::new))
     }
 
     fn create(spec: &TabSpec) -> CreateSpec {
@@ -943,7 +1153,7 @@ mod back_tests {
         TabSpec { program: program.into(), args, plain, ..TabSpec::default() }
     }
 
-    fn tab(c: &Client, spec: TabSpec) -> Tab {
+    fn tab(c: &Arc<Client>, spec: TabSpec) -> Tab {
         let host = "pauli".to_string();
         let far = Remote { host, live: false, known: false, ts: false, view: false, refused: None };
         let mut t = Tab::new(RemoteSession::unreachable("p"), spec, GridSize::new(80, 24), false, Some(far));
@@ -951,17 +1161,22 @@ mod back_tests {
         t
     }
 
-    fn again(t: &mut Tab, c: &Client) -> Back {
-        let there = c.list_sessions().unwrap();
-        let way = bring_back(t, c, &there, create(&t.spec), super::super::attach_remote).unwrap();
-        let r = t.remote.as_mut().unwrap();
-        (r.live, r.known) = (true, true);
-        way
+    fn opened(t: &mut Tab, c: &Arc<Client>, there: Option<Vec<SessionInfo>>) -> Opened {
+        let on = Openings::new();
+        let create = create(&t.spec);
+        let wanted = vec![t.wanted(7, create)];
+        open_there(&on, "pauli", c, there, wanted, || ());
+        on.take().remove(0)
     }
 
-    fn dropped(t: &mut Tab, c: Client, to: &Endpoint) -> Client {
+    fn again(t: &mut Tab, c: &Arc<Client>) -> Back {
+        let o = opened(t, c, None);
+        t.settle(o.attached(super::super::attach_remote), false, false).unwrap()
+    }
+
+    fn dropped(t: &mut Tab, c: Arc<Client>, to: &Endpoint) -> Arc<Client> {
         c.disconnect();
-        t.remote.as_mut().unwrap().drop_link();
+        t.link_dropped();
         link(to)
     }
 
@@ -986,56 +1201,192 @@ mod back_tests {
         });
     }
 
-    #[test]
-    fn a_session_list_without_an_answer_starts_nothing_and_enter_finds_the_running_session() {
+    fn far(
+        answer: impl Fn(haetty_proto::wire::ClientMsg) -> Option<haetty_proto::DaemonMsg> + Send + 'static,
+    ) -> Arc<Client> {
         use haetty_proto::wire::{read_msg, write_msg, ClientMsg, DaemonMsg, VERSION};
-        use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-        use std::sync::Arc;
-        let host = daemon("back-list");
-        let real = link(&host);
-        let mut t = tab(&real, shell(None, false));
-        let id = t.session.id.clone();
-        t.remote.as_mut().unwrap().drop_link();
-
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let to = listener.local_addr().unwrap();
-        let (answers, creates) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicUsize::new(0)));
-        let (may, made, there) = (answers.clone(), creates.clone(), real.list_sessions().unwrap());
         std::thread::spawn(move || {
             let (mut s, _) = listener.accept().unwrap();
             assert!(matches!(read_msg::<ClientMsg>(&mut s), Ok(ClientMsg::Hello { .. })));
             write_msg(&mut s, &DaemonMsg::Welcome { version: VERSION, daemon_pid: 1 }).unwrap();
             while let Ok(m) = read_msg::<ClientMsg>(&mut s) {
-                let answer = match m {
-                    ClientMsg::ListSessions if may.load(Ordering::SeqCst) => DaemonMsg::Sessions(there.clone()),
-                    ClientMsg::Create { req, .. } => {
-                        made.fetch_add(1, Ordering::SeqCst);
-                        DaemonMsg::Created { req, session: "a-second-one".into() }
-                    }
-                    _ => continue,
-                };
-                write_msg(&mut s, &answer).unwrap();
+                if let Some(a) = answer(m) {
+                    write_msg(&mut s, &a).unwrap();
+                }
             }
         });
         let s = std::net::TcpStream::connect(to).unwrap();
         let stream = haetty_proto::transport::Stream::pipes(s.try_clone().unwrap(), s);
-        let c = Client::over(stream, Role::Control, "test").unwrap();
+        Arc::new(Client::over(stream, Role::Control, "test").unwrap())
+    }
 
-        let mut tabs = [t];
-        let opened = |tabs: &mut [Tab; 1]| {
-            let there = listed(&c, tabs, "pauli")?;
-            let spec = create(&tabs[0].spec);
-            Some(bring_back(&mut tabs[0], &c, &there, spec, super::super::attach_remote).unwrap())
-        };
-        assert_eq!(opened(&mut tabs), None);
+    #[test]
+    fn a_session_list_without_an_answer_starts_nothing_and_enter_finds_the_running_session() {
+        use haetty_proto::wire::{ClientMsg, DaemonMsg};
+        use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+        let host = daemon("back-list");
+        let real = link(&host);
+        let mut t = tab(&real, shell(None, false));
+        let id = t.session.id.clone();
+        t.link_dropped();
+
+        let (answers, creates) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicUsize::new(0)));
+        let (may, made, there) = (answers.clone(), creates.clone(), real.list_sessions().unwrap());
+        let c = far(move |m| match m {
+            ClientMsg::ListSessions if may.load(Ordering::SeqCst) => Some(DaemonMsg::Sessions(there.clone())),
+            ClientMsg::Create { req, .. } => {
+                made.fetch_add(1, Ordering::SeqCst);
+                Some(DaemonMsg::Created { req, session: "a-second-one".into() })
+            }
+            _ => None,
+        });
+        let o = opened(&mut t, &c, None);
+        assert_eq!(t.settle(o.attached(super::super::attach_remote), false, false), Err(NO_LIST.into()));
         assert_eq!(creates.load(Ordering::SeqCst), 0, "a second program beside the running one");
-        let r = tabs[0].remote.as_mut().unwrap();
+        let r = t.remote.as_mut().unwrap();
         assert_eq!(r.line(None).as_deref(), Some("pauli: no answer to the session list · Enter to retry"));
         assert!(!r.waits_on("pauli") && r.start_again("enter", false));
         answers.store(true, Ordering::SeqCst);
-        assert_eq!(opened(&mut tabs), Some(Back::Attach));
-        assert_eq!((tabs[0].session.id.as_str(), creates.load(Ordering::SeqCst)), (id.as_str(), 0));
+        assert_eq!(again(&mut t, &c), Back::Attach);
+        assert_eq!((t.session.id.as_str(), creates.load(Ordering::SeqCst)), (id.as_str(), 0));
         real.close(&id).unwrap();
+    }
+
+    #[test]
+    fn a_new_tab_on_a_host_that_does_not_answer_leaves_a_local_tab_usable() {
+        let here = link(&daemon("open-here"));
+        let mut local = tab(&here, shell(None, false));
+        let silent = far(|_| None);
+        let remote = Remote { host: "pauli".into(), live: false, known: false, ts: false, view: false, refused: None };
+        let spec = shell(None, false);
+        let mut t = Tab::new(RemoteSession::unreachable("p"), spec, GridSize::new(80, 24), false, Some(remote));
+        let create = create(&t.spec);
+        let wanted = vec![t.wanted(1, create)];
+        let (tell, told) = std::sync::mpsc::channel();
+        let tell = move || tell.send(()).unwrap();
+        let on: &'static Openings = Box::leak(Box::new(Openings::new()));
+        let asked = Instant::now();
+        open_in_background(on, "pauli", silent, Some(vec![]), wanted, tell).unwrap();
+        assert!(asked.elapsed() < Duration::from_secs(1), "the window waited {:?}", asked.elapsed());
+        assert!(!t.waits_to_open("pauli"), "its start is under way");
+        local.session.handle.paste(haetty_proto::wire::Origin::Human, "echo typed-meanwhile");
+        shows(&local, "typed-meanwhile");
+        told.recv_timeout(Duration::from_secs(30)).unwrap();
+        let o = on.take().remove(0);
+        assert!((t.uid, t.opening) == (o.uid, Some(o.number)));
+        t.settle(o.attached(super::super::attach_remote), false, false).unwrap_err();
+        let line = t.remote.as_ref().unwrap().line(None).unwrap();
+        assert!(line.starts_with("pauli: ") && line.ends_with(" · Enter to retry"), "{line}");
+        assert_eq!(t.opening, None);
+        here.close(&local.session.id).unwrap();
+        local.exited = Some(None);
+    }
+
+    #[test]
+    fn a_session_made_for_a_tab_that_is_gone_is_closed_and_a_found_one_runs_on() {
+        let to = daemon("open-undo");
+        let c = link(&to);
+        let mut t = tab(&c, shell(None, false));
+        let id = t.session.id.clone();
+        t.link_dropped();
+        let o = opened(&mut t, &c, None);
+        t.link_dropped();
+        assert!(
+            t.opening.is_none() && t.waits_to_open("pauli"),
+            "a lost link ends the start: the next one begins anew"
+        );
+        o.undo(false);
+        assert_eq!(count(&c), 1, "the session that was there before runs on");
+        t.remote.as_mut().unwrap().known = false;
+        let o = opened(&mut t, &c, None);
+        assert_eq!(count(&c), 2);
+        o.undo(false);
+        haetty_testkit::wait_for("the new session to be gone", WAIT, || (count(&c) == 1).then_some(()));
+        assert_eq!(c.list_sessions().unwrap()[0].id, id);
+        c.close(&id).unwrap();
+    }
+
+    #[test]
+    fn a_new_session_is_attached_only_when_its_tab_takes_it() {
+        use haetty_proto::wire::{ClientMsg, DaemonMsg};
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let log = seen.clone();
+        let c = far(move |m| {
+            let (said, answer) = match m {
+                ClientMsg::Create { req, .. } => ("create", Some(DaemonMsg::Created { req, session: "s1".into() })),
+                ClientMsg::Attach { .. } => ("attach", None),
+                ClientMsg::Sync => return Some(DaemonMsg::Synced),
+                _ => return None,
+            };
+            log.lock().unwrap().push(said);
+            answer
+        });
+        let host = "pauli".to_string();
+        let remote = Remote { host, live: false, known: false, ts: false, view: false, refused: None };
+        let new = RemoteSession::unreachable("p");
+        let mut t = Tab::new(new, shell(None, false), GridSize::new(80, 24), false, Some(remote));
+        let o = opened(&mut t, &c, Some(vec![]));
+        assert!(c.sync(WAIT));
+        assert_eq!(*seen.lock().unwrap(), ["create"], "an event of a session without a tab is lost");
+        assert_eq!(t.settle(o.attached(super::super::attach_remote), false, false), Ok(Back::Start));
+        assert!(c.sync(WAIT));
+        assert_eq!((t.session.id.as_str(), seen.lock().unwrap().as_slice()), ("s1", &["create", "attach"][..]));
+    }
+
+    #[test]
+    fn a_session_made_while_haetty_ends_is_closed_before_the_process_does() {
+        use haetty_proto::wire::{ClientMsg, DaemonMsg};
+        for in_queue in [false, true] {
+            let seen = Arc::new(Mutex::new(Vec::new()));
+            let log = seen.clone();
+            let slow = far(move |m| match m {
+                ClientMsg::Create { req, .. } => {
+                    log.lock().unwrap().push("create".to_string());
+                    std::thread::sleep(Duration::from_millis(if in_queue { 0 } else { 1500 }));
+                    Some(DaemonMsg::Created { req, session: "late".into() })
+                }
+                ClientMsg::Close { session } => {
+                    log.lock().unwrap().push(format!("close {session}"));
+                    None
+                }
+                ClientMsg::Sync => Some(DaemonMsg::Synced),
+                _ => None,
+            });
+            let on: &'static Openings = Box::leak(Box::new(Openings::new()));
+            let wanted =
+                |uid| Wanted { uid, number: uid, known: None, stays: false, create: create(&shell(None, false)) };
+            let (tell, told) = std::sync::mpsc::channel();
+            let tell = move || tell.send(()).unwrap();
+            let wanted = if in_queue { vec![wanted(1)] } else { vec![wanted(1), wanted(2)] };
+            open_in_background(on, "pauli", slow, Some(vec![]), wanted, tell).unwrap();
+            if in_queue {
+                told.recv_timeout(WAIT).unwrap();
+            } else {
+                haetty_testkit::wait_until("the question", WAIT, || !seen.lock().unwrap().is_empty());
+            }
+            on.end(WAIT);
+            assert_eq!(*seen.lock().unwrap(), ["create", "close late"], "an answer in the queue: {in_queue}");
+            assert!(on.take().is_empty());
+        }
+    }
+
+    #[test]
+    fn only_the_thread_that_opens_tabs_waits_for_a_host() {
+        let source = include_str!("app_remote.rs").split("#[cfg(test)]").next().unwrap();
+        let asks: Vec<&str> =
+            source.lines().filter(|l| l.contains(".create(") || l.contains("list_sessions(")).map(str::trim).collect();
+        assert_eq!(
+            asks,
+            [
+                "_ => Some(c.create(w.create.clone()).map_err(|e| e.to_string())?),",
+                "from.list_sessions().map_err(|e| {"
+            ]
+        );
+        for own in ["bring(from, there", "open_there(on, &host"] {
+            assert_eq!(source.matches(own).count(), 1, "{own}");
+        }
     }
 
     #[test]
