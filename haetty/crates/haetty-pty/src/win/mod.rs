@@ -1004,7 +1004,7 @@ mod tests {
         let mut s = start(&cmd("ping -n 60 127.0.0.1"), PtySize::cells(80, 24), &in_box(), Job::new()).unwrap();
         let job = EndedWithTheTest(Some(s.pc.job.take().expect("the session keeps its job")));
         assert!(in_job(&s.child, job.job()), "the program is in the session's job");
-        assert!(shows(s.reader, "TTL=", 20), "the program started ping, and ping writes its answers on the console");
+        assert!(shows(s.reader, "TTL=", 120), "the program started ping, and ping writes its answers on the console");
         assert!(job.processes() >= 2, "both are in the session's job");
         assert!(s.child.try_wait().unwrap().is_none(), "and the program runs");
         drop(s.pc);
@@ -1217,7 +1217,7 @@ mod tests {
         let long = Duration::from_secs(60);
         let opts = PtyOptions { end_grace: Some(long), ..in_box() };
         let mut s = start(&cmd("ping -n 60 127.0.0.1"), PtySize::cells(80, 24), &opts, Job::new()).unwrap();
-        assert!(shows(s.reader.try_clone().unwrap(), "TTL=", 20), "ping writes its answers on the console");
+        assert!(shows(s.reader.try_clone().unwrap(), "TTL=", 120), "ping writes its answers on the console");
         let t0 = Instant::now();
         drop(s.pc);
         assert!(t0.elapsed() < Duration::from_secs(30), "the close ended the program and nothing was waited for");

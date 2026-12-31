@@ -18,7 +18,8 @@ None is a fault of the product. The 1 s wait is the tests' own; 15 s in use was 
 
 ## Choices made
 
-- The two lock tests try again for up to 60 s when the answer is "locked", and only then. Any other error fails at once:
+- The two lock tests try again when the answer is "locked", and only then (up to 60 s each; since the second commit 30 s
+  for the whole test, see below). Any other error fails at once:
   what they guard is that a lock being deleted ("access denied" on Windows) is not reported.
 - The frame test measures a plain sleep of the same length beside each wait and compares the two, in up to five rounds.
 - The checkout test takes a longer limit (20 s, then 60 s) only if PowerShell had not written its id.
@@ -34,3 +35,30 @@ None is a fault of the product. The 1 s wait is the tests' own; 15 s in use was 
 - `cargo test -p haetty-gui --tests`: 34 groups, 1529 passed, 0 failed, 22 ignored.
 
 Not run: Linux and macOS.
+
+## Second commit (2027-01-01): two corrections, two more tests
+
+Another session read the first commit and found two faults in it:
+
+- The lock tests' 60 s per try equalled the age at which a lock counts as left over (`LOCK_STALE`), so a lock that was
+  never released was cleared during the wait and the tests passed. Now one limit of half that age holds for the whole
+  test. With one lock left behind on purpose both fail ("locked by process ...", 90 of 1200; "another task is being
+  made", 118 of 1200).
+- The checkout test's fake program slept 30 s, less than the third round's limit of 60 s, so it could end by itself.
+  It sleeps 90 s now. With the job's end taken out the test fails ("the program ... is still running").
+
+Two tests in other crates failed the same night, in whole runs only:
+
+| Test | Times | Cause | Known how |
+| --- | --- | --- | --- |
+| `haetty-daemon` `gitq` `status_changes_and_tree_never_run_the_repositorys_fsmonitor_program` | 5 | its control step gives git 3 s to start a fake program that starts PowerShell | made again under load, same words. The step took 0.45 to 0.65 s alone and 1.67 to 2.52 s among the crate's other tests (10 runs, all passed) |
+| `haetty-pty` `the_grace_is_not_waited_for_a_program_the_close_ends_and_what_an_ended_program_left_stays` | 1 | 20 s for the first answer of `ping` | measured: 0.1 s without load, 3.3 to 4.0 s with 4 threads per processor, 59 to 88 s with 12. The failure itself was not seen again |
+
+- The control step alone has 120 s now. The three checks after it keep the product's 3 s and do not lean on it: each
+  needs a finished answer and then looks for the program's mark, and git waits for that program before it ends. A git
+  that ran out of time is an error and fails the test, so heavy load can still fail it there. With
+  `core.fsmonitor=false` taken out of `gitq` the test fails at Status, taken out of `gitview::tree` at Tree.
+- `ping` has 120 s now in both tests that wait for it. With a close that always waits the whole grace the test fails
+  ("nothing was waited for").
+- Under 4 threads per processor: the three `haetty-gui` tests passed (1 run), `gitq` 2 of 2, the `haetty-pty` test 1 of 1.
+- `cargo test --lib`: `haetty-daemon` 172 passed, `haetty-pty` 23 passed. Not run: Linux and macOS.

@@ -2431,13 +2431,11 @@ mod tests {
     fn writers_that_take_the_lock_in_turn_never_fail() {
         let d = haetty_testkit::run_dir("winset-lock-turns");
         std::fs::create_dir_all(&d).unwrap();
-        let refused = || {
-            let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
-            loop {
-                match lock(&d).err().map(|e| e.to_string()) {
-                    Some(e) if e.starts_with("tab sets are locked by") && std::time::Instant::now() < end => {}
-                    other => return other,
-                }
+        let busy_until = std::time::Instant::now() + LOCK_STALE / 2;
+        let refused = || loop {
+            match lock(&d).err().map(|e| e.to_string()) {
+                Some(e) if e.starts_with("tab sets are locked by") && std::time::Instant::now() < busy_until => {}
+                other => return other,
             }
         };
         let failed: Vec<String> = std::thread::scope(|s| {

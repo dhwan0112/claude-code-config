@@ -490,13 +490,11 @@ mod tests {
     #[test]
     fn task_makers_that_take_the_lock_in_turn_never_fail() {
         let dir = haetty_testkit::run_dir("tasks-lock-turns").join("tasks");
-        let refused = || {
-            let end = Instant::now() + Duration::from_secs(60);
-            loop {
-                match lock(&dir).err() {
-                    Some(e) if e == "another task is being made: try again" && Instant::now() < end => {}
-                    other => return other,
-                }
+        let busy_until = Instant::now() + LOCK_STALE / 2;
+        let refused = || loop {
+            match lock(&dir).err() {
+                Some(e) if e == "another task is being made: try again" && Instant::now() < busy_until => {}
+                other => return other,
             }
         };
         let failed: Vec<String> = std::thread::scope(|s| {

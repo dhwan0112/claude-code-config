@@ -1342,7 +1342,7 @@ mod tests {
             let dir = scratch("tree-timeout");
             std::fs::create_dir_all(&dir).unwrap();
             let pid = dir.join("pid");
-            let tools = tools_with(&dir, &format!("{}Start-Sleep -Seconds 30\n", writes_its_id(&pid)));
+            let tools = tools_with(&dir, &format!("{}Start-Sleep -Seconds 90\n", writes_its_id(&pid)));
             for limit in [5, 20, 60] {
                 let t = Instant::now();
                 let of = Duration::from_secs(limit);

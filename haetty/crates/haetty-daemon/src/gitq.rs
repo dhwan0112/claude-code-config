@@ -675,7 +675,7 @@ mod tests {
         let hook_cfg = s(&hook).replace('\\', "/");
         assert!(sh(&r, &["config", "core.fsmonitor", &hook_cfg]));
         std::fs::write(r.join("a.txt"), "two\n").unwrap();
-        let _ = run_git(&r, &["status", "--porcelain=v1"], Instant::now() + TIME);
+        let _ = run_git(&r, &["status", "--porcelain=v1"], Instant::now() + 40 * TIME);
         assert!(marker.exists(), "the repository's own setting does start the program");
         std::fs::remove_file(&marker).unwrap();
         let conf = base_dir.join("conf");
