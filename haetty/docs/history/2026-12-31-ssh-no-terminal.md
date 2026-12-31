@@ -60,7 +60,30 @@ the configuration, and the jump host's name came first in the list of hosts, so 
 The script then showed a fault of this branch: without any console and without a standard error (a scheduled task, or a
 tab that runs the windowed program itself) the command, which used to wait for ever, now ended in a message box, and a
 box holds a scheduled task until somebody closes it. It now ends without one, as `asks::gate` does, and writes one line
-without host or text to the log. Other errors there keep their box.
+without host or text to the log. Other endings there keep their box.
+
+## After a second session read it
+
+- A changed host key: ssh prints "REMOTE HOST IDENTIFICATION HAS CHANGED" and "Host key verification failed", and
+  `bridges::verdict` looked for the second first, so a changed key read like an unknown one. The order is turned, and
+  `unasked_advice` says that the key changed instead of "connect once".
+- `SSH_COULD_NOT_ASK` is set only at the limit or for an ending that `unasked_line` names, and the last ssh decides: a
+  "Connection refused", or a later try that works, no longer counts.
+
+- Three new tests fail with the product of `e6e278c5` and pass now. `cargo test -p haetty-gui --tests` on Windows: one
+  failure, `tailnet_setup_refuses_on_windows_with_exit_2`, which `console-prompts` had already corrected (`97893682`);
+  that commit is merged here.
+
+## Left as it is
+
+- Without any console and output every other ending of these commands shows a box: a refusal before ssh, another haetty
+  version there, an error of the command there, and a success. A scheduled task that works is held too. Older than this
+  branch; whether `--host` commands should never show one is the person's to decide.
+- With the person's own askpass dialog there is no limit, and `wait worker --timeout` does not end that ssh either. A
+  dialog that nobody can see waits for ever.
+- The second and later ssh of a command have no limit: if the other side goes silent after the first one, it does not
+  end. The same if a jump host asks only then.
+- If the job object cannot be made, the limit ends the first ssh but not the jump's.
 
 ## Not checked
 

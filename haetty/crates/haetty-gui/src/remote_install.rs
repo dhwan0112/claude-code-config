@@ -422,10 +422,12 @@ pub(crate) fn unseen_question(host: &str, limit: Duration) -> String {
     )
 }
 
-fn note_unasked(code: Option<i32>) {
-    if code.is_none_or(|c| c == 255) {
-        SSH_COULD_NOT_ASK.store(true, std::sync::atomic::Ordering::Relaxed);
-    }
+fn could_not_ask(a: Option<&Answer>) -> bool {
+    a.is_none_or(|a| crate::hostrun::unasked_line(a).is_some())
+}
+
+fn note_unasked(a: Option<&Answer>) {
+    SSH_COULD_NOT_ASK.store(could_not_ask(a), std::sync::atomic::Ordering::Relaxed);
 }
 
 fn ssh_with(host: &str, cmd: &str, input: Option<&[u8]>, questions: Questions) -> Result<Answer, String> {
@@ -441,9 +443,9 @@ fn ssh_with(host: &str, cmd: &str, input: Option<&[u8]>, questions: Questions) -
     c.stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() }).stdout(Stdio::piped()).stderr(Stdio::piped());
     match limit {
         Some(limit) if unasked => {
-            let a = run_until(c, host, input, limit)?;
-            note_unasked(a.as_ref().map(|a| a.code));
-            Ok(Answer { unasked, ..a.ok_or_else(|| unseen_question(host, limit))? })
+            let a = run_until(c, host, input, limit)?.map(|a| Answer { unasked, ..a });
+            note_unasked(a.as_ref());
+            a.ok_or_else(|| unseen_question(host, limit))
         }
         Some(limit) => run_limited(c, host, input, limit),
         None => {
@@ -452,15 +454,14 @@ fn ssh_with(host: &str, cmd: &str, input: Option<&[u8]>, questions: Questions) -
                 let _ = si.write_all(bytes);
             }
             let o = child.wait_with_output().map_err(|e| format!("{host}: ssh: {e}"))?;
-            if unasked {
-                note_unasked(o.status.code());
-            }
-            Ok(Answer {
+            let a = Answer {
                 code: o.status.code().unwrap_or(-1),
                 out: String::from_utf8_lossy(&o.stdout).into_owned(),
                 err: String::from_utf8_lossy(&o.stderr).into_owned(),
                 unasked,
-            })
+            };
+            note_unasked(Some(&a));
+            Ok(a)
         }
     }
 }
@@ -816,6 +817,17 @@ enum Probed {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_an_ssh_that_could_not_ask_ends_without_a_box() {
+        let a = |code, unasked, err: &str| Answer { code, out: String::new(), err: err.into(), unasked };
+        assert!(could_not_ask(None), "the limit was reached");
+        assert!(could_not_ask(Some(&a(255, true, "me@p: Permission denied (publickey).\n"))));
+        assert!(could_not_ask(Some(&a(255, true, "Host key verification failed.\n"))));
+        assert!(!could_not_ask(Some(&a(255, true, "ssh: connect to host p port 22: Connection refused\n"))));
+        assert!(!could_not_ask(Some(&a(0, true, ""))), "a later ssh that worked");
+        assert!(!could_not_ask(Some(&a(255, false, "me@p: Permission denied (publickey).\n"))), "it could ask");
+    }
 
     fn piped(program: &str, args: &[&str]) -> Command {
         let mut c = Command::new(program);

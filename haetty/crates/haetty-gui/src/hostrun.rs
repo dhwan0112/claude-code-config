@@ -179,15 +179,22 @@ pub fn allowed_with(host: &str, set: &SshHost, remote_command: &dyn Fn(&str) -> 
 }
 
 const NEW_KEY: &str = "Host key verification failed";
+const CHANGED_KEY: &str = "REMOTE HOST IDENTIFICATION HAS CHANGED";
 const REFUSED: [&str; 2] = ["Permission denied", "Too many authentication failures"];
 
-fn unasked_line(a: &Answer) -> Option<&str> {
+pub(crate) fn unasked_line(a: &Answer) -> Option<&str> {
     let named = |l: &&str| l.contains(NEW_KEY) || REFUSED.iter().any(|r| l.contains(r));
     a.err.lines().map(str::trim).find(named).filter(|_| a.unasked && a.code == 255)
 }
 
 pub(crate) fn unasked_advice(host: &str, a: &Answer, file: &str) -> String {
     let Some(line) = unasked_line(a) else { return String::new() };
+    if a.err.contains(CHANGED_KEY) {
+        return format!(
+            "\nThe key of {host} has CHANGED: this is not the machine ssh knows by that name, or it was set up anew. \
+             Find out which before you log in there."
+        );
+    }
     let what = if line.contains(NEW_KEY) {
         format!("Connect once with `ssh {host}` in a tab and check the host's key.")
     } else if file.is_empty() {
@@ -641,6 +648,11 @@ mod tests {
         let changed = "@@@@@@@@\n@ WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED! @\nHost key verification failed.\n";
         assert_eq!(
             ssh_text("p", &a(true, changed), ""),
+            "p: ssh failed (exit 255): Host key verification failed.\nThe key of p has CHANGED: this is not the machine \
+             ssh knows by that name, or it was set up anew. Find out which before you log in there."
+        );
+        assert_eq!(
+            ssh_text("p", &a(true, "Host key verification failed.\n"), ""),
             "p: ssh failed (exit 255): Host key verification failed.\nssh could not ask here (no terminal). Connect \
              once with `ssh p` in a tab and check the host's key."
         );

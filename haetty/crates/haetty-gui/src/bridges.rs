@@ -42,8 +42,8 @@ pub enum Verdict {
 pub fn verdict(text: &str) -> Verdict {
     let t = text.trim();
     let named = [
-        ("Host key verification failed", "the host key is not the known one, or not known yet"),
         ("REMOTE HOST IDENTIFICATION HAS CHANGED", "the host key changed"),
+        ("Host key verification failed", "the host key is not the known one, or not known yet"),
         ("Permission denied", "the login was refused"),
         ("Too many authentication failures", "the login was refused"),
     ];
@@ -741,6 +741,11 @@ mod tests {
 
     #[test]
     fn refusals_that_will_not_change_stop_the_retries() {
+        assert_eq!(
+            verdict("@ WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED! @\r\nHost key verification failed.\r\n"),
+            Verdict::Stop("the host key changed".into()),
+            "ssh prints both lines for a changed key"
+        );
         assert_eq!(
             verdict("Host key verification failed."),
             Verdict::Stop("the host key is not the known one, or not known yet".into())
