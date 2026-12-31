@@ -35,7 +35,12 @@ Stages:
   batch 2 (layout, orch) merged 12-28 ([record](history/2026-12-28-batch2.md)); batch 3 (rcproxy, close-noresize,
   G6A) 12-29 ([record](history/2026-12-29-batch3.md)); batch 4 12-29 ([record](history/2026-12-29-batch4.md));
   batch 5 (devices, RD1; protocol 39) 12-29 ([record](history/2026-12-29-batch5.md));
-  batch 6 (`panel-prog-end`, `panel-fps`, `config-ignored`, `measure-panel.ps1`) 12-30 ([record](history/2026-12-30-batch6.md)).
+  batch 6 (`panel-prog-end`, `panel-fps`, `config-ignored`, `measure-panel.ps1`) 12-30 ([record](history/2026-12-30-batch6.md));
+  batch 7 (`e2e-zig-cache`, `window-claude-kind` with `win-old3`, four Windows e2e branches, `docs-sync`) 12-31 ([record](history/2026-12-31-batch7.md));
+  batch 8 (`rd2-r`, `remote-install-win`, `rollback-start`, `taskbar-current`, `dispatch-lock-pid`, `sessions-wait`, `gate-tests-fair`; protocol 40) 12-31 ([record](history/2026-12-31-batch8.md));
+  batch 9 (`ime-process-key`, `agy-sidebar`, `e2e-waits-2`) 12-31 ([record](history/2026-12-31-batch9.md));
+  `docs-sync-2` and batch 11 (`update-start-count`, `agy-tab-restart` at `0ad09186` with `saved-tab-args`; batch 10 withdrawn, `ac806fdc`, protocol 40) 12-31 ([record](history/2026-12-31-batch11.md));
+  batch 12 (`ipcfuzz-wait`, `update-layout`, `tab-ctrl-c`, `console-prompts`, `reconnect-host`, and batch 10's `wck-sessions-wait`, `shell-integration-note` and `add-server-shell`; `40d5443e`, protocol 40) 12-31 ([record](history/2026-12-31-batch12.md)).
   Fixes to a released version: SELF-HOSTING "Releases". Open for the person:
   [waiting-for-person.md](waiting-for-person.md), "Open".
 - **Done:** to TS, D29 to F, G1–G5 ([list](history/2026-12-27-handoff-done.md)).
@@ -49,7 +54,7 @@ Stages:
   10. **PW** below: moved to now by the person (2026-12-02), on the Windows PC; kramers merges its branches.
   Versions: each candidate takes the next number.
 - **PW: what is left on Windows** (the Windows PC; branches `windows/<date>-<stage>`, merged by kramers).
-  Merged up to batch 6 ([record](history/2026-12-30-batch6.md); on batch 5 `85749648` on Windows 2027 unit tests, `git-remote`, `panel`, `panel-prog` and `git`: 0 failed).
+  Merged up to batch 12 (`40d5443e`, [record](history/2026-12-31-batch12.md), protocol 40; on batch 12's Windows check tree 2243 unit, 70 daemon and 1529 `haetty-gui --tests`, `tab-programs.ps1` 28, `update.ps1` 33, `sessions.ps1` 49 and `remote.ps1 -Window` 58: 0 failed, plus `tab-ctrl-c.ps1` 7 on `tab-ctrl-c`; `tools\gate.ps1` passed on batch 7).
   On batch 3's tip `02e79e63` on Windows: 1900 unit and 231 integration tests, 45 e2e scripts (1155 checks), 0 failed; not run: `soak`, `update`, `remote-install`,
   `bridge-measure`, a real claude, the scripts that need the desktop in use.
   - Reference frames: every Linux scene has its Windows frame (`tabs-console-host` is Windows' own).
