@@ -34,7 +34,18 @@ another protocol and a daemon that is kept, the wait is the whole 30 s.
 
 Whether a window is on the screen is not measured by a unit test. `the_window_is_hidden_when_its_loop_ends` reads the
 source; without the fix it fails. Its first text passed without the fix as well: it searched all of `app.rs` and found
-the words in the test itself. It reads only the part before the tests now. On the final text all tests of `haetty-gui`
-(`cargo test -p haetty-gui --tests`, debug build): 1530 passed, 0 failed.
+the words in the test itself. It reads only the part before the tests now, and turns CRLF into LF first: the independent
+reader showed that on a CRLF checkout it still found itself. Tried on copies with LF and with CRLF: it passes with the
+fix and fails without it. All tests of `haetty-gui` (`cargo test -p haetty-gui --tests`, debug build) on `5f1d264a`,
+before that last change of the test: 1530 passed, 0 failed.
 The real check is the same window run with this change; it is not done yet. Linux: not
 compiled, not run; on Wayland winit's `set_visible` does nothing.
+
+## Open: does the new window come to the front
+
+Raised by the independent reader; by reading, not seen. Windows lets a process bring its window to the front when it is
+the foreground process, was started by it, or had the last input. Until this change the old process still had the
+foreground when it started the new version, unless the person had gone elsewhere. Now another program comes to the front
+when the window is hidden, about 10 s before that start, so only the last input can give the right, and only when the
+person has touched nothing since. The old process starts the new version itself and lives on for 20 s, so it could pass
+that right on with `AllowSetForegroundWindow`, as `hand_over` does; `restart_after_close` does not.
