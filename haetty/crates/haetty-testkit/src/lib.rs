@@ -88,13 +88,11 @@ pub fn base_refusal(base: &Path) -> Option<String> {
 }
 
 fn forget_git_settings_from_outside() {
+    for name in ["GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT"] {
+        std::env::remove_var(name);
+    }
     for (name, _) in std::env::vars_os() {
-        let known = name.to_str().is_some_and(|n| {
-            matches!(n, "GIT_CONFIG_PARAMETERS" | "GIT_CONFIG_COUNT")
-                || n.starts_with("GIT_CONFIG_KEY_")
-                || n.starts_with("GIT_CONFIG_VALUE_")
-        });
-        if known {
+        if name.to_str().is_some_and(|n| n.starts_with("GIT_CONFIG_KEY_") || n.starts_with("GIT_CONFIG_VALUE_")) {
             std::env::remove_var(name);
         }
     }
