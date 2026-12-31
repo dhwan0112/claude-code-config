@@ -373,7 +373,7 @@ Where a command that asks the person gets its answer, and when it may ask at all
 - `gate(command)`, before anything is read or run: the `Input`, else the command refuses with exit 2 and says to run it in a tab's shell. Without a console and without a standard error it only logs (to a file only if `HAETTY_LOG_FILE` names one) and ends: a message box would hold a scheduled task until somebody closes it.
 - `transfer --ask` has questions only sometimes, so it takes `if_answerable()` and stops at the question when there is none (exit 3). Every question comes before the first byte is copied and before a folder is made.
 - An `Input` is the standard input, and at its end, in a tab, a line from the tab's terminal (`terminal_line`); what was typed there before the question is thrown away first, such as a second Enter after a password for `ssh`. Before, only `mcp install` read it, and the others were always cancelled in a tab of a release build.
-- `attach_tab`: in a tab the program takes the tab's console before it starts `ssh`, so a password or passphrase that `ssh` asks for is asked there; without a console `ssh` would get a hidden one of its own.
+- `attach_tab`: in a tab the program takes the tab's console before it starts `ssh`, so a password or passphrase that `ssh` asks for is asked there; without a console `ssh` would get a hidden one of its own. `hostrun::run_ssh` does the same for `task new`, `handoff` and `wait worker` with `--host`, which ask nothing themselves.
 - `tab_program`: the program of a tab that runs haetty itself (`offer_install`, a transfer tried again, `task new --host` from the palette). In a pseudoconsole the windowed program has no console, not even its parent's, so the tab stayed empty. On Windows it is the console `haetty.exe` the daemon keeps in `run_dir/bin` for the shells of tabs, if its `haetty.path` names this very file (`console_twin`). A daemon of another version names another haetty, which would install its own release: then the tab runs this program as before and stays empty. The same when there is no such console program.
 - Not covered: a password that `ssh` itself asks for in a shell outside haetty; that shell reads the same console.
 
@@ -1189,7 +1189,6 @@ Tests check: argument parsing of `wait`, `run`, `log`, `--version`; `--tab-max-w
 - The registered path (`server_exe`) is the first `haetty` on `PATH` (the proxy folder left out) that is this program, so the registration follows the installed link across updates (Windows: the `current` junction); else this program's own path. Never with Windows' `\\?\` prefix.
 - `real_claude` is the first `claude` on `PATH` that is not haetty (proxy folder left out).
 - `shown_line`: every word is quoted for a POSIX shell. On Windows `claude` is shown by its name and other words in double quotes where needed, the one spelling cmd, PowerShell and Git Bash read alike (a quoted program path starts nothing in PowerShell; cmd knows no single quotes).
-- `answer_line` reads a line of standard input. On Windows, when that is at its end and the proxy folder's console `haetty.exe` started this windowed program from a tab's terminal (it cannot hand the terminal on as input and says so in the environment), it reads a line of that terminal.
 
 ### `crates/haetty-gui/src/mergecli.rs`
 

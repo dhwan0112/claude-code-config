@@ -91,7 +91,7 @@ pub fn if_answerable() -> Option<Input> {
     Some(input())
 }
 
-fn attach_tab() {
+pub fn attach_tab() {
     #[cfg(windows)]
     if from_tab() {
         crate::attach_parent_console();

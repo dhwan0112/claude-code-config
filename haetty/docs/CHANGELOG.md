@@ -8,7 +8,8 @@ haetty, where the plan was not shown and no answer could be read, these and `hae
 say so; an Enter handed over through a pipe no longer agrees to a plan that had nowhere to appear (no output, or
 `> NUL`). A plan that goes to a file or a pipe is still agreed to that way, as on Linux. `haetty tailnet list` prints
 there. The tabs that haetty opens for itself ("Enter installs" on a host, a transfer tried again, a task on another
-host) show their output and take answers; they were empty. In a tab's shell `ssh` can ask for a password, and an Enter
+host) show their output and take answers; they were empty. In a tab `ssh` can ask for a password for `haetty remote
+install`, `transfer`, `task new`, `handoff` and `wait worker` with `--host`; it asked in a console nobody saw. An Enter
 typed before a question is not taken as its answer.
 
 Since when, read in the tags 0.11.0, 0.12.2 and 0.13.0: `remote install` to a Linux host and `mcp install` in all
@@ -23,6 +24,8 @@ copied, no folder made); a transfer without a question runs as before.
 **Known problems (Windows):**
 - A password that `ssh` asks for in a shell outside haetty (`haetty transfer`, `haetty remote install` with an input
   handed over) is read from the same console as that shell, which does not wait. Run it in a tab.
+- From a Windows PowerShell outside haetty, an Enter handed over through a pipe with `> $null` changes nothing, and no
+  reason is shown.
 - While the daemon is still another version than the window, or its console `haetty.exe` is missing, the tabs above
   stay empty as before.
 - A release build has not been run with this yet; a debug build linked as a windowed program was.
