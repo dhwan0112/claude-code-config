@@ -23,7 +23,7 @@ cargo run --release -p haetty-pty --example close_race --target x86_64-pc-window
 - What a close left is ended before the next session starts, through handles this program holds: the session's program, then what that started, then the console host if it has not left by itself within 3 s. The last lines say how many were ended and whether anything this run started still runs (exit code 1 then).
 - A run cut off during a session leaves nothing (the session's job ends it); cut off while a lost close is looked at, it leaves that close's programs (measured once: its `cmd.exe` ended by itself 55 to 60 s later).
 - It sets `SEM_FAILCRITICALERRORS` in its own error mode, which the session's programs inherit, and refuses to run without it: a program that fails to start then ends with 0xC0000142. Under an error mode without the bit (a haetty started from Explorer) that program waits behind a system "Application Error" dialog instead; this program never shows that dialog and does not measure it.
-- The embedded console host is written to this run's test folder (`HAETTY_TEST_TMP`, default `%PUBLIC%\haetty-test`), never to an installed haetty's.
+- The embedded console host is written to this run's test folder (`HAETTY_TEST_TMP`, default `%SystemDrive%\haetty-test`), never to an installed haetty's.
 - It measures the PTY layer's close in a session's first moments: a close that haetty-core or the daemon holds back, and a program started later in a session's life, are not in it.
 
 ### `crates/haetty-pty/examples/console_inherit.rs`

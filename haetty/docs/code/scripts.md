@@ -54,7 +54,7 @@ powershell -ExecutionPolicy Bypass -File scripts\test-guard-selftest.ps1
 
 Self-test of `scripts/test-guard.ps1` under both Windows PowerShell 5.1 (`powershell.exe`, what `windows-smoke.ps1` is run with) and PowerShell 7 (`pwsh`). `tools\gate.ps1` runs it with `pwsh`; each child script is handed on as `-EncodedCommand`, because Windows PowerShell 5.1 passes a `-Command` text on without its double quotes, and a child's line on the error stream must not stop this script.
 
-It writes only in `$env:PUBLIC\haetty-test\haetty-test-<its PID>-guard-selftest` and removes it. The folder is its own (two self-tests at once do not remove each other's files) and is named like a test process's folder, so the sweep takes what a stopped run left.
+It writes only in `haetty-test-<its PID>-guard-selftest` in the test folder (`Get-HaettyTestBase`) and removes it. The folder is its own (two self-tests at once do not remove each other's files) and is named like a test process's folder, so the sweep takes what a stopped run left.
 
 Each base must be refused or accepted as stated. It checks:
 
@@ -80,7 +80,8 @@ Wait-HaettyProcess -Seconds 20 $proc           # the only wait for a process: it
 
 Same rules as `scripts/test-guard.sh` and `crates/haetty-testkit` (`RULES #138`, `#139`).
 
-- `Initialize-HaettyGuard` throws when the variable is unset, empty or not a fully qualified path (a relative base, or `C:foo`, lands in the current folder), or when the base is, or is inside, the real `%USERPROFILE%`, `~\.config`, `~\.local`, `~\.claude`, `%APPDATA%` or `%LOCALAPPDATA%`; so `%TEMP%` is refused, use e.g. `$env:PUBLIC\haetty-test`. It creates the run directory `$env:HAETTY_RUN` (`base\haetty-run.<random>`); nested scripts share the run directory of the outer one.
+- `Initialize-HaettyGuard` throws when the variable is unset, empty or not a fully qualified path (a relative base, or `C:foo`, lands in the current folder), or when the base is, or is inside, the real `%USERPROFILE%`, `~\.config`, `~\.local`, `~\.claude`, `%APPDATA%` or `%LOCALAPPDATA%`; so `%TEMP%` is refused. A base in `%SystemDrive%\Users` or `%PUBLIC%` is refused too: Windows Search adds a rule for every git repository there (`docs/pitfalls.md`). It creates the run directory `$env:HAETTY_RUN` (`base\haetty-run.<random>`); nested scripts share the run directory of the outer one.
+- `Get-HaettyTestBase` is the one place of the PowerShell default: `HAETTY_TEST_TMP` when set, else `%SystemDrive%\haetty-test`, after the same checks. It creates nothing. A folder that cannot be made is an error that names it (`New-HaettyTestFolder`, with .NET's `CreateDirectory`: `New-Item -Force` reports success for a folder below a file and makes none); no other folder is tried.
 - After those checks `Initialize-HaettyGuard` removes the variables a haetty tab gives the programs in it (`Clear-HaettyInherited`: `HAETTY_SESSION_ID`, `HAETTY_PROXY_DIR`, `HAETTY_PROXIED`, `HAETTY_CLAUDE_SETTINGS`, `HAETTY_IDE_PORT`; what `scripts/e2e/lib.sh` unsets on Linux) and Claude Code's (`CLAUDECODE`, `CLAUDE_CODE_*`). A script started from a Claude Code that runs in a stable haetty tab got them otherwise, and the dev proxy, seeing `HAETTY_PROXIED`, passed the fake claude on without `--settings` (2026-12-22: `sidebar.ps1` failed 4 checks).
 - The real directories are taken once, before a test points `USERPROFILE`, `HOME`, `APPDATA` or `LOCALAPPDATA` into its run directory, and exported (`HAETTY_REAL_*`) so nested scripts protect the same real ones.
 - `Test-HaettyAbsolute` accepts a drive-qualified (`C:\...`) or UNC (`\\server\share`) path. It does not use `[IO.Path]::IsPathFullyQualified`: Windows PowerShell 5.1 (.NET Framework) lacks it, and there the failed call let a relative base through (stage S4).
@@ -125,7 +126,7 @@ Same rules as `crates/haetty-testkit` and `scripts/test-guard.ps1`. The real hom
 ### `scripts/windows-smoke.ps1`
 
 ```text
-$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"
+$env:HAETTY_TEST_TMP = "$env:SystemDrive\haetty-test"
 powershell -ExecutionPolicy Bypass -File windows-smoke.ps1
 ```
 

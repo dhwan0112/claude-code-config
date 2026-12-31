@@ -187,6 +187,8 @@ Windows refills one environment variable from another: a new 64-bit process take
 
 The pairs: `ProgramFiles` and `ProgramW6432`, `CommonProgramFiles` and `CommonProgramW6432`, `USERPROFILE` and `HOME`.
 
+It also fails for a line in a script, a crate, `docs\code` or `docs\dev-commands.md` that puts the test folder under the public folder again (`docs\history\2027-01-01-test-root.md`).
+
 The check reads every `.ps1` under `scripts\` and `tools\` with PowerShell's parser and fails where a script names one member of a pair without the other:
 
 - in the process environment, anywhere in the file: `$env:NAME = …`, `${env:NAME} = …`, `[Environment]::SetEnvironmentVariable("NAME", …)`, `Set-Item env:NAME`;
@@ -253,7 +255,7 @@ Steps:
 - fmt; the release build; the native-only build without Zig on PATH;
 - clippy for `x86_64-pc-windows-gnu` (all targets, 0 warnings);
 - clippy for `x86_64-unknown-linux-gnu` as a type check of the Linux code (tests and examples of every crate but `haetty-vtdiff`, then `haetty` and `haetty-headless` as shipped, without `test-support`; both without the Ghostty engine; `tools\windows-env.ps1`, `Enter-HaettyLinuxCheckEnv`);
-- the native tests in an isolated environment (`HAETTY_TEST_TMP`, default `%PUBLIC%\haetty-test`; `LOCALAPPDATA` and `APPDATA` in the run directory; no claude outside it on PATH). They run in `Enter-HaettyTestEnv`, whose `Set-HaettyClaudeGuard` (`scripts\test-guard.ps1`) puts the profile, the ProgramFiles family, the ssh and git configurations and PATH in the run folder and refuses what a child would still see outside it; the test guard's self-test shows a half one refused;
+- the native tests in an isolated environment (`HAETTY_TEST_TMP`, default `%SystemDrive%\haetty-test`; `LOCALAPPDATA` and `APPDATA` in the run directory; no claude outside it on PATH). They run in `Enter-HaettyTestEnv`, whose `Set-HaettyClaudeGuard` (`scripts\test-guard.ps1`) puts the profile, the ProgramFiles family, the ssh and git configurations and PATH in the run folder and refuses what a child would still see outside it; the test guard's self-test shows a half one refused;
 - the comment check on added lines;
 - `tools/check-waits.sh` (no wait without a time limit in a `.sh` or `.ps1`; Git Bash);
 - `tools/check-build-shape.sh` (Git Bash: `Cargo.lock` holds no web view, GPU renderer or UI framework, and `haetty.exe` and `haetty-headless.exe` import only Windows' own DLLs, read with MinGW-w64's objdump; both lists live in that script, the Linux gate's too);
@@ -556,7 +558,7 @@ Options and outputs:
 - `-Engine native`: every session on haetty's own engine (the GUI's `--engine`, through `scripts/e2e/windows/lib.ps1`). The default is `native` (since 2026-12-20, as the engine of the build) and the script always passes the engine on, so the label is the engine that runs; `-Engine ghostty` selects libghostty-vt.
 - `-GuiE2E`: also the Windows GUI end-to-end runs after the soak.
 - `-DryRun`: steps 1 and 2, the version lines and a parse of the scripts it would run; then it stops: no window is opened, no key is sent, and the verdicts are `NOT-RUN (dry run)`. It runs anywhere; a real run refuses to start from Claude Code.
-- Every haetty of the run is a dev instance in `HAETTY_TEST_TMP` (default `%PUBLIC%\haetty-test`; `scripts\test-guard.ps1`, `scripts\e2e\windows\lib.ps1`).
+- Every haetty of the run is a dev instance in `HAETTY_TEST_TMP` (default `%SystemDrive%\haetty-test`; `scripts\test-guard.ps1`, `scripts\e2e\windows\lib.ps1`).
 - The first lines of the result file are the verdicts: `RESULT WINDOWS PASS|FAIL|NOT-RUN …`, then GUI-TABS and GUI-ORCHESTRATOR. Progress goes to `-OutDir\progress.log`, the build's output to `-OutDir\build.log`.
 - Exit code: 0 when the Windows soak (and, with `-GuiE2E`, both GUI runs) passed, or a dry run found no problem; 1 otherwise; 2 when a real run is started from Claude Code.
 
@@ -823,7 +825,7 @@ HAETTY_TEST_TMP=/tmp/haetty-test tools/test-check-waits.sh
 Self-test of `tools/dev-run.ps1` (no window, no build): `LOCALAPPDATA` and `APPDATA` point into the test run, so the "stable" and "dev" directories are fakes there. Checks `-Check` with a Windows `haetty.exe` (`-Exe`; the build of this tree) copied to the fake dev bin folder, plus a windowless fake binary on its own test pipe under Windows PowerShell 5.1 (empty argument list and failed `Start-Process`). Run with pwsh from the WSL checkout:
 
 ```text
-$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File tools\test-dev-run.ps1 -Exe <haetty.exe>
+$env:HAETTY_TEST_TMP = "$env:SystemDrive\haetty-test"; pwsh -File tools\test-dev-run.ps1 -Exe <haetty.exe>
 ```
 
 ### `tools/test-dev-run.sh`
@@ -852,7 +854,7 @@ tools/test-gate-summary.sh
 
 ### `tools/test-heavy.ps1`
 
-Self-test of `tools/heavy.ps1`. From the WSL checkout (`\\wsl.localhost\<distro>\…\haetty\tools`): with WSL's `heavy.sh`, Windows and WSL jobs share the same two slots; slots in a private directory under the WSL `/tmp`. From any other checkout: the Windows-only lock-file slots, in a private folder under `%PUBLIC%\haetty-test`. No window is opened.
+Self-test of `tools/heavy.ps1`. From the WSL checkout (`\\wsl.localhost\<distro>\…\haetty\tools`): with WSL's `heavy.sh`, Windows and WSL jobs share the same two slots; slots in a private directory under the WSL `/tmp`. From any other checkout: the Windows-only lock-file slots, in a private folder under `%SystemDrive%\haetty-test`. No window is opened.
 
 ```text
 pwsh -File tools\test-heavy.ps1
@@ -902,8 +904,8 @@ Self-test of `install-stable.ps1` (Windows). Installs two commits under a prefix
 - that no temporary worktree is left, and that the run directory is removed after a run without failures.
 
 ```text
-$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File tools\test-install-stable.ps1 REF1 REF2
-$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File tools\test-install-stable.ps1 REF1 REF2 -TargetDir DIR
+$env:HAETTY_TEST_TMP = "$env:SystemDrive\haetty-test"; pwsh -File tools\test-install-stable.ps1 REF1 REF2
+$env:HAETTY_TEST_TMP = "$env:SystemDrive\haetty-test"; pwsh -File tools\test-install-stable.ps1 REF1 REF2 -TargetDir DIR
 ```
 
 - `-TargetDir DIR` is passed to every install: a cargo cache of the test's own. Use it while a program built in the
@@ -977,7 +979,7 @@ Self-test of the door in `tools\heavy.ps1` and of `tools\worktree-claim.ps1` und
 The claim is made, taken over and released through `worktree-claim.ps1` (Git Bash), so both sides read one file.
 
 ```text
-pwsh -NoProfile -File tools\test-worktree-claim.ps1        (HAETTY_TEST_TMP: default %PUBLIC%\haetty-test)
+pwsh -NoProfile -File tools\test-worktree-claim.ps1        (HAETTY_TEST_TMP: default %SystemDrive%\haetty-test)
 ```
 
 ### `tools/test-worktree-claim.sh`
@@ -1040,8 +1042,8 @@ It:
 4. writes `-OutDir\result-<date-time>.txt` (copied to `latest.txt`): a table with PASS / FAIL / NOT-RUN per item and the log path of each failed item, every DIAG line, then each failed item's log; the full logs are in `-OutDir\logs`.
 
 - `-Only a,b` runs those items only.
-- Isolation: every haetty of the run is a dev instance in `HAETTY_TEST_TMP` (default `$env:PUBLIC\haetty-test`; `test-guard.ps1`); `LOCALAPPDATA` and `APPDATA` of the scripts point into `-OutDir\profile`, so the real profile is never touched. The computer is kept awake and the screen on while it runs.
-- `-DryRun`: nothing is built, started or sent: the scripts are parsed, the files and tools are checked and the plan is printed.
+- Isolation: every haetty of the run is a dev instance in `HAETTY_TEST_TMP` (default `$env:SystemDrive\haetty-test`; `test-guard.ps1`); `LOCALAPPDATA` and `APPDATA` of the scripts point into `-OutDir\profile`, so the real profile is never touched. The computer is kept awake and the screen on while it runs.
+- `-DryRun`: nothing is built, started or sent: the scripts are parsed, the files and tools are checked and the plan is printed, with the test folder; a refused one is a problem.
 - Exit code: 0, or 1 when the dry run found a problem, 2 when started from Claude Code.
 
 ### `tools/windows-shortcut.ps1`
