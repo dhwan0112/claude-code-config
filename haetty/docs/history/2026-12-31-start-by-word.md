@@ -121,7 +121,7 @@ the forgiving above. The rest is this commit. No protocol change, no protected p
   another version and before it is counted). When the name certainly leads to no program, no window opens:
   `haetty: 'lisst' is no haetty subcommand and no program of that name was found`, with `did you mean 'haetty
   status'?` when a subcommand is one or two letters away (one for a word of up to four letters), and exit code 2.
-  A program named after `--` is not looked for: it opens its window as before. "Certainly" is `named_program_missing`, the
+  After `--` the line is `haetty: no program named 'NAME' was found`. "Certainly" is `named_program_missing`, the
   same rule as for the forgiving: a bare name, one `PATH` and one `PATHEXT`, absolute folders only, not `claude`
   or `haetty`, nothing at all under that name in the folders. Everything else opens its window as before, and A2
   stays the net under it. Off Windows the rule answers "not certain" for every name, so Linux and macOS open the

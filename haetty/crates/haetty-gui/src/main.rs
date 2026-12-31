@@ -525,12 +525,15 @@ pub fn nearest_subcommand(word: &str) -> Option<&'static str> {
 }
 
 pub fn not_a_program(o: &Options, missing: impl Fn(&str) -> bool) -> Option<String> {
-    if !o.explicit_program || o.program_after_dashes || o.ssh.is_some() {
+    if !o.explicit_program || o.ssh.is_some() {
         return None;
     }
     let word = o.command.program.to_string_lossy().into_owned();
     if !missing(&word) {
         return None;
+    }
+    if o.program_after_dashes {
+        return Some(format!("haetty: no program named '{word}' was found"));
     }
     let near = nearest_subcommand(&word).map(|s| format!("; did you mean 'haetty {s}'?")).unwrap_or_default();
     Some(format!(
@@ -1470,7 +1473,7 @@ mod tests {
         assert!(!far.contains("did you mean"), "{far}");
         let dashed = args(&["--", "stauts"]).unwrap();
         assert!(dashed.program_after_dashes);
-        assert_eq!(not_a_program(&dashed, yes), None, "a program named after -- is not asked about");
+        assert_eq!(not_a_program(&dashed, yes).as_deref(), Some("haetty: no program named 'stauts' was found"));
         assert_eq!(not_a_program(&args(&[]).unwrap(), yes), None, "the shell of a plain start is not asked about");
         let Ok(Command::Gui(ssh)) = ssh_window("box", false) else { panic!() };
         assert_eq!(not_a_program(&ssh, yes), None, "haetty ssh HOST names no program of the person's");
