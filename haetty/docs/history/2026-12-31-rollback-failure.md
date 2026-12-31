@@ -45,6 +45,18 @@ junction in the test folder, for both ways: with the error's text in the note, a
 `a_single_executable_put_back_by_hand_is_not_put_back_once_more` fails without the check for `previous`.
 The whole workspace: clippy with warnings as errors, the build of all targets, unit tests: all passed.
 
+## The test of who may roll back (2027-01-01)
+
+`tests/update_paths.rs` failed on this branch from `8f912cb9` on: the rollback by hand had moved from `app_settings.rs`
+into `back_by_hand`, and the test looked for it only in `app_settings.rs` and `app.rs`. The branch was pushed without
+that test having been run; the push hook runs unit tests only. A trial merge of several branches showed it.
+
+The test now asks for `back_by_hand`, `rollback_single` and the functions between them in all of `src/`, and also names
+the two ways that go back without the person, after a version that did not stay up. Tried on copies of the source: it
+fails when `back_by_hand` is also called from `update_tick` or from `start_failed`, `rollback_single` from the command
+line, or `roll_back` from `start_failed`. Version folders are covered with it, since `roll_back` serves both install
+forms; before, only the single executable was asked about.
+
 ## Not checked
 
 - Linux: not compiled, not run.

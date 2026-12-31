@@ -25,6 +25,45 @@ fn callers(text: &str, callee: &str) -> Vec<String> {
     out
 }
 
+fn sources(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+    for e in std::fs::read_dir(dir).unwrap() {
+        let p = e.unwrap().path();
+        if p.is_dir() {
+            sources(&p, out);
+        } else if p.extension().is_some_and(|x| x == "rs") {
+            out.push(p);
+        }
+    }
+}
+
+fn mentions(name: &str) -> Vec<String> {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut files = vec![];
+    sources(&root, &mut files);
+    let mut out = vec![];
+    for p in files {
+        let text = std::fs::read_to_string(&p).unwrap().replace("\r\n", "\n");
+        let end = text.find("\n#[cfg(test)]\nmod tests {").unwrap_or(text.len());
+        let file = p.strip_prefix(&root).unwrap().to_string_lossy().replace('\\', "/");
+        let mut current = String::new();
+        for line in text[..end].lines() {
+            if let Some((before, rest)) = line.split_once("fn ") {
+                let words = ["const", "async", "unsafe", "extern", "\"system\"", "\"C\""];
+                if before.split_whitespace().all(|w| w.starts_with("pub") || words.contains(&w)) {
+                    current = rest.split(['(', '<']).next().unwrap_or("").to_string();
+                }
+            }
+            let called = line.replace(&format!("fn {name}("), "");
+            if called.split(|c: char| !c.is_alphanumeric() && c != '_').any(|w| w == name) {
+                out.push(format!("{file}: {current}"));
+            }
+        }
+    }
+    out.sort();
+    out.dedup();
+    out
+}
+
 #[test]
 fn update_actions_are_reached_only_from_the_persons_input() {
     let glue = src("app_settings.rs");
@@ -32,11 +71,20 @@ fn update_actions_are_reached_only_from_the_persons_input() {
     let all = format!("{glue}\n{app}");
     for (f, want) in [
         ("self.updater.install", vec!["update_effect"]),
-        ("haetty_update::layout::rollback_single", vec!["update_effect"]),
         ("self.update_effect", vec!["settings_effect"]),
         ("self.settings_effect", vec!["settings_click", "settings_key"]),
     ] {
         assert_eq!(callers(&all, f), want, "{f}");
+    }
+    for (f, want) in [
+        ("back_by_hand", vec!["app_settings.rs: update_effect"]),
+        ("rollback_single", vec!["updater.rs: roll_back"]),
+        ("roll_back", vec!["updater.rs: back_by_hand", "updater.rs: back_to"]),
+        ("back_to", vec!["updater.rs: back_after_a_failed_start", "updater.rs: back_at_the_start"]),
+        ("back_after_a_failed_start", vec!["updater.rs: restart_after_close"]),
+        ("back_at_the_start", vec!["updater.rs: start_guard"]),
+    ] {
+        assert_eq!(mentions(f), want, "{f}");
     }
     for f in ["settings_key", "settings_click", "settings_text"] {
         let c = callers(&app, &format!("win.{f}"))
