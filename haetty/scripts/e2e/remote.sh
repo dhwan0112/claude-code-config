@@ -101,6 +101,8 @@ rfield() { RJ | python3 -Ic 'import json,sys; print([s[sys.argv[2]] for s in jso
 rscr() { env $REMOTE_ENV HOME=$W/rhome HAETTY_LOG=warn $BIN status --screen "$1"; }
 waitrscr() { local n=0; until rscr "$2" | grep -qF -- "$1"; do n=$((n+1)); [ $n -gt 80 ] && return 1; sleep 0.25; done; }
 lcount() { J | python3 -Ic 'import json,sys; print(len(json.load(sys.stdin)["sessions"]))'; }
+lids() { J | python3 -Ic 'import json,sys; print(" ".join(sorted(s["id"] for s in json.load(sys.stdin)["sessions"])))'; }
+logc() { local c; c=$(grep -c -- "$1" "$W/gui.log" 2>/dev/null) || true; echo "${c:-0}"; }
 key() { xdotool key --clearmodifiers "$@"; sleep 0.6; }
 typ() { xdotool type --delay 30 "$1"; sleep 0.3; }
 pal() { key ctrl+shift+p; typ "$1"; key Return; }
@@ -168,11 +170,29 @@ waitlog "remote test-r: connected" 3 && ok "the window started again connected t
 sleep 1.5
 [ "$(rcount)" = "$RN" ] && ok "the remote sessions were reattached, none started anew ($RN)" || bad "reattach" "$RN -> $(rcount)"
 grep -q "has no session there any more" $W/gui.log && bad "gone" "a session was started again" || ok "each saved remote session was found"
+R0=$(rcount)
+host_tab 3 test-r
+n=0; until [ "$(rcount)" -gt "$R0" ] || [ $n -gt 80 ]; do n=$((n+1)); sleep 0.25; done
+RX=$(rnewest)
+READY=0; [ -n "$RX" ] && waitrscr 'remote$' "$RX" && READY=1
+L1=$(lids); LC1=$(lcount); R1=$(rcount)
+DROPPED=$(logc 'the connection dropped')
+AGAIN=$(logc 'hosts: tab [0-9][0-9]* reconnected')
+LOST=$(logc 'remote test-r: connection lost')
+typ 'exit 255'; key Return
+n=0; until [ "$(rfield "$RX" state 2>/dev/null)" = exited ] || [ $n -gt 60 ]; do n=$((n+1)); sleep 0.25; done
+waitlog "tab [0-9][0-9]* ($RX) exited:" 1 40 || true
+sleep 1
+[ "$READY" = 1 ] && [ "$(rfield "$RX" state 2>/dev/null)" = exited ] && [ "$(rfield "$RX" exit_code 2>/dev/null)" = 255 ] && [ "$(logc 'the connection dropped')" = "$DROPPED" ] && [ "$(logc 'remote test-r: connection lost')" = "$LOST" ] && ok "exit 255 in a remote tab is an end like any other, not a lost connection" || bad "exit 255" "ready=$READY state=$(rfield "$RX" state 2>/dev/null) code=$(rfield "$RX" exit_code 2>/dev/null); $(grep -E 'exited|dropped|connection lost' "$W/gui.log" | tail -4)"
+shot r2-e2e-5-exit-255
+key Return; sleep 3
+[ "$(lids)" = "$L1" ] && [ "$(lcount)" = "$LC1" ] && [ "$(logc 'hosts: tab [0-9][0-9]* reconnected')" = "$AGAIN" ] && ok "Enter after exit 255 starts no program in the local daemon" || bad "started here" "$L1 -> $(lids); $(grep reconnected "$W/gui.log" | tail -3)"
+[ "$(rcount)" = "$R1" ] && [ "$(lcount)" = "$LC1" ] && ok "the session count of both daemons is unchanged ($LC1 local, $R1 remote)" || bad "session count" "local $LC1 -> $(lcount), remote $R1 -> $(rcount)"
 kill $GP; haetty_reap 20 $GP
 
 rm -f $W/state/tabs/last.tsv
 start --restore-tabs false --start-folder launch
-host_tab 3 test-p
+host_tab 4 test-p
 waitlog "remote test-p: ssh asks a question on the tab's line" 1 40 && ok "the passphrase question waits on the tab's line" || bad "question" "$(grep remote $W/gui.log | tail -3)"
 shot r2-e2e-4-passphrase
 xdotool type --delay 30 'pass-r2'; key Return
@@ -181,7 +201,7 @@ grep -q "pass-r2" $W/gui.log $W/state/*.log $W/rstate/*.log 2>/dev/null && bad "
 grep -q "Enter passphrase" $W/gui.log && bad "logged" "the question is in the log" || ok "ssh's question is in no log"
 
 NA=$(ls $W/in/*.args | wc -l)
-host_tab 4 test-n
+host_tab 5 test-n
 sleep 2
 A=$(tr '\n' ' ' < "$(ls -t $W/in/*.args | head -1)")
 echo "$A" | grep -q bridge && bad "bridge" "$A" || ok "test-n (no daemon line): a plain ssh tab, no bridge ($A)"
