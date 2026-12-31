@@ -17,7 +17,7 @@ their README only. No Rust, no protected file.
 
 Scripts of `21364bb0`, one at a time, once each, on a desktop of their own that nobody sees, next to other builds. Two
 watches at each run: `terminal-starts.ps1`, and a look at the desktop in use about ten times a second for a console or
-Windows Terminal window. Neither found one in any of the nine runs.
+Windows Terminal window. Neither found one in any of the ten runs.
 
 | Script | Passed | Failed |
 |---|---|---|
@@ -30,8 +30,11 @@ Windows Terminal window. Neither found one in any of the nine runs.
 | `windows` | 44 | 0 |
 | `remote-messages -NoKeys` | 16 | 0 |
 | `ssh -Window` | 70 | 0 |
+| `orchestrator` | 17 | 0 |
 
-`-NoKeys` leaves out the palette case of `remote-messages`.
+The switches are part of the runs: the changed line of `ssh.ps1` is reached only with `-Window`, and `-NoKeys` leaves out
+the palette case of `remote-messages`. `orchestrator.ps1` has no change of its own: it was run because
+`Start-Gui` in `lib.ps1` was changed and none of the other nine calls it.
 
 The haetty of these runs is a release build of `551bfb4a`, a test merge and not `main`; its `updater.rs` differs from
 the one of `main` by about 570 lines. The runs speak for the scripts and the stand-in, not for the update code of
@@ -43,7 +46,8 @@ the one of `main` by about 570 lines. The runs speak for the scripts and the sta
 person was using the PC: the first two start a window straight on the desktop in use, also with
 `HAETTY_E2E_QUIET=1` (`themes` its second window), and `soak` is not run then at all. A changed script must have been
 run before it is pushed (RULES 160), so this branch leaves the three as `main` has them. The change waits in the local
-branch `local/2027-01-01-e2e-quiet-notify-visible` on the PC that wrote it. So every script changed here was run.
+branch `local/2027-01-01-e2e-quiet-notify-visible` on the PC that wrote it. So every script changed here was run, and the changed lines that start haetty
+were reached.
 
 ## For the next writer
 
