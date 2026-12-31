@@ -182,12 +182,24 @@ Git Bash) moved for stage PW to [history/2026-11-19-pm.md](history/2026-11-19-pm
     `minimum-contrast = 3` makes dark blue text white.
     In Claude Code, `/theme` → "Dark mode (ANSI colors only)": its screen
     then uses the theme's colours.
-41. [new, 2026-12-31: not run] **A tab that comes back continues agy** (a `HAETTY_INSTANCE=dev` build of
-    `windows/2026-12-31-agy-tab-restart`, `programs = on`, agy's hook lines from the README in place). In a
+
+Numbers 43–49 are reserved on branches in flight so new checks take 50 or higher: 43 agy's conversation id
+(`windows/2026-12-31-agy-tab-restart`), 44 a daemon that does not answer (`windows/2026-12-31-hello-limit`), 45 a word
+that is no program on Windows (`windows/2026-12-31-start-by-word`), 46 one computer under two host names
+(`windows/2026-12-31-tab-by-host`), 47 an `ssh` without a terminal (item 154), 48 `claude` in a tab while the daemon
+does not answer (`windows/2026-12-31-hello-limit`, item 155), and 49 Hangul and a waiting `haetty sudo`
+(`windows/2026-12-27-keychain-kc2`, numbered 41 on that branch).
+
+41. [new, 2026-12-31: not run] **A tab that comes back continues agy** (a `HAETTY_INSTANCE=dev` build of `main`
+    `0ad09186` or newer, record `history/2026-12-31-agy-tab-restart.md`, `programs = on`, agy's hook lines from the
+    README in place; start every window in this item by the build's own full path with `HAETTY_INSTANCE=dev` — in
+    PowerShell `$env:HAETTY_INSTANCE = "dev"; & "<the build's folder>\haetty.exe"`, in sh
+    `HAETTY_INSTANCE=dev <the build's folder>/haetty` — never the bare word `haetty`, which is the installed one and,
+    with an update pending there, can roll the install back). In a
     shell tab of folder A start `agy`, say one thing and wait for the answer (the tab bar shows `agy`). Close
     the tab (the close key twice), then "Reopen a closed tab": the shell opens and `agy --continue` is typed
     into it; agy shows the conversation from before. Then the same with a tab whose program is agy (the
-    dev build started with `agy` as its program): it comes back as agy with that conversation. What no session
+    dev build started by its own full path with `HAETTY_INSTANCE=dev` and `agy` as its program): it comes back as agy with that conversation. What no session
     could check, to note down: (a) start agy in folder B, say one thing, leave it, then reopen the closed tab
     of folder A: does it continue A's conversation or B's; (b) with `restore-claude = shell` only the shell
     opens; (c) with `programs = off` both tabs open as before, a new agy and a bare shell; (d) the save at
@@ -200,7 +212,8 @@ Git Bash) moved for stage PW to [history/2026-11-19-pm.md](history/2026-11-19-pm
     shell.
 
 42. [new, 2026-12-31] **An update that a second window or an older daemon does not roll back** (Windows and Linux;
-    record `history/2026-12-31-update-start-count.md`). The new version must have that change. (a) Within the first 20
+    record `history/2026-12-31-update-start-count.md`; only after a release, on the installed haetty, by the person;
+    it can roll the install back). The new version must have that change. (a) Within the first 20
     s after the new version's window has appeared, start haetty once more: a second window opens, the panel shows no
     rollback note, and `update/pending` in the state folder is gone 20 s later. (b) With two installed versions of
     different protocols: keep a second window open and restart from the first. The first press of "Restart now" names
