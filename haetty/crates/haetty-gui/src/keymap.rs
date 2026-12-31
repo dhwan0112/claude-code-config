@@ -723,6 +723,16 @@ mod tests {
     }
 
     #[test]
+    fn a_wrong_keybind_line_leaves_the_key_as_it_was() {
+        let ch = Chord::parse("ctrl+shift+t").unwrap();
+        let mut k = Keymap::default();
+        assert!(k.apply("ctrl+shift+t=no_such_action").is_err());
+        assert_eq!(k.action(&ch), Some(Action::NewTab));
+        k.use_set(KeySet::Control);
+        assert_eq!(k.action(&ch), Some(Action::NewTab));
+    }
+
+    #[test]
     fn command_keys_cover_every_control_action_once_and_keep_keybind_lines() {
         let ch = |s: &str| Chord::parse(s).unwrap();
         let control = Keymap::default();

@@ -3189,7 +3189,7 @@ impl Win {
                 return;
             }
             let action = self.keys.action(&chord);
-            let typed = input::palette_text(ev.text.as_deref()).filter(|_| !chord.sup);
+            let typed = input::palette_text(ev.text.as_deref()).filter(|_| !(cfg!(target_os = "macos") && chord.sup));
             if action.is_none() && (self.over_terminal() || self.sidebar_keys()) {
                 let taken = if self.transfers.view.is_some() {
                     self.transfer_key(&chord, typed)

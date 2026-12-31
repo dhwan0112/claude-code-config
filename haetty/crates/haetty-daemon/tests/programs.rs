@@ -506,6 +506,37 @@ fn a_claude_tab_keeps_its_own_state_and_stores_no_program_mark() {
 
 const CODEX: ProgramKind = ProgramKind::Codex;
 
+#[cfg(unix)]
+#[test]
+fn an_agy_osc_record_counts_only_in_a_tab_that_runs_agy_and_goes_when_agy_ends() {
+    let dir = tmp("agy-osc");
+    let ep = start(&dir);
+    let gui = Client::connect(&ep, Role::Control, "gui").unwrap();
+    let record = "printf '\\033]7501;state=working:app=antigravity\\007'; echo sent";
+    let tab = |script: String| {
+        let mut sp = spec(&script);
+        sp.program_status = true;
+        let id = gui.create(sp).unwrap();
+        let s = gui.attach(&id, None).unwrap();
+        wait_text(&s, "sent");
+        (id, s)
+    };
+    let (without, _s) = tab(format!("{record}; sleep 60"));
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(mark_of(&gui, &without), None, "no agy runs in this tab");
+    let agy = sleeper_named(&dir, "agy");
+    let args = agy.args.join(" ");
+    let (with, s) = tab(format!("'{}' {args} & p=$!; sleep 1; {record}; read a; kill $p; sleep 60", agy.program));
+    until_mark(&gui, &with, Some((AGY, ProgramState::Working, ProgramSource::Osc)));
+    s.handle.key(Origin::Human, haetty_core::KeyInput::parse("Enter").unwrap());
+    until_mark(&gui, &with, None);
+    for id in [without, with] {
+        gui.close(&id).unwrap();
+    }
+    assert!(gui.sync(Duration::from_secs(5)));
+    haetty_testkit::remove_dir_all(&dir);
+}
+
 #[test]
 fn a_clear_from_one_program_leaves_the_mark_of_another() {
     let dir = tmp("clear-scope");
