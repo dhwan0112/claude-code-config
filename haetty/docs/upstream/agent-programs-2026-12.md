@@ -67,7 +67,8 @@ https://antigravity.google/docs/hooks?tab=cli (confirmed unless marked).
 - inferred: empty stdout with exit 0 is a no-op. The page does not spell it out; it says a PreToolUse without a decision
   allows, and an observer that prints nothing makes no decision.
 - inferred: hook commands inherit agy's environment, so `HAETTY_SESSION_ID` reaches them. The page does not say; a hook
-  is a child process. Test with a fake before relying on it.
+  is a child process. Test with a fake before relying on it. Measured 2026-12-28 with Antigravity CLI 1.6.4 on Windows:
+  they do (`HAETTY_SESSION_ID` and `HAETTY_INSTANCE` reached hooks of a project's `.agents\hooks.json`).
 
 ### Status line, sessions, permissions, login
 

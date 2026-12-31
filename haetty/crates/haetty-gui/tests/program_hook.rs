@@ -26,6 +26,10 @@ impl Setup {
     }
 
     fn run(&self, args: &[&str], session: Option<&str>, stdin: &str) {
+        self.run_with_env(args, session, &[], stdin);
+    }
+
+    fn run_with_env(&self, args: &[&str], session: Option<&str>, extra_env: &[(&str, &str)], stdin: &str) {
         let mut c = Command::new(BIN);
         c.args(args)
             .env("HAETTY_SOCKET", &self.ep.0)
@@ -34,15 +38,27 @@ impl Setup {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
+        for m in haetty_core::CHILD_MARKERS {
+            c.env_remove(m);
+        }
+        c.env_remove("CLAUDE_CODE_ENTRYPOINT");
         haetty_testkit::isolated(&mut c, &self.dir);
         if let Some(s) = session {
             c.env("HAETTY_SESSION_ID", s);
+        }
+        for (k, v) in extra_env {
+            c.env(k, v);
         }
         let mut child = c.spawn().unwrap();
         let _ = child.stdin.take().unwrap().write_all(stdin.as_bytes());
         let out = haetty_testkit::output_within(child, Duration::from_secs(30), "haetty program-hook");
         assert!(out.status.success(), "{args:?}: {out:?}");
-        assert!(out.stdout.is_empty() && out.stderr.is_empty(), "{args:?}: it printed: {out:?}");
+        let is_agy = args == ["hook", "--agy"]
+            || (args.len() >= 2 && args[0] == "hook" && args[1] == "--agy")
+            || (args.len() >= 2 && args[0] == "program-hook" && args[1] == "agy");
+        let want: &[u8] = if is_agy { b"{}\n" } else { b"" };
+        assert_eq!(out.stdout, want, "{args:?}: unexpected stdout: {out:?}");
+        assert!(out.stderr.is_empty(), "{args:?}: stderr: {out:?}");
     }
 
     fn daemon(&self) -> Client {
@@ -94,11 +110,13 @@ fn state(c: &Client, id: &str) -> Option<ProgramState> {
 const STOP: &str = r#"{"hookEventName":"Stop","fullyIdle":true}"#;
 
 #[test]
-fn the_program_hook_prints_nothing_and_exits_0_in_every_case() {
+fn the_program_hook_prints_empty_json_for_agy_and_nothing_for_others_and_exits_0_in_every_case() {
     let s = Setup::new("program-hook-silent", Some("on"));
     s.run(&["program-hook", "agy", "Stop"], None, STOP);
     s.run(&["program-hook", "agy", "Stop"], Some("no-such-session"), STOP);
     s.run(&["program-hook", "agy"], Some("no-such-session"), STOP);
+    s.run(&["hook", "--agy", "Stop"], Some("no-such-session"), STOP);
+    s.run(&["hook", "--agy"], None, STOP);
     s.run(&["program-hook"], Some("s1"), STOP);
     s.run(&["program-hook", "gemini", "Stop"], Some("s1"), STOP);
     s.run(&["program-hook", "claude", "Stop"], Some("s1"), STOP);
@@ -107,6 +125,7 @@ fn the_program_hook_prints_nothing_and_exits_0_in_every_case() {
     s.run(&["program-hook", "codex", "Stop x:y"], Some("s1"), STOP);
     let off = Setup::new("program-hook-off", None);
     off.run(&["program-hook", "agy", "Stop"], Some("s1"), STOP);
+    off.run(&["hook", "--agy", "Stop"], Some("s1"), STOP);
     let word = Setup::new("program-hook-word", Some("off"));
     word.run(&["program-hook", "codex", "Stop"], Some("s1"), STOP);
     for dir in [&s.dir, &off.dir, &word.dir] {
@@ -135,6 +154,14 @@ fn the_program_hook_reports_only_for_agy_and_codex_and_only_with_programs_on() {
     haetty_testkit::wait_until("the mark from the JSON's event name", Duration::from_secs(20), || {
         state(&gui, &id) == Some(ProgramState::Done)
     });
+    s.run(&["hook", "--agy", "PreInvocation"], Some(&id), r#"{"hookEventName":"PreInvocation"}"#);
+    haetty_testkit::wait_until("the mark from the hook --agy alias", Duration::from_secs(20), || {
+        state(&gui, &id) == Some(ProgramState::Working)
+    });
+    s.run_with_env(&["program-hook", "agy", "Stop"], Some(&id), &[("CLAUDECODE", "1")], STOP);
+    s.run_with_env(&["program-hook", "agy", "Stop"], Some(&id), &[("CLAUDE_CODE_ENTRYPOINT", "cli")], STOP);
+    assert!(gui.sync(Duration::from_secs(5)));
+    assert_eq!(state(&gui, &id), Some(ProgramState::Working), "Claude child markers suppress agy reports");
     gui.close(&id).unwrap();
     assert!(gui.sync(Duration::from_secs(5)));
     haetty_testkit::remove_dir_all(&s.dir);

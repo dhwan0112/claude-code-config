@@ -960,16 +960,14 @@ is each program's own hooks or output; haetty reads nothing else.
 | Row | Claude | agy | Codex | OpenCode | Grok / Cursor |
 |---|---|---|---|---|---|
 | state and time | its own hooks and status line | hooks (`haetty program-hook agy`) | hooks (`haetty program-hook codex`) | OSC 7501 (and the optional event stream) | not shown: only recognised by the tab's program name (the colour mark) |
-| model | yes (model and effort, from its status line) | not on this branch | `model` of every hook | no | no |
-| mode | only `bypass permissions` | not on this branch | `permission_mode` of every hook | no | no |
-| commands | no (its Agents and Log sections show its work) | not on this branch | `tool_input.command` of the shell tool | no | no |
-| files | yes (the files it edited, with their changes) | not on this branch | paths of the edit tools and `apply_patch` | no | no |
+| model | yes (model and effort, from its status line) | `modelName` of every hook, or a `model` field that is a string; without one, `--model` of the tab's `agy`. When an execution mode is shown, the effort follows the model in brackets | `model` of every hook | no | no |
+| mode | only `bypass permissions` | an execution mode from the hook (`mode`, `approvalMode`, `permissionMode`, `toolPermission`, `permission_mode`) or from `--mode` / `--dangerously-skip-permissions` of the tab's `agy` (with both on the command line, `dangerously-skip-permissions` is shown, whichever comes first); without one, the effort: the hook's `effort`, the tag at the end of `modelName` (`(High)`, `-medium`) or `--effort` of the tab's `agy` (`none`, `low`, `medium`, `high`, `xhigh`, `extra` or `max`; another word there is not shown) | `permission_mode` of every hook | no | no |
+| commands | no (its Agents and Log sections show its work) | `CommandLine` (`commandLine`, `command`, `cmd`) in `toolCall.args` (or `tool_input`) of `run_command` and the shell tools (`bash`, `shell`, `local_shell`, `exec_command`; the tool is named by `toolCall.name` or `tool_name`), on `PreToolUse` and `PostToolUse`; `toolCall.id` (or `tool_use_id`) counts the two hooks of one call once | `tool_input.command` of the shell tool | no | no |
+| files | yes (the files it edited, with their changes) | `Path`, `TargetFile`, `file_path`, `path`, `file`, `Paths[]`, `paths[]` in `toolCall.args` (or `tool_input`) of the file tools (`edit_file`, `write_file`, `read_file`, `view_file`, `multi_edit`, `replace_file_content`, `multi_replace_file_content`, `apply_patch`, `edit`, `write`, `multiedit`, `read`), and the file names in the headers of a patch body (`*** Add File:`, `*** Update File:`, `*** Delete File:`, `*** Move to:`) | paths of the edit tools and `apply_patch` | no | no |
 | git | no (its Files section lists what it edited) | branch and changed files | branch and changed files | branch and changed files | branch and changed files |
 
-"Not on this branch" means agy's own integration (its model, commands and files) comes from the separate agy branch
-and is not part of this one: an agy tab here shows its state and time, plus the Git line. OpenCode's model, mode and
-recent lines stay hidden because its event stream needs a password that haetty does not send. The Git line is what
-haetty already reads for any tab's folder; it is the same line a plain shell tab shows.
+OpenCode's model, mode and recent lines stay hidden because its event stream needs a password that haetty does not send.
+The Git line is what haetty already reads for any tab's folder; it is the same line a plain shell tab shows.
 
 The commands and file names are shown to you and nowhere else: they travel from haetty's background process to your
 own windows only (never to an observer, a remote viewer, the MCP server or `haetty fleet`), are kept in memory, at most
@@ -991,12 +989,19 @@ process tree (`agy`, `codex`, `opencode`, with `.exe` on Windows) and clears the
 find none. It reads no process environment, no command line and no file of the program. A mark from OSC 7501 has its
 own clear and is not checked this way.
 
+For an agy tab there is one more read: the arguments that the tab's own `agy` process was started with, once per run
+of agy (at its first hook and again at `SessionStart`), for `--model`, `--effort`, `--mode` and
+`--dangerously-skip-permissions` only. The processes of the tab are found by name first, and the arguments of that one
+`agy` process are read; no other process's command line and no environment is read. The other words, a prompt given
+on the command line included, are not kept, shown or logged.
+
 #### agy
 
-agy has hooks, and `haetty program-hook agy` is the command they run (it is the same observe-only reporter as
-`haetty hook`: it reads the hook's JSON on standard input, prints nothing, always exits 0, and does nothing unless
-`programs = on` and the command runs inside a haetty tab). Add this to **`~/.gemini/config/hooks.json`** (your global
-file; or `<project>/.agents/hooks.json` for one project), merging it with what the file already has:
+agy has hooks, and `haetty program-hook agy` is the command they run (it is an observe-only reporter: it reads the
+hook's JSON on standard input, prints `{}` on standard output as agy's hook contract expects, always exits 0, and
+reports nothing to the daemon unless `programs = on`, the command runs inside a haetty tab and no Claude Code child
+marker is set). Add this to **`<project>/.agents/hooks.json`** (one project;
+start here) or to `~/.gemini/config/hooks.json` (your global file), merging it with what the file already has:
 
 ```json
 {
@@ -1014,8 +1019,10 @@ file; or `<project>/.agents/hooks.json` for one project), merging it with what t
 agy lists the hooks it loaded with `/hooks`. The command is found through `PATH`: on Windows agy runs it with
 `cmd.exe`, so `haetty.exe` must be on `PATH` or the command must carry its absolute path (a path with spaces in double
 quotes, the quotes written `\"` inside the JSON string). Without a `HAETTY_SESSION_ID` (agy started outside a haetty
-tab) the command does nothing. That agy's hook commands inherit the tab's environment is what agy's documentation
-suggests but does not state; it is not confirmed with a real agy yet.
+tab) the command does nothing. agy's hook commands get the tab's environment: with Antigravity CLI 1.6.4 on Windows
+(2026-12-28, hooks in a project's `.agents\hooks.json` with haetty's absolute path) the tab's `HAETTY_SESSION_ID` and
+`HAETTY_INSTANCE` reached the hook commands and the tab showed `waits`, `working` and `done` for one turn. Not
+looked at in that run: a turn with tools, a second turn, and what agy logs about a hook.
 
 What shows: `SessionStart` is `waits`; `PreInvocation`, `PreToolUse`, `PostToolUse` and `PostInvocation` are `working`;
 `Stop` is `error` when it carries a non-empty `error`, `done` when `fullyIdle` is true, and `working` otherwise (agy
@@ -1025,8 +1032,17 @@ it), so an agy tab never shows `?`, and `haetty wait event SESSION --permission`
 its end: the state goes when the tab's program exits.
 
 What is never read: agy's transcript, conversations, settings and login files under `~/.gemini`, its status line, the
-prompt and the tool arguments in the hook's JSON (only the event's name and the `error` and `fullyIdle` fields are
-looked at, and nothing is stored but the state, its time and where it came from).
+prompt, the file contents and the tool output in the hook's JSON. What is looked at there is the event's name, `error`,
+`fullyIdle` and the fields the table under "What the sidebar shows per program" lists for agy: the model and effort
+fields, the mode keys, the tool's name and call id, the command line of the shell tools, and the paths of the file
+tools (a patch body is searched for its file headers only). Besides the hook, the arguments of the tab's own `agy`
+process are read for the four flags named there. Commands and file names stay in memory for your own windows only and
+are never written to a log or a file.
+
+Two known limits of what an agy tab shows. A mode read from the command line stays shown while agy's hooks name no
+mode: if you change the mode inside agy and its hooks do not carry one (whether they do is not known), the sidebar
+keeps the mode agy was started with. And an agy that agy itself starts inside the tab (`agy -p ...`) reports into
+the same tab: its start shows `waits`, and its arguments replace the ones read for the tab's own agy.
 
 #### Codex
 

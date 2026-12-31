@@ -32,6 +32,26 @@ pub fn tree(root: u32) -> Vec<Proc> {
     list(root, "", false)
 }
 
+pub fn argv(pid: u32, start: u64) -> Option<Vec<String>> {
+    if pid == 0 || pid > i32::MAX as u32 {
+        return None;
+    }
+    sys::argv(pid, start)
+}
+
+#[cfg(any(target_os = "linux", windows))]
+fn whole_words(mut words: Vec<String>, cut: bool) -> Vec<String> {
+    if cut {
+        words.pop();
+    }
+    words
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn cut_in_a_word(raw: &[u8], cap: usize) -> bool {
+    raw.len() >= cap && raw.last() != Some(&0)
+}
+
 pub fn check(root: u32, session: &str, pid: u32, start: u64, daemon: u32) -> Result<(), String> {
     if pid == 0 || pid > i32::MAX as u32 {
         return Err("not a process id".into());
@@ -129,14 +149,45 @@ mod sys {
         fs::metadata(format!("/proc/{pid}")).is_ok_and(|m| m.uid() == uid)
     }
 
-    fn command_of(pid: u32) -> Option<String> {
+    fn raw_cmdline(pid: u32) -> Option<Vec<u8>> {
         let mut buf = Vec::new();
         fs::File::open(format!("/proc/{pid}/cmdline")).ok()?.take(MAX_COMMAND).read_to_end(&mut buf).ok()?;
+        Some(buf)
+    }
+
+    fn command_of(pid: u32) -> Option<String> {
+        let mut buf = raw_cmdline(pid)?;
         while buf.last() == Some(&0) {
             buf.pop();
         }
         let s = String::from_utf8_lossy(&buf).replace('\0', " ");
         Some(s).filter(|s| !s.is_empty())
+    }
+
+    pub fn parse_nul_argv(bytes: &[u8]) -> Vec<String> {
+        if bytes.is_empty() || bytes.iter().all(|&b| b == 0) {
+            return Vec::new();
+        }
+        let trimmed = bytes.strip_suffix(b"\0").unwrap_or(bytes);
+        trimmed.split(|&b| b == 0).map(|w| String::from_utf8_lossy(w).into_owned()).collect()
+    }
+
+    pub fn argv(pid: u32, start: u64) -> Option<Vec<String>> {
+        let uid = own_uid()?;
+        if !owned(pid, uid) {
+            return None;
+        }
+        let st = read_stat(pid)?;
+        if st.start != start || matches!(st.state, 'Z' | 'X') {
+            return None;
+        }
+        let raw = raw_cmdline(pid)?;
+        let cut = super::cut_in_a_word(&raw, MAX_COMMAND as usize);
+        let words = super::whole_words(parse_nul_argv(&raw), cut);
+        if words.is_empty() || read_stat(pid)?.start != start {
+            return None;
+        }
+        Some(words)
     }
 
     fn pids() -> Vec<u32> {
@@ -411,6 +462,20 @@ mod sys {
         out
     }
 
+    fn command_line(pid: u32, start: u64) -> Option<String> {
+        let (t, h) = times_of(pid, 0)?;
+        let cmd = if t.start == start { command_of(h) } else { None };
+        unsafe { CloseHandle(h) };
+        cmd
+    }
+
+    pub fn argv(pid: u32, start: u64) -> Option<Vec<String>> {
+        let cmd = command_line(pid, start)?;
+        let cut = cmd.encode_utf16().count() >= MAX_COMMAND;
+        let words = super::whole_words(haetty_cc::programs::activity::split_windows_command_words(&cmd), cut);
+        (!words.is_empty()).then_some(words)
+    }
+
     pub fn check(root: u32, _session: &str, pid: u32, start: u64) -> Result<(), String> {
         if !haetty_pty::job_processes(root).is_some_and(|ids| ids.contains(&pid)) {
             return Err("not a process of this session".into());
@@ -448,6 +513,10 @@ mod sys {
 
     pub fn list(_: u32, _: &str, _: bool, _: u32) -> Vec<Proc> {
         Vec::new()
+    }
+
+    pub fn argv(_: u32, _: u64) -> Option<Vec<String>> {
+        None
     }
 
     pub fn check(_: u32, _: &str, _: u32, _: u64) -> Result<(), String> {
@@ -511,8 +580,117 @@ mod tests {
         assert_eq!(check(me, "s-unit-a", row.pid, row.start, 0), Ok(()));
         assert!(check(me, "s-unit-a", row.pid, row.start + 1, 0).unwrap_err().contains("another process"));
         assert!(check(me, "s-unit-a", 1, 1, 0).is_err());
-        assert!(list(me, "s-unit-a", false).iter().all(|r| r.command.is_none()));
+        let without_cmds = tree(me);
+        assert!(without_cmds.iter().all(|r| r.command.is_none()));
+        assert_eq!(argv(row.pid, row.start), Some(vec!["sleep".to_string(), "60".to_string()]));
+        assert_eq!(argv(row.pid, row.start + 1), None);
+        assert_eq!(argv(0, row.start), None);
         reap(child);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn nul_separated_cmdline_splits_into_argv_for_all_three_agy_cases() {
+        use super::sys::parse_nul_argv;
+        use haetty_cc::programs::activity::agy_cli_from_args;
+
+        let a1 = parse_nul_argv(b"agy\0--model\0Gemini Carbon\0--effort\0high\0");
+        assert_eq!(a1, ["agy", "--model", "Gemini Carbon", "--effort", "high"]);
+        let c1 = agy_cli_from_args(&a1[1..]);
+        assert_eq!((c1.model.as_deref(), c1.effort.as_deref(), c1.mode), (Some("Gemini Carbon"), Some("high"), None));
+
+        let a2 = parse_nul_argv(b"agy\0don't stop\0--model\0X\0");
+        assert_eq!(a2, ["agy", "don't stop", "--model", "X"]);
+        let c2 = agy_cli_from_args(&a2[1..]);
+        assert_eq!((c2.model.as_deref(), c2.mode), (Some("X"), None));
+
+        let a3 = parse_nul_argv(b"agy\0-p\0use --mode=foo\0");
+        assert_eq!(a3, ["agy", "-p", "use --mode=foo"]);
+        let c3 = agy_cli_from_args(&a3[1..]);
+        assert_eq!((c3.model, c3.mode), (None, None));
+        assert!(parse_nul_argv(b"").is_empty() && parse_nul_argv(b"\0").is_empty());
+    }
+
+    #[cfg(any(target_os = "linux", windows))]
+    #[test]
+    fn a_command_line_cut_at_the_cap_loses_its_cut_last_word() {
+        let words = |cut| {
+            let all = ["agy", "-p", "long words", "--effort", "hi"].map(String::from).to_vec();
+            whole_words(all, cut)
+        };
+        assert_eq!(words(false).len(), 5);
+        assert_eq!(words(true), ["agy", "-p", "long words", "--effort"]);
+        let cli = haetty_cc::programs::activity::agy_cli_from_args(&words(true)[1..]);
+        assert_eq!(cli.effort, None);
+        assert!(whole_words(Vec::new(), true).is_empty());
+    }
+
+    #[test]
+    fn a_nul_separated_line_is_cut_in_a_word_only_when_it_fills_the_cap_without_a_closing_nul() {
+        let cap = 4096;
+        let mut line = b"agy\0--effort\0".to_vec();
+        line.resize(cap - 1, b'x');
+        assert!(!cut_in_a_word(&line, cap), "one byte short of the cap");
+        line.push(0);
+        assert_eq!(line.len(), cap);
+        assert!(!cut_in_a_word(&line, cap), "the cap, and the last word closed by its NUL");
+        line[cap - 1] = b'x';
+        assert!(cut_in_a_word(&line, cap), "the cap, and the last word still open");
+        assert!(!cut_in_a_word(b"agy\0--effort\0high\0", cap));
+        assert!(!cut_in_a_word(b"", cap));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_command_line_of_exactly_the_cap_keeps_its_last_word_and_one_byte_more_loses_it() {
+        let me = std::process::id();
+        let zeros = |n: usize| std::iter::repeat_n("0", n);
+        let exact = Command::new("sleep").args(["66", "00"]).args(zeros(2042)).spawn().unwrap();
+        let row = tree(me).into_iter().find(|r| r.pid == exact.id()).expect("the child is listed");
+        let words = argv(row.pid, row.start).expect("its argument vector");
+        assert_eq!(words.len(), 2045, "sleep, 66, 00 and 2042 zeros fill 4096 bytes with the closing NUL");
+        assert_eq!(words.last().map(String::as_str), Some("0"));
+        reap(exact);
+
+        let over = Command::new("sleep").args(["67", "00"]).args(zeros(2041)).arg("00").spawn().unwrap();
+        let row = tree(me).into_iter().find(|r| r.pid == over.id()).expect("the child is listed");
+        let words = argv(row.pid, row.start).expect("its argument vector");
+        assert_eq!(words.len(), 2044, "the 4096th byte is inside the last word, which is dropped");
+        reap(over);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn argv_reads_only_the_matching_process_after_a_commandless_tree() {
+        let dir = haetty_testkit::run_dir("procs-one-cmdline");
+        let agy = dir.join(r"bin\agy.exe");
+        haetty_testkit::fake::recording(&agy);
+        let cmd = format!(
+            "& '{}' --model 'Gemini Carbon' \"don't stop\" -p 'use --mode=foo'",
+            agy.display().to_string().replace('\'', "''")
+        );
+        let spec = haetty_pty::CommandSpec::new(haetty_testkit::fake::powershell())
+            .args(["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", &cmd])
+            .env(haetty_testkit::fake::STAY_MS, "60000");
+        let mut spawned =
+            haetty_pty::spawn(&spec, haetty_pty::PtySize::cells(80, 24), &haetty_pty::PtyOptions::default()).unwrap();
+        let root = spawned.child.pid().expect("conpty root pid");
+        haetty_testkit::wait_until("agy.exe to start inside the session job", Duration::from_secs(30), || {
+            haetty_testkit::fake::started(&agy).is_some()
+        });
+        let rows = tree(root);
+        assert!(!rows.is_empty());
+        assert!(rows.iter().all(|r| r.command.is_none()), "tree() must leave every command unread");
+        let row = rows.iter().find(|r| r.name.eq_ignore_ascii_case("agy.exe")).expect("agy.exe listed by name");
+        let words = argv(row.pid, row.start).expect("single pid argv");
+        let parsed = haetty_cc::programs::activity::agy_cli_from_args(&words[1..]);
+        assert_eq!(parsed.model.as_deref(), Some("Gemini Carbon"), "{words:?}");
+        assert_eq!(parsed.mode, None, "{words:?}");
+        assert_eq!(argv(row.pid, row.start + 1), None);
+        assert_eq!(argv(0, row.start), None);
+        let _ = spawned.child.kill();
+        let _ = spawned.child.wait();
+        haetty_testkit::remove_dir_all(&dir);
     }
 
     #[cfg(target_os = "linux")]

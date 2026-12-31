@@ -1,6 +1,66 @@
+use std::ffi::OsString;
+use std::io::Write;
+
 use super::{Row, Step};
 use haetty_json::Json;
 use haetty_proto::wire::ProgramState;
+
+pub const HOOK_PROGRAMS: &[&str] = &["agy", "codex"];
+pub const ENTRYPOINT_ENV: &str = "CLAUDE_CODE_ENTRYPOINT";
+
+pub fn hook_event_word(event: &str) -> &str {
+    if event.len() <= 64 && event.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-')) {
+        event
+    } else {
+        ""
+    }
+}
+
+pub fn inside_claude_env(mut get: impl FnMut(&str) -> Option<OsString>) -> bool {
+    haetty_core::CHILD_MARKERS
+        .iter()
+        .copied()
+        .chain(std::iter::once(ENTRYPOINT_ENV))
+        .any(|k| get(k).is_some_and(|v| !v.is_empty()))
+}
+
+pub fn config_programs_on() -> bool {
+    let path = haetty_proto::paths::config_dir().join("config");
+    let Ok(text) = std::fs::read_to_string(path) else { return false };
+    programs_on_in(&text)
+}
+
+pub fn programs_on_in(text: &str) -> bool {
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let mut on = false;
+    for (_, kv) in haetty_core::theme::lines(text) {
+        if let Ok(("programs", v)) = kv {
+            match v {
+                "on" => on = true,
+                "off" => on = false,
+                _ => {}
+            }
+        }
+    }
+    on
+}
+
+pub fn run_program_hook(program: &str, event: &str, programs_on: bool) -> ! {
+    std::panic::set_hook(Box::new(|_| {}));
+    if program == "agy" {
+        let mut out = std::io::stdout().lock();
+        let _ = out.write_all(b"{}\n");
+        let _ = out.flush();
+    }
+    if !HOOK_PROGRAMS.contains(&program) || !programs_on {
+        std::process::exit(0);
+    }
+    if program == "agy" && inside_claude_env(|k| std::env::var_os(k)) {
+        std::process::exit(0);
+    }
+    let what = format!("{program}:{}", hook_event_word(event));
+    crate::report::main(crate::report::Kind::Hook(what))
+}
 
 pub const EVENTS: &[&str] = &["SessionStart", "PreInvocation", "PreToolUse", "PostToolUse", "PostInvocation", "Stop"];
 
@@ -139,5 +199,29 @@ mod tests {
                 assert_ne!(run(None, event, p), Step::Set(ProgramState::Asking), "{event}");
             }
         }
+    }
+
+    #[test]
+    fn claude_child_markers_include_entrypoint_and_empty_values_are_ignored() {
+        assert!(!inside_claude_env(|_| None));
+        assert!(!inside_claude_env(|k| (k == "CLAUDECODE").then(|| OsString::from(""))));
+        for key in haetty_core::CHILD_MARKERS.iter().copied().chain(std::iter::once(ENTRYPOINT_ENV)) {
+            assert!(inside_claude_env(|k| (k == key).then(|| OsString::from("1"))), "{key}");
+        }
+    }
+
+    #[test]
+    fn programs_setting_parser_matches_config_choice_and_skips_leading_bom() {
+        assert!(!programs_on_in(""));
+        assert!(programs_on_in("\u{feff}programs = on\n"));
+        assert!(programs_on_in("# note\nprograms = \"on\"\n"));
+        assert!(!programs_on_in("programs = on\nprograms = off\n"));
+        for rejected in ["true", "yes", "1", "ON", "'on'"] {
+            assert!(!programs_on_in(&format!("programs = {rejected}\n")), "{rejected}");
+        }
+        assert!(
+            programs_on_in("programs = on\nprograms = false\n"),
+            "an invalid value is ignored, leaving the prior valid setting"
+        );
     }
 }
