@@ -169,7 +169,7 @@ pub struct App {
     fonts: Option<Fonts>,
     win: Option<Win>,
     pub exit_code: i32,
-    pub restart: Option<(haetty_update::layout::Form, Option<String>, u32, std::time::Duration)>,
+    pub restart: Option<crate::updater::Restart>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -565,6 +565,8 @@ struct Win {
     tasks: Vec<Task>,
     detached_workers: Vec<SessionInfo>,
     update_remains: Option<String>,
+    update_daemon: Option<String>,
+    daemon_older: Option<String>,
     at_once_started: std::collections::HashSet<String>,
     open_asks: std::collections::HashMap<String, (u64, String)>,
     workers_at: Option<Instant>,
@@ -808,8 +810,11 @@ impl App {
         let listens = self.opts.config.tailnet.mode != haetty_daemon::tailnet::Mode::Off;
         let client = Client::connect_or_spawn(&ep, Role::Control, "gui")
             .map_err(|e| crate::updater::connect_failure(&e, listens))?;
-        if let Some(note) = crate::updater::daemon_build_note(client.daemon_pid) {
-            log::warn!("start: {note}");
+        let daemon_older = crate::updater::daemon_older(client.daemon_pid);
+        if let Some(v) = &daemon_older {
+            log::warn!(
+                "start: the daemon is still the build of {v}; this version's own daemon starts once that one has exited"
+            );
         }
         install_panic_report(client.reporter());
         let cmd = &self.opts.command;
@@ -868,6 +873,8 @@ impl App {
             tasks: vec![],
             detached_workers: vec![],
             update_remains: None,
+            update_daemon: None,
+            daemon_older,
             at_once_started: Default::default(),
             open_asks: Default::default(),
             workers_at: None,
@@ -4373,10 +4380,10 @@ impl ApplicationHandler<UserEvent> for App {
             if let Some(previous) = win.restart_req.take() {
                 let form = win.updater.form.clone();
                 let daemon = win.client.daemon_pid;
-                let wait = win.restart_wait(previous.is_some());
+                let (wait, ending) = win.restart_plan(previous.is_some());
                 win.mark_ended();
                 close_window(win, el);
-                self.restart = Some((form, previous, daemon, wait));
+                self.restart = Some(crate::updater::Restart { form, previous, daemon, wait, ending });
             }
         }
     }

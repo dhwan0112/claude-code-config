@@ -523,25 +523,22 @@ impl Win {
             tabs: self.tabs.len(),
             note: u.note.clone(),
             remains: self.update_remains.clone(),
+            daemon: self.update_daemon.clone(),
         }
     }
 
     pub(super) fn refresh_update_remains(&mut self) {
-        let Some(protocol) = self.updater.release.as_ref().map(|r| r.manifest.protocol) else {
-            self.update_remains = None;
-            return;
-        };
-        let live = if protocol == haetty_proto::wire::VERSION {
-            vec![]
-        } else {
-            self.client.list_sessions().unwrap_or_default()
-        };
+        let ours = haetty_proto::wire::VERSION;
+        let protocol = self.updater.release.as_ref().map(|r| r.manifest.protocol);
+        let asks = self.daemon_older.is_some() || protocol.is_some_and(|p| p != ours);
+        let live = if asks { self.client.list_sessions().unwrap_or_default() } else { vec![] };
         let mine: Vec<&str> = self.tabs.iter().map(|t| t.session.id.as_str()).collect();
         let listens = self.cfg.tailnet.mode != haetty_daemon::tailnet::Mode::Off;
-        self.update_remains = crate::updater::still_running(protocol, &mine, &live, listens);
+        self.update_remains = protocol.and_then(|p| crate::updater::still_running(p, &mine, &live, listens));
+        self.update_daemon = self.daemon_older.as_deref().map(|v| crate::updater::daemon_row(v, &mine, &live, listens));
     }
 
-    pub(super) fn restart_wait(&self, update: bool) -> std::time::Duration {
+    pub(super) fn restart_plan(&self, update: bool) -> (std::time::Duration, Vec<u32>) {
         let protocol = self.updater.release.as_ref().filter(|_| update).map(|r| r.manifest.protocol);
         let live = if protocol == Some(haetty_proto::wire::VERSION) {
             self.client.list_sessions().unwrap_or_default()
@@ -550,7 +547,9 @@ impl Win {
         };
         let mine: Vec<&str> = self.tabs.iter().map(|t| t.session.id.as_str()).collect();
         let listens = self.cfg.tailnet.mode != haetty_daemon::tailnet::Mode::Off;
-        crate::updater::restart_wait(protocol, &mine, &live, listens)
+        let wait = crate::updater::restart_wait(protocol, &mine, &live, listens);
+        let ending = if wait.is_zero() { crate::updater::own_programs(&mine, &live) } else { vec![] };
+        (wait, ending)
     }
 
     fn update_effect(&mut self, cmd: UpdateCmd) {

@@ -3,6 +3,7 @@ use std::time::Duration;
 
 pub const EVERY: Duration = Duration::from_secs(24 * 3600);
 pub const CONFIRM_AFTER: Duration = Duration::from_secs(20);
+pub const BESIDE_FOR: Duration = Duration::from_secs(120);
 
 fn read_kv(p: &Path) -> Vec<(String, String)> {
     std::fs::read_to_string(p)
@@ -96,6 +97,7 @@ struct Pending {
     previous: String,
     starts: u32,
     by: Option<Proc>,
+    at: Option<u64>,
 }
 
 impl Pending {
@@ -107,6 +109,7 @@ impl Pending {
             previous: get("previous"),
             starts: get("starts").parse().unwrap_or(0),
             by: Proc::parse(&get("by")),
+            at: get("at").parse().ok(),
         };
         (!kv.is_empty() && p.new == me).then_some(p)
     }
@@ -116,6 +119,9 @@ impl Pending {
             vec![("new", self.new.clone()), ("previous", self.previous.clone()), ("starts", self.starts.to_string())];
         if let Some(by) = self.by {
             kv.push(("by", format!("{}:{}", by.pid, by.born)));
+        }
+        if let Some(at) = self.at {
+            kv.push(("at", at.to_string()));
         }
         write_kv(&pending_path(dir), &kv)
     }
@@ -129,15 +135,17 @@ pub fn set_pending(dir: &Path, new: &str, previous: &str) -> std::io::Result<()>
     write_kv(&pending_path(dir), &[("new", new.into()), ("previous", previous.into()), ("starts", "0".into())])
 }
 
-pub fn begin_start(dir: &Path, me: &str, this: Option<Proc>, alive: impl Fn(&Proc) -> bool) -> Start {
+pub fn begin_start(dir: &Path, me: &str, this: Option<Proc>, now: u64, alive: impl Fn(&Proc) -> bool) -> Start {
     let Some(mut p) = Pending::of(dir, me) else { return Start::Normal };
     if p.starts == 0 {
         p.starts = 1;
         p.by = this;
+        p.at = this.map(|_| now);
         let _ = p.save(dir);
         return Start::Watch;
     }
-    if p.by.is_some_and(|by| Some(by) != this && alive(&by)) {
+    let lately = p.at.is_some_and(|at| at <= now && now - at <= BESIDE_FOR.as_secs());
+    if lately && p.by.is_some_and(|by| Some(by) != this && alive(&by)) {
         return Start::Beside;
     }
     let _ = std::fs::remove_file(pending_path(dir));
@@ -160,6 +168,7 @@ pub fn fail_start(dir: &Path, me: &str, this: Proc) -> bool {
         return false;
     }
     p.by = None;
+    p.at = None;
     p.save(dir).is_ok()
 }
 
@@ -207,17 +216,17 @@ mod tests {
         c.save(&d).unwrap();
         assert_eq!(Check::load(&d), Check { note: "a b".into(), ..c });
         set_pending(&d, "0.4.0-aaaaaaaaaaaa", "0.3.2-bbbbbbbbbbbb").unwrap();
-        assert_eq!(begin_start(&d, "0.3.2-bbbbbbbbbbbb", None, dead), Start::Normal);
-        assert_eq!(begin_start(&d, "0.4.0-aaaaaaaaaaaa", None, dead), Start::Watch);
+        assert_eq!(begin_start(&d, "0.3.2-bbbbbbbbbbbb", None, T0, dead), Start::Normal);
+        assert_eq!(begin_start(&d, "0.4.0-aaaaaaaaaaaa", None, T0, dead), Start::Watch);
         assert_eq!(
-            begin_start(&d, "0.4.0-aaaaaaaaaaaa", None, dead),
+            begin_start(&d, "0.4.0-aaaaaaaaaaaa", None, T0, dead),
             Start::RollBack { new: "0.4.0-aaaaaaaaaaaa".into(), previous: "0.3.2-bbbbbbbbbbbb".into() }
         );
-        assert_eq!(begin_start(&d, "0.4.0-aaaaaaaaaaaa", None, dead), Start::Normal, "once");
+        assert_eq!(begin_start(&d, "0.4.0-aaaaaaaaaaaa", None, T0, dead), Start::Normal, "once");
         set_pending(&d, "single", "single").unwrap();
-        assert_eq!(begin_start(&d, "single", None, dead), Start::Watch);
+        assert_eq!(begin_start(&d, "single", None, T0, dead), Start::Watch);
         confirm(&d);
-        assert_eq!(begin_start(&d, "single", None, dead), Start::Normal);
+        assert_eq!(begin_start(&d, "single", None, T0, dead), Start::Normal);
         mark_up(&d, "0.4.0-aaaaaaaaaaaa").unwrap();
         assert!(!take_up(&d, "other"), "another version's mark");
         mark_up(&d, "0.4.0-aaaaaaaaaaaa").unwrap();
@@ -234,6 +243,7 @@ mod tests {
     const A: Proc = Proc { pid: 4100, born: 77 };
     const B: Proc = Proc { pid: 4200, born: 88 };
     const C: Proc = Proc { pid: 4300, born: 99 };
+    const T0: u64 = 1000;
 
     fn dead(_: &Proc) -> bool {
         false
@@ -253,7 +263,7 @@ mod tests {
 
     fn counted_by(d: &Path, p: Option<Proc>) {
         set_pending(d, NEW, OLD).unwrap();
-        assert_eq!(begin_start(d, NEW, p, dead), Start::Watch);
+        assert_eq!(begin_start(d, NEW, p, T0, dead), Start::Watch);
     }
 
     #[test]
@@ -261,11 +271,11 @@ mod tests {
         let d = haetty_testkit::run_dir("update-forgive");
         set_pending(&d, NEW, OLD).unwrap();
         for round in 0..3 {
-            assert_eq!(begin_start(&d, NEW, None, dead), Start::Watch, "round {round}");
+            assert_eq!(begin_start(&d, NEW, None, T0, dead), Start::Watch, "round {round}");
             assert_eq!(forgive_start(&d, NEW, None).unwrap(), Forgiven::TakenBack, "round {round}");
         }
-        assert_eq!(begin_start(&d, NEW, None, dead), Start::Watch);
-        assert_eq!(begin_start(&d, NEW, None, dead), rolled_back(), "a start that nobody forgave still counts");
+        assert_eq!(begin_start(&d, NEW, None, T0, dead), Start::Watch);
+        assert_eq!(begin_start(&d, NEW, None, T0, dead), rolled_back(), "a start that nobody forgave still counts");
         haetty_testkit::remove_dir_all(&d);
     }
 
@@ -276,12 +286,12 @@ mod tests {
         assert!(!pending_path(&d).exists(), "and nothing is written");
         set_pending(&d, NEW, OLD).unwrap();
         assert_eq!(forgive_start(&d, NEW, None).unwrap(), Forgiven::NothingCounted, "no start was counted yet");
-        assert_eq!(begin_start(&d, NEW, None, dead), Start::Watch);
+        assert_eq!(begin_start(&d, NEW, None, T0, dead), Start::Watch);
         let counted = text(&d);
         assert_eq!(forgive_start(&d, OLD, None).unwrap(), Forgiven::NotPending, "another version's start");
         assert_eq!(forgive_start(&d, "single", None).unwrap(), Forgiven::NotPending);
         assert_eq!(text(&d), counted, "the count is as it was");
-        assert_eq!(begin_start(&d, NEW, None, dead), rolled_back());
+        assert_eq!(begin_start(&d, NEW, None, T0, dead), rolled_back());
         assert_eq!(forgive_start(&d, NEW, None).unwrap(), Forgiven::NotPending, "a rollback is not taken back");
         assert!(!pending_path(&d).exists());
         confirm(&d);
@@ -294,14 +304,14 @@ mod tests {
         let d = haetty_testkit::run_dir("update-beside");
         counted_by(&d, Some(A));
         let counted = text(&d);
-        let lines = format!("new={NEW}\nprevious={OLD}\nstarts=1\nby=4100:77\n");
+        let lines = format!("new={NEW}\nprevious={OLD}\nstarts=1\nby=4100:77\nat=1000\n");
         assert_eq!(counted, lines, "the lines that older versions read come first and are as they were");
-        assert_eq!(begin_start(&d, NEW, Some(B), only(A)), Start::Beside, "the second window of the saved set");
-        assert_eq!(begin_start(&d, NEW, Some(C), only(A)), Start::Beside, "haetty started once more inside 20 s");
-        assert_eq!(begin_start(&d, NEW, None, only(A)), Start::Beside, "a start that cannot name itself");
+        assert_eq!(begin_start(&d, NEW, Some(B), T0, only(A)), Start::Beside, "the second window of the saved set");
+        assert_eq!(begin_start(&d, NEW, Some(C), T0, only(A)), Start::Beside, "haetty started once more inside 20 s");
+        assert_eq!(begin_start(&d, NEW, None, T0, only(A)), Start::Beside, "a start that cannot name itself");
         assert_eq!(text(&d), counted, "a start beside the counted one writes nothing");
         confirm(&d);
-        assert_eq!(begin_start(&d, NEW, Some(B), only(A)), Start::Normal);
+        assert_eq!(begin_start(&d, NEW, Some(B), T0, only(A)), Start::Normal);
         assert!(!pending_path(&d).exists(), "and it does not bring a confirmed update back");
         haetty_testkit::remove_dir_all(&d);
     }
@@ -310,22 +320,41 @@ mod tests {
     fn a_counted_start_that_ended_unconfirmed_still_rolls_back_at_the_next_start() {
         let d = haetty_testkit::run_dir("update-ended");
         counted_by(&d, Some(A));
-        assert_eq!(begin_start(&d, NEW, Some(B), dead), rolled_back(), "the counted start is gone");
+        assert_eq!(begin_start(&d, NEW, Some(B), T0, dead), rolled_back(), "the counted start is gone");
         assert!(!pending_path(&d).exists());
         counted_by(&d, Some(A));
         assert_eq!(
-            begin_start(&d, NEW, Some(C), only(B)),
+            begin_start(&d, NEW, Some(C), T0, only(B)),
             rolled_back(),
             "another process alive is not the counted one"
         );
         counted_by(&d, None);
-        assert_eq!(begin_start(&d, NEW, Some(B), |_| true), rolled_back(), "no record of who was counted");
+        assert_eq!(begin_start(&d, NEW, Some(B), T0, |_| true), rolled_back(), "no record of who was counted");
         std::fs::write(pending_path(&d), format!("new={NEW}\nprevious={OLD}\nstarts=1\nby=soon\n")).unwrap();
-        assert_eq!(begin_start(&d, NEW, Some(B), |_| true), rolled_back(), "a record that cannot be read");
+        assert_eq!(begin_start(&d, NEW, Some(B), T0, |_| true), rolled_back(), "a record that cannot be read");
         std::fs::write(pending_path(&d), format!("new={NEW}\nprevious={OLD}\nstarts=1\n")).unwrap();
-        assert_eq!(begin_start(&d, NEW, Some(B), |_| true), rolled_back(), "a file as older versions wrote it");
+        assert_eq!(begin_start(&d, NEW, Some(B), T0, |_| true), rolled_back(), "a file as older versions wrote it");
+        std::fs::write(pending_path(&d), format!("new={NEW}\nprevious={OLD}\nstarts=1\nby=4100:77\n")).unwrap();
+        assert_eq!(begin_start(&d, NEW, Some(B), T0, |_| true), rolled_back(), "no time of the count");
         counted_by(&d, Some(A));
-        assert_eq!(begin_start(&d, NEW, Some(A), |_| true), rolled_back(), "a process does not vouch for itself");
+        assert_eq!(begin_start(&d, NEW, Some(A), T0, |_| true), rolled_back(), "a process does not vouch for itself");
+        haetty_testkit::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_counted_start_that_has_not_come_up_in_two_minutes_no_longer_holds_the_rollback_off() {
+        let d = haetty_testkit::run_dir("update-beside-for");
+        let limit = BESIDE_FOR.as_secs();
+        assert_eq!(limit, 120);
+        assert!(CONFIRM_AFTER.as_secs() * 2 < limit, "a start that works is confirmed long before");
+        counted_by(&d, Some(A));
+        let counted = text(&d);
+        assert_eq!(begin_start(&d, NEW, Some(B), T0 + limit, only(A)), Start::Beside, "it runs, two minutes on");
+        assert_eq!(text(&d), counted);
+        assert_eq!(begin_start(&d, NEW, Some(B), T0 + limit + 1, only(A)), rolled_back(), "it runs and never came up");
+        assert!(!pending_path(&d).exists());
+        counted_by(&d, Some(A));
+        assert_eq!(begin_start(&d, NEW, Some(B), T0 - 1, only(A)), rolled_back(), "counted in the future: not trusted");
         haetty_testkit::remove_dir_all(&d);
     }
 
@@ -339,7 +368,7 @@ mod tests {
         assert_eq!(text(&d), counted);
         assert!(fail_start(&d, NEW, A));
         assert_eq!(text(&d), format!("new={NEW}\nprevious={OLD}\nstarts=1\n"));
-        assert_eq!(begin_start(&d, NEW, Some(B), |_| true), rolled_back(), "while its message may still be open");
+        assert_eq!(begin_start(&d, NEW, Some(B), T0, |_| true), rolled_back(), "while its message may still be open");
         assert!(!fail_start(&d, NEW, A), "nothing is pending now");
         haetty_testkit::remove_dir_all(&d);
     }
@@ -354,14 +383,14 @@ mod tests {
         assert_eq!(forgive_start(&d, OLD, Some(A)).unwrap(), Forgiven::NotPending);
         assert_eq!(text(&d), counted);
         assert_eq!(forgive_start(&d, NEW, Some(A)).unwrap(), Forgiven::TakenBack);
-        let forgiven = format!("new={NEW}\nprevious={OLD}\nstarts=0\nby=4100:77\n");
+        let forgiven = format!("new={NEW}\nprevious={OLD}\nstarts=0\nby=4100:77\nat=1000\n");
         assert_eq!(text(&d), forgiven);
         assert!(!fail_start(&d, NEW, A), "a forgiven start is not failed as well");
         assert_eq!(forgive_start(&d, NEW, Some(A)).unwrap(), Forgiven::NothingCounted, "once");
         assert_eq!(text(&d), forgiven);
-        assert_eq!(begin_start(&d, NEW, Some(B), only(A)), Start::Watch, "the next start is the first again");
-        assert_eq!(text(&d), format!("new={NEW}\nprevious={OLD}\nstarts=1\nby=4200:88\n"));
-        assert_eq!(begin_start(&d, NEW, Some(C), dead), rolled_back());
+        assert_eq!(begin_start(&d, NEW, Some(B), T0, only(A)), Start::Watch, "the next start is the first again");
+        assert_eq!(text(&d), format!("new={NEW}\nprevious={OLD}\nstarts=1\nby=4200:88\nat=1000\n"));
+        assert_eq!(begin_start(&d, NEW, Some(C), T0, dead), rolled_back());
         haetty_testkit::remove_dir_all(&d);
     }
 }

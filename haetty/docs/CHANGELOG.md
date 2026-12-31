@@ -12,12 +12,14 @@
   That happened when the daemon was still running at the restart, kept by a session in another window, a session
   without a window or `tailnet-listen` being on. That start is no longer counted. Its message names the version of the
   daemon that still runs, what keeps it, that nothing was ended and when to start again.
-- **Restart now waits up to 30 seconds for the daemon** (it was 15), and not at all when the new version speaks the
-  same protocol and something else keeps the daemon; the new window then uses that daemon, and its log says that the
-  daemon is still the build before. The Updates group's **Still running** row and the first press of Restart now also
-  name `tailnet-listen` when it is on: the daemon does not exit by itself then.
-- A new version that really cannot start is rolled back as before: at the next start after its counted start has
-  ended unconfirmed, and already while its error message is still open.
+- **Restart now waits up to 30 seconds for the daemon** (it was 15). It does not wait for the daemon when the new
+  version speaks the same protocol and something else keeps the daemon; it then waits up to 15 seconds for this
+  window's own programs to end, the new window uses that daemon, and the Updates group shows a **Daemon** row with the
+  build the daemon still is and what keeps it. The Updates group's **Still running** row and the first press of
+  Restart now also name `tailnet-listen` when it is on: the daemon does not exit by itself then.
+- A new version that really cannot start is rolled back as before: at the next start after its counted start has ended
+  unconfirmed, already while its error message is still open, and two minutes after a first start that never came up
+  and never ended.
 - This reaches you when the new version has this change, also from 0.11.0. For an update to 0.13.0 or older, the README's
   "Updating from 0.11.0, 0.12.x or 0.13.0" has the order by hand.
 
@@ -26,6 +28,9 @@
   rolls back: a command line with a word that is no subcommand (it is a window start that ends at once), or the only
   window closed by the person within 20 seconds. Neither does harm when it comes after a first window of the new
   version that still runs.
+- A new version that hangs at its start without a window (a daemon that never answers): starts in the two minutes
+  after the first one wait in the same way; a start after that rolls back. Before this change the second start rolled
+  back at once.
 - With `tailnet-listen` on, an update to another protocol cannot start until the setting is `off`; haetty says so and
   does not change it.
 

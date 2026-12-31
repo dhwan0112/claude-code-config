@@ -65,8 +65,8 @@ Second commit, for item 6 and three smaller points:
   `updater::start_failed`, `state::fail_start`) and keeps its count. Without that a version that cannot start would
   stay "running" for as long as its message box is open. The two ends are kept apart: a refusal takes the count back
   and leaves the record, a failure removes the record and leaves the count, and a forgiven start is not failed as
-  well. A panic shows no message: its hook reports and prints, and the process ends, so the next start rolls back
-  (read in the source, not run).
+  well. A panic shows no message: its hook reports and prints. On the window's thread it ends the process, so the
+  next start rolls back; on another thread the window stays up (read in the source, not run).
 - Older versions and this file: 0.11.0 to 0.13.0 read `new=` from it by line and ignore lines they do not know. They
   rewrite it only when they are the pending version themselves, and then no `by=` line is in it. The three older lines
   stay first and unchanged.
@@ -78,6 +78,28 @@ Second commit, for item 6 and three smaller points:
   daemon. A window that finds a daemon of another installed version's build writes one warning to the log.
 - In the refusal the `up` mark is written whenever `pending` names this version, also when its count was never
   written.
+
+Third commit, after the second reader's read of the second:
+
+- A start that hangs: the window's connection waits for the daemon's answer without a limit, so with a new version
+  whose daemon never answers every later start was `Beside` and waited too, and nothing rolled back until the person
+  ended the first process (before the second commit the second start rolled back). `pending` now also carries the time
+  of the count (`at=`, seconds since 1970, in the file and not the file's own time, which a copy or a restore
+  changes). A start more than 120 s after it (`state::BESIDE_FOR`) is not beside the counted one and rolls back; so
+  does one that finds the time ahead of its clock (a clock that went back is not trusted, like a record that cannot be
+  read) or missing. A start that works is confirmed after 20 s and never comes near the limit. Starts within the two
+  minutes still wait like the first.
+- "Restart now" without a wait for the daemon started the new version while the daemon was still ending this window's
+  sessions (closing them is asked and not waited for), so the new window could resume a conversation whose Claude Code
+  had not ended; before, the wait for the daemon covered that. It now waits up to 15 s for the programs of this
+  window's own sessions (their PIDs, read from the daemon's list before the window closes; sessions that another
+  window also shows are not closed and not waited for). The PID is the program the session started; a program that it
+  started in turn is not watched.
+- The daemon of an older build: the Updates group shows a Daemon row with that build and what keeps the daemon, from
+  the same list as the Still running row. The row exists only in that case, so the settings panel's reference frame is
+  as it was.
+- A start beside the counted one confirms the update after its own 20 s also when the counted process has ended
+  meanwhile. That is kept: the version has then run for 20 s in a window with its daemon.
 
 Counting only after the window has reached its daemon was compared and not taken: fonts, the window, the renderer and
 the start of the version's own daemon all come before that, so a new version that fails there would never be rolled
@@ -123,6 +145,15 @@ the order by hand, with the removal of the stable install's `update/pending`.
   "running" and makes the start `Beside`, and after it ended (its handle still held) the start rolls back.
 - The whole workspace, after the second commit: clippy with warnings as errors, the build of all targets, unit tests
   2193 passed, 0 failed.
+- Third commit, on the merge of the eighth batch `af81ff86` (the figures above are from a local trial merge of the
+  same batch, on which the first two commits were written): with the 120 s limit taken out, 2 of 28 `haetty-update`
+  tests fail; as written 28 pass, `updater::` 30, and the 5 tests of `haetty-update`'s integration test, which calls
+  `begin_start` too. They hold: a start beside a counted one that runs is `Beside` 120 s after the count and rolls
+  back at 121 s; a count ahead of the clock or without a time rolls back; a restart that does not wait for the daemon
+  sees a running program of its window as running and an ended one as ended (a second process of the test program),
+  and takes only this window's sessions that no other window shows; the Daemon row is the last row and moves no other.
+- The whole workspace on `af81ff86` with all four commits: clippy with warnings as errors, the build of all targets,
+  unit tests 2184 passed, 0 failed. `reftest::reference_frames` passes with the frames as they were.
 
 ## Not checked
 
@@ -134,8 +165,11 @@ the order by hand, with the removal of the stable install's `update/pending`.
   that reads `/proc/PID/exe` has been through no compiler, and it has no test; neither have the second commit's
   Linux lines (a process's start time from `/proc/PID/stat`, the " (deleted)" program name), whose two tests are
   written for Linux as well. To run on Linux:
-  `cargo clippy -p haetty-update -p haetty-gui --all-targets -- -D warnings`, `cargo test -p haetty-update --lib`,
-  `cargo test -p haetty-gui --bin haetty updater::`.
+  `cargo clippy -p haetty-update -p haetty-gui --all-targets -- -D warnings`, `cargo test -p haetty-update --lib --test update`,
+  `cargo test -p haetty-gui --bin haetty updater::`. Three `updater::` tests are written for Linux as well and start
+  a second process: `this_process_is_running_and_one_with_another_start_time_or_another_program_is_not`,
+  `the_counted_process_is_asked_for_from_another_process_while_it_runs_and_after_it_ended` and
+  `a_restart_that_does_not_wait_for_the_daemon_waits_for_this_windows_programs`.
 - The case where the count itself cannot be written has no test; the one for a mark that cannot be written has.
 - `ask_status` against a real older version: its arguments and the fields it reads were checked in the tags, the call
   was not made.
@@ -146,10 +180,12 @@ the order by hand, with the removal of the stable install's `update/pending`.
   Windows on 2026-12-28: an installed 0.13.0 went back to 0.12.2 that way). So is the only window when the person
   closes it within 20 s. The start after either still rolls back. The second commit closes them only when they come
   after a first window of the new version that still runs.
-- A process of the new version that hangs without a window holds the rollback off until the person ends it.
+- A process of the new version that hangs without a window holds the rollback off for two minutes (third commit);
+  starts in that time wait in the same way.
 - The counted process ends early while a second window, not yet 20 s old, runs on: a third start in that moment rolls
   back.
-- A session of an older daemon's build stays the daemon when "Restart now" does not wait; only the log says so.
+- When "Restart now" does not wait for the daemon, the daemon stays the older build until it has exited. The log and
+  the Updates group's Daemon row say so; nothing ends it.
 - Asking the older daemon connects to it, which restarts its 10 s. The text says to wait that long.
 - A program connected to the daemon without a session cannot be seen from the new version. The text names it as a
   possibility only.
@@ -164,6 +200,7 @@ restart from the first. The first press of "Restart now" names the other window'
 "Restart now" again. Expected: after the wait (30 s when the window that restarts has this change, 15 s from 0.13.0 or
 older) a message that names the older version and "1 session(s) in open windows", says that nothing was ended and that
 the start was not counted. Close the second window, wait 10 s, start haetty: the new version opens, the panel shows no
-rollback note, and `update/pending` is gone after 20 s. For the second commit: within the first 20 s after an update's
-"Restart now", start haetty once more; a second window opens and nothing is rolled back. Both are item 41 in
-`docs/person-checks.md`.
+rollback note, and `update/pending` is gone after 20 s. For the second commit: within the first 20 s after the new
+version's window has appeared, start haetty once more; a second window opens and nothing is rolled back. For the
+third: with the same protocol and a second window open, "Restart now" does not wait 30 s and the new window's Updates
+group shows a Daemon row. All are item 42 in `docs/person-checks.md` (41 is taken on another branch).

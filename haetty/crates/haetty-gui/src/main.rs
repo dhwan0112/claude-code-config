@@ -1190,8 +1190,8 @@ fn main() {
     let restart = app.restart.take();
     let exit_code = app.exit_code;
     drop(app);
-    if let Some((form, previous, daemon, wait)) = restart {
-        updater::restart_after_close(&form, previous, daemon, wait);
+    if let Some(r) = restart {
+        updater::restart_after_close(r);
     }
     if let Err(e) = ran {
         fatal(&format!("event loop: {e}"));
