@@ -260,6 +260,11 @@ impl Link {
         }
     }
 
+    pub fn lost_text(&self, now: Instant) -> String {
+        let wait = self.next().map_or(Duration::ZERO, |next| next.saturating_duration_since(now));
+        format!("connection lost, the next try in {} s", wait.as_secs())
+    }
+
     pub fn due(&self, now: Instant) -> bool {
         matches!(self.state, State::Lost { next } if next <= now)
     }
@@ -925,6 +930,18 @@ mod tests {
         let now = Instant::now();
         l.lost(now);
         assert_eq!(l.next(), Some(now + secs(1)), "Enter starts the back off over");
+    }
+
+    #[test]
+    fn the_log_of_a_lost_link_names_the_wait_that_was_set() {
+        let mut l = up_link("kim@pauli.tail1.ts.net");
+        for wait in [1, 2, 4, 8, 16, 30, 30] {
+            let now = Instant::now();
+            l.lost(now);
+            assert_eq!(l.next(), Some(now + secs(wait)));
+            assert_eq!(l.lost_text(now), format!("connection lost, the next try in {wait} s"));
+            l.connected(fake_client());
+        }
     }
 
     #[test]

@@ -21,6 +21,11 @@ Test `bridges::tests::a_daemon_that_welcomes_and_closes_at_once_is_tried_on_the_
 (1, 2, 4, 8, 16, 30, 30 s; 1 s after 10 s up; 1 s after Enter). Before the change it failed at the second drop (1 s
 instead of 2 s); after it, it and the other 14 `bridges::` tests pass.
 
+2026-12-31: the log line of a lost link (`link_lost`) still took its seconds from `backoff(tries)` alone and said 1 s
+while the link waited up to 30 s. `Link::lost_text` now reads the wait that `lost` has set. Test
+`bridges::tests::the_log_of_a_lost_link_names_the_wait_that_was_set`; with the old computation it failed at the second
+drop ("1 s" instead of "2 s"). The log only: the waits are as before.
+
 ## (b) A tailnet client that never reads
 
 The daemon's writer thread for a client had no time limit, so a tailnet client that kept its socket open and stopped
