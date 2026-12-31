@@ -182,6 +182,7 @@ LOST=$(logc 'remote test-r: connection lost')
 typ 'exit 255'; key Return
 n=0; until [ "$(rfield "$RX" state 2>/dev/null)" = exited ] || [ $n -gt 60 ]; do n=$((n+1)); sleep 0.25; done
 EXITED=0; waitlog "tab [0-9][0-9]* (test-r.$RX) exited:" 1 40 && EXITED=1
+sleep 1
 [ "$READY" = 1 ] && [ "$EXITED" = 1 ] && [ "$(rfield "$RX" state 2>/dev/null)" = exited ] && [ "$(rfield "$RX" exit_code 2>/dev/null)" = 255 ] && [ "$(logc 'the connection dropped')" = "$DROPPED" ] && [ "$(logc 'remote test-r: connection lost')" = "$LOST" ] && ok "exit 255 in a remote tab is an end like any other, not a lost connection" || bad "exit 255" "ready=$READY exited=$EXITED state=$(rfield "$RX" state 2>/dev/null) code=$(rfield "$RX" exit_code 2>/dev/null); $(grep -aE 'exited|dropped|connection lost' "$W/gui.log" | tail -4)"
 shot r2-e2e-5-exit-255
 key Return; sleep 3
