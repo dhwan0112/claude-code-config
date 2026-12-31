@@ -338,20 +338,29 @@ fn roll_back(form: &Form, previous: &str) -> Option<Result<PathBuf, String>> {
     }
 }
 
-fn back_after_a_failed_start(form: &Form, previous: Option<&str>, d: &Path) -> Option<PathBuf> {
-    let to = if matches!(form, Form::Versioned { .. }) { previous? } else { "the version before" };
+fn back_to(form: &Form, to: &str, why: &str, d: &Path) -> Option<PathBuf> {
     match roll_back(form, to)? {
         Ok(start) => {
-            state::set_note(d, &format!("the new version ended at its start: rolled back to {to}"));
+            log::warn!("update: {why}: rolled back to {to}");
+            state::set_note(d, &format!("{why}: rolled back to {to}"));
             state::confirm(d);
             Some(start)
         }
         Err(e) => {
-            log::error!("restart: rollback to {to} failed: {e}");
-            state::set_note(d, &format!("the new version ended at its start, and the rollback to {to} failed: {e}"));
+            log::error!("update: {why}, and the rollback to {to} failed: {e}");
+            state::set_note(d, &format!("{why}, and the rollback to {to} failed; the log says why"));
             None
         }
     }
+}
+
+fn back_after_a_failed_start(form: &Form, previous: Option<&str>, d: &Path) -> Option<PathBuf> {
+    let to = if matches!(form, Form::Versioned { .. }) { previous? } else { "the version before" };
+    back_to(form, to, "the new version ended at its start", d)
+}
+
+fn back_at_the_start(form: &Form, new: &str, previous: &str, d: &Path) -> Option<PathBuf> {
+    back_to(form, previous, &format!("{new} did not stay up for 20 s"), d)
 }
 
 fn born(pid: u32) -> Option<u64> {
@@ -409,21 +418,10 @@ pub fn start_guard() -> bool {
             false
         }
         state::Start::Watch | state::Start::Beside => true,
-        state::Start::RollBack { new, previous } => {
-            let Some(back) = roll_back(&form, &previous) else { return false };
-            match back {
-                Ok(launcher) => {
-                    let note = format!("{new} did not stay up for 20 s: rolled back to {previous}");
-                    log::warn!("update: {note}");
-                    state::set_note(&d, &note);
-                    relaunch(&launcher);
-                }
-                Err(e) => {
-                    log::error!("update: rollback to {previous} failed: {e}");
-                    false
-                }
-            }
-        }
+        state::Start::RollBack { new, previous } => match back_at_the_start(&form, &new, &previous, &d) {
+            Some(launcher) => relaunch(&launcher),
+            None => false,
+        },
     }
 }
 
@@ -770,13 +768,13 @@ pub fn still_running(
 #[cfg(test)]
 mod tests {
     use super::{
-        asked_by_a_window, back_after_a_failed_start, daemon_version, ended_within, is_haetty, is_running, launcher,
-        layout, newer_current, no_daemon_for_this_version, older_daemon, older_daemon_text, refused_start,
-        restart_wait, roll_back, state, still_running, this_process, Counted, Form, Older, RESTART_WAIT,
+        asked_by_a_window, back_after_a_failed_start, back_at_the_start, daemon_version, ended_within, is_haetty,
+        is_running, launcher, layout, newer_current, no_daemon_for_this_version, older_daemon, older_daemon_text,
+        refused_start, restart_wait, roll_back, state, still_running, this_process, Counted, Form, Older, RESTART_WAIT,
     };
     use haetty_proto::client::ConnectError;
     use haetty_proto::{SessionInfo, SessionState};
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
     use std::time::{Duration, Instant};
 
     fn session(id: &str, attached: u32, state: SessionState) -> SessionInfo {
@@ -1038,26 +1036,37 @@ mod tests {
     }
 
     #[test]
-    fn a_rollback_after_a_failed_restart_leaves_a_note_whether_it_worked_or_not() {
+    fn a_rollback_after_a_failed_start_leaves_a_note_without_a_path_whether_it_worked_or_not() {
         let (new, before) = ("0.14.0-bbbbbbbbbbbb", "0.13.0-aaaaaaaaaaaa");
-        let l = Layout::new("rollback-note", &[new, before], new);
-        let form = Form::Versioned { opt: l.opt.clone(), link: l.link.clone(), current: before.into() };
-        let d = haetty_testkit::run_dir("rollback-note-state");
-        state::set_pending(&d, new, before).unwrap();
-        assert_eq!(back_after_a_failed_start(&form, Some("0.1.0-cccccccccccc"), &d), None);
-        assert_eq!(layout::active(&l.link).as_deref(), Some(new));
-        let note = state::take_note(&d).expect("the failure is told");
-        assert!(note.contains("0.1.0-cccccccccccc") && note.contains("not installed"), "{note}");
-        assert!(state::pending_path(&d).exists(), "the next start tries again");
-        assert_eq!(back_after_a_failed_start(&form, Some(before), &d), Some(launcher(&form)));
-        assert_eq!(layout::active(&l.link).as_deref(), Some(before));
-        assert_eq!(
-            state::take_note(&d).unwrap(),
-            format!("the new version ended at its start: rolled back to {before}")
-        );
-        assert!(!state::pending_path(&d).exists());
-        assert_eq!(back_after_a_failed_start(&form, None, &d), None);
-        assert_eq!(state::take_note(&d), None);
+        type Back = fn(&Form, &Path) -> Option<PathBuf>;
+        let ways: [(&str, &str, Back); 2] = [
+            ("rollback-restart", "the new version ended at its start", |f, d| {
+                back_after_a_failed_start(f, Some("0.13.0-aaaaaaaaaaaa"), d)
+            }),
+            ("rollback-start-note", "0.14.0-bbbbbbbbbbbb did not stay up for 20 s", |f, d| {
+                back_at_the_start(f, "0.14.0-bbbbbbbbbbbb", "0.13.0-aaaaaaaaaaaa", d)
+            }),
+        ];
+        for (tag, why, back) in ways {
+            let l = Layout::new(tag, &[new, before], new);
+            let form = Form::Versioned { opt: l.opt.clone(), link: l.link.clone(), current: before.into() };
+            let d = haetty_testkit::run_dir(&format!("{tag}-state"));
+            state::set_pending(&d, new, before).unwrap();
+            let aside = l.link.with_file_name("aside");
+            std::fs::rename(&l.link, &aside).unwrap();
+            std::fs::write(&l.link, b"not a link").unwrap();
+            assert_eq!(back(&form, &d), None, "{tag}");
+            let note = state::take_note(&d).unwrap_or_default();
+            assert_eq!(note, format!("{why}, and the rollback to {before} failed; the log says why"), "{tag}");
+            assert!(state::pending_path(&d).exists(), "{tag}: a failed rollback forgets nothing");
+            std::fs::remove_file(&l.link).unwrap();
+            std::fs::rename(&aside, &l.link).unwrap();
+            assert_eq!(back(&form, &d), Some(launcher(&form)), "{tag}");
+            assert_eq!(layout::active(&l.link).as_deref(), Some(before), "{tag}");
+            assert_eq!(state::take_note(&d), Some(format!("{why}: rolled back to {before}")), "{tag}");
+            assert!(!state::pending_path(&d).exists(), "{tag}");
+        }
+        assert_eq!(back_after_a_failed_start(&Form::Dev("x".into()), Some(before), Path::new("unused")), None);
     }
 
     const NEWER: &str = "0.14.0-cccccccccccc";
