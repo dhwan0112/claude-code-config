@@ -58,7 +58,7 @@ impl ObserverClient {
             via: Via::Direct,
         };
         write_msg(&mut stream, &hello)?;
-        match first_answer(&mut stream, limit)? {
+        match first_answer(&mut stream, limit, crate::client::Asked::Here)? {
             DaemonMsg::Welcome { daemon_pid, .. } => Ok(ObserverClient { stream, daemon_pid }),
             DaemonMsg::Refused { reason } => Err(ConnectError::Refused(reason)),
             _ => Err(ConnectError::Refused("unexpected answer to Hello".into())),

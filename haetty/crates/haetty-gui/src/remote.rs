@@ -94,7 +94,10 @@ pub fn check(host: &str, set: &SshHost) -> (String, i32) {
         );
     };
     match answer {
-        Err(e) => (format!("{host}: {}", sp.why(e)), 1),
+        Err(e) => {
+            let why = haetty_proto::client::name_machine(&sp.why(e).to_string(), crate::hosts::short(host));
+            (format!("{host}: {why}"), 1)
+        }
         Ok((pid, Ok(v))) => {
             let open = v.iter().filter(|s| s.observable).count();
             let p = haetty_proto::wire::VERSION;

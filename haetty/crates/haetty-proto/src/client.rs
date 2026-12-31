@@ -56,18 +56,46 @@ const WAITING: u8 = 0;
 const ANSWERED: u8 = 1;
 const LATE: u8 = 2;
 
-fn no_answer(limit: Duration, daemon: Option<u32>) -> io::Error {
-    let who = daemon.map(|p| format!(" (process {p})")).unwrap_or_default();
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Asked {
+    Here,
+    ByBridge,
+}
+
+const THE_DAEMON_THERE: &str = "the daemon on that machine";
+const THERE: &str = " on that machine";
+
+fn no_answer(limit: Duration, daemon: Option<u32>, asked: Asked) -> io::Error {
+    let (the_daemon, there) = match asked {
+        Asked::Here => ("the daemon", ""),
+        Asked::ByBridge => (THE_DAEMON_THERE, THERE),
+    };
+    let who = match (daemon, asked) {
+        (Some(p), Asked::Here) => format!(" (process {p})"),
+        (Some(p), Asked::ByBridge) => format!(" (its process there: {p}, which is no process of this machine)"),
+        (None, _) => String::new(),
+    };
     io::Error::new(
         io::ErrorKind::TimedOut,
         format!(
-            "the daemon{who} did not answer within {} s. Nothing was ended. Try again; if it stays like this, end that `haetty daemon` process (its sessions end with it)",
+            "{the_daemon}{who} did not answer within {} s. Nothing was ended. Try again; if it stays like this, end that `haetty daemon` process{there} (its sessions end with it)",
             limit.as_secs_f32()
         ),
     )
 }
 
-pub(crate) fn first_answer(stream: &mut Stream, limit: Option<Duration>) -> Result<DaemonMsg, ConnectError> {
+pub fn name_machine(text: &str, host: &str) -> String {
+    if host.is_empty() || !text.contains(THE_DAEMON_THERE) {
+        return text.to_string();
+    }
+    text.replace(THERE, &format!(" on {host}"))
+}
+
+pub(crate) fn first_answer(
+    stream: &mut Stream,
+    limit: Option<Duration>,
+    asked: Asked,
+) -> Result<DaemonMsg, ConnectError> {
     let Some(limit) = limit else { return Ok(read_msg::<DaemonMsg>(stream)?) };
     use std::sync::atomic::{AtomicU8, Ordering::SeqCst};
     let daemon = stream.peer_pid();
@@ -85,7 +113,7 @@ pub(crate) fn first_answer(stream: &mut Stream, limit: Option<Duration>) -> Resu
     drop(answered);
     let _ = watcher.join();
     if !in_time {
-        return Err(ConnectError::Io(no_answer(limit, daemon)));
+        return Err(ConnectError::Io(no_answer(limit, daemon, asked)));
     }
     Ok(read?)
 }
@@ -167,7 +195,7 @@ impl Client {
             &mut stream,
             &ClientMsg::Hello { magic: MAGIC, version: VERSION, role, name: name.into(), via: Via::Direct },
         )?;
-        let daemon_pid = match first_answer(&mut stream, limit)? {
+        let daemon_pid = match first_answer(&mut stream, limit, Asked::Here)? {
             DaemonMsg::Welcome { daemon_pid, .. } => daemon_pid,
             DaemonMsg::Refused { reason } => return Err(ConnectError::Refused(reason)),
             _ => return Err(ConnectError::Refused("unexpected answer to Hello".into())),
@@ -1325,13 +1353,45 @@ mod hello {
     }
 
     #[test]
+    fn a_bridge_s_message_says_that_the_process_is_one_of_its_own_machine() {
+        let limit = Duration::from_secs(30);
+        let here = no_answer(limit, Some(1234), Asked::Here).to_string();
+        assert_eq!(
+            here,
+            "the daemon (process 1234) did not answer within 30 s. Nothing was ended. Try again; if it stays like \
+             this, end that `haetty daemon` process (its sessions end with it)"
+        );
+        assert_eq!(name_machine(&here, "pauli"), here, "a message about this machine's daemon is left as it is");
+        let there = no_answer(limit, Some(1234), Asked::ByBridge).to_string();
+        assert_eq!(
+            there,
+            "the daemon on that machine (its process there: 1234, which is no process of this machine) did not \
+             answer within 30 s. Nothing was ended. Try again; if it stays like this, end that `haetty daemon` \
+             process on that machine (its sessions end with it)"
+        );
+        let shown = name_machine(&remote_refusal(&there), "pauli");
+        assert_eq!(
+            shown,
+            "remote: the daemon on pauli (its process there: 1234, which is no process of this machine) did not \
+             answer within 30 s. Nothing was ended. Try again; if it stays like this, end that `haetty daemon` \
+             process on pauli (its sessions end with it)"
+        );
+        assert_eq!(name_machine(&there, ""), there, "no name known: the words as the bridge sent them");
+        let unknown = no_answer(limit, None, Asked::ByBridge).to_string();
+        assert!(unknown.starts_with("the daemon on that machine did not answer within 30 s."), "{unknown}");
+        assert!(unknown.ends_with("end that `haetty daemon` process on that machine (its sessions end with it)"));
+        let other = "the lessons of pauli are shown only: change them on that machine";
+        assert_eq!(name_machine(other, "pauli"), other, "only this message is reworded");
+    }
+
+    #[test]
     fn an_answer_read_after_the_limit_is_a_timeout_although_the_read_succeeded() {
         const LIMIT: Duration = Duration::from_millis(200);
         let mut welcome = Vec::new();
         write_msg(&mut welcome, &WELCOME).unwrap();
         let mut stream = Stream::pipes(Late(LIMIT * 3, io::Cursor::new(welcome)), io::sink());
         let began = Instant::now();
-        let answer = first_answer(&mut stream, Some(LIMIT));
+        let answer = first_answer(&mut stream, Some(LIMIT), Asked::Here);
         assert!(began.elapsed() >= LIMIT * 3, "the read was not what ended the wait");
         let Err(ConnectError::Io(e)) = answer else { panic!("{answer:?}") };
         assert_eq!(e.kind(), io::ErrorKind::TimedOut, "{e}");
@@ -1395,7 +1455,7 @@ mod hello {
             assert_eq!(body.matches(later).count(), 1, "{later}");
             assert!(body.find(later).unwrap() > plain, "{later} comes before the return for a wait without a limit");
         }
-        assert_eq!(code.matches("first_answer(&mut stream, limit)?").count(), 1);
+        assert_eq!(code.matches("first_answer(&mut stream, limit, Asked::Here)?").count(), 1);
         assert_eq!(code.matches("Client::greet(stream, role, name, limit_for(role, limit))").count(), 1);
         assert_eq!(code.matches("Client::connect_within(ep, role, name, timeout, HELLO_LIMIT)").count(), 1);
         assert_eq!(code.matches("connect_within(").count(), 2);

@@ -195,6 +195,7 @@ impl Link {
     }
 
     pub fn failed(&mut self, why: &str, now: Instant) {
+        let why = &haetty_proto::client::name_machine(why, crate::hosts::short(&self.host));
         if self.trying_ts {
             self.said = why.to_string();
         }
@@ -706,6 +707,23 @@ mod tests {
         l.state = State::Stopped("the login was refused".into());
         assert!(!l.versions_differ());
         assert_eq!(l.line().unwrap(), "pauli: the login was refused · Enter to retry");
+    }
+
+    #[test]
+    fn a_remote_daemon_that_did_not_answer_is_named_by_its_machine_and_the_link_stops() {
+        let mut l = Link::new("kim@pauli");
+        let said = "remote: the daemon on that machine (its process there: 1234, which is no process of this machine) \
+                    did not answer within 30 s. Nothing was ended. Try again; if it stays like this, end that `haetty \
+                    daemon` process on that machine (its sessions end with it)";
+        l.failed(said, Instant::now());
+        let State::Stopped(shown) = &l.state else { panic!("{:?}", l.state) };
+        assert!(
+            shown.starts_with("remote: the daemon on pauli (its process there: 1234, which is no process"),
+            "{shown}"
+        );
+        assert!(shown.contains("end that `haetty daemon` process on pauli (its sessions end with it)"), "{shown}");
+        assert!(!shown.contains("that machine"), "{shown}");
+        assert!(l.line().unwrap().ends_with("· Enter to retry"), "stopped: it is not tried again by itself");
     }
 
     #[test]

@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use crate::client::{first_answer, hello_limit, spawn_daemon, version_refusal, ConnectError};
+use crate::client::{first_answer, hello_limit, spawn_daemon, version_refusal, Asked, ConnectError};
 use crate::paths::Endpoint;
 use crate::transport::{dial, Dial, Stream};
 use crate::wire::{read_hello, write_msg, ClientMsg, DaemonMsg, HelloRead, Role, Secret, Via, MAGIC, VERSION};
@@ -89,7 +89,7 @@ fn carry(
     };
     let via = Via::Bridge { env: Secret(env) };
     write_msg(&mut d, &ClientMsg::Hello { magic: MAGIC, version: VERSION, role, name: name.clone(), via })?;
-    let answer = match first_answer(&mut d, limit(role)) {
+    let answer = match first_answer(&mut d, limit(role), Asked::ByBridge) {
         Ok(answer) => answer,
         Err(ConnectError::Io(e)) if e.kind() == io::ErrorKind::TimedOut => return refuse(&mut output, e.to_string()),
         Err(ConnectError::Io(e)) => return Err(e),
@@ -175,11 +175,23 @@ mod tests {
         }
         let Ok(End::Refused(reason)) = end else { panic!("{end:?}") };
         assert!(took >= LIMIT, "{took:?}");
-        assert!(reason.starts_with("the daemon"), "{reason}");
+        assert!(reason.starts_with("the daemon on that machine"), "{reason}");
+        assert!(reason.contains("end that `haetty daemon` process on that machine"), "{reason}");
+        #[cfg(any(windows, target_os = "linux"))]
+        assert!(
+            reason
+                .contains(&format!("(its process there: {}, which is no process of this machine)", std::process::id())),
+            "{reason}"
+        );
         assert!(reason.contains("did not answer within 0.5 s. Nothing was ended."), "{reason}");
         assert_eq!(read_msg::<DaemonMsg>(&mut &answered[..]).unwrap(), DaemonMsg::Refused { reason: reason.clone() });
         let shown = crate::client::remote_refusal(&reason);
-        assert!(shown.starts_with("remote: the daemon"), "{shown}");
+        assert!(shown.starts_with("remote: the daemon on that machine"), "{shown}");
+        let named = crate::client::name_machine(&shown, "pauli");
+        assert!(
+            named.starts_with("remote: the daemon on pauli (") || named.starts_with("remote: the daemon on pauli did")
+        );
+        assert!(named.contains("process on pauli (its sessions end with it)") && !named.contains("that machine"));
         let (hello, read) = daemon_saw.expect("the daemon's end still holds the bridge's connection");
         assert!(
             matches!(hello, Some(ClientMsg::Hello { via: Via::Bridge { .. }, role: Role::Control, .. })),
@@ -193,7 +205,8 @@ mod tests {
         let src = include_str!("bridge.rs");
         let code = &src[..src.find("#[cfg(test)]").unwrap()];
         assert_eq!(code.matches("carry(input, output, ep, observe, env, start, hello_limit)").count(), 1);
-        assert_eq!(code.matches("first_answer(&mut d, limit(role))").count(), 1);
+        assert_eq!(code.matches("first_answer(&mut d, limit(role), Asked::ByBridge)").count(), 1);
+        assert_eq!(code.matches("Asked::Here").count(), 0, "the bridge's daemon is never this machine's to the reader");
         assert_eq!(code.matches("read_msg::<DaemonMsg>(").count(), 0);
         assert_eq!(hello_limit(Role::Control), hello_limit(Role::Observe));
         assert_eq!(hello_limit(Role::Control), Some(crate::client::HELLO_LIMIT));

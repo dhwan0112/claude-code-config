@@ -14,8 +14,12 @@ change: the messages are the same, only how long the client waits for the first 
 - The same 30 seconds hold for the `haetty` subcommands that ask the daemon and for the connections of tools (the
   observing one and the one that makes tasks): they end with that message where they waited without end.
 - **Another machine over ssh:** the bridge there waits the same 30 seconds for that machine's daemon and then refuses
-  with that text. The tab's connection here then stops and shows `remote: the daemon (process …) did not answer within
-  30 s. …`, where it stayed "connecting" until you gave it up. This needs the change in the haetty on the other machine;
+  with that text. The tab's connection here then stops and shows `remote: the daemon on HOST (its process there: …,
+  which is no process of this machine) did not answer within 30 s. …`, where it stayed "connecting" until you gave it
+  up. The number in it is a process of the other machine: the message says so and names that machine as this window
+  knows it, so that nobody ends a process with that number here. A connection that stopped like this is not tried
+  again by itself, also once that machine's daemon answers again: press Enter on its line. This needs the change in
+  the haetty on the other machine;
   an older one there waits as before. The wait on this side for the bridge's own answer has no limit, as before: it
   covers the login there, which may ask you something. `haetty remote check` without a window of its own still ends
   after its own 30 seconds first.
@@ -23,6 +27,9 @@ change: the messages are the same, only how long the client waits for the first 
   tailnet connection already had its own 3 seconds.
 
 **Known problem:**
+- The daemon that does not answer may be one of the version before (it is found by its endpoint, not by its version).
+  The start of the new version then fails all the same and the next start goes back, as it did before this change
+  whenever the start failed: the limit does not tell the two apart.
 - A daemon that is alive and takes more than 30 seconds for its first answer (a suspended process, a debugger, a machine
   that stands still that long) cannot be told from one that never answers. For the first start after an update that is a
   rollback of a good version. The daemon answers the greeting before anything else it does with the connection, so a

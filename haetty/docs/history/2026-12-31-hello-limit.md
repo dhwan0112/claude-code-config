@@ -68,6 +68,16 @@ long as it stayed like that.
   sends `Refused` with the timeout's text. The window shows a refusal from the other side as `remote: …`
   (`remote_refusal`), and `verdict` in `bridges.rs` stops a link on a text with `remote: ` and shows it as said, without
   a retry. Read in the source, not run over a real ssh.
+- After the independent read (2026-12-31): the bridge's message carried the daemon's process number as the local one
+  does, and at the window it read `remote: the daemon (process 1234) … end that process`: a number of the other
+  machine, shown on this one, where it may name any process. The bridge now asks with `Asked::ByBridge`, and its text
+  says `on that machine`, `its process there: N, which is no process of this machine`; the window puts its own name
+  for the host in (`name_machine`), in `Link::failed` and in `haetty remote check`. Nothing new is logged: the text
+  goes where the refusal went before. A window without this change shows the bridge's words as sent ("on that
+  machine"), which is still right.
+- A link stopped by this refusal is not tried again by itself, also after that machine's daemon has recovered: the
+  person presses Enter on its line. That is how every `remote: ` refusal is treated; a retry for this one alone is
+  not made here.
 - The two mixed pairs: a bridge with this change and a window without it get the same result, since the refusal is an
   ordinary `Refused` message that every version shows that way. A bridge without this change and a window with it stay
   as they were: the bridge waits without end and the attempt stays "connecting".
@@ -120,6 +130,11 @@ long as it stayed like that.
   a listener of their own.
 
 ## What stays as it is
+
+- A silent daemon of the version before: the client finds the daemon by its endpoint and cannot tell from a
+  connection that never answers whose version it is. So the new version's start fails and is counted, and the next
+  start goes back, as it did before this change for any failed start. A possible later step, not made here: ask
+  whether the process behind the connection is an older daemon (`daemon_older(pid)`) and not count that start.
 
 - A version rolled back to shows this message only if it has this change. An older one waits without end as before.
 - A start that hangs in another way than on the daemon's first answer still holds the rollback off for 120 s.
