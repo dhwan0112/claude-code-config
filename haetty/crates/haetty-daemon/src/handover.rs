@@ -534,26 +534,86 @@ mod tests {
     struct Seat {
         gui: Client,
         view: RemoteSession,
+        log: PathBuf,
     }
 
-    fn seat(ep: &Endpoint, id: &str) -> Seat {
-        let gui = Client::connect(ep, Role::Control, "gui").unwrap();
+    fn log_of(d: &Running) -> PathBuf {
+        d.dir.join("state").join("events.log")
+    }
+
+    fn seat(d: &Running, id: &str) -> Seat {
+        let gui = Client::connect(&d.ep, Role::Control, "gui").unwrap();
         let view = gui.attach(id, None).unwrap();
-        Seat { gui, view }
+        Seat { gui, view, log: log_of(d) }
+    }
+
+    #[derive(Default)]
+    struct Screen {
+        seq: u64,
+        cols: u16,
+        rows: Vec<String>,
+    }
+
+    impl Screen {
+        fn shows(&self, text: &str) -> bool {
+            self.rows.iter().any(|row| row.contains(text))
+        }
     }
 
     impl Seat {
-        fn rows(&self) -> Vec<String> {
+        fn screen(&self) -> Screen {
             let _ = self.view.events.recv_timeout(Duration::from_millis(50));
-            self.view.handle.snapshot().map(|sn| (0..sn.rows).map(|y| sn.row_text(y)).collect()).unwrap_or_default()
+            self.view
+                .handle
+                .snapshot()
+                .map(|sn| Screen { seq: sn.seq, cols: sn.cols, rows: (0..sn.rows).map(|y| sn.row_text(y)).collect() })
+                .unwrap_or_default()
         }
 
-        fn shows(&self, text: &str) -> bool {
-            self.rows().iter().any(|row| row.contains(text))
+        fn rows(&self) -> Vec<String> {
+            self.screen().rows
         }
 
         fn wait_shows(&self, text: &str) {
-            wait_until(&format!("{text} on the screen"), LIMIT, || self.shows(text));
+            self.wait_shows_for(text, LIMIT);
+        }
+
+        fn wait_shows_for(&self, text: &str, limit: Duration) {
+            let started = Instant::now();
+            let mut last = self.screen();
+            let mut frames = 0;
+            while !last.shows(text) {
+                assert!(
+                    started.elapsed() < limit,
+                    "timed out after {limit:?} waiting for {text} on the screen: {}",
+                    self.facts(&last, frames)
+                );
+                let next = self.screen();
+                frames += u32::from(next.seq != last.seq);
+                last = next;
+            }
+            eprintln!("waited {} ms for {text} on the screen", started.elapsed().as_millis());
+        }
+
+        fn facts(&self, last: &Screen, frames: u32) -> String {
+            let id = self.view.id.as_str();
+            let state = self.gui.list_sessions().ok().and_then(|v| v.into_iter().find(|i| i.id == id)).map(|i| i.state);
+            let log = std::fs::read_to_string(&self.log);
+            let errors: Vec<&str> =
+                log.iter().flat_map(|l| l.lines()).filter(|l| l.split('\t').nth(2) == Some("error")).collect();
+            format!(
+                "session {state:?}; {frames} new frames after the first look, the last {} columns wide; \
+                 {} of {} rows not blank; READY shown: {}; events.log read: {}, errors in it: {}, failed writes to the \
+                 program: {}, dropped inputs: {}",
+                last.cols,
+                last.rows.iter().filter(|r| !r.trim().is_empty()).count(),
+                last.rows.len(),
+                last.shows("READY"),
+                log.is_ok(),
+                errors.len(),
+                errors.iter().filter(|l| l.contains("what=pty write")).count(),
+                errors.iter().filter(|l| l.contains("what=input dropped")).count(),
+            )
         }
 
         fn wait_state(&self, what: &str, ok: impl Fn(&ClaudeInfo) -> bool) {
@@ -623,7 +683,7 @@ mod tests {
         let gui = Client::connect(&d.ep, Role::Control, "gui").unwrap();
         let id = gui.create(echoing_claude(&d.dir)).unwrap();
         let view = gui.attach(&id, None).unwrap();
-        let seat = Seat { gui, view };
+        let seat = Seat { gui, view, log: log_of(d) };
         seat.wait_shows("READY");
         report(&reporter(&d.ep), &id, "PermissionRequest", r#"{"tool_name":"Bash"}"#, 10);
         seat.wait_state("the question", asking_is);
@@ -827,7 +887,7 @@ mod tests {
         assert_eq!(outcome.word(), "moved");
         assert_eq!(m.receiver_said(), Some(Answer::Adopted));
         only_in(&r, &g, &id);
-        let at_r = seat(&r.ep, &id);
+        let at_r = seat(&r, &id);
         at_r.wait_state("the question in the receiver", asking_is);
         at_r.program_write_is_denied("robot-moved\n");
         at_r.frames_arrive(60);
@@ -847,7 +907,7 @@ mod tests {
         assert_eq!(outcome.word(), "lost or unknown");
         assert_eq!(m.receiver_said(), Some(Answer::Adopted));
         only_in(&r, &g, &id);
-        let at_r = seat(&r.ep, &id);
+        let at_r = seat(&r, &id);
         at_r.wait_state("the question in the receiver", asking_is);
         at_r.program_write_is_denied("robot-lost\n");
         at_r.frames_arrive(50);
@@ -869,7 +929,7 @@ mod tests {
         assert_eq!(outcome.word(), "taken, not confirmed");
         assert!(m.release.send(()).is_ok());
         only_in(&r, &g, &id);
-        let at_r = seat(&r.ep, &id);
+        let at_r = seat(&r, &id);
         at_r.wait_state("the question in the receiver", asking_is);
         at_r.program_write_is_denied("robot-late\n");
         at_r.frames_arrive(50);
@@ -898,7 +958,7 @@ mod tests {
         let m = start_move(&g, door_of(&next), &id, None);
         assert_eq!(m.outcome(), Outcome::Moved, "the session can still be handed to a receiver that works");
         only_in(&next, &g, &id);
-        seat(&next.ep, &id).nothing_refused_reached_the_program();
+        seat(&next, &id).nothing_refused_reached_the_program();
         haetty_testkit::remove_dir_all(&g.dir);
         haetty_testkit::remove_dir_all(&r.dir);
         haetty_testkit::remove_dir_all(&next.dir);
@@ -917,7 +977,7 @@ mod tests {
         wait_until("the idle giver to end", LIMIT, || g.thread.is_finished());
         assert!(g.thread.join().is_ok_and(|ended| ended.is_ok()));
         assert!(settings.is_file(), "the giver's end leaves the moved session's settings file");
-        let at_r = seat(&r.ep, &id);
+        let at_r = seat(&r, &id);
         at_r.wait_state("the question after the giver ended", asking_is);
         at_r.frames_arrive(50);
         at_r.gui.close(&id).unwrap();
@@ -936,7 +996,7 @@ mod tests {
         assert_eq!(m.outcome(), Outcome::Moved);
         only_in(&r, &g, &id);
 
-        let at_r = seat(&r.ep, &id);
+        let at_r = seat(&r, &id);
         let hooks = reporter(&r.ep);
         at_r.wait_state("the question in the receiver", asking_is);
         at_r.program_write_is_denied("robot-write\n");
@@ -978,7 +1038,7 @@ mod tests {
         let m = start_move(&g, door_of(&r), &id, None);
         assert_eq!(m.outcome(), Outcome::Moved);
 
-        let at_r = seat(&r.ep, &id);
+        let at_r = seat(&r, &id);
         at_r.wait_state("the answered question in the receiver", |i| i.attention == Attention::None && i.asking);
         at_r.program_write_is_denied("robot-held\n");
         report(&reporter(&r.ep), &id, "Stop", "{}", 30);
@@ -995,7 +1055,7 @@ mod tests {
         let gui = Client::connect(&g.ep, Role::Control, "gui").unwrap();
         let id = gui.create(sp).unwrap();
         let view = gui.attach(&id, None).unwrap();
-        let at_g = Seat { gui, view };
+        let at_g = Seat { gui, view, log: log_of(&g) };
         at_g.wait_shows("READY");
 
         let m = start_move(&g, door_of(&r), &id, Some(Fault::ReceiverLate));
