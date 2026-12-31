@@ -35,5 +35,19 @@ t0=$(date +%s); haetty_reap 1 $LIVE 2>$HAETTY_RUN/reap.err; rc=$?; el=$(( $(date
 Z=$B/tools; mkdir -p $Z; printf '#!/bin/sh\necho fake-claude\n' > $Z/claude; printf '#!/bin/sh\necho zig-ok\n' > $Z/zig; chmod +x $Z/claude $Z/zig
 out=$( (HAETTY_RUN=$HAETTY_RUN/other; mkdir -p $HAETTY_RUN; PATH=$Z:/usr/bin:/bin; haetty_guard_claude; echo "claude=$(command -v claude || echo none) zig=$(zig)") 2>&1)
 [ "$out" = "claude=none zig=zig-ok" ] && ok "guard_claude: the folder holding a claude is dropped, its zig stays reachable" || bad "zig" "$out"
+start() { (unset HAETTY_RUN; HAETTY_TEST_TMP=$1; haetty_guard_init HAETTY_TEST_TMP && echo "started") 2>&1; }
+if command -v cygpath >/dev/null 2>&1; then
+  for b in "$SYSTEMDRIVE/Users/haetty-refused" "$(cygpath -u "$PUBLIC")/haetty-refused" "$(cygpath -w "$PUBLIC" | tr a-z A-Z)\\haetty-refused"; do
+    out=$(start "$b"); rc=$?
+    [ $rc = 3 ] && grep -q 'Windows Search' <<< "$out" && [ ! -e "$b" ] && ok "a base Windows Search indexes is refused and not made: ${b//\\//}" || bad "indexed base $b" "rc $rc $out"
+  done
+  out=$(PUBLIC=$HAETTY_RUN/public start "$HAETTY_RUN/public/t"); rc=$?
+  [ $rc = 3 ] && ok "a public folder somewhere else is refused too" || bad "public folder elsewhere" "rc $rc $out"
+else
+  out=$(SYSTEMDRIVE=$HAETTY_RUN PUBLIC=$HAETTY_RUN/Users start "$HAETTY_RUN/Users/t"); rc=$?
+  [ $rc = 0 ] && [ "$out" = started ] && ok "off Windows no folder counts as indexed" || bad "indexed off Windows" "rc $rc $out"
+fi
+out=$(start "$HAETTY_RUN/elsewhere"); rc=$?
+[ $rc = 0 ] && [ "$out" = started ] && ok "a base elsewhere is taken" || bad "a base elsewhere" "rc $rc $out"
 echo "TOTAL guard-selftest: $P passed, $F failed"
 [ $F = 0 ]
