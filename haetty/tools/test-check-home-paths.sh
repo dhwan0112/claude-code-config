@@ -24,16 +24,34 @@ judge 1 "Cygwin /cygdrive/c/Users path fails" "$(printf '/cygdrive/c/%s/alice/wo
 judge 1 "WSL /mnt/c/Users home path fails" "$(printf '/mnt/c/%s/alice/work' "$u")"
 judge 1 "file:///Users/<name> URL fails" "$(printf 'file:///%s/alice/notes.txt' "$u")"
 judge 1 "Claude project slug C--Users-<name> fails" "$(printf '.claude/projects/C--%s-alice-haetty/a.jsonl' "$u")"
+judge 1 "Claude Linux project slug -home-<name>- fails" "$(printf '.claude/projects/-%s-bob-haetty/a.jsonl' "$h")"
 judge 1 "stripped-separator C:Users<name>AppData fails" "$(printf 'C:%saliceAppDataLocalTempx' "$u")"
+judge 1 "leading-underscore account name fails" "$(printf '/%s/_alice/work' "$h")"
 judge 1 "Linux /home/<name> path fails" "$(printf '/%s/bob/.local/bin/haetty' "$h")"
+judge 1 "Linux /var/home/<name> path fails" "$(printf '/var/%s/bob/work' "$h")"
 judge 1 "file:///home/<name> URL fails" "$(printf 'file:///%s/bob/notes.txt' "$h")"
+judge 1 "sftp://host/home/<name> URL fails" "$(printf 'sftp://h/%s/bob/notes.txt' "$h")"
 judge 1 "WSL //wsl.localhost/.../home/<name> fails" "$(printf '//wsl.localhost/Ubuntu/%s/bob/proj' "$h")"
 judge 1 "WSL \\\\wsl\$\\...\\home\\<name> fails" "$(printf '\\\\wsl$\\Ubuntu\\%s\\bob\\proj' "$h")"
 judge 1 "compiler flag -I/home/<name> fails" "$(printf 'cc -I/%s/bob/include a.c' "$h")"
-judge 1 "Linux path before ] > | * fails" "$(printf '[x](/%s/bob) <%s> /%s/bob|cat /%s/bob*' "$h" ok "$h" "$h")"
+judge 1 "compiler flag -isystem/home/<name> fails" "$(printf 'cc -isystem/%s/bob/include a.c' "$h")"
+judge 1 "short flag -p/home/<name> fails" "$(printf 'tool -p/%s/bob' "$h")"
+judge 1 "Linux path before ] fails" "$(printf '[link:/%s/bob]' "$h")"
+judge 1 "Linux path before > fails" "$(printf '<file:///%s/bob>' "$h")"
+judge 1 "Linux path before | fails" "$(printf 'ls /%s/bob|cat' "$h")"
+judge 1 "Linux path before * fails" "$(printf 'ls /%s/bob*' "$h")"
+judge 1 "Linux path before ! fails" "$(printf 'echo /%s/bob!' "$h")"
+judge 1 "Linux path before } fails" "$(printf '${X:-/%s/bob}' "$h")"
+judge 1 "Linux path before @ fails" "$(printf '/%s/bob@host' "$h")"
+judge 1 "Linux path before = fails" "$(printf '/%s/bob=1' "$h")"
+judge 1 "Linux path before %% fails" "$(printf '/%s/bob%%20x' "$h")"
+judge 1 "Linux path before \$ fails" "$(printf '/%s/bob$' "$h")"
+judge 1 "Linux path before … fails" "$(printf '/%s/bob…' "$h")"
+judge 1 "HTTP verb with /home/<name>/... still fails" "$(printf 'GET /%s/bob/x HTTP/1.1' "$h")"
 judge 1 "Hangul account name fails on any machine" "$(printf 'C:\\%s\\김철수\\notes.md' "$u")"
 judge 1 "grandfathered name in a new file still fails" "$(printf '/%s/%s/m4/run.sh' "$h" kim)"
 USER="Jane Doe" judge 1 "runtime account name with space fails" "$(printf 'C:\\%s\\Jane Doe\\notes.md' "$u")"
+USER="Jane Doe" judge 1 "runtime account name before non-word char fails" "$(printf 'C:\\%s\\Jane Doe+x' "$u")"
 judge 0 "Windows Public passes" 'C:\Users\Public\haetty-test'
 judge 0 "Windows Default passes" 'C:\Users\Default\NTUSER.DAT'
 judge 0 "Windows All Users passes" 'C:\Users\All Users\Application Data'
@@ -48,7 +66,22 @@ judge 0 "shell variables before /home/ pass" '$W/home/projects/repo and ${HAETTY
 judge 0 "ellipsis placeholder passes" 'C:/Users/... and /home/...'
 "$py" -I -c 'import pathlib,sys; pathlib.Path(sys.argv[1]).write_bytes(("C:\\" + "Users\\utf16acct\\notes.md\r\n").encode("utf-16"))' "$d/utf16.txt"
 "$py" -I tools/check-home-paths.py -- "$d/utf16.txt" > "$d/utf16.out" 2>&1
-[ $? = 1 ] && ! grep -qi 'utf16acct' "$d/utf16.out" && ok "UTF-16 file fails without printing the account name" || { bad "UTF-16 file check"; cat "$d/utf16.out"; }
+[ $? = 1 ] && ! grep -qi 'utf16acct' "$d/utf16.out" && ok "UTF-16 BOM file fails without printing the account name" || { bad "UTF-16 BOM file check"; cat "$d/utf16.out"; }
+"$py" -I -c 'import pathlib,sys; pathlib.Path(sys.argv[1]).write_bytes(("한글 설명이 아주 길게 들어간 문서입니다 " * 8 + "C:\\" + "Users\\nobomko\\notes.md\r\n").encode("utf-16-le"))' "$d/utf16le-ko.txt"
+"$py" -I tools/check-home-paths.py -- "$d/utf16le-ko.txt" > "$d/utf16le-ko.out" 2>&1
+[ $? = 1 ] && ! grep -qi 'nobomko' "$d/utf16le-ko.out" && ok "BOM-less UTF-16LE Hangul file fails without printing the account name" || { bad "BOM-less UTF-16LE Hangul check"; cat "$d/utf16le-ko.out"; }
+mkdir -p "$d/C--$u-pathsecret-x"
+printf '/%s/linesecret/one\n' "$h" > "$d/C--$u-pathsecret-x/a.txt"
+( cd "$d" && "$py" -I "$OLDPWD/tools/check-home-paths.py" -- "C--$u-pathsecret-x/a.txt" ) > "$d/relmask.out" 2>&1
+[ $? = 1 ] && grep -q "C--$u-<user>-x/a.txt:0: Windows home path with a literal account name in file path" "$d/relmask.out" && grep -q "C--$u-<user>-x/a.txt:1: Linux home path with a literal account name" "$d/relmask.out" && ! grep -qiE 'pathsecret|linesecret' "$d/relmask.out" && ok "matched account name in a file path is masked to <user> in every report line" || { bad "file-path masking leaked account name"; cat "$d/relmask.out"; }
+mkdir -p "$d/C--$u-extparent-x"
+printf 'clean line\n' > "$d/C--$u-extparent-x/clean.txt"
+printf '/%s/innersecret/x\n' "$h" > "$d/C--$u-extparent-x/dirty.txt"
+"$py" -I tools/check-home-paths.py -- "$d/C--$u-extparent-x/clean.txt" > "$d/extclean.out" 2>&1
+rc_c=$?
+"$py" -I tools/check-home-paths.py -- "$d/C--$u-extparent-x/dirty.txt" > "$d/extdirty.out" 2>&1
+rc_d=$?
+[ "$rc_c" = 0 ] && [ "$rc_d" = 1 ] && ! grep -qiE 'extparent|innersecret' "$d/extdirty.out" && ok "an external absolute temp path passes when clean and masks its parent name when dirty" || { bad "external absolute path handling (clean=$rc_c dirty=$rc_d)"; cat "$d/extclean.out" "$d/extdirty.out"; }
 printf '/%s/carol/one\n' "$h" > "$d/bad.md"
 "$py" -I tools/check-home-paths.py -- "$d/bad.md" > "$d/bad.out" 2>&1
 [ $? = 1 ] && grep -q "bad.md:1: Linux home path with a literal account name" "$d/bad.out" && ! grep -qi 'carol' "$d/bad.out" && ok "the report names file, line and path kind only, never the account name" || { bad "report format leaked account name"; cat "$d/bad.out"; }
