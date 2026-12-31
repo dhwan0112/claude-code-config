@@ -265,14 +265,35 @@ fn outlive_ctrl_c() {
     }
 }
 
+pub const REPORT_LIMIT: std::time::Duration = std::time::Duration::from_secs(1);
+
 fn report_args(args: &[String]) {
-    use haetty_proto::wire::{ClientMsg, Secret};
-    use haetty_proto::{paths::Endpoint, product, Client, Role};
+    use haetty_proto::{paths::Endpoint, product};
     let Some(session) = product::env("SESSION_ID").filter(|s| !s.is_empty()) else { return };
     let Ok(ep) = Endpoint::default_for_user() else { return };
+    report_within(ep, session, crate::launch::kept(args), REPORT_LIMIT);
+}
+
+fn report_within(
+    ep: haetty_proto::paths::Endpoint,
+    session: String,
+    args: Vec<String>,
+    limit: std::time::Duration,
+) -> bool {
+    let (done, waits) = std::sync::mpsc::channel();
+    let started = std::thread::Builder::new().name("haetty-proxy-report".into()).spawn(move || {
+        report_to(ep, session, args);
+        let _ = done.send(());
+    });
+    started.is_ok() && waits.recv_timeout(limit).is_ok()
+}
+
+fn report_to(ep: haetty_proto::paths::Endpoint, session: String, args: Vec<String>) {
+    use haetty_proto::wire::{ClientMsg, Secret};
+    use haetty_proto::{Client, Role};
     let dial = std::time::Duration::from_millis(50);
     let Ok(c) = Client::connect_with(&ep, Role::Report, "claude-proxy", dial) else { return };
-    if c.send(&ClientMsg::ClaudeArgs { session, args: Secret(crate::launch::kept(args)) }).is_ok() {
+    if c.send(&ClientMsg::ClaudeArgs { session, args: Secret(args) }).is_ok() {
         let _ = c.sync(std::time::Duration::from_millis(500));
     }
 }
@@ -415,5 +436,174 @@ mod tests {
         let p = std::env::join_paths(["/a", "/proxy/bin", "/b", "/proxy/bin"]).unwrap();
         let out = path_without(&p, Path::new("/proxy/bin"));
         assert_eq!(std::env::split_paths(&out).collect::<Vec<_>>(), [PathBuf::from("/a"), PathBuf::from("/b")]);
+    }
+
+    mod report {
+        use super::super::*;
+        use haetty_proto::paths::Endpoint;
+        use haetty_proto::transport::{Listener, Stream};
+        use haetty_proto::wire::{read_msg, write_msg, ClientMsg, DaemonMsg, Role, VERSION};
+        use std::sync::mpsc::{channel, Receiver, Sender};
+        use std::time::{Duration, Instant};
+
+        const SOON: Duration = Duration::from_secs(30);
+        const BEFORE: Duration = Duration::from_secs(3);
+
+        fn endpoint(name: &str) -> Endpoint {
+            #[cfg(windows)]
+            return Endpoint(format!(r"\\.\pipe\haetty-test-proxy-{name}-{}", std::process::id()).into());
+            #[cfg(unix)]
+            return Endpoint(
+                std::env::var_os("HAETTY_TEST_TMP")
+                    .map(std::path::PathBuf::from)
+                    .unwrap_or_else(std::env::temp_dir)
+                    .join(format!("px-{name}-{}", std::process::id()))
+                    .join("s"),
+            );
+        }
+
+        fn tidy(ep: &Endpoint) {
+            #[cfg(unix)]
+            if let Some(dir) = ep.0.parent() {
+                let _ = std::fs::remove_dir_all(dir);
+            }
+            #[cfg(windows)]
+            let _ = ep;
+        }
+
+        fn answers(mut s: Stream, saw: &Sender<ClientMsg>) {
+            if write_msg(&mut s, &DaemonMsg::Welcome { version: VERSION, daemon_pid: 1 }).is_err() {
+                return;
+            }
+            while let Ok(m) = read_msg::<ClientMsg>(&mut s) {
+                let synced = matches!(m, ClientMsg::Sync);
+                let _ = saw.send(m);
+                if synced && write_msg(&mut s, &DaemonMsg::Synced).is_err() {
+                    return;
+                }
+            }
+        }
+
+        fn daemon(name: &str, silent: bool) -> (Endpoint, Receiver<ClientMsg>, Sender<()>) {
+            let ep = endpoint(name);
+            let listener = Listener::bind(&ep).unwrap();
+            let (saw, seen) = channel::<ClientMsg>();
+            let (go, held) = channel::<()>();
+            std::thread::spawn(move || {
+                let mut s = listener.accept().unwrap();
+                let Ok(hello) = read_msg::<ClientMsg>(&mut s) else { return };
+                let _ = saw.send(hello);
+                if silent && held.recv().is_err() {
+                    return;
+                }
+                answers(s, &saw);
+            });
+            (ep, seen, go)
+        }
+
+        fn args() -> Vec<String> {
+            vec!["--model".to_string(), "opus".to_string()]
+        }
+
+        fn is_hello(m: &Result<ClientMsg, std::sync::mpsc::RecvTimeoutError>) -> bool {
+            matches!(m, Ok(ClientMsg::Hello { role: Role::Report, name, .. }) if name == "claude-proxy")
+        }
+
+        fn is_report(m: &Result<ClientMsg, std::sync::mpsc::RecvTimeoutError>) -> bool {
+            matches!(m, Ok(ClientMsg::ClaudeArgs { session, args: a }) if session == "s1" && a.0 == args())
+        }
+
+        #[test]
+        fn the_report_alone_does_not_return_while_the_daemon_is_silent() {
+            let (ep, seen, go) = daemon("alone", true);
+            let (done, waits) = channel();
+            let at = ep.clone();
+            std::thread::spawn(move || {
+                report_to(at, "s1".to_string(), args());
+                let _ = done.send(());
+            });
+            let hello = seen.recv_timeout(SOON);
+            let early = waits.recv_timeout(BEFORE);
+            drop(go);
+            let end = waits.recv_timeout(SOON);
+            tidy(&ep);
+            assert!(is_hello(&hello), "{hello:?}");
+            assert!(early.is_err(), "the report returned by itself");
+            assert!(end.is_ok(), "the report did not return when the daemon dropped the connection");
+        }
+
+        #[test]
+        fn the_proxy_goes_on_after_its_limit_while_the_daemon_is_silent_and_the_report_still_goes_out_later() {
+            let (ep, seen, go) = daemon("silent", true);
+            let start = Instant::now();
+            let finished = report_within(ep.clone(), "s1".to_string(), args(), REPORT_LIMIT);
+            let took = start.elapsed();
+            let hello = seen.recv_timeout(SOON);
+            let quiet = seen.recv_timeout(Duration::from_millis(200));
+            go.send(()).unwrap();
+            let late = seen.recv_timeout(SOON);
+            tidy(&ep);
+            assert!(!finished);
+            assert!(took >= REPORT_LIMIT && took < Duration::from_secs(10), "{took:?}");
+            assert_eq!(REPORT_LIMIT, Duration::from_secs(1));
+            assert!(is_hello(&hello), "{hello:?}");
+            assert!(quiet.is_err(), "{quiet:?}");
+            assert!(is_report(&late), "{late:?}");
+        }
+
+        #[test]
+        fn a_daemon_that_answers_gets_the_report_as_before_and_the_proxy_does_not_wait_for_the_limit() {
+            let (ep, seen, _go) = daemon("alive", false);
+            let start = Instant::now();
+            let finished = report_within(ep.clone(), "s1".to_string(), args(), SOON);
+            let took = start.elapsed();
+            let got = [seen.recv_timeout(SOON), seen.recv_timeout(SOON), seen.recv_timeout(SOON)];
+            tidy(&ep);
+            assert!(finished);
+            assert!(took < Duration::from_secs(10), "{took:?}");
+            assert!(is_hello(&got[0]), "{:?}", got[0]);
+            assert!(is_report(&got[1]), "{:?}", got[1]);
+            assert!(matches!(got[2], Ok(ClientMsg::Sync)), "{:?}", got[2]);
+        }
+
+        #[test]
+        fn with_no_daemon_the_proxy_goes_on_at_once() {
+            let ep = endpoint("nobody");
+            let start = Instant::now();
+            let finished = report_within(ep.clone(), "s1".to_string(), args(), SOON);
+            let took = start.elapsed();
+            tidy(&ep);
+            assert!(finished);
+            assert!(took < Duration::from_secs(10), "{took:?}");
+        }
+
+        #[test]
+        fn the_limit_is_around_the_one_report_and_claude_starts_whatever_it_returns() {
+            let whole = include_str!("proxy.rs");
+            let code = &whole[..whole.find("#[cfg(test)]").unwrap()];
+            let from = |name: &str| {
+                let at = code.find(name).unwrap_or_else(|| panic!("{name}"));
+                let rest = &code[at..];
+                &rest[..rest.find("\n}\n").unwrap()]
+            };
+            let main = from("pub fn main(args: Vec<String>) -> ! {");
+            let call = main.find("report_args(&args);").unwrap();
+            assert_eq!(code.matches("report_args(").count(), 2);
+            assert!(main[call..].contains("let mut cmd = std::process::Command::new(&real);"));
+            let report = from("fn report_args(args: &[String]) {");
+            assert_eq!(code.matches("report_within(").count(), 2);
+            assert!(
+                report.ends_with("report_within(ep, session, crate::launch::kept(args), REPORT_LIMIT);"),
+                "{report}"
+            );
+            let within = from("fn report_within(");
+            assert_eq!(code.matches("report_to(").count(), 2);
+            assert!(within.contains("report_to(ep, session, args);"));
+            assert!(within.ends_with("started.is_ok() && waits.recv_timeout(limit).is_ok()"), "{within}");
+            for body in [report, within, from("fn report_to(")] {
+                assert!(!body.contains("exit("), "{body}");
+                assert!(!body.contains("panic"), "{body}");
+            }
+        }
     }
 }
