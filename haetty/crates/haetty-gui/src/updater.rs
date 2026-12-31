@@ -499,6 +499,11 @@ pub fn restart_after_close(r: Restart) {
             return;
         }
     };
+    #[cfg(windows)]
+    // SAFETY: a plain Win32 call without pointers; without the right to give it does nothing.
+    unsafe {
+        windows_sys::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow(child.id());
+    }
     log::info!("restart: {} started (pid {})", exe.display(), child.id());
     while started.elapsed() < state::CONFIRM_AFTER {
         if let Ok(Some(st)) = child.try_wait() {
@@ -1513,5 +1518,15 @@ mod tests {
         assert_eq!(daemon_version(&form, Some(l.link.join(layout::exe_name()))), None, "through the link: not known");
         assert_eq!(daemon_version(&form, None), None);
         assert_eq!(daemon_version(&Form::Dev("x".into()), Some(exe(OLDEST))), None);
+    }
+
+    #[test]
+    fn the_new_version_gets_the_right_to_come_to_the_front_as_soon_as_it_runs() {
+        let src = include_str!("updater.rs").replace("\r\n", "\n");
+        let src = src.split("\n#[cfg(test)]\nmod tests {").next().unwrap();
+        let body = src.split("\npub fn restart_after_close(").nth(1).and_then(|s| s.split("\n}\n").next()).unwrap();
+        let at = |part: &str| body.find(part).unwrap_or_else(|| panic!("no {part} in: {body}"));
+        let given = at("AllowSetForegroundWindow(child.id())");
+        assert!(at("spawn_serial(&mut cmd)") < given && given < at("while started.elapsed()"));
     }
 }

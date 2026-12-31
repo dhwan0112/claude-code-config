@@ -5,7 +5,8 @@
 **Fixed: after "Restart now" the old window stayed on the screen, frozen, until its process ended**: about 10 seconds
 alone and then about 20 seconds beside the new window. It now goes at once. The new window comes as late as before,
 about 10 seconds later in the measured case, and nothing is shown until then. Every other way of closing haetty hides
-the window at once too. Seen in a real window before the fix; the fix itself is not yet seen in one. Record
+the window at once too. On Windows haetty also lets the new window come to the front, unless another program was used
+in the meantime. Seen in a real window before the fix; the fix itself is not yet seen in one. Record
 `docs/history/2027-01-01-close-hides-window.md`.
 
 ## After 0.13.0, not on `main` yet: a remote tab whose program ended

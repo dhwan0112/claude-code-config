@@ -41,11 +41,18 @@ before that last change of the test: 1530 passed, 0 failed.
 The real check is the same window run with this change; it is not done yet. Linux: not
 compiled, not run; on Wayland winit's `set_visible` does nothing.
 
-## Open: does the new window come to the front
+## Does the new window come to the front
 
 Raised by the independent reader; by reading, not seen. Windows lets a process bring its window to the front when it is
 the foreground process, was started by it, or had the last input. Until this change the old process still had the
 foreground when it started the new version, unless the person had gone elsewhere. Now another program comes to the front
 when the window is hidden, about 10 s before that start, so only the last input can give the right, and only when the
 person has touched nothing since. The old process starts the new version itself and lives on for 20 s, so it could pass
-that right on with `AllowSetForegroundWindow`, as `hand_over` does; `restart_after_close` does not.
+that right on with `AllowSetForegroundWindow`, as `hand_over` does; `restart_after_close` did not.
+
+It does now, right after the start (approved by the person on 2027-01-01, item 178). Not measured; on a hidden desktop
+the rules for the foreground window can differ. By reading, the new window should come to the front when nothing was
+touched, and should not push another window away when that one was clicked.
+`the_new_version_gets_the_right_to_come_to_the_front_as_soon_as_it_runs` reads the source for the call and its place:
+on copies with LF and with CRLF it passes, and fails without the call or with the call after the 20 s watch. The other
+way, hiding the old window only once the new version is started, was not taken: the frozen window would stay for 10 s.
