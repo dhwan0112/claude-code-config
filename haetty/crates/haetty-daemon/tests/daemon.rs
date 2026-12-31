@@ -953,3 +953,25 @@ fn corrections_reach_the_claude_state_an_edit_is_found_by_its_id_and_a_named_che
     ctl.close(&id).unwrap();
     haetty_testkit::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_program_that_does_not_exist_is_answered_with_the_text_the_window_knows() {
+    let dir = tmp("no-program");
+    let (ep, daemon) = start(&dir, Duration::from_secs(1));
+    let gui = Client::connect(&ep, Role::Control, "gui").unwrap();
+    let mut by_path = sleeping();
+    by_path.program = dir.join("no-such-program").to_string_lossy().into_owned();
+    by_path.args = vec![];
+    let mut by_name = sleeping();
+    by_name.program = "haetty-no-such-program-on-the-path".into();
+    by_name.args = vec!["--help".into()];
+    for spec in [by_path, by_name] {
+        let program = spec.program.clone();
+        let err = gui.create(spec).unwrap_err().to_string();
+        assert!(err.starts_with(haetty_daemon::CANNOT_START), "{program}: {err}");
+    }
+    assert!(gui.list_sessions().unwrap().is_empty(), "nothing is left of the two");
+    drop(gui);
+    daemon.join().unwrap().unwrap();
+    haetty_testkit::remove_dir_all(&dir);
+}

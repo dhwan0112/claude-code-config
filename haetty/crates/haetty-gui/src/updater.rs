@@ -562,6 +562,27 @@ pub fn refused_start(
     refused_for_protocol(e).then(|| take_back_start(dir, me, this))
 }
 
+pub fn named_program_not_started(named: bool, error: &str) -> bool {
+    named && error.starts_with(haetty_daemon::CANNOT_START)
+}
+
+fn forgive_named_program(dir: &Path, me: &str, this: Option<state::Proc>) -> Counted {
+    match state::forgive_start(dir, me, this) {
+        Ok(state::Forgiven::NotPending) => Counted::NotWatched,
+        Ok(state::Forgiven::TakenBack) => Counted::TakenBack,
+        _ => Counted::Kept,
+    }
+}
+
+pub fn named_program_failed(named: bool, error: &str) {
+    if !named_program_not_started(named, error) {
+        return;
+    }
+    let Some(me) = my_name(&form()) else { return };
+    let counted = forgive_named_program(&dir(), &me, this_process());
+    log::warn!("start: the program named on the command line could not be started; this start's count: {counted:?}");
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Older {
     pub version: Option<String>,
@@ -765,9 +786,9 @@ pub fn still_running(
 #[cfg(test)]
 mod tests {
     use super::{
-        asked_by_a_window, daemon_version, ended_within, is_haetty, is_running, layout, newer_current,
-        no_daemon_for_this_version, older_daemon, older_daemon_text, refused_start, restart_wait, roll_back, state,
-        still_running, this_process, Counted, Form, Older, RESTART_WAIT,
+        asked_by_a_window, daemon_version, ended_within, forgive_named_program, is_haetty, is_running, layout,
+        named_program_not_started, newer_current, no_daemon_for_this_version, older_daemon, older_daemon_text,
+        refused_start, restart_wait, roll_back, state, still_running, this_process, Counted, Form, Older, RESTART_WAIT,
     };
     use haetty_proto::client::ConnectError;
     use haetty_proto::{SessionInfo, SessionState};
@@ -1114,6 +1135,65 @@ mod tests {
     }
 
     #[test]
+    fn only_a_program_named_on_the_command_line_that_the_daemon_could_not_start_is_the_callers_mistake() {
+        const WHY: &str = "cannot start \"list\": program not found";
+        assert!(WHY.starts_with(haetty_daemon::CANNOT_START));
+        assert!(named_program_not_started(true, WHY));
+        assert!(!named_program_not_started(false, WHY), "the default shell or the program of the config file");
+        for other in ["no answer from the daemon", "denied: create", "daemon connection: broken pipe", "list", ""] {
+            assert!(!named_program_not_started(true, other), "{other}");
+        }
+    }
+
+    #[test]
+    fn a_start_whose_named_program_could_not_be_started_is_not_counted_and_not_marked_as_up() {
+        let d = haetty_testkit::run_dir("update-named-program");
+        watched(&d);
+        state::mark_up(&d, NEWER).unwrap();
+        assert_eq!(forgive_named_program(&d, NEWER, Some(ONE)), Counted::TakenBack);
+        assert!(!state::fail_start(&d, NEWER, ONE), "the fatal end after it finds nothing counted");
+        assert_eq!(state::begin_start(&d, NEWER, Some(TWO), NOW, dead), state::Start::Watch, "the next start");
+        assert_eq!(forgive_named_program(&d, NEWER, Some(ONE)), Counted::Kept, "another start's count is not taken");
+        assert_eq!(state::begin_start(&d, NEWER, Some(ONE), NOW, dead), rolled_back());
+        assert_eq!(forgive_named_program(&d, NEWER, Some(ONE)), Counted::NotWatched, "no update is pending");
+        haetty_testkit::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_first_tab_that_fails_without_a_named_program_still_counts_as_a_failed_start() {
+        let d = haetty_testkit::run_dir("update-own-program");
+        watched(&d);
+        assert!(!named_program_not_started(false, "cannot start \"pwsh\": program not found"));
+        assert!(state::fail_start(&d, NEWER, ONE), "the fatal end gives the record up and keeps the count");
+        assert_eq!(state::begin_start(&d, NEWER, Some(TWO), NOW, dead), rolled_back());
+        watched(&d);
+        state::mark_up(&d, NEWER).unwrap();
+        assert_eq!(
+            state::begin_start(&d, NEWER, Some(TWO), NOW, dead),
+            rolled_back(),
+            "where the tabs open after the first frame the window ends with code 1 and nothing more is written"
+        );
+        haetty_testkit::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn the_first_tab_is_the_only_place_that_asks_whether_the_named_program_failed() {
+        let app = production("app.rs");
+        assert_eq!(callers(&app, "updater::named_program_failed("), ["start_tabs"]);
+        assert_eq!(app.matches("crate::updater::named_program_failed(p.explicit, &e)").count(), 1);
+        let body = &app[app.find("fn start_tabs(").unwrap()..];
+        let body = &body[..body.find("\n    }\n").unwrap()];
+        let named = body.find("if p.explicit || ").unwrap();
+        let asked = body.find("crate::updater::named_program_failed(p.explicit, &e)").unwrap();
+        let fallback = body.find("if self.tabs.is_empty() {").unwrap();
+        assert!(named < asked && asked < fallback, "the tab opened because a program was named");
+        let own = production("updater.rs");
+        assert_eq!(callers(&own, "forgive_named_program("), ["named_program_failed"]);
+        assert_eq!(callers(&own, "state::forgive_start("), ["take_back_start", "forgive_named_program"]);
+        assert_eq!(callers(&app, "start_tabs("), ["create", "start_pending"], "both ways to the first tab");
+    }
+
+    #[test]
     fn a_mark_that_cannot_be_written_is_said_and_not_called_taken_back() {
         let d = haetty_testkit::run_dir("update-refused-kept");
         watched(&d);
@@ -1252,10 +1332,10 @@ mod tests {
     }
 
     #[test]
-    fn only_a_protocol_refusal_takes_a_start_back_or_marks_it_up_before_the_window() {
+    fn only_a_protocol_refusal_takes_a_start_back_and_marks_it_up_before_the_window() {
         let updater = production("updater.rs");
         assert_eq!(callers(&updater, "state::mark_up("), ["start", "take_back_start"]);
-        assert_eq!(callers(&updater, "state::forgive_start("), ["take_back_start"]);
+        assert_eq!(callers(&updater, "state::forgive_start("), ["take_back_start", "forgive_named_program"]);
         assert_eq!(callers(&updater, "take_back_start("), ["refused_start"]);
         assert_eq!(callers(&updater, "refused_start("), ["connect_failure"]);
         assert_eq!(callers(&updater, "args(STATUS_ARGS)"), ["ask_status"]);

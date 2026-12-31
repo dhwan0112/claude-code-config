@@ -197,6 +197,13 @@ Git Bash) moved for stage PW to [history/2026-11-19-pm.md](history/2026-11-19-pm
     message and the uncounted start in (b) and for the Daemon row in (c); the window that presses "Restart now" for
     the 30 s in (b) and for the restart without a wait in (c). From 0.13.0 or older that window waits 15 s in both,
     which is no failure.
+45. [new, 2026-12-31] **A word that is no program does not roll an update back** (Windows and Linux; record
+    `history/2026-12-31-start-by-word.md`). The new version must have that change. Install an update and, as the
+    first start of the new version, run it from a terminal with a word that is neither a subcommand nor a program,
+    for example `haetty lisst --help`. Expected: no usable window, exit code 1, and `update/pending` in the state
+    folder still there with `starts=0`. Then start haetty normally: the new version opens, the panel shows no
+    rollback note, and `pending` is gone 20 s later. For comparison, and not a failure of this item: `haetty true`
+    (a program that ends at once) as the first start is still counted, and the start after it goes back.
 
 # Messages between machines (R8)
 

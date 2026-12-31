@@ -44,6 +44,7 @@ pub struct Config {
 }
 
 pub const HEALTH_EVERY: Duration = health::EVERY;
+pub const CANNOT_START: &str = "cannot start ";
 
 impl Config {
     pub fn default_for_user() -> io::Result<Config> {
@@ -1737,7 +1738,7 @@ impl Daemon {
                     let _ = std::fs::remove_file(p);
                 }
                 self.event("error", id, &[("what", "create failed"), ("program", &spec.program)]);
-                Err(format!("cannot start {:?}: {e}", spec.program))
+                Err(format!("{CANNOT_START}{:?}: {e}", spec.program))
             }
         }
     }

@@ -358,7 +358,12 @@
   daemon of another version refused its protocol. That start is taken back from the count (`starts` goes down by one;
   its record stays) and writes the `up` mark although no window came up, so the window that pressed Restart now, of
   any version since 0.11.0, does not roll back either. The mark therefore means "this start was no failure of the new
-  version", not only "its window came up". Nothing else writes it early or takes a start back: a start that ends
-  before it reaches the daemon, on any other connection error, or within 20 s after its window came up counts as
-  before. When the count or the mark cannot be written, the text says that a rollback may follow, and does not say
-  that nothing was rolled back.
+  version", not only "its window came up". A second end is the caller's mistake and no failure of the version: this
+  call's command line named a program (`haetty PROGRAM ...`; a mistyped subcommand or `haetty list --help` is that
+  too, and `haetty ssh HOST` names `ssh`), and the daemon answered that it could not start it. That start is taken
+  back from the count as well, and the window ends with exit code 1 as before. The test is those two facts and
+  nothing wider: a first tab that fails with the default shell or with the config file's program counts, and so does
+  a named program that started and ended within 20 s. Nothing else writes the mark early or takes a start back: a
+  start that ends before it reaches the daemon, on any other connection error, or within 20 s after its window came
+  up counts as before. When the count or the mark cannot be written, the text says that a rollback may follow, and
+  does not say that nothing was rolled back.

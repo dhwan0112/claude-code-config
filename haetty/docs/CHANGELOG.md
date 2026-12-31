@@ -1,5 +1,24 @@
 # Changelog
 
+## After 0.13.0, on `windows/2026-12-31-start-by-word`, not released: a word that is no program does not roll an update back
+
+**Fixed: a call like `haetty list --help` in the first 20 seconds after an update made the next start go back to the
+version before** (record `docs/history/2026-12-31-start-by-word.md`). No protocol change, and the command line is as
+it was.
+- A first word that is no subcommand is the program to run in the new window (`haetty [OPTIONS] [PROGRAM [ARGS...]]`),
+  and what follows it are that program's arguments. A mistyped subcommand, `haetty list --help`, or a subcommand that
+  only a newer version has is therefore a window start. No such program exists, the daemon answers `cannot start
+  "list": ...`, and the start ends with exit code 1. That start was counted as a failed start of the new version.
+- **Now a start that ends because the program named on this call's command line could not be started is taken back
+  from the count.** It is the caller's mistake and says nothing about the version. The rule is narrow on purpose:
+  this call named a program, and the daemon's answer is that it could not start it.
+- **What counts as before:** a first tab that fails with the default shell or with the program the config file names;
+  every other error of a start; and a named program that did start and ended at once, so that the window closed
+  within 20 seconds (`haetty true`; on Windows `haetty help`, because `help.exe` exists). That last case is not part
+  of this change.
+- A new version whose only fault is that it cannot start a program named on the command line is no longer rolled
+  back by such a start. A start without a named program still is.
+
 ## After 0.13.0, on `windows/2026-12-31-update-start-count`, not released: an update is not rolled back by a second window or by an older daemon's refusal
 
 **Fixed: two ways in which an update rolled itself back although the new version was fine** (the person's request of

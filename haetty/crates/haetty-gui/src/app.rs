@@ -1045,7 +1045,10 @@ impl Win {
         self.plan_start(&plan.tabs, plan.layout.as_deref(), &plan.live, &detached);
         let attach = attach.filter(|s| !detached.iter().any(|d| d.id == s.id));
         if p.explicit || (detached.is_empty() && missing.is_empty() && attach.is_none()) {
-            self.open_tab(None)?;
+            if let Err(e) = self.open_tab(None) {
+                crate::updater::named_program_failed(p.explicit, &e);
+                return Err(e);
+            }
         }
         let mut back = 0;
         for s in &detached {
