@@ -674,7 +674,9 @@ fn exit_with(msg: &str, code: i32) -> ! {
     #[cfg(windows)]
     {
         if !windows_console(code != 0) {
-            message_box(msg);
+            if !std_handle_valid(code != 0) {
+                message_box(msg);
+            }
             std::process::exit(code);
         }
     }
@@ -685,18 +687,35 @@ fn exit_with(msg: &str, code: i32) -> ! {
 
 #[cfg(windows)]
 fn windows_console(stderr: bool) -> bool {
+    if !output_lost(stderr) {
+        return true;
+    }
+    let attached = attach_parent_console();
+    if attached && output_lost(stderr) {
+        reopen_console_output();
+    }
+    attached && !output_lost(stderr)
+}
+
+#[cfg(windows)]
+fn attach_parent_console() -> bool {
     #[link(name = "kernel32")]
     extern "system" {
         fn AttachConsole(pid: u32) -> i32;
+        fn GetStdHandle(which: u32) -> *mut core::ffi::c_void;
+        fn SetStdHandle(which: u32, h: *mut core::ffi::c_void) -> i32;
     }
     const ATTACH_PARENT_PROCESS: u32 = u32::MAX;
-    if std_handle_valid(stderr) && !console_handle_without_console(stderr) {
-        return true;
-    }
-    // SAFETY: plain Win32 call without pointer arguments.
-    let attached = unsafe { AttachConsole(ATTACH_PARENT_PROCESS) != 0 };
-    if attached && console_handle_without_console(stderr) {
-        reopen_console_output();
+    let given = [-10i32 as u32, -11i32 as u32, -12i32 as u32]
+        // SAFETY: plain Win32 call without pointer arguments.
+        .map(|which| (which, unsafe { GetStdHandle(which) }, !handle_unusable(std_file_type(which))));
+    // SAFETY: plain Win32 call without pointer arguments; it fails, harmlessly, when this process has a console.
+    let attached = unsafe { AttachConsole(ATTACH_PARENT_PROCESS) } != 0;
+    if attached {
+        for (which, handle, _) in given.into_iter().filter(|(_, _, usable)| *usable) {
+            // SAFETY: a standard handle this process was started with, which attaching may have replaced.
+            unsafe { SetStdHandle(which, handle) };
+        }
     }
     attached
 }
@@ -740,14 +759,11 @@ pub(crate) fn parent_console_line() -> Option<String> {
     use std::os::windows::io::AsRawHandle as _;
     #[link(name = "kernel32")]
     extern "system" {
-        fn AttachConsole(pid: u32) -> i32;
         fn GetConsoleMode(h: *mut core::ffi::c_void, mode: *mut u32) -> i32;
         fn SetConsoleMode(h: *mut core::ffi::c_void, mode: u32) -> i32;
     }
-    const ATTACH_PARENT_PROCESS: u32 = u32::MAX;
     const PROCESSED_LINE_ECHO: u32 = 0x0007;
-    // SAFETY: plain Win32 call without pointer arguments; it fails, harmlessly, when this process has a console.
-    unsafe { AttachConsole(ATTACH_PARENT_PROCESS) };
+    attach_parent_console();
     let mut input = std::fs::OpenOptions::new().read(true).write(true).open("CONIN$").ok()?;
     let handle = input.as_raw_handle().cast();
     let mut mode = 0u32;
@@ -771,11 +787,8 @@ pub(crate) fn parent_console_line() -> Option<String> {
 
 #[cfg(windows)]
 fn std_input_given() -> bool {
-    !matches!(std_file_type(-10i32 as u32), None | Some((FILE_TYPE_CHAR, true)))
+    !handle_unusable(std_file_type(-10i32 as u32))
 }
-
-#[cfg(windows)]
-const FILE_TYPE_CHAR: u32 = 2;
 
 #[cfg(windows)]
 fn std_file_type(which: u32) -> Option<(u32, bool)> {
@@ -793,8 +806,15 @@ fn std_file_type(which: u32) -> Option<(u32, bool)> {
 }
 
 #[cfg(windows)]
-fn console_handle_without_console(stderr: bool) -> bool {
-    std_file_type(if stderr { -12i32 as u32 } else { -11i32 as u32 }) == Some((FILE_TYPE_CHAR, true))
+fn output_lost(stderr: bool) -> bool {
+    handle_unusable(std_file_type(if stderr { -12i32 as u32 } else { -11i32 as u32 }))
+}
+
+#[cfg(any(windows, test))]
+fn handle_unusable(kind: Option<(u32, bool)>) -> bool {
+    const FILE_TYPE_UNKNOWN: u32 = 0;
+    const FILE_TYPE_CHAR: u32 = 2;
+    matches!(kind, None | Some((FILE_TYPE_UNKNOWN, _)) | Some((FILE_TYPE_CHAR, true)))
 }
 
 #[cfg(windows)]
@@ -1008,7 +1028,7 @@ fn main() {
         }
         Command::RemoteInstall { host, activate } => {
             init_log(None);
-            asks::gate("remote install");
+            let mut input = asks::gate("remote install");
             let path = haetty_proto::paths::config_dir().join("config");
             let mut c = config::Config::default();
             if let Ok(text) = std::fs::read_to_string(&path) {
@@ -1019,7 +1039,7 @@ fn main() {
                 &c.ssh_host(&host),
                 &c.update_url,
                 activate,
-                &mut asks::input(),
+                &mut input,
                 &mut std::io::stdout(),
             );
             std::process::exit(code)
@@ -1031,15 +1051,13 @@ fn main() {
             if let Ok(text) = std::fs::read_to_string(&path) {
                 c.apply_file(&text, &mut keymap::Keymap::default());
             }
-            #[cfg(windows)]
-            windows_console(false);
-            std::process::exit(transferrun::cli(&t, &c, &mut asks::input()))
+            let mut input = asks::if_answerable();
+            std::process::exit(transferrun::cli(&t, &c, input.as_mut().map(|i| i as &mut dyn std::io::BufRead)))
         }
         Command::RemoteTailnetSetup => {
             init_log(None);
-            #[cfg(windows)]
-            windows_console(false);
-            std::process::exit(tailnet_setup::run(&mut asks::input(), &mut std::io::stdout()))
+            let mut input = asks::gate("remote tailnet-setup");
+            std::process::exit(tailnet_setup::run(&mut input, &mut std::io::stdout()))
         }
         Command::SshList { json } => {
             init_log(None);
@@ -1071,10 +1089,9 @@ fn main() {
         }
         Command::McpAdmin(a) => {
             init_log(None);
-            if !a.print {
-                asks::gate("mcp");
-            }
-            match mcp::admin(&a) {
+            let mut input: Box<dyn std::io::BufRead> =
+                if a.print { Box::new(std::io::empty()) } else { Box::new(asks::gate("mcp")) };
+            match mcp::admin(&a, &mut *input) {
                 (text, code) if text.is_empty() => std::process::exit(code),
                 (text, code) => exit_with(&text, code),
             }
@@ -1117,12 +1134,14 @@ fn main() {
         }
         Command::Tailnet(a) => {
             init_log(None);
-            if a.first().is_some_and(|w| w == "allow" || w == "deny") {
-                asks::gate("tailnet");
-            }
-            #[cfg(windows)]
-            windows_console(false);
-            std::process::exit(tailnetcli::run(&a, &mut asks::input(), &mut std::io::stdout(), &config::file_path()))
+            let mut input: Box<dyn std::io::BufRead> = if a.first().is_some_and(|w| w == "allow" || w == "deny") {
+                Box::new(asks::gate("tailnet"))
+            } else {
+                #[cfg(windows)]
+                windows_console(false);
+                Box::new(std::io::empty())
+            };
+            std::process::exit(tailnetcli::run(&a, &mut *input, &mut std::io::stdout(), &config::file_path()))
         }
         Command::Lesson(a) => {
             init_log(None);

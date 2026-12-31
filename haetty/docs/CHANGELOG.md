@@ -6,7 +6,25 @@
 the Enter in the shell of a haetty tab; there they were always cancelled. Started from a PowerShell or cmd outside
 haetty, where the plan was not shown and no answer could be read, these and `haetty mcp install` refuse at once and
 say so; an Enter handed over through a pipe no longer agrees to a plan that nobody saw. `haetty tailnet list` and
-`haetty remote tailnet-setup` print there.
+`haetty remote tailnet-setup` print there. The tabs that haetty opens for itself ("Enter installs" on a host, a
+transfer tried again, a task on another host) show their output and take answers; they were empty. In a tab's shell
+`ssh` can ask for a password there.
+
+Since when, read in the tags 0.11.0, 0.12.2 and 0.13.0: `remote install` to a Linux host and `mcp install` in all
+three, `tailnet allow` and `deny` since 0.13.0; older versions were not read. `mcp install` was answered in a tab's
+shell in all three.
+
+**Changed (Windows release builds, outside a tab and without an input):** these commands end with 2, also where they had
+nothing to ask: `tailnet allow NAME` for a name that is already allowed ended with 0. Without any console they end
+without a message box. `haetty transfer --ask` stops at a question that nobody can answer there (exit 3, nothing
+copied, no folder made); a transfer without a question runs as before.
+
+**Known problems (Windows):**
+- A password that `ssh` asks for in a shell outside haetty (`haetty transfer`, `haetty remote install` with an input
+  handed over) is read from the same console as that shell, which does not wait. Run it in a tab.
+- While the daemon is still another version than the window, or its console `haetty.exe` is missing, the tabs above
+  stay empty as before.
+- A release build has not been run with this yet; a debug build linked as a windowed program was.
 
 ## After 0.13.0, on `main`, not released: on Windows the window comes back after a rollback
 
