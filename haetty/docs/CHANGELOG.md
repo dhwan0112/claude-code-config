@@ -7,8 +7,9 @@
 `keybind` lines apply on top of either.
 
 **New, with `programs = on`:** agy 1.6.7 is recognised from its own OSC 7501 report (`app=antigravity`), so an agy tab
-shows its name and state and comes back on its conversation without hook lines in agy's config. Shared code; tried with
-a real agy on macOS only.
+shows its name and state and comes back on its conversation without hook lines in agy's config. A tab is now wide
+enough for the program's short name, which is left out when the tab's name is the same word. Shared code; tried with a
+real agy on macOS only.
 
 **Fixed, macOS:** a window closed while maximized came back smaller than its content, which cut off the sidebar and
 the last lines; it now comes back maximized.

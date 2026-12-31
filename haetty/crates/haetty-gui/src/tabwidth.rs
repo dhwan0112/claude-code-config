@@ -25,11 +25,16 @@ pub fn marks(t: &TabView, active: bool) -> usize {
     [t.observed, t.mail, t.console_host, attention].iter().filter(|m| **m).count() * MARK
 }
 
+pub fn lead(t: &TabView) -> Option<String> {
+    t.program.filter(|p| *p != t.name).map(|p| format!("{p} "))
+}
+
 pub fn natural(t: &TabView, index: usize, active: bool) -> usize {
     let number = cells(&(index + 1).to_string()) + 1;
     let host = t.host.as_deref().map_or(0, |h| 1 + cells(h));
     let hint = if t.clear { cells(HINT) } else { 0 };
-    1 + number + marks(t, active) + cells(t.name) + host + hint + 1
+    let lead = lead(t).map_or(0, |l| cells(&l));
+    1 + number + marks(t, active) + lead + cells(t.name) + host + hint + 1
 }
 
 pub fn needs(tabs: &[TabView], active: usize) -> Vec<usize> {
