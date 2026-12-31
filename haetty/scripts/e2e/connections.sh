@@ -86,13 +86,16 @@ key ctrl+shift+t; sleep 1
 grep -q "secret-value" $W/gui.log $W/state/*.log 2>/dev/null && bad "values" "in a log" || ok "no server, hook or header value in any log"
 
 kill $GP 2>/dev/null; haetty_reap 20 $GP
+haetty_stop_daemon "$BIN"
 ZSH=$(command -v zsh || true)
-if [ -z "$ZSH" ]; then echo "SKIP zsh without a .zshrc: no zsh here"; else
-  mkdir -p $W/zhome; mv $W/gui.log $W/gui1.log
+if [ -z "$ZSH" ]; then echo "SKIP zsh without a .zshrc: no zsh here"
+elif ! "$ZSH" -fc 'autoload +X zsh-newuser-install' 2>/dev/null; then echo "SKIP zsh without a .zshrc: this zsh has no zsh-newuser-install"; else
+  mkdir -p $W/zhome $W/zstate; mv $W/gui.log $W/gui1.log
+  export HAETTY_SOCKET=$W/rt/z.sock HAETTY_STATE_DIR=$W/zstate
   printf 'sidebar = true\nclaude-integration = off\nshell-integration = off\nnew-tab-program = %s\n' "$ZSH" > $W/cfg/config
   HOME=$W/zhome setsid env -u ZDOTDIR $BIN --cols 150 --rows 30 --restore-tabs false --start-folder launch > /dev/null 2>&1 < /dev/null & GP=$!
   GW=$(timeout 10 xdotool search --sync --onlyvisible --pid $GP | head -1); sleep 2; xdotool windowfocus --sync $GW; sleep 0.3
-  if ! shows "zsh-newuser-install"; then echo "SKIP zsh without a .zshrc: this zsh has no first-run screen"; else
+  if ! shows "zsh-newuser-install"; then bad "zsh without a .zshrc" "its first-run screen did not come in the first tab: $S"; else
     opened 1; key Down Down Down Down; key Return
     shows "zsh-newuser-install" && ok "zsh's first-run screen is there" || bad "first-run screen" "$S"
     sleep 1; key q

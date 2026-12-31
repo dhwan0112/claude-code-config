@@ -46,3 +46,17 @@ Windows:
 
 Not run: the way itself, from the shell's first screen state to the typed text. It runs only on Linux:
 `scripts/e2e/connections.sh`, the zsh cases included, was written here and only checked with `bash -n` and shellcheck.
+
+## The zsh cases had not run
+
+On Linux `067ebcf8` gave 16 passed, 0 failed, but the zsh cases were skipped with "this zsh has no first-run screen", and
+so they were with the code before (`61aa8131`). That zsh (5.9) has the screen. By reading, not confirmed: the second
+window used the daemon of the first part, whose `HOME` and shell integration were the first part's, so the shell never
+saw the empty `HOME`.
+
+`connections.sh` now ends the first daemon and gives the zsh part its own socket and state folder, so its daemon starts
+with the empty `HOME`. It skips only without zsh or without the `zsh-newuser-install` function; if the function is there
+and the screen does not come, that is a FAIL.
+
+Expected, not run: with the code of `61aa8131` the new cases FAIL; with `067ebcf8` they PASS. Here only `bash -n` and
+shellcheck were run, for the script needs Linux.
