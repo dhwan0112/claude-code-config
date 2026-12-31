@@ -3,6 +3,8 @@ use std::io::{self, Read, Write};
 use std::path::PathBuf;
 use std::time::Duration;
 
+#[cfg(target_os = "macos")]
+pub mod macproc;
 mod serial;
 #[cfg(unix)]
 mod unix;

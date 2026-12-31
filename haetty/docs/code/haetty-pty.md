@@ -55,11 +55,20 @@ cargo run --release -p haetty-pty --example console_inherit --target x86_64-pc-w
 
 - Ctrl+C on Windows: the byte `0x03` written to a session becomes a Ctrl+C event of its console when the program there has not asked for raw keys, and each process drops that event while its own "ignore Ctrl+C" attribute is set. A process started with `CREATE_NEW_PROCESS_GROUP`, as haetty starts its daemon, has the attribute, and what it starts inherits it. `let_programs_take_ctrl_c` therefore clears it once per process, before the first program is started on a pseudoconsole (sessions and `Console::start` alike). It changes the calling process too: the daemon as haetty starts it has no console, so no Ctrl+C reaches it (one started by hand in a console gets it, as any program there), and the event of one pseudoconsole goes only to the processes on it.
 
+### `crates/haetty-pty/src/macproc.rs`
+
+macOS only: what Linux reads from `/proc`, for the other crates (`haetty-daemon`, `haetty-gui`, `haetty-update`).
+- `info(pid)`: parent, user, start time (microseconds since 1970) and program name; `None` for an ended process, one not reaped yet included, and for another user's process. `ended(pid)` is true only when the kernel says there is no such process (`ESRCH`), so another user's process counts as running.
+- `args(pid)` reads `KERN_PROCARGS2`, which holds the arguments and the environment together; callers take only the part they may use.
+- `name(info)`: macOS gives a script the name of its shell (`bash`) where Linux gives the name of the script file. For a shell started with an absolute path whose first argument is the absolute path of a file that starts with `#!`, the file's name is returned; `/bin/sh`, which hands over to `bash`, is `sh`. `/bin/sh /path/script` typed by hand looks the same and gets the script's name too.
+- `exe`, `folder`, `usage`, `pids`: the program file, the working folder, processor time and resident memory, all process ids.
+
 ### `crates/haetty-pty/src/unix.rs`
 
 - The slave side is closed in the parent, or the master never sees EOF after the child exits.
 - haetty uses its own reader and writer on copies of the master descriptor, not `portable-pty`'s: its writer writes `"\n"` and EOF in `Drop` with a blocking `write_all`, which never returns once the child is gone and left its input queue full (a closed session kept its writer thread, stage P1).
 - The master is non-blocking; reader and writer both wait in `poll` on it and on the close pipe, whose write end the control holds. When the control is dropped (the session ended), a waiting read returns end-of-file and a waiting write fails, the master's last descriptor closes and the kernel hangs up the child's terminal.
+- macOS fails a write with `EIO` as soon as the program has gone, before the control is dropped; the writer reports it as `BrokenPipe`, as a closed terminal. Its signal names end in the number (`Hangup: 1`); `ExitStatus::signal` drops it.
 - `O_NONBLOCK` is set on the master's open file, shared by all its copies. The close pipe's two ends are close-on-exec.
 - On drop of the control the child gets SIGHUP; input the child never read is discarded to spare it a queue of stale input.
 - Tests: output still arrives and input still reaches the child; the stage P1 regression (a write blocked on a child that never reads, and the writer's drop, return once the control is dropped; the test puts the terminal in raw mode first because a canonical-mode terminal discards input it has no room for); a read on a silent child returns end-of-file after the control is dropped and the child then gets its hangup.
