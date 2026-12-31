@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use haetty_cc::programs::activity::codex_note;
+use haetty_cc::programs::activity::{agy_cli_from_args, agy_note, codex_note, AgyCli};
 use haetty_cc::programs::codex::codex_step;
 use haetty_cc::programs::{self, Step};
 use haetty_cc::Json;
@@ -20,11 +20,33 @@ fn program_names(kind: ProgramKind) -> &'static [&'static str] {
     }
 }
 
+fn is_named(kind: ProgramKind, name: &str) -> bool {
+    let base = name.rsplit(['/', '\\']).next().unwrap_or("").to_ascii_lowercase();
+    program_names(kind).contains(&base.as_str())
+}
+
 fn runs(kind: ProgramKind, procs: &[procs::Proc]) -> bool {
-    procs.iter().any(|p| {
-        let base = p.name.rsplit(['/', '\\']).next().unwrap_or("").to_ascii_lowercase();
-        program_names(kind).contains(&base.as_str())
-    })
+    procs.iter().any(|p| is_named(kind, &p.name))
+}
+
+fn is_agy_spawn(program: &str) -> bool {
+    let base = program.rsplit(['/', '\\']).next().unwrap_or("").to_ascii_lowercase();
+    matches!(base.as_str(), "agy" | "agy.exe" | "agy.cmd")
+}
+
+fn agy_cli_of(program: &str, spawn_args: &[String], pid: Option<u32>) -> AgyCli {
+    if is_agy_spawn(program) {
+        return agy_cli_from_args(spawn_args);
+    }
+    let Some(root) = pid else { return AgyCli::default() };
+    procs::tree(root)
+        .into_iter()
+        .rev()
+        .find(|p| is_named(ProgramKind::Agy, &p.name))
+        .and_then(|p| procs::argv(p.pid, p.start))
+        .filter(|argv| argv.len() > 1)
+        .map(|argv| agy_cli_from_args(&argv[1..]))
+        .unwrap_or_default()
 }
 
 fn after_check(misses: u8, found: bool) -> (u8, bool) {
@@ -83,12 +105,25 @@ impl Daemon {
             _ => programs::next(kind, ProgramSource::Hooks, prev, event, &j),
         };
         self.apply_program(sid, kind, ProgramSource::Hooks, step, now);
-        if kind == ProgramKind::Codex && self.mark_of(sid).is_some_and(|m| m.program == kind) {
+        if matches!(kind, ProgramKind::Agy | ProgramKind::Codex) && self.mark_of(sid).is_some_and(|m| m.program == kind)
+        {
             let changed = self
                 .sessions
                 .get_mut(sid)
                 .filter(|s| !matches!(s.info.state, SessionState::Exited { .. }))
-                .is_some_and(|s| s.activity.note(codex_note(event, &j)));
+                .is_some_and(|s| {
+                    let note = match kind {
+                        ProgramKind::Codex => codex_note(event, &j),
+                        ProgramKind::Agy => {
+                            if event == "SessionStart" || s.agy_cli.is_none() {
+                                s.agy_cli = Some(agy_cli_of(&s.info.program, &s.spawn_args, s.info.pid));
+                            }
+                            agy_note(event, &j, s.activity.view(), s.agy_cli.as_ref())
+                        }
+                        ProgramKind::OpenCode => return false,
+                    };
+                    s.activity.note(note)
+                });
             if changed {
                 self.push_program_activity(sid, None);
             }
@@ -177,6 +212,7 @@ impl Daemon {
         let dropped = changed && !s.activity.is_empty();
         if changed {
             s.activity = Default::default();
+            s.agy_cli = None;
         }
         if new.is_none() {
             s.opencode_session = None;
@@ -253,5 +289,18 @@ mod tests {
         let step = Step::Set(ProgramState::Working);
         assert_eq!(osc_target(Some(StatusApp::OpenCode), step, None), Some(ProgramKind::OpenCode));
         assert_eq!(osc_target(Some(StatusApp::Other), step, None), None);
+    }
+
+    #[test]
+    fn agy_spawn_recognizes_mixed_case_cmd_and_exe_wrappers() {
+        for prog in ["agy", "/usr/local/bin/AGY", r"C:\bin\agy.EXE", r"C:\npm\Agy.Cmd", "AGY.cmd"] {
+            assert!(is_agy_spawn(prog), "{prog}");
+            let cli = agy_cli_of(prog, &["--mode".into(), "plan".into()], None);
+            assert_eq!(cli.mode.as_deref(), Some("plan"), "{prog}");
+        }
+        for shell in ["powershell.exe", "/bin/zsh", "cmd.exe", "agy-helper"] {
+            assert!(!is_agy_spawn(shell), "{shell}");
+            assert_eq!(agy_cli_of(shell, &["--mode".into(), "plan".into()], None), AgyCli::default());
+        }
     }
 }
