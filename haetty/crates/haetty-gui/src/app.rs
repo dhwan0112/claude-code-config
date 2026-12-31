@@ -1027,9 +1027,19 @@ impl App {
 
 impl Win {
     fn start_tabs(&mut self, mut p: PendingStart) -> Result<(), String> {
-        let live = self.client.list_sessions().unwrap_or_default();
         let attach = std::env::var(crate::msgcli::ATTACH_ENV).ok().filter(|s| !s.is_empty());
         std::env::remove_var(crate::msgcli::ATTACH_ENV);
+        let asked = app_windows::asked_twice(|| {
+            self.client.list_sessions().inspect_err(|e| log::warn!("the daemon gave no list of its sessions: {e}"))
+        });
+        let live = match asked {
+            Ok(live) => live,
+            Err(e) => {
+                self.mark_ended();
+                self.daemon_lost = true;
+                return Err(format!("no list of the daemon's sessions, the tab set stays as it was: {e}"));
+            }
+        };
         let attach = attach.and_then(|sid| {
             let s = live.iter().find(|s| s.id == sid && s.state == SessionState::Running).cloned();
             if s.is_none() {
@@ -1056,19 +1066,26 @@ impl Win {
             }
         }
         let mut back = 0;
+        let paired = tabsets::matched(&plan.tabs, &plan.live);
+        let mut end = app_windows::StartEnd { drops: plan.drops, ..Default::default() };
         for s in &detached {
             match self.reattach(s) {
                 Ok(()) => back += 1,
-                Err(e) => log::warn!("reattach {}: {e}", s.id),
+                Err(e) => {
+                    log::warn!("reattach {}: {e}", s.id);
+                    end.refuse(&s.id, &plan.tabs, &paired);
+                }
             }
         }
         if let Some(s) = &attach {
             if let Err(e) = self.reattach(s) {
                 log::warn!("reattach {}: {e}", s.id);
+                end.doubt = true;
             }
         }
         self.restore_attached_widths(&plan.tabs, &plan.live);
-        let reopened = self.open_saved(&missing);
+        let (reopened, unopened) = self.reopen(&missing);
+        end.unopened = unopened;
         if self.tabs.is_empty() {
             self.open_tab(None)?;
         }
@@ -1092,8 +1109,7 @@ impl Win {
         if let Some(h) = crate::config::start_hint(&self.ignored, p.first_hint.take()) {
             self.show_hint(h);
         }
-        self.save_last();
-        self.windows.opened = true;
+        self.end_start(end);
         self.geometry_changed();
         Ok(())
     }
@@ -1541,17 +1557,30 @@ impl Win {
     }
 
     fn open_saved(&mut self, set: &[SavedTab]) -> usize {
-        let live = self.client.list_sessions().unwrap_or_default();
+        self.reopen(set).0
+    }
+
+    fn reopen(&mut self, set: &[SavedTab]) -> (usize, Vec<SavedTab>) {
+        let Ok(live) = app_windows::asked_twice(|| self.client.list_sessions()) else {
+            log::warn!("tab set: the daemon gave no list of its sessions; no saved tab is opened");
+            return (0, set.to_vec());
+        };
         let mut n = 0;
+        let mut unopened = vec![];
         for (j, t) in set.iter().enumerate() {
             self.slot_row(j);
             if !t.host.is_empty() {
-                n += usize::from(self.open_saved_remote(t));
+                match self.open_saved_remote(t) {
+                    app_remote::Reopened::Opened => n += 1,
+                    app_remote::Reopened::AlreadyOpen => {}
+                    app_remote::Reopened::Failed => unopened.push(t.clone()),
+                }
                 continue;
             }
             let before = self.tabs.len();
             if !t.cwd.is_empty() && !std::path::Path::new(&t.cwd).is_dir() {
                 log::warn!("tab set: folder {:?} is gone; tab {:?} skipped", t.cwd, t.name);
+                unopened.push(t.clone());
                 continue;
             }
             let mut args = t.args.clone();
@@ -1618,11 +1647,14 @@ impl Win {
                         self.tab().session.handle.write(Origin::Program, format!("{line}\r"));
                     }
                 }
-                Err(e) => log::warn!("tab set: {:?}: {e}", t.name),
+                Err(e) => {
+                    log::warn!("tab set: {:?}: {e}", t.name);
+                    unopened.push(t.clone());
+                }
             }
         }
         self.clear_slot();
-        n
+        (n, unopened)
     }
 
     fn saved_tabs(&self) -> Vec<SavedTab> {
@@ -1663,11 +1695,14 @@ impl Win {
         }
     }
 
-    fn save_last(&self) {
-        if self.shutting_down || self.daemon_lost {
-            return;
+    fn save_last(&self) -> bool {
+        if app_windows::saves_now(self.windows.opened, self.shutting_down, self.daemon_lost) {
+            return self.save_window();
         }
-        self.save_window();
+        if self.windows.unended.is_some() {
+            log::warn!("tab set not saved: this window's start has not ended yet");
+        }
+        false
     }
 
     fn session_env(&self, program: &str) -> Vec<(String, String)> {
@@ -3722,8 +3757,11 @@ impl Win {
         if self.pending_close.as_ref().is_some_and(|(_, t)| now.duration_since(*t) >= CONFIRM) {
             self.pending_close = None;
         }
-        if self.hint.as_ref().is_some_and(|(_, t)| now.duration_since(*t) >= CONFIRM) && !self.daemon_lost {
-            self.hint = None;
+        let ended = self.end_tick(now);
+        let unended = self.windows.unended.is_some();
+        let over = self.hint.as_ref().is_some_and(|(_, t)| now.duration_since(*t) >= CONFIRM) && !self.hint_stays();
+        if over || (unended && self.hint.is_none()) {
+            self.hint = self.windows.unended.as_ref().map(|u| (u.hint.to_string(), now));
             self.recompose();
         }
         let relayout = self.settle_relayout(now);
@@ -3734,16 +3772,19 @@ impl Win {
         let procs = if self.daemon_lost { None } else { self.procs_tick(now) };
         let fleet = if self.daemon_lost { None } else { self.fleet_tick(now) };
         let beat = if self.daemon_lost { None } else { self.fleet_beat(now) };
-        let hint = self.hint.as_ref().filter(|_| !self.daemon_lost).map(|(_, t)| *t + CONFIRM);
+        let hint = self.hint.as_ref().filter(|_| !self.hint_stays()).map(|(_, t)| *t + CONFIRM);
         let select = self.select_tick(now);
         let links = self.links_tick(now);
         let balloon = self.balloon_tick(now);
         let desk = self.desk_tick(now);
         let strip = if self.daemon_lost { None } else { self.strip_tick(now) };
-        [hint, relayout, geometry, update, sidebar, dock, procs, fleet, beat, select, links, strip, balloon, desk]
-            .into_iter()
-            .flatten()
-            .min()
+        [
+            hint, ended, relayout, geometry, update, sidebar, dock, procs, fleet, beat, select, links, strip, balloon,
+            desk,
+        ]
+        .into_iter()
+        .flatten()
+        .min()
     }
 }
 
@@ -3984,6 +4025,7 @@ impl ApplicationHandler<UserEvent> for App {
             next = win.tick();
         }
         if let Some(code) = win.quit.take() {
+            win.end_before_close();
             win.window_quits();
             win.panel_prog_end(crate::panelview::Situation::Quit);
             self.exit_code = code;
@@ -4434,6 +4476,7 @@ fn log_ime(ime: &Ime) {
 
 fn close_window(win: &mut Win, el: &ActiveEventLoop) {
     win.log_memory();
+    win.end_before_close();
     win.save_last();
     win.fleet_exit();
     win.transfers_end();

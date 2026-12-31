@@ -1,5 +1,49 @@
 # Changelog
 
+## After 0.13.0, on `windows/2026-12-31-startup-tabset`, not released: a start that stops midway keeps the tab set
+
+**Fixed: a window whose start ended after some of its tabs came back with only those tabs, and the start after that
+had no copy of the others** (record `docs/history/2026-12-31-startup-tabset.md`). In 0.11.0, 0.12.2 and 0.13.0 too.
+No protocol change; the files of a tab set are as they were.
+- A window wrote the tab set `last` each time a tab opened, also while it restored the tabs of the run before. A
+  start that ended at the third of twelve tabs (a kill, a crash, the power) left three rows; the next start restored
+  three and copied those three over `previous`.
+- **Now a window writes nothing while its start runs.** The one save of a start is at its end; until then the files
+  hold the rows of the run before. After the start, every opened, closed, renamed or moved tab is saved as before.
+- **A tab that cannot open is kept**: a row whose folder is gone, whose program does not start or whose host is no
+  longer set up goes to the closed tabs (the first on top), and the hint place says `N tab(s) did not open: kept
+  under "Reopen a closed tab"`. Before, it was passed over with a line in the log and was gone after the next start.
+  A row passed over because its conversation is already open is not one of these. The list holds 20.
+- **A daemon lost while the tabs open changes no file**: no save, no row to the closed tabs; the next start has the
+  whole set of the run before. Before, the tabs that had opened were saved as the set.
+- **A daemon that stops answering while the tabs open**: the window saves nothing and says so in the hint place for
+  as long as that lasts; when the daemon answers again (asked every 10 s, and once when the window is closed) the
+  start ends then: the rows that did not open go to the closed tabs and the window saves from there on. The same
+  when the closed tabs cannot be written: no save until they can.
+- **Fixed: a session list that did not come at the start was read as "no sessions"** (in 0.11.0 to 0.13.0 too): a
+  running Claude Code tab could leave the set without a word and a shell tab could open twice. The window now asks
+  twice; without a list it opens nothing, changes no file, and ends as it does for a daemon that is lost, so the
+  next start has the whole set.
+- A tab whose session ended just before the window took it back is kept in the closed tabs; before, it was in no
+  list. The hint says `the first 20 kept` when more rows failed than the list holds.
+- A saved window that cannot start as a window of its own, whose tabs open in the first window, leaves the set only
+  after the first window has saved them.
+- After a start that was cut, the daemon still runs the sessions that start had opened; the next start gives each to
+  its row and opens the rest. Four kinds of row can then show a tab twice (a Claude Code row without a transcript,
+  a shell row whose conversation is not resumed, a row without a folder, a shell whose profile changes folder); the
+  record names them. One tab more, never a row less.
+- A window that is closed while its set could not be written yet comes back with all its tabs: the windows whose
+  tabs it had taken over are closed with it. A save that another process's row refuses is said once, not every
+  10 s.
+- `scripts/e2e/windows/startup-tabset.ps1`, new: ends a window, ends the daemon, halts the daemon and lets it go
+  on, each partway through a start; rows that cannot open; closed tabs that cannot be written, with the wait and
+  with a close of the window; a first session list that does not come. 24 checks pass; on `1732a6e9` 16 of the first 20 fail. The record has the runs.
+- A window that ends because its last tab was closed ends an unfinished start first, as a closed window does; a
+  window of the set whose tabs opened in the first window leaves the set only after a save that succeeded.
+- Known: when the daemon gives no session list at a start, the window closes after about 10 s with nothing on
+  screen; the reason is in the log. The next start has the whole set.
+- Not checked: Linux (the code is shared; no Linux run), a remote row, a saved window that does not start.
+
 ## After 0.13.0, on `windows/2026-12-31-start-by-word`, not released: a word that is no program does not roll an update back
 
 **Fixed: a call like `haetty list --help` in the first 20 seconds after an update made the next start go back to the

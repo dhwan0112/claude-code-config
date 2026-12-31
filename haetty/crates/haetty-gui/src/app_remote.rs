@@ -55,6 +55,13 @@ fn start_there(c: &Client, host: &str, create: CreateSpec) -> Result<String, Str
     c.create(create).map_err(|e| format!("{}: {e}", crate::hosts::short(host)))
 }
 
+#[derive(Debug, PartialEq)]
+pub(super) enum Reopened {
+    Opened,
+    AlreadyOpen,
+    Failed,
+}
+
 pub(super) enum TsStart {
     Up(Client, Vec<SessionInfo>),
     ThenSsh(String),
@@ -626,21 +633,21 @@ impl Win {
         }
     }
 
-    pub(super) fn open_saved_remote(&mut self, t: &SavedTab) -> bool {
+    pub(super) fn open_saved_remote(&mut self, t: &SavedTab) -> Reopened {
         let target = Target::parse(&t.ts, self.cfg.tailnet.port);
         if !self.cfg.ssh_host(&t.host).daemon && target.is_none() {
             log::warn!(
                 "tab set: {} has no ssh-host.NAME.daemon = yes now; its tab is skipped",
                 crate::hosts::short(&t.host)
             );
-            return false;
+            return Reopened::Failed;
         }
         let id = Some(t.remote_id.clone()).filter(|s| !s.is_empty());
         let open = self.tabs.iter().any(|x| {
             x.remote.as_ref().is_some_and(|r| r.host == t.host) && id.as_deref() == Some(x.session.id.as_str())
         });
         if open {
-            return false;
+            return Reopened::AlreadyOpen;
         }
         let spec = saved_spec(t, &self.cfg.ssh_host(&t.host));
         let before = self.tabs.len();
@@ -652,11 +659,11 @@ impl Win {
                     self.links[k].ts = target;
                 }
                 self.realize_or_connect(&t.host);
-                true
+                Reopened::Opened
             }
             Err(e) => {
                 log::warn!("tab set: a remote tab: {e}");
-                false
+                Reopened::Failed
             }
         }
     }
