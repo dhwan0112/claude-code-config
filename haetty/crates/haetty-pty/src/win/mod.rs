@@ -12,7 +12,7 @@ use windows_sys::Win32::Foundation::{
     CloseHandle, DuplicateHandle, GetLastError, BOOL, DUPLICATE_SAME_ACCESS, ERROR_MORE_DATA, FARPROC, HANDLE, HMODULE,
     INVALID_HANDLE_VALUE, WAIT_OBJECT_0,
 };
-use windows_sys::Win32::System::Console::COORD;
+use windows_sys::Win32::System::Console::{SetConsoleCtrlHandler, COORD};
 use windows_sys::Win32::System::JobObjects::{
     CreateJobObjectW, JobObjectBasicAccountingInformation, JobObjectBasicProcessIdList,
     JobObjectExtendedLimitInformation, QueryInformationJobObject, SetInformationJobObject, TerminateJobObject,
@@ -600,6 +600,16 @@ fn spawn_child(spec: &CommandSpec, hpc: Hpcon, job: Option<Job>) -> io::Result<(
     Ok((create_process(spec, &env, &program, hpc, None, None)?, None))
 }
 
+fn let_programs_take_ctrl_c() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        // SAFETY: plain Win32 call; without a handler it only sets this process's own Ctrl+C attribute.
+        if unsafe { SetConsoleCtrlHandler(None, 0) } == 0 {
+            log::warn!("conpty: {}", last_error("SetConsoleCtrlHandler"));
+        }
+    });
+}
+
 fn create_process(
     spec: &CommandSpec,
     env: &[(OsString, OsString)],
@@ -608,6 +618,7 @@ fn create_process(
     job: Option<HANDLE>,
     stdio: Option<[HANDLE; 3]>,
 ) -> io::Result<WinChild> {
+    let_programs_take_ctrl_c();
     let mut cmdline = build_cmdline(program, &spec.args);
     let mut env_block = env_block(env);
     let cwd = spec.cwd.clone().or_else(|| std::env::current_dir().ok());
@@ -1301,6 +1312,67 @@ mod tests {
         }
         assert!(other.child.try_wait().unwrap().is_none(), "the session that was there before runs on");
         assert!(other_job.processes() >= 2, "with what it started: {}", other_job.processes());
+        haetty_testkit::remove_dir_all(&dir);
+    }
+
+    const LIKE_THE_DAEMON: &str = "HAETTY_TEST_LIKE_THE_DAEMON";
+
+    fn pinging() -> (Started, std::sync::mpsc::Receiver<()>) {
+        let mut s = start(&cmd("ping -n 90 127.0.0.1"), PtySize::cells(80, 24), &in_box(), Job::new()).unwrap();
+        let mut output = s.reader.try_clone().unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let (mut seen, mut buf) = (Vec::new(), [0u8; 4096]);
+            while let Ok(n @ 1..) = output.read(&mut buf) {
+                seen.extend_from_slice(&buf[..n]);
+                if seen.windows(4).any(|w| w == b"TTL=") {
+                    let _ = tx.send(());
+                }
+            }
+        });
+        assert!(s.child.try_wait().unwrap().is_none());
+        (s, rx)
+    }
+
+    #[test]
+    fn ctrl_c_ends_the_program_of_one_session_of_a_starter_that_ignores_it() {
+        use std::io::Write;
+        use std::os::windows::process::CommandExt;
+        const DETACHED_PROCESS: u32 = 0x0000_0008;
+        const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+        let name = "ctrl_c_ends_the_program_of_one_session_of_a_starter_that_ignores_it";
+        if let Some(told) = std::env::var_os(LIKE_THE_DAEMON).map(PathBuf::from) {
+            let ((mut one, one_up), (mut other, other_up)) = (pinging(), pinging());
+            let up = Duration::from_secs(20);
+            one_up.recv_timeout(up).expect("the first session's ping answers");
+            other_up.recv_timeout(up).expect("the other session's ping answers");
+            one.writer.write_all(b"\x03").unwrap();
+            let ended = ends_within(&mut one.child, 10).is_some();
+            let other_runs = ends_within(&mut other.child, 1).is_none();
+            let text = format!("ended={ended} other_runs={other_runs}");
+            std::fs::write(told.with_extension("part"), text).unwrap();
+            std::fs::rename(told.with_extension("part"), &told).unwrap();
+            return;
+        }
+        let dir = haetty_testkit::run_dir("ctrl-c");
+        let told = dir.join("told");
+        let mut starter = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", &format!("win::tests::{name}"), "--nocapture"])
+            .env(LIKE_THE_DAEMON, &told)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP)
+            .spawn()
+            .unwrap();
+        let end = Instant::now() + Duration::from_secs(60);
+        while !told.exists() && starter.try_wait().unwrap().is_none() && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        let said = std::fs::read_to_string(&told).unwrap_or_else(|e| format!("nothing: {e}"));
+        let _ = starter.kill();
+        let _ = starter.wait();
+        assert_eq!(said, "ended=true other_runs=true", "Ctrl+C reaches the program of its own session only");
         haetty_testkit::remove_dir_all(&dir);
     }
 }

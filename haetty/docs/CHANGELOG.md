@@ -1,5 +1,17 @@
 # Changelog
 
+## After 0.13.0, on `local/2026-12-31-tab-ctrl-c`, not on `main`: Ctrl+C ends a program in a tab (Windows)
+
+**Fixed: in a cmd or PowerShell tab Ctrl+C did not end a running program** (`ping -t`, a build, a server). haetty's
+daemon was started with Windows' "ignore Ctrl+C" switched on, and every program of its tabs inherited that. In every
+version with a daemon (read in 0.11.0, 0.12.2 and 0.13.0). A program that reads the key itself, such as Claude Code or
+an editor, was not touched, and neither was Git Bash, which switches it off for what it starts.
+- Only tabs of a daemon started by the new version have the fix: a daemon that is running already keeps the old state,
+  and its tabs with it, until it ends.
+- cmd now asks "Terminate batch job (Y/N)?" after Ctrl+C in a batch file, as in any other terminal.
+- Known: haetty has no key that sends Ctrl+Break to a tab.
+- Record `docs/history/2026-12-31-tab-ctrl-c.md`.
+
 ## After 0.13.0, on `main`, not released: Backspace inside a Hangul syllable (Windows)
 
 **Fixed: a key the IME took was also sent to the program** (the person's report of 2026-12-29: "백스페이스도 조금 이상함

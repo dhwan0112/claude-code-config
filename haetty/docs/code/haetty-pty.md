@@ -53,6 +53,8 @@ cargo run --release -p haetty-pty --example console_inherit --target x86_64-pc-w
 - `SYSTEM_CONSOLE_HOST` starts a `PtyControl::describe` text when the session runs in Windows' own console host (`conhost.exe`) because the shipped ConPTY could not be written or loaded; `is_system_console_host` tests for it.
 - `PtyControl` (resizing and backend information) is kept apart from the byte streams so it can live on another thread. `describe` is for logs and the status panel, e.g. `"unix-pty"` or `"conpty embedded 1.25.260930003 flags=0x8"`. `hangup` is SIGHUP on Unix, for a session that ends while a write to its child is blocked (the child does not read), which keeps the terminal open; on Windows it does nothing (closing the pseudo console ends the child).
 
+- Ctrl+C on Windows: the byte `0x03` written to a session becomes a Ctrl+C event of its console when the program there has not asked for raw keys, and each process drops that event while its own "ignore Ctrl+C" attribute is set. A process started with `CREATE_NEW_PROCESS_GROUP`, as haetty starts its daemon, has the attribute, and what it starts inherits it. `let_programs_take_ctrl_c` therefore clears it once per process, before the first program is started on a pseudoconsole (sessions and `Console::start` alike). It changes the calling process too: the daemon has no console, so no Ctrl+C reaches it, and the event of one pseudoconsole goes only to the processes on it.
+
 ### `crates/haetty-pty/src/unix.rs`
 
 - The slave side is closed in the parent, or the master never sees EOF after the child exits.
