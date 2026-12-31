@@ -68,8 +68,8 @@ Stages:
     remote: `haetty remote install`, R7's `task new --host`, `handoff --host`, `wait worker --host` and "New task on
     host…" (`ssh.exe` and a POSIX shell on the remote), TS's tailnet way with `tailnet-listen = on`
     (Enter on a device row: the tab, its `ts` mark, the refusal line, the ssh bridge after a refusal, a reopened tab
-    set, sleep and wake). The remote side's listener, LocalAPI pipe, Wintun address and Task Scheduler entry are on
-    `haetty/tailnet-link`; its firewall prompt is unchecked ([history/2026-12-13-ts.md](history/2026-12-13-ts.md)).
+    set, sleep and wake). The remote side is built and tested with fakes; the real Tailscale and
+    Task Scheduler are the person's checks ([record](history/2026-12-29-windows-tailnet-run.md)).
   - TM: checked by `processes.ps1` in a window (PW6), and since `windows/2026-12-17-wc` the rows carry command
     lines as on Linux. By hand still: in a cmd tab, `x` on a child, the `top` row, Esc.
   - R8, AD, P9: frames, Windows load and memory, `dispatch.ps1`, R8's tests on Windows: `windows/2026-12-18-parity`

@@ -129,6 +129,9 @@ Local transport (DESIGN.md §3.5): a Unix socket on Linux, a per-user named pipe
 - Windows `bind` creates the first pipe instance with `FILE_FLAG_FIRST_PIPE_INSTANCE`, which fails if the name exists (a daemon runs or someone squats it). `accept` waits for a client and prepares the next instance.
 - Windows `owner_only` gives a file an access list of one entry, full access for the current user and nothing inherited from its folder (`D:P(A;;FA;;;<sid>)`); it fails on a volume that keeps no access lists.
 - `Stream::shutdown` (or the last clone's drop) closes both directions of a TCP stream, and for `child` and `program` ends the program (`child`: by its PID; `program`: closes the input, then runs `end` once).
+- `Stream::tcp_shared` reads and writes one shared socket instead of clones: on Windows a read time limit belongs to the socket's handle, so a limit set on one clone does not hold for another.
+- `end_tcp` ends a socket: it shuts down both directions and, on Windows, cancels the socket's pending I/O (`CancelIoEx`), because `shutdown` there does not wake a blocked `recv`. A `tcp_shared` stream ends through it; `Stream::tcp` (the window's side) only shuts down.
+- `Stream::set_write_timeout` sets the write time limit of a `tcp_shared` stream's socket; any other stream answers `Unsupported`.
 - `Stream::program` is for a program somebody else started (the PTY layer, on a console of its own).
 
 ### `crates/haetty-proto/src/wire.rs`

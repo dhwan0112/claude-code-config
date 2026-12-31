@@ -8,6 +8,41 @@
 
 **Fixed, macOS:** ⌘Q ended haetty without closing its tabs; it now does what the window's close button does.
 
+## After 0.13.0, on `main`, not released: tailnet links that misbehave (waiting item 38)
+
+The person's answer of 2026-12-29 ("전부 승인", the coordinator's item 87: (a) to (c) as recommended; (d) stays as it
+is; (c) the person's item 98 of the same day, a protected change of the listener). No protocol change, no screen.
+Record `docs/history/2026-12-30-tailnet-link.md`.
+- **A daemon that welcomes the window and closes at once is no longer tried every second:** the waits grow 1, 2, 4,
+  8, 16, 30 s with each such drop, and start over after a link stayed up 10 s (or on Enter).
+- **A tailnet client that stops reading is closed:** when the daemon's writes to it stay blocked for 60 s, the
+  connection ends and its sessions run on for everyone else. Local clients and the ssh bridge are as before.
+- **Turning `tailnet-listen` down closes what it no longer allows:** `off` closes every open tailnet connection ("the
+  tailnet listener is off on this daemon"), `observe` closes Control connections and keeps Observe and View — also when
+  the listener is not ready (`tailscaled` unreachable or no bound address). Local connections are untouched. Like
+  `haetty tailnet deny`, this happens at the daemon's next re-read of its settings: up to 30 s after the file changes
+  for an open connection, and up to about 60 s for one that was being made at that moment (it is closed at the re-read
+  after). Once a live connection is refused, its further input is ignored at once and the socket is shut down within
+  5 s even if the client does not read. On Windows this also holds for a client that sends nothing more: closing a
+  socket does not wake a read that waits there, so the daemon cancels it (the 60 s write limit above gains the same).
+
+## After 0.13.0, on `main`, not released: the tailnet listener and `tailnet-setup` on Windows (stage WTN)
+
+No protocol change, no screen, no new crate in the binary. Records `docs/history/2026-12-18-windows-tailnet.md` and
+`docs/history/2026-12-29-windows-tailnet-run.md`.
+- **A Windows machine can be the remote side:** with `tailnet-listen` set its daemon asks the installed Tailscale over
+  the named pipe `\\.\pipe\ProtectedPrefix\Administrators\Tailscale\tailscaled` the same two questions as over the
+  Unix socket (`status`, `whois`) and applies the same admission rules (RULES #152, #153). It binds the tailnet
+  addresses `status` names; no token, password or file is read. A pipe that does not answer in 2 s, answers with an
+  error or closes is "not ready".
+- **`haetty remote tailnet-setup` on Windows:** shows a Task Scheduler task that starts `haetty daemon` at this user's
+  logon (no elevation, no password), on a bare Enter imports it with `schtasks /Create /XML` and starts it, then asks
+  the same device question as on Linux. `--uninstall` shows and, on Enter, deletes that task (Windows; on Linux it names
+  the two manual steps). The firewall and the Windows user are the person's steps, printed, never run.
+- A connection of an allowed node that sends no greeting is closed after 5 s on Windows too.
+- Known problems: tested with a fake tailscaled and a fake `schtasks` only; the real ones are the person's checks, listed
+  in the second record. A dev instance's task starts through `cmd.exe`, which may flash a console.
+
 ## After 0.13.0, not on `main` yet: a remote tab whose program ended
 
 **Fixed: when a remote tab's program ended with exit code 255, Enter opened a shell on this computer in its place, so
