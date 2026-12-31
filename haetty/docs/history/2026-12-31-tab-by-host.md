@@ -40,6 +40,12 @@ fix uses: `tab_of` (it compared both before too), `ConnView::answered` and the h
 fails when its comparison is taken out. That `tools_read` and the worker's click use them is by reading: both need a
 window. `tools_read` no longer searches at all, it is given the tab.
 
+## Left as it is
+
+`restore_attached_widths` finds a tab by the session id too, at the start, before any remote tab is opened. A debug
+assertion now says so. No unit test reaches it, because it needs a window: a debug build fails at its start if the order
+changes, a release build does not check.
+
 ## Not checked
 
 - Linux: not compiled, not run.
