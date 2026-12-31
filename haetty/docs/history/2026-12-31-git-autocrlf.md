@@ -42,6 +42,9 @@ three failures found that one of them, and a rule in `gitpatch`, are faults of t
 
 ## Left as it is
 
+- A file with LF only, under `core.autocrlf=true` and `core.safecrlf=true`: `git add` refuses it, but haetty asks git only
+  about files with a CR, so one hunk of it is staged. By reading, older than this branch; the working file is not
+  changed. Found by the second reader, who tried `git add`.
 - A file that was never changed can be shown with "Only its line ends differ from HEAD." when it is compared with HEAD
   under `core.autocrlf=true`. Not urgent; not changed here.
 - The pre-push hook still runs the tests outside the isolated test environment.
