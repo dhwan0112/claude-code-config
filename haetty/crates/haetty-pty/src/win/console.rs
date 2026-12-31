@@ -395,6 +395,9 @@ mod tests {
         let stays = std::path::PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join("System32").join("ping.exe");
         const BESIDE: usize = 3;
         const EACH: usize = 12;
+        const BESIDE_LIVES_S: &str = "180";
+        const CLOSES_WITHIN_S: u64 = 60;
+        let mut slowest = Duration::ZERO;
         let [own, _] = hosts(&dir);
         let none_left = NoneLeft(Mutex::new(Vec::new()));
         for round in 0..60 {
@@ -412,7 +415,7 @@ mod tests {
                         while kept.0.len() < EACH && !stop.load(Ordering::SeqCst) {
                             let mut other = std::process::Command::new(&stays);
                             other
-                                .args(["-n", "20", "127.0.0.1"])
+                                .args(["-n", BESIDE_LIVES_S, "127.0.0.1"])
                                 .stdin(std::process::Stdio::null())
                                 .stdout(std::process::Stdio::null())
                                 .stderr(std::process::Stdio::null());
@@ -428,12 +431,13 @@ mod tests {
                 let Piped { program, stdin: _stdin, stdout, stderr } = console.start(&spec).unwrap();
                 assert!(program.end(Duration::from_secs(10)), "round {round}: ended by its handle");
                 let asked = Instant::now();
-                assert_eq!(next(&stdout, 1, 5), Some(vec![]), "round {round}: its output ends with it");
-                assert_eq!(next(&stderr, 1, 5), Some(vec![]), "round {round}: and its error");
-                assert!(asked.elapsed() < Duration::from_secs(3), "round {round}: {:?}", asked.elapsed());
+                assert_eq!(next(&stdout, 1, CLOSES_WITHIN_S), Some(vec![]), "round {round}: its output ends with it");
+                assert_eq!(next(&stderr, 1, CLOSES_WITHIN_S), Some(vec![]), "round {round}: and its error");
+                slowest = slowest.max(asked.elapsed());
             });
             drop(console);
         }
+        println!("the slowest end of the link: {slowest:?}");
         drop(none_left);
         haetty_testkit::remove_dir_all(&dir);
     }

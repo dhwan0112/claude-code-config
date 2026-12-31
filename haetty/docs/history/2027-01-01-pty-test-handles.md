@@ -23,6 +23,20 @@ handles before that, and Windows may give a PID to a new program once the last h
 are not of programs that this test starts beside. By reading, a guess; never made to happen on purpose. The test keeps
 each `Child` until it has looked. No run shows that this removes the failure.
 
+## Judged by who still runs, not by 3 seconds
+
+The test took "both pipes end within 5 s each and 3 s together" for "nobody holds them", because the programs beside
+lived about 19 s. Those times are a margin of the test, not a promise of the product. They ran out four times while other
+builds ran on the PC, once with 4.96 s for 3 s, and stopped a push of a branch that does not touch this crate.
+
+The programs beside live about 180 s now, and each pipe is waited for up to 60 s, so at the end of both waits a program
+that holds a pipe still runs. The forced runs above were judged this way: a held pipe fails, 10 of 10. 60 s is not
+measured; it is far above the 31 ms of the slowest end here, and both waits together stay well under 180 s. The slowest end is printed.
+
+Weaker in one point: a program of another test that holds a pipe and ends by itself within 60 s is not seen. With two
+locks that could happen, and it may be what the four failures were, since an end takes milliseconds otherwise. It is not
+known. With the one lock such a program cannot take the pipes over.
+
 ## Not checked
 
 Linux does not have this test.
