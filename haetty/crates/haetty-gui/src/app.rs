@@ -226,6 +226,7 @@ struct Tab {
     desktop: Option<app_desktop::DeskTab>,
     program_mark: Option<haetty_proto::wire::ProgramMark>,
     activity: Option<haetty_proto::wire::ProgramActivity>,
+    pending_paste: Option<app_conn::PendingPaste>,
 }
 
 impl Tab {
@@ -275,6 +276,7 @@ impl Tab {
             desktop: None,
             program_mark: None,
             activity: None,
+            pending_paste: None,
         }
     }
 
@@ -2694,6 +2696,7 @@ impl Win {
         let Some(next) = self.tabs[i].session.handle.snapshot() else { return };
         let title_changed = self.tabs[i].snap.as_ref().is_none_or(|s| s.title != next.title);
         self.tabs[i].snap = Some(next);
+        self.paste_when_at_prompt(i, Instant::now());
         if self.tabs[i].refresh_git() && i != self.active {
             self.recompose();
         }
@@ -3696,16 +3699,20 @@ impl Win {
         let procs = if self.daemon_lost { None } else { self.procs_tick(now) };
         let fleet = if self.daemon_lost { None } else { self.fleet_tick(now) };
         let beat = if self.daemon_lost { None } else { self.fleet_beat(now) };
+        let paste = if self.daemon_lost { None } else { self.paste_tick(now) };
         let hint = self.hint.as_ref().filter(|_| !self.daemon_lost).map(|(_, t)| *t + CONFIRM);
         let select = self.select_tick(now);
         let links = self.links_tick(now);
         let balloon = self.balloon_tick(now);
         let desk = self.desk_tick(now);
         let strip = if self.daemon_lost { None } else { self.strip_tick(now) };
-        [hint, relayout, geometry, update, sidebar, dock, procs, fleet, beat, select, links, strip, balloon, desk]
-            .into_iter()
-            .flatten()
-            .min()
+        [
+            paste, hint, relayout, geometry, update, sidebar, dock, procs, fleet, beat, select, links, strip, balloon,
+            desk,
+        ]
+        .into_iter()
+        .flatten()
+        .min()
     }
 }
 

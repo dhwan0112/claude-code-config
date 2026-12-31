@@ -1,5 +1,16 @@
 # Changelog
 
+## After 0.13.0, on `local/2026-12-31-add-server-paste`, not on `main`: "Add a server" waits for the shell's prompt (Linux)
+
+**Fixed (Linux):** "Add a server…" typed its command as soon as the tab was open. When zsh then showed its first-run
+screen (a home without a `.zshrc`, and `claude-integration` or `shell-integration` off, or a shell with arguments), that
+screen took the letters as its answers. haetty now waits until zsh, bash or fish is at its prompt. If none comes within
+5 seconds, it types nothing and the status row shows the command for 15 seconds. Leave the first-run screen within that
+time and the command is typed. Other shells, and Windows, are as before.
+
+**Known:** a bash with `set enable-bracketed-paste off` in `.inputrc` never tells its prompt, so there the command is
+shown and not typed.
+
 ## After 0.13.0, on `main`, not released: a shell tab with a claude outside haetty's integration says so again
 
 **Fixed (Linux):** the sidebar's line "claude is running without haetty's integration" and the tab's Claude mark never

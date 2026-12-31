@@ -8,6 +8,39 @@ use crate::connview::{self, ConnView, Run};
 use crate::keymap::Chord;
 
 pub(super) const TOOLS_EVERY: Duration = Duration::from_secs(15);
+const PROMPT_WAIT: Duration = Duration::from_secs(5);
+const NOT_TYPED_HINT: Duration = Duration::from_secs(15);
+
+pub(super) struct PendingPaste {
+    text: String,
+    until: Instant,
+}
+
+#[derive(Debug, PartialEq)]
+enum Step {
+    Wait,
+    Paste,
+    Hint,
+    Drop,
+}
+
+fn next_step(at_prompt: bool, ended: bool, now: Instant, until: Instant) -> Step {
+    match (ended, at_prompt) {
+        (true, _) => Step::Drop,
+        (_, true) => Step::Paste,
+        _ if now >= until => Step::Hint,
+        _ => Step::Wait,
+    }
+}
+
+fn tells_its_prompt(program: &str, windows: bool) -> bool {
+    let name = std::path::Path::new(program).file_name().and_then(|n| n.to_str()).unwrap_or_default();
+    !windows && matches!(name, "zsh" | "bash" | "fish")
+}
+
+fn not_typed(text: &str) -> String {
+    format!("not typed, the shell showed no prompt in {} s: {text}NAME -- COMMAND", PROMPT_WAIT.as_secs())
+}
 
 impl Win {
     pub(super) fn read_tools(&mut self, i: usize) {
@@ -48,6 +81,34 @@ impl Win {
             self.tabs[i].tools = Some(Arc::new(t));
             self.keep_last_tools(i);
         }
+    }
+
+    pub(super) fn paste_when_at_prompt(&mut self, i: usize, now: Instant) -> Option<Instant> {
+        let t = &mut self.tabs[i];
+        let until = t.pending_paste.as_ref()?.until;
+        let at_prompt = t.snap.as_ref().is_some_and(|s| s.modes.bracketed_paste);
+        let step = next_step(at_prompt, t.exited.is_some(), now, until);
+        if step == Step::Wait {
+            return Some(until);
+        }
+        let text = t.pending_paste.take()?.text;
+        match step {
+            Step::Paste => {
+                t.session.handle.paste(Origin::Human, text);
+                log::info!("connections: typed at the shell's prompt");
+            }
+            Step::Hint => {
+                log::info!("connections: not typed, no prompt in {} s", PROMPT_WAIT.as_secs());
+                self.hint = Some((not_typed(&text), now + (NOT_TYPED_HINT - super::CONFIRM)));
+                self.recompose();
+            }
+            Step::Drop | Step::Wait => {}
+        }
+        None
+    }
+
+    pub(super) fn paste_tick(&mut self, now: Instant) -> Option<Instant> {
+        (0..self.tabs.len()).filter_map(|i| self.paste_when_at_prompt(i, now)).min()
     }
 
     pub(super) fn open_connections(&mut self) {
@@ -115,9 +176,14 @@ impl Win {
             },
             Run::Type(text) => {
                 let spec = type_tab_spec(&self.command, root);
+                let waits = tells_its_prompt(&spec.program, cfg!(windows));
                 self.open_spec(spec).map(|()| {
-                    if let Some(t) = self.tabs.last() {
-                        t.session.handle.paste(Origin::Human, text);
+                    if let Some(t) = self.tabs.last_mut() {
+                        if waits {
+                            t.pending_paste = Some(PendingPaste { text, until: Instant::now() + PROMPT_WAIT });
+                        } else {
+                            t.session.handle.paste(Origin::Human, text);
+                        }
                     }
                 })
             }
@@ -142,7 +208,49 @@ fn type_tab_spec(command: &(String, Vec<String>), root: String) -> TabSpec {
 
 #[cfg(test)]
 mod tests {
-    use super::type_tab_spec;
+    use super::{next_step, not_typed, tells_its_prompt, type_tab_spec, Step, PROMPT_WAIT};
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn only_shells_that_say_when_they_are_at_their_prompt_are_waited_for() {
+        for (program, waited) in [
+            ("zsh", true),
+            ("/usr/bin/zsh", true),
+            ("/bin/bash", true),
+            ("/usr/local/bin/fish", true),
+            ("/bin/dash", false),
+            ("/bin/sh", false),
+            ("nu", false),
+            ("/opt/zsh/run", false),
+            ("", false),
+        ] {
+            assert_eq!(tells_its_prompt(program, false), waited, "{program}");
+            assert!(!tells_its_prompt(program, true), "{program} on Windows is typed into at once, as before");
+        }
+        for program in ["pwsh.exe", "C:\\Program Files\\Git\\bin\\bash.exe", "bash.exe", "bash", "cmd.exe"] {
+            assert!(!tells_its_prompt(program, true), "{program}");
+        }
+    }
+
+    #[test]
+    fn the_text_is_typed_at_the_prompt_and_shown_when_none_comes() {
+        let t0 = Instant::now();
+        let until = t0 + PROMPT_WAIT;
+        let ms = Duration::from_millis;
+        for (at_prompt, ended, after, step) in [
+            (false, false, ms(0), Step::Wait),
+            (false, false, ms(4999), Step::Wait),
+            (true, false, ms(18), Step::Paste),
+            (true, false, ms(665), Step::Paste),
+            (true, false, ms(5000), Step::Paste),
+            (false, false, ms(5000), Step::Hint),
+            (false, true, ms(5000), Step::Drop),
+            (true, true, ms(18), Step::Drop),
+        ] {
+            assert_eq!(next_step(at_prompt, ended, t0 + after, until), step, "{at_prompt} {ended} {after:?}");
+        }
+        assert!(not_typed("claude mcp add --scope local ").ends_with(": claude mcp add --scope local NAME -- COMMAND"));
+    }
 
     #[test]
     fn add_a_server_types_into_a_shell_that_has_haettys_integration() {
