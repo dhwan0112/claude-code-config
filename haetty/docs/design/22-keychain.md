@@ -105,6 +105,11 @@ Mac are open.
    2026-12-27). A requester is not told which items or host keys exist: see "What a refusal says, and to whom"
    below. It can still tell that an item fits, because then the request waits on the line instead of being refused
    at once.
+   Nothing the tab's program or a remote host controls hides the line. Its colours are the window's theme's, not the
+   tab's, which a program can set (OSC 10, 11). While the cursor stands on one of its rows neither the cursor nor a
+   syllable the IME is composing there is drawn. A remote desktop's picture beside or below the tab ends above it.
+   In a window too small for one whole row no line counts as shown. A remote desktop's tab never shows a line,
+   whatever session a request names (R11).
 3. **The gesture** (decided 2026-12-27). The person confirms with the YubiKey in Windows' own window. There is no `y`
    and no other key: Windows' window opens after the line has been seen for half a second in the focused window, and
    it is taken back when the line is no longer drawn. Esc refuses. After a request ended without a touch that
@@ -813,6 +818,15 @@ The YubiKey the person has replaces "until a YubiKey" in point 2.
     the person confirmed in another window as ended without a touch, and waits where it need not.
   - While the run is closed in a shipped build nothing is at stake: a confirmed request ends with "the run is not
     opened yet". From the commit that opens the run, a command the person did not read could run as root.
+- **R11. A request that names a desktop tab** (found 2026-12-31 by reading; never run). The window finds the tab of a
+  request by two things, the session id and the link the request came over. The ids of a daemon's sessions are its
+  own, but the id of a remote desktop's tab, `desktop-N`, is made by the window, and the window does not check that
+  the session a request names is one the daemon has. The host's own daemon refuses a request for a session it does
+  not have; a changed daemon need not. It could name `desktop-N` over its own link while that tab is shown, and the
+  line would have stood under a picture which the same host draws, with Windows' key window opening half a second
+  later. It would still have needed a host with a stored item and the person's PIN and touch. A desktop tab
+  therefore never shows a line: such a request waits unseen and is refused after 2 minutes. A changed daemon can
+  still name any ordinary tab of its own link; the line is then seen whole, as for every requester (§22.4 point 1).
 
 ## 22.14 KC0, the check, and the stages
 

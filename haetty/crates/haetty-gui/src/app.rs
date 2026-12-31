@@ -675,6 +675,7 @@ struct Win {
     settings_panel: Option<crate::settings::SettingsPanel>,
     kc: app_keychain::KcState,
     sudo: app_sudo::SudoState,
+    sudo_rows: u16,
     cfg_file: crate::config_edit::ConfigFile,
     font_list: Option<Vec<String>>,
     finder: crate::shells::Finder,
@@ -971,6 +972,7 @@ impl App {
             settings_panel: None,
             kc: Default::default(),
             sudo: Default::default(),
+            sudo_rows: 0,
             cfg_file: crate::config_edit::ConfigFile::new(crate::config::file_path()),
             font_list: None,
             finder: crate::shells::Finder::start(),
@@ -3038,6 +3040,8 @@ impl Win {
         self.inline_paint(&mut next);
         self.mark_selection(&mut next);
         self.sudo_paint(&mut next);
+        self.sudo_rows = 0;
+        cursor_off_the_line(&mut next, self.sudo_rows);
         self.sidebar_hits = new_hits;
         if self.composed.as_ref().is_some_and(|s| (s.cols, s.rows) != (next.cols, next.rows)) {
             self.full = true;
@@ -3696,11 +3700,13 @@ impl Win {
 
     fn resized(&mut self, size: PhysicalSize<u32>) {
         self.renderer.resize(size.width, size.height);
+        let held = self.layout.holds(self.size.width, self.size.height, self.grid);
         self.size = size;
         self.full = true;
         self.ime_at = None;
         self.panel_prog_window();
         if size.width == 0 || size.height == 0 {
+            self.recompose();
             return;
         }
         let grid = self.layout.grid(size.width, size.height);
@@ -3708,6 +3714,8 @@ impl Win {
             log::debug!("resize {}x{} px -> grid {}x{}", size.width, size.height, grid.cols, grid.rows);
             self.grid = grid;
             self.relayout();
+        } else if held != self.layout.holds(size.width, size.height, grid) {
+            self.recompose();
         }
         self.redraw();
     }
@@ -4458,6 +4466,11 @@ fn padding_style(c: &crate::config::Config, scale: f64) -> PaddingStyle {
     }
 }
 
+fn cursor_off_the_line(frame: &mut Snapshot, line_rows: u16) {
+    let first = frame.rows.saturating_sub(line_rows);
+    frame.cursor = frame.cursor.filter(|c| c.y < first);
+}
+
 fn preedit_cursor(cursor: Option<(usize, usize)>) -> Option<(usize, usize)> {
     match cursor {
         Some((0, 0)) if cfg!(windows) => None,
@@ -4992,6 +5005,26 @@ mod tests {
         assert!(!asking.contains("program_status"), "the input hold never reads a program's record");
         assert!(!asking.contains("program_mark"), "the input hold never reads a program's state either");
         assert!(!after_edit_allowed(true, false, Attention::None, true));
+    }
+
+    #[test]
+    fn no_cursor_and_no_syllable_being_composed_is_drawn_on_a_row_of_the_sudo_line() {
+        let shown = |y: u16, line_rows: u16| {
+            let cursor = Some(haetty_core::Cursor { x: 3, y, shape: haetty_core::CursorShape::Block, blinking: false });
+            let mut f = haetty_core::Snapshot { cols: 80, rows: 24, cursor, ..Default::default() };
+            super::cursor_off_the_line(&mut f, line_rows);
+            f.cursor.map(|c| (c.x, c.y))
+        };
+        assert_eq!([shown(23, 1), shown(22, 2), shown(23, 2)], [None; 3], "on a row of the line");
+        assert_eq!([shown(23, 0), shown(22, 1), shown(21, 2)], [Some((3, 23)), Some((3, 22)), Some((3, 21))]);
+        let src = include_str!("app.rs").replace("\r\n", "\n");
+        let hook =
+            "self.sudo_rows = self.sudo_paint(&mut next);\n        cursor_off_the_line(&mut next, self.sudo_rows);";
+        let at = src.find(hook).expect("the cursor goes right after the line is painted");
+        assert!(at < src.find("self.composed = Some(next);").unwrap(), "in the frame that is drawn");
+        let paint = include_str!("render/paint.rs");
+        let only = "if let (Some(pre), Some(c)) = (scene.preedit, snap.cursor.filter(|c| c.y == y)) {";
+        assert_eq!((paint.matches(only).count(), paint.matches("self.paint_preedit(").count()), (1, 1));
     }
 
     use super::preedit_cursor;

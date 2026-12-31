@@ -17,6 +17,9 @@ the person 2026-12-26).
 - The window shows the command on the tab's bottom line, word for word as it would run:
   `sudo on HOST as USER: COMMAND · touch the key to run · Esc: refuse`. No key of the keyboard confirms. After half a
   second Windows' security-key window opens; Esc refuses; without an answer the request is refused after 2 minutes.
+- Nothing hides that line: its colours are the theme's, whatever colours the tab's program sets; the cursor and a
+  Hangul syllable being composed on its rows are not drawn until it is gone; a remote desktop in a pane beside or
+  below the tab gives up the line's rows; a desktop tab never shows a line.
 - In this version the request ends after the key's answer with `haetty sudo: refused: the run is not opened yet`.
   No command is run: the way from the window to the remote sudo is still under review (design/22 §22.13).
 - A host needs a stored item `sudo USER@HOST` (Settings, the password store of KC1). Without one that fits, the
