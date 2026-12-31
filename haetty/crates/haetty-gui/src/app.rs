@@ -3138,31 +3138,30 @@ impl Win {
     }
 
     fn keyboard(&mut self, ev: &KeyEvent) {
-        let taken = input::ime_took(&ev.logical_key);
-        if input::ime_owns_key(
-            self.preedit.is_some(),
-            ev.state == ElementState::Pressed,
-            ev.text.is_some(),
-            taken,
-            self.mods,
-        ) {
-            log::debug!("key held back for the IME (taken by it: {taken})");
-            return;
-        }
         let code = match ev.physical_key {
             PhysicalKey::Code(c) => Some(c),
             PhysicalKey::Unidentified(_) => None,
         };
-        if ev.state == ElementState::Pressed && !self.tab().integrated {
-            self.gear_away(false);
-        }
         let plain_escape = code == Some(KeyCode::Escape) && self.mods.is_empty();
         if ev.repeat && plain_escape && self.swallowed.contains(&KeyCode::Escape) {
             return;
         }
-        if ev.state == ElementState::Pressed && self.sudo_key(code, plain_escape) {
-            self.swallowed.insert(KeyCode::Escape);
-            return;
+        let pressed = ev.state == ElementState::Pressed;
+        let taken = input::ime_took(&ev.logical_key);
+        let ime = input::ime_owns_key(self.preedit.is_some(), pressed, ev.text.is_some(), taken, self.mods);
+        match key_to(pressed, || self.sudo_key(code, plain_escape), ime) {
+            KeyTo::Line => {
+                self.swallowed.insert(KeyCode::Escape);
+                return;
+            }
+            KeyTo::Ime => {
+                log::debug!("key held back for the IME (taken by it: {taken})");
+                return;
+            }
+            KeyTo::Rest => {}
+        }
+        if pressed && !self.tab().integrated {
+            self.gear_away(false);
         }
         if ev.state == ElementState::Pressed
             && plain_escape
@@ -4472,6 +4471,23 @@ fn padding_style(c: &crate::config::Config, scale: f64) -> PaddingStyle {
     }
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum KeyTo {
+    Line,
+    Ime,
+    Rest,
+}
+
+fn key_to(pressed: bool, line: impl FnOnce() -> bool, ime: bool) -> KeyTo {
+    if pressed && line() {
+        KeyTo::Line
+    } else if ime {
+        KeyTo::Ime
+    } else {
+        KeyTo::Rest
+    }
+}
+
 fn cursor_off_the_line(frame: &mut Snapshot, line_rows: u16) {
     let first = frame.rows.saturating_sub(line_rows);
     frame.cursor = frame.cursor.filter(|c| c.y < first);
@@ -5011,6 +5027,38 @@ mod tests {
         assert!(!asking.contains("program_status"), "the input hold never reads a program's record");
         assert!(!asking.contains("program_mark"), "the input hold never reads a program's state either");
         assert!(!after_edit_allowed(true, false, Attention::None, true));
+    }
+
+    #[test]
+    fn the_sudo_line_sees_a_key_before_the_ime_keeps_it() {
+        use super::{key_to, KeyTo};
+        let go = |pressed: bool, line_takes_it: bool, ime: bool| {
+            let mut asked = 0;
+            let to = key_to(
+                pressed,
+                || {
+                    asked += 1;
+                    line_takes_it
+                },
+                ime,
+            );
+            (to, asked)
+        };
+        assert_eq!(go(true, true, true), (KeyTo::Line, 1), "Esc in the middle of a syllable refuses a waiting request");
+        assert_eq!(go(true, true, false), (KeyTo::Line, 1));
+        assert_eq!(go(true, false, true), (KeyTo::Ime, 1), "a finished line hears of the key, the IME keeps it");
+        assert_eq!(go(true, false, false), (KeyTo::Rest, 1));
+        assert_eq!(go(false, true, false), (KeyTo::Rest, 0), "a release refuses nothing");
+        let src = include_str!("app.rs").replace("\r\n", "\n");
+        let keyboard = &src[src.find("    fn keyboard(&mut self, ev: &KeyEvent) {").unwrap()..];
+        let keyboard = &keyboard[..keyboard.find("\n    }\n").unwrap()];
+        let at = keyboard.find("match key_to(pressed, || self.sudo_key(code, plain_escape), ime) {").unwrap();
+        let before = &keyboard[..at];
+        assert_eq!(before.matches("return;").count(), 1, "only a held-down Esc that was taken already ends before it");
+        let sudo = include_str!("app_sudo.rs");
+        let none =
+            "if self.sudo.desk.session().is_none() || !self.sudo.painted || modifier {\n            return false;";
+        assert!(sudo.replace("\r\n", "\n").contains(none), "without a line on the screen the order is the IME's");
     }
 
     #[test]

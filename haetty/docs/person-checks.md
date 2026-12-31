@@ -182,6 +182,11 @@ Git Bash) moved for stage PW to [history/2026-11-19-pm.md](history/2026-11-19-pm
     `minimum-contrast = 3` makes dark blue text white.
     In Claude Code, `/theme` → "Dark mode (ANSI colors only)": its screen
     then uses the theme's colours.
+41. [new, KC2 2026-12-31] **Hangul and a waiting `haetty sudo`** (Windows, the Microsoft Korean IME; whether it takes
+    Esc for itself has not been measured): with the last syllable still underlined and the line `Esc: refuse` on the
+    tab, press Esc once: the line says `refused` and Windows' security-key window does not open. Then type Hangul
+    while the finished line is still there: it goes away with the first key. Without such a line, one Backspace in a
+    syllable takes one jamo and nothing before it.
 
 # Messages between machines (R8)
 
