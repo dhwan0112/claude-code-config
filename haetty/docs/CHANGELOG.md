@@ -18,9 +18,10 @@ it was.
   started as `haetty claude`.
 - Where the window cannot be sure, the start is counted as before: on Linux and macOS (the lookup there was not read),
   for a program given with a folder, for `claude` and `haetty` (the daemon looks in one more folder, which holds those
-  two), when the window has no search path of its own to send, and when something of that name is there that is no
-  plain file (a Store app's alias, a folder). A wrong guess on that side costs one more rollback, never a version that
-  cannot be left.
+  two), when the window has no search path of its own to send or that path has an entry that is no whole path (the
+  daemon looks from its own folder there; an empty entry, as in a path that ends with `;`, is passed over), and when
+  something of that name is there that is no plain file (a Store app's alias, a folder). A wrong guess on that side
+  costs one more rollback, never a version that cannot be left.
 - **What counts as before:** a first tab that fails with the default shell or with the program the config file names;
   every other error of a start; and a named program that did start and ended at once, so that the window closed
   within 20 seconds (`haetty true`; on Windows `haetty help`, because `help.exe` exists). That last case is not part

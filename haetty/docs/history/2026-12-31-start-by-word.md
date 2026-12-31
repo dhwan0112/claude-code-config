@@ -53,11 +53,23 @@ program exist?
 - Only for a bare name. A name with a folder part is tried by the daemon from its own current folder, which the
   window does not know.
 - Not sure means counted, as before this branch: no `PATH` or `PATHEXT` in what the window sent (the daemon would use
-  its own); `claude` and `haetty` (for a tab with Claude Code's integration the daemon puts its own folder with
-  those two programs before the search path); something of that name on the search path that is no
-  plain file, such as a Store app's alias or a folder; and every platform but Windows, where the lookup is inside the
-  pty library and was not read. A wrong guess here is one more rollback. The other wrong guess would be a version
-  nobody can leave.
+  its own); a `PATH` with an entry that is no whole path (`sub`, `.`, `\tools`, `C:tools`: the daemon looks from its
+  own current folder, which the window does not know), or with nothing but empty entries; `PATH` and `Path`, or two
+  lists of endings, with different values (the daemon takes the later one, the lookup the first); `claude` and
+  `haetty` (for a tab with Claude Code's integration the daemon puts its own folder with those two programs before the
+  search path); something of that name on the search path that is no plain file, such as a Store app's alias or a
+  folder; and every platform but Windows, where the lookup is inside the pty library and was not read. A wrong guess
+  here is one more rollback. The other wrong guess would be a version nobody can leave.
+- An empty entry of the search path is passed over (a path that ends with `;`, or has `;;`). Both sides: the
+  daemon's lookup joins the name to an empty entry and so looks in its own current folder, which the window does not
+  know (the daemon keeps the folder of whoever started it and is not given one), so strictly the window is not sure.
+  But a search path that ends with `;` is common on Windows, the user's part of it often ends that way, and it does
+  on the machine where the rollback was seen: counting there would leave this change without effect exactly where it
+  was needed. Passing the entry over is wrong only when three things meet: a program of that name that exists in the
+  daemon's current folder and nowhere on the search path, a new version that can open no tab, and a start that names
+  that program. The coordinating session decided for passing it over (2026-12-31), after the strict reading had been
+  written first; the person is told with the decision on this branch. The window's own lookup leaves the empty
+  entries out, so its answer does not depend on the window's current folder either.
 - The lookup walks the search path once more at a start that has already failed; a slow network folder on it makes
   that end later, not differently.
 

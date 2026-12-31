@@ -569,7 +569,11 @@ pub fn named_program_not_started(named: bool, error: &str, missing: bool) -> boo
 #[cfg(windows)]
 pub fn named_program_missing(program: &str, env: &[(String, String)]) -> bool {
     use std::ffi::{OsStr, OsString};
-    let value = |key: &str| env.iter().find(|(k, v)| k.eq_ignore_ascii_case(key) && !v.is_empty()).map(|(_, v)| v);
+    let value = |key: &str| {
+        let mut all = env.iter().filter(|(k, _)| k.eq_ignore_ascii_case(key)).map(|(_, v)| v);
+        let first = all.next()?;
+        (!first.is_empty() && all.all(|v| v == first)).then_some(first)
+    };
     let name = Path::new(program);
     let bare = name.components().count() == 1 && !name.is_absolute();
     let (Some(path), Some(exts)) = (value("PATH"), value("PATHEXT")) else { return false };
@@ -577,11 +581,16 @@ pub fn named_program_missing(program: &str, env: &[(String, String)]) -> bool {
     if !bare || haetty_cc::settings::is_claude(program) || ["claude", "haetty"].contains(&stem.as_str()) {
         return false;
     }
-    let sent: Vec<(OsString, OsString)> = env.iter().map(|(k, v)| (k.into(), v.into())).collect();
+    let dirs: Vec<std::path::PathBuf> = std::env::split_paths(path).filter(|d| !d.as_os_str().is_empty()).collect();
+    if dirs.is_empty() || dirs.iter().any(|dir| !dir.is_absolute()) {
+        return false;
+    }
+    let Ok(searched) = std::env::join_paths(&dirs) else { return false };
+    let sent: [(OsString, OsString); 2] = [("PATH".into(), searched), ("PATHEXT".into(), exts.into())];
     let not_found = haetty_pty::resolve_program(OsStr::new(program), &sent)
         .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound);
     let something_there = || {
-        std::env::split_paths(path).any(|dir| {
+        dirs.iter().any(|dir| {
             let plain = dir.join(name);
             std::iter::once(plain.clone().into_os_string())
                 .chain(exts.split(';').filter(|e| !e.is_empty()).map(|e| {
@@ -1228,6 +1237,40 @@ mod tests {
         for (env, why) in [(&no_path, "no PATH"), (&no_exts, "no PATHEXT"), (&empty, "an empty PATH")] {
             assert!(!named_program_missing("nosuch-qz", env), "{why}: the daemon would use its own");
         }
+        let exts = || var("PATHEXT", ".COM;.EXE;.BAT;.CMD");
+        let with = |path: String| vec![var("PATH", &path), exts()];
+        let whole = bin.display().to_string();
+        assert!(named_program_missing("nosuch-qz", &with(whole.clone())));
+        for (path, why) in [
+            (format!("{whole};sub"), "a folder without a drive and a root"),
+            (format!("{whole};."), "the current folder"),
+            (";".to_string(), "nothing but an empty entry"),
+            (";;".to_string(), "nothing but empty entries"),
+            (format!(r"{whole};\tools"), "a root without a drive"),
+            (format!("{whole};C:tools"), "a drive without a root"),
+        ] {
+            assert!(!named_program_missing("nosuch-qz", &with(path)), "{why}: the daemon looks from its own folder");
+        }
+        for path in [format!("{whole};"), format!(";{whole}"), format!("{whole};;{whole}"), format!(";{whole};;")] {
+            let env = with(path.clone());
+            assert!(named_program_missing("nosuch-qz", &env), "{path:?}: an empty entry is passed over");
+            assert!(!named_program_missing("there", &env), "{path:?}: and what is there is still found");
+            assert!(!named_program_missing("folder", &env), "{path:?}: and what is no plain file is still seen");
+        }
+        let in_this_folder = vec![var("PATH", &format!("{whole};")), var("PATHEXT", ".toml")];
+        assert!(Path::new("Cargo.toml").is_file(), "the test runs in the crate's folder");
+        assert!(
+            named_program_missing("Cargo", &in_this_folder),
+            "an empty entry is not read as the window's own current folder either"
+        );
+        let twice = |a: &str, b: &str| vec![var("PATH", a), var("Path", b), exts()];
+        let other = sub.display().to_string();
+        assert!(!named_program_missing("nosuch-qz", &twice(&whole, &other)), "two search paths: which one counts?");
+        assert!(!named_program_missing("nosuch-qz", &twice(&other, &whole)));
+        assert!(!named_program_missing("nosuch-qz", &twice("", &whole)));
+        assert!(named_program_missing("nosuch-qz", &twice(&whole, &whole)), "the same value twice is one value");
+        let two_exts = vec![var("PATH", &whole), exts(), var("PathExt", ".EXE")];
+        assert!(!named_program_missing("nosuch-qz", &two_exts), "two lists of endings");
         assert!(named_program_not_started(true, "cannot start \"nosuch-qz\": nosuch-qz not found on PATH", true));
         haetty_testkit::remove_dir_all(&d);
     }
