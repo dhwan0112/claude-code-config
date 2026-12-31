@@ -12,6 +12,8 @@ regenerate the files after a design change.
 | `png/haetty-N.png` | Renders of `haetty.svg` at N = 16, 20, 24, 32, 40, 48, 64, 128, 256, 512 px (8-bit RGBA, transparent margins). |
 | `windows/haetty.svg` | The Windows drawing: the same design as `haetty.svg`, larger on its canvas and with the background `#000000` instead of `#23140E`. |
 | `windows/png/haetty-N.png` | Renders of `windows/haetty.svg` at N = 16, 20, 24, 32, 40, 48, 64, 256 px. |
+| `macos/draw.swift` | Draws the macOS icon with CoreGraphics (needs Xcode's command line tools): the Windows design with a black background, on Apple's grid (an 824 px rounded square on a 1024 px canvas). `swiftc draw.swift -o draw && ./draw haetty.iconset`. |
+| `macos/haetty.icns` | That output, packed with `iconutil -c icns haetty.iconset`; `tools/macos-app.sh` puts it into the app. |
 | `haetty.ico` | Windows icon with the sizes 16, 20, 24, 32, 40, 48, 64, 256 (PNG-compressed entries), made from `windows/png/`. |
 | `tools/pngio.py` | Minimal PNG reader/writer (Python standard library only). |
 | `tools/build_ico.py` | Packs the PNGs into `haetty.ico`. |
