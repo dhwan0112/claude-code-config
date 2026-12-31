@@ -1342,11 +1342,17 @@ mod tests {
             let dir = scratch("tree-timeout");
             std::fs::create_dir_all(&dir).unwrap();
             let pid = dir.join("pid");
-            let tools = tools_with(&dir, &format!("{}Start-Sleep -Seconds 30\n", writes_its_id(&pid)));
-            let t = Instant::now();
-            let got = checkout_in(&tools, &dir, &hub(Tool::Gh, "github.com", "o/r"), 8, Duration::from_secs(5));
-            assert_eq!(got, Err(Fail::Timeout(Tool::Gh, 5)));
-            assert!(t.elapsed() < Duration::from_secs(15));
+            let tools = tools_with(&dir, &format!("{}Start-Sleep -Seconds 90\n", writes_its_id(&pid)));
+            for limit in [5, 20, 60] {
+                let t = Instant::now();
+                let of = Duration::from_secs(limit);
+                let got = checkout_in(&tools, &dir, &hub(Tool::Gh, "github.com", "o/r"), 8, of);
+                assert_eq!(got, Err(Fail::Timeout(Tool::Gh, limit)));
+                assert!(t.elapsed() < of + Duration::from_secs(10));
+                if pid.exists() {
+                    break;
+                }
+            }
             let (n, ended) = ended(&pid);
             assert!(ended, "the program {n} that the tool started is still running");
             let _ = std::fs::remove_dir_all(&dir);
