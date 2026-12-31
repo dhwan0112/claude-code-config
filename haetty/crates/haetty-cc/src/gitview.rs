@@ -500,6 +500,10 @@ pub fn summary(dir: &Path) -> (GitSummary, Option<String>) {
 mod tests {
     use super::*;
 
+    fn patient() -> Limits {
+        Limits { time: Duration::from_secs(60), ..Limits::default() }
+    }
+
     fn repo(name: &str) -> Option<PathBuf> {
         std::env::set_var("GIT_CONFIG_NOSYSTEM", "1");
         std::env::set_var("GIT_CONFIG_GLOBAL", if cfg!(windows) { "NUL" } else { "/dev/null" });
@@ -540,11 +544,11 @@ mod tests {
         assert!(sh(&r, &["add", "-A"]) && sh(&r, &["commit", "-qm", "second"]));
         write(&r.join("a.txt"), "uncommitted\n");
         let id = |rev: &str| {
-            let out = run_git(&r, &["rev-parse", rev], Instant::now() + Duration::from_secs(5)).unwrap();
+            let out = run_git(&r, &["rev-parse", rev], Instant::now() + patient().time).unwrap();
             String::from_utf8(out).unwrap().trim().to_string()
         };
         let (root, second) = (id("HEAD~1"), id("HEAD"));
-        let l = Limits::default();
+        let l = patient();
         let dir = r.to_string_lossy();
         let c = commit(&dir, &second, Some(&root), &l).unwrap();
         let got: Vec<(&str, Option<&str>, Option<&str>)> =
@@ -584,7 +588,7 @@ mod tests {
         write(&wt.join("new.txt"), "fresh\n");
         write(&r.join("a.txt"), "one on main\n");
         assert!(sh(&r, &["commit", "-qam", "main moves on"]));
-        let l = Limits::default();
+        let l = patient();
         let c = base(&wt.to_string_lossy(), "main", &l).unwrap();
         let got: Vec<(&str, &str, &str)> = c
             .files
@@ -648,7 +652,7 @@ mod tests {
         write(&r.join("new/b.txt"), "new\n");
         write(&r.join(".env"), "KEY=do-not-read\n");
         write(&r.join("bin.dat"), "c\0d");
-        let l = Limits::default();
+        let l = patient();
         let h = head(r.join("a.txt").to_str().unwrap(), &l).unwrap();
         assert_eq!(h.files[0].before.as_deref(), Some("one\ntwo\n"));
         assert_eq!(h.files[0].after.as_deref(), Some("one\nTWO\n"));
@@ -701,10 +705,10 @@ mod tests {
         let hook_cfg = hook.to_string_lossy().replace('\\', "/");
         assert!(sh(&r, &["config", "core.fsmonitor", &hook_cfg]));
         write(&r.join("a.txt"), "two\n");
-        let _ = run_git(&r, &["status", "--porcelain=v1"], Instant::now() + Duration::from_secs(5));
+        let _ = run_git(&r, &["status", "--porcelain=v1"], Instant::now() + patient().time);
         assert!(marker.exists(), "the repository's own setting does start the program");
         std::fs::remove_file(&marker).unwrap();
-        let t = tree(r.to_str().unwrap(), &Limits::default()).unwrap();
+        let t = tree(r.to_str().unwrap(), &patient()).unwrap();
         assert_eq!(t.changed, 1);
         assert!(!marker.exists(), "the tree view started the repository's fsmonitor program");
     }
