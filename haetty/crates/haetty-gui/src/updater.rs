@@ -567,7 +567,30 @@ pub fn named_program_not_started(named: bool, error: &str, missing: bool) -> boo
 }
 
 #[cfg(windows)]
+fn with_a_drive(path: &Path) -> bool {
+    path.is_absolute()
+        && matches!(
+            path.components().next(),
+            Some(std::path::Component::Prefix(p)) if matches!(p.kind(), std::path::Prefix::Disk(_))
+        )
+}
+
+#[cfg(windows)]
+fn first_tab_folders(launch: Option<&Path>, home: Option<&Path>) -> Option<Vec<std::path::PathBuf>> {
+    let mut folders = vec![launch?.to_path_buf()];
+    folders.extend(home.filter(|home| *home != folders[0]).map(Path::to_path_buf));
+    folders.iter().all(|folder| with_a_drive(folder) && folder.is_dir()).then_some(folders)
+}
+
+#[cfg(windows)]
 pub fn named_program_missing(program: &str, env: &[(String, String)]) -> bool {
+    let launch = std::env::current_dir().ok();
+    let home = crate::config::home_folder().map(std::path::PathBuf::from);
+    named_program_missing_in(program, env, first_tab_folders(launch.as_deref(), home.as_deref()))
+}
+
+#[cfg(windows)]
+fn named_program_missing_in(program: &str, env: &[(String, String)], folders: Option<Vec<std::path::PathBuf>>) -> bool {
     use std::ffi::{OsStr, OsString};
     let value = |key: &str| {
         let mut all = env.iter().filter(|(k, _)| k.eq_ignore_ascii_case(key)).map(|(_, v)| v);
@@ -576,20 +599,20 @@ pub fn named_program_missing(program: &str, env: &[(String, String)]) -> bool {
     };
     let name = Path::new(program);
     let bare = name.components().count() == 1 && !name.is_absolute();
-    let whole = name.is_absolute()
-        && name.file_name().is_some()
-        && matches!(
-            name.components().next(),
-            Some(std::path::Component::Prefix(p)) if matches!(p.kind(), std::path::Prefix::Disk(_))
-        );
+    let whole = with_a_drive(name) && name.file_name().is_some();
+    let relative = haetty_pty::from_the_folder(name) && name.file_name().is_some();
     let Some(exts) = value("PATHEXT") else { return false };
     let stem = name.file_stem().map(|n| n.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
-    if !(bare || whole) || haetty_cc::settings::is_claude(program) || ["claude", "haetty"].contains(&stem.as_str()) {
+    if !(bare || whole || relative)
+        || haetty_cc::settings::is_claude(program)
+        || ["claude", "haetty"].contains(&stem.as_str())
+    {
         return false;
     }
-    let not_found = |sent: &[(OsString, OsString)]| {
-        haetty_pty::resolve_program(OsStr::new(program), sent).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+    let not_found_at = |word: &OsStr, sent: &[(OsString, OsString)]| {
+        haetty_pty::resolve_program(word, sent).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
     };
+    let not_found = |sent: &[(OsString, OsString)]| not_found_at(OsStr::new(program), sent);
     let something_at = |plain: &Path| {
         std::iter::once(plain.as_os_str().to_owned())
             .chain(exts.split(';').filter(|e| !e.is_empty()).map(|e| {
@@ -601,6 +624,14 @@ pub fn named_program_missing(program: &str, env: &[(String, String)]) -> bool {
     };
     if whole {
         return not_found(&[("PATHEXT".into(), exts.into())]) && !something_at(name);
+    }
+    if relative {
+        return folders.is_some_and(|folders| {
+            folders
+                .iter()
+                .map(|folder| folder.join(name))
+                .all(|at| not_found_at(at.as_os_str(), &[("PATHEXT".into(), exts.into())]) && !something_at(&at))
+        });
     }
     let Some(path) = value("PATH") else { return false };
     let dirs: Vec<std::path::PathBuf> = std::env::split_paths(path).filter(|d| !d.as_os_str().is_empty()).collect();
@@ -881,6 +912,8 @@ mod tests {
         no_daemon_for_this_version, older_daemon, older_daemon_text, quick_end_in, refused_start, restart_wait,
         roll_back, state, still_running, this_process, Counted, Form, Older, RESTART_WAIT,
     };
+    #[cfg(windows)]
+    use super::{first_tab_folders, named_program_missing_in};
     use haetty_proto::client::ConnectError;
     use haetty_proto::{SessionInfo, SessionState};
     use std::path::Path;
@@ -1251,6 +1284,98 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
+    fn a_relative_program_is_missing_only_when_nothing_is_there_under_every_folder_the_first_tab_can_get() {
+        let d = haetty_testkit::run_dir("update-named-relative");
+        let (launch, home, other) = (d.join("launch"), d.join("home"), d.join("other"));
+        for (folder, file) in [(&launch, "here.cmd"), (&home, "athome.exe"), (&other, "elsewhere.exe")] {
+            std::fs::create_dir_all(folder.join("sub")).unwrap();
+            std::fs::write(folder.join("sub").join(file), "").unwrap();
+        }
+        std::fs::create_dir_all(launch.join("sub").join("folder.exe")).unwrap();
+        std::fs::write(home.join("sub").join("noext"), "").unwrap();
+        let var = |k: &str, v: &str| (k.to_string(), v.to_string());
+        let env = vec![var("Path", &other.join("sub").display().to_string()), var("PATHEXT", ".COM;.EXE;.BAT;.CMD")];
+        let both = || first_tab_folders(Some(&launch), Some(&home));
+        assert_eq!(both(), Some(vec![launch.clone(), home.clone()]), "SETUP: two folders with a drive letter");
+        for missing in [
+            r"sub\nosuch-qz",
+            r".\nosuch-qz",
+            "sub/nosuch-qz.exe",
+            r"sub\elsewhere",
+            r"..\nosuch-qz\x.exe",
+            r"nosub\here",
+        ] {
+            assert!(named_program_missing_in(missing, &env, both()), "{missing}: under neither folder");
+        }
+        for (found, wher) in [
+            (r"sub\here", "the launch folder"),
+            (r".\sub\here.cmd", "the launch folder"),
+            ("sub/athome", "the home folder"),
+            (r"sub\athome.exe", "the home folder"),
+            (r"..\launch\sub\here", "the launch folder"),
+        ] {
+            assert!(
+                !named_program_missing_in(found, &env, both()),
+                "{found}: it is under {wher}, which the tab may get"
+            );
+        }
+        for unsure in [r"sub\folder", r"sub\noext", r"sub\claude.exe", r".\haetty"] {
+            assert!(!named_program_missing_in(unsure, &env, both()), "{unsure}: something is there, or one of the two");
+        }
+        let word = r"sub\nosuch-qz";
+        assert!(!named_program_missing_in(word, &env, None), "no folder is known: not sure");
+        assert!(
+            named_program_missing_in(word, &env, first_tab_folders(Some(&launch), None)),
+            "no home: the launch folder"
+        );
+        assert!(named_program_missing_in(word, &env, first_tab_folders(Some(&launch), Some(&launch))));
+        assert_eq!(first_tab_folders(Some(&launch), Some(&launch)), Some(vec![launch.clone()]));
+        assert!(
+            named_program_missing_in(r"sub\here", &env, first_tab_folders(Some(&home), None)),
+            "only the home folder"
+        );
+        assert!(!named_program_missing_in(word, &env[1..], None) && named_program_missing_in(word, &env[1..], both()));
+        assert!(!named_program_missing_in(word, &env[..1], both()), "no PATHEXT: not sure");
+        let unc = Path::new(r"\\nohost-qz\share\folder");
+        let gone = d.join("no-such-folder");
+        let file = launch.join("sub").join("here.cmd");
+        for (launch_of, home_of, why) in [
+            (None, Some(home.as_path()), "the folder the window was started in cannot be read"),
+            (Some(unc), Some(home.as_path()), "a launch folder on another machine"),
+            (Some(launch.as_path()), Some(unc), "a home folder on another machine"),
+            (Some(gone.as_path()), Some(home.as_path()), "a launch folder that is not there"),
+            (Some(launch.as_path()), Some(gone.as_path()), "a home folder that is not there"),
+            (Some(file.as_path()), None, "a file where the folder should be"),
+            (Some(Path::new(r"sub")), None, "a launch folder without a drive letter"),
+            (Some(Path::new(r"\sub")), None, "a launch folder without a drive letter"),
+        ] {
+            assert_eq!(first_tab_folders(launch_of, home_of), None, "{why}");
+            assert!(!named_program_missing_in(word, &env, first_tab_folders(launch_of, home_of)), "{why}: not sure");
+        }
+        let own = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/updater.rs")).unwrap();
+        let own = own.split("#[cfg(test)]").next().unwrap();
+        assert!(
+            own.contains(
+                "named_program_missing_in(program, env, first_tab_folders(launch.as_deref(), home.as_deref()))"
+            ) && own.contains("let launch = std::env::current_dir().ok();")
+                && own.contains("let home = crate::config::home_folder().map(std::path::PathBuf::from);"),
+            "the question is asked with the folder the window was started in and the home folder"
+        );
+        let config = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/config.rs")).unwrap();
+        let config = config.replace("\r\n", "\n");
+        let start = &config[config.find("pub fn start_folder(").unwrap()..];
+        let start = &start[..start.find("\n}\n").unwrap()];
+        assert!(
+            start.matches("Some(h.to_string())").count() == 2
+                && start.contains("_ => Some(cwd),")
+                && !start.contains("Some(root"),
+            "the first tab gets the home folder or the launch folder and no third one: {start}"
+        );
+        haetty_testkit::remove_dir_all(&d);
+    }
+
+    #[cfg(windows)]
+    #[test]
     fn a_named_program_is_missing_only_when_the_daemon_s_own_lookup_finds_nothing_for_a_bare_name() {
         let d = haetty_testkit::run_dir("update-named-lookup");
         let (bin, sub) = (d.join("bin"), d.join("bin").join("sub"));
@@ -1270,18 +1395,14 @@ mod tests {
         }
         assert!(!named_program_missing("folder", &env), "something of that name is there: not sure");
         assert!(!named_program_missing("noext", &env), "a file without an ending is there: not sure");
-        for unsure in [
-            r"sub\nosuch-qz",
-            r".\nosuch-qz",
-            "sub/nosuch-qz",
-            "C:nosuch-qz",
-            r"\nosuch-qz.exe",
-            r"\\nohost-qz\share\nosuch-qz.exe",
-            "",
-        ] {
+        for unsure in ["C:nosuch-qz", r"\nosuch-qz.exe", r"\\nohost-qz\share\nosuch-qz.exe", ""] {
             assert!(
                 !named_program_missing(unsure, &env),
-                "{unsure:?}: tried from the daemon's folder or drive, or on a machine that may not answer"
+                "{unsure:?}: tried from a drive's own folder or root, or on a machine that may not answer"
+            );
+            assert!(
+                !named_program_missing_in(unsure, &env, Some(vec![bin.clone()])),
+                "{unsure:?}: no folder decides it"
             );
         }
         let at = |rest: &str| bin.join(rest).display().to_string();

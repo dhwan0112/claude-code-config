@@ -9,8 +9,18 @@ in three places, the first three points:
   says `'lisst' is no haetty subcommand and no program of that name was found`, names a subcommand one or two
   letters away, and ends with exit code 2. On Linux and macOS the window opens and closes as before.
   The same for a whole path with a drive letter that leads to nothing (`haetty C:\tools\nosuch.exe`: `no program
-  named 'C:\tools\nosuch.exe' was found`). A relative path and a path on another machine open the window as
-  before, and a start that fails there is counted.
+  named 'C:\tools\nosuch.exe' was found`), and for a relative path with a folder part (`.\tools\nosuch.cmd`,
+  `sub\nosuch`) when nothing is there under the folder the window is started in nor under your home folder, the two
+  folders the first tab can start in. A path on another machine, `\x.exe` and `C:x` open the window as before, and
+  a start that fails there is counted.
+- **Changed (Windows): a program given as a relative path with a folder part is looked for from the folder its tab
+  starts in.** It used to be looked for from the folder the daemon had been started in, whatever the tab's folder
+  was, so `haetty .\tools\x.cmd` worked or failed depending on where the daemon had been started.
+  **A start that only worked because the daemon's folder happened to hold the file no longer starts.** One case
+  to know: a window not started from a terminal opens its first tab in your home folder (`start-folder` `auto`), so a
+  shortcut with a "Start in" folder and a relative program now looks under the home folder; give such a shortcut
+  the whole path. A bare name (the search path) and a whole path are found as before; `\x.exe` and `C:x` are still
+  tried from the daemon's folder and drive.
 - **New: `haetty help [SUBCOMMAND]` and `haetty version`.** A program called `help` or `version` is run with
   `haetty -- help`.
 - **Changed: a first word that begins with `-` and is no option is an error** (`unknown option -x`, exit code 2); it
@@ -30,7 +40,8 @@ in three places, the first three points:
   made, the folder is gone), and a new version that can open no tab at all must stay counted, also when it is
   started as `haetty claude`.
 - Where the window cannot be sure, the start is counted as before: on Linux and macOS (the lookup there was not read),
-  for a program given with a folder, for `claude` and `haetty` (the daemon looks in one more folder, which holds those
+  for `\x.exe`, `C:x` and a path on another machine, for a relative path when one of the two folders has no drive
+  letter or is not there or the file is under one of them, for `claude` and `haetty` (the daemon looks in one more folder, which holds those
   two), when the window has no search path of its own to send or that path has an entry that is no whole path (the
   daemon looks from its own folder there; an empty entry, as in a path that ends with `;`, is passed over), and when
   something of that name is there that is no plain file (a Store app's alias, a folder). A wrong guess on that side

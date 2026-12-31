@@ -35,7 +35,7 @@ impl Console {
 
     pub fn start(&self, spec: &CommandSpec) -> io::Result<Piped> {
         let env = merged_env(&spec.env);
-        let program = resolve_program(&spec.program, &env)?;
+        let program = resolve_program_in(&spec.program, &env, spec.cwd.as_deref())?;
         let _alone = crate::starting();
         let (mut in_r, mut in_w) = pipe()?;
         let (mut out_r, mut out_w) = pipe()?;
