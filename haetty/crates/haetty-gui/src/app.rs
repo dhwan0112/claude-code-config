@@ -1046,7 +1046,8 @@ impl Win {
         let attach = attach.filter(|s| !detached.iter().any(|d| d.id == s.id));
         if p.explicit || (detached.is_empty() && missing.is_empty() && attach.is_none()) {
             if let Err(e) = self.open_tab(None) {
-                crate::updater::named_program_failed(p.explicit, &e);
+                let sent = self.session_env(&self.command.0);
+                crate::updater::named_program_failed(p.explicit, &e, &self.command.0, &sent);
                 return Err(e);
             }
         }

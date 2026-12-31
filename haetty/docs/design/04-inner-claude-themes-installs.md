@@ -360,9 +360,11 @@
   any version since 0.11.0, does not roll back either. The mark therefore means "this start was no failure of the new
   version", not only "its window came up". A second end is the caller's mistake and no failure of the version: this
   call's command line named a program (`haetty PROGRAM ...`; a mistyped subcommand or `haetty list --help` is that
-  too, and `haetty ssh HOST` names `ssh`), and the daemon answered that it could not start it. That start is taken
-  back from the count as well, and the window ends with exit code 1 as before. The test is those two facts and
-  nothing wider: a first tab that fails with the default shell or with the config file's program counts, and so does
+  too, and `haetty ssh HOST` names `ssh`), the daemon answered that it could not start it, and the window finds no
+  such program with the daemon's own lookup (Windows; where it cannot be sure, and on other platforms, the start
+  counts). That start is taken back from the count as well, and the window ends with exit code 1 as before. The test
+  is those three facts and nothing wider: a named program that exists and cannot be started counts, a first tab that
+  fails with the default shell or with the config file's program counts, and so does
   a named program that started and ended within 20 s. Nothing else writes the mark early or takes a start back: a
   start that ends before it reaches the daemon, on any other connection error, or within 20 s after its window came
   up counts as before. When the count or the mark cannot be written, the text says that a rollback may follow, and

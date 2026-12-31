@@ -11,7 +11,7 @@ mod win;
 
 pub use serial::{starting, SpawnSerial, Starting};
 #[cfg(windows)]
-pub use win::{job_processes, Console, ConsoleProgram, Piped};
+pub use win::{job_processes, resolve_program, Console, ConsoleProgram, Piped};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PtySize {

@@ -26,13 +26,40 @@ subcommands added since (`orch`, `transfer`, `program-hook`).
 
 A start that ends because the program named on this call's command line could not be started is taken back from the
 count (`updater::named_program_failed`, called from `start_tabs`; `state::forgive_start`, the same step as for a start
-that an older daemon refused, without the `up` mark, which the window has written by then). The rule is two facts:
+that an older daemon refused, without the `up` mark, which the window has written by then). The rule is three facts
+(two in the first commit; the third after the independent read, below):
 
-- this call's command line had a program word (`Options.explicit_program`), and
-- the daemon's answer begins with `haetty_daemon::CANNOT_START`, which only a program that could not be started gives.
+- this call's command line had a program word (`Options.explicit_program`),
+- the daemon's answer begins with `haetty_daemon::CANNOT_START`, and
+- the window itself finds no such program, with the daemon's own lookup (`updater::named_program_missing`).
 
 `haetty ssh HOST` sets the same mark, and its program is `ssh`. So a window for a host on a machine that has no `ssh`
 program is not counted either: that call asked for a program which is not there.
+
+### The third fact (after the independent read, 2026-12-31)
+
+The first commit said that only a program that could not be started gives `CANNOT_START`. That was wrong the
+dangerous way round: `launch` puts those words before every error of `Session::spawn`, so also when ConPTY cannot be
+loaded, `CreatePseudoConsole` fails, the tab's folder is gone, or on Linux `openpty` fails. A new version that can
+open no tab at all, started as `haetty claude` or `haetty ssh HOST`, would then never be counted, and with no window
+there is no panel to press Roll back in. So the window asks one more thing before it takes the start back: does the
+program exist?
+
+- It asks with the daemon's own function (`haetty_pty::resolve_program`, made public; Windows), not with
+  `newtab::program_found`, which tries `.exe`, `.cmd` and `.bat` only and would call `more.com` missing.
+- It asks with the environment it sent to the daemon for that tab (`session_env`): the daemon lays that over its own
+  and looks the program up in the result, so with a `PATH` and a `PATHEXT` of the window's own both look in the same
+  places with the same endings.
+- Only for a bare name. A name with a folder part is tried by the daemon from its own current folder, which the
+  window does not know.
+- Not sure means counted, as before this branch: no `PATH` or `PATHEXT` in what the window sent (the daemon would use
+  its own); `claude` and `haetty` (for a tab with Claude Code's integration the daemon puts its own folder with
+  those two programs before the search path); something of that name on the search path that is no
+  plain file, such as a Store app's alias or a folder; and every platform but Windows, where the lookup is inside the
+  pty library and was not read. A wrong guess here is one more rollback. The other wrong guess would be a version
+  nobody can leave.
+- The lookup walks the search path once more at a start that has already failed; a slow network folder on it makes
+  that end later, not differently.
 
 Everything else about such a call is as it was: no usable window, the error in the log (and in the message where
 `fatal` shows one), exit code 1.
@@ -50,9 +77,9 @@ Everything else about such a call is as it was: no usable window, the error in t
 ## The other side
 
 A new version whose only fault is that it cannot start a program named on the command line is no longer rolled back
-by such a start, for example for somebody who always starts through a shortcut `haetty claude`. A start without a
-named program still counts, and Roll back in the panel is there in a window that does open. The rule could be
-narrowed further (forgive only when the window itself cannot find the program either); that is not done here.
+by such a start. That held for the first commit and was too wide (above): with the third fact a version that cannot
+start a program which exists is counted however it is started, and what is forgiven is only a name that leads to no
+program. On Linux and macOS nothing is forgiven yet, so `haetty lisst` in the first 20 seconds still rolls back there.
 
 ## Checked on Windows
 

@@ -562,8 +562,42 @@ pub fn refused_start(
     refused_for_protocol(e).then(|| take_back_start(dir, me, this))
 }
 
-pub fn named_program_not_started(named: bool, error: &str) -> bool {
-    named && error.starts_with(haetty_daemon::CANNOT_START)
+pub fn named_program_not_started(named: bool, error: &str, missing: bool) -> bool {
+    named && missing && error.starts_with(haetty_daemon::CANNOT_START)
+}
+
+#[cfg(windows)]
+pub fn named_program_missing(program: &str, env: &[(String, String)]) -> bool {
+    use std::ffi::{OsStr, OsString};
+    let value = |key: &str| env.iter().find(|(k, v)| k.eq_ignore_ascii_case(key) && !v.is_empty()).map(|(_, v)| v);
+    let name = Path::new(program);
+    let bare = name.components().count() == 1 && !name.is_absolute();
+    let (Some(path), Some(exts)) = (value("PATH"), value("PATHEXT")) else { return false };
+    let stem = name.file_stem().map(|n| n.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+    if !bare || haetty_cc::settings::is_claude(program) || ["claude", "haetty"].contains(&stem.as_str()) {
+        return false;
+    }
+    let sent: Vec<(OsString, OsString)> = env.iter().map(|(k, v)| (k.into(), v.into())).collect();
+    let not_found = haetty_pty::resolve_program(OsStr::new(program), &sent)
+        .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound);
+    let something_there = || {
+        std::env::split_paths(path).any(|dir| {
+            let plain = dir.join(name);
+            std::iter::once(plain.clone().into_os_string())
+                .chain(exts.split(';').filter(|e| !e.is_empty()).map(|e| {
+                    let mut with = plain.clone().into_os_string();
+                    with.push(e);
+                    with
+                }))
+                .any(|candidate| std::fs::symlink_metadata(&candidate).is_ok())
+        })
+    };
+    not_found && !something_there()
+}
+
+#[cfg(not(windows))]
+pub fn named_program_missing(_program: &str, _env: &[(String, String)]) -> bool {
+    false
 }
 
 fn forgive_named_program(dir: &Path, me: &str, this: Option<state::Proc>) -> Counted {
@@ -574,8 +608,8 @@ fn forgive_named_program(dir: &Path, me: &str, this: Option<state::Proc>) -> Cou
     }
 }
 
-pub fn named_program_failed(named: bool, error: &str) {
-    if !named_program_not_started(named, error) {
+pub fn named_program_failed(named: bool, error: &str, program: &str, env: &[(String, String)]) {
+    if !named_program_not_started(named, error, named && named_program_missing(program, env)) {
         return;
     }
     let Some(me) = my_name(&form()) else { return };
@@ -787,8 +821,9 @@ pub fn still_running(
 mod tests {
     use super::{
         asked_by_a_window, daemon_version, ended_within, forgive_named_program, is_haetty, is_running, layout,
-        named_program_not_started, newer_current, no_daemon_for_this_version, older_daemon, older_daemon_text,
-        refused_start, restart_wait, roll_back, state, still_running, this_process, Counted, Form, Older, RESTART_WAIT,
+        named_program_missing, named_program_not_started, newer_current, no_daemon_for_this_version, older_daemon,
+        older_daemon_text, refused_start, restart_wait, roll_back, state, still_running, this_process, Counted, Form,
+        Older, RESTART_WAIT,
     };
     use haetty_proto::client::ConnectError;
     use haetty_proto::{SessionInfo, SessionState};
@@ -1138,11 +1173,71 @@ mod tests {
     fn only_a_program_named_on_the_command_line_that_the_daemon_could_not_start_is_the_callers_mistake() {
         const WHY: &str = "cannot start \"list\": program not found";
         assert!(WHY.starts_with(haetty_daemon::CANNOT_START));
-        assert!(named_program_not_started(true, WHY));
-        assert!(!named_program_not_started(false, WHY), "the default shell or the program of the config file");
+        assert!(named_program_not_started(true, WHY, true));
+        assert!(!named_program_not_started(false, WHY, true), "the default shell or the program of the config file");
         for other in ["no answer from the daemon", "denied: create", "daemon connection: broken pipe", "list", ""] {
-            assert!(!named_program_not_started(true, other), "{other}");
+            assert!(!named_program_not_started(true, other, true), "{other}");
         }
+        for broken in [
+            "cannot start \"claude\": CreatePseudoConsole: The parameter is incorrect. (os error 87)",
+            "cannot start \"ssh\": conpty.dll could not be loaded",
+            "cannot start \"pwsh\": The directory name is invalid. (os error 267)",
+            "cannot start \"sh\": openpty: Too many open files (os error 24)",
+            WHY,
+        ] {
+            assert!(broken.starts_with(haetty_daemon::CANNOT_START));
+            assert!(
+                !named_program_not_started(true, broken, false),
+                "{broken}: the window finds the program, or cannot say: a version that opens no tab stays counted"
+            );
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_named_program_is_missing_only_when_the_daemon_s_own_lookup_finds_nothing_for_a_bare_name() {
+        let d = haetty_testkit::run_dir("update-named-lookup");
+        let (bin, sub) = (d.join("bin"), d.join("bin").join("sub"));
+        std::fs::create_dir_all(&sub).unwrap();
+        for file in ["there.cmd", "more.com", "tool.exe", "noext"] {
+            std::fs::write(bin.join(file), "").unwrap();
+        }
+        std::fs::create_dir_all(bin.join("folder.exe")).unwrap();
+        let var = |k: &str, v: &str| (k.to_string(), v.to_string());
+        let path = format!("{};{}", d.join("nowhere").display(), bin.display());
+        let env = vec![var("Path", &path), var("PATHEXT", ".COM;.EXE;.BAT;.CMD"), var("OTHER", "x")];
+        for missing in ["nosuch-qz", "list", "help", "noext.txt"] {
+            assert!(named_program_missing(missing, &env), "{missing}");
+        }
+        for found in ["there", "there.cmd", "THERE", "more", "tool", "tool.exe"] {
+            assert!(!named_program_missing(found, &env), "{found}: the daemon finds it, so the failure is another one");
+        }
+        assert!(!named_program_missing("folder", &env), "something of that name is there: not sure");
+        assert!(!named_program_missing("noext", &env), "a file without an ending is there: not sure");
+        for unsure in
+            [r"sub\nosuch-qz", r".\nosuch-qz", "sub/nosuch-qz", r"C:\nowhere-qz\nosuch-qz.exe", "C:nosuch-qz", ""]
+        {
+            assert!(!named_program_missing(unsure, &env), "{unsure:?}: a path is tried from the daemon's folder");
+        }
+        for own in ["claude", "claude.exe", "Claude.EXE", "haetty", "HAETTY.exe", "claude.cmd"] {
+            assert!(!named_program_missing(own, &env), "{own}: the daemon looks in one more folder, which holds both");
+        }
+        let no_path = vec![var("PATHEXT", ".COM;.EXE;.BAT;.CMD")];
+        let no_exts = vec![var("PATH", &path)];
+        let empty = vec![var("PATH", ""), var("PATHEXT", ".EXE")];
+        for (env, why) in [(&no_path, "no PATH"), (&no_exts, "no PATHEXT"), (&empty, "an empty PATH")] {
+            assert!(!named_program_missing("nosuch-qz", env), "{why}: the daemon would use its own");
+        }
+        assert!(named_program_not_started(true, "cannot start \"nosuch-qz\": nosuch-qz not found on PATH", true));
+        haetty_testkit::remove_dir_all(&d);
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn where_the_lookup_was_not_read_no_named_program_is_called_missing() {
+        let env = vec![("PATH".to_string(), "/nonexistent-qz".to_string())];
+        assert!(!named_program_missing("nosuch-qz", &env));
+        assert!(!named_program_not_started(true, "cannot start \"nosuch-qz\": No such file", false));
     }
 
     #[test]
@@ -1163,7 +1258,7 @@ mod tests {
     fn a_first_tab_that_fails_without_a_named_program_still_counts_as_a_failed_start() {
         let d = haetty_testkit::run_dir("update-own-program");
         watched(&d);
-        assert!(!named_program_not_started(false, "cannot start \"pwsh\": program not found"));
+        assert!(!named_program_not_started(false, "cannot start \"pwsh\": program not found", true));
         assert!(state::fail_start(&d, NEWER, ONE), "the fatal end gives the record up and keeps the count");
         assert_eq!(state::begin_start(&d, NEWER, Some(TWO), NOW, dead), rolled_back());
         watched(&d);
@@ -1180,11 +1275,17 @@ mod tests {
     fn the_first_tab_is_the_only_place_that_asks_whether_the_named_program_failed() {
         let app = production("app.rs");
         assert_eq!(callers(&app, "updater::named_program_failed("), ["start_tabs"]);
-        assert_eq!(app.matches("crate::updater::named_program_failed(p.explicit, &e)").count(), 1);
+        assert_eq!(app.matches("crate::updater::named_program_failed(").count(), 1);
+        assert!(
+            app.contains("let sent = self.session_env(&self.command.0);")
+                && app.contains("crate::updater::named_program_failed(p.explicit, &e, &self.command.0, &sent);"),
+            "asked with the program and the environment that were sent to the daemon"
+        );
+        assert_eq!(app.matches("env: self.session_env(&spec.program),").count(), 1, "what a new tab is sent with");
         let body = &app[app.find("fn start_tabs(").unwrap()..];
         let body = &body[..body.find("\n    }\n").unwrap()];
         let named = body.find("if p.explicit || ").unwrap();
-        let asked = body.find("crate::updater::named_program_failed(p.explicit, &e)").unwrap();
+        let asked = body.find("crate::updater::named_program_failed(").unwrap();
         let fallback = body.find("if self.tabs.is_empty() {").unwrap();
         assert!(named < asked && asked < fallback, "the tab opened because a program was named");
         let own = production("updater.rs");
