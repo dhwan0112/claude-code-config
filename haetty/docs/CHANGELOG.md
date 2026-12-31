@@ -1,5 +1,20 @@
 # Changelog
 
+## After 0.13.0, on `windows/2026-12-31-ssh-no-terminal`, not on `main`: an ssh that cannot ask ends with the reason (Windows)
+
+**Fixed, Windows:** `haetty task new`, `handoff` and `wait worker` with `--host`, started where no terminal is (a hook,
+an MCP server, Claude Code's tools, a brief through a pipe), waited for ever when `ssh` wanted a password, a passphrase
+or a yes to a new host key: it asked in a console nobody sees. Now `ssh` gets `BatchMode` there and ends, and haetty
+says what to do: a key in ssh-agent, the shell of a haetty tab, or `ssh HOST` once in a tab. The same for `remote
+install` with its input handed over and its output redirected. A jump host's `ssh` can still ask there, so the first
+`ssh` of each command ends after 60 seconds, and for `wait worker` when `--timeout` is over. In a tab `ssh` asks as
+before. If `SSH_ASKPASS` is set with `SSH_ASKPASS_REQUIRE=force`, or `prefer` and `DISPLAY`, your own dialog is still
+used. Linux is as before.
+
+**Changed:** a host that only takes a password can be used with these commands from a tab only; without a terminal they
+waited for ever before. A remote link that stops at the host key now says "the host key is not the known one, or not
+known yet".
+
 ## After 0.13.0, on `local/2026-12-31-console-prompts`, not on `main`: commands that ask are answered on Windows
 
 **Fixed, Windows release builds:** `haetty remote install`, `haetty tailnet allow` and `deny` show their plan and take
@@ -27,10 +42,6 @@ copied, no folder made); a transfer without a question runs as before.
   handed over) is read from the same console as that shell, which does not wait. Run it in a tab.
 - `haetty remote check` in a tab has no time limit any more: when the other side takes the connection and never
   answers, it waits until you end it.
-- `haetty task new`, `handoff` and `wait worker` with `--host`, started without a terminal as their input, let `ssh`
-  ask in a console nobody sees: from a hook, an MCP server or Claude Code, and also in a tab when the brief comes
-  through a pipe. With a host that needs a password they wait for ever, and `--timeout` does not end them. As before
-  this change; use a key in ssh-agent.
 - From a Windows PowerShell outside haetty, an Enter handed over through a pipe with `> $null` changes nothing, and no
   reason is shown.
 - While the daemon is still another version than the window, or its console `haetty.exe` is missing, the tabs above

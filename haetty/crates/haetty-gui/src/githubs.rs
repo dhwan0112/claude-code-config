@@ -407,11 +407,11 @@ impl Tree {
 }
 
 #[cfg(windows)]
-struct Tree(Option<std::os::windows::io::OwnedHandle>);
+pub(crate) struct Tree(Option<std::os::windows::io::OwnedHandle>);
 
 #[cfg(windows)]
 impl Tree {
-    fn of(child: &std::process::Child) -> Tree {
+    pub(crate) fn of(child: &std::process::Child) -> Tree {
         use std::os::windows::io::{AsRawHandle as _, FromRawHandle as _, OwnedHandle};
         use windows_sys::Win32::System::JobObjects::{AssignProcessToJobObject, CreateJobObjectW};
         // SAFETY: plain Win32 calls; the new job's handle is owned from its creation on and the child's is open while
@@ -427,7 +427,7 @@ impl Tree {
         }
     }
 
-    fn end(&self) {
+    pub(crate) fn end(&self) {
         use std::os::windows::io::AsRawHandle as _;
         use windows_sys::Win32::System::JobObjects::TerminateJobObject;
         if let Some(job) = &self.0 {

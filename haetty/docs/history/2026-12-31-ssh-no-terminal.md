@@ -1,0 +1,55 @@
+# 2026-12-31: an ssh that cannot ask ends with the reason (Windows)
+
+Branch `windows/2026-12-31-ssh-no-terminal`, on `windows/2026-12-31-console-prompts` (`23918991`). Approved by the
+person on 2026-12-31 (waiting item 154: ssh in a hidden console ends with a reason instead of asking there; a push of
+this branch, not a merge to `main`). No protected path is touched; `asks.rs` and the Linux path are as before.
+
+## What was wrong
+
+haetty started without a terminal (hook, MCP server, Claude Code's tools, a pipe as the input) has no console on
+Windows, so the `ssh` of `task new`, `handoff` and `wait worker` with `--host` got a hidden one and asked there for
+ever. `wait worker --timeout` was looked at only between two ssh runs.
+
+## What changed
+
+- `remote_install::ssh_with`: an ssh that got a hidden console gets `-oBatchMode=yes`, unless the person's own askpass
+  dialog can answer.
+- The first ssh of a command ends after 60 s there, for `wait worker` also when `--timeout` is over; later ones have no
+  limit. The jump's ssh ends with it (a job object, `githubs::Tree`).
+- One line after ssh's own says what to do. `bridges::verdict` says "or not known yet" for a host key.
+
+## Measured with Windows' own ssh.exe (OpenSSH_for_Windows_9.5p2)
+
+Against the test listener of `scripts/e2e/windows/sshd.ps1` (Git's sshd on 127.0.0.1, keys made for the run), each ssh
+with `CREATE_NO_WINDOW`, looked at after 6 s:
+
+| Case | Without BatchMode | With BatchMode |
+| --- | --- | --- |
+| key without a passphrase | not run | works (0.2 s) |
+| key with a passphrase, no agent | still waiting | exit 255, "Permission denied (publickey)" (0.1 s) |
+| host key not known yet, or changed | not known yet: still waiting; changed: not run | exit 255, "Host key verification failed" |
+| `-J` to a jump host whose key has a passphrase | not run | still waiting: BatchMode is not handed on |
+| askpass, `SSH_ASKPASS_REQUIRE=force` | the dialog answers | the dialog is not used, exit 255 |
+| askpass, `prefer`, no `DISPLAY` | still waiting | not run |
+| askpass, `prefer`, `DISPLAY` set | the dialog answers | not run |
+| askpass without `SSH_ASKPASS_REQUIRE`, `DISPLAY` set or not | still waiting | not run |
+
+## Where it differs from the approved design, and why
+
+- `prefer` counts as a dialog only with `DISPLAY` set; the design had it without that condition. Without `DISPLAY` ssh
+  asks on the hidden console (table above).
+- With a dialog there is no 60 s limit, which the design did not say: the person may be typing, and nothing is asked
+  out of sight.
+
+## Choices made
+
+- The limit ends the whole job also for the BatchMode probes of `--host pool`, which use the same function; before, a
+  jump's ssh ran on after a probe's limit.
+- An ssh is taken for hidden by what `without_console_window` returned, not by where haetty was started: that call
+  decides whether anybody can see a question.
+- A changed host key: haetty shows ssh's last line, not its first, which is a row of `@`.
+
+## Not checked
+
+A security key (touch, PIN) with BatchMode, and a real remote machine: `docs/person-checks.md` 47.
+A password login was not measured with the real ssh.exe: the listener takes none; the script's fake ssh stands for it.

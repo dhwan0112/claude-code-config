@@ -1272,8 +1272,10 @@ $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File tab-programs.ps1 -F
 - A tab is read with `haetty screen` (`observe-new-tabs = true`).
 - In the first tab's cmd, `haetty remote check`, `handoff --host` and `wait worker --host` are typed twice: as they are,
   where the password must be asked and read in the tab, and with `< NUL`, where nothing may be asked in the tab and no
-  answer taken. `remote check` must then end by itself; the other two wait at a hidden question (a known problem), so
-  the script ends their fake ssh by its process handle.
+  answer taken. All three must then end by themselves with the reason and leave no ssh. The fake refuses when it is
+  given BatchMode and asks otherwise. The same with `task new --brief -` from a pipe, and with the host `test-j`,
+  whose fake ssh starts a second one without BatchMode that asks, as the ssh of a jump host does: `wait worker
+  --timeout 5` ends after 5 s and `handoff` after 60 s, both programs with it.
 - At its end the script checks that no program of its run is left, the release server included.
 - The last part points `bin\haetty.path` at another program, then removes the console `haetty.exe`: the tabs must stay
   empty, start no install, take no answer and show no message box (visible windows of other processes on the quiet

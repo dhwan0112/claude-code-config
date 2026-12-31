@@ -267,7 +267,7 @@ mod tests {
     }
 
     fn answer(code: i32, out: &str, err: &str) -> Answer {
-        Answer { code, out: out.into(), err: err.into() }
+        Answer { code, out: out.into(), err: err.into(), unasked: false }
     }
 
     const SELF: &str = r#"{"self":true,"version":"x","load1":0.5,"cpus":4,"mem_available":8589934592,"workers":[{"task":"t1","state":"running","seen":"alive"},{"task":"t0","state":"verified","seen":"alive"}]}"#;

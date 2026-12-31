@@ -368,32 +368,74 @@ pub(crate) struct Answer {
     pub(crate) code: i32,
     pub(crate) out: String,
     pub(crate) err: String,
+    pub(crate) unasked: bool,
 }
 
+pub(crate) const FIRST_LIMIT: Duration = Duration::from_secs(60);
+
 pub(crate) fn ssh(host: &str, cmd: &str, input: Option<&[u8]>) -> Result<Answer, String> {
-    ssh_with(host, cmd, input, &[], None)
+    ssh_with(host, cmd, input, Questions::WhereSeen { first: None })
+}
+
+pub(crate) fn ssh_first(host: &str, cmd: &str, limit: Duration) -> Result<Answer, String> {
+    ssh_with(host, cmd, None, Questions::WhereSeen { first: Some(limit) })
 }
 
 pub(crate) fn ssh_batch(host: &str, cmd: &str, input: Option<&[u8]>, seconds: u64) -> Result<Answer, String> {
-    let connect = format!("-oConnectTimeout={}", seconds.min(30));
-    ssh_with(host, cmd, input, &["-oBatchMode=yes", &connect], Some(Duration::from_secs(seconds.saturating_mul(3))))
+    ssh_with(host, cmd, input, Questions::Never { seconds })
 }
 
-fn ssh_with(
-    host: &str,
-    cmd: &str,
-    input: Option<&[u8]>,
-    options: &[&str],
-    limit: Option<Duration>,
-) -> Result<Answer, String> {
+#[derive(Clone, Copy)]
+enum Questions {
+    Never { seconds: u64 },
+    WhereSeen { first: Option<Duration> },
+}
+
+impl Questions {
+    fn options(self, unasked: bool) -> (Vec<String>, Option<Duration>) {
+        let batch = || "-oBatchMode=yes".to_string();
+        match self {
+            Questions::Never { seconds } => (
+                vec![batch(), format!("-oConnectTimeout={}", seconds.min(30))],
+                Some(Duration::from_secs(seconds.saturating_mul(3))),
+            ),
+            Questions::WhereSeen { first } if unasked => (vec![batch()], first),
+            Questions::WhereSeen { .. } => (vec![], None),
+        }
+    }
+}
+
+fn askpass_answers(var: impl Fn(&str) -> Option<String>) -> bool {
+    let set = |name| var(name).filter(|v| !v.is_empty());
+    let require = set("SSH_ASKPASS_REQUIRE").unwrap_or_default();
+    set("SSH_ASKPASS").is_some()
+        && (require.eq_ignore_ascii_case("force") || require.eq_ignore_ascii_case("prefer") && set("DISPLAY").is_some())
+}
+
+pub(crate) fn unseen_question(host: &str, limit: Duration) -> String {
+    format!(
+        "{host}: no answer within {:.0} s. ssh may be asking where nobody sees it (a jump host?). Try `ssh {host}` in a \
+         tab.",
+        limit.as_secs_f64()
+    )
+}
+
+fn ssh_with(host: &str, cmd: &str, input: Option<&[u8]>, questions: Questions) -> Result<Answer, String> {
     if cfg!(test) {
         panic!("a unit test reached the real ssh");
     }
     let mut c = Command::new("ssh");
+    let hidden = crate::hosts::without_console_window(&mut c);
+    let asks_unseen = matches!(questions, Questions::WhereSeen { .. }) && hidden;
+    let unasked = asks_unseen && !askpass_answers(|name| std::env::var(name).ok());
+    let (options, limit) = questions.options(unasked);
     c.args(crate::hosts::config_args()).args(options).args(["-T", "--", host]).arg(cmd);
-    crate::hosts::without_console_window(&mut c);
     c.stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() }).stdout(Stdio::piped()).stderr(Stdio::piped());
     match limit {
+        Some(limit) if unasked => {
+            let a = run_until(c, host, input, limit)?.ok_or_else(|| unseen_question(host, limit))?;
+            Ok(Answer { unasked, ..a })
+        }
         Some(limit) => run_limited(c, host, input, limit),
         None => {
             let mut child = c.spawn().map_err(|e| format!("{host}: ssh: {e}"))?;
@@ -405,6 +447,7 @@ fn ssh_with(
                 code: o.status.code().unwrap_or(-1),
                 out: String::from_utf8_lossy(&o.stdout).into_owned(),
                 err: String::from_utf8_lossy(&o.stderr).into_owned(),
+                unasked,
             })
         }
     }
@@ -424,8 +467,14 @@ fn drain(which: usize, r: Option<impl std::io::Read + Send + 'static>, tx: std::
     });
 }
 
-pub(crate) fn run_limited(mut c: Command, who: &str, input: Option<&[u8]>, limit: Duration) -> Result<Answer, String> {
+pub(crate) fn run_limited(c: Command, who: &str, input: Option<&[u8]>, limit: Duration) -> Result<Answer, String> {
+    run_until(c, who, input, limit)?.ok_or_else(|| format!("{who}: no answer in {:.0} s", limit.as_secs_f64()))
+}
+
+fn run_until(mut c: Command, who: &str, input: Option<&[u8]>, limit: Duration) -> Result<Option<Answer>, String> {
     let mut child = c.spawn().map_err(|e| format!("{who}: {e}"))?;
+    #[cfg(windows)]
+    let tree = crate::githubs::Tree::of(&child);
     if let (Some(bytes), Some(mut si)) = (input, child.stdin.take()) {
         let _ = si.write_all(bytes);
     }
@@ -437,9 +486,11 @@ pub(crate) fn run_limited(mut c: Command, who: &str, input: Option<&[u8]>, limit
         match child.try_wait() {
             Ok(Some(st)) => break st.code().unwrap_or(-1),
             Ok(None) if t0.elapsed() >= limit => {
+                #[cfg(windows)]
+                tree.end();
                 let _ = child.kill();
                 let _ = child.wait();
-                return Err(format!("{who}: no answer in {:.0} s", limit.as_secs_f64()));
+                return Ok(None);
             }
             Ok(None) => std::thread::sleep(Duration::from_millis(20)),
             Err(e) => return Err(format!("{who}: {e}")),
@@ -454,11 +505,12 @@ pub(crate) fn run_limited(mut c: Command, who: &str, input: Option<&[u8]>, limit
         }
     }
     let [out, err] = parts;
-    Ok(Answer {
+    Ok(Some(Answer {
         code,
         out: String::from_utf8_lossy(&out).into_owned(),
         err: String::from_utf8_lossy(&err).into_owned(),
-    })
+        unasked: false,
+    }))
 }
 
 pub fn ssh_own_failure(code: i32, err: &str) -> bool {
@@ -572,7 +624,7 @@ pub fn first_error_line(err: &str) -> String {
 fn failed(host: &str, what: &str, a: &Answer) -> String {
     let why = first_error_line(&a.err);
     let why = if why.is_empty() { String::new() } else { format!(": {why}") };
-    format!("{host}: {what} failed (exit {}){why}", a.code)
+    format!("{host}: {what} failed (exit {}){why}{}", a.code, crate::hostrun::unasked_advice(host, a, ""))
 }
 
 fn step(host: &str, what: &str, cmd: &str, input: Option<&[u8]>) -> Result<Answer, String> {
@@ -668,7 +720,7 @@ pub fn run(
     }
     let k = Kind::of(set.shell);
     let probed = match k {
-        Kind::Posix => match ssh(host, SYSTEM, None) {
+        Kind::Posix => match ssh_first(host, SYSTEM, FIRST_LIMIT) {
             Ok(a) if a.code == 0 => {
                 let u = parse_uname(&a.out);
                 if let Some(r) = refusal(host, &u) {
@@ -681,7 +733,7 @@ pub fn run(
             Ok(a) => return fail(out, 1, format!("{}; {}", failed(host, "uname -sm", &a), win::shell_maybe(host))),
             Err(e) => return fail(out, 1, e),
         },
-        Kind::Windows => match ssh(host, &win::command(&win::probe()), None) {
+        Kind::Windows => match ssh_first(host, &win::command(&win::probe()), FIRST_LIMIT) {
             Ok(a) if a.code == 0 => {
                 let p = win::parse_probe(&a.out);
                 if let Some(r) = win::refusal(host, &p) {
@@ -775,6 +827,51 @@ mod tests {
         let e = run_limited(hanging, "p", None, Duration::from_millis(300)).unwrap_err();
         assert!(e.starts_with("p: no answer in"), "{e}");
         assert!(t0.elapsed() < Duration::from_secs(5), "returned at the limit, not when the pipes closed");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn the_limit_ends_the_ssh_of_a_jump_too() {
+        let dir = haetty_testkit::run_dir("remote-install-jump-limit");
+        let mark = dir.join("later");
+        let line = format!("ping -n 3 127.0.0.1 >nul & echo x>\"{}\"", mark.display());
+        let mut c = Command::new("cmd.exe");
+        std::os::windows::process::CommandExt::raw_arg(
+            &mut c,
+            format!("/d /s /c \"cmd.exe /d /s /c \"{line}\" & rem\""),
+        );
+        c.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        assert!(run_until(c, "p", None, Duration::from_millis(700)).unwrap().is_none());
+        std::thread::sleep(Duration::from_secs(4));
+        let ran_on = mark.exists();
+        haetty_testkit::remove_dir_all(&dir);
+        assert!(!ran_on, "the program that the ended one had started ran on");
+    }
+
+    #[test]
+    fn an_ssh_whose_questions_nobody_sees_is_told_to_ask_nothing() {
+        let first = Questions::WhereSeen { first: Some(FIRST_LIMIT) };
+        let later = Questions::WhereSeen { first: None };
+        assert_eq!(first.options(true), (vec!["-oBatchMode=yes".into()], Some(FIRST_LIMIT)));
+        assert_eq!(later.options(true), (vec!["-oBatchMode=yes".into()], None), "a long command has no limit");
+        assert_eq!(first.options(false), (vec![], None), "a tab, or a system with /dev/tty: ssh asks and waits");
+        let probe = (vec!["-oBatchMode=yes".into(), "-oConnectTimeout=8".into()], Some(Duration::from_secs(24)));
+        assert_eq!(Questions::Never { seconds: 8 }.options(false), probe);
+    }
+
+    #[test]
+    fn a_dialog_of_the_person_s_own_still_answers() {
+        let env = |set: &[(&str, &str)]| {
+            let set: Vec<(String, String)> = set.iter().map(|(n, v)| (n.to_string(), v.to_string())).collect();
+            askpass_answers(move |name| set.iter().find(|(n, _)| n == name).map(|(_, v)| v.clone()))
+        };
+        let (dialog, shown) = (("SSH_ASKPASS", "ask.exe"), ("DISPLAY", ":0"));
+        assert!(env(&[dialog, ("SSH_ASKPASS_REQUIRE", "force")]));
+        assert!(env(&[dialog, ("SSH_ASKPASS_REQUIRE", "Prefer"), shown]));
+        assert!(!env(&[dialog, ("SSH_ASKPASS_REQUIRE", "prefer")]), "ssh asks on the console without DISPLAY");
+        assert!(!env(&[dialog, ("SSH_ASKPASS_REQUIRE", "never"), shown]));
+        assert!(!env(&[dialog]) && !env(&[]) && !env(&[("SSH_ASKPASS_REQUIRE", "force")]));
+        assert!(!env(&[("SSH_ASKPASS", ""), ("SSH_ASKPASS_REQUIRE", "force")]));
     }
 
     #[test]
