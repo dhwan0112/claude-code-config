@@ -1187,8 +1187,8 @@ fn an_item_the_llm_added_waits_for_the_persons_approval_and_is_listed_until_then
     sim.run_to(4);
     assert_eq!(starting_ids(&sim.ops_at(0)), vec![q(1)]);
     assert!(starts_of(&sim, q(2)).is_empty());
-    for t in 0..=4 {
-        assert!(sim.held[t].contains(&(q(2), Why::NotApproved)), "tick {t}: {:?}", sim.held[t]);
+    for (t, held) in sim.held[..=4].iter().enumerate() {
+        assert!(held.contains(&(q(2), Why::NotApproved)), "tick {t}: {held:?}");
     }
     assert_eq!(sim.state.item(q(1)).unwrap().status, Status::Done);
     assert!(!sim.state.item(q(2)).unwrap().approved);
@@ -1262,8 +1262,8 @@ fn a_hold_keeps_one_item_back_while_the_rest_of_the_queue_moves() {
     sim.acts = vec![(0, Act::Hold(1)), (8, Act::Unhold(1))];
     sim.run_to(7);
     assert_eq!(starting_ids(&sim.ops_at(0)), vec![q(2), q(3), q(4)]);
-    for t in 0..=7 {
-        assert!(sim.held[t].contains(&(q(1), Why::Held)), "tick {t}: {:?}", sim.held[t]);
+    for (t, held) in sim.held[..=7].iter().enumerate() {
+        assert!(held.contains(&(q(1), Why::Held)), "tick {t}: {held:?}");
     }
     assert!(starts_of(&sim, q(1)).is_empty());
     for n in 2..=4 {

@@ -166,10 +166,7 @@ pub fn breaks(a: Gb, b: Gb, state: &mut State) -> bool {
         *state = State::Default;
         return true;
     }
-    if is_extend(b) || b == Zwj {
-        return false;
-    }
-    true
+    !(is_extend(b) || b == Zwj)
 }
 
 #[cfg(test)]

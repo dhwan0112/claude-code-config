@@ -870,7 +870,7 @@ impl Terminal {
             }
         }
         if l.cells.capacity() > l.cells.len() {
-            l.cells = l.cells.as_slice().to_vec();
+            l.cells = l.cells.to_vec();
         }
         self.sb_bytes += line_bytes(&l);
         self.scrollback.push_back(l);
