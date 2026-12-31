@@ -6,6 +6,9 @@
 `mac-keys = control`, also in the settings under Terminal, brings the Ctrl+Shift keys of Linux and Windows back.
 `keybind` lines apply on top of either.
 
+**Fixed, macOS:** a window closed while maximized came back smaller than its content, which cut off the sidebar and
+the last lines; it now comes back maximized.
+
 **Fixed, macOS:** with a Korean input source the letter shortcuts did nothing, and a Ctrl+letter could reach the program
 as the Hangul on the key.
 

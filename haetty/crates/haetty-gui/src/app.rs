@@ -4147,6 +4147,10 @@ impl ApplicationHandler<UserEvent> for App {
 
     fn window_event(&mut self, el: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
         let Some(win) = self.win.as_mut() else { return };
+        let event = match event {
+            WindowEvent::Resized(_) if cfg!(target_os = "macos") => WindowEvent::Resized(win.window.inner_size()),
+            e => e,
+        };
         if win.pending_start.is_some() && !matches!(event, WindowEvent::ScaleFactorChanged { .. }) {
             match event {
                 WindowEvent::CloseRequested => win.quit = Some(0),
@@ -4184,12 +4188,20 @@ impl ApplicationHandler<UserEvent> for App {
                 win.layout = Layout { cell: win.renderer.cell_metrics(), padding: pad.min, balance: pad.balance };
                 let keep =
                     if win.pending_start.is_some() || win.grid.cols == 0 { win.requested_grid } else { win.grid };
-                let (w, h) = win.layout.window_size(keep.cols, keep.rows);
-                log::info!("scale {scale_factor}: keeping the {}x{} grid, window {w}x{h} px", keep.cols, keep.rows);
-                if let Err(e) = inner_size_writer.request_inner_size(PhysicalSize::new(w, h)) {
-                    log::debug!("window size {w}x{h}: {e}");
-                }
-                let size = PhysicalSize::new(w, h);
+                let zoomed = cfg!(target_os = "macos") && win.window.is_maximized();
+                let size = if zoomed {
+                    let size = win.window.inner_size();
+                    log::info!("scale {scale_factor}: maximized, window {}x{} px", size.width, size.height);
+                    size
+                } else {
+                    let (w, h) = win.layout.window_size(keep.cols, keep.rows);
+                    log::info!("scale {scale_factor}: keeping the {}x{} grid, window {w}x{h} px", keep.cols, keep.rows);
+                    let size = PhysicalSize::new(w, h);
+                    if let Err(e) = inner_size_writer.request_inner_size(size) {
+                        log::debug!("window size {w}x{h}: {e}");
+                    }
+                    size
+                };
                 if win.pending_start.is_some() {
                     win.pending_resized(size);
                     win.start_pending();
