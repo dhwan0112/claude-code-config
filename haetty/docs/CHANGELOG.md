@@ -1,6 +1,6 @@
 # Changelog
 
-## After 0.13.0, on `local/2026-12-31-tab-ctrl-c`, not on `main`: Ctrl+C ends a program in a tab (Windows)
+## After 0.13.0, on `windows/2026-12-31-tab-ctrl-c`, not on `main`: Ctrl+C ends a program in a tab (Windows)
 
 **Fixed: in a cmd or PowerShell tab Ctrl+C did not end a running program** (`ping -t`, a build, a server). haetty's
 daemon was started with Windows' "ignore Ctrl+C" switched on, and every program of its tabs inherited that. In every
@@ -9,6 +9,8 @@ an editor, was not touched, and neither was Git Bash, which switches it off for 
 - Only tabs of a daemon started by the new version have the fix: a daemon that is running already keeps the old state,
   and its tabs with it, until it ends.
 - cmd now asks "Terminate batch job (Y/N)?" after Ctrl+C in a batch file, as in any other terminal.
+- A program started with `start /b` in cmd still does not end with Ctrl+C: cmd itself switches it off for that program
+  (`start /?` says so).
 - Known: haetty has no key that sends Ctrl+Break to a tab.
 - Record `docs/history/2026-12-31-tab-ctrl-c.md`.
 
