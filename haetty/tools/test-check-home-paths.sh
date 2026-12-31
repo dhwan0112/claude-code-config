@@ -40,7 +40,13 @@ judge 0 "shell variable before /home/ passes" '$W/home/projects/repo'
 judge 0 "braced variable before /home/ passes" '${HAETTY_RUN}/home/projects'
 judge 0 "ellipsis placeholder passes" 'C:/Users/... and /home/...'
 printf '/%s/carol/one\n' "$h" > "$d/bad.md"
-"$py" -I tools/check-home-paths.py -- "$d/bad.md" 2>&1 | grep -q "bad.md:1:.*'carol'" && ok "the report names file, line and account" || bad "the report names file, line and account"
+"$py" -I tools/check-home-paths.py -- "$d/bad.md" 2>&1 | grep -q "bad.md:1:.*'carol'" && ok "the report names file, line and account when not this machine's" || bad "the report names file, line and account when not this machine's"
+printf 'C:\\%s\\secretacct\\notes.md\n' "$u" > "$d/own-ascii.md"
+USER=secretacct "$py" -I tools/check-home-paths.py -- "$d/own-ascii.md" > "$d/own-ascii.out" 2>&1
+[ $? = 1 ] && grep -q "own-ascii.md:1: home path with this machine's account name" "$d/own-ascii.out" && ! grep -qi 'secretacct' "$d/own-ascii.out" && ok "this machine's ASCII account name is never printed in the failure message" || { bad "this machine's ASCII account name leaked"; cat "$d/own-ascii.out"; }
+printf 'C:\\%s\\홍길동\\notes.md\n' "$u" > "$d/own-ko.md"
+USER=홍길동 "$py" -I tools/check-home-paths.py -- "$d/own-ko.md" > "$d/own-ko.out" 2>&1
+[ $? = 1 ] && grep -q "own-ko.md:1: home path with this machine's account name" "$d/own-ko.out" && ! grep -q '홍길동' "$d/own-ko.out" && ok "this machine's non-ASCII account name is never printed in the failure message" || { bad "this machine's non-ASCII account name leaked"; cat "$d/own-ko.out"; }
 "$py" -I tools/check-home-paths.py --unknown > /dev/null 2>&1
 [ $? = 2 ] && ok "an unknown option exits 2" || bad "an unknown option exits 2"
 "$py" -I tools/check-home-paths.py > "$d/tree.txt" 2>&1

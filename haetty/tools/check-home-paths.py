@@ -65,13 +65,16 @@ PAT = re.compile(
 )
 
 
-def runtime_pattern():
+def runtime_names():
     raw = (
         Path.home().name,
         os.environ.get("USER", ""),
         os.environ.get("USERNAME", ""),
     )
-    names = {n.strip() for n in raw if len(n.strip()) >= 2} - ALLOW - {"root", "home"}
+    return {n.strip() for n in raw if len(n.strip()) >= 2} - ALLOW - {"root", "home"}
+
+
+def runtime_pattern(names):
     if not names:
         return None
     alt = "|".join(re.escape(n) for n in sorted(names, key=len, reverse=True))
@@ -125,7 +128,7 @@ def target_files(args):
     return out
 
 
-def scan_file(path, rel, dyn_pat):
+def scan_file(path, rel, dyn_pat, own_lower):
     if not path.is_file() or path.is_symlink():
         return []
     raw = path.read_bytes()
@@ -149,7 +152,10 @@ def scan_file(path, rel, dyn_pat):
         for _, name, snippet in sorted(hits):
             seen[name] += 1
             if seen[name] > EXISTING.get((rel, name), 0):
-                problems.append(f"{rel}:{lineno}: home path with account name '{name}': {snippet}")
+                if name.lower() in own_lower:
+                    problems.append(f"{rel}:{lineno}: home path with this machine's account name")
+                else:
+                    problems.append(f"{rel}:{lineno}: home path with account name '{name}': {snippet}")
     return problems
 
 
@@ -168,13 +174,15 @@ def main(argv):
         print(f"usage: {argv[0]} [-- FILE...]", file=sys.stderr)
         return 2
     targets = target_files(paths) if explicit else tracked_files()
-    dyn_pat = runtime_pattern()
+    names = runtime_names()
+    own_lower = {n.lower() for n in names}
+    dyn_pat = runtime_pattern(names)
     problems = []
     checked = 0
     for path, rel in targets:
         if path.is_file() and not path.is_symlink():
             checked += 1
-            problems.extend(scan_file(path, rel, dyn_pat))
+            problems.extend(scan_file(path, rel, dyn_pat, own_lower))
     for line in problems[:50]:
         print(line)
     if len(problems) > 50:
