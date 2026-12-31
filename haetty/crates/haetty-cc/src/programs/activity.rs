@@ -29,7 +29,7 @@ pub const AGY_FILE_TOOLS: [&str; 12] = [
 pub const PATCH_HEADS: [&str; 4] = ["*** Add File: ", "*** Update File: ", "*** Delete File: ", "*** Move to: "];
 pub const AGY_EFFORTS: [&str; 7] = ["none", "low", "medium", "high", "xhigh", "extra", "max"];
 const AGY_MODE_KEYS: [&str; 5] = ["mode", "approvalMode", "permissionMode", "toolPermission", "permission_mode"];
-const AGY_VALUE_FLAGS: [&str; 15] = [
+pub(super) const AGY_VALUE_FLAGS: [&str; 15] = [
     "--add-dir",
     "--agent",
     "--conversation",

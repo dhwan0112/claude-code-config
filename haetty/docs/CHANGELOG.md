@@ -1,5 +1,55 @@
 # Changelog
 
+## After 0.13.0, on `main`, not released: a restored tab continues its agy conversation
+
+**New, with `programs = on`: a tab that comes back continues agy's conversation**, as a Claude Code tab does (the
+person 2026-12-31). It holds wherever a saved tab is opened again: the tabs restored at the start, after an update
+and after the window is started again, "Reopen a closed tab" and a tab set.
+- A tab whose program is `agy` starts as `agy ARGS --continue`: the arguments it was started with, without an earlier
+  `-c` or `--continue`, without `--new-project` and without its first
+  prompt (`-i`, `--prompt-interactive` and the word after it, unless that word starts with `-`), which is not sent
+  again. An agy started for one prompt (`-p`, `--print`,
+  `--prompt`) is started as it was.
+- A conversation you named yourself (`--conversation ID`, `-r ID`, `--resume ID`, with an id of letters, digits,
+  `-` and `_`) stays in the tab's arguments as you gave it, and nothing is added to it: the tab comes back on that
+  conversation, whether haetty saw agy in it or not.
+- With `programs = on` a tab whose program is `agy` is saved without `-c` and `--continue`, as a Claude Code tab is
+  saved without its own: haetty adds `--continue` again when it saw agy in the tab, and a tab in which it did not
+  starts agy without it. With `programs = off` the tab's arguments are saved as they are.
+- A shell tab in which agy ran gets the shell and the line `agy --continue` typed into it, with
+  `restore-claude = resume` (the default); `restore-claude = shell` opens the shell only. The line carries no other
+  argument, so a restore never brings back `--dangerously-skip-permissions` or a mode.
+- It applies only to a tab in which haetty saw agy running through agy's hooks when the tab was saved; the tabs are
+  saved when agy starts or ends in one. A tab in which another agent program (Codex, OpenCode) reported during the
+  same run is not continued: the hooks do not say which started which. With
+  `programs = off`, without the hook lines, for a tab on another machine and for an agy that had ended, a tab opens
+  as before.
+- Known limit: `--continue` is "the most recent conversation" in agy's own words, and its help does not say whether
+  that is the most recent in the folder or of all. Two agy tabs of one folder continue the same conversation. The
+  conversation's id is not used yet: it reaches the daemon in agy's hooks but not the window. Without the id two
+  more things cannot be told: a tab set saved while agy ran and opened while that agy is still open starts a second
+  agy on the same conversation (a Claude Code conversation that is already open is skipped), and an agy that a
+  script started in a shell tab and that still runs when the tab is saved is taken for yours, so the shell gets
+  `agy --continue`.
+- The tab set file has one more column after the width (`agy` or empty); an older haetty ignores it. The file's
+  first line, a `#` comment that names the columns, names the new one also with `programs = off`; readers skip it.
+- Not checked with a real agy: no session runs agy. The person's check is in `docs/person-checks.md`.
+
+## After 0.13.0, on `main`, not released: a saved tab keeps its program's own arguments
+
+**Fixed: a tab whose program is not Claude Code lost some of its arguments when it was saved**: `-c`, `--continue`,
+`-r WORD`, `--resume WORD` and `--resume=WORD`. A tab opened as `bash -c "..."` or `pwsh -c ...` came back from a tab
+set, from "Reopen a closed tab" or after a restart as `bash "..."`. These are Claude Code's requests to continue or
+resume a conversation; they were taken out of every program's arguments (since 2026-11-05, in every release) and are
+now taken out only when the tab's program is `claude`. A tab set saved before this keeps what it had lost.
+
+- What you will see: a tab opened as `bash -c "COMMAND"` or `pwsh -c COMMAND` now runs COMMAND again when it comes
+  back, as a tab of any other program runs its program again (`bash -lc` and `cmd /c` tabs already did). Before, the
+  command did not run: the shell got it without `-c`.
+- A tab on another machine with a POSIX shell is started there as `/bin/sh -c WORDS` and was saved without the `-c`
+  in the same way; when its session on that machine was gone and had to be made again, the shell got WORDS as a
+  file to run. Fixed by the same change.
+
 ## After 0.13.0, on `main`, not released: an update is not rolled back by a second window or by an older daemon's refusal
 
 **Fixed: two ways in which an update rolled itself back although the new version was fine** (the person's request of

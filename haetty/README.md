@@ -1074,6 +1074,27 @@ mode: if you change the mode inside agy and its hooks do not carry one (whether 
 keeps the mode agy was started with. And an agy that agy itself starts inside the tab (`agy -p ...`) reports into
 the same tab: its start shows `waits`, and its arguments replace the ones read for the tab's own agy.
 
+A tab that comes back continues agy's conversation (`programs = on`). When haetty opens a saved tab again (at the
+start, after an update, "Reopen a closed tab", a tab set) and agy was running in it when it was saved, a tab whose
+program is agy starts as `agy <its arguments> --continue`, and a shell tab in which you had started agy gets
+`agy --continue` typed into the shell (`restore-claude = shell`: the shell only). The arguments are the ones the tab
+was started with, without an earlier `-c` or `--continue`, `--new-project` and its first prompt (`-i`); the line
+typed into a shell has none, so a restore never turns permission checks off. A conversation you named yourself
+(`--conversation ID`, `-r ID`, `--resume ID`, the id of letters, digits, `-` and `_`) stays as you gave it and
+nothing is added to it: that tab comes back on that conversation, also when haetty saw no agy in it. Write it
+`--conversation ID` when two such tabs share a folder: haetty reads `-r` and `--resume` as Claude Code's words
+when it pairs saved tabs with running sessions, and can take one of the two for the other after a window is
+started again. An agy started for one prompt (`-p`) is started as
+it was. haetty knows that agy ran in a tab only through agy's hooks, so without the hook lines above a tab opens as
+before, and so does a tab in which Codex or OpenCode also reported during that agy run (the hooks do not say which
+started which). Known limits: agy's help calls `--continue` "the most recent conversation" and does not say whether
+that is per folder, so two agy tabs of one folder continue the same conversation, and a tab may continue a
+conversation started elsewhere after it; a tab set saved while agy ran, opened while that agy is still open, starts
+a second agy on the same conversation; an agy that a script of yours started in a shell tab and that still runs
+when the tab is saved gets `agy --continue` typed into that shell later; a tab you started as `agy -c` yourself
+comes back as plain `agy` when haetty saw no agy in it at the save (the words that continue are haetty's to add
+with `programs = on`); and a tab on another machine is not continued.
+
 #### Codex
 
 haetty reads Codex's hooks and shows the tab's state: working, asks, waits, done or error. It is observation only. haetty never answers a Codex `PermissionRequest`, never sends input to Codex and never reads Codex's login. The hook command prints nothing and always exits 0, so it cannot block or change anything Codex does.

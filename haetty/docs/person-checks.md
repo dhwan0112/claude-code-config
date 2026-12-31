@@ -182,6 +182,23 @@ Git Bash) moved for stage PW to [history/2026-11-19-pm.md](history/2026-11-19-pm
     `minimum-contrast = 3` makes dark blue text white.
     In Claude Code, `/theme` → "Dark mode (ANSI colors only)": its screen
     then uses the theme's colours.
+41. [new, 2026-12-31: not run] **A tab that comes back continues agy** (a `HAETTY_INSTANCE=dev` build of
+    `windows/2026-12-31-agy-tab-restart`, `programs = on`, agy's hook lines from the README in place). In a
+    shell tab of folder A start `agy`, say one thing and wait for the answer (the tab bar shows `agy`). Close
+    the tab (the close key twice), then "Reopen a closed tab": the shell opens and `agy --continue` is typed
+    into it; agy shows the conversation from before. Then the same with a tab whose program is agy (the
+    dev build started with `agy` as its program): it comes back as agy with that conversation. What no session
+    could check, to note down: (a) start agy in folder B, say one thing, leave it, then reopen the closed tab
+    of folder A: does it continue A's conversation or B's; (b) with `restore-claude = shell` only the shell
+    opens; (c) with `programs = off` both tabs open as before, a new agy and a bare shell; (d) the save at
+    agy's start and end: in a shell tab start `agy` and touch nothing else; once the tab bar shows `agy`, the
+    tab's row in the dev instance's `tabs/last.tsv` (the window's file in `tabs/last/` with more than one
+    window) ends with `agy`, and after agy is quit it ends without it (that can take about four seconds:
+    the daemon looks twice, two seconds apart, before it drops the mark); (e) after the tab whose program is agy
+    has come back, its row there has no `--continue` among its arguments; (f) if Codex is set up with its hook
+    lines: a shell tab in which Codex started agy has no `agy` at the end of its row and comes back as a bare
+    shell.
+
 42. [new, 2026-12-31] **An update that a second window or an older daemon does not roll back** (Windows and Linux;
     record `history/2026-12-31-update-start-count.md`). The new version must have that change. (a) Within the first 20
     s after the new version's window has appeared, start haetty once more: a second window opens, the panel shows no
