@@ -853,8 +853,8 @@ $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File start-folder.ps1 -E
 ### `scripts/e2e/windows/startup-tabset.ps1`
 
 A start that stops midway, and rows that cannot open (record `docs/history/2026-12-31-startup-tabset.md`; no Linux
-counterpart yet). Runs while the PC is in use: every window is on a desktop of its own, and no key or pointer input
-is sent.
+counterpart yet). Runs while the PC is in use: every window is on a desktop of its own; the one key chord (Alt+F4,
+to close a window) is posted to that window there, and nothing goes to the desktop in use.
 
 ```text
 $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File startup-tabset.ps1 -Exe C:\...\haetty.exe
@@ -873,9 +873,24 @@ $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File startup-tabset.ps1 
   by its held handle after a delay; k is the count of `tab N = session` lines in the log, and the delay is adjusted
   as above. Checks: `last.tsv` holds all rows; `closed.tsv` holds none; the window is still there. The window is
   then ended and started again, with a new daemon: as many sessions as rows, and `last.tsv` holds all rows.
-- A last run from a fresh seed of four rows, the second with a folder that does not exist and the third with a
-  program that does not exist: two sessions run and `last.tsv` holds the other two rows; `closed.tsv` holds the two,
-  the earlier row on top; the log says that 2 tabs did not open.
+- The silent daemon: six rows; the daemon is halted (`NtSuspendProcess` on its held handle, always resumed) a delay
+  after `opening tabs at a`, until every row has either a `tab N = session` line or a `tab set: "tN":` line. With
+  some but not all open: `last.tsv` holds all rows and `closed.tsv` none while it is silent; after it goes on, the
+  log line `this window's start has ended` comes, `last.tsv` holds the rows that opened and `closed.tsv` the
+  others, every row in exactly one. The count of running sessions after that is printed, not checked.
+- Rows that cannot open: a fresh seed of four rows, the second with a folder that does not exist and the third with
+  a program that does not exist: two sessions run and `last.tsv` holds the other two rows; `closed.tsv` holds the
+  two, the earlier row on top; the log says that 2 tabs did not open and 2 were kept.
+- Closed tabs that cannot be written: the same four rows with a folder in the place of `closed.tsv`. `last.tsv`
+  keeps all four rows; with the folder removed the log line that the start has ended comes within 30 s and the two
+  files are as in the case before. Once more, but after the window's second try (two `row(s) not written` lines)
+  the folder is removed and the window is closed at once with Alt+F4, posted to it on its own desktop: the two
+  files are as in the case before. A window that did not close is "not measured".
+- A first session list that does not come: six rows are started and the window is ended, so the daemon runs six
+  detached sessions; the next window's daemon is halted when the log shows its `(gui) connected as` line and
+  resumed when the window has logged `the daemon gave no list of its sessions` (or after 8 s). Checks: that line
+  once, six running sessions, all six shown by the window (`attached`), `last.tsv` whole. Up to three tries; a
+  daemon that was never silent at that moment is "not measured".
 - Exit code: the number of failed checks; the run folder stays when there is one.
 
 ### `scripts/e2e/windows/firehose.ps1`

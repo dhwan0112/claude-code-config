@@ -16,19 +16,26 @@ No protocol change; the files of a tab set are as they were.
   A row passed over because its conversation is already open is not one of these. The list holds 20.
 - **A daemon lost while the tabs open changes no file**: no save, no row to the closed tabs; the next start has the
   whole set of the run before. Before, the tabs that had opened were saved as the set.
+- **A daemon that stops answering while the tabs open**: the window saves nothing and says so in the hint place for
+  as long as that lasts; when the daemon answers again (asked every 10 s, and once when the window is closed) the
+  start ends then: the rows that did not open go to the closed tabs and the window saves from there on. The same
+  when the closed tabs cannot be written: no save until they can.
+- **Fixed: a session list that did not come at the start was read as "no sessions"** (in 0.11.0 to 0.13.0 too): a
+  running Claude Code tab could leave the set without a word and a shell tab could open twice. The window now asks
+  twice; without a list it opens nothing, changes no file, and ends as it does for a daemon that is lost, so the
+  next start has the whole set.
+- A tab whose session ended just before the window took it back is kept in the closed tabs; before, it was in no
+  list. The hint says `the first 20 kept` when more rows failed than the list holds.
 - A saved window that cannot start as a window of its own, whose tabs open in the first window, leaves the set only
   after the first window has saved them.
 - After a start that was cut, the daemon still runs the sessions that start had opened; the next start gives each to
-  its row and opens the rest. Two rare cases can show a tab twice when the next start follows within seconds; the
-  record names them.
-- New `scripts/e2e/windows/startup-tabset.ps1`: ends a window, and then the daemon, partway through a start of 24
-  rows and reads the files and the daemon's sessions after it and after the next start; a start with a row whose
-  folder is gone and one whose program does not exist. 11 checks pass; on `1732a6e9` 8 of them fail. The record has
-  both runs.
-- A window whose start ended with a daemon that did not answer does not save its tabs for as long as it lives (the
-  hint place says so once, the log keeps it); the next start restores the set of the run before.
-- Not checked: Linux (the code is shared; no Linux run), a daemon that is alive but does not answer, a remote row, a
-  saved window that does not start.
+  its row and opens the rest. Four kinds of row can then show a tab twice (a Claude Code row without a transcript,
+  a shell row whose conversation is not resumed, a row without a folder, a shell whose profile changes folder); the
+  record names them. One tab more, never a row less.
+- `scripts/e2e/windows/startup-tabset.ps1`, new: ends a window, ends the daemon, halts the daemon and lets it go
+  on, each partway through a start; rows that cannot open; closed tabs that cannot be written, with the wait and
+  with a close of the window; a first session list that does not come. 20 checks pass; on `1732a6e9` 16 of them fail. The record has the runs.
+- Not checked: Linux (the code is shared; no Linux run), a remote row, a saved window that does not start.
 
 ## After 0.13.0, on `main`, not released: Backspace inside a Hangul syllable (Windows)
 

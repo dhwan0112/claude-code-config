@@ -28,17 +28,17 @@ change to a tab set's file format.
   the start nothing changes: every opened, closed, renamed or moved tab is saved as before.
 - **A row that cannot open goes to the closed tabs.** `Win::reopen` (what `open_saved` runs) returns the rows it could
   not open beside the count. A row that is passed over because its conversation or its remote session is already
-  open is not one of them. `end_start` puts them on the closed-tabs list (`tabsets::push_closed`, the first row on
-  top), says so in the hint place (`N tab(s) did not open: kept under "Reopen a closed tab"`) and in the log, and only
-  then saves. Only a start does this: "Reopen a closed tab", "Open saved tabs" and the session list call `open_saved`
-  as before, and a closed tab that fails to reopen stays where it is.
-- **Nothing is written when the daemon did not last through the start.** `end_start` reads `Client::is_lost`; when
-  a row did not open or a running session could not be taken back it also asks the daemon for its session list
-  once, because the mark that the connection is gone is set by another thread and a request that fails says so a
-  moment earlier. Either way: no row goes to the closed tabs, the set is not saved, no window is dropped, `opened`
-  stays false, the log says that the set stays as it was, and the hint place says for 3 s that this window does not
-  save its tabs. The handler that sees the daemon's end calls `save_last` as before; the same rule now stops it
-  there, and its own hint, which stays, follows when the daemon is gone.
+  open is not one of them. The end of the start puts them on the closed-tabs list (`tabsets::push_closed`, the first
+  row on top), says so in the hint place (`N tab(s) did not open: kept under "Reopen a closed tab"`; with more than
+  the list's 20, `the first 20 kept`) and in the log, and only then saves. Only a start does this: "Reopen a closed
+  tab", "Open saved tabs" and the session list call `open_saved` as before, and a closed tab that fails to reopen
+  stays where it is.
+- **Nothing is written while the daemon does not answer; the start ends when it does** (the second commit, below).
+  `Win::end_start` reads `Client::is_lost`; when a row did not open or a running session could not be taken back it
+  also asks the daemon for its session list once, because the mark that the connection is gone is set by another
+  thread and a request that fails says so a moment earlier. Without an answer no row goes to the closed tabs, the
+  set is not saved, no window is dropped and `opened` stays false. The handler that sees the daemon's end calls
+  `save_last` as before; the same rule now stops it there.
 - **A saved window that did not start leaves the set after the save**, not before: `start_plan` puts its id in
   `StartPlan::drops`, and `end_start` drops those after the first window has saved the tabs it took over. A saved
   window with no tabs is still dropped at once; it has no row to lose.
@@ -52,16 +52,23 @@ the k sessions the cut start had opened, attached to no window. The next start g
 (`tabsets::matched`: the same Claude Code conversation, else the same program, arguments and folder) and opens the
 other rows. In the run below that is N sessions, not N + k.
 
-Two cases can still end with a tab twice, both only when the next start comes before the program in the tab has
-reported (a matter of seconds):
+Four kinds of row can end with a tab twice after a cut start, because nothing ties the session the cut start had
+opened to its row. The first text of this record said two, and "only for some seconds"; the independent read
+corrected both:
 
-- a Claude Code row with a conversation id but no transcript yet: the cut start began a new conversation, which
-  carries no `--resume`, so nothing ties its session to the row;
-- a shell row that is reopened with `claude --resume` typed into it, in claude's folder: neither the folder nor a
-  conversation id matches until claude in that shell reports.
+- a Claude Code row with a conversation id but no transcript: the cut start began a new conversation, whose id is
+  another one, so the row does not fit its session also after claude has reported;
+- a shell row with a conversation id that is not resumed (`restore-claude = shell` and the like), and one that is
+  reopened with `claude --resume` typed into it in claude's folder, until claude in that shell reports;
+- a row whose folder column is empty: the session has the folder it was started in, the row has none;
+- a shell whose profile changes the folder when it starts: the session reports that folder, the row has the other.
 
-Before this change neither could happen, because the rows that had opened were in the file with their session ids;
-the price was the other N − k rows.
+Each of them is one tab more, never a row less. Before this change none could happen, because the rows that had
+opened were in the file with their session ids; the price was the other N − k rows.
+
+Known and left as they are: after a cut, a Claude Code tab of a second window that has not reported yet can be
+given to the first window, since the pairing goes window by window; and a start that ends with an error marks the
+window as closed by the person, as it did before this change.
 
 ## The other side: a start that never ends
 
@@ -69,12 +76,54 @@ While a start runs nothing is saved, so a window that hangs in its start and is 
 run before. That is the side on which nothing is lost. What can hold a start up was read: every request to the
 daemon has a limit (5 s, 10 s for one), a remote row opens as a place for its tab and connects later, and a local
 row is one request. A daemon that is alive but answers nothing makes a start of N rows take up to N times that
-limit; it then ends as "the daemon did not last", unsaved. A window whose start ended that way does not save its tab
-set for as long as it lives, also when the daemon answers again later; the hint place says so once, for 3 s, and
-the log keeps the line. So one request that a living daemon does not answer in its 5 s, at the end of a start in
-which something had failed, costs that window its saving; the set of the run before is what the next start
-restores. Saving again later was not chosen: the tabs that did not open then would be missing from the set with no
-copy on the closed list. No case was found in which a start that goes well never reaches its save.
+limit. No case was found in which a start that goes well never reaches its save.
+
+The first commit left a window whose start had ended without an answer unsaved for as long as it lived, with a hint
+of 3 s. The coordinating session did not accept that: a person can work in that window for hours. The second commit
+ends the start later instead.
+
+## The second commit: after the independent read
+
+- **A start the daemon did not answer ends when the daemon answers again.** The window keeps what the end of the
+  start needs (`WinState::unended`: the rows that did not open, the rows of sessions that could not be taken back,
+  the windows to drop). `Win::end_tick` asks the daemon every 10 s with a request that waits 300 ms (`Client::sync`);
+  when it answers, `end_later` asks for the session list and `finish_start` does the whole end at once: the rows to
+  the closed tabs, `opened`, the save, the drops. `close_window` tries the same once before its save
+  (`end_before_close`). `finish_start` does nothing at all when the window would not save (it is shutting down, or
+  the daemon is marked as gone), so no row goes to the closed tabs and no window is dropped without the save beside
+  it. Until the start has ended the hint place keeps the line that this window does not save its tabs (another hint
+  shows for its 3 s and the line comes back), and every save that is passed over writes a log line. A daemon that
+  is gone ends the waiting: nothing is written, as before.
+- **One session list that does not come is not an empty daemon.** `start_tabs` began with
+  `list_sessions().unwrap_or_default()`: when only that request failed and the daemon answered the next ones, every
+  running session looked absent, so a running Claude Code row was passed over as "already open" and left the set
+  without a word, and a shell row opened twice. In 0.11.0 to `main` as well; rare. Now the list is asked twice
+  (`asked_twice`, a log line for each that did not come). A start that gets none opens nothing and ends as a daemon
+  that is lost: the window's row is marked as ended (it comes back at the next start, where a start that ends with
+  any other error marks it as closed by the person), `daemon_lost` is set so that nothing is written on the way
+  out, and the window ends with the error, since a window cannot stay without a tab. Before, such a start went on
+  with no sessions, failed row by row and ended with the same error some N × 5 s later. `reopen` asks twice too,
+  and without a list opens nothing and hands every row back as not opened.
+- **No save when the closed tabs cannot be written.** A row whose `push_closed` failed was logged and then left the
+  set with the save. Now `keep_closed` stops at the first row that cannot be written and the start stays unended
+  with the rows still to keep; it ends when they can be written. The hint place says so.
+- **The row of a session that ended just before it was taken back** was in neither list: its row counted as running,
+  the reattach failed, and the save had no tab for it. `StartEnd::refuse` holds that row with the session's id, and
+  at the end `ended_rows` puts it with the rows that did not open when the daemon's list no longer has the session
+  running. A session that still runs stays under "Attach detached sessions"; its row is not kept, since reopening
+  it would start the program twice.
+- The hint counts what is really kept: the list holds 20, and `kept_closed` takes the first 20 rows. With a daemon
+  that went silent every row that got no answer is such a row, so of a set of more than 20 the rest is only in
+  `previous`, until the start after the next.
+- A unit test reads `reopen` for the three places that hand a row back and for the skips ("already open" is none of
+  them), so a new skip from another branch has to be decided there.
+
+What was measured with a daemon that is halted and goes on: of 6 rows, 1 tab had opened and 5 requests got no
+answer; the set stayed whole while the daemon was silent; after it went on the start ended, the 5 rows were in the
+closed tabs and the set held the 1 tab. The daemon then ran 6 sessions: it had carried out the 5 requests the window
+had given up on. Those sessions are attached to no tab; the next start takes them back as sessions without a row.
+So a row can then be in the closed tabs while its program runs. This is so on `main` too (there the 5 rows were in
+no file). Taking such a session back at the late end, in place of keeping its row, is not done here.
 
 ## Choices made
 
@@ -90,44 +139,80 @@ copy on the closed list. No case was found in which a start that goes well never
 
 ## Checked on Windows
 
-- `scripts/e2e/windows/startup-tabset.ps1` on debug builds, each window on a desktop of its own, as the dev
-  instance with its own pipe and state folder, no key or pointer input:
-  - the tree of `1732a6e9`: 3 passed, 8 failed. The window ended at tab 1 of 24: `last` held 1 row; the next start
-    ran 1 session; `previous` held 1 row. The daemon ended at tab 2 of 24: `last` held 2 rows, and the start after
-    it ran 2 sessions. The two rows that could not open were in no file.
-  - this change: 11 passed, 0 failed, twice on the committed code. The window ended at tab 2 of 24: `last` held 24
-    rows, the next start ran 24 sessions, `previous` and `last` held 24 rows. The daemon ended at tab 1 or 2 of 24:
-    `last` held 24 rows, nothing went to the closed tabs, the window stayed, and the start after it ran 24
-    sessions. The rows with a missing folder and a missing program were in the closed tabs, the first on top, and
-    not in `last`.
-  - a build of this change that read only `Client::is_lost`, without the question to the daemon: 11 passed, 0
-    failed, three times of three. The question therefore rests on reading the client, not on a run that failed
-    without it.
-- Seven changes of the rule, each one alone, each failing its unit test and put back: saving during a start; the
-  last row on top; the save before `opened`; a save inside `start_tabs`; the window dropped before the save; a
-  failed reattach not asked about; going on after a lost daemon.
-- Other scripts against the committed code, the same way: `windows.ps1` 44 passed, 0 failed (several windows of one
-  set, their starts and closes); `title-save.ps1` 10 passed; `daemon-crash.ps1` 4 passed. `restore-cmd.ps1` 12
-  passed, 3 failed ("after the daemon ended": claude resumed nowhere) and `start-folder.ps1` 5 passed, 1 failed (a
-  start from a terminal in a folder opened at home): both fail the same checks on the tree of `1732a6e9`, so not
-  from this change; why they fail here was not looked into.
+All on debug builds, each window on a desktop of its own, as the dev instance with its own pipe and state folder.
+Nothing went to the desktop in use; the one key chord of the script (Alt+F4) is posted to its own window.
+
+The first commit (11 checks then):
+
+- `scripts/e2e/windows/startup-tabset.ps1`: the tree of `1732a6e9` 3 passed, 8 failed; the first commit 11 passed,
+  twice. A build of it that read only `Client::is_lost`, without the question to the daemon: 11 passed, three
+  times of three, so that question rests on reading the client and on its unit test, not on a run that failed
+  without it.
+- Seven changes of the rule, each one alone, each failing its unit test and put back.
+
+The second commit (20 checks):
+
+- `startup-tabset.ps1` on this code: 20 passed, 0 failed, twice. The window ended at tab 2 of 24: `last` held 24
+  rows, the next start ran 24 sessions, `previous` and `last` held 24 rows. The daemon ended at tab 2 of 24: `last`
+  held 24 rows, nothing in the closed tabs, the window stayed, the start after it ran 24 sessions. The daemon
+  halted with 1 of 6 tabs open: the set whole and the closed tabs empty while it was silent; after it went on the
+  start ended, 1 row in the set and 5 in the closed tabs. With closed tabs that could not be written the set kept
+  its four rows, and ended as it should once they could, by the wait and by a close of the window. With the daemon
+  silent at the second window's first request: one list that did not come in the log, 6 sessions, all 6 shown.
+- The same script on the tree of `1732a6e9`: 4 passed, 16 failed. Beyond the first commit's eight: the halted
+  daemon left `last` with the 1 tab that had opened; the silent first list ended with 12 sessions for 6 rows.
+- On the first commit: 12 passed, 8 failed, the eight being what this commit adds (the late end, the closed tabs
+  that cannot be written, the close, the first list: 12 sessions for 6 rows there too) and one log line whose
+  wording changed.
+- Two builds of this code with one line taken out, each failing one check and no other: without
+  `end_before_close` in `close_window`, the window closed with all four rows in the set and none in the closed
+  tabs (19 passed, 1 failed); with the list asked once, the window ended and showed none of the 6 sessions (19
+  passed, 1 failed).
+- Nineteen changes of the rule, each one alone, each failing its unit test and put back: saving during a start;
+  the last row on top; more said to be kept than the list holds; the mark believed without asking; a late end
+  without an answer; the list asked once (the helper, and its use in `start_tabs`); writing past a closed tab that
+  failed; the row of an ended session not kept; the save before `opened`; a save inside `start_tabs`; the window
+  dropped before the save; a save with the closed tabs unwritten; a save with the daemon silent; a start without a
+  list not marked as ended; a late end that writes when the window will not save; no end before the close; the
+  row of a failed reattach not held; an "already open" row counted as not opened.
+- Other scripts against this code, the same way: `windows.ps1` 44 passed, 0 failed; `title-save.ps1` 10 passed;
+  `daemon-crash.ps1` 4 passed. `restore-cmd.ps1` 12 passed, 3 failed ("after the daemon ended": claude resumed
+  nowhere) and `start-folder.ps1` 5 passed, 1 failed (a start from a terminal in a folder opened at home): both
+  fail the same checks on the tree of `1732a6e9` built the same way, so not from this change; why is looked into
+  separately.
 - `cargo fmt --check`; clippy of `haetty-gui`, all targets, warnings as errors; the unit tests of `haetty-gui`
-  (1369 passed, 21 ignored); `tools/check-docs.py`; the pre-commit hook with the files staged.
+  (1375 passed, 21 ignored); `tools/check-docs.py`; the pre-commit hook with the files staged.
 
 ## Not checked
 
 - Linux: no build and no run; the code is shared, the script is Windows only and has no Linux counterpart yet.
-- A daemon that is alive but answers nothing at the end of a start (read only).
-- A remote row that fails, a running session whose reattach fails, and a saved window that does not start: unit
-  tests and reading only.
-- The two cases of a tab shown twice were not produced.
+- A remote row that fails and a saved window that does not start: unit tests and reading only.
+- A session that ends between the plan and the reattach, in a real window: `ended_rows` and `StartEnd::refuse` have
+  a unit test; no run produced it.
+- A start without a session list: run only in the build that asks once (above), where the window ended, the set
+  stayed whole and the 6 sessions ran on, none twice. Not measured there or anywhere: the mark on the window's row
+  and the start after it; and two tries without an answer in the real build, where the second try was answered.
+  The window then ends with exit code 1 after about 10 s and has shown nothing; the log has the reason.
+- Rules that rest on a unit test that reads the source, not on a run that failed without them: no write by a late
+  end when the window would not save; the mark and `daemon_lost` before the error of a start without a list; the
+  row of a failed reattach handed to `StartEnd::refuse`.
+- Two background runs of these checks were stopped by the PC when memory ran short; one had a source file changed
+  for its stage, which was put back from the kept copy and compared, and the stages were run again one at a time.
+- The late end by the 10 s tick after a silent daemon was run; the late end by a close after a silent daemon was
+  not (the close was run for the closed tabs that cannot be written; the code path is the same from `end_later`).
+- More than 20 rows without an answer.
+- The four kinds of a tab shown twice were not produced.
 - `tabs.ps1` types a Hangul character, which needs the desktop in use: not run. The integration tests of
   `haetty-gui` and the other end-to-end scripts were not run on this tree.
 
 ## Merge note
 
 `windows/2026-12-31-agy-tab-restart` (`0e7b98ce`) changes the same functions. `start_tabs`: its
-`restore_attached_agents` line stands beside the `reopen` call here. `open_saved`: its body is `reopen` here, and the
-`save_last` it adds after a restored agy tab is a no-op during a start (the save at the end writes the same row) and
-works as before for a reopened closed tab. Its "already open" `continue` must stay out of the rows that did not
-open, as the Claude Code one does.
+`restore_attached_agents` line stands beside the `reopen` call here, which is now followed by
+`end.unopened = unopened;`. `open_saved`: its body is `reopen` here, and the `save_last` it adds after a restored
+agy tab is a no-op during a start (the save at the end writes the same row) and works as before for a reopened
+closed tab. Its "already open" `continue` must stay out of the rows that did not open, as the Claude Code one does:
+the unit test `a_row_passed_over_as_already_open_is_not_one_that_did_not_open` counts three `continue` in `reopen`
+and will fail on the fourth, to be raised to four only with that `continue` before any `unopened.push`. The first
+session list of `start_tabs` is now `live` out of `asked_twice`; a function of that branch that takes the list as
+the daemon gave it takes this one.
