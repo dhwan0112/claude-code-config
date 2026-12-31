@@ -46,6 +46,27 @@ those of `console.rs` take the lock, sessions in a pseudo-console inherit no han
 in `win/mod.rs` run in child processes of a test, not in the test process. No check in the repository looks for a plain
 `spawn()` in tests; that is why nothing reported this one.
 
+## "the session's program opened no console of its own": a guess
+
+`a_console_opened_inside_a_session_ends_with_its_opener_and_ends_no_other_session` waited 60 s and failed once in the push
+hook of another branch. The program inside the session says that it holds a console only after it has read "passphrase"
+from it, and it looked for those ten bytes in one piece. A console puts control sequences between the letters it draws.
+If one falls inside the word, the program waits for ever, and the test says that no console was opened. That this is what
+happened is a guess, by reading.
+
+Measured: 20 runs of the crate's unit tests with 8 busy processes beside, each begun while no other build ran (Windows,
+debug build), 22 passed in each, in a copy of this change that also printed the bytes; the change itself ran once, without
+load, 22 passed.
+With the system's own ConPTY the window title came inside the question in 20 of 20, each time after its first letter:
+`E`, title, `nter passphrase`. With the shipped ConPTY nothing came inside in 20 of 20. The word itself was whole in all
+40, so the old search would have found it too: the failure was not made to happen, and these runs do not show that it is
+gone. The failed run kept nothing of what it had read.
+
+The search leaves control sequences, spaces and line ends out on both sides now, here and in the two other waits of these
+tests that looked for a text in the raw bytes. `a_text_that_the_console_draws_in_parts_is_found` holds it to a text cut
+inside the word. The test can still fail as before. The failure then shows what that console and the session had printed:
+nothing read from the console means that it was stuck before the question, bytes without the word speak for the guess.
+
 ## Not checked
 
 Linux does not have this test.
