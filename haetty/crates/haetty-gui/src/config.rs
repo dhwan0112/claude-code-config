@@ -114,6 +114,8 @@ pub struct SshHost {
     pub dir: String,
     pub command: String,
     pub daemon: bool,
+    pub desktop: bool,
+    pub desktop_input: bool,
     pub shell: RemoteShell,
     pub messages: haetty_cc::msg::Mode,
     pub messages_bypass: bool,
@@ -146,6 +148,11 @@ pub struct Config {
     pub sidebar_files: bool,
     pub sidebar_workers: bool,
     pub sidebar_log: bool,
+    pub sidebar_devices: bool,
+    pub sidebar_devices_recent: usize,
+    pub sidebar_devices_grey: bool,
+    pub transfer_tool: crate::transfer::ToolSetting,
+    pub transfer_parallel: u8,
     pub sidebar_fold_empty: bool,
     pub observe_new_tabs: bool,
     pub observe_workers: bool,
@@ -196,6 +203,7 @@ pub struct Config {
     pub inline_min_cols: u16,
     pub tailnet: haetty_daemon::tailnet::Settings,
     pub tailnet_discover: bool,
+    pub desktop_input: bool,
     pub opencode: haetty_daemon::opencode::Settings,
 }
 
@@ -224,6 +232,11 @@ impl Default for Config {
             sidebar_files: true,
             sidebar_workers: true,
             sidebar_log: true,
+            sidebar_devices: true,
+            sidebar_devices_recent: crate::devices::RECENT_DEFAULT,
+            sidebar_devices_grey: true,
+            transfer_tool: crate::transfer::ToolSetting::Auto,
+            transfer_parallel: 2,
             sidebar_fold_empty: false,
             observe_new_tabs: false,
             observe_workers: false,
@@ -274,6 +287,7 @@ impl Default for Config {
             inline_min_cols: 110,
             tailnet: haetty_daemon::tailnet::Settings::default(),
             tailnet_discover: false,
+            desktop_input: false,
             opencode: haetty_daemon::opencode::Settings::default(),
         }
     }
@@ -545,7 +559,7 @@ pub const SETTINGS: &[Setting] = &[
         kind: Kind::Choice(&["true", "false", "clipboard"]),
         default: "true",
         default_note: None,
-        doc: "`true` / `false` / `clipboard` — what a finished mouse selection is copied to, as in Ghostty: `true` the primary selection (pasted with a middle click; Linux), `clipboard` the primary selection and the clipboard, `false` nothing until Ctrl+Shift+C ([Selecting and copying](#selecting-and-copying)); Windows has no primary selection: `true` copies nothing there",
+        doc: "`true` / `false` / `clipboard` — what a finished mouse selection is copied to, as in Ghostty: `true` the primary selection (pasted with a middle click; Linux), `clipboard` the primary selection and the clipboard, `false` nothing until Ctrl+Shift+C ([Selecting and copying](#selecting-and-copying)); Windows has no primary selection: `true` and `clipboard` both copy to the clipboard there",
         line: "Copy a finished mouse selection: true = primary selection, clipboard = also the clipboard.",
         group: Group::Terminal,
         when: When::Live,
@@ -764,6 +778,66 @@ pub const SETTINGS: &[Setting] = &[
         doc: "`true` / `false` — the Log section (the tab's recent events)",
         line: "Show the Log section.",
         group: Group::Sidebar,
+        when: When::Live,
+        panel: true,
+        cli: true,
+    },
+    Setting {
+        key: "sidebar-devices",
+        kind: Kind::Bool,
+        default: "true",
+        default_note: None,
+        doc: "`true` / `false` — the Devices section under Log (favourite, connected and recent devices; a click goes to the device's tab or connects)",
+        line: "Show the Devices section.",
+        group: Group::Sidebar,
+        when: When::Live,
+        panel: true,
+        cli: true,
+    },
+    Setting {
+        key: "transfer-tool",
+        kind: Kind::Choice(&["auto", "rsync", "scp"]),
+        default: "auto",
+        default_note: None,
+        doc: "`auto` / `rsync` / `scp` — what moves files to and from a device (the Hosts screen's `s` and `g`, `haetty transfer`): auto takes rsync when this machine has it, the host's `ssh-host.NAME.shell` is `posix` and the host has it too, else scp; a Windows host always gets scp; no option that deletes is ever passed",
+        line: "What moves files to and from a device: rsync when both ends have it, else scp.",
+        group: Group::Advanced,
+        when: When::Live,
+        panel: true,
+        cli: true,
+    },
+    Setting {
+        key: "sidebar-devices-recent",
+        kind: num(0.0, 10.0, 1.0, true, false),
+        default: "3",
+        default_note: None,
+        doc: "`0`–`10` — how many devices connected in the last 14 days the Devices section shows besides the favourites (0: none)",
+        line: "Recent devices shown besides the favourites (0: none).",
+        group: Group::Sidebar,
+        when: When::Live,
+        panel: true,
+        cli: true,
+    },
+    Setting {
+        key: "sidebar-devices-colors",
+        kind: Kind::Choice(&["grey", "color"]),
+        default: "grey",
+        default_note: None,
+        doc: "`grey` / `color` — the Devices section's dots: grey (default): `●` connected, red `●` only for a question waiting for you, `✗` dropped, `·` off, so an idle screen shows no accent colour (DESIGN §2.2); color: green connected, red dropped or asking",
+        line: "The Devices dots: grey but a question's red, or green and red.",
+        group: Group::Sidebar,
+        when: When::Live,
+        panel: true,
+        cli: true,
+    },
+    Setting {
+        key: "transfer-parallel",
+        kind: num(1.0, 4.0, 1.0, true, true),
+        default: "2",
+        default_note: None,
+        doc: "1–4: how many transfers of one window run at once; the others wait in the list",
+        line: "How many file transfers of a window run at once.",
+        group: Group::Advanced,
         when: When::Live,
         panel: true,
         cli: true,
@@ -1033,6 +1107,30 @@ pub const SETTINGS: &[Setting] = &[
         cli: false,
     },
     Setting {
+        key: "ssh-host.NAME.desktop",
+        kind: Kind::Bool,
+        default: "no",
+        default_note: None,
+        doc: "whether the Hosts screen offers the desktop of the host NAME: one more row, `desktop`, right under its host row, and Enter on it opens the machine's screen in a tab, view only (no key and no mouse is sent to it); the host also needs `daemon = yes`, and it is the person at that machine who consents to the sharing (file only, one line per host)",
+        line: "Whether the Hosts screen offers an SSH host's desktop.",
+        group: Group::Advanced,
+        when: When::NextStart,
+        panel: false,
+        cli: false,
+    },
+    Setting {
+        key: "ssh-host.NAME.desktop-input",
+        kind: Kind::Bool,
+        default: "no",
+        default_note: None,
+        doc: "whether this window may send keys and mouse to the desktop of the host NAME once you turn input on for a desk with Ctrl+Shift+I (stage RD2); `no` hides the chord for that host. It is one of two switches: the machine shown must also have `desktop-input = on` in its own file, and a permission question or a working Claude Code session there refuses input (file only, one line per host)",
+        line: "Whether this window may type into an SSH host's desktop.",
+        group: Group::Advanced,
+        when: When::NextStart,
+        panel: false,
+        cli: false,
+    },
+    Setting {
         key: "ssh-host.NAME.shell",
         kind: Kind::Choice(&["posix", "cmd", "powershell"]),
         default: "posix",
@@ -1171,6 +1269,18 @@ pub const SETTINGS: &[Setting] = &[
         default_note: Some("empty: nobody"),
         doc: "the node names (as Tailscale shows them, without the tailnet suffix) that may connect, separated by commas or spaces, or `NAME=STABLEID` to accept only the device with that StableID (`haetty tailnet allow NAME` writes it); a suffix `/view` (`NAME/view`, `NAME=STABLEID/view`) lets the device only watch, no suffix or `/input` also lets it type (`haetty tailnet allow NAME --view` or `--input`); empty accepts nobody, so a listener with no names is never used; within 30 s the running daemon closes the open connections of a device that is no longer listed, and of one whose entry no longer lets it type (file only)",
         line: "The Tailscale nodes that may connect to this daemon.",
+        group: Group::Advanced,
+        when: When::NextStart,
+        panel: false,
+        cli: false,
+    },
+    Setting {
+        key: "desktop-input",
+        kind: Kind::Choice(&["off", "on"]),
+        default: "off",
+        default_note: None,
+        doc: "`off` / `on` — on a machine that runs the daemon: let a window that has `ssh-host.NAME.desktop-input = yes` and that you armed with Ctrl+Shift+I inject keys and mouse into this machine's desktop (stage RD2). Only this machine's owner sets it, in this file; no message, window or command changes it. `off` stops all input within seconds and releases every key. Input is also refused while any session here has a permission question open or Claude Code is working (file only)",
+        line: "Whether this machine lets a window type into its shown desktop.",
         group: Group::Advanced,
         when: When::NextStart,
         panel: false,
@@ -1337,7 +1447,7 @@ pub const SETTINGS: &[Setting] = &[
         kind: BOOL,
         default: "true",
         default_note: None,
-        doc: "`true` / `false` — desktop notification (Linux `notify-send`) when Claude Code waits and the window is unfocused",
+        doc: "`true` / `false` — desktop notification (Linux `notify-send`; Windows a tray balloon) when Claude Code waits and the window is unfocused",
         line: "A desktop notification when Claude Code waits and the window is not focused.",
         group: Group::Terminal,
         when: When::Live,
@@ -1871,6 +1981,11 @@ impl Config {
             "sidebar-files" => self.sidebar_files = flag(),
             "sidebar-workers" => self.sidebar_workers = flag(),
             "sidebar-log" => self.sidebar_log = flag(),
+            "sidebar-devices" => self.sidebar_devices = flag(),
+            "sidebar-devices-recent" => self.sidebar_devices_recent = int() as usize,
+            "sidebar-devices-colors" => self.sidebar_devices_grey = text() == "grey",
+            "transfer-tool" => self.transfer_tool = crate::transfer::ToolSetting::parse(&text()).unwrap_or_default(),
+            "transfer-parallel" => self.transfer_parallel = int().clamp(1, 4) as u8,
             "sidebar-fold-empty" => self.sidebar_fold_empty = text() == "on",
             "diff-view" => {
                 self.diff_view = match text().as_str() {
@@ -1936,6 +2051,7 @@ impl Config {
             }
             "tailnet-port" => self.tailnet.port = int() as u16,
             "tailnet-discover" => self.tailnet_discover = text() == "on",
+            "desktop-input" => self.desktop_input = text() == "on",
             "opencode-events" => self.opencode.on = text() == "on",
             "opencode-port" => self.opencode.port = int() as u16,
             "tailnet-allow" => self.tailnet.allow = haetty_daemon::tailnet::parse_allow(&text()),
@@ -2073,6 +2189,11 @@ impl Config {
             "sidebar-files" => b(self.sidebar_files),
             "sidebar-workers" => b(self.sidebar_workers),
             "sidebar-log" => b(self.sidebar_log),
+            "sidebar-devices" => b(self.sidebar_devices),
+            "sidebar-devices-recent" => self.sidebar_devices_recent.to_string(),
+            "sidebar-devices-colors" => (if self.sidebar_devices_grey { "grey" } else { "color" }).into(),
+            "transfer-tool" => self.transfer_tool.name().into(),
+            "transfer-parallel" => self.transfer_parallel.to_string(),
             "sidebar-fold-empty" => (if self.sidebar_fold_empty { "on" } else { "off" }).into(),
             "diff-view" => match self.diff_view {
                 DiffViewSetting::Auto => "auto",
@@ -2122,6 +2243,7 @@ impl Config {
             .into(),
             "tailnet-port" => self.tailnet.port.to_string(),
             "tailnet-discover" => (if self.tailnet_discover { "on" } else { "off" }).into(),
+            "desktop-input" => (if self.desktop_input { "on" } else { "off" }).into(),
             "opencode-events" => if self.opencode.on { "on" } else { "off" }.into(),
             "opencode-port" => self.opencode.port.to_string(),
             "tailnet-allow" => self.tailnet.allow.join(", "),
@@ -2240,7 +2362,7 @@ impl Config {
         let bad = || {
             format!(
                 "unknown setting \"ssh-host.{rest}\" (ssh-host.NAME.dir, ssh-host.NAME.command, ssh-host.NAME.daemon, \
-                 ssh-host.NAME.shell, ssh-host.NAME.messages, ssh-host.NAME.messages-bypass, \
+                 ssh-host.NAME.desktop, ssh-host.NAME.desktop-input, ssh-host.NAME.shell, ssh-host.NAME.messages, ssh-host.NAME.messages-bypass, \
                  ssh-host.NAME.dispatch, ssh-host.NAME.max-workers or ssh-host.NAME.priority)"
             )
         };
@@ -2257,6 +2379,16 @@ impl Config {
                 "yes" | "true" | "1" => h.daemon = true,
                 "no" | "false" | "0" => h.daemon = false,
                 _ => return Err(format!("ssh-host.{name}.daemon is yes or no, not {v:?}")),
+            },
+            "desktop" => match v.to_lowercase().as_str() {
+                "yes" | "true" | "1" => h.desktop = true,
+                "no" | "false" | "0" => h.desktop = false,
+                _ => return Err(format!("ssh-host.{name}.desktop is yes or no, not {v:?}")),
+            },
+            "desktop-input" => match v.to_lowercase().as_str() {
+                "yes" | "true" | "1" => h.desktop_input = true,
+                "no" | "false" | "0" => h.desktop_input = false,
+                _ => return Err(format!("ssh-host.{name}.desktop-input is yes or no, not {v:?}")),
             },
             "messages" => {
                 h.messages = haetty_cc::msg::Mode::parse(&v)
@@ -2323,9 +2455,14 @@ impl Config {
     }
 
     pub fn apply_file(&mut self, text: &str, keys: &mut crate::keymap::Keymap) -> Vec<String> {
+        self.read_lines(text, keys).iter().map(Ignored::to_string).collect()
+    }
+
+    pub fn read_lines(&mut self, text: &str, keys: &mut crate::keymap::Keymap) -> Vec<Ignored> {
         let text = text.strip_prefix('\u{feff}').unwrap_or(text);
         let mut bad = vec![];
         for (n, kv) in theme::lines(text) {
+            let key = kv.as_ref().map(|(k, _)| k.to_string()).unwrap_or_default();
             let r = kv.and_then(|(k, v)| match k {
                 "keybind" => keys.apply(v),
                 "worker-command" | "merge-gate" | "new-tab-program" => {
@@ -2337,11 +2474,61 @@ impl Config {
                 k if crate::panelview::is_panel_key(k) => Ok(()),
                 _ => self.set(k, v),
             });
-            if let Err(e) = r {
-                bad.push(format!("line {n}: {e}"));
+            if let Err(why) = r {
+                bad.push(Ignored { line: n, key, why });
             }
         }
         bad
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Ignored {
+    pub line: usize,
+    pub key: String,
+    pub why: String,
+}
+
+impl std::fmt::Display for Ignored {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        write!(f, "line {}: {}", self.line, self.why)
+    }
+}
+
+pub fn log_ignored(list: &[Ignored]) {
+    for b in list {
+        log::warn!("{}: {b} (ignored)", file_path().display());
+    }
+}
+
+pub fn ignored_hint(list: &[Ignored]) -> Option<String> {
+    let first = list.first()?;
+    let plain = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '.' | '-' | '_');
+    let mut s = format!("config line {} ignored", first.line);
+    if (1..=40).contains(&first.key.len()) && first.key.chars().all(plain) {
+        s.push_str(&format!(": {}", first.key));
+    }
+    if list.len() > 1 {
+        s.push_str(&format!(" · {} more", list.len() - 1));
+    }
+    Some(s)
+}
+
+pub fn start_hint(list: &[Ignored], first: Option<String>) -> Option<String> {
+    let parts: Vec<String> = ignored_hint(list).into_iter().chain(first).collect();
+    (!parts.is_empty()).then(|| parts.join(" · "))
+}
+
+pub fn newly_ignored(old: &[Ignored], new: &[Ignored]) -> bool {
+    let said = |list: &[Ignored]| list.iter().map(|b| (b.key.clone(), b.why.clone())).collect::<Vec<_>>();
+    !new.is_empty() && said(old) != said(new)
+}
+
+pub fn reload_note(what: &str, changed: bool, list: &[Ignored]) -> String {
+    let read = format!("{what}: {}", if changed { "applied" } else { "no change" });
+    match ignored_hint(list) {
+        Some(h) => format!("{h} · {read}"),
+        None => read,
     }
 }
 
@@ -2363,11 +2550,11 @@ pub fn programs_on() -> bool {
     reread(&[]).0.programs
 }
 
-pub fn reread(settings: &[(String, String)]) -> (Config, Vec<String>) {
+pub fn reread(settings: &[(String, String)]) -> (Config, Vec<Ignored>) {
     let mut c = Config::default();
     let mut bad = vec![];
     if let Ok(text) = std::fs::read_to_string(file_path()) {
-        bad = c.apply_file(&text, &mut crate::keymap::Keymap::default());
+        bad = c.read_lines(&text, &mut crate::keymap::Keymap::default());
     }
     for (k, v) in settings {
         let _ = c.set(k, v);
@@ -2473,10 +2660,10 @@ pub fn saving_env(env: &mut Vec<(String, String)>) {
     }
 }
 
-fn parse_bool(v: &str) -> Option<bool> {
+pub fn parse_bool(v: &str) -> Option<bool> {
     match v {
-        "true" | "yes" | "1" => Some(true),
-        "false" | "no" | "0" => Some(false),
+        "true" | "yes" | "1" | "on" => Some(true),
+        "false" | "no" | "0" | "off" => Some(false),
         _ => None,
     }
 }
@@ -2484,6 +2671,91 @@ fn parse_bool(v: &str) -> Option<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn read(text: &str) -> (Config, Vec<Ignored>) {
+        let mut c = Config::default();
+        let bad = c.read_lines(text, &mut crate::keymap::Keymap::default());
+        (c, bad)
+    }
+
+    #[test]
+    fn on_and_off_are_booleans_and_change_no_other_setting() {
+        for (word, want) in [("on", true), ("off", false), ("true", true), ("no", false), ("1", true)] {
+            let (c, bad) = read(&format!("claude-integration = {word}\n"));
+            assert!(bad.is_empty(), "{word}: {bad:?}");
+            assert_eq!(c.claude_integration, want, "{word}");
+        }
+        for word in ["On", "OFF", "of", "auto", ""] {
+            assert_eq!(read(&format!("claude-integration = {word}\n")).1.len(), 1, "{word:?}");
+        }
+        for s in SETTINGS.iter().filter(|s| s.kind == Kind::Bool) {
+            assert_eq!(s.check("on"), Ok(Value::Bool(true)), "{}", s.key);
+            assert_eq!(s.check("off"), Ok(Value::Bool(false)), "{}", s.key);
+        }
+        for s in SETTINGS.iter() {
+            let Kind::Choice(list) = s.kind else { continue };
+            for word in ["on", "off", "true", "false", "auto"] {
+                let want = list.iter().copied().find(|c| *c == word).map(Value::Choice);
+                assert_eq!(s.check(word).ok(), want, "{} = {word}", s.key);
+            }
+        }
+        let (c, bad) = read("shell-integration = off\n");
+        assert!(bad.is_empty() && !c.shell_integration);
+        let (c, bad) = read("shell-integration = auto\n");
+        assert!(bad.is_empty() && c.shell_integration);
+        let (c, bad) = read("shell-integration = on\n");
+        assert_eq!((c.shell_integration, bad.len()), (Config::default().shell_integration, 1), "auto or off only");
+    }
+
+    #[test]
+    fn an_ignored_line_is_named_without_its_value() {
+        let (_, none) = read("claude-integration = off\n");
+        assert_eq!(ignored_hint(&none), None);
+        let (_, one) = read("# first\n\nclaude-integration = hunter2\n");
+        assert_eq!(ignored_hint(&one).as_deref(), Some("config line 3 ignored: claude-integration"));
+        let (_, three) = read("sidebar = maybe\nno-such-key = hunter2\nfont-size = hunter2\n");
+        assert_eq!(ignored_hint(&three).as_deref(), Some("config line 1 ignored: sidebar · 2 more"));
+        for text in ["hunter2\n", "SGVsbG8gd29ybGQ=\n", "a key\u{202e} = 1\n"] {
+            let (_, bad) = read(text);
+            assert_eq!(ignored_hint(&bad).as_deref(), Some("config line 1 ignored"), "{text:?}");
+        }
+        let (_, long) = read(&format!("{} = 1\n", "k".repeat(41)));
+        assert_eq!(ignored_hint(&long).as_deref(), Some("config line 1 ignored"));
+        assert!(one[0].to_string().starts_with("line 3: invalid value"), "the log keeps its reason: {}", one[0]);
+    }
+
+    #[test]
+    fn every_new_window_names_the_ignored_lines_at_its_start_before_a_first_hint() {
+        let (_, bad) = read("sidebar = maybe\n");
+        let said = "config line 1 ignored: sidebar";
+        assert_eq!(start_hint(&bad, Some("settings moved".into())), Some(format!("{said} · settings moved")));
+        assert_eq!(start_hint(&bad, None).as_deref(), Some(said), "a later window has no first hint and says it too");
+        assert_eq!(start_hint(&[], Some("settings moved".into())).as_deref(), Some("settings moved"));
+        assert_eq!(start_hint(&[], None), None);
+    }
+
+    #[test]
+    fn the_same_ignored_lines_are_said_once() {
+        let list = |text: &str| read(text).1;
+        let (one, moved) = (list("sidebar = x\n"), list("# a line above\nsidebar = x\n"));
+        let two = list("sidebar = x\nfont-size = y\n");
+        assert!(newly_ignored(&[], &one));
+        assert!(!newly_ignored(&one, &one) && !newly_ignored(&one, &moved), "only its number changed");
+        assert!(newly_ignored(&one, &two) && newly_ignored(&two, &one));
+        assert!(newly_ignored(&one, &list("sidebar = z\n")), "another wrong value");
+        assert!(!newly_ignored(&one, &[]) && !newly_ignored(&[], &[]), "nothing left to say");
+    }
+
+    #[test]
+    fn reading_the_config_again_by_hand_always_names_the_ignored_lines() {
+        let (_, bad) = read("sidebar = x\n");
+        assert_eq!(reload_note("config reloaded", true, &[]), "config reloaded: applied");
+        assert_eq!(reload_note("config read again", false, &[]), "config read again: no change");
+        assert_eq!(
+            reload_note("config reloaded", false, &bad),
+            "config line 1 ignored: sidebar · config reloaded: no change"
+        );
+    }
 
     #[test]
     fn start_folder_auto_is_the_default_keeps_a_terminal_s_folder_and_a_written_value_wins() {
@@ -2843,6 +3115,11 @@ mod tests {
             sidebar_files: true,
             sidebar_workers: true,
             sidebar_log: true,
+            sidebar_devices: true,
+            sidebar_devices_recent: crate::devices::RECENT_DEFAULT,
+            sidebar_devices_grey: true,
+            transfer_tool: crate::transfer::ToolSetting::Auto,
+            transfer_parallel: 2,
             sidebar_fold_empty: false,
             observe_new_tabs: false,
             observe_workers: false,
@@ -2893,6 +3170,7 @@ mod tests {
             inline_min_cols: 110,
             tailnet: haetty_daemon::tailnet::Settings::default(),
             tailnet_discover: false,
+            desktop_input: false,
             opencode: haetty_daemon::opencode::Settings::default(),
         };
         assert_eq!(Config::default(), defaults);
@@ -2933,6 +3211,11 @@ mod tests {
             sidebar_files: true,
             sidebar_workers: true,
             sidebar_log: true,
+            sidebar_devices: true,
+            sidebar_devices_recent: crate::devices::RECENT_DEFAULT,
+            sidebar_devices_grey: true,
+            transfer_tool: crate::transfer::ToolSetting::Auto,
+            transfer_parallel: 2,
             sidebar_fold_empty: false,
             observe_new_tabs: true,
             token_status: true,
@@ -2966,7 +3249,7 @@ mod tests {
             "context-window = 999",
             "scrollback-limit = 10MB",
             "minimum-contrast = NaN",
-            "restore-tabs = on",
+            "restore-tabs = maybe",
             "worker-command = ",
             "theme = ",
             "decorations = fancy",
@@ -3381,6 +3664,24 @@ mod tests {
     }
 
     #[test]
+    fn desktop_input_is_off_by_default_file_only_and_reads_back_as_written() {
+        assert!(!Config::default().desktop_input);
+        assert_eq!(Config::default().value("desktop-input").unwrap(), "off");
+        let mut c = Config::default();
+        let bad = c.apply_file("desktop-input = on\n", &mut crate::keymap::Keymap::default());
+        assert!(bad.is_empty(), "{bad:?}");
+        assert!(c.desktop_input);
+        assert_eq!(c.value("desktop-input").unwrap(), "on");
+        let mut c = Config::default();
+        let msgs = c.apply_file("desktop-input = yes", &mut crate::keymap::Keymap::default());
+        assert_eq!(msgs.len(), 1);
+        assert!(!c.desktop_input);
+        assert!(!is_cli_key("desktop-input"), "file only");
+        assert_eq!(Setting::find("desktop-input").map(|s| (s.panel, s.cli)), Some((false, false)));
+        assert_eq!(Setting::find("ssh-host.NAME.desktop-input").map(|s| (s.panel, s.cli)), Some((false, false)));
+    }
+
+    #[test]
     fn profile_lines_add_rename_hide_and_order() {
         let text = "profile.Dev.command = \"C:\\Program Files\\PowerShell\\7\\pwsh.exe\" -NoLogo\n\
                     profile.dev.title = Quick shell\nprofile.bash.hidden = yes\nprofile.bash.title = B\n\
@@ -3457,6 +3758,24 @@ mod tests {
         assert_eq!(c.ssh_host("win3").shell, RemoteShell::Posix);
         assert_eq!(c.ssh_host("other"), SshHost::default());
         assert!(!c.ssh_host("hpc").daemon, "only yes lets haetty start anything there");
+        let d = c.apply_file(
+            "ssh-host.pauli.desktop = yes\nssh-host.dirac.desktop = no\nssh-host.hpc.desktop = maybe\n",
+            &mut crate::keymap::Keymap::default(),
+        );
+        assert!(c.ssh_host("pauli").desktop && !c.ssh_host("dirac").desktop && !c.ssh_host("hpc").desktop);
+        assert!(!SshHost::default().desktop, "no desktop row unless the file says yes");
+        let d_input = c.apply_file(
+            "ssh-host.pauli.desktop-input = yes\nssh-host.dirac.desktop-input = no\nssh-host.hpc.desktop-input = on\n\
+             ssh-host.pauli.desktop = yes\n",
+            &mut crate::keymap::Keymap::default(),
+        );
+        assert_eq!(d_input.len(), 1, "{d_input:?}");
+        assert!(d_input[0].contains("desktop-input is yes or no"), "{d_input:?}");
+        assert!(c.ssh_host("pauli").desktop_input && c.ssh_host("pauli").desktop, "the two settings are separate");
+        assert!(!c.ssh_host("dirac").desktop_input && !c.ssh_host("hpc").desktop_input);
+        assert!(!SshHost::default().desktop_input, "no typing into a host unless the file says yes");
+        assert_eq!(d.len(), 1, "{d:?}");
+        assert!(d[0].starts_with("line 3:") && d[0].contains("yes or no"), "{d:?}");
         assert_eq!(c.ssh_host("pauli").max_workers, None);
         assert_eq!(c.ssh_host("pauli").priority, 0);
         assert_eq!(bad.len(), 4, "{bad:?}");

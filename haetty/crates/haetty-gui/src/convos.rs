@@ -86,11 +86,18 @@ pub fn items(
 }
 
 pub fn unintegrated_sessions(live: &[SessionInfo]) -> Vec<TabLook> {
-    live.iter()
+    let shells: Vec<&SessionInfo> = live
+        .iter()
         .filter(|s| s.state == SessionState::Running && s.claude_session.is_empty())
         .filter(|s| !haetty_cc::settings::is_claude(&s.program))
-        .filter(|s| s.pid.is_some_and(crate::fgproc::claude_in_foreground))
-        .map(|s| TabLook {
+        .filter(|s| s.pid.is_some())
+        .collect();
+    let pids: Vec<u32> = shells.iter().filter_map(|s| s.pid).collect();
+    shells
+        .into_iter()
+        .zip(crate::fgproc::unintegrated_of(&pids))
+        .filter(|(_, fg)| *fg)
+        .map(|(s, _)| TabLook {
             session: s.id.clone(),
             claude_session: String::new(),
             cwd: s.cwd.clone(),

@@ -299,11 +299,7 @@ fn view_name(key: &str, name: &str) -> Result<String, PanelViewError> {
 }
 
 fn parse_bool(v: &str) -> Option<bool> {
-    match v.trim() {
-        "true" | "yes" | "1" => Some(true),
-        "false" | "no" | "0" => Some(false),
-        _ => None,
-    }
+    crate::config::parse_bool(v.trim())
 }
 
 pub fn is_panel_key(key: &str) -> bool {

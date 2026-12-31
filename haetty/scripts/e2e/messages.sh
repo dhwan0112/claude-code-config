@@ -20,7 +20,7 @@ while True:
     os.write(out, b)
 EOF
 printf '#!/bin/sh\nexec python3 -I %s %s "$@"\n' "$W/rec.py" "$W/in" > $W/bin/claude; chmod +x $W/bin/claude
-printf 'worker-command = %s\nsidebar = true\n' "$W/bin/claude" > $W/cfg/config
+printf 'worker-command = %s\nsidebar = auto\n' "$W/bin/claude" > $W/cfg/config
 P=0 F=0; ok() { P=$((P+1)); echo "PASS $1"; }; bad() { F=$((F+1)); echo "FAIL $1: $2"; }
 J() { HAETTY_LOG=warn $BIN status --json; }
 q() { J | python3 -Ic "import json,sys; print([s['$2'] for s in json.load(sys.stdin)['sessions'] if $1][0])" 2>/dev/null; }
@@ -124,3 +124,4 @@ grep -rq "message_delivered" $W/state 2>/dev/null && ok "event log: message line
 kill $GP 2>/dev/null; haetty_reap 20 $GP
 haetty_stop_daemon "$BIN"
 echo "TOTAL msgrun: $P passed, $F failed"
+exit $((F > 0))

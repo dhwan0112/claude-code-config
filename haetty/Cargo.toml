@@ -13,6 +13,7 @@ members = [
   "crates/haetty-vt",
   "crates/haetty-vtdiff",
   "crates/haetty-update",
+  "crates/haetty-desktop",
   "crates/haetty-orch",
 ]
 
@@ -33,6 +34,7 @@ haetty-json = { path = "crates/haetty-json" }
 haetty-orch = { path = "crates/haetty-orch" }
 haetty-testkit = { path = "crates/haetty-testkit" }
 haetty-update = { path = "crates/haetty-update" }
+haetty-desktop = { path = "crates/haetty-desktop" }
 haetty-vt = { path = "crates/haetty-vt" }
 libghostty-vt = "=0.2.2"
 portable-pty = "0.9.0"

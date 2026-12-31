@@ -423,3 +423,4 @@ grep "git screen:" $W/gui.log | grep -qE 'alpha|beta|gamma|side|other|g3-|origin
 kill $GP 2>/dev/null; haetty_reap 20 $GP
 haetty_stop_daemon "$BIN"
 echo "TOTAL gitrun: $P passed, $F failed"
+exit $((F > 0))

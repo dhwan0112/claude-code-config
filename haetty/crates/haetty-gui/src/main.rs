@@ -2,6 +2,7 @@
 
 mod agentview;
 mod app;
+mod balloon;
 mod bridges;
 mod chrome;
 mod cli;
@@ -12,12 +13,20 @@ mod connview;
 mod convos;
 mod coord;
 mod damage;
+mod deskinput;
+mod deskview;
+mod devices;
+mod devicestore;
 mod diffview;
 mod dispatch;
 mod dispatchrun;
 mod dispatchstate;
 mod emoji;
 mod fgproc;
+#[cfg(any(windows, test))]
+mod fgwalk;
+#[cfg(windows)]
+mod fgwin;
 mod fleetcli;
 mod fleetview;
 mod font;
@@ -73,6 +82,7 @@ mod reftest;
 mod relay;
 mod remote;
 mod remote_install;
+mod remote_install_win;
 mod render;
 mod run;
 mod selection;
@@ -90,9 +100,15 @@ mod tabwidth;
 mod tailnet;
 mod tailnet_setup;
 mod tailnetcli;
+#[cfg(windows)]
+mod taskbar;
 mod tasks;
 mod titlebar;
 mod tokens;
+mod transfer;
+mod transferrun;
+mod transferstore;
+mod transferview;
 mod tsfind;
 mod tsway;
 mod ui;
@@ -166,6 +182,7 @@ pub const SUBCOMMANDS: &[&str] = &[
     "ssh",
     "bridge",
     "remote",
+    "transfer",
     "orch",
     "sudo",
 ];
@@ -203,6 +220,7 @@ pub const IMPLEMENTED: &[&str] = &[
     "ssh",
     "bridge",
     "remote",
+    "transfer",
     "orch",
     "sudo",
 ];
@@ -244,6 +262,7 @@ pub enum Command {
     Hosts(Vec<String>),
     Mcp(Option<String>),
     McpAdmin(mcp::Admin),
+    Transfer(transfer::Cli),
     Orch(Box<orchcli::Cmd>),
     Sudo(sudocli::Sudo),
 }
@@ -447,6 +466,7 @@ fn parse_command(args: Vec<String>) -> Result<Command, String> {
             _ => Err("usage: haetty remote check HOST | haetty remote install HOST [--activate] | haetty remote tailnet-setup"
                 .into()),
         },
+        Some("transfer") => transfer::parse_cli(&args[1..]).map(Command::Transfer),
         Some("mcp") if args.len() == 1 => Ok(Command::Mcp(None)),
         Some("mcp") if args.len() == 3 && args[1] == "--tasks" && mcptask::name_ok(&args[2]) => {
             Ok(Command::Mcp(Some(args[2].clone())))
@@ -998,6 +1018,18 @@ fn main() {
             );
             std::process::exit(code)
         }
+        Command::Transfer(t) => {
+            init_log(None);
+            let path = haetty_proto::paths::config_dir().join("config");
+            let mut c = config::Config::default();
+            if let Ok(text) = std::fs::read_to_string(&path) {
+                c.apply_file(&text, &mut keymap::Keymap::default());
+            }
+            #[cfg(windows)]
+            windows_console(false);
+            let stdin = std::io::stdin();
+            std::process::exit(transferrun::cli(&t, &c, &mut stdin.lock()))
+        }
         Command::RemoteTailnetSetup => {
             init_log(None);
             let stdin = std::io::stdin();
@@ -1138,6 +1170,8 @@ fn main() {
             set_app_user_model_id();
             let mut o = *o;
             o.from_terminal = started_from_terminal();
+            #[cfg(windows)]
+            updater::hand_over(o.from_terminal);
             o.watch_start = updater::start_guard();
             o.first_hint = migrate::run().hint();
             load_config_file(&mut o);

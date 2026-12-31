@@ -16,6 +16,7 @@ foreach ($given in $Old, $New, $Server, $Ca) {
     if (-not $given -or -not (Test-Path -LiteralPath $given -PathType Leaf)) { throw "update.ps1: missing '$given' (-From <the folder tools\build.ps1 -UpdateTest prints>, or -Old, -New and -Server)" }
 }
 $Old, $New, $Server, $Ca = $Old, $New, $Server, $Ca | ForEach-Object { (Resolve-Path -LiteralPath $_).ProviderPath }
+$env:HAETTY_E2E_QUIET = "1"
 . (Join-Path $PSScriptRoot "lib.ps1")
 . (Join-Path $PSScriptRoot "own.ps1")
 $W = New-HaettyRun "update" -NoDesktop:$SetupOnly
@@ -125,13 +126,19 @@ function Take-Window([int]$Id) {
     $p = Hold-Ours $Id -Window
     if (-not $p) { return $false }
     $script:Gui = $p
+    if ($script:Quiet) {
+        for ($i = 0; $i -lt 60; $i++) { if (Has-Window $Id) { break }; Start-Sleep -Milliseconds 250 }
+        Start-Sleep -Milliseconds 1500
+        return (Has-Window $Id)
+    }
     for ($i = 0; $i -lt 60; $i++) { Start-Sleep -Milliseconds 250; $script:Gui.Refresh(); if ($script:Gui.MainWindowHandle -ne 0) { break } }
     Start-Sleep -Milliseconds 1500
     Focus-Diag "window of pid $Id"
     $script:Gui.MainWindowHandle -ne 0
 }
 function Start-Window([string]$File, [string[]]$Program) {
-    $win = Start-Process -FilePath $File -ArgumentList (@("--cols", "90", "--rows", "20") + $Program) -WorkingDirectory $W -PassThru
+    $al = @("--cols", "90", "--rows", "20") + $Program
+    $win = if ($script:Quiet) { Start-Quiet (@($File) + $al) $W } else { Start-Process -FilePath $File -ArgumentList $al -WorkingDirectory $W -PassThru }
     [void]$win.Handle
     $script:Held.Add($win)
     $script:Windows.Add($win)
@@ -150,6 +157,15 @@ function Stop-Everything {
     Start-Sleep 1
 }
 function Updates-Row([int]$N) { Palette "updates"; for ($i = 0; $i -lt $N; $i++) { Keys "{DOWN}" 300 } }
+function Closing-Enter {
+    if (-not $script:Quiet) { Keys "{ENTER}"; return }
+    $id = $script:Gui.Id; $before = Count-Log "window .*: closing"
+    $old = $script:QuietLimitMs; $script:QuietLimitMs = 1500
+    try { Quiet-Keys $id "{ENTER}" 0 } catch {
+        for ($i = 0; $i -lt 40 -and (Count-Log "window .*: closing") -le $before -and -not $script:Gui.HasExited; $i++) { Start-Sleep -Milliseconds 250 }
+        if ((Count-Log "window .*: closing") -le $before -and -not $script:Gui.HasExited) { Bad "keys" "$_"; Stop-Gui; Total "aborted" -Stopped; exit 2 }
+    } finally { $script:QuietLimitMs = $old }
+}
 function Install-Line([int]$Before) {
     for ($i = 0; $i -lt 300 -and (Count-Log "update install: ") -eq $Before; $i++) { Start-Sleep -Milliseconds 200 }
     Last-Log "update install: "
@@ -173,7 +189,7 @@ function Form-A {
     if ($nf.Count -ge 2 -and -not ($nf | Where-Object { -not $_.IsReadOnly })) { Ok "the new folder's files are read-only: $(($nf.Name) -join ' ')" } else { Bad "read-only" (($nf | ForEach-Object { "$($_.Name)=$($_.IsReadOnly)" }) -join " ") }
     if ((Shortcut-Version) -match "0\.90\.1 \(commit bbbbbbbbbbbb") { Ok "the Start menu shortcut (through current) starts 0.90.1" } else { Bad "shortcut" (Shortcut-Version) }
     if (-not $first.HasExited) { Ok "installing changed nothing running (0.90.0's window still up)" } else { Bad "running" "window gone" }
-    Keys "{ESC}"; Updates-Row 3; Keys "{ENTER}"; Keys "{ENTER}"
+    Keys "{ESC}"; Updates-Row 3; Keys "{ENTER}"; Closing-Enter
     [void]$first.WaitForExit(30000)
     if (Wait-Log "restart: .* started" 150) { Ok "Restart now: the window closed, the daemon ended, the new version started" } else { Bad "restart" (Last-Log "restart:"); return }
     $np = Restarted-Pid; Start-Sleep 3
@@ -184,7 +200,7 @@ function Form-A {
     if (-not (Test-Path "$W\state\update\pending")) { Ok "the new version stayed up 20 s: confirmed" } else { Bad "confirm" (Get-Content "$W\state\update\pending" -Raw) }
     Release "0.90.2" $C $dying
     if (-not (Take-Window $np)) { Bad "restarted window" "pid $np has no window"; return }
-    Updates-Row 1; Keys "{ENTER}"; Keys "{ENTER}"
+    Updates-Row 1; Keys "{ENTER}"; Closing-Enter
     for ($i = 0; $i -lt 150 -and (Restarted-Pid) -eq $np; $i++) { Start-Sleep -Milliseconds 200 }
     if ((Active) -eq "0.90.0-aaaaaaaaaaaa") { Ok "Roll back: the junction points at 0.90.0 again" } else { Bad "rollback" (Active); return }
     $np = Restarted-Pid; Start-Sleep 3
@@ -197,7 +213,7 @@ function Form-A {
     Updates-Row 3; Keys "{ENTER}"
     $line = Install-Line $n
     if ($line -notmatch "update install: 0\.90\.2-cccccccccccc installed") { Bad "install 0.90.2" $line; Keys "{ESC}"; return }
-    Keys "{ESC}"; Updates-Row 3; Keys "{ENTER}"; Keys "{ENTER}"
+    Keys "{ESC}"; Updates-Row 3; Keys "{ENTER}"; Closing-Enter
     if (Wait-Log "restart: the new version ended" 250) { Ok "0.90.2 ended at its start: noticed within 20 s" } else { Bad "watch" (Last-Log "restart:") }
     for ($i = 0; $i -lt 100 -and (Active) -ne "0.90.0-aaaaaaaaaaaa"; $i++) { Start-Sleep -Milliseconds 200 }
     if ((Active) -eq "0.90.0-aaaaaaaaaaaa") { Ok "rolled back to 0.90.0 by itself" } else { Bad "auto rollback" (Active) }

@@ -186,7 +186,7 @@ Mac are open.
      | `interrupted` | a granted run was cut short: the command may have started, and its end was not seen | `haetty sudo: interrupted: the command may have started and its end was not seen` |
      | `failed` | after the touch the host was tried and the login did not come about: the host cannot be reached, the login is refused or not finished in 60 s, or the host's key is not the stored one. No value was sent and no command started | `haetty sudo: failed: REASON` |
 
-     The protocol stays version 38: no build with protocol 38 is on main, so the sixth word changes no number.
+     The sixth word changed no number: it came while the branch's 38 was on no main build. On `main` the sudo request is protocol 41 (39 and 40 are the remote desktop's).
    - **A tab that is not in front.** The line is drawn only while the tab that asked is the one shown. Nothing marks
      the tab meanwhile (the mark on a tab is not built), so a request for a tab behind another waits unseen and ends
      as `not confirmed in 2 minutes` unless the person turns to that tab.

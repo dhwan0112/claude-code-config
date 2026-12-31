@@ -43,6 +43,12 @@ use haetty_cc::orch::{self, WorkerState};
 
 #[path = "app_conn.rs"]
 mod app_conn;
+#[path = "app_desktop.rs"]
+mod app_desktop;
+#[path = "app_devices.rs"]
+mod app_devices;
+#[path = "app_fg.rs"]
+mod app_fg;
 #[path = "app_fleet.rs"]
 mod app_fleet;
 #[path = "app_git.rs"]
@@ -83,6 +89,8 @@ mod app_strip;
 mod app_sudo;
 #[path = "app_tabs.rs"]
 mod app_tabs;
+#[path = "app_transfer.rs"]
+mod app_transfer;
 #[path = "app_windows.rs"]
 mod app_windows;
 
@@ -140,6 +148,8 @@ pub enum UserEvent {
     Answer(Option<String>, Box<haetty_proto::query::Answer>),
     HostSessions(String, Option<Vec<SessionInfo>>),
     Git(crate::gitscreen::Event),
+    Transfer(crate::transferrun::Event),
+    Desktop,
     Keychain(app_keychain::KcDone),
     Sudo(crate::sudo::window::In),
     Strip(crate::gitstrip::Read),
@@ -151,10 +161,12 @@ pub enum UserEvent {
 #[derive(Debug)]
 pub enum SidebarEvent {
     Record(String, Result<crate::agentview::Record, String>),
-    Hosts(Vec<crate::hosts::Host>, Option<crate::tailnet::Tailnet>),
+    Hosts(Vec<crate::hosts::Host>, Option<crate::tailnet::Tailnet>, Vec<(String, crate::hosts::Resolved)>),
     Ping(String, String),
     Tailnet(Option<crate::tailnet::Tailnet>),
     TsTried(crate::hosts::Host, bool, crate::tsway::Target, crate::tsway::Tried),
+    Unintegrated(Vec<(String, bool)>),
+    Devices(u64, Vec<(String, crate::hosts::Resolved)>, Vec<crate::hosts::Host>),
 }
 
 pub struct App {
@@ -205,12 +217,13 @@ struct Tab {
     log: Vec<haetty_proto::wire::LogEvent>,
     log_at: Option<Instant>,
     ide_seen: Option<u64>,
-    unintegrated: bool,
+    fg_claude: Option<crate::fgproc::ClaudeKind>,
     fg_at: Option<Instant>,
     waiting_since: Option<Instant>,
     patches: app_inline::TabPatches,
     remote: Option<app_remote::Remote>,
     program_status: Option<haetty_core::ProgramStatus>,
+    desktop: Option<app_desktop::DeskTab>,
     program_mark: Option<haetty_proto::wire::ProgramMark>,
     activity: Option<haetty_proto::wire::ProgramActivity>,
 }
@@ -253,12 +266,13 @@ impl Tab {
             log: vec![],
             log_at: None,
             ide_seen: None,
-            unintegrated: false,
+            fg_claude: None,
             fg_at: None,
             waiting_since: None,
             patches: Default::default(),
             remote,
             program_status: None,
+            desktop: None,
             program_mark: None,
             activity: None,
         }
@@ -330,8 +344,31 @@ impl Tab {
         self.program_mark.filter(|_| self.claude.is_none() && self.exited.is_none())
     }
 
+    fn shell_pid(&self) -> Option<u32> {
+        running_only(self.exited, self.session.handle.pid())
+    }
+
+    fn fg_claude(&self) -> Option<&crate::fgproc::ClaudeKind> {
+        visible_kind(self.fg_claude.as_ref(), self.exited, self.claude.is_some(), self.spec.plain)
+    }
+
+    fn outside_integration(&self) -> bool {
+        self.fg_claude() == Some(&crate::fgproc::ClaudeKind::Outside)
+    }
+
+    fn bare_claude(&self) -> Option<&str> {
+        match self.fg_claude() {
+            Some(crate::fgproc::ClaudeKind::Bare(w)) => Some(w),
+            _ => None,
+        }
+    }
+
     fn program_id(&self) -> Option<ProgramId> {
-        if self.claude.is_some() || haetty_cc::settings::is_claude(&self.spec.program) || self.unintegrated {
+        let claude_in_front = matches!(
+            self.fg_claude(),
+            Some(crate::fgproc::ClaudeKind::Outside | crate::fgproc::ClaudeKind::Integrated)
+        );
+        if self.claude.is_some() || haetty_cc::settings::is_claude(&self.spec.program) || claude_in_front {
             return Some(ProgramId::Claude);
         }
         if let Some(m) = self.program_mark() {
@@ -417,6 +454,9 @@ impl Tab {
     }
 
     fn name(&self) -> String {
+        if let Some(d) = &self.desktop {
+            return d.view.title();
+        }
         self.name_from(Some(self.snap.as_ref().map_or("", |s| s.title.as_str())))
     }
 
@@ -425,6 +465,9 @@ impl Tab {
     }
 
     fn bar_host(&self) -> Option<String> {
+        if self.desktop.is_some() {
+            return None;
+        }
         let h = self.host_label()?;
         let ts = self.remote.as_ref().is_some_and(|r| r.ts);
         Some(crate::tsway::host_mark(&h, ts, self.view_only()))
@@ -487,6 +530,10 @@ struct PendingStart {
 const SCALE_WAIT: Duration = Duration::from_millis(300);
 
 struct Win {
+    #[cfg(windows)]
+    tray: Option<crate::balloon::Tray>,
+    #[cfg(windows)]
+    _pinned: Option<crate::taskbar::Pinned>,
     window: Rc<Window>,
     renderer: Box<dyn Renderer>,
     layout: Layout,
@@ -551,6 +598,7 @@ struct Win {
     look: Look,
     settings: Vec<(String, String)>,
     config_mtime: Option<SystemTime>,
+    ignored: Vec<crate::config::Ignored>,
     scrollback_limit: usize,
     engine: haetty_core::vt::EngineKind,
     claude_integration: bool,
@@ -603,10 +651,14 @@ struct Win {
     fleet_local: Vec<SessionInfo>,
     fleet_last: std::collections::HashMap<String, app_fleet::Kept>,
     host_view: Option<crate::hostview::HostView>,
+    devices: app_devices::Devices,
+    transfers: app_transfer::Transfers,
     tailscale_change: Option<String>,
     tailscale_sudo: bool,
     sessions_index: haetty_cc::convo::Index,
     sessions_reading: bool,
+    fg_scan_at: Option<Instant>,
+    fg_scan_busy: bool,
     lessons: app_lessons::LessonsState,
     lessons_at: Option<Instant>,
     sidebar_second: Option<Instant>,
@@ -743,6 +795,8 @@ impl App {
             chrome::attributes(attrs, theme.background, theme.foreground).with_decorations(deco == Decorations::Native);
         let chrome = Chrome::new(theme.background, theme.foreground);
         let window = Rc::new(el.create_window(attrs).map_err(|e| format!("window: {e}"))?);
+        #[cfg(windows)]
+        let pinned = crate::taskbar::Pinned::of(&window, &crate::updater::form());
         window.set_ime_allowed(true);
         window.set_ime_purpose(ImePurpose::Terminal);
         let scale = window.scale_factor();
@@ -775,6 +829,10 @@ impl App {
         let clipboard = Clipboard::new(&window);
         let ui_state = load_ui_state();
         let mut win = Win {
+            #[cfg(windows)]
+            tray: crate::balloon::Tray::new(&window),
+            #[cfg(windows)]
+            _pinned: pinned,
             window,
             renderer,
             layout,
@@ -850,6 +908,7 @@ impl App {
             look,
             settings: self.opts.settings.clone(),
             config_mtime: crate::config::file_mtime(),
+            ignored: crate::config::reread(&self.opts.settings).1,
             scrollback_limit: self.opts.config.scrollback_limit,
             engine: self.opts.config.engine,
             claude_integration: self.opts.config.claude_integration,
@@ -891,10 +950,14 @@ impl App {
             fleet_local: Vec::new(),
             fleet_last: std::collections::HashMap::new(),
             host_view: None,
+            devices: app_devices::Devices::load(),
+            transfers: app_transfer::Transfers::default(),
             tailscale_change: None,
             tailscale_sudo: false,
             sessions_index: haetty_cc::convo::Index::default(),
             sessions_reading: false,
+            fg_scan_at: None,
+            fg_scan_busy: false,
             lessons: Default::default(),
             lessons_at: None,
             sidebar_second: None,
@@ -1023,7 +1086,7 @@ impl Win {
         for n in plan.notes {
             self.show_hint(n);
         }
-        if let Some(h) = p.first_hint.take() {
+        if let Some(h) = crate::config::start_hint(&self.ignored, p.first_hint.take()) {
             self.show_hint(h);
         }
         self.save_last();
@@ -1292,6 +1355,12 @@ impl Win {
     }
 
     fn view_blocks(&mut self, say: bool) -> bool {
+        if self.tab().is_desktop() {
+            if say {
+                self.desk_key();
+            }
+            return true;
+        }
         if !self.tab().view_only() {
             return false;
         }
@@ -1425,9 +1494,9 @@ impl Win {
         }
         self.config_mtime = mtime;
         let (cfg, bad) = crate::config::reread(&self.settings);
-        for b in bad {
-            log::warn!("{}: {b} (ignored)", crate::config::file_path().display());
-        }
+        crate::config::log_ignored(&bad);
+        let say = !force && crate::config::newly_ignored(&self.ignored, &bad);
+        self.ignored = bad;
         let fonts = if cfg.font_family != self.cfg.font_family {
             match crate::font::Fonts::load(cfg.font_family.as_deref()) {
                 Ok(f) if cfg.font_family.as_deref().is_none_or(|n| f.has_family(n)) => Some(f),
@@ -1447,6 +1516,12 @@ impl Win {
         let changed = self.apply_config(cfg, fonts);
         if changed {
             log::info!("config reloaded: theme {theme}; {} tab(s)", self.tabs.len());
+        }
+        if let Some(h) = crate::config::ignored_hint(&self.ignored).filter(|_| say) {
+            if let Some(p) = self.settings_panel.as_mut() {
+                p.note(h.clone());
+            }
+            self.show_hint(h);
         }
         changed
     }
@@ -1659,7 +1734,7 @@ impl Win {
     }
 
     fn add_tab(&mut self, id: String, spec: TabSpec, size: GridSize, integrated: bool) -> Result<(), String> {
-        let session = attach_on(&self.client, &id, id.clone(), &self.proxy)?;
+        let session = forward_events(attach_local(&self.client, &id)?, id.clone(), &self.proxy)?;
         log::info!(
             "tab {} = session {id} in daemon {}, grid {}x{}",
             self.tabs.len() + 1,
@@ -1701,6 +1776,8 @@ impl Win {
             return;
         }
         self.tab().session.handle.focus(false);
+        let left = self.tab().uid;
+        self.devices.left(left);
         self.panes.select(self.tabs[i].uid);
         self.active = i;
         self.sel = None;
@@ -1725,6 +1802,19 @@ impl Win {
     }
 
     fn close_tab(&mut self, i: usize) {
+        if self.tabs[i].is_desktop() {
+            self.desk_close(i);
+            let t = self.tabs.remove(i);
+            self.panes.remove(t.uid);
+            drop(t);
+            if self.tabs.is_empty() {
+                self.quit = Some(0);
+                self.save_last();
+                return;
+            }
+            self.after_removal(i);
+            return;
+        }
         let far = self.tabs[i].remote.as_ref().map(|r| r.host.clone());
         let end = close_ends_session(far.is_some());
         if end && !self.shutting_down && !self.daemon_lost {
@@ -1761,6 +1851,10 @@ impl Win {
     }
 
     fn end_remote_session(&mut self) {
+        if self.tab().is_desktop() {
+            self.show_hint("a desktop has no session; Close tab closes it".to_string());
+            return;
+        }
         let remote = self.tab().remote.is_some();
         if !ends_on_host(remote, self.tab().view_only()) {
             if remote {
@@ -2212,7 +2306,8 @@ impl Win {
             return;
         }
         let id = self.tab().session.id.clone();
-        let asks = close_asks_again(self.tab().exited.is_none(), self.tab().remote.is_some());
+        let asks =
+            !self.tab().is_desktop() && close_asks_again(self.tab().exited.is_none(), self.tab().remote.is_some());
         let confirmed = close_confirmed(self.pending_close.as_ref(), &id, Instant::now());
         if !asks || confirmed {
             self.pending_close = None;
@@ -2232,6 +2327,21 @@ impl Win {
 
     fn run(&mut self, a: Action, origin: Origin) {
         log::debug!("action {}", a.name());
+        if self.tab().is_desktop()
+            && matches!(
+                a,
+                Action::DetachTab
+                    | Action::MoveTabToNewWindow
+                    | Action::StopMessages
+                    | Action::ReceiveMessages
+                    | Action::ToggleObserve
+                    | Action::DiffView
+                    | Action::MessageWorker
+            )
+        {
+            self.show_hint("a desktop tab is for looking; Close tab closes it".to_string());
+            return;
+        }
         if self.focused_empty() && app_panes::on_current_tab(a) {
             return;
         }
@@ -2254,7 +2364,11 @@ impl Win {
             Action::Copy => self.copy_selection(app_select::Target::Clipboard),
             Action::Paste => {
                 if let Some(text) = self.clipboard.get() {
-                    if self.tab().exited.is_some() || self.sidebar_keys() || self.view_blocks(true) {
+                    if (origin == Origin::Human && self.transfer_paste(&text))
+                        || self.tab().exited.is_some()
+                        || self.sidebar_keys()
+                        || self.view_blocks(true)
+                    {
                     } else if origin == Origin::Program && self.tab().asking() {
                         self.show_hint("not sent: a permission dialog is open or was just answered — type it".into());
                     } else {
@@ -2417,17 +2531,17 @@ impl Win {
             }
             Action::ReloadConfig => {
                 let changed = self.reload_config(true);
-                self.show_hint(if changed {
-                    "config reloaded: applied".into()
-                } else {
-                    "config reloaded: no change".into()
-                });
+                self.show_hint(crate::config::reload_note("config reloaded", changed, &self.ignored));
             }
             Action::Settings => self.toggle_settings(),
             Action::Updates => self.open_updates(),
             Action::Sessions => self.open_sessions(),
             Action::Connections => self.open_connections(),
             Action::Hosts => self.open_hosts(),
+            Action::DevicesPin => self.devices_pin_active(),
+            Action::TransferSend => self.transfer_open(None, true, vec![]),
+            Action::TransferGet => self.transfer_open(None, false, vec![]),
+            Action::Transfers => self.transfer_list(),
             Action::Processes => self.open_processes(),
             Action::Fleet => self.open_fleet(),
             Action::Git => self.open_git(),
@@ -2536,6 +2650,7 @@ impl Win {
             _ if self.settings_panel.is_some() => Overlay::Settings,
             _ if self.palette.is_some() => Overlay::Palette,
             _ if self.diff.is_some() && !self.dock_open() => Overlay::Diff,
+            _ if self.transfers.view.is_some() => Overlay::Transfers,
             _ if self.fleet_view.is_some() => Overlay::Fleet,
             _ if self.proc_view.is_some() => Overlay::Processes,
             _ if self.session_view.is_some() => Overlay::Sessions,
@@ -2700,13 +2815,8 @@ impl Win {
                 winit::window::UserAttentionType::Informational
             };
             self.window.request_user_attention(Some(kind));
-            if self.notifications {
-                let body = if now == Attention::Ask {
-                    "Claude Code asks you something"
-                } else {
-                    "Claude Code is waiting for you"
-                };
-                notify(&self.tabs[i].name(), body);
+            if let Some(n) = crate::balloon::notice(self.notifications, self.focused, now, &self.tabs[i].name()) {
+                self.notify(&n);
             }
         }
     }
@@ -2717,9 +2827,47 @@ impl Win {
         }
         self.window.request_user_attention(Some(winit::window::UserAttentionType::Informational));
         if self.notifications {
-            notify(&self.tabs[i].name(), body);
+            let n = crate::balloon::Notice::of(&self.tabs[i].name(), body);
+            self.notify(&n);
         }
     }
+
+    #[cfg(all(unix, not(target_os = "macos")))]
+    fn notify(&self, n: &crate::balloon::Notice) {
+        notify(n);
+    }
+
+    #[cfg(windows)]
+    fn notify(&mut self, n: &crate::balloon::Notice) {
+        if let Some(t) = self.tray.as_mut() {
+            t.show(n, Instant::now());
+        }
+    }
+
+    #[cfg(not(any(windows, all(unix, not(target_os = "macos")))))]
+    fn notify(&self, n: &crate::balloon::Notice) {
+        let _ = n;
+    }
+
+    #[cfg(windows)]
+    fn balloon_tick(&mut self, now: Instant) -> Option<Instant> {
+        self.tray.as_mut().and_then(|t| t.tick(now))
+    }
+
+    #[cfg(not(windows))]
+    fn balloon_tick(&mut self, _now: Instant) -> Option<Instant> {
+        None
+    }
+
+    #[cfg(windows)]
+    fn balloon_clear(&mut self) {
+        if let Some(t) = self.tray.as_mut() {
+            t.clear();
+        }
+    }
+
+    #[cfg(not(windows))]
+    fn balloon_clear(&mut self) {}
 
     fn seen(&self) {
         let t = self.tab();
@@ -2749,6 +2897,8 @@ impl Win {
         self.measure_tabs();
         self.panel_decide();
         self.panel_prog_sync();
+        self.desk_poll();
+        self.desk_snaps();
         let (pref, split, syntax) = (self.diff_pref(), self.cfg.diff_split_cols, self.cfg.diff_syntax);
         if let Some(d) = self.diff.as_mut() {
             d.set_layout(pref, split);
@@ -2813,6 +2963,11 @@ impl Win {
             rows
         });
         let agent_rows = match (&self.lesson_view, &self.agent_view) {
+            _ if self.transfers.view.is_some() => self
+                .transfers
+                .view
+                .as_ref()
+                .map(|v| (v.draw((self.grid.cols as usize).saturating_sub(docked), area, g), None)),
             _ if self.fleet_view.is_some() => self
                 .fleet_view
                 .as_ref()
@@ -2970,11 +3125,12 @@ impl Win {
     }
 
     fn mouse_event(&self, action: MouseAction, button: Option<MouseButton>) {
+        let Some(handle) = self.tab().input_handle() else { return };
         let Some((x, y)) = self.pane_px() else { return };
         let mut m = MouseInput::at_pixel(action, button, x, y);
         m.mods = input::mods(self.mods);
         m.any_pressed = !self.held.is_empty();
-        self.handle().mouse(Origin::Human, m);
+        handle.mouse(Origin::Human, m);
     }
 
     fn keyboard(&mut self, ev: &KeyEvent) {
@@ -3034,7 +3190,9 @@ impl Win {
             }
             let action = self.keys.action(&chord);
             if action.is_none() && (self.over_terminal() || self.sidebar_keys()) {
-                let taken = if self.fleet_view.is_some() {
+                let taken = if self.transfers.view.is_some() {
+                    self.transfer_key(&chord, input::palette_text(ev.text.as_deref()))
+                } else if self.fleet_view.is_some() {
                     self.fleet_key(&chord)
                 } else if self.proc_view.is_some() {
                     self.proc_key(&chord)
@@ -3205,6 +3363,9 @@ impl Win {
         if ev.state == ElementState::Pressed && self.cfg.selection_clear_on_typing && !input::is_modifier(code) {
             self.clear_selection();
         }
+        if self.desk_raw_key(&raw) {
+            return;
+        }
         if self.view_blocks(ev.state == ElementState::Pressed && !input::is_modifier(code)) {
             return;
         }
@@ -3246,10 +3407,10 @@ impl Win {
                     }
                     Some(Pick::Dispatch(i)) => {
                         let note = match self.dispatch_pick.get(i).cloned() {
-                            Some(h) if crate::dispatchstate::update(|s| s.lift(&h)) => {
-                                format!("dispatch to {} is on again", crate::hosts::short(&h))
+                            Some(h) => {
+                                let saved = crate::dispatchstate::change(|s| s.lift(&h));
+                                crate::dispatchstate::lift_note(crate::hosts::short(&h), &saved)
                             }
-                            Some(h) => format!("{}: no mark to lift", crate::hosts::short(&h)),
                             None => "no host chosen".to_string(),
                         };
                         self.recompose();
@@ -3434,7 +3595,12 @@ impl Win {
                     p.query.push_str(&text);
                     p.selected = 0;
                     self.recompose();
-                } else if self.git_text(&text) || self.diff_keys() || self.sidebar_keys() {
+                } else if self.transfer_text(&text)
+                    || self.git_text(&text)
+                    || self.diff_keys()
+                    || self.sidebar_keys()
+                    || self.desk_commit(&text)
+                {
                 } else if !text.is_empty()
                     && self.tab().exited.is_none()
                     && !self.focused_empty()
@@ -3470,21 +3636,41 @@ impl Win {
         if self.dirty.len() != snap.rows as usize {
             self.dirty = vec![true; snap.rows as usize];
         }
-        let scene = Scene {
-            snap,
-            dirty: &self.dirty,
-            full: self.full,
-            focused: self.focused,
-            preedit: self.preedit.as_ref(),
-            hover_link: self.link_hover.as_deref(),
-        };
+        let places = self.desk_places();
+        let placed: Vec<app_desktop::Placed> = places
+            .iter()
+            .filter_map(|(i, rect)| {
+                let d = self.tabs[*i].desktop.as_ref()?;
+                Some(app_desktop::Placed {
+                    desk: d.handle.as_ref()?,
+                    rect: *rect,
+                    dirty: d.dirty(),
+                    full: d.full() || !d.shown(),
+                })
+            })
+            .collect();
+        let drawn: Vec<usize> = places.iter().map(|(i, _)| *i).collect();
         let t0 = Instant::now();
-        if let Err(e) = self.renderer.render(&scene) {
-            log::error!("render: {e}");
-        }
+        app_desktop::nest(&placed, vec![], &mut |images| {
+            let scene = Scene {
+                snap,
+                dirty: &self.dirty,
+                full: self.full,
+                focused: self.focused,
+                preedit: self.preedit.as_ref(),
+                hover_link: self.link_hover.as_deref(),
+                images,
+            };
+            if let Err(e) = self.renderer.render(&scene) {
+                log::error!("render: {e}");
+            }
+        });
+        drop(placed);
+        let shown_seq = snap.seq;
+        self.desk_after_draw(&drawn);
         let took = t0.elapsed();
         log::trace!("frame drawn in {} us (full {})", took.as_micros(), self.full);
-        if let Some((at, _)) = self.key_at.filter(|(_, seq)| snap.seq > *seq) {
+        if let Some((at, _)) = self.key_at.filter(|(_, seq)| shown_seq > *seq) {
             self.key_at = None;
             let us = at.elapsed().as_micros();
             if us < 1_000_000 {
@@ -3553,22 +3739,54 @@ impl Win {
         let hint = self.hint.as_ref().filter(|_| !self.daemon_lost).map(|(_, t)| *t + CONFIRM);
         let select = self.select_tick(now);
         let links = self.links_tick(now);
+        let balloon = self.balloon_tick(now);
+        let desk = self.desk_tick(now);
         let strip = if self.daemon_lost { None } else { self.strip_tick(now) };
         let sudo = self.sudo_tick(now);
-        [hint, relayout, geometry, update, sidebar, dock, procs, fleet, beat, select, links, strip, sudo]
+        [hint, relayout, geometry, update, sidebar, dock, procs, fleet, beat, select, links, strip, balloon, desk, sudo]
             .into_iter()
             .flatten()
             .min()
     }
 }
 
-fn attach_on(
+fn visible_kind(
+    kind: Option<&crate::fgproc::ClaudeKind>,
+    exited: Option<Option<u32>>,
+    reporting: bool,
+    plain: bool,
+) -> Option<&crate::fgproc::ClaudeKind> {
+    running_only(exited, kind).filter(|_| !reporting && !plain)
+}
+
+fn running_only<T>(exited: Option<Option<u32>>, of: Option<T>) -> Option<T> {
+    of.filter(|_| exited.is_none())
+}
+
+fn attach_remote_on(
     client: &Client,
     id: &str,
     key: String,
     proxy: &EventLoopProxy<UserEvent>,
 ) -> Result<RemoteSession, String> {
-    let session = client.attach(id, None).map_err(|e| format!("attach: {e}"))?;
+    forward_events(attach_remote(client, id)?, key, proxy)
+}
+
+fn attach_local(client: &Client, id: &str) -> Result<RemoteSession, String> {
+    let live = client.list_sessions().unwrap_or_default();
+    let pid = live.iter().find(|s| s.id == id).and_then(|s| s.pid);
+    client.attach(id, pid).map_err(|e| format!("attach: {e}"))
+}
+
+fn attach_remote(client: &Client, id: &str) -> Result<RemoteSession, String> {
+    client.attach(id, None).map_err(|e| format!("attach: {e}"))
+}
+
+fn forward_events(
+    session: RemoteSession,
+    key: String,
+    proxy: &EventLoopProxy<UserEvent>,
+) -> Result<RemoteSession, String> {
     let events = session.events.clone();
     let proxy = proxy.clone();
     std::thread::Builder::new()
@@ -3614,26 +3832,22 @@ fn program_notice(
     (was_working && ended).then_some("agy is waiting for you")
 }
 
-fn notify(tab: &str, body: &str) {
-    #[cfg(all(unix, not(target_os = "macos")))]
-    {
-        let r = std::process::Command::new("notify-send")
-            .args(["--app-name", &haetty_proto::product::display_name(), "--expire-time", "8000"])
-            .arg(format!("{} — {tab}", haetty_proto::product::display_name()))
-            .arg(body)
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .spawn();
-        match r {
-            Ok(mut c) => {
-                std::thread::spawn(move || c.wait());
-            }
-            Err(e) => log::debug!("notify-send: {e}"),
+#[cfg(all(unix, not(target_os = "macos")))]
+fn notify(n: &crate::balloon::Notice) {
+    let r = std::process::Command::new("notify-send")
+        .args(["--app-name", &haetty_proto::product::display_name(), "--expire-time", "8000"])
+        .arg(&n.title)
+        .arg(&n.body)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn();
+    match r {
+        Ok(mut c) => {
+            std::thread::spawn(move || c.wait());
         }
+        Err(e) => log::debug!("notify-send: {e}"),
     }
-    #[cfg(not(all(unix, not(target_os = "macos"))))]
-    let _ = (tab, body);
 }
 
 pub(crate) struct UiState {
@@ -3772,6 +3986,7 @@ impl ApplicationHandler<UserEvent> for App {
             win.window_quits();
             win.panel_prog_end(crate::panelview::Situation::Quit);
             self.exit_code = code;
+            win.transfers_end();
             el.exit();
             return;
         }
@@ -3816,6 +4031,16 @@ impl ApplicationHandler<UserEvent> for App {
             }
             UserEvent::Git(ev) => {
                 win.git_event(ev);
+                return;
+            }
+            UserEvent::Transfer(ev) => {
+                win.transfer_event(ev);
+                return;
+            }
+            UserEvent::Desktop => {
+                if win.desk_poll() {
+                    win.recompose();
+                }
                 return;
             }
             UserEvent::Keychain(d) => {
@@ -3936,6 +4161,9 @@ impl ApplicationHandler<UserEvent> for App {
                 }
                 win.gear_away(true);
             }
+            WindowEvent::DroppedFile(path) => win.transfer_dropped(path),
+            WindowEvent::HoveredFile(_) => win.transfer_hovered(false),
+            WindowEvent::HoveredFileCancelled => win.transfer_hovered(true),
             WindowEvent::RedrawRequested => win.draw(),
             WindowEvent::Resized(size) => {
                 win.resized(size);
@@ -3983,11 +4211,15 @@ impl ApplicationHandler<UserEvent> for App {
                 }
                 win.update_link_hover();
                 win.gear_pointer();
+                win.desk_moved();
                 if !win.strip_motion() && !win.panel_motion() && !win.select_motion() && win.mouse_tracking() {
                     win.mouse_event(MouseAction::Motion, win.held.first().copied());
                 }
             }
             WindowEvent::MouseInput { state, button, .. } => {
+                if win.desk_button(button, state) {
+                    return;
+                }
                 let Some(b) = input::mouse_button(button) else { return };
                 let action = match state {
                     ElementState::Pressed => {
@@ -4105,6 +4337,9 @@ impl ApplicationHandler<UserEvent> for App {
                 }
             }
             WindowEvent::MouseWheel { delta, .. } => {
+                if win.desk_wheel(delta) {
+                    return;
+                }
                 let n = win.wheel.notches(delta, win.layout.cell.height);
                 if n != 0 {
                     let (wheel_col, wheel_row) = win.pointer();
@@ -4144,10 +4379,12 @@ impl ApplicationHandler<UserEvent> for App {
                         win.tab_resize_end();
                     }
                 }
+                win.desk_input_sync();
                 if !win.focused_empty() {
                     win.handle().focus(f);
                 }
                 if f {
+                    win.balloon_clear();
                     win.seen();
                     win.reload_config(false);
                     win.strip_event();
@@ -4205,6 +4442,7 @@ fn close_window(win: &mut Win, el: &ActiveEventLoop) {
     win.log_memory();
     win.save_last();
     win.fleet_exit();
+    win.transfers_end();
     win.panel_prog_end(crate::panelview::Situation::WindowClosed);
     win.shutting_down = true;
     win.close_all_tabs();
@@ -4334,6 +4572,79 @@ fn diff_key(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_claude_in_a_tab_made_without_integration_gets_no_note_and_no_mark() {
+        use super::visible_kind;
+        use crate::fgproc::ClaudeKind;
+        for k in [ClaudeKind::Outside, ClaudeKind::Integrated, ClaudeKind::Bare("mcp".into())] {
+            assert_eq!(visible_kind(Some(&k), None, false, false), Some(&k), "an ordinary shell tab");
+            assert_eq!(visible_kind(Some(&k), None, false, true), None, "a plain tab: the proxy was never in its PATH");
+            assert_eq!(visible_kind(Some(&k), None, true, false), None, "claude's own reports win");
+            assert_eq!(visible_kind(Some(&k), Some(Some(0)), false, false), None, "an ended tab");
+        }
+        assert_eq!(visible_kind(None, None, false, false), None);
+    }
+
+    #[test]
+    fn an_ended_tab_has_no_process_to_look_at_and_keeps_no_claude_mark() {
+        use super::running_only;
+        assert_eq!(running_only(None, Some(4242)), Some(4242), "a running shell");
+        for ended in [None, Some(0), Some(1)] {
+            assert_eq!(running_only(Some(ended), Some(4242)), None, "the id may be another program's by now");
+            assert_eq!(running_only(Some(ended), Some(true)), None, "what the last look saw ended with the tab");
+        }
+    }
+
+    #[test]
+    fn a_local_tab_knows_its_shells_process_and_a_remote_one_does_not() {
+        use haetty_proto::paths::Endpoint;
+        use haetty_proto::wire::CreateSpec;
+        use haetty_proto::{Client, Role};
+        use std::time::Duration;
+        let dir = haetty_testkit::run_dir("tabpid");
+        let endpoint = Endpoint(haetty_testkit::platform::endpoint_path(&dir));
+        drop(haetty_daemon::spawn(haetty_daemon::Config {
+            endpoint: endpoint.clone(),
+            state_dir: dir.join("state"),
+            run_dir: dir.join("rt"),
+            idle_exit: None,
+            health_every: haetty_daemon::HEALTH_EVERY,
+        }));
+        let client = haetty_testkit::wait_for("the daemon", Duration::from_secs(10), || {
+            Client::connect(&endpoint, Role::Control, "test").ok()
+        });
+        let shell = CreateSpec {
+            program: haetty_testkit::platform::os("/bin/sh", "cmd.exe").into(),
+            args: vec![],
+            cwd: None,
+            env: vec![],
+            size: haetty_core::GridSize::new(80, 24).into(),
+            scrollback_limit: 100_000,
+            default_fg: [208, 208, 208],
+            default_bg: [16, 16, 16],
+            palette: vec![],
+            cursor_color: None,
+            claude_integration: false,
+            shell_integration: false,
+            ide_integration: false,
+            engine: String::new(),
+            program_status: false,
+        };
+        let ids = [client.create(shell.clone()).unwrap(), client.create(shell).unwrap()];
+        let live = client.list_sessions().unwrap();
+        for id in &ids {
+            let known = live.iter().find(|s| s.id == *id).and_then(|s| s.pid);
+            assert!(known.is_some(), "the daemon knows the shell's process");
+            let remote = super::attach_remote(&client, id).unwrap();
+            assert_eq!(remote.handle.pid(), None, "a process id of another machine is not looked up on this one");
+            let local = super::attach_local(&client, id).unwrap();
+            assert_eq!(local.handle.pid(), known, "the sidebar looks for a claude at this process");
+        }
+        for id in &ids {
+            client.close(id).unwrap();
+        }
+    }
+
     #[test]
     fn only_an_agy_turn_that_ends_gives_the_agy_notice() {
         use super::program_notice;

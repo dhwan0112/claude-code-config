@@ -113,7 +113,11 @@ impl Win {
         self.drop_diff();
         self.finder.refresh();
         self.refresh_update_remains();
-        self.settings_panel = Some(SettingsPanel::new(self.update_pending()));
+        let mut panel = SettingsPanel::new(self.update_pending());
+        if let Some(h) = config::ignored_hint(&self.ignored) {
+            panel.note(h);
+        }
+        self.settings_panel = Some(panel);
         self.kc_refresh();
         self.full = true;
         self.recompose();
@@ -270,11 +274,7 @@ impl Win {
             Effect::ReloadConfig => {
                 let changed = self.reload_config(true);
                 if let Some(p) = self.settings_panel.as_mut() {
-                    p.note(if changed {
-                        "config read again: applied".into()
-                    } else {
-                        "config read again: no change".into()
-                    });
+                    p.note(config::reload_note("config read again", changed, &self.ignored));
                 }
             }
         }
@@ -296,12 +296,12 @@ impl Win {
         let w = self.cfg_file.write(key, value)?;
         self.config_mtime = config::file_mtime();
         log::info!("settings: {key} written ({})", if value.is_some() { "a value" } else { "the default" });
+        let (read, bad) = config::reread(&self.settings);
+        let say = config::newly_ignored(&self.ignored, &bad);
+        self.ignored = bad;
         let next = if w.changed_outside {
-            let (c, bad) = config::reread(&self.settings);
-            for b in bad {
-                log::warn!("{}: {b} (ignored)", config::file_path().display());
-            }
-            c
+            config::log_ignored(&self.ignored);
+            read
         } else {
             next
         };
@@ -323,6 +323,9 @@ impl Win {
         }
         if w.changed_outside {
             note.push_str(" · the file had changed: read again, only this key written");
+        }
+        if let Some(h) = config::ignored_hint(&self.ignored).filter(|_| say) {
+            note = format!("{h} · {note}");
         }
         Ok(note)
     }

@@ -208,7 +208,8 @@ pub(crate) fn output_within(c: Command, limit: Duration) -> Option<String> {
 fn run_within(mut c: Command, limit: Duration, errors: bool) -> Option<(bool, String, String)> {
     without_console_window(&mut c);
     let err = if errors { Stdio::piped() } else { Stdio::null() };
-    let mut child = c.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(err).spawn().ok()?;
+    let mut child =
+        haetty_core::SpawnSerial::spawn_serial(c.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(err)).ok()?;
     let mut out = child.stdout.take()?;
     let reader = std::thread::spawn(move || {
         let mut s = String::new();
@@ -401,11 +402,17 @@ pub fn read_all() -> Vec<Host> {
 }
 
 pub fn read_with_tailnet() -> (Vec<Host>, Option<crate::tailnet::Tailnet>) {
+    let (_, list, tailnet) = read_with_config();
+    (list, tailnet)
+}
+
+pub fn read_with_config() -> (Vec<(String, Resolved)>, Vec<Host>, Option<crate::tailnet::Tailnet>) {
     let names = config_path().map(|p| config_hosts(&p)).unwrap_or_default();
     let config: Vec<(String, Resolved)> =
         names.into_iter().map(|n| (n.clone(), resolve(&n).unwrap_or_default())).collect();
     let (devices, tailnet) = tailscale_status();
-    (merge(&config, &devices), tailnet)
+    let list = merge(&config, &devices);
+    (config, list, tailnet)
 }
 
 fn quote(s: &str) -> String {
@@ -804,6 +811,7 @@ mod tests {
             ("remote.rs", "bridge_command", "remote::check hides it; the window starts it on a console of its own"),
             ("tailnet_setup.rs", "run_systemctl", "systemctl, Linux only: the command returns before it on Windows"),
             ("titlebar.rs", "run", "Linux only"),
+            ("updater.rs", "start_with_my_arguments", "haetty.exe, a program with a window of its own"),
             ("updater.rs", "relaunch", "haetty.exe, a program with a window of its own"),
             ("updater.rs", "restart_after_close", "haetty.exe, a program with a window of its own"),
             ("updater.rs", "old_daemon_note", "haetty.exe, a program with a window of its own, its output read"),

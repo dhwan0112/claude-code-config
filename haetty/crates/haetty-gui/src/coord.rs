@@ -466,7 +466,7 @@ fn window_command(exe: &std::path::Path, id: Option<&str>, sid: Option<&str>) ->
 fn start_window(mut c: std::process::Command) -> std::io::Result<u32> {
     #[cfg(windows)]
     haetty_proto::client::keep_standard_handles();
-    c.spawn().map(|child| child.id())
+    haetty_core::SpawnSerial::spawn_serial(&mut c).map(|child| child.id())
 }
 
 #[cfg(test)]

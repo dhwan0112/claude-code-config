@@ -5,6 +5,7 @@ $env:HAETTY_E2E_QUIET = "1"
 $Exe = (Resolve-Path -LiteralPath $Exe).ProviderPath
 if (-not $Part) {
     $run = Initialize-HaettyGuard -Name HAETTY_TEST_TMP
+    Set-HaettyClaudeGuard
     $out = Join-Path $run "git-parts"
     New-Item -ItemType Directory -Force $out | Out-Null
     $runs = New-Object System.Collections.Generic.List[object]
@@ -273,7 +274,9 @@ if ($Part -eq "sync") {
     K "enter"; Start-Sleep 2
     Expect "git screen: conflict chosen" { K "t" } "Enter on the file, t: theirs chosen" "chosen"
     Check ((Text-Of "$R\alpha\c.txt") -ceq "theirs`r`n") "the working file holds theirs with its CRLF" "chosen file" ((Text-Of "$R\alpha\c.txt") -replace "`r", '\r' -replace "`n", '\n')
+    $n = Count "git screen: log of the selected"
     Expect "git screen: conflict resolved" { K "a" } "a: the file marked resolved" "resolved"
+    [void](Wait-Log "git screen: log of the selected" ($n + 1))
     Expect "git screen: continued" { K "shift+c" } "C: the merge continued" "continued"
     Check ((G1 "$R\alpha" rev-parse "HEAD^1") -eq $mh -and (G1 "$R\alpha" rev-parse "HEAD^2") -eq (G1 "$R\alpha" rev-parse g3-c)) "HEAD is a merge commit of the old main and the branch" "merged"
     Check (Close-Screen) "Esc, Esc: the screen closed" "close 4"

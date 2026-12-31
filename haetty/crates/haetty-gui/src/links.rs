@@ -33,7 +33,8 @@ pub fn open(uri: &str) -> io::Result<()> {
 
 fn spawn(cmd: &mut std::process::Command) -> io::Result<()> {
     use std::process::Stdio;
-    let mut child = cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn()?;
+    let mut child =
+        haetty_core::SpawnSerial::spawn_serial(cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()))?;
     std::thread::spawn(move || {
         let _ = child.wait();
     });

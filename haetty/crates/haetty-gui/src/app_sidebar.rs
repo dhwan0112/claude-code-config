@@ -11,7 +11,7 @@ use crate::ui::Greys;
 use super::{now_ms, SidebarEvent, UserEvent, Win};
 
 const GIT_EVERY: Duration = Duration::from_secs(10);
-const FG_EVERY: Duration = Duration::from_secs(2);
+pub(super) const FG_EVERY: Duration = Duration::from_secs(2);
 const LOG_EVERY: Duration = Duration::from_secs(5);
 const WORKERS_EVERY: Duration = Duration::from_secs(3);
 const LESSONS_EVERY: Duration = Duration::from_secs(1);
@@ -79,6 +79,7 @@ impl Win {
             (Section::Files, self.cfg.sidebar_files),
             (Section::Workers, self.cfg.sidebar_workers),
             (Section::Log, self.cfg.sidebar_log),
+            (Section::Devices, self.cfg.sidebar_devices),
         ]
         .into_iter()
         .filter(|(_, on)| !on)
@@ -98,7 +99,8 @@ impl Win {
             git: tab.git_sum.as_ref().filter(|_| tab.claude.is_none()),
             workers: &workers,
             log: &tab.log,
-            unintegrated: tab.unintegrated && tab.claude.is_none(),
+            unintegrated: sidebar::why_unintegrated(tab.outside_integration(), self.claude_integration),
+            bare: tab.bare_claude(),
             proxy_missing: proxy_warning(self.cfg.claude_integration, proxy_missing, tab.claude.is_some()),
             folded: &self.folded,
             hidden: &hidden,
@@ -395,6 +397,7 @@ impl Win {
             Hit::Note => self.open_note(),
             Hit::Lessons => self.open_lessons(),
             Hit::Summary(path) => self.open_text_file(&path),
+            Hit::Device(key) => self.device_go(&key, self.mods.shift_key()),
         }
         self.full = true;
         self.recompose();
@@ -429,6 +432,11 @@ impl Win {
                     if !(matches!(h, Hit::Panel) && self.panel_reread()) {
                         self.sidebar_act(h);
                     }
+                }
+            }
+            "p" | "c" | "s" | "g" => {
+                if let Some((_, Hit::Device(key))) = self.sidebar_hits.get(sel).cloned() {
+                    self.device_key(&chord.key, &key);
                 }
             }
             "left" | "right" => {
@@ -466,6 +474,7 @@ impl Win {
         self.proc_view = None;
         self.fleet_view = None;
         self.host_view = None;
+        self.transfers.view = None;
         if let Some(p) = path {
             self.read_record(id.to_string(), p);
         }
@@ -523,10 +532,12 @@ impl Win {
                     }
                 }
             }
-            SidebarEvent::Hosts(list, tailnet) => self.hosts_read(list, tailnet),
+            SidebarEvent::Hosts(list, tailnet, config) => self.hosts_read(list, tailnet, config),
             SidebarEvent::Ping(name, text) => self.host_pinged(&name, text),
             SidebarEvent::TsTried(host, claude, target, tried) => self.ts_tried(host, claude, target, tried),
             SidebarEvent::Tailnet(t) => self.tailnet_read(t),
+            SidebarEvent::Unintegrated(found) => self.fg_scanned(found),
+            SidebarEvent::Devices(epoch, resolved, hosts) => self.devices_got(epoch, resolved, hosts),
         }
         self.recompose();
     }
@@ -580,10 +591,11 @@ impl Win {
     }
 
     pub(super) fn sidebar_tick(&mut self, now: Instant) -> Option<Instant> {
+        let devices = self.devices_tick(now);
         if !self.sidebar_visible() || self.tabs.is_empty() {
             return None;
         }
-        let mut next: Option<Instant> = None;
+        let mut next: Option<Instant> = devices;
         let mut redraw = false;
         if self.cfg.sidebar_workers {
             if self.workers_at.is_none_or(|t| now.duration_since(t) >= WORKERS_EVERY) {
@@ -614,12 +626,20 @@ impl Win {
             }
             next = min(next, self.tabs[i].git_sum_at.map(|t| t + GIT_EVERY));
         }
-        if shell && self.tabs[i].remote.is_none() {
+        if cfg!(windows) {
+            next = min(next, self.fg_scan_tick(now));
+        } else if shell && self.tabs[i].remote.is_none() {
             if self.tabs[i].fg_at.is_none_or(|t| now.duration_since(t) >= FG_EVERY) {
                 self.tabs[i].fg_at = Some(now);
-                let fg = self.tabs[i].session.handle.pid().is_some_and(crate::fgproc::claude_in_foreground);
-                if fg != self.tabs[i].unintegrated {
-                    self.tabs[i].unintegrated = fg;
+                let fg =
+                    self.tabs[i].shell_pid().and_then(|p| crate::fgproc::kinds_of(&[p]).into_iter().next().flatten());
+                if fg != self.tabs[i].fg_claude {
+                    log::debug!(
+                        "tab {}: claude in front: {}",
+                        self.tabs[i].session.id,
+                        crate::fgproc::kind_word(fg.as_ref())
+                    );
+                    self.tabs[i].fg_claude = fg;
                     redraw = true;
                 }
             }

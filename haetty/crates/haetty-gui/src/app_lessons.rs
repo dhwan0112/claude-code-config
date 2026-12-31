@@ -33,7 +33,8 @@ fn git_text(root: &Path, spec: &str) -> Option<String> {
     let mut c = std::process::Command::new("git");
     c.arg("-C").arg(root).args(["show", spec]);
     crate::hosts::without_console_window(&mut c);
-    let out = c.output().ok()?;
+    c.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null());
+    let out = haetty_core::SpawnSerial::spawn_serial(&mut c).ok()?.wait_with_output().ok()?;
     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
@@ -47,6 +48,7 @@ impl Win {
             || self.fleet_view.is_some()
             || self.host_view.is_some()
             || self.git_view.is_some()
+            || self.transfers.view.is_some()
             || self.graph_view.is_some()
     }
 
@@ -176,6 +178,7 @@ impl Win {
         self.proc_view = None;
         self.fleet_view = None;
         self.host_view = None;
+        self.transfers.view = None;
         self.sidebar_focus = false;
         self.palette = Some(Palette::note(desc, lessoncli::group_names(&self.lessons.book)));
         self.full = true;
@@ -217,6 +220,7 @@ impl Win {
         self.proc_view = None;
         self.fleet_view = None;
         self.host_view = None;
+        self.transfers.view = None;
         self.sidebar_focus = false;
         self.full = true;
         self.recompose();
@@ -234,6 +238,7 @@ impl Win {
         self.proc_view = None;
         self.fleet_view = None;
         self.host_view = None;
+        self.transfers.view = None;
         self.sidebar_focus = false;
         self.full = true;
         self.recompose();

@@ -49,7 +49,8 @@ struct Mirror {
     tx: Sender<SessionEvent>,
 }
 
-struct Shared {
+pub(crate) struct Shared {
+    pub(crate) desks: crate::deskclient::Desks,
     mirrors: Mutex<HashMap<SessionId, Mirror>>,
     writer: Mutex<Stream>,
     lost: std::sync::atomic::AtomicBool,
@@ -66,7 +67,7 @@ type AnswerFn = Box<dyn Fn(u32, crate::query::Answer) + Send>;
 type OutgoingFn = Box<dyn Fn(WireMessage) + Send>;
 
 impl Shared {
-    fn send(&self, msg: &ClientMsg) -> io::Result<()> {
+    pub(crate) fn send(&self, msg: &ClientMsg) -> io::Result<()> {
         let mut w = self.writer.lock().unwrap_or_else(|p| p.into_inner());
         write_msg(&mut *w, msg)
     }
@@ -119,11 +120,21 @@ impl Client {
             outgoing: Mutex::new(None),
             sudo: Mutex::new(None),
             view: role == Role::View,
+            desks: crate::deskclient::Desks::default(),
         });
         let (rtx, rrx) = unbounded();
         let sh = shared.clone();
         std::thread::Builder::new().name("haetty-client-reader".into()).spawn(move || reader_loop(reader, sh, rtx))?;
         Ok(Client { shared, replies: rrx, request: Mutex::new(0), daemon_pid, role })
+    }
+
+    pub fn open_desktop(
+        &self,
+        source: crate::desktop::Source,
+        wake: Arc<dyn Fn() + Send + Sync>,
+    ) -> Result<crate::deskclient::Desktop, String> {
+        let role = if self.shared.view { Role::View } else { self.role };
+        self.shared.desks.open(&self.shared, role, source, wake)
     }
 
     pub fn heard(&self) -> Instant {
@@ -570,6 +581,8 @@ fn reader_loop(mut r: Stream, sh: Arc<Shared>, replies: Sender<DaemonMsg>) {
                     let _ = m.tx.send(SessionEvent::Exited(haetty_core::ExitStatus { code: None, signal: None }));
                 }
                 ms.clear();
+                drop(ms);
+                sh.desks.lost();
                 return;
             }
         };
@@ -642,6 +655,10 @@ fn reader_loop(mut r: Stream, sh: Arc<Shared>, replies: Sender<DaemonMsg>) {
                 }
                 let _ = replies.send(DaemonMsg::NoSession { session });
             }
+            DaemonMsg::DesktopOpened { req, opened } => sh.desks.opened(req, opened),
+            DaemonMsg::DesktopUpdate(u) => sh.desks.update(u),
+            DaemonMsg::DesktopClosed { desk, reason } => sh.desks.closed(&desk, reason),
+            DaemonMsg::DesktopInputState { desk, state } => sh.desks.input_state(&desk, state),
             DaemonMsg::Outgoing(m) => {
                 let f = sh.outgoing.lock().unwrap_or_else(|p| p.into_inner());
                 if let Some(f) = f.as_ref() {
@@ -750,6 +767,7 @@ impl RemoteSession {
             outgoing: Mutex::new(None),
             sudo: Mutex::new(None),
             view: false,
+            desks: crate::deskclient::Desks::default(),
         });
         let (_, events) = unbounded();
         RemoteSession { id: id.to_owned(), handle: RemoteHandle { id: id.to_owned(), shared, pid: None }, events }
@@ -916,12 +934,12 @@ fn start_daemon(mut cmd: std::process::Command) -> io::Result<()> {
         const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
         cmd.creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_BREAKAWAY_FROM_JOB);
         keep_standard_handles();
-        match cmd.spawn() {
+        match haetty_core::SpawnSerial::spawn_serial(&mut cmd) {
             Ok(_) => Ok(()),
             Err(e) if e.raw_os_error() == Some(5) => {
                 log::warn!("daemon: job does not allow breakaway; starting it inside the job");
                 cmd.creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP);
-                cmd.spawn().map(|_| ())
+                haetty_core::SpawnSerial::spawn_serial(&mut cmd).map(|_| ())
             }
             Err(e) => Err(e),
         }
@@ -1023,8 +1041,9 @@ impl Spawned {
     pub fn start_with(mut cmd: std::process::Command, stderr: Option<std::process::Stdio>) -> io::Result<Spawned> {
         use std::process::Stdio;
         let keep = stderr.is_none();
-        let mut child =
-            cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(stderr.unwrap_or_else(Stdio::piped)).spawn()?;
+        let mut child = haetty_core::SpawnSerial::spawn_serial(
+            cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(stderr.unwrap_or_else(Stdio::piped)),
+        )?;
         let said = Arc::new(Mutex::new(Vec::<u8>::new()));
         if let Some(err) = child.stderr.take() {
             tail(err, said.clone())?;

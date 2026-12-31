@@ -8,7 +8,7 @@ use haetty_core::{
 use serde::{Deserialize, Serialize};
 
 pub const MAGIC: [u8; 4] = *b"CCTM";
-pub const VERSION: u32 = 38;
+pub const VERSION: u32 = 41;
 pub const MAX_FRAME: usize = 32 << 20;
 
 pub type SessionId = String;
@@ -412,6 +412,22 @@ pub enum ClientMsg {
         pid: u32,
         start: u64,
     },
+    DesktopOpen {
+        req: u64,
+        source: crate::desktop::Source,
+    },
+    DesktopNext {
+        desk: crate::desktop::DeskId,
+        seq: u64,
+    },
+    DesktopClose {
+        desk: crate::desktop::DeskId,
+    },
+    DesktopInput(haetty_desktop::input::Arm),
+    DesktopKey(haetty_desktop::input::Key),
+    DesktopPointer(haetty_desktop::input::Pointer),
+    DesktopButton(haetty_desktop::input::Button),
+    DesktopWheel(haetty_desktop::input::Wheel),
     SudoRequest {
         req: u32,
         session: Option<SessionId>,
@@ -1001,6 +1017,19 @@ pub enum DaemonMsg {
         commands: Secret<Vec<String>>,
         files: Secret<Vec<String>>,
     },
+    DesktopOpened {
+        req: u64,
+        opened: crate::desktop::Opened,
+    },
+    DesktopUpdate(crate::desktop::Update),
+    DesktopClosed {
+        desk: crate::desktop::DeskId,
+        reason: String,
+    },
+    DesktopInputState {
+        desk: crate::desktop::DeskId,
+        state: haetty_desktop::input::InputState,
+    },
     SudoAsk(Box<SudoAsk>),
     SudoGone {
         id: u64,
@@ -1530,7 +1559,7 @@ mod tests {
         let HelloOf24::Hello { version, .. } = read_msg::<HelloOf24>(&mut &buf[..]).unwrap();
         assert_eq!(version, VERSION, "a daemon of version 24 reads the version of a new Hello and refuses it");
 
-        for older in [25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36] {
+        for older in [25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 39] {
             let mut buf = vec![];
             let hello = ClientMsg::Hello {
                 magic: MAGIC,
@@ -1543,7 +1572,7 @@ mod tests {
             assert_eq!(
                 read_hello(&mut &buf[..]).unwrap(),
                 HelloRead::Version(older),
-                "0.8.0 (25), T1·P-R1 (26), R3 (27), TS (28), FL (29), R8 (30), D1 (31), DF3 (32), TV2's branch before main (33), G5 with TV2 (34), RD1 (35), RD2 (36) and programs ({VERSION}) refuse each other"
+                "0.8.0 (25), T1·P-R1 (26), R3 (27), TS (28), FL (29), R8 (30), D1 (31), DF3 (32), TV2's branch before main (33), G5 with TV2 (34), RD1 (35), RD2 (36), programs (37), the remote desktop's view (39) and its input ({VERSION}) refuse each other"
             );
         }
 
@@ -1632,8 +1661,31 @@ mod tests {
     }
 
     #[test]
-    fn the_protocol_of_kc2_is_38() {
-        assert_eq!(VERSION, 38);
+    fn the_protocol_of_kc2_is_41_after_the_remote_desktop_s_39_and_40() {
+        assert_eq!(VERSION, 41);
+    }
+
+    #[test]
+    fn the_desktop_input_messages_come_after_the_view_and_the_sudo_messages_after_both() {
+        let key =
+            ClientMsg::DesktopKey(haetty_desktop::input::Key { desk: "d".into(), keysym: 0x61, code: 30, down: true });
+        let bytes = postcard::to_stdvec(&key).unwrap();
+        let close = postcard::to_stdvec(&ClientMsg::DesktopClose { desk: "d".into() }).unwrap();
+        assert!(bytes[0] > close[0], "the input variants are appended after DesktopClose");
+        let state =
+            DaemonMsg::DesktopInputState { desk: "d".into(), state: haetty_desktop::input::InputState::Granted };
+        let closed =
+            postcard::to_stdvec(&DaemonMsg::DesktopClosed { desk: "d".into(), reason: String::new() }).unwrap();
+        assert!(postcard::to_stdvec(&state).unwrap()[0] > closed[0]);
+        let wheel = ClientMsg::DesktopWheel(haetty_desktop::input::Wheel { desk: "d".into(), dx: 0, dy: 120 });
+        let last = postcard::to_stdvec(&wheel).unwrap()[0];
+        let (from_clients, from_daemon) = sudo_messages();
+        assert!(from_clients.iter().all(|m| postcard::to_stdvec(m).unwrap()[0] > last));
+        let last = postcard::to_stdvec(&state).unwrap()[0];
+        assert!(from_daemon.iter().all(|m| postcard::to_stdvec(m).unwrap()[0] > last));
+        let mut buf = vec![];
+        write_msg(&mut buf, &key).unwrap();
+        assert_eq!(read_msg::<ClientMsg>(&mut &buf[..]).unwrap(), key);
     }
 
     #[test]

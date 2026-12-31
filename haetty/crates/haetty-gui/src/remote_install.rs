@@ -7,9 +7,109 @@ use haetty_update::flow::Origin;
 use haetty_update::layout::{self, Installed};
 use haetty_update::manifest::plain_name;
 
-use crate::config::SshHost;
+use crate::config::{RemoteShell, SshHost};
+use crate::remote_install_win as win;
 
 pub const TARGET: &str = "x86_64-linux";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Posix,
+    Windows,
+}
+
+impl Kind {
+    pub fn of(shell: RemoteShell) -> Kind {
+        match shell {
+            RemoteShell::Posix => Kind::Posix,
+            RemoteShell::Cmd | RemoteShell::PowerShell => Kind::Windows,
+        }
+    }
+
+    pub fn target(self) -> &'static str {
+        match self {
+            Kind::Posix => TARGET,
+            Kind::Windows => win::TARGET,
+        }
+    }
+
+    pub fn shown(self, name: &str) -> String {
+        match self {
+            Kind::Posix => format!("~/.local/opt/haetty/{name}/"),
+            Kind::Windows => format!("{}\\{name}\\", win::ROOT_SHOWN),
+        }
+    }
+
+    pub fn link_shown(self) -> String {
+        match self {
+            Kind::Posix => "~/.local/bin/haetty".into(),
+            Kind::Windows => format!("{}\\current", win::ROOT_SHOWN),
+        }
+    }
+
+    pub fn exists(self, name: &str) -> String {
+        match self {
+            Kind::Posix => cmd_exists(name),
+            Kind::Windows => win::command(&win::exists(name)),
+        }
+    }
+
+    pub fn prepare(self, name: &str) -> String {
+        match self {
+            Kind::Posix => cmd_prepare(name),
+            Kind::Windows => win::command(&win::prepare(name)),
+        }
+    }
+
+    pub fn put(self, name: &str, file: &str) -> String {
+        match self {
+            Kind::Posix => cmd_put(name, file),
+            Kind::Windows => win::command(&win::put(name, file)),
+        }
+    }
+
+    pub fn executable(self, name: &str, files: &[String]) -> Option<String> {
+        match self {
+            Kind::Posix => Some(cmd_executable(name, files)),
+            Kind::Windows => None,
+        }
+    }
+
+    pub fn sums(self, name: &str, files: &[String]) -> String {
+        match self {
+            Kind::Posix => cmd_sums(name, files),
+            Kind::Windows => win::command(&win::sums(name, files)),
+        }
+    }
+
+    pub fn finish(self, name: &str, files: &[String]) -> String {
+        match self {
+            Kind::Posix => cmd_finish(name, files),
+            Kind::Windows => win::command(&win::finish(name, files)),
+        }
+    }
+
+    pub fn discard(self, name: &str) -> String {
+        match self {
+            Kind::Posix => cmd_discard(name),
+            Kind::Windows => win::command(&win::discard(name)),
+        }
+    }
+
+    pub fn link(self, name: &str, activate: bool) -> String {
+        match self {
+            Kind::Posix => cmd_link(name, activate),
+            Kind::Windows => win::command(&win::link(name, activate)),
+        }
+    }
+
+    fn not_a_link(self) -> &'static str {
+        match self {
+            Kind::Posix => "is a folder",
+            Kind::Windows => "is a folder, not a junction",
+        }
+    }
+}
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Uname {
@@ -35,7 +135,9 @@ pub fn parse_uname(out: &str) -> Uname {
 pub fn refusal(host: &str, u: &Uname) -> Option<String> {
     match u {
         Uname::LinuxX86 => None,
-        Uname::Windows => Some(format!("{host}: a Windows remote: not yet (PW)")),
+        Uname::Windows => Some(format!(
+            "{host}: a Windows host behind a POSIX sshd (MSYS, Cygwin) is not served; Windows' own OpenSSH is, with ssh-host.{host}.shell = cmd or powershell"
+        )),
         Uname::Other(s) if s.is_empty() => Some(format!("{host}: `uname -sm` printed nothing: nothing is installed")),
         Uname::Other(s) => Some(format!("{host}: {s}: only Linux x86_64 is installed")),
     }
@@ -256,7 +358,7 @@ pub fn parse_sums(out: &str) -> Vec<(String, String)> {
     out.lines()
         .filter_map(|l| {
             let (h, f) = l.split_once(' ')?;
-            Some((f.trim_start_matches(['*', ' ']).to_string(), h.to_string()))
+            Some((f.trim_start_matches(['*', ' ']).trim_end().to_string(), h.to_string()))
         })
         .collect()
 }
@@ -359,8 +461,116 @@ pub(crate) fn run_limited(mut c: Command, who: &str, input: Option<&[u8]>, limit
     })
 }
 
+pub fn ssh_own_failure(code: i32, err: &str) -> bool {
+    code == 255
+        && err.lines().map(str::trim).filter(|l| !l.is_empty()).any(|l| {
+            l.starts_with("ssh: ")
+                || l.starts_with("kex_")
+                || l.starts_with("Connection ")
+                || l.starts_with("Permission denied")
+                || l.starts_with("Host key verification failed")
+                || l.starts_with("Received disconnect")
+                || l.starts_with("Bad owner or permissions")
+                || l.contains("Connection refused")
+                || l.contains("Connection timed out")
+                || l.contains("Connection closed by")
+                || l.contains("Connection reset by")
+                || l.contains("Could not resolve hostname")
+                || l.contains("No route to host")
+                || l.contains("Network is unreachable")
+                || l.contains("Operation timed out")
+                || l.contains("REMOTE HOST IDENTIFICATION HAS CHANGED")
+        })
+}
+
+pub const ERROR_SHOWN: usize = 500;
+
+fn unxml(s: &str) -> String {
+    let mut out = String::new();
+    let mut rest = s;
+    while let Some(i) = rest.find("_x") {
+        out.push_str(&rest[..i]);
+        let code = rest.get(i + 2..i + 6).filter(|h| h.bytes().all(|b| b.is_ascii_hexdigit()));
+        match (code, rest.get(i + 6..i + 7)) {
+            (Some(h), Some("_")) => {
+                if let Some(c) = u32::from_str_radix(h, 16).ok().and_then(char::from_u32) {
+                    out.push(c);
+                }
+                rest = &rest[i + 7..];
+            }
+            _ => {
+                out.push_str("_x");
+                rest = &rest[i + 2..];
+            }
+        }
+    }
+    out.push_str(rest);
+    let out = out
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&apos;", "'")
+        .replace("&amp;", "&");
+    let mut plain = String::new();
+    let mut chars = out.chars();
+    while let Some(c) = chars.next() {
+        if c == '\u{1b}' {
+            if chars.next() == Some('[') {
+                for d in chars.by_ref() {
+                    if d.is_ascii_alphabetic() {
+                        break;
+                    }
+                }
+            }
+        } else {
+            plain.push(c);
+        }
+    }
+    plain
+}
+
+fn is_location(line: &str) -> bool {
+    let w: Vec<&str> = line.split_whitespace().collect();
+    let numbered = |s: &str| {
+        s.rsplit_once(':').is_some_and(|(a, n)| !a.is_empty() && !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+    };
+    w.len() >= 2 && numbered(w[1]) && (w.len() == 2 || numbered(w[2]))
+}
+
+pub fn clixml_error(xml: &str) -> String {
+    let mut pieces = Vec::new();
+    let mut rest = xml;
+    while let Some(i) = rest.find("<S S=\"Error\">") {
+        let after = &rest[i + "<S S=\"Error\">".len()..];
+        let Some(j) = after.find("</S>") else { break };
+        pieces.push(unxml(&after[..j]));
+        rest = &after[j + "</S>".len()..];
+    }
+    let mut msg = String::new();
+    for p in &pieces {
+        let piece = p.trim_end_matches(['\r', '\n']);
+        let head = piece.trim_start();
+        if !msg.is_empty() && (is_location(head) || head.starts_with('+')) {
+            break;
+        }
+        if msg.is_empty() && head.is_empty() {
+            continue;
+        }
+        msg.push_str(piece);
+    }
+    msg.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+pub fn first_error_line(err: &str) -> String {
+    let text = match err.find("#< CLIXML").map(|i| &err[i + "#< CLIXML".len()..]) {
+        Some(xml) => clixml_error(xml),
+        None => err.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("").to_string(),
+    };
+    text.chars().take(ERROR_SHOWN).collect()
+}
+
 fn failed(host: &str, what: &str, a: &Answer) -> String {
-    let why: String = a.err.lines().next().unwrap_or("").chars().take(120).collect();
+    let why = first_error_line(&a.err);
     let why = if why.is_empty() { String::new() } else { format!(": {why}") };
     format!("{host}: {what} failed (exit {}){why}", a.code)
 }
@@ -378,55 +588,58 @@ pub fn is_enter(line: &str, bytes_read: usize) -> bool {
     bytes_read > 0 && (line == "\n" || line == "\r\n")
 }
 
-fn copy(host: &str, e: &Exact, files: &[(String, Vec<u8>)], out: &mut dyn Write) -> Result<(), String> {
+fn copy(k: Kind, host: &str, e: &Exact, files: &[(String, Vec<u8>)], out: &mut dyn Write) -> Result<(), String> {
     let name = folder_name(e);
     let names: Vec<String> = files.iter().map(|(n, _)| n.clone()).collect();
     if !safe_word(&name) || !names.iter().all(|n| plain_name(n)) {
         return Err(format!("{host}: the release names a file that cannot be copied safely"));
     }
-    match ssh(host, &cmd_exists(&name), None)? {
+    let shown = k.shown(&name);
+    match ssh(host, &k.exists(&name), None)? {
         a if a.code == 0 => {
-            let _ = writeln!(out, "{host}: ~/.local/opt/haetty/{name}/ exists already: left alone");
+            let _ = writeln!(out, "{host}: {shown} exists already: left alone");
             return Ok(());
         }
         a if a.code != 1 => return Err(failed(host, "the check of the folder", &a)),
         _ => {}
     }
-    step(host, "making the folder", &cmd_prepare(&name), None)?;
+    step(host, "making the folder", &k.prepare(&name), None)?;
     let res = (|| {
         for (n, bytes) in files {
-            step(host, &format!("copying {n}"), &cmd_put(&name, n), Some(bytes))?;
+            step(host, &format!("copying {n}"), &k.put(&name, n), Some(bytes))?;
         }
-        step(host, "copying INSTALLED", &cmd_put(&name, "INSTALLED"), Some(installed_file(e).as_bytes()))?;
-        step(host, "making the files executable", &cmd_executable(&name, &names), None)?;
-        let sums = parse_sums(&step(host, "sha256sum", &cmd_sums(&name, &names), None)?.out);
+        step(host, "copying INSTALLED", &k.put(&name, "INSTALLED"), Some(installed_file(e).as_bytes()))?;
+        if let Some(c) = k.executable(&name, &names) {
+            step(host, "making the files executable", &c, None)?;
+        }
+        let sums = parse_sums(&step(host, "sha256sum", &k.sums(&name, &names), None)?.out);
         for (n, bytes) in files {
             let want = haetty_update::hash::sha256_hex(bytes);
             if !sums.iter().any(|(f, h)| f == n && *h == want) {
                 return Err(format!("{host}: {n} does not match its sha256 after the copy"));
             }
         }
-        step(host, "moving the folder into place", &cmd_finish(&name, &names), None)?;
+        step(host, "moving the folder into place", &k.finish(&name, &names), None)?;
         Ok(())
     })();
     if let Err(e) = res {
-        let _ = ssh(host, &cmd_discard(&name), None);
+        let _ = ssh(host, &k.discard(&name), None);
         return Err(e);
     }
-    let _ =
-        writeln!(out, "{host}: copied {} files into ~/.local/opt/haetty/{name}/ (sha256 checked there)", files.len());
+    let _ = writeln!(out, "{host}: copied {} files into {shown} (sha256 checked there)", files.len());
     Ok(())
 }
 
-fn link(host: &str, e: &Exact, activate: bool, out: &mut dyn Write) -> Result<(), String> {
+fn link(k: Kind, host: &str, e: &Exact, activate: bool, out: &mut dyn Write) -> Result<(), String> {
     let name = folder_name(e);
-    let a = step(host, "the link", &cmd_link(&name, activate), None)?;
+    let l = k.link_shown();
+    let a = step(host, "the link", &k.link(&name, activate), None)?;
     let msg = match a.out.trim() {
-        "set" => format!("{host}: ~/.local/bin/haetty now points at {name}"),
+        "set" => format!("{host}: {l} now points at {name}"),
         "kept" => format!(
-            "{host}: ~/.local/bin/haetty is there already and stays; `haetty remote install {host} --activate` moves it to {name}"
+            "{host}: {l} is there already and stays; `haetty remote install {host} --activate` moves it to {name}"
         ),
-        "notfile" => return Err(format!("{host}: ~/.local/bin/haetty is a folder: not touched")),
+        "notfile" => return Err(format!("{host}: {l} {}: not touched", k.not_a_link())),
         other => {
             return Err(format!("{host}: the link step answered {:?}", other.chars().take(40).collect::<String>()))
         }
@@ -453,19 +666,38 @@ pub fn run(
     if crate::hosts::resolve(host).is_some_and(|r| r.remote_command) {
         return fail(out, 2, format!("{host}: its ssh config sets a RemoteCommand, so ssh cannot run commands there"));
     }
-    let (u, host_glibc) = match ssh(host, SYSTEM, None) {
-        Ok(a) if a.code == 0 => (parse_uname(&a.out), parse_glibc(&a.out)),
-        Ok(a) => return fail(out, 1, failed(host, "uname -sm", &a)),
-        Err(e) => return fail(out, 1, e),
+    let k = Kind::of(set.shell);
+    let probed = match k {
+        Kind::Posix => match ssh(host, SYSTEM, None) {
+            Ok(a) if a.code == 0 => {
+                let u = parse_uname(&a.out);
+                if let Some(r) = refusal(host, &u) {
+                    return fail(out, 2, r);
+                }
+                Probed::Linux(parse_glibc(&a.out))
+            }
+            Ok(a) if win::looks_like_windows(&a.out, &a.err) => return fail(out, 2, win::shell_hint(host)),
+            Ok(a) if ssh_own_failure(a.code, &a.err) => return fail(out, 1, failed(host, "uname -sm", &a)),
+            Ok(a) => return fail(out, 1, format!("{}; {}", failed(host, "uname -sm", &a), win::shell_maybe(host))),
+            Err(e) => return fail(out, 1, e),
+        },
+        Kind::Windows => match ssh(host, &win::command(&win::probe()), None) {
+            Ok(a) if a.code == 0 => {
+                let p = win::parse_probe(&a.out);
+                if let Some(r) = win::refusal(host, &p) {
+                    return fail(out, 2, r);
+                }
+                Probed::Windows(p)
+            }
+            Ok(a) => return fail(out, 1, failed(host, "the Windows probe", &a)),
+            Err(e) => return fail(out, 1, e),
+        },
     };
-    if let Some(r) = refusal(host, &u) {
-        return fail(out, 2, r);
-    }
     let version = crate::updater::current();
     let origin = Origin::of(update_url);
     let https = haetty_update::net::Https::new(origin.hosts(), haetty_update::net::TIMEOUT);
     let keys = haetty_update::sign::trusted();
-    let e = match exact::fetch(&https, &origin, &version, env!("HAETTY_BUILD_COMMIT"), TARGET, &keys) {
+    let e = match exact::fetch(&https, &origin, &version, env!("HAETTY_BUILD_COMMIT"), k.target(), &keys) {
         Ok(e) => e,
         Err(m) => return fail(out, 1, format!("{host}: no release to install: {}", haetty_update::flow::loggable(&m))),
     };
@@ -476,29 +708,45 @@ pub fn run(
             return fail(out, 1, format!("{host}: the release did not download: {}", haetty_update::flow::loggable(&m)))
         }
     };
-    let needs = match release_glibc(&files) {
-        Ok(v) => v,
-        Err(m) => return fail(out, 1, format!("{host}: {m}")),
+    let plan = match &probed {
+        Probed::Linux(host_glibc) => {
+            let needs = match release_glibc(&files) {
+                Ok(v) => v,
+                Err(m) => return fail(out, 1, format!("{host}: {m}")),
+            };
+            if let Some(r) = glibc_refusal(host, *host_glibc, needs) {
+                return fail(out, 1, r);
+            }
+            plan_text(host, &e, activate, &glibc_line(*host_glibc, needs))
+        }
+        Probed::Windows(p) => {
+            if !files.iter().any(|(n, _)| n == "haetty.exe") {
+                return fail(out, 1, format!("{host}: the release has no haetty.exe"));
+            }
+            win::plan_text(host, &folder_name(&e), &e.asset.files.join(", "), e.asset.size, p, activate)
+        }
     };
-    if let Some(r) = glibc_refusal(host, host_glibc, needs) {
-        return fail(out, 1, r);
-    }
-    let _ = write!(out, "{}", plan_text(host, &e, activate, &glibc_line(host_glibc, needs)));
+    let _ = write!(out, "{plan}");
     let _ = write!(out, "Enter installs; anything else cancels: ");
     let _ = out.flush();
     let mut line = String::new();
     let n = input.read_line(&mut line).unwrap_or(0);
     if !is_enter(&line, n) {
-        return fail(
-            out,
-            1,
-            format!("\n{host}: cancelled; nothing was run on the host beyond reading its system and glibc"),
-        );
+        let read = match k {
+            Kind::Posix => "its system and glibc",
+            Kind::Windows => "its system",
+        };
+        return fail(out, 1, format!("\n{host}: cancelled; nothing was run on the host beyond reading {read}"));
     }
-    if let Err(m) = copy(host, &e, &files, out).and_then(|_| link(host, &e, activate, out)) {
+    if let Err(m) = copy(k, host, &e, &files, out).and_then(|_| link(k, host, &e, activate, out)) {
         return fail(out, 1, m);
     }
     0
+}
+
+enum Probed {
+    Linux(Option<Ver>),
+    Windows(win::Probe),
 }
 
 #[cfg(test)]
@@ -595,7 +843,10 @@ mod tests {
     #[test]
     fn the_refusals_say_why() {
         assert_eq!(refusal("h", &Uname::LinuxX86), None);
-        assert_eq!(refusal("h", &Uname::Windows).unwrap(), "h: a Windows remote: not yet (PW)");
+        assert_eq!(
+            refusal("h", &Uname::Windows).unwrap(),
+            "h: a Windows host behind a POSIX sshd (MSYS, Cygwin) is not served; Windows' own OpenSSH is, with ssh-host.h.shell = cmd or powershell"
+        );
         let a = refusal("h", &parse_uname("Linux aarch64")).unwrap();
         assert!(a.contains("aarch64") && a.contains("only Linux x86_64"), "{a}");
         assert!(refusal("h", &parse_uname("")).unwrap().contains("printed nothing"));
@@ -673,6 +924,131 @@ mod tests {
     fn sha256sum_lines_are_read() {
         let s = parse_sums("abc123  haetty\ndef456 *LICENSE\n");
         assert_eq!(s, [("haetty".into(), "abc123".into()), ("LICENSE".into(), "def456".into())]);
+        let w = parse_sums("abc123  haetty.exe\r\ndef456  LICENSE\r\n");
+        assert_eq!(w, [("haetty.exe".into(), "abc123".into()), ("LICENSE".into(), "def456".into())]);
+    }
+
+    #[test]
+    fn only_ssh_s_own_words_make_a_255_ssh_s_failure() {
+        for own in [
+            "ssh: connect to host w port 22: Connection refused",
+            "ssh: Could not resolve hostname w: Name or service not known",
+            "kex_exchange_identification: read: Connection reset by peer",
+            "Connection closed by 192.168.0.9 port 22",
+            "Permission denied (publickey,password).",
+            "Host key verification failed.",
+            "Warning: something\nssh: connect to host w port 22: No route to host",
+        ] {
+            assert!(ssh_own_failure(255, own), "{own}");
+            assert!(!ssh_own_failure(1, own), "{own}");
+        }
+        let cmd =
+            "'uname' is not recognized as an internal or external command,\r\noperable program or batch file.\r\n";
+        assert!(!ssh_own_failure(255, cmd));
+        let cp949 = String::from_utf8_lossy(
+            b"'uname'\xc0\xba(\xb4\xc2) \xb3\xbb\xba\xce \xb6\xc7\xb4\xc2 \xbf\xdc\xba\xce \xb8\xed\xb7\xc9\r\n",
+        )
+        .into_owned();
+        assert!(!ssh_own_failure(255, &cp949));
+        assert!(!ssh_own_failure(255, ""));
+    }
+
+    #[test]
+    fn the_first_error_line_is_read_through_powershell_s_clixml() {
+        assert_eq!(first_error_line("\n\nfirst\nsecond\n"), "first");
+        assert_eq!(first_error_line(""), "");
+        let clixml = "#< CLIXML\r\n<Objs Version=\"1.1.0.1\" xmlns=\"http://schemas.microsoft.com/powershell/2004/04\"><S S=\"Error\">Access to the path &apos;C:\\x&apos; is denied._x000D__x000A_</S><S S=\"Error\">At line:9 char:1_x000D__x000A_</S></Objs>";
+        assert_eq!(first_error_line(clixml), "Access to the path 'C:\\x' is denied.");
+        assert_eq!(first_error_line("#< CLIXML\r\n<Objs></Objs>"), "");
+        let warned = format!("Warning: Permanently added 'w' (ED25519) to the list of known hosts.\r\n{clixml}");
+        assert_eq!(first_error_line(&warned), "Access to the path 'C:\\x' is denied.");
+        let long = "x".repeat(ERROR_SHOWN + 100);
+        assert_eq!(first_error_line(&long).len(), ERROR_SHOWN);
+    }
+
+    #[test]
+    fn a_windows_powershell_error_wrapped_at_120_columns_is_joined_up_to_its_location() {
+        let piece = |t: &str| format!("<S S=\"Error\">{t}_x000D__x000A_</S>");
+        let path = "C:\\Users\\kim\\AppData\\Local\\Programs\\haetty\\.0.8.0-1a2b3c4d";
+        let xml = format!(
+            "#< CLIXML\r\n<Objs Version=\"1.1.0.1\">{}{}{}{}{}</Objs>",
+            piece(&format!("Exception calling &quot;Move&quot; with &quot;2&quot; argument(s): &quot;Access to the path &apos;{path}")),
+            piece("5e6f.partial&apos; is denied.&quot;"),
+            piece("At line:12 char:11"),
+            piece("+     try { [IO.Directory]::Move($from, $to); return }"),
+            piece("    + CategoryInfo          : NotSpecified: (:) [], MethodInvocationException"),
+        );
+        assert_eq!(
+            first_error_line(&xml),
+            format!("Exception calling \"Move\" with \"2\" argument(s): \"Access to the path '{path}5e6f.partial' is denied.\"")
+        );
+        let resolve = format!(
+            "#< CLIXML\r\n<Objs>{}{}{}</Objs>",
+            piece("Resolve-Path : Cannot find path &apos;C:\\x\\haetty.exe&apos; because it does not"),
+            piece(" exist."),
+            piece("\u{c704}\u{ce58} \u{c904}:3 \u{bb38}\u{c790}:1"),
+        );
+        assert_eq!(
+            first_error_line(&resolve),
+            "Resolve-Path : Cannot find path 'C:\\x\\haetty.exe' because it does not exist."
+        );
+        let ps7 =
+            format!("#< CLIXML\r\n<Objs>{}</Objs>", piece("_x001B_[31;1mCannot find path &apos;x&apos;._x001B_[0m"));
+        assert_eq!(first_error_line(&ps7), "Cannot find path 'x'.");
+        assert_eq!(first_error_line("#< CLIXML\r\n<Objs><S S=\"Error\">a_x00ZZ_b</S></Objs>"), "a_x00ZZ_b");
+        let module = format!(
+            "#< CLIXML\r\n<Objs>{}{}{}</Objs>",
+            piece("Get-Item : Cannot find path &apos;C:\\x&apos; because it does not exist."),
+            piece("At C:\\Windows\\system32\\WindowsPowerShell\\v1.0\\Modules\\M\\M.psm1:10"),
+            piece("6 char:36"),
+        );
+        assert_eq!(first_error_line(&module), "Get-Item : Cannot find path 'C:\\x' because it does not exist.");
+        let ko_module = format!(
+            "#< CLIXML\r\n<Objs>{}{}</Objs>",
+            piece("cause"),
+            piece("\u{c704}\u{ce58} C:\\m\\M.psm1:106 \u{bb38}\u{c790}:36")
+        );
+        assert_eq!(first_error_line(&ko_module), "cause");
+        let long = format!("Access to the path &apos;C:\\{}&apos; is denied.", "d\\".repeat(108));
+        let whole = first_error_line(&format!("#< CLIXML\r\n<Objs>{}</Objs>", piece(&long)));
+        assert!(whole.ends_with("is denied."), "{whole}");
+    }
+
+    #[test]
+    fn the_shell_setting_chooses_the_command_set() {
+        assert_eq!(Kind::of(RemoteShell::Posix), Kind::Posix);
+        assert_eq!(Kind::of(RemoteShell::Cmd), Kind::Windows);
+        assert_eq!(Kind::of(RemoteShell::PowerShell), Kind::Windows);
+        assert_eq!((Kind::Posix.target(), Kind::Windows.target()), ("x86_64-linux", "x86_64-windows"));
+        let n = "0.8.0-1a2b3c4d5e6f";
+        let files = vec!["haetty.exe".to_string()];
+        assert_eq!(Kind::Posix.exists(n), cmd_exists(n));
+        assert_eq!(Kind::Posix.link(n, true), cmd_link(n, true));
+        assert!(Kind::Posix.executable(n, &files).is_some() && Kind::Windows.executable(n, &files).is_none());
+        for c in [
+            Kind::Windows.exists(n),
+            Kind::Windows.prepare(n),
+            Kind::Windows.put(n, "haetty.exe"),
+            Kind::Windows.sums(n, &files),
+            Kind::Windows.finish(n, &files),
+            Kind::Windows.discard(n),
+            Kind::Windows.link(n, false),
+            Kind::Windows.link(n, true),
+        ] {
+            assert!(c.starts_with("powershell -NoProfile -NonInteractive -EncodedCommand "), "{c}");
+            assert!(!c.contains('"') && !c.contains('\'') && !c.contains('$'), "{c}");
+        }
+        assert_eq!(Kind::Windows.shown(n), "%LOCALAPPDATA%\\Programs\\haetty\\0.8.0-1a2b3c4d5e6f\\");
+        assert_eq!(Kind::Windows.link_shown(), "%LOCALAPPDATA%\\Programs\\haetty\\current");
+        assert_eq!(Kind::Posix.shown(n), "~/.local/opt/haetty/0.8.0-1a2b3c4d5e6f/");
+    }
+
+    #[test]
+    fn a_windows_host_without_daemon_yes_is_refused_before_anything_runs() {
+        let mut out = vec![];
+        let set = SshHost { shell: RemoteShell::Cmd, ..SshHost::default() };
+        assert_eq!(run("kdh02", &set, "", false, &mut std::io::empty(), &mut out), 2);
+        assert!(String::from_utf8(out).unwrap().contains("ssh-host.kdh02.daemon = yes"));
     }
 
     #[test]

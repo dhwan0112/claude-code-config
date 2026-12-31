@@ -30,6 +30,7 @@ step "test"; tout=$(cargo test 2>&1); echo "$tout" | grep -E "^test result|FAILE
 step "the scripts the person runs are executable"; bash tools/check-exec.sh || { fail=1; echo "GATE STEP FAILED: exec bits"; }
 step "no unbounded wait in scripts"; bash tools/check-waits.sh || { fail=1; echo "GATE STEP FAILED: waits"; }
 step "e2e scripts keep haetty away from the real ~/.claude"; bash tools/check-e2e-home.sh && bash tools/test-check-e2e-home.sh > "$HAETTY_TEST_TMP/gate-e2e-home.log" 2>&1 && tail -1 "$HAETTY_TEST_TMP/gate-e2e-home.log" || { fail=1; echo "GATE STEP FAILED: e2e home"; }
+step "e2e scripts that print a TOTAL line exit non-zero when it counts a failure"; bash tools/check-e2e-exit.sh && bash tools/test-check-e2e-exit.sh > "$HAETTY_TEST_TMP/gate-e2e-exit.log" 2>&1 && tail -1 "$HAETTY_TEST_TMP/gate-e2e-exit.log" || { fail=1; grep -E "^FAIL" "$HAETTY_TEST_TMP/gate-e2e-exit.log"; echo "GATE STEP FAILED: e2e exit"; }
 step "a hook is the same executable: no jq, flock or cache file in haetty-cc"; bash tools/check-hook-deps.sh || { fail=1; echo "GATE STEP FAILED: hook deps"; }
 step "the build's shape: no UI framework, system libraries only"; bash tools/check-build-shape.sh "$CARGO_TARGET_DIR" || { fail=1; echo "GATE STEP FAILED: build shape"; }
 step "the text sessions read: sizes and pointers"; python3 -I tools/check-docs.py || { fail=1; echo "GATE STEP FAILED: docs"; }

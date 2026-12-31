@@ -23,7 +23,7 @@ finish() {
   echo "TOTAL heldrun: $P passed, $F failed"
 }
 trap finish EXIT
-config() { printf 'worker-command = %s\nsidebar = true\nmcp-task-repos = %s\n%s\n' "$1" "$R" "$2" > $W/cfg/config; }
+config() { printf 'worker-command = %s\nsidebar = auto\nmcp-task-repos = %s\n%s\n' "$1" "$R" "$2" > $W/cfg/config; }
 J() { HAETTY_LOG=warn $BIN status --json; }
 shot() { [ -n "$OUT" ] && sleep 0.5 && pnmtopng $W/f.ppm > "$OUT/$1.png"; }
 ntabs() { grep -v '^#' $W/state/tabs/last.tsv | grep -c .; }
@@ -97,3 +97,4 @@ sleep 6
 in_state $WT4 held && ok "at-once is ignored for a bypassing worker command: still held" || bad "bypass" "$(J)"
 mk "Fourth job"
 grep -q 'at most 3' $W/mcp.out && ok "the fourth open task is refused" || bad "fourth" "$(cat $W/mcp.out)"
+exit $((F > 0))

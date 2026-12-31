@@ -17,14 +17,15 @@ $Exempt = @(
     @{ File = "scripts\e2e\windows\remote.ps1"; Unit = "local"; Name = "HOME"
         Why = "the unit test's changes on top of the guarded environment: USERPROFILE stays the run's (Set-HaettyClaudeGuard ran before), HOME is the fixture's client home" },
     @{ File = "scripts\e2e\windows\remote.ps1"; Unit = "e"; Name = "HOME"
-        Why = "Remote-Cli: USERPROFILE comes in the loop over the fixture's RemoteEnv right after (sshd.ps1: USERPROFILE = the remote home, the same folder as HOME), a name the check cannot see" }
+        Why = "Remote-Cli: USERPROFILE comes in the loop over the fixture's RemoteEnv right after (sshd.ps1: USERPROFILE = the remote home, the same folder as HOME), a name the check cannot see" },
+    @{ File = "scripts\e2e\windows\git-remote.ps1"; Unit = "e"; Name = "HOME"
+        Why = "Remote-Sessions: USERPROFILE comes in the loop over the fixture's RemoteEnv right after (sshd.ps1: USERPROFILE = the remote home, the same folder as HOME), a name the check cannot see" }
 )
 $NoGuard = [ordered]@{
     "scripts\e2e\windows\count.ps1" = "the pass and fail counts; it starts nothing"
     "scripts\e2e\windows\idle.ps1" = "the desktop's idle time; it starts nothing"
     "scripts\e2e\windows\leftovers.ps1" = "lists processes and run folders at a catch-up's start and end; it starts nothing"
     "scripts\e2e\windows\soak-verdict.ps1" = "reads a soak's samples; it starts nothing"
-    "scripts\e2e\windows\test-quiet.ps1" = "quiet.ps1's self-test: its window is a small program of its own; it starts no haetty"
     "scripts\e2e\windows\test-own.ps1" = "own.ps1's self-test; it starts cmd.exe and ping.exe, no haetty"
     "scripts\e2e\windows\test-idle.ps1" = "idle.ps1's self-test; it starts no haetty"
     "scripts\e2e\windows\test-kit.ps1" = "kit.ps1's self-test; it starts no haetty"
@@ -32,6 +33,7 @@ $NoGuard = [ordered]@{
     "scripts\e2e\windows\quiet.ps1" = "Start-Quiet, dot-sourced by lib.ps1, daemon-crash.ps1 and daemon-kill-shells.ps1, which guard before they start a window; it starts only what its caller gives"
     "scripts\e2e\windows\own.ps1" = "finds, holds and ends processes that the calling script started; it starts nothing"
     "scripts\e2e\windows\real-claude.ps1" = "functions dot-sourced by real-claude-check.ps1 after New-HaettyRun"
+    "scripts\e2e\windows\shared-read.ps1" = "reads a file another program writes; dot-sourced by scripts that guard; it starts nothing"
     "scripts\e2e\windows\sshd.ps1" = "the test sshd, dot-sourced by scripts that guard; Test-TestSshdLogin refuses a login whose Claude Code folder is outside the fixture"
     "scripts\test-guard.ps1" = "defines the guard; Stop-HaettyDaemon runs in scripts that called it"
     "scripts\test-guard-selftest.ps1" = "the guard's self-test: its haetty.exe is a planted file that is no program, and its children call the guard"

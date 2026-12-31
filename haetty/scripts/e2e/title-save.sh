@@ -51,3 +51,4 @@ l=$(leaks 'NEW'); [ -z "$l" ] && ok "nothing of the typed command lines on disk 
 kill $GP 2>/dev/null; haetty_reap 20 $GP
 haetty_stop_daemon "$BIN"
 echo "TOTAL titlesave: $P passed, $F failed"
+exit $((F > 0))
