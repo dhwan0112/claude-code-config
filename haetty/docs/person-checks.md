@@ -235,6 +235,22 @@ Git Bash) moved for stage PW to [history/2026-11-19-pm.md](history/2026-11-19-pm
     goes back to the version before. Closing only once and leaving the second start open for 20 s instead:
     `pending` is gone and nothing goes back.
 
+47. [new, 2026-12-31: not run] **An ssh that cannot ask** (a `HAETTY_INSTANCE=dev` release build of
+    `windows/2026-12-31-ssh-no-terminal`; record `history/2026-12-31-ssh-no-terminal.md`). HOST needs haetty of the same
+    version and commit; with another one the lines below log in and then end with a text about the version. A handoff
+    that works opens a real tab on HOST.
+    - Start its window from PowerShell with that build's own file by its full path: `$env:HAETTY_INSTANCE = "dev"; &
+      "<the build's folder>\haetty.exe"`. In a PowerShell tab of that window, in a folder without a `haetty.exe`:
+      `$h = (Get-Command haetty).Source; $h; Get-Content (Join-Path (Split-Path $h) haetty.path)`. The first line must
+      be a file in the dev build's run folder, the second this build's `haetty.exe`: a dev daemon that was running
+      before may name another build. If either is not so, stop here. That first file is the console program which lets
+      ssh ask in the tab; the build's own path would not.
+    - With a HOST that asks for a password or a passphrase: `haetty handoff --summary FILE --to new-tab --host HOST`
+      asks in the tab, and `cmd /c "haetty handoff --summary FILE --to new-tab --host HOST < NUL"` ends within seconds
+      and says to use ssh-agent or a tab.
+    - If you log in with a security key: the `< NUL` line with a key that only wants a touch (expected: it works after
+      the touch) and with one that wants a PIN (expected: refused with that text). Note down what happens.
+
 # Messages between machines (R8)
 
   - With a real Claude Code started with `--dangerously-skip-permissions` on a machine whose config lists the other

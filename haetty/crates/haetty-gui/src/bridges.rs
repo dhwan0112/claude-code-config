@@ -43,8 +43,8 @@ pub enum Verdict {
 pub fn verdict(text: &str) -> Verdict {
     let t = text.trim();
     let named = [
-        ("Host key verification failed", "the host key is not the known one"),
         ("REMOTE HOST IDENTIFICATION HAS CHANGED", "the host key changed"),
+        ("Host key verification failed", "the host key is not the known one, or not known yet"),
         ("Permission denied", "the login was refused"),
         ("Too many authentication failures", "the login was refused"),
     ];
@@ -760,7 +760,15 @@ mod tests {
 
     #[test]
     fn refusals_that_will_not_change_stop_the_retries() {
-        assert_eq!(verdict("Host key verification failed."), Verdict::Stop("the host key is not the known one".into()));
+        assert_eq!(
+            verdict("@ WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED! @\r\nHost key verification failed.\r\n"),
+            Verdict::Stop("the host key changed".into()),
+            "ssh prints both lines for a changed key"
+        );
+        assert_eq!(
+            verdict("Host key verification failed."),
+            Verdict::Stop("the host key is not the known one, or not known yet".into())
+        );
         assert_eq!(verdict("user@h: Permission denied (publickey)."), Verdict::Stop("the login was refused".into()));
         let v = "remote haetty 0.7.1 (protocol 24), here 0.8.0 (protocol 25)";
         assert_eq!(verdict(v), Verdict::Stop(v.into()));
@@ -856,7 +864,10 @@ mod tests {
         l.prompt.clear();
         assert_eq!(l.line().as_deref(), Some(LOST_LINE));
         l.failed("Host key verification failed.", Instant::now());
-        assert_eq!(l.line().as_deref(), Some("pauli: the host key is not the known one · Enter to retry"));
+        assert_eq!(
+            l.line().as_deref(),
+            Some("pauli: the host key is not the known one, or not known yet · Enter to retry")
+        );
         assert!(!l.due(Instant::now() + Duration::from_secs(3600)));
         l.retry_now();
         assert!(l.due(Instant::now()));
