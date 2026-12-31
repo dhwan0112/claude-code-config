@@ -5,10 +5,11 @@
 **Fixed, Windows release builds:** `haetty remote install`, `haetty tailnet allow` and `deny` show their plan and take
 the Enter in the shell of a haetty tab; there they were always cancelled. Started from a PowerShell or cmd outside
 haetty, where the plan was not shown and no answer could be read, these and `haetty mcp install` refuse at once and
-say so; an Enter handed over through a pipe no longer agrees to a plan that nobody saw. `haetty tailnet list` and
-`haetty remote tailnet-setup` print there. The tabs that haetty opens for itself ("Enter installs" on a host, a
-transfer tried again, a task on another host) show their output and take answers; they were empty. In a tab's shell
-`ssh` can ask for a password there.
+say so; an Enter handed over through a pipe no longer agrees to a plan that had nowhere to appear (no output, or
+`> NUL`). A plan that goes to a file or a pipe is still agreed to that way, as on Linux. `haetty tailnet list` prints
+there. The tabs that haetty opens for itself ("Enter installs" on a host, a transfer tried again, a task on another
+host) show their output and take answers; they were empty. In a tab's shell `ssh` can ask for a password, and an Enter
+typed before a question is not taken as its answer.
 
 Since when, read in the tags 0.11.0, 0.12.2 and 0.13.0: `remote install` to a Linux host and `mcp install` in all
 three, `tailnet allow` and `deny` since 0.13.0; older versions were not read. `mcp install` was answered in a tab's

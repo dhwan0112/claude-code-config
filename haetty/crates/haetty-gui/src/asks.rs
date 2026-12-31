@@ -82,7 +82,7 @@ pub fn if_answerable() -> Option<Input> {
     #[cfg(windows)]
     {
         let input_given = crate::std_input_given();
-        let output_shown = crate::windows_console(false);
+        let output_shown = crate::windows_console(false) && !crate::output_thrown_away();
         if !can_ask(from_tab(), input_given, output_shown) {
             return None;
         }
@@ -147,10 +147,36 @@ mod tests {
                 sources(&p, out);
             } else if p.extension().is_some_and(|x| x == "rs") {
                 let src = std::fs::read_to_string(&p).unwrap().replace("\r\n", "\n");
-                let code = src.split("\n#[cfg(test)]\nmod tests {").next().unwrap().to_string();
-                out.push((p.file_name().unwrap().to_string_lossy().into_owned(), code));
+                out.push((p.file_name().unwrap().to_string_lossy().into_owned(), without_tests(&src)));
             }
         }
+    }
+
+    fn without_tests(src: &str) -> String {
+        let (mut code, mut rest) = (String::new(), src);
+        while let Some(at) = rest.find("\n#[cfg(test)]\nmod tests {") {
+            code.push_str(&rest[..at]);
+            let tests = &rest[at..];
+            rest = &tests[tests.find("\n}\n").map_or(tests.len(), |i| i + 2)..];
+        }
+        code + rest
+    }
+
+    #[test]
+    fn code_after_the_tests_of_a_file_is_read_too() {
+        let src = "a\n#[cfg(test)]\nmod tests {\n    b\n}\n\nc\n#[cfg(test)]\nmod tests {\n    d\n}\n";
+        assert_eq!(without_tests(src), "a\n\nc\n");
+        assert!(without_tests(&include_str!("cli.rs").replace("\r\n", "\n")).contains("\npub fn tokens("));
+    }
+
+    #[test]
+    fn what_was_typed_before_the_question_is_not_its_answer() {
+        let src = include_str!("main.rs").replace("\r\n", "\n");
+        let reader = &src[src.find("fn parent_console_line()").unwrap()..];
+        let reader = &reader[..reader.find("\n}\n").unwrap()];
+        let flush = reader.find("unsafe { FlushConsoleInputBuffer(handle) }").expect("the console's input is emptied");
+        assert!(flush < reader.find("input.read(&mut line)").unwrap());
+        assert_eq!(src.matches("FlushConsoleInputBuffer(handle)").count(), 1, "a piped input is never emptied");
     }
 
     #[test]
@@ -183,7 +209,10 @@ mod tests {
 
     #[test]
     fn a_handle_that_leads_nowhere_shows_nothing_and_gives_nothing() {
-        use crate::handle_unusable;
+        use crate::{device_without_reader, handle_unusable};
+        assert!(device_without_reader(Some(2), false), "NUL");
+        assert!(!device_without_reader(Some(2), true), "a console");
+        assert!(!device_without_reader(Some(1), false) && !device_without_reader(Some(3), false), "a file, a pipe");
         assert!(handle_unusable(None) && handle_unusable(Some((0, true))) && handle_unusable(Some((0, false))));
         assert!(handle_unusable(Some((2, true))), "a console's handle without the console");
         assert!(

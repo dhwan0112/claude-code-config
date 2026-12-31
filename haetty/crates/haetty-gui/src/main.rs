@@ -761,6 +761,7 @@ pub(crate) fn parent_console_line() -> Option<String> {
     extern "system" {
         fn GetConsoleMode(h: *mut core::ffi::c_void, mode: *mut u32) -> i32;
         fn SetConsoleMode(h: *mut core::ffi::c_void, mode: u32) -> i32;
+        fn FlushConsoleInputBuffer(h: *mut core::ffi::c_void) -> i32;
     }
     const PROCESSED_LINE_ECHO: u32 = 0x0007;
     attach_parent_console();
@@ -773,6 +774,8 @@ pub(crate) fn parent_console_line() -> Option<String> {
         // SAFETY: the same handle; the mode is put back below.
         unsafe { SetConsoleMode(handle, PROCESSED_LINE_ECHO) };
     }
+    // SAFETY: the same handle; what was typed before the question is not its answer.
+    unsafe { FlushConsoleInputBuffer(handle) };
     let mut line = [0u8; 512];
     let read = input.read(&mut line);
     if known {
@@ -815,6 +818,26 @@ fn handle_unusable(kind: Option<(u32, bool)>) -> bool {
     const FILE_TYPE_UNKNOWN: u32 = 0;
     const FILE_TYPE_CHAR: u32 = 2;
     matches!(kind, None | Some((FILE_TYPE_UNKNOWN, _)) | Some((FILE_TYPE_CHAR, true)))
+}
+
+#[cfg(windows)]
+fn output_thrown_away() -> bool {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetStdHandle(which: u32) -> *mut core::ffi::c_void;
+        fn GetConsoleMode(h: *mut core::ffi::c_void, mode: *mut u32) -> i32;
+    }
+    const STD_OUTPUT_HANDLE: u32 = -11i32 as u32;
+    let mut mode = 0u32;
+    // SAFETY: this process's own standard handle; `mode` outlives the call.
+    let console = unsafe { GetConsoleMode(GetStdHandle(STD_OUTPUT_HANDLE), &mut mode) } != 0;
+    device_without_reader(std_file_type(STD_OUTPUT_HANDLE).map(|(kind, _)| kind), console)
+}
+
+#[cfg(any(windows, test))]
+fn device_without_reader(kind: Option<u32>, console: bool) -> bool {
+    const FILE_TYPE_CHAR: u32 = 2;
+    kind == Some(FILE_TYPE_CHAR) && !console
 }
 
 #[cfg(windows)]
