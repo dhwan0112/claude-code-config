@@ -16,6 +16,8 @@ const END_AGAIN: Duration = Duration::from_secs(10);
 const END_ASK: Duration = Duration::from_millis(300);
 const DAEMON_SILENT: &str =
     "haetty's daemon did not answer while the tabs opened: this window does not save its tabs until it answers";
+const SET_UNWRITTEN: &str =
+    "the tab set could not be written: the windows whose tabs opened here stay in it until it can";
 const CLOSED_UNWRITTEN: &str =
     "the closed tabs could not be written: this window does not save its tabs until they can";
 
@@ -641,7 +643,11 @@ impl Win {
             self.show_hint(closed_hint(failed, n));
         }
         self.windows.opened = true;
-        self.save_last();
+        if !self.save_last() && !end.drops.is_empty() {
+            log::error!("tab set last: not written; {} window(s) stay in the set until it is", end.drops.len());
+            self.unended_start(StartEnd { drops: end.drops, ..Default::default() }, SET_UNWRITTEN);
+            return false;
+        }
         for id in &end.drops {
             if let Err(e) = tabsets::drop_window(&dir, LAST, id) {
                 log::warn!("tab set last: window {id} not dropped: {e}");
@@ -700,16 +706,23 @@ impl Win {
             || self.windows.unended.as_ref().is_some_and(|u| self.hint.as_ref().is_some_and(|(t, _)| t == u.hint))
     }
 
-    pub(super) fn save_window(&self) {
-        let Some(id) = self.windows.id.as_deref() else { return };
+    pub(super) fn save_window(&self) -> bool {
+        let Some(id) = self.windows.id.as_deref() else { return false };
         match tabsets::write_window(&tabsets::dir(), LAST, &self.this_window(id)) {
-            Ok(true) => self.windows.refused.set(false),
+            Ok(true) => {
+                self.windows.refused.set(false);
+                true
+            }
             Ok(false) => {
                 if !self.windows.refused.replace(true) {
                     log::warn!("tab set last: window {id} belongs to another process now; this window no longer saves");
                 }
+                false
             }
-            Err(e) => log::warn!("tab set last: window {id}: {e}"),
+            Err(e) => {
+                log::warn!("tab set last: window {id}: {e}");
+                false
+            }
         }
     }
 
@@ -1170,11 +1183,17 @@ mod tests {
         assert!(at("keep_closed(kept, ") < at("if let Err(rest) = written {"));
         let unwritten = &f[at("if let Err(rest) = written {")..at("self.windows.opened = true;")];
         assert!(unwritten.contains("self.unended_start(end, CLOSED_UNWRITTEN);\n            return false;"));
-        assert!(at("self.windows.opened = true;") < at("self.save_last();"), "the save at the end must pass the rule");
         assert!(
-            at("self.save_last();") < at("drop_window("),
-            "a window leaves the set only after this one holds its tabs"
+            at("self.windows.opened = true;") < at("if !self.save_last() && !end.drops.is_empty() {"),
+            "the save at the end must pass the rule"
         );
+        let unsaved = &f[at("if !self.save_last() && !end.drops.is_empty() {")..at("for id in &end.drops {")];
+        assert!(
+            unsaved.contains("SET_UNWRITTEN);\n            return false;"),
+            "a window leaves the set only after this one holds its tabs: no drop after a save that failed"
+        );
+        assert!(at("for id in &end.drops {") < at("drop_window("));
+        assert_eq!(f.matches("save_last()").count(), 1);
         let code = &windows[..windows.find("#[cfg(test)]").unwrap()];
         assert_eq!(code.matches("self.windows.opened = true;").count(), 1, "a start ends in one place");
         assert_eq!(src.matches("self.windows.opened = true").count(), 0);
@@ -1187,6 +1206,13 @@ mod tests {
         assert!(tick.contains("Again::Finish => self.end_later(),"));
         let close = &src[src.find("fn close_window(win: &mut Win").unwrap()..];
         assert!(close.find("win.end_before_close();").unwrap() < close.find("win.save_last();").unwrap());
+        let quits = &src[src.find("if let Some(code) = win.quit.take() {").unwrap()..];
+        assert!(
+            quits.find("win.end_before_close();").unwrap() < quits.find("win.window_quits();").unwrap(),
+            "a window that ends with its last tab ends its start first, as one that is closed does"
+        );
+        assert_eq!(src.matches("win.window_quits();").count(), 1);
+        assert_eq!(src.matches("win.end_before_close();").count(), 2);
         let plan = body(&windows, "    pub(super) fn start_plan(");
         assert!(plan.contains("plan.drops.push(w.row.id.clone());"));
         assert_eq!(plan.matches("drop_window(").count(), 1, "only a window with no tabs is dropped before the start");

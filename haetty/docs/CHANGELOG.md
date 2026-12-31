@@ -34,7 +34,11 @@ No protocol change; the files of a tab set are as they were.
   record names them. One tab more, never a row less.
 - `scripts/e2e/windows/startup-tabset.ps1`, new: ends a window, ends the daemon, halts the daemon and lets it go
   on, each partway through a start; rows that cannot open; closed tabs that cannot be written, with the wait and
-  with a close of the window; a first session list that does not come. 20 checks pass; on `1732a6e9` 16 of them fail. The record has the runs.
+  with a close of the window; a first session list that does not come. 24 checks pass; on `1732a6e9` 16 of the first 20 fail. The record has the runs.
+- A window that ends because its last tab was closed ends an unfinished start first, as a closed window does; a
+  window of the set whose tabs opened in the first window leaves the set only after a save that succeeded.
+- Known: when the daemon gives no session list at a start, the window closes after about 10 s with nothing on
+  screen; the reason is in the log. The next start has the whole set.
 - Not checked: Linux (the code is shared; no Linux run), a remote row, a saved window that does not start.
 
 ## After 0.13.0, on `main`, not released: Backspace inside a Hangul syllable (Windows)

@@ -1677,12 +1677,14 @@ impl Win {
         }
     }
 
-    fn save_last(&self) {
+    fn save_last(&self) -> bool {
         if app_windows::saves_now(self.windows.opened, self.shutting_down, self.daemon_lost) {
-            self.save_window();
-        } else if self.windows.unended.is_some() {
+            return self.save_window();
+        }
+        if self.windows.unended.is_some() {
             log::warn!("tab set not saved: this window's start has not ended yet");
         }
+        false
     }
 
     fn session_env(&self, program: &str) -> Vec<(String, String)> {
@@ -3999,6 +4001,7 @@ impl ApplicationHandler<UserEvent> for App {
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
         let Some(win) = self.win.as_mut() else { return };
         if let Some(code) = win.quit.take() {
+            win.end_before_close();
             win.window_quits();
             win.panel_prog_end(crate::panelview::Situation::Quit);
             self.exit_code = code;

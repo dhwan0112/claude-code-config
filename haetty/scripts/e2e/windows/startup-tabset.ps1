@@ -211,6 +211,27 @@ elseif ($got -eq "ok1,ok2|gone,noprog") { Ok "a window that is closed before its
 else { Bad "a window closed before its start had ended" "the tab set and the closed tabs hold '$got', not 'ok1,ok2|gone,noprog'" }
 End-Run
 
+$old = @("ok1", "gone", "noprog", "ok2")
+Seed @((Row "ok1"), (Row "gone" "$W\no-such-folder"), (Row "noprog" "$W\work" "$W\bin\no-such-program.exe"), (Row "ok2"))
+New-Item -ItemType Directory -Force "$Tabs\closed.tsv" | Out-Null
+$script:Gui = Start-Window
+$n = Wait-Settled
+$again = Wait-Log '(?s)row\(s\) not written.*row\(s\) not written' 25000
+Remove-Item -LiteralPath "$Tabs\closed.tsv" -Recurse -Force
+for ($i = 0; $i -lt 8 -and -not $script:Gui.HasExited; $i++) { try { Quiet-Keys $script:Gui.Id "^+w" 0 } catch {}; [void]$script:Gui.WaitForExit(1500) }
+$gone = $script:Gui.WaitForExit(10000)
+$last = @(Marks "last" | Where-Object { $old -contains $_ }); $closed = @(Marks "closed")
+if (-not $again -or -not $gone) { Bad "a window that ends with its last tab" "not measured: the window tried a second time $again, ended $gone; the tab set holds '$($last -join ',')'" }
+elseif ($last.Count -eq 0 -and $closed -contains "gone" -and $closed -contains "noprog") { Ok "a window that ends with its last tab ends its start first: no row of the old set stays in it, and the two that did not open are in the closed tabs" }
+else { Bad "a window that ends with its last tab" "the tab set still holds '$($last -join ',')'; the closed tabs hold '$($closed -join ',')'" }
+if ($gone) {
+    $script:Gui = Start-Window
+    $n = Wait-Settled 2
+    $last = @(Marks "last" | Where-Object { $old -contains $_ })
+    if ($n -eq 1 -and $last.Count -eq 0) { Ok "the start after it opens one new tab and none of the rows of the old set" } else { Bad "the start after a window that ended with its last tab" "$n sessions run; the tab set holds '$($last -join ',')' of the old rows" }
+}
+End-Run
+
 $asked = 0; $n = -1; $measured = $false
 for ($try = 1; $try -le 3 -and -not $measured; $try++) {
     Seed @($few | ForEach-Object { Row $_ })
@@ -243,5 +264,46 @@ if (-not $measured) { Bad "a first session list that does not come" "not measure
 elseif ($asked -eq 1 -and $n -eq $few.Count -and $shown -eq $few.Count -and $got -eq ($few -join ",")) { Ok "a first session list that did not come is asked for once more: the window shows the $n running sessions and no row opens twice" }
 else { Bad "a first session list that does not come" "$n sessions run for $($few.Count) rows, the window shows $shown; the window logged $asked list(s) that did not come; the tab set holds '$got'" }
 End-Run
+
+$two = $false; $exited = $false; $row = @()
+for ($try = 1; $try -le 3 -and -not $two; $try++) {
+    Seed @($few | ForEach-Object { Row $_ })
+    $script:Gui = Start-Window
+    $n = Wait-Settled
+    $daemon = if ((Log-Text) -match 'daemon (\d+) listening on ') { Hold-Process ([int]$Matches[1]) -Path $Exe }
+    End-Window
+    if ($n -ne $few.Count -or -not $daemon) { Write-Host "DIAG try ${try}: $n sessions after the first start, daemon known $([bool]$daemon)"; End-Run; continue }
+    $clients = ([regex]::Matches((Log-Text), '\(gui\) connected as ')).Count
+    $script:Gui = Start-Window
+    $halted = $false
+    $until = [DateTime]::UtcNow.AddSeconds(15)
+    while ([DateTime]::UtcNow -lt $until -and -not $halted) {
+        if (([regex]::Matches((Log-Text), '\(gui\) connected as ')).Count -gt $clients) { [void][HaettyE2E.Halt]::NtSuspendProcess($daemon.Handle); $halted = $true }
+    }
+    try {
+        if ($halted -and (Wait-Opening 2 30000)) {
+            $two = Wait-Log '(?s)the daemon gave no list of its sessions.*the daemon gave no list of its sessions' 20000
+            $exited = $script:Gui.WaitForExit(45000)
+        }
+    } finally {
+        [void][HaettyE2E.Halt]::NtResumeProcess($daemon.Handle)
+    }
+    Write-Host "INFO try ${try}: the daemon was halted as the second window connected ($halted) and stayed silent; two session lists did not come: $two; the window ended: $exited"
+    if (-not $two) { End-Run }
+}
+if (-not $two) { Bad "a start without a session list" "not measured: in 3 tries the daemon was never silent for both of the window's requests" }
+else {
+    $row = @(Get-Content "$Tabs\last\windows.tsv" -Encoding utf8 -ErrorAction SilentlyContinue | Where-Object { $_ -and -not $_.StartsWith("#") } | ForEach-Object { , ($_ -split "`t") } | Where-Object { $_[1] -eq "$($script:Gui.Id)" })
+    $got = (Marks "last") -join ","
+    $mark = if ($row.Count -eq 1) { "closed $($row[0][11]), ended $($row[0][12])" } else { "$($row.Count) rows of this window" }
+    if ($exited -and $got -eq ($few -join ",") -and $mark -eq "closed 0, ended 1") { Ok "a start without a session list opens nothing and ends: the tab set is whole and the window's row is marked as ended, not as closed by the person" }
+    else { Bad "a start without a session list" "the window ended: $exited; its row: $mark; the tab set holds '$got'" }
+    $script:Gui = Start-Window
+    $n = Wait-Settled 3
+    $shown = @(Running | Where-Object { "$($_.attached)" -eq "1" }).Count
+    $got = (Marks "last") -join ","
+    if ($n -eq $few.Count -and $shown -eq $few.Count -and $got -eq ($few -join ",")) { Ok "the start after it shows the $n sessions, none twice, and the tab set is whole" } else { Bad "the start after one without a session list" "$n sessions run for $($few.Count) rows, the window shows $shown; the tab set holds '$got'" }
+    End-Run
+}
 Total "startup-tabset (Windows)"
 exit (Get-HaettyFailed)

@@ -125,6 +125,20 @@ had given up on. Those sessions are attached to no tab; the next start takes the
 So a row can then be in the closed tabs while its program runs. This is so on `main` too (there the 5 rows were in
 no file). Taking such a session back at the late end, in place of keeping its row, is not done here.
 
+## The third commit: after the second independent read
+
+- **A window that ends with its last tab ends its start first.** That way out (`about_to_wait`, `window_quits`)
+  does not pass `close_window`, so a start that had not ended stayed so: the set of the run before was left whole
+  and the next start opened all of it again, the tabs the person had just closed by hand included.
+  `end_before_close` now runs there too.
+- **No window is dropped after a save that failed.** `save_window` and `save_last` say whether the set was
+  written. When it was not and there are windows to drop, the start stays unended with those windows (the hint
+  place says that the set could not be written) and tries again as above. Before, their rows were in no file until
+  the next save.
+- Known, and left: a start without a session list ends the window; the window closes after about 10 s with nothing
+  on screen; the reason is in the log. (Longer when nothing wakes the window, because an end decided in a tick is
+  seen at the next wake; that is older and is not changed here.)
+
 ## Choices made
 
 - Not saved during the start, rather than saved with all planned rows and the session ids filled in as they open.
@@ -183,19 +197,31 @@ The second commit (20 checks):
 - `cargo fmt --check`; clippy of `haetty-gui`, all targets, warnings as errors; the unit tests of `haetty-gui`
   (1375 passed, 21 ignored); `tools/check-docs.py`; the pre-commit hook with the files staged.
 
+The third commit (24 checks):
+
+- `startup-tabset.ps1` on this code: 24 passed, 0 failed. New: a window whose start had not ended (closed tabs
+  that cannot be written) and whose two tabs are closed one by one leaves no row of the old set in it, the two
+  rows that did not open are in the closed tabs, and the start after it opens one new tab; a start without a
+  session list (above). On the second commit: 22 passed, 2 failed: the set still held all four rows and the start
+  after it ran the two old tabs again.
+- Two changes of the rule, each alone, each failing its unit test and put back: no end before a window ends with
+  its last tab; a drop after a save that failed.
+- `windows.ps1` 44 passed, 0 failed; `daemon-crash.ps1` 4 passed. fmt, clippy of `haetty-gui`, the unit tests
+  (1375 passed, 21 ignored), `tools/check-docs.py`, the six script checkers, the pre-commit hook with the files
+  staged.
+
 ## Not checked
 
 - Linux: no build and no run; the code is shared, the script is Windows only and has no Linux counterpart yet.
 - A remote row that fails and a saved window that does not start: unit tests and reading only.
 - A session that ends between the plan and the reattach, in a real window: `ended_rows` and `StartEnd::refuse` have
   a unit test; no run produced it.
-- A start without a session list: run only in the build that asks once (above), where the window ended, the set
-  stayed whole and the 6 sessions ran on, none twice. Not measured there or anywhere: the mark on the window's row
-  and the start after it; and two tries without an answer in the real build, where the second try was answered.
-  The window then ends with exit code 1 after about 10 s and has shown nothing; the log has the reason.
+- A start without a session list was run (the third commit's script): both requests unanswered, the window
+  ended, the set whole, the window's row with no closing time and marked as ended, and the start after it showed
+  the 6 sessions, none twice. Not measured: how long the window takes to end.
 - Rules that rest on a unit test that reads the source, not on a run that failed without them: no write by a late
-  end when the window would not save; the mark and `daemon_lost` before the error of a start without a list; the
-  row of a failed reattach handed to `StartEnd::refuse`.
+  end when the window would not save; `daemon_lost` before the error of a start without a list; the row of a
+  failed reattach handed to `StartEnd::refuse`; no drop after a save that failed.
 - Two background runs of these checks were stopped by the PC when memory ran short; one had a source file changed
   for its stage, which was put back from the kept copy and compared, and the stages were run again one at a time.
 - The late end by the 10 s tick after a silent daemon was run; the late end by a close after a silent daemon was
@@ -204,6 +230,21 @@ The second commit (20 checks):
 - The four kinds of a tab shown twice were not produced.
 - `tabs.ps1` types a Hangul character, which needs the desktop in use: not run. The integration tests of
   `haetty-gui` and the other end-to-end scripts were not run on this tree.
+
+## Later
+
+- A start that fails shows the person nothing: for a start without a session list the window is gone after about
+  10 s. What a start that cannot go on shows on the screen is the same question as for a window that cannot open
+  its first tab, which is open for the person with the `haetty WORD` change; to be done with it, not here.
+- From the second independent read: when one window ended by a start without a session list and another window
+  of the set is closed in the ordinary way afterwards, the next start opens only the ended window, and the tabs
+  of the window that was closed go to the closed tabs (20 at most). That is today's rule for a window that ended
+  abnormally; whether it is right for this case is not decided.
+- From the same read: a window that is closed while `closed.tsv` can never be written leaves the tabs opened
+  after its start in no file. One way: save the rows that could not be moved together with the tabs of that
+  moment into the set.
+- A window whose row another process has taken, with windows still to drop, keeps the line about the set that
+  could not be written for as long as it lives.
 
 ## Merge note
 

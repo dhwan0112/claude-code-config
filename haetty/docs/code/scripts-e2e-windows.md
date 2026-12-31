@@ -853,8 +853,8 @@ $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File start-folder.ps1 -E
 ### `scripts/e2e/windows/startup-tabset.ps1`
 
 A start that stops midway, and rows that cannot open (record `docs/history/2026-12-31-startup-tabset.md`; no Linux
-counterpart yet). Runs while the PC is in use: every window is on a desktop of its own; the one key chord (Alt+F4,
-to close a window) is posted to that window there, and nothing goes to the desktop in use.
+counterpart yet). Runs while the PC is in use: every window is on a desktop of its own; its key chords (Alt+F4 to close a
+window, the close chord for a tab) are posted to its own window there, and nothing goes to the desktop in use.
 
 ```text
 $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File startup-tabset.ps1 -Exe C:\...\haetty.exe
@@ -885,12 +885,19 @@ $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File startup-tabset.ps1 
   keeps all four rows; with the folder removed the log line that the start has ended comes within 30 s and the two
   files are as in the case before. Once more, but after the window's second try (two `row(s) not written` lines)
   the folder is removed and the window is closed at once with Alt+F4, posted to it on its own desktop: the two
-  files are as in the case before. A window that did not close is "not measured".
+  files are as in the case before. A window that did not close is "not measured". A third time, with the folder
+  removed after the second try and the window's tabs closed one by one (the close chord, posted to the window)
+  until the window ends: `last.tsv` holds none of the four rows and `closed.tsv` holds the two that did not open;
+  the start after it runs one session and `last.tsv` still holds none of the four.
 - A first session list that does not come: six rows are started and the window is ended, so the daemon runs six
   detached sessions; the next window's daemon is halted when the log shows its `(gui) connected as` line and
   resumed when the window has logged `the daemon gave no list of its sessions` (or after 8 s). Checks: that line
   once, six running sessions, all six shown by the window (`attached`), `last.tsv` whole. Up to three tries; a
   daemon that was never silent at that moment is "not measured".
+- A start without a session list: the same, but the daemon stays halted until the line is in the log twice and the
+  window has ended (45 s at most). Checks: the window ended, `last.tsv` whole, the window's row in
+  `last\windows.tsv` (found by its pid) with closing time 0 and the ended mark; then the next start shows six
+  sessions, six run, `last.tsv` whole.
 - Exit code: the number of failed checks; the run folder stays when there is one.
 
 ### `scripts/e2e/windows/firehose.ps1`
