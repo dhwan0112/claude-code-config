@@ -49,7 +49,7 @@ after an install, the UTF-8 line in a process with no console, and a cmd host se
 
 ## After 0.13.0, on `main`, not released: dispatch marks are not lost without a word
 
-**Fixed: `haetty dispatch` no longer drops its marks silently** (waiting item 105, the person 2026-12-29). When the
+**Fixed: `haetty dispatch` no longer drops its marks silently** (the coordinator's item 105 of 2026-12-29). When the
 state file `dispatch.json` could not be written (its lock busy for 3 s, or a write error), the run's "started" marks
 were dropped and the exit code did not say so. It now prints `haetty dispatch: the dispatch marks were not saved: …`
 on standard error and exits 1. A script sees the same standard output as before; only the exit code and that line
