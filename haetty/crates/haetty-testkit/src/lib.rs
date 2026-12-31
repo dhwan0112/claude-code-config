@@ -5,6 +5,7 @@ use std::sync::OnceLock;
 pub mod fake;
 pub mod picture;
 pub mod platform;
+pub mod source;
 
 struct Guard {
     root: PathBuf,
