@@ -280,3 +280,11 @@ line after it (`end.unopened = unopened;`) stand after the `restore_attached_age
 - Nothing run on Linux beyond the type check named above.
 - With the conversation's id: no window was run and no agy; the person's check is item 43, whose point (h) is the
   window that takes its agy tabs back.
+
+## Person check 43 (e) and (h), reworded (documents only)
+
+(e) and (h) said "quit, start". A window that quits ends its tabs' programs, so that never made the case they are
+for, a window that takes running agy sessions back. They now say: take the window's process id at its start, end
+that one process by the id with the daemon left running, start the same build by its full path, and look for
+`reattached 2 running session(s)` in the log. Not done: `AsListed` still derefs to a slice, so `&live` can be read
+where a slice is wanted; a method in place of the deref would close that and is left for a code commit.

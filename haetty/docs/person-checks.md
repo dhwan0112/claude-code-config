@@ -213,14 +213,21 @@ Git Bash) moved for stage PW to [history/2026-11-19-pm.md](history/2026-11-19-pm
     each, close both, reopen both: each comes back on its own. (c) In a shell tab start `agy`, say one thing,
     close, reopen: the shell gets `agy --continue` (not the id). (d) Save a tab set with the agy tab open and
     open the set again while the tab is still there: no second agy on that conversation (the log says "already
-    open; skipped"); for the shell tab of (c): a shell opens and nothing is typed. (e) Start the window again
-    (quit, start) with both agy tabs running in the daemon: each tab shows its own conversation, none is
-    opened twice. (f) After (a)'s reopen, the row's arguments in the file do not hold `--conversation`. (g)
+    open; skipped"); for the shell tab of (c): a shell opens and nothing is typed. (e) The window ended
+    and not closed, with both agy tabs running: a window that is closed or quit ends its tabs' programs, so that
+    does not make this case. Take the window's process id when it is started (PowerShell: `$w = Start-Process
+    -PassThru "<the build's folder>\haetty.exe" -ArgumentList agy`, then `$w.Id`; sh: `$!` after starting it
+    with `&`), open the second agy tab, and end that one process by that id (`Stop-Process -Id $w.Id`; `kill
+    -KILL PID`): never by name, and never the daemon, whose process stays. Then start the same build again by
+    its full path as before. The window's log line `reattached 2 running session(s)` at that start says that
+    it is this case; without it the step was not made. Expected: each tab shows its own conversation, none is
+    opened twice. Reopening after a normal close is (a) and (b), not this step. (f) After (a)'s reopen, the row's arguments in the file do not hold `--conversation`. (g)
     What agy reports as `rootConversationId` and `conversationId` when it starts a sub-agent, and for an `agy
     -p` that the tab's agy runs as a tool: does the column flip while that runs. (h) The window taken back:
-    after (e)'s second start, before saying anything in either agy tab, read the two rows in the file: each
-    still ends with `agy` and the id it had before the window was ended (not an empty column, not the other
-    tab's id). Then close one of the two tabs and reopen it: it comes back on its own conversation. Only if
+    after (e)'s second start (the one with `reattached 2 running session(s)` in the log; the window's process
+    ended by its id, the daemon left running), before saying anything in either agy tab, read the two rows in
+    the file: each still ends with `agy` and the id it had before the window was ended (not an empty column,
+    not the other tab's id). Then close one of the two tabs and reopen it: it comes back on its own conversation. Only if
     (a) continues the conversation: say so, and the shell line can get the id too.
 
 # Messages between machines (R8)
