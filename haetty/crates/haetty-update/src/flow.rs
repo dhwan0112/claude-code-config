@@ -207,7 +207,7 @@ pub fn install(
             crate::state::set_pending(state, &name, current).map_err(|e| e.to_string())?;
             let prev = layout::activate(opt, link, &name)?;
             let previous = prev.unwrap_or_else(|| current.clone());
-            layout::prune(opt, link, keep, Some(&previous));
+            layout::prune(opt, link, keep, &[&previous, current]);
             Ok(Done { new: name, previous })
         }
         Form::Single { exe: path } => {

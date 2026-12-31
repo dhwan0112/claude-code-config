@@ -76,6 +76,18 @@ if (-not (Test-Path "$W\srv\port")) { Stop-Server; try { $srvProc.Dispose() } ca
 $port = (Get-Content "$W\srv\port").Trim()
 [IO.File]::WriteAllText("$W\cfg\config", "update-url = https://localhost:$port/r`n")
 
+$Seeds = 1..4 | ForEach-Object { "0.89.$_-eeeeeeeeeeee" }
+New-Item -ItemType Directory -Force "$W\seed" | Out-Null
+Copy-Item (Join-Path $env:SystemRoot "System32\cmd.exe") "$W\seed\haetty.exe"
+Set-Content "$W\seed\haetty-headless.exe" "not a program" -Encoding ascii
+$seeded = foreach ($s in $Seeds) {
+    (Run-Exe $Old @("install-layout", "put", "--opt", $OPT, "--name", $s, "--commit", "eeeeeeeeeeee", "--", "$W\seed\haetty.exe", "$W\seed\haetty-headless.exe")).rc
+    Start-Sleep -Milliseconds 1100
+}
+function Files-Of([string]$Version) { (@(Get-ChildItem -LiteralPath "$OPT\$Version" -File -Force -ErrorAction SilentlyContinue).Name | Sort-Object) -join " " }
+$seedFiles = Files-Of $Seeds[0]
+if (-not ($seeded | Where-Object { $_ -ne 0 }) -and ($seedFiles -split " ").Count -eq 3) { Ok "four older versions lie beside: $($Seeds -join ' ')" } else { Bad "older versions" "rc $($seeded -join ' '), files: $seedFiles" }
+
 Copy-Item $Old "$W\stage\haetty.exe"
 $r = Run-Exe $Old @("install-layout", "put", "--opt", $OPT, "--name", "0.90.0-aaaaaaaaaaaa", "--commit", $A, "--", "$W\stage\haetty.exe")
 $r2 = Run-Exe $Old @("install-layout", "activate", "0.90.0-aaaaaaaaaaaa", "--opt", $OPT)
@@ -171,20 +183,59 @@ function Install-Line([int]$Before) {
     Last-Log "update install: "
 }
 
+if (-not ('HaettyTestHold' -as [type])) {
+    Add-Type -TypeDefinition @'
+using System; using System.Runtime.InteropServices; using Microsoft.Win32.SafeHandles;
+public static class HaettyTestHold {
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+  static extern SafeFileHandle CreateFileW(string path, uint access, uint share, IntPtr security, uint disposition, uint flags, IntPtr template);
+  public static SafeFileHandle Junction(string path) { return CreateFileW(path, 1, 1, IntPtr.Zero, 3, 0x02200000, IntPtr.Zero); }
+}
+'@
+}
+function Beside { (@(Get-ChildItem -LiteralPath $OPT -Force | Where-Object { $_.Name -like "current?*" -or $_.Name -like ".*" }).Name | Sort-Object) -join " " }
+function Start-Seed([string]$Version) {
+    $psi = New-Object System.Diagnostics.ProcessStartInfo "$OPT\$Version\haetty.exe", "/d /c pause >nul"
+    $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true; $psi.RedirectStandardInput = $true
+    $p = [System.Diagnostics.Process]::Start($psi)
+    [void]$p.Handle
+    $script:Held.Add($p)
+    $script:Windows.Add($p)
+    $p
+}
+function Refused-First-Rename {
+    $hold = [HaettyTestHold]::Junction("$OPT\current")
+    if ($hold.IsInvalid) { Bad "hold current" "not opened"; return $false }
+    try {
+        $n = Count-Log "update install: "
+        Updates-Row 3; Keys "{ENTER}"
+        $line = Install-Line $n
+    } finally { $hold.Dispose() }
+    if ($line -match "update install: not installed: ") { Ok "with current held by another program its first rename is refused, and the panel says not installed" } else { Bad "refused first rename" $line }
+    if ((Active) -eq "0.90.0-aaaaaaaaaaaa" -and (Version-Of $LINK) -match "0\.90\.0 " -and -not (Beside)) { Ok "after that refusal current still starts 0.90.0, and nothing is left beside it" } else { Bad "after the refused first rename" "$(Active) beside: $(Beside)" }
+    Keys "{ESC}"
+    $line -match "update install: not installed: "
+}
+
 function Form-A {
     Start-Window $LINK @("cmd.exe", "/k")
     $first = $script:Gui
     if (Wait-Log "update check: 0.90.1 available") { Ok "the check found 0.90.1 (the window's own check, 1.5 s after the start)" } else { Bad "check" (Last-Log "update check"); return }
+    $seed = Start-Seed $Seeds[0]
+    [void](Refused-First-Rename)
     $n = Count-Log "update install: "
     Updates-Row 3; Keys "{ENTER}"
     $line = Install-Line $n
-    if ($line -match "update install: 0\.90\.1-bbbbbbbbbbbb installed") { Ok "downloaded, verified, installed beside 0.90.0" }
+    if ($line -match "update install: 0\.90\.1-bbbbbbbbbbbb installed") { Ok "downloaded, verified, installed beside 0.90.0, by the window whose first try was refused" }
     else {
         Bad "install" $line; Keys "{ESC}"
         Write-Host "form (a) stops here: the install did not happen, so Restart now, Roll back and the watch are not run"
         return
     }
     if ((Active) -eq "0.90.1-bbbbbbbbbbbb" -and (Test-Path "$OPT\0.90.0-aaaaaaaaaaaa\haetty.exe")) { Ok "the junction points at 0.90.1; 0.90.0 stays" } else { Bad "junction" (Active) }
+    if (-not $seed.HasExited -and (Files-Of $Seeds[0]) -eq $seedFiles) { Ok "an old version that still runs is left whole" } else { Bad "running old version" "ended: $($seed.HasExited), files: $(Files-Of $Seeds[0])" }
+    if (-not (Test-Path "$OPT\$($Seeds[1])") -and (Test-Path "$OPT\$($Seeds[2])") -and (Test-Path "$OPT\$($Seeds[3])") -and -not (Beside)) { Ok "the other old version is gone, the newest two stay (update-keep 2)" } else { Bad "clean-up" "$((Get-ChildItem -LiteralPath $OPT -Force).Name -join ' ')" }
+    Stop-Held @($seed)
     $nf = @(Get-ChildItem "$OPT\0.90.1-bbbbbbbbbbbb" -File -ErrorAction SilentlyContinue)
     if ($nf.Count -ge 2 -and -not ($nf | Where-Object { -not $_.IsReadOnly })) { Ok "the new folder's files are read-only: $(($nf.Name) -join ' ')" } else { Bad "read-only" (($nf | ForEach-Object { "$($_.Name)=$($_.IsReadOnly)" }) -join " ") }
     if ((Shortcut-Version) -match "0\.90\.1 \(commit bbbbbbbbbbbb") { Ok "the Start menu shortcut (through current) starts 0.90.1" } else { Bad "shortcut" (Shortcut-Version) }
@@ -213,6 +264,7 @@ function Form-A {
     Updates-Row 3; Keys "{ENTER}"
     $line = Install-Line $n
     if ($line -notmatch "update install: 0\.90\.2-cccccccccccc installed") { Bad "install 0.90.2" $line; Keys "{ESC}"; return }
+    if (-not (Test-Path "$OPT\$($Seeds[0])") -and -not (Beside)) { Ok "the old version that has ended goes with the next install" } else { Bad "ended old version" "$((Get-ChildItem -LiteralPath $OPT -Force).Name -join ' ')" }
     Keys "{ESC}"; Updates-Row 3; Keys "{ENTER}"; Closing-Enter
     if (Wait-Log "restart: the new version ended" 250) { Ok "0.90.2 ended at its start: noticed within 20 s" } else { Bad "watch" (Last-Log "restart:") }
     for ($i = 0; $i -lt 100 -and (Active) -ne "0.90.0-aaaaaaaaaaaa"; $i++) { Start-Sleep -Milliseconds 200 }

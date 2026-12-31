@@ -1,5 +1,22 @@
 # Changelog
 
+## After 0.13.0, on `windows/2026-12-31-update-layout`, not on `main` yet: old versions are removed only when nothing runs them
+
+**Fixed: three gaps in how an update switches and removes version folders** (item 139, found by reading; in 0.13.0 and
+before). Installs with version folders only. Record `docs/history/2026-12-31-update-layout.md`.
+- **A version that still runs is no longer removed.** After several updates the clean-up could delete the folder of a
+  version whose daemon or window was still running: on Linux its new sessions then had no Claude Code integration, on
+  Windows part of the folder went and the rest still counted as an installed version. It now stays whole and goes with
+  a later update.
+- **Windows: a switch that fails leaves `current` on the version before.** `current` was removed before the new one was
+  in place, so a refused rename left none, and a second try in the same window was refused as well.
+- **The version a failed update goes back to is no longer removed** by the install that names it, nor by
+  `haetty install-layout prune` typed by hand.
+
+**Known problem, not changed:** when a switch fails on Windows and putting the old `current` back fails as well, there
+is no `current` (only `current.old.PID`) and haetty does not repair it. By hand, in the versions folder:
+`<version>\haetty.exe install-layout activate <version> --opt <versions folder>`.
+
 ## After 0.13.0, on `main`, not released: a restored tab continues its agy conversation
 
 **New, with `programs = on`: a tab that comes back continues agy's conversation**, as a Claude Code tab does (the
