@@ -2,6 +2,8 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::OnceLock;
 
 #[cfg(windows)]
+pub mod beside;
+#[cfg(windows)]
 pub mod fake;
 pub mod picture;
 pub mod platform;

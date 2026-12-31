@@ -6,10 +6,9 @@ use std::time::{Duration, Instant};
 use haetty_cc::msg::Mode;
 use haetty_daemon::{Config, HostPolicy};
 use haetty_proto::paths::Endpoint;
-#[cfg(unix)]
-use haetty_proto::wire::Attention;
 use haetty_proto::wire::{
-    ClientMsg, CreateSpec, Grid, Origin, ProgramKind, ProgramSource, ProgramState, Secret, SessionInfo, SessionState,
+    Attention, ClientMsg, CreateSpec, Grid, Origin, ProgramKind, ProgramSource, ProgramState, Secret, SessionInfo,
+    SessionState,
 };
 use haetty_proto::{Client, ObserverClient, Role};
 use haetty_testkit::platform::{os, shell};
@@ -206,25 +205,52 @@ fn a_report_that_is_not_json_or_names_no_program_changes_nothing() {
     haetty_testkit::remove_dir_all(&dir);
 }
 
-#[cfg(unix)]
+fn ran_in_a_copy(test: &str) -> bool {
+    #[cfg(windows)]
+    return haetty_testkit::beside::ran_beside_console(test, Duration::from_secs(120));
+    #[cfg(unix)]
+    {
+        let _ = test;
+        false
+    }
+}
+
+fn proxy_folder_made(dir: &Path) {
+    let claude = dir.join("rt").join("bin").join(os("claude", "claude.exe"));
+    assert!(claude.is_file(), "no proxy folder, so no tab is a proxy tab: {}", claude.display());
+}
+
 fn proxy_shell() -> CreateSpec {
     let mut sp = spec(os("exec sleep 60", "Start-Sleep 60"));
     sp.claude_integration = true;
     sp
 }
 
-#[cfg(unix)]
 #[test]
 fn a_shell_tab_with_claude_integration_off_gets_no_proxy_folder_and_no_settings_and_with_it_on_it_does() {
+    if ran_in_a_copy(
+        "a_shell_tab_with_claude_integration_off_gets_no_proxy_folder_and_no_settings_and_with_it_on_it_does",
+    ) {
+        return;
+    }
     let dir = tmp("integration-off");
     let ep = start(&dir);
+    proxy_folder_made(&dir);
     let gui = Client::connect(&ep, Role::Control, "gui").unwrap();
     let proxy_dir = dir.join("rt").join("bin");
     let env_of = |integration: bool, name: &str| {
         let out = dir.join(format!("{name}.env"));
         let tmp = dir.join(format!("{name}.tmp"));
-        let mut sp =
-            spec(&format!("env > '{}' && mv '{}' '{}'; exec sleep 60", tmp.display(), tmp.display(), out.display()));
+        let (tmp_at, out_at) = (tmp.display(), out.display());
+        let script = if cfg!(windows) {
+            format!(
+                "[IO.File]::WriteAllLines('{tmp_at}', [string[]]@(Get-ChildItem Env: | ForEach-Object {{ $_.Name + '=' + \
+                 $_.Value }})); Move-Item -LiteralPath '{tmp_at}' -Destination '{out_at}'; Start-Sleep 60"
+            )
+        } else {
+            format!("env > '{tmp_at}' && mv '{tmp_at}' '{out_at}'; exec sleep 60")
+        };
+        let mut sp = spec(&script);
         sp.claude_integration = integration;
         let id = gui.create(sp).unwrap();
         let text = haetty_testkit::wait_for(&format!("{name}'s environment"), Duration::from_secs(20), || {
@@ -233,7 +259,11 @@ fn a_shell_tab_with_claude_integration_off_gets_no_proxy_folder_and_no_settings_
         (id, text)
     };
     let path_of = |env: &str| {
-        env.lines().find_map(|l| l.strip_prefix("PATH=")).map(|p| std::env::split_paths(p).collect::<Vec<_>>())
+        let path = env.lines().filter_map(|l| l.split_once('=')).find(|(name, _)| match cfg!(windows) {
+            true => name.eq_ignore_ascii_case("PATH"),
+            false => *name == "PATH",
+        });
+        path.map(|(_, p)| std::env::split_paths(p).collect::<Vec<_>>())
     };
     let (off_id, off) = env_of(false, "off");
     assert!(!off.lines().any(|l| l.starts_with("HAETTY_PROXY_DIR=")), "{off}");
@@ -250,11 +280,14 @@ fn a_shell_tab_with_claude_integration_off_gets_no_proxy_folder_and_no_settings_
     haetty_testkit::remove_dir_all(&dir);
 }
 
-#[cfg(unix)]
 #[test]
 fn a_program_report_never_sets_claude_attention_or_asking_or_creates_a_claude_in_a_proxy_tab() {
+    if ran_in_a_copy("a_program_report_never_sets_claude_attention_or_asking_or_creates_a_claude_in_a_proxy_tab") {
+        return;
+    }
     let dir = tmp("proxy");
     let ep = start(&dir);
+    proxy_folder_made(&dir);
     let gui = Client::connect(&ep, Role::Control, "gui").unwrap();
     let rep = Client::connect(&ep, Role::Report, "hook").unwrap();
     let id = gui.create(proxy_shell()).unwrap();
@@ -522,11 +555,14 @@ fn a_clear_from_one_program_leaves_the_mark_of_another() {
     haetty_testkit::remove_dir_all(&dir);
 }
 
-#[cfg(unix)]
 #[test]
 fn a_claude_session_starting_in_a_proxy_tab_ends_a_program_mark_left_before_it() {
+    if ran_in_a_copy("a_claude_session_starting_in_a_proxy_tab_ends_a_program_mark_left_before_it") {
+        return;
+    }
     let dir = tmp("claude-after");
     let ep = start(&dir);
+    proxy_folder_made(&dir);
     let gui = Client::connect(&ep, Role::Control, "gui").unwrap();
     let rep = Client::connect(&ep, Role::Report, "hook").unwrap();
     let id = gui.create(proxy_shell()).unwrap();
