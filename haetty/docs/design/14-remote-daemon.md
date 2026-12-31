@@ -159,7 +159,9 @@ its `ServerAlive*` values are the person's.
   reconnecting` (dim, one line, the P6 notice's place), the GUI retries with back-off (1 s, 2 s, 4 s … 30 s) while the
   window is open; a refusal that will not change (host key changed, authentication refused, version differs) stops
   retrying and says so; Enter retries at once. Reconnecting re-sends `Attach` for each remote tab: a full frame, so
-  the screen is right at once. *Decision 20 (2026-12-05):* a window that opens again (a restored tab set) reconnects
+  the screen is right at once. A tab whose program has ended, before or during the drop, is never started again: when
+  the daemon still lists the session as ended, the tab attaches to it and shows the last screen and the exit code;
+  when the session is gone, the tab stays as it was. *Decision 20 (2026-12-05):* a window that opens again (a restored tab set) reconnects
   its remote tabs by itself, without Enter; a host whose ssh asks for a password or OTP waits on that tab's line until
   the person answers there (haetty types nothing into ssh's prompt).
 - **An application-level ping** (decision 4): with the person's config often having no `ServerAlive`, a silent drop

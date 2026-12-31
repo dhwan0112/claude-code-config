@@ -1,5 +1,24 @@
 # Changelog
 
+## After 0.13.0, not on `main` yet: a remote tab whose program ended
+
+**Fixed: when a remote tab's program ended with exit code 255, Enter opened a shell on this computer in its place, so
+what you typed next ran here.** 255 is now an end like any other code: the tab stays with `[exited 255]`, or, when it is
+the window's only tab, the window closes. It does not say "connection lost", and Devices no longer calls that host lost.
+
+**Fixed: after a dropped connection came back, a remote tab whose program had already ended ran it again, a finished
+`git pull` included.** The tab now shows the last screen and the exit code, also when the program ended during the drop.
+A remote shell that was still running starts again only when the host no longer has its session, as before; a remote Pull
+or Fetch tab never does, and like a local one it is not kept in the tab set.
+
+**Fixed: a host that did not answer the question for its sessions within 5 seconds counted as a host without sessions**,
+so opening a saved remote tab, or Enter on a refused one, could start a second program beside the running one. The tab
+now says `HOST: no answer to the session list · Enter to retry`.
+
+**Known:** the script of `ssh-host.NAME.command` can still run a second time when it ends during a drop and its session
+is gone from the host's list before the connection is back (haetty opened a window on that host, or its daemon or the
+machine started again). Record `docs/history/2026-12-31-reconnect-host.md`.
+
 ## After 0.13.0, on `local/2026-12-31-console-prompts`, not on `main`: commands that ask are answered on Windows
 
 **Fixed, Windows release builds:** `haetty remote install`, `haetty tailnet allow` and `deny` show their plan and take

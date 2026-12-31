@@ -96,6 +96,7 @@ fn remote_tab_spec(set: &SshHost, up: bool, host: &str, cwd: &str, command: Opti
     Ok(TabSpec {
         program: "/bin/sh".into(),
         args: vec!["-c".into(), crate::hosts::remote_command(Some(cwd), command)],
+        plain: command.is_some(),
         ..TabSpec::default()
     })
 }
@@ -111,8 +112,62 @@ fn saved_spec(t: &SavedTab, set: &SshHost) -> TabSpec {
     }
 }
 
-fn still_running(known: bool, id: &str, live: &[SessionInfo]) -> bool {
-    known && live.iter().any(|s| s.id == id && s.state == SessionState::Running)
+#[derive(Debug, PartialEq)]
+enum Back {
+    Attach,
+    ShowEnded(Option<u32>),
+    Start,
+    StayEnded,
+}
+
+fn back(known: Option<&str>, stays: bool, there: &[SessionInfo]) -> Back {
+    let Some(id) = known else { return Back::Start };
+    match there.iter().find(|s| s.id == id).map(|s| &s.state) {
+        Some(SessionState::Exited { code }) => Back::ShowEnded(*code),
+        Some(SessionState::Running | SessionState::Held) => Back::Attach,
+        None if stays => Back::StayEnded,
+        None => Back::Start,
+    }
+}
+
+fn listed(c: &Client, tabs: &mut [Tab], host: &str) -> Option<Vec<SessionInfo>> {
+    match c.list_sessions() {
+        Ok(there) => Some(there),
+        Err(e) => {
+            log::warn!("remote {}: no session list ({e}); nothing is started", crate::hosts::short(host));
+            let waiting = tabs.iter_mut().filter(|t| !t.is_desktop()).filter_map(|t| t.remote.as_mut());
+            waiting.filter(|r| r.waits_on(host)).for_each(|r| r.refuse("no answer to the session list"));
+            None
+        }
+    }
+}
+
+fn bring_back(
+    tab: &mut Tab,
+    c: &Client,
+    there: &[SessionInfo],
+    create: CreateSpec,
+    attach: impl FnOnce(&Client, &str) -> Result<RemoteSession, String>,
+) -> Result<Back, String> {
+    let known = tab.remote.as_ref().filter(|r| r.known).map(|_| tab.session.id.as_str());
+    let way = back(known, tab.exited.is_some() || tab.spec.plain, there);
+    let id = match way {
+        Back::StayEnded => {
+            tab.exited.get_or_insert(None);
+            return Ok(way);
+        }
+        Back::Start => c.create(create).map_err(|e| e.to_string())?,
+        Back::Attach | Back::ShowEnded(_) => tab.session.id.clone(),
+    };
+    tab.session = attach(c, &id)?;
+    match way {
+        Back::ShowEnded(code) => tab.exited = Some(code),
+        _ => {
+            tab.exited = None;
+            tab.size = GridSize { cols: 0, rows: 0, cell_width: 0, cell_height: 0 };
+        }
+    }
+    Ok(way)
 }
 
 impl Tab {
@@ -246,8 +301,9 @@ impl Win {
     fn realize_or_connect(&mut self, host: &str) {
         let k = self.link_at(host);
         if let Some(c) = self.links[k].up() {
-            let live = c.list_sessions().unwrap_or_default();
-            self.realize(host, &live);
+            if let Some(there) = listed(c, &mut self.tabs, host) {
+                self.realize(host, &there);
+            }
         } else if !matches!(self.links[k].state, State::Connecting) {
             self.connect_link(k);
         }
@@ -386,26 +442,36 @@ impl Win {
             if !r.waits_on(host) || self.tabs[i].is_desktop() {
                 continue;
             }
-            let ts = self.link_of(host).is_some_and(Link::by_ts);
-            let view = self.link_of(host).is_some_and(Link::by_view);
-            let old = self.tabs[i].session.id.clone();
-            let running = still_running(r.known, &old, live);
-            if r.known && !running {
-                log::info!("remote {short}: tab {} has no session there any more; it starts again", i + 1);
-            }
-            let id = if running { Ok(old) } else { self.create_remote(i) };
-            let attached = id.and_then(|id| {
-                let c = self.link_of(host).and_then(Link::up).ok_or_else(|| "not connected".to_string())?;
-                super::attach_remote_on(c, &id, event_key(host, &id), &self.proxy)
+            let create = self.create_spec(&self.tabs[i].spec, self.grid_for_tab(i));
+            let link = self.links.iter().find(|l| l.host == host);
+            let ts = link.is_some_and(Link::by_ts);
+            let view = link.is_some_and(Link::by_view);
+            let proxy = &self.proxy;
+            let tab = &mut self.tabs[i];
+            let brought = link.and_then(Link::up).ok_or_else(|| "not connected".to_string()).and_then(|c| {
+                bring_back(tab, c, live, create, |c, id| super::attach_remote_on(c, id, event_key(host, id), proxy))
             });
-            match attached {
-                Ok(session) => {
-                    log::info!("remote {short}: tab {} = session {} there", i + 1, session.id);
-                    let t = &mut self.tabs[i];
-                    t.session = session;
-                    t.remote = Some(Remote { live: true, known: true, ts, view, ..r });
-                    t.size = GridSize { cols: 0, rows: 0, cell_width: 0, cell_height: 0 };
-                    t.exited = None;
+            match brought {
+                Ok(way) => {
+                    let id = &tab.session.id;
+                    match way {
+                        Back::Start if r.known => log::info!(
+                            "remote {short}: tab {} has no session there any more; it starts again as session {id}",
+                            i + 1
+                        ),
+                        Back::Start | Back::Attach => {
+                            log::info!("remote {short}: tab {} = session {id} there", i + 1)
+                        }
+                        Back::ShowEnded(code) => log::info!(
+                            "remote {short}: tab {} = session {id} there, which ended ({code:?}); it is not started again",
+                            i + 1
+                        ),
+                        Back::StayEnded => log::info!(
+                            "remote {short}: tab {} ended and its session is gone there; it is not started again",
+                            i + 1
+                        ),
+                    }
+                    tab.remote = Some(Remote { live: true, known: true, ts, view, ..r });
                 }
                 Err(e) => {
                     log::warn!("remote {short}: tab {}: {e}", i + 1);
@@ -425,13 +491,6 @@ impl Win {
         self.save_last();
     }
 
-    fn create_remote(&mut self, i: usize) -> Result<String, String> {
-        let host = self.tabs[i].remote.as_ref().map(|r| r.host.clone()).unwrap_or_default();
-        let create = self.create_spec(&self.tabs[i].spec, self.grid_for_tab(i));
-        let c = self.link_of(&host).and_then(Link::up).ok_or_else(|| "not connected".to_string())?;
-        c.create(create).map_err(|e| e.to_string())
-    }
-
     fn create_spec(&self, spec: &TabSpec, size: GridSize) -> CreateSpec {
         CreateSpec {
             program: spec.program.clone(),
@@ -444,7 +503,7 @@ impl Win {
             default_bg: super::rgb(self.theme.background),
             palette: self.theme.palette.iter().map(|c| super::rgb(*c)).collect(),
             cursor_color: self.theme.cursor_color.map(super::rgb),
-            claude_integration: self.claude_integration,
+            claude_integration: self.claude_integration && !spec.plain,
             shell_integration: self.shell_integration,
             ide_integration: false,
             program_status: false,
@@ -691,7 +750,9 @@ mod remote_tab_tests {
         assert_eq!(s.args[0], "-c");
         assert!(s.args[1].starts_with("cd '/srv/my rapid' && exec env "), "{}", s.args[1]);
         assert!(s.args[1].ends_with(" -c 'git pull --ff-only'"), "{}", s.args[1]);
+        assert!(s.plain, "a git command's tab is not saved and never runs again by itself, as here");
         let shell = remote_tab_spec(&set, true, "pauli", "/srv/rapid", None).unwrap();
+        assert!(!shell.plain, "a shell is a tab like any other");
         assert!(!shell.args[1].contains(" -c '"), "{}", shell.args[1]);
         assert!(remote_tab_spec(&set, true, "pauli", "", None).is_err());
         let cmd = SshHost { shell: RemoteShell::Cmd, ..set };
@@ -823,6 +884,217 @@ mod refused_start_tests {
         far.starts.store(true, Ordering::SeqCst);
         assert_eq!(start_there(&far.client, "kim@pauli", create(&spec.program)).unwrap(), "s1");
         assert_eq!(*far.asked.lock().unwrap(), ["/bin/sh", "/bin/sh"]);
+    }
+}
+
+#[cfg(test)]
+mod back_tests {
+    use std::time::Duration;
+
+    use haetty_proto::paths::Endpoint;
+    use haetty_proto::Role;
+
+    use super::*;
+
+    const WAIT: Duration = Duration::from_secs(10);
+
+    fn daemon(name: &str) -> Endpoint {
+        let dir = haetty_testkit::run_dir(name);
+        let endpoint = Endpoint(haetty_testkit::platform::endpoint_path(&dir));
+        drop(haetty_daemon::spawn(haetty_daemon::Config {
+            endpoint: endpoint.clone(),
+            state_dir: dir.join("state"),
+            run_dir: dir.join("rt"),
+            idle_exit: None,
+            health_every: haetty_daemon::HEALTH_EVERY,
+        }));
+        endpoint
+    }
+
+    fn link(to: &Endpoint) -> Client {
+        haetty_testkit::wait_for("the daemon", WAIT, || Client::connect(to, Role::Control, "test").ok())
+    }
+
+    fn create(spec: &TabSpec) -> CreateSpec {
+        CreateSpec {
+            program: spec.program.clone(),
+            args: spec.args.clone(),
+            cwd: None,
+            env: vec![],
+            size: GridSize::new(80, 24).into(),
+            scrollback_limit: 100_000,
+            default_fg: [200; 3],
+            default_bg: [20; 3],
+            palette: vec![],
+            cursor_color: None,
+            claude_integration: false,
+            shell_integration: false,
+            ide_integration: false,
+            program_status: false,
+            engine: String::new(),
+        }
+    }
+
+    fn shell(words: Option<&str>, plain: bool) -> TabSpec {
+        let (program, run) =
+            (haetty_testkit::platform::os("/bin/sh", "cmd.exe"), haetty_testkit::platform::os("-c", "/c"));
+        let args = words.map(|w| vec![run.to_string(), w.to_string()]).unwrap_or_default();
+        TabSpec { program: program.into(), args, plain, ..TabSpec::default() }
+    }
+
+    fn tab(c: &Client, spec: TabSpec) -> Tab {
+        let host = "pauli".to_string();
+        let far = Remote { host, live: false, known: false, ts: false, view: false, refused: None };
+        let mut t = Tab::new(RemoteSession::unreachable("p"), spec, GridSize::new(80, 24), false, Some(far));
+        assert_eq!(again(&mut t, c), Back::Start);
+        t
+    }
+
+    fn again(t: &mut Tab, c: &Client) -> Back {
+        let there = c.list_sessions().unwrap();
+        let way = bring_back(t, c, &there, create(&t.spec), super::super::attach_remote).unwrap();
+        let r = t.remote.as_mut().unwrap();
+        (r.live, r.known) = (true, true);
+        way
+    }
+
+    fn dropped(t: &mut Tab, c: Client, to: &Endpoint) -> Client {
+        c.disconnect();
+        t.remote.as_mut().unwrap().drop_link();
+        link(to)
+    }
+
+    fn ended(c: &Client, id: &str) -> Option<u32> {
+        haetty_testkit::wait_for("the program's end", WAIT, || {
+            c.list_sessions().ok()?.iter().find(|s| s.id == id).and_then(|s| match s.state {
+                SessionState::Exited { code } => Some(code),
+                _ => None,
+            })
+        })
+    }
+
+    fn count(c: &Client) -> usize {
+        c.list_sessions().unwrap().len()
+    }
+
+    fn shows(t: &Tab, text: &str) {
+        haetty_testkit::wait_for("the last screen", WAIT, || {
+            let s = t.session.handle.snapshot()?;
+            let all: String = s.cells.iter().map(|c| c.text.as_str()).collect();
+            all.contains(text).then_some(())
+        });
+    }
+
+    #[test]
+    fn a_session_list_without_an_answer_starts_nothing_and_enter_finds_the_running_session() {
+        use haetty_proto::wire::{read_msg, write_msg, ClientMsg, DaemonMsg, VERSION};
+        use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+        use std::sync::Arc;
+        let host = daemon("back-list");
+        let real = link(&host);
+        let mut t = tab(&real, shell(None, false));
+        let id = t.session.id.clone();
+        t.remote.as_mut().unwrap().drop_link();
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let to = listener.local_addr().unwrap();
+        let (answers, creates) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicUsize::new(0)));
+        let (may, made, there) = (answers.clone(), creates.clone(), real.list_sessions().unwrap());
+        std::thread::spawn(move || {
+            let (mut s, _) = listener.accept().unwrap();
+            assert!(matches!(read_msg::<ClientMsg>(&mut s), Ok(ClientMsg::Hello { .. })));
+            write_msg(&mut s, &DaemonMsg::Welcome { version: VERSION, daemon_pid: 1 }).unwrap();
+            while let Ok(m) = read_msg::<ClientMsg>(&mut s) {
+                let answer = match m {
+                    ClientMsg::ListSessions if may.load(Ordering::SeqCst) => DaemonMsg::Sessions(there.clone()),
+                    ClientMsg::Create { req, .. } => {
+                        made.fetch_add(1, Ordering::SeqCst);
+                        DaemonMsg::Created { req, session: "a-second-one".into() }
+                    }
+                    _ => continue,
+                };
+                write_msg(&mut s, &answer).unwrap();
+            }
+        });
+        let s = std::net::TcpStream::connect(to).unwrap();
+        let stream = haetty_proto::transport::Stream::pipes(s.try_clone().unwrap(), s);
+        let c = Client::over(stream, Role::Control, "test").unwrap();
+
+        let mut tabs = [t];
+        let opened = |tabs: &mut [Tab; 1]| {
+            let there = listed(&c, tabs, "pauli")?;
+            let spec = create(&tabs[0].spec);
+            Some(bring_back(&mut tabs[0], &c, &there, spec, super::super::attach_remote).unwrap())
+        };
+        assert_eq!(opened(&mut tabs), None);
+        assert_eq!(creates.load(Ordering::SeqCst), 0, "a second program beside the running one");
+        let r = tabs[0].remote.as_mut().unwrap();
+        assert_eq!(r.line(None).as_deref(), Some("pauli: no answer to the session list · Enter to retry"));
+        assert!(!r.waits_on("pauli") && r.start_again("enter", false));
+        answers.store(true, Ordering::SeqCst);
+        assert_eq!(opened(&mut tabs), Some(Back::Attach));
+        assert_eq!((tabs[0].session.id.as_str(), creates.load(Ordering::SeqCst)), (id.as_str(), 0));
+        real.close(&id).unwrap();
+    }
+
+    #[test]
+    fn a_remote_program_that_ended_is_shown_with_its_code_after_a_drop_and_never_runs_again() {
+        let to = daemon("back-ended");
+        for code in [0, 1, 255] {
+            for seen in [true, false] {
+                let mut c = link(&to);
+                let mut t = tab(&c, shell(Some(&format!("echo made-up-{code}&& exit {code}")), false));
+                let id = t.session.id.clone();
+                assert_eq!(ended(&c, &id), Some(code));
+                t.exited = seen.then_some(Some(code));
+                let n = count(&c);
+                for _ in 0..2 {
+                    c = dropped(&mut t, c, &to);
+                    assert_eq!(again(&mut t, &c), Back::ShowEnded(Some(code)), "{code}, end seen before: {seen}");
+                    assert_eq!((t.session.id.as_str(), t.exited, count(&c)), (id.as_str(), Some(Some(code)), n));
+                    shows(&t, &format!("made-up-{code}"));
+                    assert!(!t.dropped());
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_remote_program_that_runs_is_attached_again_even_if_its_tab_was_marked_ended() {
+        let to = daemon("back-runs");
+        let c = link(&to);
+        let mut t = tab(&c, shell(None, false));
+        let id = t.session.id.clone();
+        t.exited = Some(None);
+        let c = dropped(&mut t, c, &to);
+        assert_eq!(again(&mut t, &c), Back::Attach);
+        assert_eq!((t.session.id.as_str(), t.exited, count(&c)), (id.as_str(), None, 1));
+        c.close(&id).unwrap();
+    }
+
+    #[test]
+    fn only_a_shell_whose_session_is_gone_while_it_ran_starts_again() {
+        let to = daemon("back-gone");
+        for (plain, exited, starts) in
+            [(false, None, true), (true, None, false), (false, Some(Some(0)), false), (true, Some(Some(255)), false)]
+        {
+            let c = link(&to);
+            let mut t = tab(&c, shell(None, plain));
+            let id = t.session.id.clone();
+            c.close(&id).unwrap();
+            haetty_testkit::wait_for("the session to be gone", WAIT, || (count(&c) == 0).then_some(()));
+            t.exited = exited;
+            let c = dropped(&mut t, c, &to);
+            let way = again(&mut t, &c);
+            assert_eq!(way, if starts { Back::Start } else { Back::StayEnded }, "plain {plain}, {exited:?}");
+            assert_eq!(count(&c), usize::from(starts));
+            assert_eq!(t.exited, if starts { None } else { Some(exited.flatten()) });
+            assert_eq!(t.remote.as_ref().unwrap().line(None), None, "no `connecting` that never ends");
+            if starts {
+                c.close(&t.session.id).unwrap();
+                haetty_testkit::wait_for("the shell to be gone", WAIT, || (count(&c) == 0).then_some(()));
+            }
+        }
     }
 }
 
