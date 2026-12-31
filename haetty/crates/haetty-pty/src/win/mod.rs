@@ -1415,6 +1415,7 @@ mod tests {
 
     #[test]
     fn ctrl_c_ends_the_program_of_one_session_of_a_starter_that_ignores_it() {
+        use crate::SpawnSerial;
         use std::io::Write;
         use std::os::windows::process::CommandExt;
         const DETACHED_PROCESS: u32 = 0x0000_0008;
@@ -1442,7 +1443,7 @@ mod tests {
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
             .creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP)
-            .spawn()
+            .spawn_serial()
             .unwrap();
         let end = Instant::now() + Duration::from_secs(60);
         while !told.exists() && starter.try_wait().unwrap().is_none() && Instant::now() < end {

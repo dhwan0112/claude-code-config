@@ -23,6 +23,7 @@ A commit that adds a source file, renames one, or changes its usage or contract 
 | [haetty-headless.md](haetty-headless.md) | `crates/haetty-headless` |
 | [haetty-proto.md](haetty-proto.md) | `crates/haetty-proto`: wire format, transport, paths, bridge |
 | [haetty-pty.md](haetty-pty.md) | `crates/haetty-pty`: pseudo-terminals on Unix and ConPTY on Windows |
+| [haetty-startlock.md](haetty-startlock.md) | `crates/haetty-startlock`: the one lock around a program's start |
 | [haetty-testkit.md](haetty-testkit.md) | `crates/haetty-testkit` |
 | [haetty-json.md](haetty-json.md) | `crates/haetty-json`: the JSON reader and writer shared by `haetty-cc` and `haetty-update` |
 | [haetty-orch.md](haetty-orch.md) | `crates/haetty-orch`: the orchestration layer's queue, slots, next-start choice, decisions, events and store |
