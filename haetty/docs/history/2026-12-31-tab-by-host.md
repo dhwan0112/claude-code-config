@@ -36,7 +36,13 @@ it comes, so the rows are not kept. `a_copy_in_pieces_is_the_text_of_the_wholeâ€
 go, also when the scrollback has dropped the first rows. There a rectangle now starts at its own column; before, it
 started at column 0.
 
-`Client::wait_reply` also ends when other messages keep coming past its time; by reading, without a test.
+`Synced` has no number, so a late one was taken by the next `Sync`. The client now counts the `Sync`s it has sent
+and the answers it has taken, and `sync`, `confirmed` (`set_relay`, `relay_result`) and `start_held` wait until none is
+missing. So these three also change, outside a copy: after a `Sync` that timed out, they wait for their own answer within
+the same time limits as before. No protocol change.
+
+`Client::wait_reply` also ends when other messages keep coming past its time. Each of the three calls and this end has a
+test that fails without the change.
 
 ### The wait beside a long copy
 
@@ -93,5 +99,6 @@ last cells of a selection that starts beyond the screen).
 
 - Linux: not compiled, not run.
 - A real window with a real remote host was not used: person check 46.
-- `held.ps1` and `remote.ps1 -Window` ran on `9be80d6d`, before the limits of the copy and the types.
+- `remote.ps1 -Window` (53 passed, 0 failed) and `held.ps1` (15 passed, 0 failed) ran on `86638fb4`, after its push: before
+  the change for late answers.
 - `select.ps1` was not run: it needs the pointer of the desktop in use.
