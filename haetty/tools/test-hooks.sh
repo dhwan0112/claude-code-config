@@ -33,7 +33,7 @@ git -C "$r" config user.email t@example.invalid
 mkdir -p "$r/haetty/tools/stage" "$r/haetty/src" "$r/other"
 cp -r "$here/hooks" "$here/machines" "$here/check-comments.sh" "$here/comments.awk" "$here/heavy.sh" "$here/machine.sh" "$r/haetty/tools/"
 cp "$here/stage/msg-check.sh" "$r/haetty/tools/stage/"
-cp "$here/check-protected.sh" "$r/haetty/tools/"
+cp "$here/check-protected.sh" "$here/check-home-paths.py" "$r/haetty/tools/"
 mkdir -p "$r/haetty/docs"
 printf 'docs/guarded.md\n' > "$r/haetty/tools/protected-paths"
 printf 'guarded\n' > "$r/haetty/docs/guarded.md"
@@ -78,6 +78,10 @@ logs "shellcheck read the staged script" "shellcheck -S warning -x -P SCRIPTDIR 
 nolog "no cargo without a Rust file" "cargo"
 printf '# why\necho three\n' >> "$r/haetty/a.sh"; git -C "$r" add -A
 commit blocked "a comment in a staged script" "Comment" X=1
+printf 'echo /%s/alice/proj\n' home >> "$r/haetty/a.sh"; git -C "$r" add -A
+commit blocked "a literal home path in a staged script" "HomePath" X=1
+printf 'echo /%s/USER/proj\n' home >> "$r/haetty/a.sh"; git -C "$r" add -A
+commit committed "an allowlisted home path in a staged script" "HomeAllow" X=1
 echo four >> "$r/haetty/a.sh"; git -C "$r" add -A
 commit blocked "a shellcheck warning" "Warn" FAKE_SC_RC=1
 echo five >> "$r/haetty/a.sh"; git -C "$r" add -A

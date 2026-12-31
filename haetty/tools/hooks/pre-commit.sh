@@ -21,6 +21,7 @@ done
 fail=0
 echo "== pre-commit: no comments in code"
 bash tools/check-comments.sh || fail=1
+"${HAETTY_PYTHON:-python3}" -I tools/check-home-paths.py -- "${staged[@]}" || fail=1
 if [ ${#shells[@]} -gt 0 ]; then
   sc=${HAETTY_SHELLCHECK:-shellcheck}
   echo "== pre-commit: shellcheck, ${#shells[@]} staged script(s)"
