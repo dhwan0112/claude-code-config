@@ -66,6 +66,13 @@ public static class FakeSsh {
       Console.Write(File.ReadAllText(Path.Combine(Dir, "version.txt")).Trim() + "\nOK\n"); return 0;
     }
     if (cmd.Contains("task new")) { Note("task new"); Console.Write("t1 on task/t1-x in /x: session 1\n"); Thread.Sleep(3000); return 0; }
+    if (cmd.Contains(" handoff --summary ")) { Note("handoff"); Console.Write("handed over (test)\n"); return 0; }
+    if (cmd.Contains(" wait worker ")) { Note("wait worker"); Console.Write("t1 is done (test)\n"); return 0; }
+    if (cmd.Contains(" --version ")) {
+      Note("version");
+      if (!Password()) { Console.Error.WriteLine("Permission denied (test)."); return 255; }
+      Console.Write(File.ReadAllText(Path.Combine(Dir, "version.txt")).Trim() + "\n"); return 0;
+    }
     if (cmd.Contains("rsync")) {
       bool batch = all.Contains("BatchMode=yes");
       Note(batch ? "transfer check, batch" : "transfer check");
@@ -74,6 +81,10 @@ public static class FakeSsh {
     }
     if (cmd.StartsWith("test -d")) { Note("installed?"); return 0; }
     if (cmd.Contains(".local/bin/haetty") && cmd.Contains("ln -s")) { Note("link"); Console.Write("set\n"); return 0; }
+    if (all.Contains("test-x") && all.Contains("bridge")) {
+      Note("bridge");
+      Console.Error.WriteLine(Password() ? "the password was read (test)" : "Permission denied (test)."); return 1;
+    }
     if (all.Contains("bridge")) { Console.Error.WriteLine("remote haetty 0.0.1 (protocol 1), here 0.90.1"); return 1; }
     Note("something else"); return 1;
   }
@@ -168,6 +179,29 @@ public static class QuietOthers {
 function Body([string]$Id) { ((Screen $Id) -replace '(?s)^.*?\ntitle:[^\n]*\n', '').Trim() }
 function Ended([string]$Id, [int]$Seconds = 15) { Wait-For { (Screen $Id) -match '  exited 0  ' } $Seconds }
 function Check([bool]$Good, [string]$What, [string]$Id) { if ($Good) { Ok $What } else { Bad $What ("screen: " + ((Body $Id) -replace '\s+', ' ') + " | ran: " + ((Ran) -join ', ')) } }
+function Waiting-Ssh { @(Get-CimInstance Win32_Process -Filter "Name='ssh.exe'" | Where-Object { "$($_.ExecutablePath)" -ieq "$W\fake\ssh.exe" } | ForEach-Object { Hold-Process $_.ProcessId }) }
+function Typed([string]$Id, [string]$Line, [string]$Step, [string]$Command, [string]$Then) {
+    $n = Ran-Count $Step; $p = Ran-Count "password of 2 characters"
+    Keys "cls & $Line{ENTER}" 300
+    Check ((Wait-For { (Ran-Count $Step) -gt $n }) -and (Shows $Id "test password:")) "${Command}: the password ssh asks for is asked in the tab" $Id
+    Keys "pw{ENTER}"
+    Check ((Shows $Id $Then) -and (Ran-Count "password of 2 characters") -eq $p + 1) "${Command}: the typed password reaches ssh and its answer is shown" $Id
+}
+function No-Terminal([string]$Id, [string]$Line, [string]$Step, [string]$Command, [string]$Ends) {
+    $n = Ran-Count $Step; $p = Ran-Count "password of 2 characters"
+    Keys "cls & $Line < NUL{ENTER}" 300
+    $started = Wait-For { (Ran-Count $Step) -gt $n }
+    Start-Sleep 2
+    Keys "pw{ENTER}" 1500
+    $quiet = -not (Screen $Id).Contains("test password:")
+    if ($Ends) {
+        Check ($started -and $quiet -and (Shows $Id $Ends 45) -and (Ran-Count "password of 2 characters") -eq $p) "$Command, no terminal as its input: nothing is asked in the tab, no answer is taken, and it ends" $Id
+    } else {
+        Check ($started -and $quiet -and (Ran-Count "password of 2 characters") -eq $p) "$Command, no terminal as its input: nothing is asked in the tab and no answer is taken" $Id
+        Stop-Held (Waiting-Ssh)
+    }
+    if (-not (Wait-For { @(Waiting-Ssh).Count -eq 0 -and (Body $Id) -match '>$' } 10)) { Bad "$Command, no terminal" "its ssh is still there, or the shell did not come back" }
+}
 function Empty-Tab([string]$Why) {
     $u = Ran-Count "uname"
     $t = New-Tab { Open-Install }
@@ -184,7 +218,7 @@ function Empty-Tab([string]$Why) {
     }
 }
 
-$server = $null
+$release = $null
 try {
     Write-NeedsGlibc "$W\pack\haetty"
     Write-Lf "$W\pack\haetty-headless" "#!/bin/sh`n"
@@ -194,14 +228,15 @@ try {
     Write-Lf "$W\notes.md" "### Fixed`n- release`n"
     $manifest = Run-Haetty @("release-manifest", "--version", "0.90.1", "--commit", "bbbbbbbbbbbb0000000000000000000000000000", "--built", "2026-12-12T00:00:00Z", "--protocol", "27", "--notes", "$W\notes.md", "--asset", "x86_64-linux=${tar}:haetty,haetty-headless,LICENSE")
     Write-Lf "$W\srv\manifest.json" ((@($manifest) -join "`n") + "`n")
-    $server = Start-Process -FilePath $origServer -ArgumentList "`"$W\srv`"" -PassThru -WindowStyle Hidden
-    [void]$server.Handle
+    $release = Start-Process -FilePath $origServer -ArgumentList "`"$W\srv`"" -PassThru -WindowStyle Hidden
+    [void]$release.Handle
     if (-not (Wait-For { Test-Path -LiteralPath "$W\srv\port" } 10)) { throw "the release server did not start" }
     $port = (Get-Content -LiteralPath "$W\srv\port" -Raw).Trim()
 
     Write-Lf "$W\fake\version.txt" "$(Run-Haetty @('--version'))`n"
-    Write-Lf "$W\ssh_config" "Host test-r`n  HostName 127.0.0.1`n"
-    Write-Lf "$W\cfg\config" "update-url = https://localhost:$port/r`nssh-host.test-r.daemon = yes`nobserve-new-tabs = true`nrestore-tabs = false`nsidebar = hide`ntransfer-tool = scp`n"
+    Write-Lf "$W\ssh_config" "Host test-r`n  HostName 127.0.0.1`nHost test-x`n  HostName 127.0.0.1`n"
+    Write-Lf "$W\s.md" "a summary`n"
+    Write-Lf "$W\cfg\config" "update-url = https://localhost:$port/r`nssh-host.test-r.daemon = yes`nssh-host.test-x.daemon = yes`nobserve-new-tabs = true`nrestore-tabs = false`nsidebar = hide`ntransfer-tool = scp`n"
     Write-Lf "$W\a.txt" "one`n"
     [void](RepoGit "$W\home\projects\repo" init -q -b main)
 
@@ -212,6 +247,19 @@ try {
     $path = $path.FullName; $twin = Join-Path (Split-Path $path) "haetty.exe"
     $here = Get-Content -LiteralPath $path -Raw
     if ((Test-Path -LiteralPath $twin) -and $here.Trim() -ieq $Exe) { Ok "the run folder's console haetty.exe leads to the program under test" } else { Bad "console haetty.exe" "missing, or it leads elsewhere" }
+
+    $shell = @(Ids)[0]
+    $check = "haetty remote check test-x"
+    $handoff = "haetty handoff --summary $W\s.md --to new-tab --host test-r"
+    $wait = "haetty wait worker any --host test-r --timeout 60"
+    $waitShort = "haetty wait worker any --host test-r --timeout 5"
+    Typed $shell $check "bridge" "remote check" "test-x: the password was read (test)"
+    Typed $shell $handoff "task check" "handoff --host" "handed over (test)"
+    Typed $shell $wait "version" "wait worker --host" "t1 is done (test)"
+    No-Terminal $shell $check "bridge" "remote check" "test-x: no answer within 30 s"
+    No-Terminal $shell $handoff "task check" "handoff --host" ""
+    No-Terminal $shell $waitShort "version" "wait worker --host" ""
+    Keys "cls{ENTER}" 500
 
     Palette "SSH: connect"; Start-Sleep 1
     Keys "/" 250; Keys "test-r" 300; Keys "{ENTER}" 300; Keys "{ENTER}" 1500
@@ -253,9 +301,9 @@ try {
     $daemon = if ($dp) { Hold-Process $dp }
     if ($script:Gui) { Stop-HeldTree $script:Gui }
     if ($daemon) { Stop-HeldTree $daemon }
-    Stop-Held $server
-    $left = { @(Get-CimInstance Win32_Process | Where-Object { "$($_.ExecutablePath)".StartsWith($W, [StringComparison]::OrdinalIgnoreCase) }).Count }
-    if (Wait-For { (& $left) -eq 0 } 10) { Ok "no program of this run is left" } else { Bad "left" "$(& $left) programs" }
+    Stop-Held $release
+    $left = { @(Get-CimInstance Win32_Process | Where-Object { "$($_.ExecutablePath)".StartsWith($W, [StringComparison]::OrdinalIgnoreCase) -or ("$($_.ExecutablePath)" -ieq $origServer -and "$($_.CommandLine)".Contains($W)) }).Count }
+    if (Wait-For { (& $left) -eq 0 } 10) { Ok "no program of this run is left, the release server included" } else { Bad "left" "$(& $left) programs" }
 }
 Total "tabprograms (Windows)"
 exit (Get-HaettyFailed)
