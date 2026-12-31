@@ -193,7 +193,10 @@ Git Bash) moved for stage PW to [history/2026-11-19-pm.md](history/2026-11-19-pm
     window, wait 10 s, start haetty: the new version opens and the panel shows no rollback note. (c) With two versions
     of the same protocol and a second window open: "Restart now" starts the new version without the 30 s wait, its
     Claude Code tabs come back, and Settings → Updates in the new window has a Daemon row that names the older build
-    and the other window's session.
+    and the other window's session. Which version must have the change: the version that is started for (a), for the
+    message and the uncounted start in (b) and for the Daemon row in (c); the window that presses "Restart now" for
+    the 30 s in (b) and for the restart without a wait in (c). From 0.13.0 or older that window waits 15 s in both,
+    which is no failure.
 
 # Messages between machines (R8)
 

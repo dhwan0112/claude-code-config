@@ -94,7 +94,9 @@ Third commit, after the second reader's read of the second:
   had not ended; before, the wait for the daemon covered that. It now waits up to 15 s for the programs of this
   window's own sessions (their PIDs, read from the daemon's list before the window closes; sessions that another
   window also shows are not closed and not waited for). The PID is the program the session started; a program that it
-  started in turn is not watched.
+  started in turn is not watched (on Windows that program can be a `cmd` that runs a `.cmd`). The daemon hangs a
+  closed session's program up at once and ends what that program started 4 s later (`docs/code/haetty-gui.md`, read
+  there and not run here), which the 15 s cover.
 - The daemon of an older build: the Updates group shows a Daemon row with that build and what keeps the daemon, from
   the same list as the Still running row. The row exists only in that case, so the settings panel's reference frame is
   as it was.
@@ -113,6 +115,12 @@ the daemon's name reach everyone who updates to a version with this change, from
 window where "Restart now" is pressed, so it helps from the first update made from a version with this change. An
 update whose new version is 0.13.0 or older gets none of it: the README's "Updating from 0.11.0, 0.12.x or 0.13.0" has
 the order by hand, with the removal of the stable install's `update/pending`.
+
+The later commits divide the same way. In the program that is being started: a start beside a running counted one, the
+two-minute limit, the record given up by a failed start, and the Daemon row. In the window where "Restart now" is
+pressed: the restart without a wait for the daemon and its wait for this window's own programs. So the first update
+from 0.13.0 or older to a version with this change shows the first group and still waits 15 s for the daemon, as that
+older window always did.
 
 ## Checked on Windows
 
@@ -180,8 +188,8 @@ the order by hand, with the removal of the stable install's `update/pending`.
   Windows on 2026-12-28: an installed 0.13.0 went back to 0.12.2 that way). So is the only window when the person
   closes it within 20 s. The start after either still rolls back. The second commit closes them only when they come
   after a first window of the new version that still runs.
-- A process of the new version that hangs without a window holds the rollback off for two minutes (third commit);
-  starts in that time wait in the same way.
+- A process of the new version that hangs at its start (its window stays empty: the window is made before the daemon is
+  asked) holds the rollback off for two minutes (third commit); starts in that time wait in the same way.
 - The counted process ends early while a second window, not yet 20 s old, runs on: a third start in that moment rolls
   back.
 - When "Restart now" does not wait for the daemon, the daemon stays the older build until it has exited. The log and

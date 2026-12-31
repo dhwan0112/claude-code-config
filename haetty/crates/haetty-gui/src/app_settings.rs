@@ -531,11 +531,13 @@ impl Win {
         let ours = haetty_proto::wire::VERSION;
         let protocol = self.updater.release.as_ref().map(|r| r.manifest.protocol);
         let asks = self.daemon_older.is_some() || protocol.is_some_and(|p| p != ours);
-        let live = if asks { self.client.list_sessions().unwrap_or_default() } else { vec![] };
+        let listed = if asks { self.client.list_sessions().ok() } else { Some(vec![]) };
+        let live = listed.as_deref().unwrap_or_default();
         let mine: Vec<&str> = self.tabs.iter().map(|t| t.session.id.as_str()).collect();
         let listens = self.cfg.tailnet.mode != haetty_daemon::tailnet::Mode::Off;
-        self.update_remains = protocol.and_then(|p| crate::updater::still_running(p, &mine, &live, listens));
-        self.update_daemon = self.daemon_older.as_deref().map(|v| crate::updater::daemon_row(v, &mine, &live, listens));
+        self.update_remains = protocol.and_then(|p| crate::updater::still_running(p, &mine, live, listens));
+        self.update_daemon =
+            self.daemon_older.as_deref().map(|v| crate::updater::daemon_row(v, &mine, listed.as_deref(), listens));
     }
 
     pub(super) fn restart_plan(&self, update: bool) -> (std::time::Duration, Vec<u32>) {

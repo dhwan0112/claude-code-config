@@ -699,10 +699,13 @@ pub fn daemon_older(daemon_pid: u32) -> Option<String> {
     daemon_version(&form(), image_of(daemon_pid))
 }
 
-pub fn daemon_row(theirs: &str, mine: &[&str], live: &[haetty_proto::SessionInfo], tailnet: bool) -> String {
+pub fn daemon_row(theirs: &str, mine: &[&str], live: Option<&[haetty_proto::SessionInfo]>, tailnet: bool) -> String {
+    let Some(live) = live else {
+        return format!("still the build of {theirs}; its sessions could not be listed");
+    };
     let kept = kept_by(mine, live, tailnet);
     if kept.is_empty() {
-        format!("still the build of {theirs}; nothing but this window keeps it")
+        format!("still the build of {theirs}; no other session keeps it")
     } else {
         format!("still the build of {theirs}; kept by {}", kept.join(" and "))
     }
@@ -1499,11 +1502,13 @@ mod tests {
         let exe = |v: &str| l.opt.join(v).join(layout::exe_name());
         assert_eq!(daemon_version(&form, Some(exe(OLDEST))).as_deref(), Some(OLDEST));
         let mine = ["mine-1", "mine-2"];
-        let row = super::daemon_row(OLDEST, &mine, &live(), true);
+        let row = super::daemon_row(OLDEST, &mine, Some(&live()), true);
         assert!(row.starts_with(&format!("still the build of {OLDEST}; kept by ")), "{row}");
         assert!(row.contains("session(s) in other windows") && row.contains("tailnet-listen being on"), "{row}");
-        let alone = super::daemon_row(OLDEST, &mine, &live()[..2], false);
-        assert_eq!(alone, format!("still the build of {OLDEST}; nothing but this window keeps it"));
+        let alone = super::daemon_row(OLDEST, &mine, Some(&live()[..2]), false);
+        assert_eq!(alone, format!("still the build of {OLDEST}; no other session keeps it"));
+        let unread = super::daemon_row(OLDEST, &mine, None, true);
+        assert_eq!(unread, format!("still the build of {OLDEST}; its sessions could not be listed"));
         assert_eq!(daemon_version(&form, Some(exe(NEWER))), None, "this version's own");
         assert_eq!(daemon_version(&form, Some(l.link.join(layout::exe_name()))), None, "through the link: not known");
         assert_eq!(daemon_version(&form, None), None);

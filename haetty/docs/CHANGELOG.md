@@ -28,7 +28,7 @@
   rolls back: a command line with a word that is no subcommand (it is a window start that ends at once), or the only
   window closed by the person within 20 seconds. Neither does harm when it comes after a first window of the new
   version that still runs.
-- A new version that hangs at its start without a window (a daemon that never answers): starts in the two minutes
+- A new version that hangs at its start (a daemon that never answers; its window stays empty): starts in the two minutes
   after the first one wait in the same way; a start after that rolls back. Before this change the second start rolled
   back at once.
 - With `tailnet-listen` on, an update to another protocol cannot start until the setting is `off`; haetty says so and

@@ -350,14 +350,15 @@
   error other than the refusal below) gives its record up before its message is shown and keeps its count, so the next
   start rolls back although that message may still be open. The count also carries its time (`at=`, seconds): more
   than 120 s after it, or with a time that lies ahead of the clock, a start is no longer beside the counted one and
-  rolls back. So a start that hangs without a window (a daemon that never answers) holds the rollback off for two
-  minutes and not for good; starts in those two minutes wait like the first. A start beside the counted one confirms
-  after its own 20 s also when the counted process has ended meanwhile: the version has then run for 20 s. Restart now
-  also watches the started process for 20 s and rolls back if it ends. Roll back in the panel points the link at the
-  version before and restarts the same way. One end of a start is no failure of the new version: the daemon of another
-  version refused its protocol. That start is taken back from the count (`starts` goes down by one; its record stays)
-  and writes the `up` mark although no window came up, so the window that pressed Restart now, of any version since
-  0.11.0, does not roll back either. The mark therefore means "this start was no failure of the new version", not only
-  "its window came up". Nothing else writes it early or takes a start back: a start that ends before it reaches the
-  daemon, on any other connection error, or within 20 s after its window came up counts as before. When the count or
-  the mark cannot be written, the text says that a rollback may follow, and does not say that nothing was rolled back.
+  rolls back. So a start that hangs (a daemon that never answers; its window stays empty) holds the rollback off for
+  two minutes and not for good; starts in those two minutes wait like the first. A start beside the counted one
+  confirms after its own 20 s also when the counted process has ended meanwhile: the version has then run for 20 s.
+  Restart now also watches the started process for 20 s and rolls back if it ends. Roll back in the panel points the
+  link at the version before and restarts the same way. One end of a start is no failure of the new version: the
+  daemon of another version refused its protocol. That start is taken back from the count (`starts` goes down by one;
+  its record stays) and writes the `up` mark although no window came up, so the window that pressed Restart now, of
+  any version since 0.11.0, does not roll back either. The mark therefore means "this start was no failure of the new
+  version", not only "its window came up". Nothing else writes it early or takes a start back: a start that ends
+  before it reaches the daemon, on any other connection error, or within 20 s after its window came up counts as
+  before. When the count or the mark cannot be written, the text says that a rollback may follow, and does not say
+  that nothing was rolled back.
