@@ -237,6 +237,22 @@ pub(super) fn adopted(
     (plan, detached)
 }
 
+pub(super) fn attached_agents(
+    previous: &[SavedTab],
+    plan: &[SessionInfo],
+    raw: &[SessionInfo],
+    programs: bool,
+) -> Vec<(String, tabsets::AgentRestored)> {
+    previous
+        .iter()
+        .zip(tabsets::matched(previous, plan))
+        .filter_map(|(t, m)| {
+            let s = raw.iter().find(|s| Some(&s.id) == m.as_ref())?;
+            Some((s.id.clone(), tabsets::AgentRestored::attached(t, programs, s)))
+        })
+        .collect()
+}
+
 pub(super) fn restorer_live(me: &SavedWindow, mine: &[Option<String>], live: &[SessionInfo]) -> Vec<SessionInfo> {
     let mut out: Vec<SessionInfo> = me
         .tabs
@@ -923,6 +939,70 @@ mod tests {
         let (plan, _) = adopted(&held, &[run("s3", &[], "c-3")], &[]);
         assert!(plan.is_empty(), "an agy on a third conversation is neither row's");
         assert_eq!(tabsets::not_live(&held.tabs, &plan).len(), 2);
+    }
+
+    #[test]
+    fn a_window_that_takes_a_restored_agy_back_holds_the_id_haetty_added_to_it() {
+        use haetty_proto::wire::{ProgramKind, ProgramMark, ProgramSource, ProgramState};
+        let row = SavedTab { agent: "agy".into(), conversation: "c-1".into(), ..tab("a", "agy", "/w") };
+        let run = |args: &[&str]| SessionInfo {
+            args: args.iter().map(|a| a.to_string()).collect(),
+            ..at("s1", "agy", "/w", 0)
+        };
+        let held = tabsets::AgentRestored::opened(&row, true);
+        let none = || (String::new(), String::new());
+        assert_eq!(held.columns(none()), ("agy".to_string(), "c-1".to_string()));
+
+        let raw = [run(&["--conversation", "c-1"])];
+        let me = window(vec![row.clone()], &["s1"]);
+        let (plan, detached, _) = by_column(&me, &raw);
+        assert_eq!(
+            (ids(&detached), plan[0].args.clone()),
+            (vec!["s1"], row.args.clone()),
+            "the plan holds it as its row"
+        );
+        assert_eq!(
+            attached_agents(&me.tabs, &plan, &raw, true),
+            [("s1".to_string(), held.clone())],
+            "by its session column: the id is read from the session as it runs, not from the plan's row"
+        );
+
+        let gone = window(vec![row.clone()], &["gone"]);
+        let (plan, detached) = adopted(&gone, &raw, &[]);
+        assert_eq!(ids(&detached), ["s1"]);
+        assert_eq!(attached_agents(&gone.tabs, &plan, &raw, true), [("s1".to_string(), held.clone())], "adopted");
+
+        let live = restorer_live(&me, &[Some("s1".to_string())], &raw);
+        assert_eq!(attached_agents(&me.tabs, &live, &raw, true), [("s1".to_string(), held.clone())], "the restorer");
+
+        let mut marked = run(&["--conversation", "c-1"]);
+        marked.program_mark = Some(ProgramMark {
+            program: ProgramKind::Agy,
+            state: ProgramState::Working,
+            source: ProgramSource::Hooks,
+            since_ms: 1,
+        });
+        let (plan, _, _) = by_column(&me, std::slice::from_ref(&marked));
+        let known = attached_agents(&me.tabs, &plan, std::slice::from_ref(&marked), true);
+        assert_eq!(known.len(), 1);
+        assert!(known[0].1.is_some());
+        assert_eq!(known[0].1.columns(none()), none(), "a session with a mark is not held on the row's id");
+        assert_eq!(known[0].1.own("c-2"), ["c-2", "c-1"], "but the id in its arguments is still haetty's");
+
+        let other = [run(&["--conversation", "c-9"])];
+        let (plan, _, _) = by_column(&me, &other);
+        assert_eq!(
+            attached_agents(&me.tabs, &plan, &other, true),
+            [("s1".to_string(), tabsets::AgentRestored::default())],
+            "started on another id: those words are the person's"
+        );
+        let (plan, _, _) = by_column(&me, &raw);
+        assert_eq!(
+            attached_agents(&me.tabs, &plan, &raw, false),
+            [("s1".to_string(), tabsets::AgentRestored::default())],
+            "programs off"
+        );
+        assert!(attached_agents(&me.tabs, &plan, &[], true).is_empty(), "a session that is not there");
     }
 
     #[test]

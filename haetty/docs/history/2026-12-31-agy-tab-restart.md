@@ -248,6 +248,14 @@ and saved no agent column.
 - A window that takes a running session back for a saved row (`restore_attached_agents`, beside the widths) holds
   the row's id the same way when the session's arguments name exactly that id. A session started on another id is
   left alone: those words are the person's.
+- As first pushed, that second point never applied. The start's plan holds each paired session as its row
+  (`as_row`: the row's arguments, which have no id), the function read the arguments from the plan, and its test
+  handed it a session as the daemon lists it, which the real call never did. Now `app_windows::attached_agents`
+  pairs with the plan and reads the arguments and the mark from the daemon's own list, and its test goes through
+  `by_column`, `adopted` and `restorer_live`. With the old reading that test fails.
+- A session taken back that already has a mark is not held on the row's id: it has reported, so what it reports
+  stands at once, and a save before the window's first poll does not write the row's older id. The id in its
+  arguments is still left out of the save.
 - A tab whose agy has ended holds nothing: an agy that had ended is not continued.
 - Not changed: what a restore runs, the pairing, the already-open check, and shell tabs.
 

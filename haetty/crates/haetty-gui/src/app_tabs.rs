@@ -166,12 +166,10 @@ impl Win {
         }
     }
 
-    pub(super) fn restore_attached_agents(&mut self, previous: &[SavedTab], live: &[SessionInfo]) {
-        let programs = self.programs;
-        for (t, m) in previous.iter().zip(tabsets::matched(previous, live)) {
-            let Some(s) = m.and_then(|id| live.iter().find(|s| s.id == id)) else { continue };
-            if let Some(x) = self.tabs.iter_mut().find(|x| x.session.id == s.id) {
-                x.agent_restored = tabsets::AgentRestored::attached(t, programs, s);
+    pub(super) fn restore_attached_agents(&mut self, previous: &[SavedTab], plan: &[SessionInfo], raw: &[SessionInfo]) {
+        for (id, restored) in super::app_windows::attached_agents(previous, plan, raw, self.programs) {
+            if let Some(x) = self.tabs.iter_mut().find(|x| x.session.id == id) {
+                x.agent_restored = restored;
             }
         }
     }

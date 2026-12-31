@@ -388,7 +388,7 @@ impl AgentRestored {
     pub fn attached(t: &SavedTab, programs: bool, s: &SessionInfo) -> AgentRestored {
         let named = conversation_now("", &s.program, &s.args);
         let added = added_conversation(t, programs).filter(|id| named.as_ref() == Some(id));
-        AgentRestored { waits: added.is_some(), added }
+        AgentRestored { waits: added.is_some() && s.program_mark.is_none(), added }
     }
 
     pub fn reported(&mut self) {
@@ -1534,6 +1534,23 @@ mod tests {
         let attached = AgentRestored::attached(&again, true, &session);
         assert_eq!(attached, restored, "a window that takes the running session back knows the id as haetty's");
         assert_eq!(saved(&spec, &attached, none()), row);
+        let marked = SessionInfo {
+            program_mark: Some(haetty_proto::wire::ProgramMark {
+                program: ProgramKind::Agy,
+                state: haetty_proto::wire::ProgramState::Working,
+                source: haetty_proto::wire::ProgramSource::Hooks,
+                since_ms: 1,
+            }),
+            ..session.clone()
+        };
+        let known = AgentRestored::attached(&again, true, &marked);
+        assert!(known.is_some());
+        let now = saved(&spec, &known, ("agy".to_string(), "c-2".to_string()));
+        assert_eq!(
+            (now.conversation.as_str(), now.args),
+            ("c-2", row.args.clone()),
+            "a session that has reported already is not held on the row's id: what it reports stands at once"
+        );
 
         restored.reported();
         let moved = saved(&spec, &restored, ("agy".to_string(), "c-2".to_string()));

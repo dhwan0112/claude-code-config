@@ -1073,7 +1073,7 @@ impl Win {
             }
         }
         self.restore_attached_widths(&plan.tabs, &plan.live);
-        self.restore_attached_agents(&plan.tabs, &plan.live);
+        self.restore_attached_agents(&plan.tabs, &plan.live, &live);
         let reopened = self.open_saved(&missing);
         if self.tabs.is_empty() {
             self.open_tab(None)?;
