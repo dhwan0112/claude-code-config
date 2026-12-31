@@ -130,6 +130,18 @@ fn back(known: Option<&str>, stays: bool, there: &[SessionInfo]) -> Back {
     }
 }
 
+fn listed(c: &Client, tabs: &mut [Tab], host: &str) -> Option<Vec<SessionInfo>> {
+    match c.list_sessions() {
+        Ok(there) => Some(there),
+        Err(e) => {
+            log::warn!("remote {}: no session list ({e}); nothing is started", crate::hosts::short(host));
+            let waiting = tabs.iter_mut().filter(|t| !t.is_desktop()).filter_map(|t| t.remote.as_mut());
+            waiting.filter(|r| r.waits_on(host)).for_each(|r| r.refuse("no answer to the session list"));
+            None
+        }
+    }
+}
+
 fn bring_back(
     tab: &mut Tab,
     c: &Client,
@@ -289,8 +301,9 @@ impl Win {
     fn realize_or_connect(&mut self, host: &str) {
         let k = self.link_at(host);
         if let Some(c) = self.links[k].up() {
-            let live = c.list_sessions().unwrap_or_default();
-            self.realize(host, &live);
+            if let Some(there) = listed(c, &mut self.tabs, host) {
+                self.realize(host, &there);
+            }
         } else if !matches!(self.links[k].state, State::Connecting) {
             self.connect_link(k);
         }
@@ -971,6 +984,58 @@ mod back_tests {
             let all: String = s.cells.iter().map(|c| c.text.as_str()).collect();
             all.contains(text).then_some(())
         });
+    }
+
+    #[test]
+    fn a_session_list_without_an_answer_starts_nothing_and_enter_finds_the_running_session() {
+        use haetty_proto::wire::{read_msg, write_msg, ClientMsg, DaemonMsg, VERSION};
+        use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+        use std::sync::Arc;
+        let host = daemon("back-list");
+        let real = link(&host);
+        let mut t = tab(&real, shell(None, false));
+        let id = t.session.id.clone();
+        t.remote.as_mut().unwrap().drop_link();
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let to = listener.local_addr().unwrap();
+        let (answers, creates) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicUsize::new(0)));
+        let (may, made, there) = (answers.clone(), creates.clone(), real.list_sessions().unwrap());
+        std::thread::spawn(move || {
+            let (mut s, _) = listener.accept().unwrap();
+            assert!(matches!(read_msg::<ClientMsg>(&mut s), Ok(ClientMsg::Hello { .. })));
+            write_msg(&mut s, &DaemonMsg::Welcome { version: VERSION, daemon_pid: 1 }).unwrap();
+            while let Ok(m) = read_msg::<ClientMsg>(&mut s) {
+                let answer = match m {
+                    ClientMsg::ListSessions if may.load(Ordering::SeqCst) => DaemonMsg::Sessions(there.clone()),
+                    ClientMsg::Create { req, .. } => {
+                        made.fetch_add(1, Ordering::SeqCst);
+                        DaemonMsg::Created { req, session: "a-second-one".into() }
+                    }
+                    _ => continue,
+                };
+                write_msg(&mut s, &answer).unwrap();
+            }
+        });
+        let s = std::net::TcpStream::connect(to).unwrap();
+        let stream = haetty_proto::transport::Stream::pipes(s.try_clone().unwrap(), s);
+        let c = Client::over(stream, Role::Control, "test").unwrap();
+
+        let mut tabs = [t];
+        let opened = |tabs: &mut [Tab; 1]| {
+            let there = listed(&c, tabs, "pauli")?;
+            let spec = create(&tabs[0].spec);
+            Some(bring_back(&mut tabs[0], &c, &there, spec, super::super::attach_remote).unwrap())
+        };
+        assert_eq!(opened(&mut tabs), None);
+        assert_eq!(creates.load(Ordering::SeqCst), 0, "a second program beside the running one");
+        let r = tabs[0].remote.as_mut().unwrap();
+        assert_eq!(r.line(None).as_deref(), Some("pauli: no answer to the session list · Enter to retry"));
+        assert!(!r.waits_on("pauli") && r.start_again("enter", false));
+        answers.store(true, Ordering::SeqCst);
+        assert_eq!(opened(&mut tabs), Some(Back::Attach));
+        assert_eq!((tabs[0].session.id.as_str(), creates.load(Ordering::SeqCst)), (id.as_str(), 0));
+        real.close(&id).unwrap();
     }
 
     #[test]
