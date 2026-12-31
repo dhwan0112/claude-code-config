@@ -162,8 +162,9 @@ path it was more careful than it had to be.
   tries exactly that for a name with a folder part and does not use the search path, so the window needs one
   `PATHEXT` in what it sent and no `PATH`. Then the call is treated like a mistyped name: no window, exit code 2,
   not counted; and if a start fails all the same, it is forgiven by the same rule.
-- Still not sure, so counted as before: a relative path (`.\x.exe`, `sub\x`), a root without a drive (`\x.exe`) and a
-  drive without a root (`C:x`), which the daemon tries from its own current folder or drive; something at the path
+- Still not sure, so counted as before: a relative path (`.\x.exe`, `sub\x`; changed on 2027-01-01, below), a root
+  without a drive (`\x.exe`) and a drive without a root (`C:x`), which the daemon tries from its own current folder
+  or drive; something at the path
   that is no plain file (a folder, a file without an ending); `claude` and `haetty` by any path.
 - Left out on purpose: a path on another machine (`\\server\share\x.exe`). Asking for it can hold the start for as
   long as that machine does not answer, and the question has no limit of its own. It opens its window as before.
@@ -172,6 +173,70 @@ path it was more careful than it had to be.
 - This is wider than what was put to the person for the first-word rule, so it stands alone as a commit.
 
 Checked by unit tests only (the commit message has the runs). Not run: any window.
+
+## A relative path is looked for from the tab's folder, and asked about first (the person's decision of 2027-01-01)
+
+What was left: `haetty .\tools\nosuch.cmd` as the first start after an update. The window could not ask about it,
+because the daemon looked for a relative path with a folder part from **the daemon's own current folder**
+(`haetty_pty::resolve_program`: a path with a folder part is tried as written, by the process that asks), which is
+wherever the first window had been started, and no window knows that folder. So the start was counted, and the next
+start rolled the update back. Read in the code; put to the person as two changes together, and approved.
+
+- **The start (Windows, `haetty-pty`).** A relative path with a folder part (`from_the_folder`: more than one part,
+  and neither a drive nor a root in front) is joined to the folder the child gets, `CommandSpec.cwd`
+  (`resolve_program_in`), in both ways a program is started (`spawn_child` and `Console::start`). A tab without a
+  folder of its own gets the daemon's current folder, as `create_process` already gave it to the child, so that
+  case is unchanged. A folder that is not there: "not found" at the lookup, where the start used to fail one step
+  later; nothing started either way.
+- **What stops working.** A start that only worked because the daemon's folder happened to hold the file. The case
+  to know: a window that is not started from a terminal opens its first tab in the home folder (`start-folder`
+  `auto`), so a shortcut with a "Start in" folder and a relative program is now looked for under the home folder
+  and fails; before, it was looked for under the daemon's folder, whichever that was (how the daemon comes by its
+  folder was not read for this change). The window cannot be sure there (the file is under one of the two folders), so such a start is **counted**, and as the
+  first start after an update it can still roll the update back. Not solved here; a whole path in the shortcut does
+  not have it.
+  The same holds from a terminal with `start-folder = home`: `haetty .\tools\hello.cmd` typed in `D:\w` opens
+  its first tab at home, the file is looked for under the home folder and not found, the window was not sure (the
+  file is under the launch folder), and the start is counted. Only with `start-folder` `auto` or `launch` does a
+  terminal start look where it was typed.
+  Two more places where the folder of the lookup now moves with the tab, read in the code, not changed here: a new
+  tab of a window started with a relative program asks for the same program again, and it is looked for from the
+  active tab's folder (from the home folder with `new-tab-folder = home`); and a `new-tab-program` given as a
+  relative path is checked by the window in the window's own folder (`newtab::program_found`) while the daemon
+  starts it from the tab's folder, so the fall-back to the default shell can miss in both directions.
+  A limit of the new test of the window's question: it hands the folders in. That the first tab gets no third
+  folder is read in `app.rs` (`start_tabs` opens the command line's tab first, with no folder of its own, so it
+  gets `start_folder`: launch or home); if that came to change, the test would not see it.
+  **Put to the person afterwards and declined (item 181, 2027-01-01: "다 로 냅둬").** The proposal was to close
+  these cases by letting the window send a whole path whenever the folder it was started in holds the program (as
+  the daemon's own lookup finds it), on every platform or on Windows only. The person chose to leave it as it is:
+  the cases above stay, and a whole path is the way round them. It is not to be proposed again without a new
+  reason.
+  An example, step by step: a shortcut with "Start in" `D:\w` and the target `haetty sub\x.exe`, where
+  `D:\w\sub\x.exe` is there. The window is not started from a terminal, so with `start-folder` `auto` its first tab
+  gets the home folder (`%USERPROFILE%`), not `D:\w`. The daemon joins the word to the folder the tab gets and
+  looks for `%USERPROFILE%\sub\x.exe`: not there, `cannot start "sub\x.exe"`, the window ends with exit code 1.
+  The question before the window found the file under one of its two folders (`D:\w`), so it said "not sure" and
+  the start was counted. With `start-folder` set to `launch` the tab gets `D:\w` and the same shortcut starts.
+- **The question before the window (`updater::named_program_missing`).** Certain for a relative path with a folder
+  part when nothing is there, as written or with one of the endings of `PATHEXT`, under **every** folder the first
+  tab can get: the folder the window was started in and the home folder (`first_tab_folders`; `config::start_folder`
+  gives one of the two). Both, because the question is asked before the config file is read and before the window
+  knows whether a terminal started it; a wrong "missing" would refuse a start that works, a wrong "not sure" costs
+  a counted start. Each of the two must be a path with a drive letter that is there; a folder on another machine is
+  not asked (it can hold the start), an unreadable or missing one decides nothing, and then the start is counted
+  as before. Only this computer's command line asks: `haetty ssh` and remote tabs never did.
+- **The same question after a failed start.** `named_program_failed` asks the same function, so it is wider by the
+  same amount. It can say "missing" only where the question before the window would have, so it forgives nothing
+  new except a file that went away between the two.
+- **A remote host.** The program is found by the daemon of the machine that starts it, from the tab's folder there;
+  a host with an older version keeps its old meaning. No protocol change.
+- **Not in this change, to be decided apart:** `\x.exe` (a root without a drive) and `C:x` (a drive without a
+  root) are still tried from the daemon's drive and folder and still "not sure". Linux and macOS: `exec` already
+  looks from the tab's folder; nothing changed and nothing was run there.
+
+Checked by unit tests (the commit message has the runs): the lookup in both directions with a real start of a batch
+file in a pseudo-console; the question with folders handed in. Not run: any window.
 
 ## The other side
 
@@ -194,5 +259,12 @@ the stages). No window was run for the second point by this change's author; the
 
 - Linux: not compiled as a whole and not run. The daemon test is not limited to Windows; that a program given by name
   and not found is an error of the start there, and not a child that ends with 127, is not confirmed by a run.
+  The window crate cannot be built for Linux on the Windows PC (a build script of a dependency needs a C compiler
+  for Linux), so its Linux side was only read there. The first Linux lint of the branch then failed on an unused
+  import in `updater.rs`'s test module: `named_program_mistake`, which only
+  `the_one_call_takes_the_count_back_only_for_a_named_program_that_the_lookup_does_not_find` calls. That test stays
+  Windows only: off Windows the lookup is not read and the rule answers "not certain", so the `TakenBack` it asserts
+  cannot come there; the import went under `#[cfg(windows)]` with the two others. A scan of that test module for
+  other imports and helpers that no test compiled on Linux uses found none.
 - An installed update with a real `pending`: person check 45.
 - The message a person sees for such a call on each platform.
