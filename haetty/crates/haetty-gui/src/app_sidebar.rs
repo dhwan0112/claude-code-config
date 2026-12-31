@@ -369,9 +369,8 @@ impl Win {
                     self.recompose();
                 }
             }
-            Hit::Worker(host, sid) => {
-                let here = self.detached_workers.iter().filter(|_| host.is_none()).find(|s| s.id == sid).cloned();
-                if let Some(s) = here {
+            Hit::Worker(at) => {
+                if let Some(s) = at.without_a_tab(&self.detached_workers).cloned() {
                     if s.state == haetty_proto::SessionState::Held {
                         if let Err(e) = self.client.start_held(&s.id, haetty_proto::wire::Origin::Human) {
                             self.show_hint(format!("worker not started: {e}"));
@@ -381,12 +380,12 @@ impl Win {
                     if let Err(e) = self.reattach(&s) {
                         self.show_hint(format!("worker not opened: {e}"));
                     }
-                    self.detached_workers.retain(|x| x.id != sid);
+                    self.detached_workers.retain(|x| x.id != s.id);
                 }
-                if let Some(i) = self.tab_at(&host, &sid) {
+                if let Some(tab) = at.tab(&self.tabs) {
                     self.sidebar_overlay = false;
                     self.sidebar_focus = false;
-                    self.select(i);
+                    self.select(tab.index());
                 }
             }
             Hit::File(path) => {

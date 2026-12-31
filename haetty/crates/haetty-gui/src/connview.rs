@@ -55,7 +55,7 @@ fn plural(n: usize, one: &str) -> String {
 }
 
 impl ConnView {
-    pub fn new(tab: TabId, folder: String, install: Vec<String>, name: String) -> ConnView {
+    pub fn new(tab: TabId, folder: String, install: Vec<String>, name: String, tools: Option<&Toolset>) -> ConnView {
         let mut v = ConnView {
             tab,
             folder,
@@ -70,7 +70,10 @@ impl ConnView {
             armed: false,
             note: None,
         };
-        v.fill();
+        match tools {
+            Some(t) => v.set_tools(t.clone()),
+            None => v.fill(),
+        }
         v
     }
 
@@ -80,7 +83,7 @@ impl ConnView {
         }
     }
 
-    pub fn set_tools(&mut self, t: Toolset) {
+    fn set_tools(&mut self, t: Toolset) {
         let keep = self.rows.get(self.selected).cloned().filter(|_| self.tools.is_some());
         if keep.is_none() {
             self.selected = 0;
@@ -370,9 +373,7 @@ mod tests {
     fn view() -> ConnView {
         let install =
             ["mcp", "add", "--scope", "user", "haetty", "--", "/bin/haetty", "mcp"].map(String::from).to_vec();
-        let mut v = ConnView::new(1, "/w/p".into(), install, "haetty".into());
-        v.set_tools(tools());
-        v
+        ConnView::new(1, "/w/p".into(), install, "haetty".into(), Some(&tools()))
     }
 
     fn texts(v: &ConnView) -> Vec<String> {
@@ -392,13 +393,13 @@ mod tests {
         assert!(t.contains(&"  3 skills · 1 command · 2 subagents · 0 plugins".to_string()), "{t:?}");
         assert!(t.contains(&"  hooks: PreToolUse 2, Stop 1".to_string()), "{t:?}");
         assert!(t.contains(&"  Install haetty's server (haetty, user)".to_string()), "{t:?}");
-        let reading = ConnView::new(1, "/w".into(), vec![], "haetty".into());
+        let reading = ConnView::new(1, "/w".into(), vec![], "haetty".into(), None);
         assert!(texts(&reading).contains(&"  reading Claude Code's files…".to_string()));
     }
 
     #[test]
     fn only_the_answer_for_its_own_tab_fills_the_screen() {
-        let mut v = ConnView::new(4, "/w/p".into(), vec![], "haetty".into());
+        let mut v = ConnView::new(4, "/w/p".into(), vec![], "haetty".into(), None);
         let reading = "  reading Claude Code's files…".to_string();
         v.answered(7, "/w/p", &tools());
         assert!(texts(&v).contains(&reading), "a tab of another host in a folder of the same name");

@@ -4,7 +4,8 @@ use haetty_proto::query::{Answer, Collected, GitAnswer, GitScope, Query, Task};
 use haetty_proto::Client;
 use winit::event_loop::EventLoopProxy;
 
-use super::{Tab, UserEvent, Win};
+use super::app_tabat::{tab_of, TabAt};
+use super::{UserEvent, Win};
 
 const ASK_WAIT: Duration = Duration::from_secs(8);
 pub(super) const TOKENS_EVERY: Duration = Duration::from_secs(2);
@@ -14,10 +15,6 @@ pub(super) fn answers_to(client: &Client, proxy: &EventLoopProxy<UserEvent>, hos
     client.on_answer(move |_, a| {
         let _ = proxy.send_event(UserEvent::Answer(host.clone(), Box::new(a)));
     });
-}
-
-fn tab_of(tabs: &[Tab], host: &Option<String>, session: &str) -> Option<usize> {
-    tabs.iter().position(|t| t.session.id == session && t.remote.as_ref().map(|r| &r.host) == host.as_ref())
 }
 
 impl Win {
@@ -56,8 +53,8 @@ impl Win {
         }
     }
 
-    pub(super) fn tab_at(&self, host: &Option<String>, session: &str) -> Option<usize> {
-        tab_of(&self.tabs, host, session)
+    fn tab_at(&self, host: &Option<String>, session: &str) -> Option<usize> {
+        tab_of(&self.tabs, host, session).as_ref().map(TabAt::index)
     }
 
     pub(super) fn ask_tokens(&mut self, now: Instant) {
@@ -109,7 +106,7 @@ impl Win {
                 }
             }
             Answer::Toolset { session, folder, toolset } => {
-                if let Some(i) = self.tab_at(&host, &session) {
+                if let Some(at) = tab_of(&self.tabs, &host, &session) {
                     if let Some(h) = &host {
                         log::info!(
                             "remote {}: the tab's tools came from there: {} MCP server(s), {} skill(s)",
@@ -118,7 +115,7 @@ impl Win {
                             toolset.skills
                         );
                     }
-                    self.tools_read(i, &folder, *toolset);
+                    self.tools_read(at, &folder, *toolset);
                     self.recompose();
                 }
             }
@@ -205,21 +202,5 @@ fn answer_name(a: &Answer) -> &'static str {
         Answer::Processes { .. } => "Processes",
         Answer::Refused { .. } => "Refused",
         Answer::Git { .. } => "Git",
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::super::app_select::tests::tab_on;
-    use super::tab_of;
-
-    #[test]
-    fn a_tab_is_found_by_its_host_and_its_session() {
-        let tabs = [tab_on(Some("pauli"), "s1"), tab_on(None, "s1"), tab_on(Some("pauli-lan"), "s1")];
-        for (i, host) in [Some("pauli"), None, Some("pauli-lan")].into_iter().enumerate() {
-            assert_eq!(tab_of(&tabs, &host.map(String::from), "s1"), Some(i), "{host:?}");
-        }
-        assert_eq!(tab_of(&tabs, &Some("other".into()), "s1"), None, "another host that names the same session");
-        assert_eq!(tab_of(&tabs, &None, "s2"), None);
     }
 }

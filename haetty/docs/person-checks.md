@@ -182,6 +182,18 @@ Git Bash) moved for stage PW to [history/2026-11-19-pm.md](history/2026-11-19-pm
     `minimum-contrast = 3` makes dark blue text white.
     In Claude Code, `/theme` → "Dark mode (ANSI colors only)": its screen
     then uses the theme's colours.
+46. [new, 2026-12-31] **One computer under two host names** (Windows window; record `history/2026-12-31-tab-by-host.md`).
+    Use a haetty built from the source, started by its whole path with `HAETTY_INSTANCE=dev`, so that the installed one is
+    not touched. PowerShell: `$env:HAETTY_INSTANCE = 'dev'; & '<folder of the build>\haetty.exe'`.
+    Needs: one other computer with the same haetty build, two `Host` names for it in the ssh config, and
+    `ssh-host.NAME.daemon = yes` for both names in the dev config (`%APPDATA%\haetty-dev\config`). A Claude Code session
+    runs there in a haetty tab.
+    (a) Hosts screen: open a tab under each name. Fleet (Ctrl+Shift+F): open that running session from the first name's
+    row, then from the second name's. The two tabs now show the same session.
+    (b) Select text in the second tab: the marked cells are in that tab only. Scroll up, select more than a screen, copy:
+    the pasted text is complete.
+    (c) Open the Connections screen in each of the two tabs: each fills, and names its own host's tools.
+    (d) With a worker running there, click its row under each name: the tab of that name comes to the front.
 
 # Messages between machines (R8)
 

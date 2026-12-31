@@ -182,6 +182,9 @@ impl Client {
                     if let Some(t) = pick(m) {
                         return Ok(t);
                     }
+                    if left.is_zero() {
+                        return Err(io::Error::new(io::ErrorKind::TimedOut, "only other answers from the daemon"));
+                    }
                 }
                 Err(_) => return Err(io::Error::new(io::ErrorKind::TimedOut, "no answer from the daemon")),
             }
@@ -309,9 +312,19 @@ impl Client {
     }
 
     pub fn rows(&self, session: &str, from: u64, count: u32) -> io::Result<haetty_core::TextRows> {
+        self.rows_within(session, from, count, Duration::from_secs(10))
+    }
+
+    pub fn rows_within(
+        &self,
+        session: &str,
+        from: u64,
+        count: u32,
+        timeout: Duration,
+    ) -> io::Result<haetty_core::TextRows> {
         let _g = self.request.lock().unwrap_or_else(|p| p.into_inner());
         self.send(&ClientMsg::GetRows { session: session.to_string(), from, count })?;
-        self.wait_reply(Duration::from_secs(10), |m| match m {
+        self.wait_reply(timeout, |m| match m {
             DaemonMsg::Rows { session: s, rows } if s == session => Some(Ok(crate::wire::wire_to_rows(rows.0))),
             DaemonMsg::NoSession { session: s } if s == session => {
                 Some(Err(io::Error::new(io::ErrorKind::NotFound, format!("no session {s}"))))

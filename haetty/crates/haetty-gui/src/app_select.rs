@@ -17,6 +17,8 @@ const MULTI_CLICK: Duration = Duration::from_millis(400);
 const AUTOSCROLL: Duration = Duration::from_millis(50);
 pub(super) const COPY_LIMIT: usize = 16 << 20;
 const ROWS_AT_ONCE: u32 = 2000;
+const ONE_ANSWER: Duration = Duration::from_secs(10);
+const WHOLE_COPY: Duration = Duration::from_secs(30);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Target {
@@ -477,9 +479,11 @@ impl Win {
                 let Some(tab) = self.sel_tab().map(|i| &self.tabs[i]) else { return };
                 match copy_client(tab, &self.links) {
                     Ok(client) => {
+                        let from = tab.remote.as_ref().map_or("haetty's daemon", |r| crate::hosts::short(&r.host));
+                        let from = from.to_string();
                         std::thread::Builder::new()
                             .name("copy".into())
-                            .spawn(move || copy_in_background(client, session, b, rect, to, proxy))
+                            .spawn(move || copy_in_background(client, session, b, rect, to, from, proxy))
                             .map_err(|e| log::warn!("copy thread: {e}"))
                             .ok();
                     }
@@ -549,27 +553,66 @@ fn own_client() -> Result<Arc<Client>, String> {
     Client::connect(&ep, Role::Control, "copy").map(Arc::new).map_err(|e| e.to_string())
 }
 
-fn rows_as_text(client: &Client, session: &str, b: (Point, Point), rect: bool) -> Result<(String, bool), String> {
-    let mut rows: Vec<TextRow> = vec![];
-    let mut first = None;
+#[derive(Debug, PartialEq)]
+enum NotCopied {
+    Slow,
+    Unasked(&'static str),
+    Lost,
+    Refused(String),
+}
+
+impl NotCopied {
+    fn hint(&self, from: &str) -> String {
+        match self {
+            NotCopied::Slow => format!("not copied: {from} took too long"),
+            NotCopied::Unasked(_) => format!("not copied: {from} sent rows that were not asked for"),
+            NotCopied::Lost => format!("not copied: the connection to {from} was lost"),
+            NotCopied::Refused(_) => format!("not copied: {from} did not give the rows"),
+        }
+    }
+}
+
+fn rows_as_text(
+    client: &Client,
+    session: &str,
+    b: (Point, Point),
+    rect: bool,
+    limit: Duration,
+) -> Result<(String, bool), NotCopied> {
+    let end = Instant::now() + limit;
+    let mut out = String::new();
     let mut next = b.0.row;
     let mut bytes = 0usize;
     while next <= b.1.row && bytes <= COPY_LIMIT {
-        let want = ((b.1.row - next + 1).min(ROWS_AT_ONCE as u64)) as u32;
-        let got = client.rows(session, next, want).map_err(|e| e.to_string())?;
+        let left = end.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(NotCopied::Slow);
+        }
+        let want = (b.1.row - next).saturating_add(1).min(ROWS_AT_ONCE as u64) as u32;
+        let got = client.rows_within(session, next, want, left.min(ONE_ANSWER)).map_err(|e| match e.kind() {
+            _ if client.is_lost() => NotCopied::Lost,
+            std::io::ErrorKind::TimedOut => NotCopied::Slow,
+            _ => NotCopied::Refused(e.to_string()),
+        })?;
         if got.rows.is_empty() {
             break;
         }
-        first.get_or_insert(got.first);
-        next = got.first + got.rows.len() as u64;
-        bytes += got.rows.iter().map(|r| r.cells.iter().map(|(t, _)| t.len().max(1)).sum::<usize>()).sum::<usize>();
-        rows.extend(got.rows);
+        if got.rows.len() > want as usize {
+            return Err(NotCopied::Unasked("more rows than asked for"));
+        }
+        if got.first < next {
+            return Err(NotCopied::Unasked("rows from before the place asked for"));
+        }
+        let after =
+            got.first.checked_add(got.rows.len() as u64).ok_or(NotCopied::Unasked("rows past the last number"))?;
+        let col = if got.first == b.0.row || rect { b.0.col } else { 0 };
+        let text = selection::text((Point { row: got.first, col }, b.1), rect, got.first, &got.rows);
+        bytes += text.len().max(got.rows.len());
+        out.push_str(&text);
+        next = after;
     }
-    let Some(first) = first else { return Ok((String::new(), false)) };
-    let start = Point { row: b.0.row.max(first), col: if b.0.row < first { 0 } else { b.0.col } };
-    let text = selection::text((start, b.1), rect, first, &rows);
-    let cut = text.len() > COPY_LIMIT || next <= b.1.row;
-    Ok((cap(text), cut))
+    let cut = out.len() > COPY_LIMIT || next <= b.1.row;
+    Ok((cap(out), cut))
 }
 
 fn copy_in_background(
@@ -578,14 +621,17 @@ fn copy_in_background(
     b: (Point, Point),
     rect: bool,
     to: Target,
+    from: String,
     proxy: EventLoopProxy<UserEvent>,
 ) {
-    let result = client.map_or_else(own_client, Ok).and_then(|c| rows_as_text(&c, &session, b, rect));
+    let result = client
+        .map_or_else(|| own_client().map_err(NotCopied::Refused), Ok)
+        .and_then(|c| rows_as_text(&c, &session, b, rect, WHOLE_COPY));
     let ev = match result {
         Ok((text, cut)) => UserEvent::Copied { to, text: haetty_proto::wire::Secret(text), cut },
         Err(e) => {
-            log::warn!("copy: {e}");
-            return;
+            log::warn!("copy: {e:?}");
+            UserEvent::NotCopied(e.hint(&from))
         }
     };
     let _ = proxy.send_event(ev);
@@ -674,25 +720,122 @@ pub(super) mod tests {
         let (here, there) = (daemon("copy-here"), daemon("copy-there"));
         let id = a_hundred_lines(&there);
         let whole = (Point { row: 0, col: 0 }, Point { row: 99, col: 79 });
-        let lines = |r: &Result<(String, bool), String>| {
+        let lines = |r: Result<(String, bool), NotCopied>| {
             r.as_ref().map(|(t, cut)| (t.lines().filter(|l| l.starts_with("line-")).count(), *cut)).map_err(|_| "error")
         };
         haetty_testkit::wait_until("the lines are there", Duration::from_secs(20), || {
-            lines(&rows_as_text(&there, &id, whole, false)) == Ok((100, false))
+            lines(rows_as_text(&there, &id, whole, false, WHOLE_COPY)) == Ok((100, false))
         });
         let mut link = Link::new("pauli");
         link.client = Some(there.clone());
         link.state = crate::bridges::State::Up;
         let links = [Link::new("other"), link];
         let copied = |host: Option<&str>| {
-            let client = copy_client(&tab_on(host, &id), &links)?.unwrap_or_else(|| here.clone());
-            rows_as_text(&client, &id, whole, false)
+            let client = copy_client(&tab_on(host, &id), &links).unwrap().unwrap_or_else(|| here.clone());
+            rows_as_text(&client, &id, whole, false, WHOLE_COPY)
         };
-        assert_eq!(lines(&copied(Some("pauli"))), Ok((100, false)), "from the remote tab's own daemon");
-        assert_eq!(lines(&copied(None)), Err("error"), "a local tab asks the local daemon, which has no such session");
-        let lost = copied(Some("other")).map(|_| ()).unwrap_err();
+        assert_eq!(lines(copied(Some("pauli"))), Ok((100, false)), "from the remote tab's own daemon");
+        assert_eq!(lines(copied(None)), Err("error"), "a local tab asks the local daemon, which has no such session");
+        let lost = copy_client(&tab_on(Some("other"), &id), &links).map(|_| ()).unwrap_err();
         assert!(lost.contains("other is not connected"), "{lost}");
         there.close(&id).unwrap();
+    }
+
+    type Answer = Option<(u64, Vec<TextRow>)>;
+
+    fn odd_host(answer: impl Fn(u64, u32) -> Answer + Send + 'static) -> Client {
+        use haetty_proto::wire::{read_msg, rows_to_wire, write_msg, ClientMsg, DaemonMsg, Secret, VERSION};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let to = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            let (mut s, _) = listener.accept().unwrap();
+            assert!(matches!(read_msg::<ClientMsg>(&mut s), Ok(ClientMsg::Hello { .. })));
+            write_msg(&mut s, &DaemonMsg::Welcome { version: VERSION, daemon_pid: 1 }).unwrap();
+            while let Ok(m) = read_msg::<ClientMsg>(&mut s) {
+                let ClientMsg::GetRows { session, from, count } = m else { continue };
+                let Some((first, rows)) = answer(from, count) else { break };
+                let rows = Secret(rows_to_wire(&haetty_core::TextRows { first, rows }));
+                if write_msg(&mut s, &DaemonMsg::Rows { session, rows }).is_err() {
+                    break;
+                }
+            }
+            let _ = s.shutdown(std::net::Shutdown::Both);
+        });
+        let s = std::net::TcpStream::connect(to).unwrap();
+        Client::over(haetty_proto::transport::Stream::pipes(s.try_clone().unwrap(), s), Role::Control, "test").unwrap()
+    }
+
+    fn line(text: &str) -> TextRow {
+        TextRow { cells: text.chars().map(|c| (c.to_string(), haetty_core::Width::Narrow)).collect(), wrapped: false }
+    }
+
+    fn copied(c: &Client, last: u64, limit: Duration) -> Result<(String, bool), NotCopied> {
+        rows_as_text(c, "s1", (Point { row: 0, col: 0 }, Point { row: last, col: 79 }), false, limit)
+    }
+
+    const SOON: Duration = Duration::from_secs(3);
+
+    #[test]
+    fn a_host_that_sends_the_same_place_again_and_again_ends_the_copy() {
+        let c = odd_host(|_, n| Some((0, vec![line("x"); n as usize])));
+        assert_eq!(copied(&c, 9_999, SOON), Err(NotCopied::Unasked("rows from before the place asked for")));
+    }
+
+    #[test]
+    fn a_host_that_sends_more_rows_than_asked_for_ends_the_copy() {
+        let c = odd_host(|from, n| Some((from, vec![line("x"); n as usize + 1])));
+        assert_eq!(copied(&c, 9, SOON), Err(NotCopied::Unasked("more rows than asked for")));
+    }
+
+    #[test]
+    fn row_numbers_at_the_end_of_what_can_be_counted_are_refused_not_added() {
+        let c = odd_host(|_, _| Some((u64::MAX, vec![line("x")])));
+        assert_eq!(copied(&c, u64::MAX, SOON), Err(NotCopied::Unasked("rows past the last number")));
+    }
+
+    #[test]
+    fn blank_rows_without_an_end_stop_at_the_copy_limit() {
+        let blank = TextRow { cells: vec![], wrapped: true };
+        let c = odd_host(move |from, _| Some((from, vec![blank.clone(); 2000])));
+        let asked = Instant::now();
+        assert_eq!(copied(&c, u64::MAX, Duration::from_secs(300)), Ok((String::new(), true)));
+        println!("MEASURED {COPY_LIMIT} blank rows in {:?}", asked.elapsed());
+    }
+
+    #[test]
+    fn a_slow_host_ends_the_copy_at_the_limit_of_the_whole_copy() {
+        let c = odd_host(|from, _| {
+            std::thread::sleep(Duration::from_millis(100));
+            Some((from, vec![line("x")]))
+        });
+        let asked = Instant::now();
+        assert_eq!(copied(&c, 199, Duration::from_secs(1)), Err(NotCopied::Slow));
+        assert!(asked.elapsed() < Duration::from_secs(15), "{:?}", asked.elapsed());
+    }
+
+    #[test]
+    fn a_connection_lost_in_the_copy_is_said_with_the_name_of_the_host() {
+        let c = odd_host(|from, n| (from == 0).then(|| (from, vec![line("x"); n as usize])));
+        let e = copied(&c, 9_999, Duration::from_secs(20)).unwrap_err();
+        assert_eq!(e, NotCopied::Lost);
+        assert_eq!(e.hint("pauli"), "not copied: the connection to pauli was lost");
+    }
+
+    #[test]
+    fn a_copy_in_pieces_is_the_text_of_the_whole_and_starts_where_the_rows_still_are() {
+        let all: Vec<TextRow> =
+            (0..5_000).map(|i| TextRow { wrapped: i % 3 == 0, ..line(&format!("ab{i:05}  ")) }).collect();
+        for (gone, rect) in [(0, false), (0, true), (30, false), (30, true)] {
+            let rows = all.clone();
+            let c = odd_host(move |from, n| {
+                let first = from.max(gone);
+                Some((first, rows.iter().skip(first as usize).take(n as usize).cloned().collect()))
+            });
+            let b = (Point { row: 7, col: 3 }, Point { row: 4_321, col: 5 });
+            let start = if gone > 7 { Point { row: gone, col: if rect { 3 } else { 0 } } } else { b.0 };
+            let whole = selection::text((start, b.1), rect, 0, &all);
+            assert_eq!(rows_as_text(&c, "s1", b, rect, SOON * 5), Ok((whole, false)), "gone {gone}, rect {rect}");
+        }
     }
 
     #[test]

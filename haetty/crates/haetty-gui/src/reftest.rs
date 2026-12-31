@@ -3074,14 +3074,13 @@ fn ssh_tab_parts(t: &Theme, g: Greys, cols: u16, rows: u16) -> (Vec<Cell>, Vec<V
 
 fn connections_sample() -> crate::connview::ConnView {
     let install = ["mcp", "add", "--scope", "user", "haetty", "--", "/home/u/.local/bin/haetty", "mcp"];
-    let mut v = crate::connview::ConnView::new(
+    crate::connview::ConnView::new(
         1,
         "/home/u/projects/haetty".into(),
         install.map(String::from).to_vec(),
         "haetty".into(),
-    );
-    v.set_tools(tools_sample());
-    v
+        Some(&tools_sample()),
+    )
 }
 
 fn tools_sample() -> haetty_cc::toolset::Toolset {

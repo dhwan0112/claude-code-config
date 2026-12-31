@@ -1,7 +1,7 @@
 # 2026-12-31: a tab is its host and its session, not the session alone
 
-Found by reading while item 139 was prepared. A local branch on `main` `1732a6e9`; the push waits for the person's
-answer to item 146.
+Found by reading while item 139 was prepared. Branch `windows/2026-12-31-tab-by-host`, on `main` `1732a6e9`; the person
+approved its push on 2026-12-31 (item 146).
 
 ## A long copy in a remote tab
 
@@ -16,6 +16,42 @@ answer to item 146.
 `a_selection_longer_than_the_screen_is_copied_from_the_daemon_of_its_tab` runs two daemons inside the test, one in the
 place of the remote host with 100 lines. Before the fix the copy ended with an error, after it all 100 lines come. The
 test prints numbers of lines, never the text.
+
+### What a host may answer
+
+Found by an independent reader: with the rows coming from a remote host, the copy trusted the answers. A host that sent
+the same place again and again kept the copy running and its memory growing. Now:
+
+| the host | the copy | without the check |
+|---|---|---|
+| sends rows from before the place asked for | ends | runs until the time limit |
+| sends more rows than asked for | ends | takes them |
+| sends row numbers that cannot be added | ends | goes round until the time limit |
+| sends blank rows without an end | stops at 16 Mi rows and says it was cut | runs until the time limit |
+| answers slowly | ends after 30 s in all | goes on as long as the host does |
+| closes the connection | "the connection to HOST was lost" | "took too long" |
+
+Each row is a test with a made-up host inside the test, shown failing with its check taken out. Each piece becomes text as
+it comes, so the rows are not kept. `a_copy_in_pieces_is_the_text_of_the_whole…` compares it with the text made in one
+go, also when the scrollback has dropped the first rows. There a rectangle now starts at its own column; before, it
+started at column 0.
+
+`Client::wait_reply` also ends when other messages keep coming past its time; by reading, without a test.
+
+### The wait beside a long copy
+
+Measured on Windows on one computer: a daemon inside the test, 100,000 lines of 73 characters, `list_sessions` asked every
+5 ms on the same connection while the copy ran, three copies each. The measuring test is not kept.
+
+| build | the whole copy | one piece of 2000 rows, median | the longest wait of the other request | the same request alone, longest |
+|---|---|---|---|---|
+| release | 1.2 to 1.3 s | 26 ms | 24 ms | 0.1 ms |
+| debug | 4.3 to 4.5 s | 78 ms | 93 ms | 0.3 ms |
+
+So the piece stays as it is. A real network was not measured. Calculated: a cell is about 3 bytes on the wire, so such a
+piece is about 0.4 MB and takes about 0.3 s at 10 Mbit/s, and the other request waits that long. The whole selection above
+would take about 17 s there. A copy near `COPY_LIMIT` over a slow link can therefore reach the 30 s, and then nothing is
+copied.
 
 ## Three lookups by the session id alone
 
@@ -37,8 +73,11 @@ host and folder (`last_place`).
 
 Tests: the selection's own lookup (`selected_tab`) fails as it was before. The other three tests cover the parts that the
 fix uses: `tab_of` (it compared both before too), `ConnView::answered` and the host in the worker's row and hit; each
-fails when its comparison is taken out. That `tools_read` and the worker's click use them is by reading: both need a
-window. `tools_read` no longer searches at all, it is given the tab.
+fails when its comparison is taken out.
+
+`tools_read` and the worker's click need a window, so types hold them (`app_tabat.rs`): `tools_read` takes a `TabAt`,
+which only `tab_of(tabs, host, session)` makes, and a worker's hit is a `WorkerAt` whose host and session cannot be read
+apart. The old calls put back do not compile.
 
 ## Left as it is
 
@@ -46,7 +85,13 @@ window. `tools_read` no longer searches at all, it is given the tab.
 assertion now says so. No unit test reaches it, because it needs a window: a debug build fails at its start if the order
 changes, a release build does not check.
 
+The same kind, not urgent, by reading: when a link is down these ask the local daemon about a remote tab, or look by the
+id alone. `app.rs` `reattach` and `attach_detached`, `app_sidebar.rs` (the detached worker), `app_select.rs` (the first and
+last cells of a selection that starts beyond the screen).
+
 ## Not checked
 
 - Linux: not compiled, not run.
-- A real window with a real remote host was not used.
+- A real window with a real remote host was not used: person check 46.
+- `held.ps1` and `remote.ps1 -Window` ran on `9be80d6d`, before the limits of the copy and the types.
+- `select.ps1` was not run: it needs the pointer of the desktop in use.

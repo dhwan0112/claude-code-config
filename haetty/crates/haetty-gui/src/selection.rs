@@ -208,7 +208,8 @@ fn piece(r: &TextRow, from: u16, to: u16) -> String {
 pub fn text(b: (Point, Point), rect: bool, first: u64, rows: &[TextRow]) -> String {
     let (s, e) = b;
     let mut out = String::new();
-    for n in s.row..=e.row {
+    let last = first.saturating_add(rows.len() as u64);
+    for n in s.row.max(first)..e.row.saturating_add(1).min(last) {
         let Some(r) = n.checked_sub(first).and_then(|i| rows.get(i as usize)) else { continue };
         let last_col = u16::MAX;
         let (from, to) = if rect {
