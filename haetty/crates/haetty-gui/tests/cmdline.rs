@@ -72,3 +72,53 @@ fn a_refused_command_line_gives_its_reader_the_line_and_exit_2() {
     assert!(code == Some(0) && out.starts_with("haetty ") && err.is_empty(), "{code:?} {out:?} {err:?}");
     haetty_testkit::remove_dir_all(&dir);
 }
+
+#[cfg(windows)]
+#[test]
+fn a_plan_thrown_away_is_refused_before_an_answer_is_read() {
+    let dir = haetty_testkit::run_dir("cmdline-nul");
+    let cfg = dir.join("cfg");
+    std::fs::create_dir_all(&cfg).unwrap();
+    let before = "tailnet-allow = foo, bar\n";
+    let exe = common::bin();
+    let mut wrong = Vec::new();
+    for (case, tab, line, agreed) in [
+        ("a tab, Enter in a pipe, to NUL", true, "echo.|HAETTY tailnet deny foo > NUL", false),
+        ("a tab, Enter to be typed, to NUL", true, "HAETTY tailnet deny foo < NUL > NUL", false),
+        ("a console outside, Enter in a pipe, to NUL", false, "echo.|HAETTY tailnet deny foo > NUL", false),
+        ("a console outside, Enter in a pipe, to a file", false, "echo.|HAETTY tailnet deny foo > plan.txt", true),
+    ] {
+        std::fs::write(cfg.join("config"), before).unwrap();
+        let script = format!("@{}\r\n", line.replace("HAETTY", &format!("\"{}\"", exe.display())));
+        let run = dir.join("run.cmd");
+        std::fs::write(&run, script).unwrap();
+        let spec = haetty_pty::CommandSpec::new("cmd.exe")
+            .args(["/d", "/c"])
+            .arg(&run)
+            .cwd(&dir)
+            .env("HAETTY_INSTANCE", "dev")
+            .env("HAETTY_STATE_DIR", dir.join("state"))
+            .env("HAETTY_CONFIG_DIR", &cfg);
+        let spec = if tab { spec.env("HAETTY_CONSOLE_INPUT", "1") } else { spec.env_remove("HAETTY_CONSOLE_INPUT") };
+        let size = haetty_pty::PtySize::cells(240, 40);
+        let haetty_pty::Spawned { mut reader, writer, control, mut child } =
+            haetty_pty::spawn(&spec, size, &Default::default()).unwrap();
+        std::thread::spawn(move || std::io::copy(&mut reader, &mut std::io::sink()));
+        let limit = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        let mut code = None;
+        while code.is_none() && std::time::Instant::now() < limit {
+            code = child.try_wait().unwrap().map(|s| s.code);
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        if code.is_none() {
+            child.kill().unwrap();
+        }
+        drop((writer, control));
+        let same = std::fs::read_to_string(cfg.join("config")).unwrap() == before;
+        if (code, same) != (Some(Some(if agreed { 0 } else { 2 })), !agreed) {
+            wrong.push(format!("{case}: exit {code:?} (None: it waited), config unchanged: {same}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    haetty_testkit::remove_dir_all(&dir);
+}

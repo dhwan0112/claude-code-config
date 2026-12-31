@@ -117,8 +117,10 @@ pub fn device_step(
     crate::tailnetcli::run_with(&["allow".to_string(), name, flag.to_string()], input, out, config, status)
 }
 
+pub const SUPPORTED: bool = !cfg!(windows);
+
 pub fn run(input: &mut dyn BufRead, out: &mut dyn Write) -> i32 {
-    if cfg!(windows) {
+    if !SUPPORTED {
         let _ = writeln!(
             out,
             "haetty remote tailnet-setup: not on Windows yet (a Task Scheduler entry at logon is to come)"

@@ -3464,12 +3464,9 @@ impl Win {
                     }
                     Some(Pick::HostTask(host, title)) => {
                         self.recompose();
-                        let me = std::env::current_exe()
-                            .map(|p| p.to_string_lossy().into_owned())
-                            .unwrap_or_else(|_| "haetty".into());
                         let args = ["task", "new", "--host", host.as_str(), "--title", title.as_str()];
                         let spec = TabSpec {
-                            program: me,
+                            program: crate::asks::tab_program(),
                             args: args.iter().map(|a| a.to_string()).collect(),
                             ..TabSpec::default()
                         };

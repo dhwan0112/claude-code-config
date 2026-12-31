@@ -1,5 +1,42 @@
 # Changelog
 
+## After 0.13.0, on `local/2026-12-31-console-prompts`, not on `main`: commands that ask are answered on Windows
+
+**Fixed, Windows release builds:** `haetty remote install`, `haetty tailnet allow` and `deny` show their plan and take
+the Enter in the shell of a haetty tab; there they were always cancelled. Started from a PowerShell or cmd outside
+haetty, where the plan was not shown and no answer could be read, these and `haetty mcp install` refuse at once and
+say so; an Enter handed over through a pipe no longer agrees to a plan that had nowhere to appear (no output, or
+`> NUL`). A plan that goes to a file or a pipe is still agreed to that way, as on Linux. `haetty tailnet list` prints
+there. The tabs that haetty opens for itself ("Enter installs" on a host, a transfer tried again, a task on another
+host) show their output and take answers; they were empty. In a tab `ssh` can ask for a password for `haetty remote
+install`, `remote check`, `transfer --ask`, `task new`, `handoff` and `wait worker` with `--host`; it asked in a
+console nobody saw. `remote check` then waits for the answer; its limit of 30 seconds is only for a start without a
+terminal. An Enter typed before a question is not taken as its answer.
+
+Since when, read in the tags 0.11.0, 0.12.2 and 0.13.0: `remote install` to a Linux host and `mcp install` in all
+three, `tailnet allow` and `deny` since 0.13.0; older versions were not read. `mcp install` was answered in a tab's
+shell in all three.
+
+**Changed (Windows release builds, outside a tab and without an input):** these commands end with 2, also where they had
+nothing to ask: `tailnet allow NAME` for a name that is already allowed ended with 0. Without any console they end
+without a message box. `haetty transfer --ask` stops at a question that nobody can answer there (exit 3, nothing
+copied, no folder made); a transfer without a question runs as before.
+
+**Known problems (Windows):**
+- A password that `ssh` asks for in a shell outside haetty (`haetty transfer`, `haetty remote install` with an input
+  handed over) is read from the same console as that shell, which does not wait. Run it in a tab.
+- `haetty remote check` in a tab has no time limit any more: when the other side takes the connection and never
+  answers, it waits until you end it.
+- `haetty task new`, `handoff` and `wait worker` with `--host`, started without a terminal as their input, let `ssh`
+  ask in a console nobody sees: from a hook, an MCP server or Claude Code, and also in a tab when the brief comes
+  through a pipe. With a host that needs a password they wait for ever, and `--timeout` does not end them. As before
+  this change; use a key in ssh-agent.
+- From a Windows PowerShell outside haetty, an Enter handed over through a pipe with `> $null` changes nothing, and no
+  reason is shown.
+- While the daemon is still another version than the window, or its console `haetty.exe` is missing, the tabs above
+  stay empty as before.
+- A release build has not been run with this yet; a debug build linked as a windowed program was.
+
 ## After 0.13.0, on `main`, not released: Ctrl+C ends a program in a tab (Windows)
 
 **Fixed: in a cmd or PowerShell tab Ctrl+C did not end a running program** (`ping -t`, a build, a server). haetty's

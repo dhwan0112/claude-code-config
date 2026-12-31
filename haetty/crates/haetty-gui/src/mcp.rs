@@ -659,25 +659,7 @@ fn shown_line(windows: bool, claude: &Path, args: &[String]) -> String {
     words.join(" ")
 }
 
-fn answer_line() -> Option<String> {
-    let mut line = String::new();
-    match std::io::stdin().read_line(&mut line) {
-        Ok(n) if n > 0 => Some(line),
-        _ => terminal_line(),
-    }
-}
-
-#[cfg(windows)]
-fn terminal_line() -> Option<String> {
-    crate::FROM_TAB_TERMINAL.load(Ordering::Relaxed).then(crate::parent_console_line).flatten()
-}
-
-#[cfg(not(windows))]
-fn terminal_line() -> Option<String> {
-    None
-}
-
-pub fn admin(a: &Admin) -> (String, i32) {
+pub fn admin(a: &Admin, input: &mut dyn BufRead) -> (String, i32) {
     let exe = haetty_proto::product::exe_path();
     let Some(claude) = real_claude() else {
         return ("haetty mcp: no claude on PATH (Claude Code's own command does the registration)".into(), 1);
@@ -690,7 +672,8 @@ pub fn admin(a: &Admin) -> (String, i32) {
     println!("{shown}");
     print!("Enter runs it; anything else or end of input cancels: ");
     let _ = std::io::stdout().flush();
-    if !answer_line().is_some_and(|l| l.trim().is_empty()) {
+    let mut line = String::new();
+    if !input.read_line(&mut line).is_ok_and(|n| n > 0 && line.trim().is_empty()) {
         return ("cancelled".into(), 1);
     }
     match std::process::Command::new(&claude).args(&args).status() {

@@ -557,9 +557,8 @@ impl Win {
     }
 
     fn offer_install(&mut self, host: &str) {
-        let me = std::env::current_exe().map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|_| "haetty".into());
         let spec = TabSpec {
-            program: me,
+            program: crate::asks::tab_program(),
             args: vec!["remote".into(), "install".into(), host.to_string()],
             ..TabSpec::default()
         };

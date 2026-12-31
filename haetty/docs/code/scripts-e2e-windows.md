@@ -1260,6 +1260,32 @@ pwsh -File tabwidth.ps1 -Exe C:\...\haetty.exe
      checks on the edge and one positive check on free title-bar space, all reported as `INFO` skips because
      `Decorations::Integrated` maps to `Native` on Windows and those log lines are never written).
 
+### `scripts/e2e/windows/tab-programs.ps1`
+
+The three tabs in which the window runs haetty itself, on a quiet desktop: `haetty remote install` (Enter on a host of
+another version), `haetty task new --host` (the palette) and `haetty transfer --ask` (`t` on a failed transfer).
+
+```text
+$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File tab-programs.ps1 -From C:\...\update-test
+```
+
+- `-From` holds `haetty-0.90.1.exe` (`--features update-test`, commit `bbbbbbbbbbbb`), `haetty-headless.exe` and
+  `fake_release_server.exe`; without them `SKIP`, exit 0. Only a windowed program shows the fault, so a debug build is
+  linked with `cargo rustc -p haetty-gui --bin haetty --features update-test -- -C debug-assertions=off`.
+- `ssh.exe` and `scp.exe` on the isolated `PATH` are one fake that answers by the command it is given, asks its
+  password on `CONIN$`, and notes in `ran.log` which step ran and how long the password was, never what was typed.
+  The script refuses to go on if another `ssh.exe` comes first or a `tailscale.exe` is found. Nothing is on the network
+  except the release server on localhost.
+- A tab is read with `haetty screen` (`observe-new-tabs = true`).
+- In the first tab's cmd, `haetty remote check`, `handoff --host` and `wait worker --host` are typed twice: as they are,
+  where the password must be asked and read in the tab, and with `< NUL`, where nothing may be asked in the tab and no
+  answer taken. `remote check` must then end by itself; the other two wait at a hidden question (a known problem), so
+  the script ends their fake ssh by its process handle.
+- At its end the script checks that no program of its run is left, the release server included.
+- The last part points `bin\haetty.path` at another program, then removes the console `haetty.exe`: the tabs must stay
+  empty, start no install, take no answer and show no message box (visible windows of other processes on the quiet
+  desktop are counted). A console program skips this part with `INFO`.
+
 ### `scripts/e2e/windows/tab-ctrl-c.ps1`
 
 Ctrl+C in a tab of a daemon that the window started, on a quiet desktop. A test that starts `haetty daemon` itself does
