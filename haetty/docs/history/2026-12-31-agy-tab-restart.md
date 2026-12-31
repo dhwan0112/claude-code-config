@@ -207,10 +207,11 @@ It leaves open:
 
 - An `agy --conversation X` typed into a shell comes back as `agy --continue`: held open by a test until the
   person's check 43.
-- A window that closes between a tab's restore and agy's first report saves the tab without the id (as it saved a
-  restored tab without `--continue` before).
-- A session that the window attaches to again has lost which id haetty added: if its agy ends before it reports, the
-  words stay in its saved arguments.
+- A shell tab that was restored with `agy --continue` typed into it and is saved before that agy reports is saved
+  as a plain shell tab, as before this section. It is not held like the agy tab below: a line typed into a shell may
+  have failed, and a row that kept saying agy would type it again at every start.
+- A session taken back by hand (the sidebar, the session list, the fleet) has no row beside it, so an id haetty
+  added to it stays in its arguments as the person's until agy reports.
 - No test covers the lines of `open_saved`, `saved_tab` and the block that takes over a mark and an activity that
   call the tested functions; they need a whole window (the person's check 43).
 
@@ -228,6 +229,30 @@ Checks for these three commits (Windows 11, x86_64-pc-windows-gnu; each commit's
   `x86_64-unknown-linux-gnu`) of `haetty-proto`, `haetty-cc` and `haetty-daemon` rc 0; `check-docs.py` 0 problems;
   the pre-commit hook with the files staged, before each commit.
 - Not run: Linux; the workspace suite and the window's integration tests on these commits; any window; any agy.
+
+### The restored id is held until agy's first report (after the independent read, 2026-12-31)
+
+The first push of this section had a hole wider than the limit it named. `open_saved` saves the set right after it
+opens a tab, and at that moment the new agy has reported nothing: the agent column was empty, the conversation
+column was empty, and the id was taken out of the arguments because haetty had added it. The row on disk was a plain
+`agy`. Restoring a set and starting the window again without typing anything into that tab lost the conversation;
+closing the window in that time did too. A window that took the still running session back had the same loss the
+other way round: it no longer knew that the id in the session's arguments was haetty's, saved it as the person's,
+and saved no agent column.
+
+- `tabsets::AgentRestored` holds what a restore added to a tab: the id, and whether agy's first mark is still
+  awaited. While it is awaited, the tab's two columns are `agy` and that id, so the row saved is the row the tab was
+  restored from. A test restores a row, saves it with nothing reported, compares the two rows, and restores again.
+- The first mark of a program in the tab ends the wait; from then on the reported id stands, as before. The id that
+  was added stays out of the saved arguments for the tab's whole life, as before.
+- A window that takes a running session back for a saved row (`restore_attached_agents`, beside the widths) holds
+  the row's id the same way when the session's arguments name exactly that id. A session started on another id is
+  left alone: those words are the person's.
+- A tab whose agy has ended holds nothing: an agy that had ended is not continued.
+- Not changed: what a restore runs, the pairing, the already-open check, and shell tabs.
+
+Checks: in the commit message. Not covered by a test: the three lines that set, end and use the hold in
+`open_saved`, the poll block and `saved_tab`; the tab's own function is.
 
 ## Not done
 

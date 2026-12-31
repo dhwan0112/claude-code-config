@@ -220,7 +220,7 @@ struct Tab {
     desktop: Option<app_desktop::DeskTab>,
     program_mark: Option<haetty_proto::wire::ProgramMark>,
     agent_track: tabsets::AgentTrack,
-    agent_added: Option<String>,
+    agent_restored: tabsets::AgentRestored,
     activity: Option<haetty_proto::wire::ProgramActivity>,
 }
 
@@ -271,7 +271,7 @@ impl Tab {
             desktop: None,
             program_mark: None,
             agent_track: Default::default(),
-            agent_added: None,
+            agent_restored: Default::default(),
             activity: None,
         }
     }
@@ -343,7 +343,11 @@ impl Tab {
     }
 
     fn agent_columns(&self) -> (String, String) {
-        tabsets::agent_columns(self.agent_track, self.program_mark(), self.activity.as_ref())
+        let reported = tabsets::agent_columns(self.agent_track, self.program_mark(), self.activity.as_ref());
+        if self.exited.is_some() {
+            return reported;
+        }
+        self.agent_restored.columns(reported)
     }
 
     fn conversation(&self) -> Option<String> {
@@ -1069,6 +1073,7 @@ impl Win {
             }
         }
         self.restore_attached_widths(&plan.tabs, &plan.live);
+        self.restore_attached_agents(&plan.tabs, &plan.live);
         let reopened = self.open_saved(&missing);
         if self.tabs.is_empty() {
             self.open_tab(None)?;
@@ -1608,7 +1613,7 @@ impl Win {
                 log::info!("tab set: agy's conversation of {:?} is already open; skipped", t.name);
                 continue;
             };
-            let added = tabsets::added_conversation(t, self.programs).filter(|_| !open);
+            let restored = tabsets::AgentRestored::opened(t, self.programs);
             let spec = TabSpec {
                 program: t.program.clone(),
                 args,
@@ -1621,9 +1626,9 @@ impl Win {
             match self.open_spec(spec) {
                 Ok(()) => {
                     n += 1;
-                    if added.is_some() && self.tabs.len() > before {
+                    if restored.is_some() && self.tabs.len() > before {
                         if let Some(x) = self.tabs.last_mut() {
-                            x.agent_added = added;
+                            x.agent_restored = restored;
                         }
                         self.save_last();
                     }
@@ -1646,8 +1651,7 @@ impl Win {
     fn saved_tab(&self, i: usize) -> SavedTab {
         let t = &self.tabs[i];
         let (agent, conversation) = t.agent_columns();
-        let own: Vec<&str> =
-            [conversation.as_str()].into_iter().chain(t.agent_added.as_deref()).filter(|c| !c.is_empty()).collect();
+        let own = t.agent_restored.own(&conversation);
         let args = tabsets::saved_args_but(&t.spec.program, &t.spec.args, self.programs, &own);
         SavedTab {
             name: t.custom_name.clone().unwrap_or_else(|| {
@@ -2788,6 +2792,9 @@ impl Win {
             }
             self.recompose();
             self.tabs[i].agent_track = self.tabs[i].agent_track.step(before, after).0;
+        }
+        if program.is_some() {
+            self.tabs[i].agent_restored.reported();
         }
         if agent_columns != self.tabs[i].agent_columns() {
             self.save_last();
@@ -5183,6 +5190,25 @@ mod tests {
         assert_eq!(agy.conversation().as_deref(), Some("c1"), "what the already-open check asks of the window's tabs");
         agy.exited = Some(None);
         assert_eq!((agy.agent_columns(), agy.conversation()), ((String::new(), String::new()), None));
+        let row = crate::tabsets::SavedTab {
+            program: "agy".into(),
+            agent: "agy".into(),
+            conversation: "c-1".into(),
+            ..Default::default()
+        };
+        let mut back = tab("agy", None);
+        back.spec.args = vec!["--conversation".into(), "c-1".into()];
+        back.agent_restored = crate::tabsets::AgentRestored::opened(&row, true);
+        assert_eq!(
+            back.agent_columns(),
+            ("agy".to_string(), "c-1".to_string()),
+            "a restored agy tab that has not reported yet is saved with the id it was restored with"
+        );
+        back.agent_restored.reported();
+        assert_eq!(back.agent_columns(), (String::new(), String::new()), "after the first mark: what is reported");
+        back.agent_restored = crate::tabsets::AgentRestored::opened(&row, true);
+        back.exited = Some(None);
+        assert_eq!(back.agent_columns(), (String::new(), String::new()), "an agy that ended holds nothing");
         let mut gone = tab("zsh", Some(ProgramKind::Codex));
         gone.activity = Some(ProgramActivity { commands: vec!["ls".into()], ..Default::default() });
         gone.exited = Some(Some(0));

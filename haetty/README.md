@@ -1071,8 +1071,8 @@ continue the same conversation, as do two agy tabs for which the hooks gave no i
 conversation started elsewhere after it; an agy that a script of yours started in a shell tab and that still runs
 when the tab is saved gets `agy --continue` typed into that shell later; a tab you started as `agy -c` yourself
 comes back as plain `agy` when haetty saw no agy in it at the save (the words that continue are haetty's to add with
-`programs = on`); a window that closes in the moment between a tab's restore and agy's first report saves that tab
-without the id, and it starts as plain `agy` the next time; and a tab on another machine is not continued.
+`programs = on`); and a tab on another machine is not continued. A restored agy tab keeps its conversation's id in
+the saved set also before its agy has reported anything.
 
 #### Codex
 

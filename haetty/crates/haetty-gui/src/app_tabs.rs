@@ -166,6 +166,16 @@ impl Win {
         }
     }
 
+    pub(super) fn restore_attached_agents(&mut self, previous: &[SavedTab], live: &[SessionInfo]) {
+        let programs = self.programs;
+        for (t, m) in previous.iter().zip(tabsets::matched(previous, live)) {
+            let Some(s) = m.and_then(|id| live.iter().find(|s| s.id == id)) else { continue };
+            if let Some(x) = self.tabs.iter_mut().find(|x| x.session.id == s.id) {
+                x.agent_restored = tabsets::AgentRestored::attached(t, programs, s);
+            }
+        }
+    }
+
     fn row_widths(&self, slot: Option<usize>) -> &[usize] {
         match slot {
             None => self.window_widths(),

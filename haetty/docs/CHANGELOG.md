@@ -32,8 +32,10 @@ it on to the window and into the session list, where it goes exactly as far as a
 - An id-less `SessionStart` forgets the id held for the tab, so a new agy whose id is not known does not continue
   the conversation of the agy before it.
 - Known limits: not checked with a real agy (the person's check 43): if agy does not take the id, the tab shows
-  agy's own message and comes back as plain `agy` the next time. A window that closes in the moment between a tab's
-  restore and agy's first report saves that tab without the id.
+  agy's own message and comes back as plain `agy` the next time.
+- A restored agy tab is saved as the row it came from until its agy reports for the first time, also in a window
+  that takes the running session back. (As first pushed, the save right after the restore wrote a plain `agy` row,
+  so a second start with nothing typed into the tab lost the conversation.)
 
 - A tab whose program is `agy` starts as `agy ARGS --continue`: the arguments it was started with, without an earlier
   `-c` or `--continue`, without `--new-project` and without its first

@@ -373,6 +373,44 @@ pub fn added_conversation(t: &SavedTab, programs: bool) -> Option<String> {
     (as_arguments && haetty_cc::programs::agy::valid_conversation(&t.conversation)).then(|| t.conversation.clone())
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct AgentRestored {
+    added: Option<String>,
+    waits: bool,
+}
+
+impl AgentRestored {
+    pub fn opened(t: &SavedTab, programs: bool) -> AgentRestored {
+        let added = added_conversation(t, programs);
+        AgentRestored { waits: added.is_some(), added }
+    }
+
+    pub fn attached(t: &SavedTab, programs: bool, s: &SessionInfo) -> AgentRestored {
+        let named = conversation_now("", &s.program, &s.args);
+        let added = added_conversation(t, programs).filter(|id| named.as_ref() == Some(id));
+        AgentRestored { waits: added.is_some(), added }
+    }
+
+    pub fn reported(&mut self) {
+        self.waits = false;
+    }
+
+    pub fn is_some(&self) -> bool {
+        self.added.is_some()
+    }
+
+    pub fn columns(&self, reported: (String, String)) -> (String, String) {
+        match &self.added {
+            Some(id) if self.waits => (ProgramKind::Agy.name().to_string(), id.clone()),
+            _ => reported,
+        }
+    }
+
+    pub fn own<'a>(&'a self, conversation: &'a str) -> Vec<&'a str> {
+        [conversation].into_iter().chain(self.added.as_deref()).filter(|c| !c.is_empty()).collect()
+    }
+}
+
 pub fn conversation_open(t: &SavedTab, programs: bool, live: &[SessionInfo], own: &[String]) -> bool {
     !t.conversation.is_empty()
         && agent_resume(t, programs, true).is_some()
@@ -1466,6 +1504,60 @@ mod tests {
                 "{shell}: the column changes nothing that is run"
             );
         }
+    }
+
+    #[test]
+    fn a_restored_agy_tab_that_has_not_reported_yet_is_saved_as_the_row_it_came_from() {
+        let none = || (String::new(), String::new());
+        let words = |w: &[&str]| w.iter().map(|a| a.to_string()).collect::<Vec<_>>();
+        let row = agy_on("agy", &["--mode", "plan"], "c-1");
+        let saved = |spec: &[String], restored: &AgentRestored, reported: (String, String)| {
+            let (agent, conversation) = restored.columns(reported);
+            let args = saved_args_but("agy", spec, true, &restored.own(&conversation));
+            SavedTab { args, agent, conversation, ..row.clone() }
+        };
+        let (spec, line) = with_agent_unless_open(&row, true, true, false, row.args.clone(), None).unwrap();
+        assert_eq!((spec.clone(), line), (words(&["--mode", "plan", "--conversation", "c-1"]), None));
+
+        let mut restored = AgentRestored::opened(&row, true);
+        assert!(restored.is_some());
+        let again = saved(&spec, &restored, none());
+        assert_eq!(again, row, "saved before agy's first report: the row it was restored from");
+        assert_eq!(
+            with_agent_unless_open(&again, true, true, false, again.args.clone(), None).unwrap().0,
+            spec,
+            "and restored once more with nothing typed, it is on the same conversation"
+        );
+
+        let running_spec: Vec<&str> = spec.iter().map(String::as_str).collect();
+        let session = running("s1", "agy", &running_spec, "");
+        let attached = AgentRestored::attached(&again, true, &session);
+        assert_eq!(attached, restored, "a window that takes the running session back knows the id as haetty's");
+        assert_eq!(saved(&spec, &attached, none()), row);
+
+        restored.reported();
+        let moved = saved(&spec, &restored, ("agy".to_string(), "c-2".to_string()));
+        assert_eq!(
+            (moved.agent.as_str(), moved.conversation.as_str(), moved.args.clone()),
+            ("agy", "c-2", row.args.clone()),
+            "after the first report the reported id stands, and the added one is still not the person's"
+        );
+        let ended = saved(&spec, &restored, none());
+        assert_eq!((ended.agent.as_str(), ended.conversation.as_str(), ended.args), ("", "", row.args.clone()));
+
+        let other = running("s1", "agy", &["--mode", "plan", "--conversation", "c-9"], "");
+        let person = AgentRestored::attached(&again, true, &other);
+        assert_eq!(person, AgentRestored::default(), "a session started on another id: nothing was added");
+        let kept = saved(&other.args, &person, none());
+        assert_eq!((kept.agent.as_str(), kept.args), ("", other.args.clone()), "its words stay the person's");
+        assert_eq!(AgentRestored::attached(&again, false, &session), AgentRestored::default(), "programs off");
+        assert_eq!(AgentRestored::opened(&row, false), AgentRestored::default());
+        assert_eq!(
+            AgentRestored::opened(&agy_on("bash", &[], "c-1"), true),
+            AgentRestored::default(),
+            "a shell tab gets no id from haetty, so it holds none"
+        );
+        assert_eq!(AgentRestored::opened(&agy_tab("agy", &[]), true), AgentRestored::default(), "no id in the row");
     }
 
     #[test]
