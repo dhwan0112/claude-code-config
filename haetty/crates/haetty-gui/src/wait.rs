@@ -99,9 +99,14 @@ pub(crate) fn pid_ended(pid: u32) -> Result<bool, String> {
     }
 }
 
-#[cfg(all(not(windows), not(target_os = "linux")))]
+#[cfg(target_os = "macos")]
+pub(crate) fn pid_ended(pid: u32) -> Result<bool, String> {
+    Ok(haetty_pty::macproc::ended(pid))
+}
+
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
 pub(crate) fn pid_ended(_pid: u32) -> Result<bool, String> {
-    Err("haetty wait pid is supported on Linux and Windows only".into())
+    Err("haetty wait pid is supported on Linux, macOS and Windows only".into())
 }
 
 pub(crate) struct PidWatch {
