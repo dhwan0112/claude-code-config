@@ -103,7 +103,15 @@ fn guard() -> &'static Guard {
             }
             None => std::env::temp_dir(),
         };
-        let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
+        #[cfg(target_os = "macos")]
+        let base = std::fs::create_dir_all(&base).and_then(|()| std::fs::canonicalize(&base)).unwrap_or(base);
+        let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| {
+            if cfg!(target_os = "macos") {
+                d.as_secs().into()
+            } else {
+                d.as_nanos()
+            }
+        });
         let root = base.join(format!("haetty-test-{}-{stamp}", std::process::id()));
         if let Some(p) = protected.iter().find(|d| inside(&root, d)) {
             panic!(
