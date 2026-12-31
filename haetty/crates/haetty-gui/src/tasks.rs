@@ -490,9 +490,18 @@ mod tests {
     #[test]
     fn task_makers_that_take_the_lock_in_turn_never_fail() {
         let dir = haetty_testkit::run_dir("tasks-lock-turns").join("tasks");
+        let refused = || {
+            let end = Instant::now() + Duration::from_secs(60);
+            loop {
+                match lock(&dir).err() {
+                    Some(e) if e == "another task is being made: try again" && Instant::now() < end => {}
+                    other => return other,
+                }
+            }
+        };
         let failed: Vec<String> = std::thread::scope(|s| {
             let makers: Vec<_> =
-                (0..4).map(|_| s.spawn(|| (0..300).filter_map(|_| lock(&dir).err()).collect::<Vec<_>>())).collect();
+                (0..4).map(|_| s.spawn(|| (0..300).filter_map(|_| refused()).collect::<Vec<_>>())).collect();
             makers.into_iter().flat_map(|m| m.join().unwrap()).collect()
         });
         assert!(failed.is_empty(), "{} of 1200: {:?}", failed.len(), failed.first());

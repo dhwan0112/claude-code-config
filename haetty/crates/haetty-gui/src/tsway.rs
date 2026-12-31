@@ -263,9 +263,11 @@ mod tests {
 
     #[test]
     fn nothing_listening_or_no_answer_is_no_answer() {
-        let (l, t) = listening();
-        drop(l);
-        assert!(matches!(connect(&t), Err(Failure::NoAnswer(_))));
+        let (taken, t) = listening();
+        let nobody = Target { addr: addr("127.0.0.2"), ..t };
+        let got = connect(&nobody).err();
+        assert!(matches!(got, Some(Failure::NoAnswer(_))), "{got:?}");
+        drop(taken);
         let (l, t) = listening();
         let started = std::time::Instant::now();
         let h = std::thread::spawn(move || {
