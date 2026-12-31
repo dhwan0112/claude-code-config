@@ -711,6 +711,35 @@ mod windows_tests {
     }
 
     #[test]
+    fn a_switch_that_windows_refuses_after_the_old_junction_moved_puts_it_back() {
+        use std::os::windows::fs::OpenOptionsExt;
+        const LIST: u32 = 1;
+        const SHARE_READ: u32 = 1;
+        const OPEN_THE_JUNCTION_ITSELF: u32 = 0x0220_0000;
+        let (opt, link) = two_versions("layout-switch-refused");
+        let tmp = opt.join("current.new.test");
+        junction::create(&opt.join("0.2.0-bbbbbbbbbbbb"), &tmp).unwrap();
+        let mut open = std::fs::OpenOptions::new();
+        let held =
+            open.access_mode(LIST).share_mode(SHARE_READ).custom_flags(OPEN_THE_JUNCTION_ITSELF).open(&tmp).unwrap();
+        let moved = std::cell::RefCell::new(vec![]);
+        let rename = |from: &Path, to: &Path| {
+            let r = std::fs::rename(from, to);
+            if r.is_ok() {
+                moved.borrow_mut().push((from == link, to == link));
+            }
+            r
+        };
+        switch_junction(&tmp, &link, rename).unwrap_err();
+        assert_eq!(*moved.borrow(), [(true, false), (false, true)], "the old one went aside and came back");
+        assert_eq!(active(&link).as_deref(), Some("0.1.0-aaaaaaaaaaaa"), "{:?}", beside(&opt));
+        drop(held);
+        assert_eq!(switch_junction(&tmp, &link, |a, b| std::fs::rename(a, b)), Ok(()));
+        assert_eq!(active(&link).as_deref(), Some("0.2.0-bbbbbbbbbbbb"));
+        assert_eq!(beside(&opt), ["0.1.0-aaaaaaaaaaaa", "0.2.0-bbbbbbbbbbbb", "current"]);
+    }
+
+    #[test]
     fn a_switch_waits_for_a_reader_that_holds_the_new_junction_for_a_moment() {
         let (opt, link) = two_versions("layout-switch-waits");
         let tmp = opt.join("current.new.test");

@@ -203,7 +203,7 @@ function Start-Seed([string]$Version) {
     $script:Windows.Add($p)
     $p
 }
-function Refused-Switch {
+function Refused-First-Rename {
     $hold = [HaettyTestHold]::Junction("$OPT\current")
     if ($hold.IsInvalid) { Bad "hold current" "not opened"; return $false }
     try {
@@ -211,8 +211,8 @@ function Refused-Switch {
         Updates-Row 3; Keys "{ENTER}"
         $line = Install-Line $n
     } finally { $hold.Dispose() }
-    if ($line -match "update install: not installed: ") { Ok "with current held by another program the switch is refused and said so" } else { Bad "refused switch" $line }
-    if ((Active) -eq "0.90.0-aaaaaaaaaaaa" -and (Version-Of $LINK) -match "0\.90\.0 " -and -not (Beside)) { Ok "after it current still starts 0.90.0, and nothing is left beside it" } else { Bad "after the refused switch" "$(Active) beside: $(Beside)" }
+    if ($line -match "update install: not installed: ") { Ok "with current held by another program its first rename is refused, and the panel says not installed" } else { Bad "refused first rename" $line }
+    if ((Active) -eq "0.90.0-aaaaaaaaaaaa" -and (Version-Of $LINK) -match "0\.90\.0 " -and -not (Beside)) { Ok "after that refusal current still starts 0.90.0, and nothing is left beside it" } else { Bad "after the refused first rename" "$(Active) beside: $(Beside)" }
     Keys "{ESC}"
     $line -match "update install: not installed: "
 }
@@ -222,7 +222,7 @@ function Form-A {
     $first = $script:Gui
     if (Wait-Log "update check: 0.90.1 available") { Ok "the check found 0.90.1 (the window's own check, 1.5 s after the start)" } else { Bad "check" (Last-Log "update check"); return }
     $seed = Start-Seed $Seeds[0]
-    [void](Refused-Switch)
+    [void](Refused-First-Rename)
     $n = Count-Log "update install: "
     Updates-Row 3; Keys "{ENTER}"
     $line = Install-Line $n

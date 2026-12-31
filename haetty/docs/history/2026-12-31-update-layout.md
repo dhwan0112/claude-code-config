@@ -23,7 +23,7 @@ local branch on `main` `1732a6e9`; the push waits for the person's answer to ite
   leftovers at its next call. A version that is in use stays, with a line in the log.
 - `prune` takes a list of names to keep; `install` gives it both. `haetty install-layout prune`, which no script calls,
   now reads `pending` and gives it `previous` (found by the independent reader).
-- `update.ps1` has the two cases it did not pass through: a switch that is refused and tried again, and a clean-up with
+- `update.ps1` has two more cases: a switch whose first rename is refused and that is tried again, and a clean-up with
   versions to remove, one of them running.
 
 ## Order of deletion on Windows, measured
@@ -44,17 +44,18 @@ target, and `install` would have taken it as already there.
 - Merged with `windows/2026-12-31-update-start-count` and the fix on top of it (`110854f1`; only the CHANGELOG conflicts):
   the `haetty-update` and `updater::` tests and `update_paths` pass; the `layout::` tests pass 20 times in a row.
 
+`update.ps1` as a whole at `c15c1c3f` (two update-test debug builds, linked as windowed programs, symbols stripped, on a
+desktop of its own): 33 passed, 0 failed. A window started through `current` installed, switched, restarted and rolled
+back. What its refused case sees is that nothing is left beside `current` after the first rename was refused, and that the
+same window then installs. Putting the old junction back after it had moved is in the unit tests only, with real
+junctions: one test makes up the refusal, in the other Windows refuses because the new junction is held open.
+
 ## Not checked
 
 - Linux: only compiled. Clippy of `haetty-update` with its tests for `x86_64-unknown-linux-gnu` is clean, the `/proc`
   branch among it; no test ran there.
 - When putting the old junction back fails too, there is no `current` and nothing repairs it; the CHANGELOG says what to
   type.
-- `update.ps1` with the new cases was not run here. Its new helpers were, without a window, with `install-layout` in a
-  test folder: `current` held open refuses the switch and leaves everything as it was, a running old version stays whole
-  at a prune, and it goes at the next one after it has ended.
-- A switch made by a haetty that itself runs through `current`: the old code removed the junction there, the new one
-  renames it. `update.ps1` does this.
 - A real update with a running daemon of an old version was not seen; the tests use version folders in the test folder
   and a copy of the system's shell as the running program.
 - A leftover `current.new.PID` or `current.old.PID` of another process is not removed. It is no version and does no harm.
