@@ -19,6 +19,7 @@ A daemon client. `RemoteSession` has the shape of `haetty_core::Session` (the sa
 
 - Frames arrive on a reader thread and are applied to a mirror of the screen; the first frame after the last `snapshot()` becomes a `Wakeup`. `snapshot()` returns the mirror and asks the daemon for the next frame (`NextFrame`), which is the backpressure.
 - `Client::connect` returns `NotRunning` when nobody listens; `connect_with` takes a dial timeout (hooks use a short one); `connect_or_spawn` starts a detached daemon (`<exe> daemon`) when none runs; `over` says hello over a connection made elsewhere; `connect_command` speaks through a command's standard input and output (`ssh … HOST haetty bridge`, design/14 §14.4) and ends the child by its PID when the client goes.
+- `Client::query` only sends and never waits for a call that waits for its answer (those hold the lock `request`); all numbers come from one atomic counter.
 - `is_lost` is set before the sessions' `Exited` events are sent. `heard` is when the daemon last sent anything.
 - `ping` asks for the session list without waiting: its answer only shows the link is alive (design/14 §14.8, decision 4). Answers nobody waited for are dropped first.
 - `query` (stage R3) sends without waiting; the answer comes to the callback set with `on_answer`, which runs on the reader thread. Before `on_answer` is set, answers wait among the replies. `ask` waits for the answer (tests and the command line).
