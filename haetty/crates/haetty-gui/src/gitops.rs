@@ -297,6 +297,7 @@ mod tests {
     #[test]
     fn a_conflicting_merge_stays_open_and_abort_restores_everything() {
         let Some(r) = clashing("g3o-merge-abort") else { return };
+        assert!(sh(&r, &["config", "core.autocrlf", "false"]));
         let before = rev(&r, "HEAD");
         let file = std::fs::read_to_string(r.join("f.txt")).unwrap();
         assert_eq!(merge(&r, "side"), Outcome::Conflicts(1));
@@ -326,6 +327,7 @@ mod tests {
     #[test]
     fn a_conflicting_rebase_stays_open_and_abort_restores_the_branch() {
         let Some(r) = clashing("g3o-rebase-abort") else { return };
+        assert!(sh(&r, &["config", "core.autocrlf", "false"]));
         assert!(sh(&r, &["checkout", "-q", "side"]));
         let before = rev(&r, "HEAD");
         assert_eq!(rebase(&r, "main"), Outcome::Conflicts(1));
@@ -353,6 +355,17 @@ mod tests {
     }
 
     #[test]
+    fn a_refused_merge_gives_its_reason_and_not_git_s_line_end_warning() {
+        let Some(r) = clashing("g3o-dirty-autocrlf") else { return };
+        assert!(sh(&r, &["config", "core.autocrlf", "true"]));
+        put(&r, "f.txt", "one\nLOCAL\nthree\n");
+        match merge(&r, "side") {
+            Outcome::Refused(m) => assert!(m.contains("local changes") && !m.contains("warning"), "{m}"),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
     fn a_merge_over_local_changes_is_refused_with_gits_line_and_nothing_stays_open() {
         let Some(r) = clashing("g3o-dirty") else { return };
         put(&r, "f.txt", "one\nLOCAL\nthree\n");
@@ -361,7 +374,8 @@ mod tests {
             other => panic!("{other:?}"),
         }
         assert_eq!(in_progress(&r), None);
-        assert_eq!(std::fs::read_to_string(r.join("f.txt")).unwrap(), "one\nLOCAL\nthree\n");
+        let kept = std::fs::read_to_string(r.join("f.txt")).unwrap();
+        assert_eq!(kept.replace("\r\n", "\n"), "one\nLOCAL\nthree\n");
     }
 
     #[test]

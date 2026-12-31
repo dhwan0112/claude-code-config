@@ -2,7 +2,7 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use haetty_cc::edit::looks_secret;
-use haetty_cc::gitview::{blob_text, run_git_input, worktree_text, Limits};
+use haetty_cc::gitview::{blob_text, run_git, run_git_input, worktree_text, Limits};
 use haetty_cc::similar::TextDiff;
 use haetty_proto::query::{Collected, FileDiff};
 
@@ -48,9 +48,18 @@ pub fn refusal(path: &str, staged: bool, sides: &Sides) -> Option<String> {
         return Some(format!("CRLF in the index: {advice}"));
     }
     if other.contains('\r') {
-        return Some(format!("CRLF in the file: {advice}"));
+        return Some(format!("{CRLF_IN_FILE}: {advice}"));
     }
     None
+}
+
+const CRLF_IN_FILE: &str = "CRLF in the file";
+
+fn git_stores_lf(top: &Path, path: &str, text: &str) -> bool {
+    let deadline = Instant::now() + WRITE;
+    let stored = run_git(top, &["hash-object", "--", path], deadline);
+    let as_lf = run_git_input(top, &["hash-object", "--no-filters", "--stdin"], lf(text).into_bytes(), deadline);
+    matches!((stored, as_lf), (Ok(a), Ok(b)) if !a.is_empty() && a == b)
 }
 
 pub fn texts(top: &Path, path: &str, staged: bool) -> Result<Sides, String> {
@@ -98,7 +107,10 @@ pub fn apply_hunk(top: &Path, path: &str, staged: bool, k: usize) -> Result<(), 
     }
     let sides = texts(top, path, staged)?;
     if let Some(r) = refusal(path, staged, &sides) {
-        return Err(r);
+        let only_ends = !staged && r.starts_with(CRLF_IN_FILE);
+        if !only_ends || !git_stores_lf(top, path, sides.1.as_deref().unwrap_or_default()) {
+            return Err(r);
+        }
     }
     let (before, after) = (sides.0.unwrap_or_default(), sides.1.unwrap_or_default());
     let patch = hunk_patch(path, &before, &after, k).ok_or("no such hunk")?;
@@ -115,7 +127,6 @@ mod tests {
     use super::*;
     use crate::gitrepos;
     use crate::gitview::tests::{repo, sh};
-    use haetty_cc::gitview::run_git;
     use std::path::PathBuf;
 
     fn hunk_count(before: &str, after: &str) -> usize {
@@ -243,6 +254,42 @@ mod tests {
         let e = apply_hunk(&c, "f.txt", false, 0).unwrap_err();
         assert!(e.starts_with("CRLF in the index"), "{e}");
         assert_eq!(cached(&c), "");
+    }
+
+    fn crlf_file(name: &str, autocrlf: &str) -> Option<(PathBuf, String)> {
+        let (b, a) = two_hunks();
+        let r = with_file(name, &b, &a)?;
+        assert!(sh(&r, &["config", "core.autocrlf", autocrlf]));
+        let now = a.replace('\n', "\r\n");
+        std::fs::write(r.join("f.txt"), &now).unwrap();
+        Some((r, now))
+    }
+
+    #[test]
+    fn one_hunk_of_a_crlf_file_is_staged_where_git_stores_lf_anyway() {
+        for (name, autocrlf) in [("gp-autocrlf-true", "true"), ("gp-autocrlf-input", "input")] {
+            let Some((r, now)) = crlf_file(name, autocrlf) else { return };
+            apply_hunk(&r, "f.txt", false, 1).unwrap();
+            let staged = cached(&r);
+            assert!(staged.contains("-line 27\n+twenty-seven\n") && !staged.contains("three"), "{staged}");
+            assert!(!staged.contains('\r'), "{staged:?}");
+            assert_eq!(std::fs::read_to_string(r.join("f.txt")).unwrap(), now, "the file itself stays as it is");
+            apply_hunk(&r, "f.txt", false, 0).unwrap();
+            let index = run_git(&r, &["rev-parse", ":f.txt"], Instant::now() + WRITE).unwrap();
+            assert!(sh(&r, &["add", "f.txt"]));
+            let whole = run_git(&r, &["rev-parse", ":f.txt"], Instant::now() + WRITE).unwrap();
+            assert_eq!(index, whole, "both hunks one by one store what the whole file does");
+        }
+    }
+
+    #[test]
+    fn one_hunk_of_a_crlf_file_is_refused_where_git_would_store_the_crlf() {
+        let Some((r, _)) = crlf_file("gp-autocrlf-false", "false") else { return };
+        assert_eq!(apply_hunk(&r, "f.txt", false, 1).unwrap_err(), "CRLF in the file: stage the whole file: Space");
+        assert_eq!(cached(&r), "");
+        std::fs::write(r.join(".gitattributes"), "*.txt text=auto\n").unwrap();
+        apply_hunk(&r, "f.txt", false, 1).unwrap();
+        assert!(cached(&r).contains("+twenty-seven\n"));
     }
 
     #[test]

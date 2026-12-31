@@ -1,5 +1,15 @@
 # Changelog
 
+## After 0.13.0, on `windows/2026-12-31-git-autocrlf`, not on `main`: the Git screen with `core.autocrlf=true`
+
+Git for Windows sets `core.autocrlf=true` unless you choose otherwise when you install it. With it:
+
+- **Fixed:** one hunk of a file with CRLF line ends can be staged. It was always refused with "CRLF in the file: stage
+  the whole file: Space", although git stores such a file with LF anyway. Where git would store the CRLF
+  (`core.autocrlf=false`), and where the index holds CRLF, it is still refused.
+- **Fixed:** a merge, a rebase or another git command that is refused shows git's reason. If git first warned about line
+  ends ("LF will be replaced by CRLF"), only that warning was shown.
+
 ## After 0.13.0, on `main`, not released: Backspace inside a Hangul syllable (Windows)
 
 **Fixed: a key the IME took was also sent to the program** (the person's report of 2026-12-29: "백스페이스도 조금 이상함

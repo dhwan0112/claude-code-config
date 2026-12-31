@@ -82,8 +82,9 @@ fn git_env(
     let err_reader = child.stderr.take().map(|mut e| {
         std::thread::spawn(move || {
             let mut b = vec![];
-            let _ = e.by_ref().take(4096).read_to_end(&mut b);
-            String::from_utf8_lossy(&b).lines().next().unwrap_or_default().trim().to_string()
+            let _ = e.by_ref().take(ERRORS).read_to_end(&mut b);
+            let _ = std::io::copy(&mut e, &mut std::io::sink());
+            reason(&String::from_utf8_lossy(&b))
         })
     });
     let (tx, rx) = std::sync::mpsc::channel();
@@ -109,6 +110,15 @@ fn git_env(
         Ok(Ok(_)) if !status.success() => Err(format!("git {word} failed ({status})")),
         Ok(Ok(b)) => Ok(b),
     }
+}
+
+const ERRORS: u64 = 1 << 20;
+
+fn reason(errors: &str) -> String {
+    let lines = || errors.lines().map(str::trim).filter(|l| !l.is_empty());
+    let aside = ["warning:", "The file will have its original line endings"];
+    let told = lines().find(|l| !aside.iter().any(|a| l.starts_with(a)));
+    told.or_else(|| lines().next()).unwrap_or_default().to_string()
 }
 
 fn subcommand<'a>(args: &[&'a str]) -> &'a str {
@@ -526,6 +536,19 @@ mod tests {
     fn write(p: &Path, s: &str) {
         std::fs::create_dir_all(p.parent().unwrap()).unwrap();
         std::fs::write(p, s).unwrap();
+    }
+
+    #[test]
+    fn the_reason_is_git_s_first_line_that_is_no_warning() {
+        let crlf = "warning: in the working copy of 'f', LF will be replaced by CRLF the next time Git touches it\n";
+        let why = "error: Your local changes to the following files would be overwritten by merge:";
+        assert_eq!(reason(&format!("{crlf}{why}\n\tf\nAborting\n")), why);
+        assert_eq!(reason(&format!("{}{why}\n", crlf.repeat(60))), why, "past the first 4096 bytes");
+        let older = "warning: LF will be replaced by CRLF in f.\nThe file will have its original line endings in your working directory\n";
+        assert_eq!(reason(&format!("{older}{why}\n")), why);
+        assert_eq!(reason(crlf), crlf.trim(), "a warning is better than nothing");
+        assert_eq!(reason("fatal: x\nwarning: y\n"), "fatal: x");
+        assert_eq!(reason(""), "");
     }
 
     #[test]
