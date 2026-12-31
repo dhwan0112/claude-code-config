@@ -143,17 +143,72 @@ fn set_read_only(p: &Path, ro: bool) -> std::io::Result<()> {
     }
 }
 
+const REMOVED: &str = ".removed";
+
 pub fn remove_version(opt: &Path, name: &str) -> std::io::Result<()> {
     let dir = opt.join(name);
     if !dir.exists() {
         return Ok(());
     }
-    let _ = set_read_only(&dir, false);
-    for e in std::fs::read_dir(&dir)? {
+    if name.starts_with('.') {
+        return remove_folder(&dir);
+    }
+    if in_use(&dir) {
+        return Err(std::io::Error::new(std::io::ErrorKind::ResourceBusy, format!("{name} is running")));
+    }
+    let gone = opt.join(format!(".{name}{REMOVED}"));
+    if gone.exists() {
+        remove_folder(&gone)?;
+    }
+    std::fs::rename(&dir, &gone)?;
+    remove_folder(&gone)
+}
+
+fn remove_folder(dir: &Path) -> std::io::Result<()> {
+    let _ = set_read_only(dir, false);
+    for e in std::fs::read_dir(dir)? {
         let p = e?.path();
         let _ = set_read_only(&p, false);
     }
-    std::fs::remove_dir_all(&dir)
+    std::fs::remove_dir_all(dir)
+}
+
+fn finish_removals(opt: &Path) {
+    let Ok(rd) = std::fs::read_dir(opt) else { return };
+    for e in rd.filter_map(|e| e.ok()) {
+        let left = e.file_name().to_str().is_some_and(|n| n.starts_with('.') && n.ends_with(REMOVED));
+        if left && e.file_type().is_ok_and(|k| k.is_dir()) {
+            if let Err(e) = remove_folder(&e.path()) {
+                log::info!("update: {}: not removed yet: {e}", opt.display());
+            }
+        }
+    }
+}
+
+#[cfg(windows)]
+fn in_use(dir: &Path) -> bool {
+    const SHARING_VIOLATION: i32 = 32;
+    [exe_name(), headless_name()].iter().map(|n| dir.join(n)).filter(|p| p.is_file()).any(|p| {
+        let _ = set_read_only(&p, false);
+        let opened = std::fs::OpenOptions::new().write(true).open(&p);
+        let _ = set_read_only(&p, true);
+        opened.is_err_and(|e| e.raw_os_error() == Some(SHARING_VIOLATION))
+    })
+}
+
+#[cfg(target_os = "linux")]
+fn in_use(dir: &Path) -> bool {
+    let Ok(dir) = std::fs::canonicalize(dir) else { return false };
+    std::fs::read_dir("/proc").is_ok_and(|procs| {
+        procs
+            .filter_map(|p| p.ok())
+            .any(|p| std::fs::read_link(p.path().join("exe")).is_ok_and(|e| e.starts_with(&dir)))
+    })
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
+fn in_use(_: &Path) -> bool {
+    false
 }
 
 pub fn installed_text(info: &Installed) -> String {
@@ -206,11 +261,20 @@ pub fn put_version(opt: &Path, name: &str, files: &[(String, Vec<u8>)], info: &I
 
 #[cfg(windows)]
 fn rename_into_place(stage: &Path, dest: &Path) -> std::io::Result<()> {
+    rename_patiently(stage, dest, |from, to| std::fs::rename(from, to))
+}
+
+#[cfg(windows)]
+fn rename_patiently(
+    stage: &Path,
+    dest: &Path,
+    rename: impl Fn(&Path, &Path) -> std::io::Result<()>,
+) -> std::io::Result<()> {
     const ACCESS_DENIED: i32 = 5;
     const SHARING_VIOLATION: i32 = 32;
     let end = std::time::Instant::now() + std::time::Duration::from_secs(2);
     loop {
-        match std::fs::rename(stage, dest) {
+        match rename(stage, dest) {
             Err(e)
                 if matches!(e.raw_os_error(), Some(ACCESS_DENIED | SHARING_VIOLATION))
                     && std::time::Instant::now() < end =>
@@ -255,13 +319,44 @@ pub fn activate(opt: &Path, link: &Path, name: &str) -> Result<Option<String>, S
     }
     #[cfg(windows)]
     {
+        drop_junction(&tmp).map_err(|e| format!("{}: {e}", tmp.display()))?;
         junction::create(&target_dir, &tmp).map_err(|e| format!("{}: {e}", tmp.display()))?;
-        if link.exists() || std::fs::symlink_metadata(link).is_ok() {
-            std::fs::remove_dir(link).map_err(|e| format!("{}: {e}", link.display()))?;
-        }
-        std::fs::rename(&tmp, link).map_err(|e| format!("{}: {e}", link.display()))?;
+        switch_junction(&tmp, link, |from, to| std::fs::rename(from, to))?;
     }
     Ok(prev.filter(|p| p != name))
+}
+
+#[cfg(windows)]
+fn switch_junction(
+    tmp: &Path,
+    link: &Path,
+    rename: impl Fn(&Path, &Path) -> std::io::Result<()>,
+) -> Result<(), String> {
+    let failed = |e: std::io::Error| format!("{}: {e}", link.display());
+    let old =
+        link.with_file_name(format!("{}.old.{}", link.file_name().unwrap().to_string_lossy(), std::process::id()));
+    drop_junction(&old).map_err(failed)?;
+    let had = std::fs::symlink_metadata(link).is_ok();
+    let moved = if had { rename_patiently(link, &old, &rename) } else { Ok(()) };
+    let res = moved.map_err(failed).and_then(|()| {
+        rename_patiently(tmp, link, &rename).map_err(|e| match had.then(|| rename_patiently(&old, link, &rename)) {
+            Some(Err(back)) => format!("{}; {} was not put back: {back}", failed(e), old.display()),
+            _ => failed(e),
+        })
+    });
+    let left = if res.is_ok() { &old } else { tmp };
+    if let Err(e) = drop_junction(left) {
+        log::warn!("update: {}: {e}", left.display());
+    }
+    res
+}
+
+#[cfg(windows)]
+fn drop_junction(p: &Path) -> std::io::Result<()> {
+    if junction::is_junction(p) {
+        std::fs::remove_dir(p)?;
+    }
+    Ok(())
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -305,19 +400,21 @@ pub fn list(opt: &Path, link: &Path) -> Vec<Version> {
     v
 }
 
-pub fn prune(opt: &Path, link: &Path, keep: usize, also: Option<&str>) -> Vec<String> {
+pub fn prune(opt: &Path, link: &Path, keep: usize, also: &[&str]) -> Vec<String> {
+    finish_removals(opt);
     let mut removed = vec![];
     let mut kept = 0;
     for v in list(opt, link) {
-        if v.active || Some(v.name.as_str()) == also {
+        if v.active || also.contains(&v.name.as_str()) {
             continue;
         }
         if kept < keep {
             kept += 1;
             continue;
         }
-        if remove_version(opt, &v.name).is_ok() {
-            removed.push(v.name);
+        match remove_version(opt, &v.name) {
+            Ok(()) => removed.push(v.name),
+            Err(e) => log::info!("update: {} stays: {e}", v.name),
         }
     }
     removed
@@ -510,7 +607,7 @@ mod tests {
             assert!(matches!(detect(&ro.join("haetty"), ""), Form::NoWrite(_)));
         }
         std::fs::set_permissions(&ro, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let removed = prune(&opt, &link, 1, Some("0.3.2-aaaaaaaaaaaa"));
+        let removed = prune(&opt, &link, 1, &["0.3.2-aaaaaaaaaaaa"]);
         let left: Vec<String> = list(&opt, &link).into_iter().map(|v| v.name).collect();
         assert!(left.contains(&"0.3.5-dddddddddddd".to_string()) && left.contains(&"0.3.2-aaaaaaaaaaaa".to_string()));
         assert_eq!(left.len(), 3, "{left:?} (removed {removed:?})");
@@ -568,7 +665,7 @@ mod windows_tests {
         assert_eq!(names(&opt, &link), ["0.3.0-cccccccccccc", "0.2.0-bbbbbbbbbbbb", "0.1.0-aaaaaaaaaaaa"]);
         activate(&opt, &link, "0.1.0-aaaaaaaaaaaa").unwrap();
         assert_eq!(names(&opt, &link), ["0.3.0-cccccccccccc", "0.2.0-bbbbbbbbbbbb", "0.1.0-aaaaaaaaaaaa"]);
-        assert_eq!(prune(&opt, &link, 1, None), ["0.2.0-bbbbbbbbbbbb"]);
+        assert_eq!(prune(&opt, &link, 1, &[]), ["0.2.0-bbbbbbbbbbbb"]);
         assert!(junction::is_junction(&link), "the junction is still there");
         assert_eq!(active(&link).as_deref(), Some("0.1.0-aaaaaaaaaaaa"));
         let exe = opt.join("0.1.0-aaaaaaaaaaaa").join(exe_name());
@@ -576,6 +673,71 @@ mod windows_tests {
         for v in ["0.1.0-aaaaaaaaaaaa", "0.3.0-cccccccccccc"] {
             remove_version(&opt, v).unwrap();
         }
+    }
+
+    fn two_versions(tag: &str) -> (PathBuf, PathBuf) {
+        let opt = haetty_testkit::run_dir(tag).join("Programs").join("haetty");
+        let link = link_of(&opt).unwrap();
+        for v in ["0.1.0-aaaaaaaaaaaa", "0.2.0-bbbbbbbbbbbb"] {
+            put_version(&opt, v, &files(v), &info(v)).unwrap();
+        }
+        activate(&opt, &link, "0.1.0-aaaaaaaaaaaa").unwrap();
+        (opt, link)
+    }
+
+    fn beside(opt: &Path) -> Vec<String> {
+        let mut v: Vec<String> =
+            std::fs::read_dir(opt).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+        v.sort();
+        v
+    }
+
+    #[test]
+    fn a_switch_whose_rename_fails_leaves_current_on_the_version_before() {
+        let (opt, link) = two_versions("layout-switch-fails");
+        let tmp = opt.join("current.new.test");
+        junction::create(&opt.join("0.2.0-bbbbbbbbbbbb"), &tmp).unwrap();
+        let refused = |from: &Path, to: &Path| {
+            if from == tmp {
+                Err(std::io::Error::other("held by another program"))
+            } else {
+                std::fs::rename(from, to)
+            }
+        };
+        let e = switch_junction(&tmp, &link, refused).unwrap_err();
+        assert!(e.contains("held by another program"), "{e}");
+        assert_eq!(active(&link).as_deref(), Some("0.1.0-aaaaaaaaaaaa"), "{:?}", beside(&opt));
+        assert_eq!(beside(&opt), ["0.1.0-aaaaaaaaaaaa", "0.2.0-bbbbbbbbbbbb", "current"]);
+    }
+
+    #[test]
+    fn a_switch_waits_for_a_reader_that_holds_the_new_junction_for_a_moment() {
+        let (opt, link) = two_versions("layout-switch-waits");
+        let tmp = opt.join("current.new.test");
+        junction::create(&opt.join("0.2.0-bbbbbbbbbbbb"), &tmp).unwrap();
+        let left = std::cell::Cell::new(3);
+        let held = |from: &Path, to: &Path| {
+            if from == tmp && left.get() > 0 {
+                left.set(left.get() - 1);
+                return Err(std::io::Error::from_raw_os_error(32));
+            }
+            std::fs::rename(from, to)
+        };
+        assert_eq!(switch_junction(&tmp, &link, held), Ok(()));
+        assert_eq!(active(&link).as_deref(), Some("0.2.0-bbbbbbbbbbbb"));
+        assert_eq!(beside(&opt), ["0.1.0-aaaaaaaaaaaa", "0.2.0-bbbbbbbbbbbb", "current"]);
+    }
+
+    #[test]
+    fn a_junction_left_by_a_failed_switch_does_not_stop_the_next_one() {
+        let (opt, link) = two_versions("layout-switch-again");
+        for left in ["new", "old"] {
+            let left = opt.join(format!("current.{left}.{}", std::process::id()));
+            junction::create(&opt.join("0.1.0-aaaaaaaaaaaa"), &left).unwrap();
+        }
+        assert_eq!(activate(&opt, &link, "0.2.0-bbbbbbbbbbbb"), Ok(Some("0.1.0-aaaaaaaaaaaa".into())));
+        assert_eq!(active(&link).as_deref(), Some("0.2.0-bbbbbbbbbbbb"));
+        assert_eq!(beside(&opt), ["0.1.0-aaaaaaaaaaaa", "0.2.0-bbbbbbbbbbbb", "current"]);
     }
 
     #[test]
@@ -618,6 +780,73 @@ mod windows_tests {
 #[cfg(test)]
 mod version_tests {
     use super::*;
+
+    #[cfg(any(windows, target_os = "linux"))]
+    #[test]
+    fn a_version_whose_program_runs_is_left_whole_and_goes_once_it_has_ended() {
+        let opt = haetty_testkit::run_dir("layout-in-use").join("opt").join("haetty");
+        let link = link_of(&opt).unwrap();
+        let (shell, args) = if cfg!(windows) {
+            (PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join(r"System32\cmd.exe"), ["/d", "/k"])
+        } else {
+            (PathBuf::from("/bin/sh"), ["-c", "read line; exit 0"])
+        };
+        let files = vec![
+            (exe_name().to_string(), std::fs::read(shell).unwrap()),
+            (headless_name().to_string(), b"not a program".to_vec()),
+            ("LICENSE".to_string(), b"MIT".to_vec()),
+        ];
+        let (old, new) = ("0.1.0-aaaaaaaaaaaa", "0.2.0-bbbbbbbbbbbb");
+        let info = Installed { version: old, reference: "test", commit: "0123456789ab", source: "test" };
+        let dir = put_version(&opt, old, &files, &info).unwrap();
+        put(&opt, new);
+        activate(&opt, &link, new).unwrap();
+        let names = |p: &Path| {
+            let mut v: Vec<String> =
+                std::fs::read_dir(p).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+            v.sort();
+            v
+        };
+        let whole = names(&dir);
+        assert_eq!(whole.len(), 4, "{whole:?}");
+        let mut child = haetty_testkit::wait_for("the old version starts", std::time::Duration::from_secs(5), || {
+            std::process::Command::new(dir.join(exe_name()))
+                .args(args)
+                .stdin(std::process::Stdio::piped())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn()
+                .ok()
+        });
+        let removed = prune(&opt, &link, 0, &[]);
+        let left = dir.is_dir().then(|| names(&dir));
+        let locked = std::fs::metadata(dir.join(exe_name())).is_ok_and(|m| m.permissions().readonly());
+        child.kill().unwrap();
+        child.wait().unwrap();
+        assert_eq!((removed, left), (vec![], Some(whole)), "nothing goes while the program runs");
+        assert!(locked, "still read-only");
+        haetty_testkit::wait_until("the old version goes", std::time::Duration::from_secs(5), || {
+            prune(&opt, &link, 0, &[]);
+            !names(&opt).iter().any(|n| n.contains("0.1.0"))
+        });
+        assert_eq!(active(&link).as_deref(), Some(new));
+    }
+
+    #[test]
+    fn what_a_stopped_removal_left_goes_with_the_next_prune() {
+        let opt = haetty_testkit::run_dir("layout-left").join("opt").join("haetty");
+        let link = link_of(&opt).unwrap();
+        put(&opt, "0.2.0-bbbbbbbbbbbb");
+        activate(&opt, &link, "0.2.0-bbbbbbbbbbbb").unwrap();
+        let (left, staged) = (opt.join(".0.1.0-aaaaaaaaaaaa.removed"), opt.join(".0.3.0-cccccccccccc.partial"));
+        for d in [&left, &staged] {
+            std::fs::create_dir(d).unwrap();
+            std::fs::write(d.join("LICENSE"), b"MIT").unwrap();
+        }
+        assert!(prune(&opt, &link, 2, &[]).is_empty(), "not a version");
+        assert!(!left.exists());
+        assert!(staged.is_dir(), "another install may be writing it");
+    }
 
     fn put(opt: &Path, v: &str) {
         let files = vec![(exe_name().to_string(), format!("not a program: {v}").into_bytes())];
@@ -683,7 +912,7 @@ mod version_tests {
         let names: Vec<String> = list(&opt, &link).iter().map(|v| v.name().to_string()).collect();
         assert_eq!(names, ["0.2.0-bbbbbbbbbbbb", "0.1.0-aaaaaaaaaaaa"]);
         assert!(list(&opt, &link).iter().any(|v| v.is_active() && v.name() == "0.1.0-aaaaaaaaaaaa"));
-        assert_eq!(prune(&opt, &link, 0, None), ["0.2.0-bbbbbbbbbbbb"]);
+        assert_eq!(prune(&opt, &link, 0, &[]), ["0.2.0-bbbbbbbbbbbb"]);
         assert!(staging.is_dir(), "a staging folder is not a version to prune");
         assert_eq!(active(&link).as_deref(), Some("0.1.0-aaaaaaaaaaaa"));
         assert_eq!(list(&opt, &link).len(), 1);

@@ -1,5 +1,17 @@
 # Changelog
 
+## After 0.13.0, on `local/2026-12-31-update-layout`, not released: old versions are removed only when nothing runs them
+
+**Fixed: three gaps in how an update switches and removes version folders** (item 139, found by reading; in 0.13.0 and
+before). Installs with version folders only. Record `docs/history/2026-12-31-update-layout.md`.
+- **A version that still runs is no longer removed.** After several updates the clean-up could delete the folder of a
+  version whose daemon or window was still running: on Linux its new sessions then had no Claude Code integration, on
+  Windows part of the folder went and the rest still counted as an installed version. It now stays whole and goes with
+  a later update.
+- **Windows: a switch that fails leaves `current` on the version before.** `current` was removed before the new one was
+  in place, so a refused rename left none, and a second try in the same window was refused as well.
+- **The version a failed update goes back to is no longer removed** by the install that names it.
+
 ## After 0.13.0, on `main`, not released: Backspace inside a Hangul syllable (Windows)
 
 **Fixed: a key the IME took was also sent to the program** (the person's report of 2026-12-29: "백스페이스도 조금 이상함

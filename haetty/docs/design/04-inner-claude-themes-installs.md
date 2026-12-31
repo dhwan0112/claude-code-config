@@ -320,7 +320,7 @@
 - **Install forms** (`haetty_update::layout`, shared with `install-stable.sh` through `haetty install-layout`):
   (a) a version folder and the link — a new read-only folder, `--version` of the new executable must name the
   release's commit, then the link switched atomically; older folders kept (`update-keep`, default 2, plus the
-  rollback target); (b) a single executable — the running file renamed to `<exe>.old`, the new one put in its place
+  rollback target and any version still running); (b) a single executable — the running file renamed to `<exe>.old`, the new one put in its place
   (restored on failure; the `.old` removed at the next start); (c) a dev instance or cargo build and (d) no write
   permission — nothing applied, the reason and the manual way shown.
 - **Restart.** Installing changes nothing running: the window and the daemon keep their version. Restart now saves

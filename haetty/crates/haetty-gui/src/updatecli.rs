@@ -72,7 +72,7 @@ pub fn install_layout(args: &[String]) -> Result<String, String> {
         }
         Some("prune") => {
             let keep: usize = flag(args, "--keep").and_then(|k| k.parse().ok()).unwrap_or(2);
-            let removed = layout::prune(&opt, &link, keep, None);
+            let removed = layout::prune(&opt, &link, keep, &[]);
             Ok(format!("removed: {}", if removed.is_empty() { "nothing".into() } else { removed.join(" ") }))
         }
         _ => Err("usage: haetty install-layout put|activate|list|prune --opt DIR …".into()),
