@@ -23,11 +23,12 @@ fish was not measured; that it switches bracketed paste on is taken from the des
 
 - Only zsh, bash and fish are waited for, by the program's file name. Another program may never switch it on, and would
   then never get the text it gets today.
-- 5 s without it: nothing is typed, because it is not known who would read it. The command is in the status row for
-  15 s instead.
-- A bash with bracketed paste switched off in `.inputrc` therefore gets the hint and not the text. That is a step back
-  for that setting: before, the text was typed. Kept, since haetty cannot tell it from a program that waits for keys;
-  the person may decide otherwise.
+- 5 s without it, in zsh: nothing is typed, because its first-run screen would take it. The command is in the status
+  row for 15 s instead.
+- 5 s without it, in bash or fish: the text is typed as before. Neither has a first-run screen, and a bash whose
+  `.inputrc` switches bracketed paste off never tells its prompt. The first commit of this branch (`5d00a8ca`) gave the
+  hint there too, which made that setting worse than before; the coordinating session decided against it. What is left
+  is that the text comes 5 s later in such a bash.
 - Keys typed during the wait do not cancel it: `q` in the first-run screen is the way to the prompt. If another program
   with bracketed paste is started within those 5 s, it gets the text.
 - Windows is as before (`tells_its_prompt` is false there for every program): not measured there, and no fault known.
@@ -40,6 +41,8 @@ Windows:
 - Two new unit tests: which programs are waited for (none on Windows), and what happens at which time. `cargo test -p
   haetty-gui --tests`: 0 failed (the program's own: 1307 passed; 0 failed).
 - `scripts/e2e/windows/connections.ps1` with a windowed build, so that Windows types as before: 18 passed, 0 failed.
+- After the second commit (bash and fish at the limit): `cargo test -p haetty-gui --bins`, 1307 passed; 0 failed. The rest
+  was not run again: that commit changes nothing on Windows.
 
 Not run: the way itself, from the shell's first screen state to the typed text. It runs only on Linux:
 `scripts/e2e/connections.sh`, the zsh cases included, was written here and only checked with `bash -n` and shellcheck.

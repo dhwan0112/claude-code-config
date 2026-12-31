@@ -14,6 +14,7 @@ const NOT_TYPED_HINT: Duration = Duration::from_secs(15);
 pub(super) struct PendingPaste {
     text: String,
     until: Instant,
+    only_at_prompt: bool,
 }
 
 #[derive(Debug, PartialEq)]
@@ -24,11 +25,12 @@ enum Step {
     Drop,
 }
 
-fn next_step(at_prompt: bool, ended: bool, now: Instant, until: Instant) -> Step {
+fn next_step(at_prompt: bool, ended: bool, late: bool, only_at_prompt: bool) -> Step {
     match (ended, at_prompt) {
         (true, _) => Step::Drop,
         (_, true) => Step::Paste,
-        _ if now >= until => Step::Hint,
+        _ if late && only_at_prompt => Step::Hint,
+        _ if late => Step::Paste,
         _ => Step::Wait,
     }
 }
@@ -85,9 +87,9 @@ impl Win {
 
     pub(super) fn paste_when_at_prompt(&mut self, i: usize, now: Instant) -> Option<Instant> {
         let t = &mut self.tabs[i];
-        let until = t.pending_paste.as_ref()?.until;
+        let (until, only_at_prompt) = t.pending_paste.as_ref().map(|p| (p.until, p.only_at_prompt))?;
         let at_prompt = t.snap.as_ref().is_some_and(|s| s.modes.bracketed_paste);
-        let step = next_step(at_prompt, t.exited.is_some(), now, until);
+        let step = next_step(at_prompt, t.exited.is_some(), now >= until, only_at_prompt);
         if step == Step::Wait {
             return Some(until);
         }
@@ -95,7 +97,11 @@ impl Win {
         match step {
             Step::Paste => {
                 t.session.handle.paste(Origin::Human, text);
-                log::info!("connections: typed at the shell's prompt");
+                if at_prompt {
+                    log::info!("connections: typed at the shell's prompt");
+                } else {
+                    log::info!("connections: typed after {} s without a prompt", PROMPT_WAIT.as_secs());
+                }
             }
             Step::Hint => {
                 log::info!("connections: not typed, no prompt in {} s", PROMPT_WAIT.as_secs());
@@ -177,10 +183,12 @@ impl Win {
             Run::Type(text) => {
                 let spec = type_tab_spec(&self.command, root);
                 let waits = tells_its_prompt(&spec.program, cfg!(windows));
+                let only_at_prompt = haetty_cc::shell::is_zsh(&spec.program);
                 self.open_spec(spec).map(|()| {
                     if let Some(t) = self.tabs.last_mut() {
                         if waits {
-                            t.pending_paste = Some(PendingPaste { text, until: Instant::now() + PROMPT_WAIT });
+                            t.pending_paste =
+                                Some(PendingPaste { text, until: Instant::now() + PROMPT_WAIT, only_at_prompt });
                         } else {
                             t.session.handle.paste(Origin::Human, text);
                         }
@@ -208,8 +216,7 @@ fn type_tab_spec(command: &(String, Vec<String>), root: String) -> TabSpec {
 
 #[cfg(test)]
 mod tests {
-    use super::{next_step, not_typed, tells_its_prompt, type_tab_spec, Step, PROMPT_WAIT};
-    use std::time::{Duration, Instant};
+    use super::{next_step, not_typed, tells_its_prompt, type_tab_spec, Step};
 
     #[test]
     fn only_shells_that_say_when_they_are_at_their_prompt_are_waited_for() {
@@ -233,21 +240,23 @@ mod tests {
     }
 
     #[test]
-    fn the_text_is_typed_at_the_prompt_and_shown_when_none_comes() {
-        let t0 = Instant::now();
-        let until = t0 + PROMPT_WAIT;
-        let ms = Duration::from_millis;
-        for (at_prompt, ended, after, step) in [
-            (false, false, ms(0), Step::Wait),
-            (false, false, ms(4999), Step::Wait),
-            (true, false, ms(18), Step::Paste),
-            (true, false, ms(665), Step::Paste),
-            (true, false, ms(5000), Step::Paste),
-            (false, false, ms(5000), Step::Hint),
-            (false, true, ms(5000), Step::Drop),
-            (true, true, ms(18), Step::Drop),
+    fn without_a_prompt_zsh_gets_no_text_and_bash_and_fish_get_it_late() {
+        for (shell, at_prompt, ended, late, step) in [
+            ("zsh", false, false, false, Step::Wait),
+            ("zsh", true, false, false, Step::Paste),
+            ("zsh", true, false, true, Step::Paste),
+            ("zsh", false, false, true, Step::Hint),
+            ("zsh", false, true, true, Step::Drop),
+            ("bash", false, false, false, Step::Wait),
+            ("bash", true, false, false, Step::Paste),
+            ("bash", false, false, true, Step::Paste),
+            ("bash", false, true, true, Step::Drop),
+            ("fish", false, false, false, Step::Wait),
+            ("fish", false, false, true, Step::Paste),
+            ("fish", true, true, false, Step::Drop),
         ] {
-            assert_eq!(next_step(at_prompt, ended, t0 + after, until), step, "{at_prompt} {ended} {after:?}");
+            let only_at_prompt = haetty_cc::shell::is_zsh(shell);
+            assert_eq!(next_step(at_prompt, ended, late, only_at_prompt), step, "{shell} {at_prompt} {ended} {late}");
         }
         assert!(not_typed("claude mcp add --scope local ").ends_with(": claude mcp add --scope local NAME -- COMMAND"));
     }
