@@ -71,7 +71,7 @@ The Connections screen and the sidebar's Tools section (stage P5). Claude Code's
 
 - The active tab's tool list is reread every `TOOLS_EVERY` (15 s) while the sidebar shows it, one read at a time.
 - While the screen is shown nothing reaches the program.
-- `run_connection`: Claude Code's command runs with its own integration off (`claude mcp ...` takes no `--settings`), or a shell tab gets the text typed and not run.
+- `run_connection`: Claude Code's command runs with its own integration off (`claude mcp ...` takes no `--settings`), or a shell tab gets the text typed and not run; both set `TabSpec.plain`.
 - `tools_tick` does nothing for a tab that is not `Tab::shows_tools()` (agy, OpenCode, Codex, Grok): the Tools section is Claude-side data and the Claude folders are not read for those tabs.
 
 ### `crates/haetty-gui/src/app_fg.rs`
@@ -516,7 +516,7 @@ The Connections screen (stage P5, DESIGN.md §2.1): what Claude Code has connect
 The conversations of the session browser and of `haetty sessions` (stage P4): the transcript index (`haetty_cc::convo`, kept in haetty's state folder), the person's marks, and where each conversation is now (the daemon's sessions, this window's tabs, the orchestrator's tasks).
 
 - `read_index` reads the saved index, brings it up to the transcripts and saves it again.
-- `unintegrated_sessions`: live shell sessions whose foreground program is a claude without the integration (Linux), as tabs without a window; for `haetty sessions`. Known limit: it sees sessions, not a window's tabs, so it cannot tell a tab made without the integration on purpose (`TabSpec.plain`) and may list a claude in one as `integration off` (since `bdf7efb4`); the window's own browser skips such tabs.
+- `unintegrated_sessions`: live shell sessions that run a claude without the integration (Linux: in front; Windows: below the shell), as tabs without a window; for `haetty sessions`. Known limit: it sees sessions, not a window's tabs, so it cannot tell a tab made without the integration on purpose (`TabSpec.plain`) and may list a claude in one as `integration off` (since `bdf7efb4`); the window's own browser skips such tabs.
 - `cli`: `haetty sessions [--json]` (Observe) lists every conversation of the transcripts with where it is now. A conversation open in a session that does not allow observing shows only its id and that it is open.
 
 ### `crates/haetty-gui/src/coord.rs`
@@ -661,7 +661,6 @@ The decision for Windows, pure and compiled on every platform (tests on Linux).
 
 The Win32 half (Windows only, cross-compiled on Linux, never run there). `unintegrated_of(shells)` takes a Toolhelp snapshot (`CreateToolhelp32Snapshot`, 16-25 ms for about 400 processes when measured in PW3), keeps the shells' descendants (`below`), and for those only: `OpenProcess` with `PROCESS_QUERY_LIMITED_INFORMATION`, `GetProcessTimes` (start), `QueryFullProcessImageNameW` (image), and for a `node` image `NtQueryInformationProcess(ProcessCommandLineInformation)`, which the kernel answers without reading the other process's memory (the call `haetty-daemon`'s process list makes; Windows 8.1 and later). Every handle is closed by a guard on every path. A snapshot that fails gives `false` for every shell (shown as nothing). The proxy folder is the daemon's run folder's `bin` of this instance. A process that cannot be opened has no start time and no image, so it never counts. Not knowable: which process is in front; a descendant whose parent ended; a claude in another console window, in `wsl.exe` or over `ssh`; a claude of another haetty instance's proxy folder counts.
 
-### `crates/haetty-gui/src/font.rs`
 ### `crates/haetty-gui/src/font.rs`
 
 Font discovery and per-character face resolution.
