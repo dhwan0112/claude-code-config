@@ -435,6 +435,7 @@ struct Pipes {
     w: Writer,
     ender: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     pid: Option<u32>,
+    tcp: Option<Arc<std::net::TcpStream>>,
 }
 
 impl Pipes {
@@ -453,6 +454,33 @@ impl Drop for Pipes {
     }
 }
 
+pub fn end_tcp(s: &std::net::TcpStream) {
+    let _ = s.shutdown(std::net::Shutdown::Both);
+    #[cfg(windows)]
+    {
+        use std::os::windows::io::AsRawSocket;
+        // SAFETY: `s` keeps the socket open for the call, and a null OVERLAPPED names all its pending I/O.
+        unsafe { windows_sys::Win32::System::IO::CancelIoEx(s.as_raw_socket() as _, std::ptr::null()) };
+    }
+}
+
+struct SharedTcp(Arc<std::net::TcpStream>);
+
+impl Read for SharedTcp {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        (&*self.0).read(buf)
+    }
+}
+
+impl Write for SharedTcp {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        (&*self.0).write(buf)
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        (&*self.0).flush()
+    }
+}
+
 impl From<Local> for Stream {
     fn from(l: Local) -> Stream {
         Stream(Inner::Local(l))
@@ -461,8 +489,13 @@ impl From<Local> for Stream {
 
 impl Stream {
     pub fn pipes(r: impl Read + Send + 'static, w: impl Write + Send + 'static) -> Stream {
-        let p =
-            Pipes { r: Mutex::new(Box::new(r)), w: Mutex::new(Some(Box::new(w))), ender: Mutex::new(None), pid: None };
+        let p = Pipes {
+            r: Mutex::new(Box::new(r)),
+            w: Mutex::new(Some(Box::new(w))),
+            ender: Mutex::new(None),
+            pid: None,
+            tcp: None,
+        };
         Stream(Inner::Pipes(Arc::new(p)))
     }
 
@@ -476,8 +509,23 @@ impl Stream {
             w: Mutex::new(Some(Box::new(w))),
             ender: Mutex::new(Some(ender)),
             pid: None,
+            tcp: None,
         };
         Ok(Stream(Inner::Pipes(Arc::new(p))))
+    }
+
+    pub fn tcp_shared(s: Arc<std::net::TcpStream>) -> Stream {
+        let tcp = s.clone();
+        let (r, w, end) = (SharedTcp(s.clone()), SharedTcp(s.clone()), s);
+        let ender: Box<dyn FnOnce() + Send> = Box::new(move || end_tcp(&end));
+        let p = Pipes {
+            r: Mutex::new(Box::new(r)),
+            w: Mutex::new(Some(Box::new(w))),
+            ender: Mutex::new(Some(ender)),
+            pid: None,
+            tcp: Some(tcp),
+        };
+        Stream(Inner::Pipes(Arc::new(p)))
     }
 
     pub fn child(mut c: std::process::Child) -> io::Result<Stream> {
@@ -505,6 +553,7 @@ impl Stream {
             w: Mutex::new(Some(Box::new(w))),
             ender: Mutex::new(Some(ender)),
             pid: Some(pid),
+            tcp: None,
         };
         Stream(Inner::Pipes(Arc::new(p)))
     }
@@ -527,6 +576,16 @@ impl Stream {
         match &self.0 {
             Inner::Local(l) => l.shutdown(),
             Inner::Pipes(p) => p.end(),
+        }
+    }
+
+    pub fn set_write_timeout(&self, limit: Option<Duration>) -> io::Result<()> {
+        match &self.0 {
+            Inner::Pipes(p) => match &p.tcp {
+                Some(t) => t.set_write_timeout(limit),
+                None => Err(io::ErrorKind::Unsupported.into()),
+            },
+            Inner::Local(_) => Err(io::ErrorKind::Unsupported.into()),
         }
     }
 }

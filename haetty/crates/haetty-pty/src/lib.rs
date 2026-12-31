@@ -3,13 +3,12 @@ use std::io::{self, Read, Write};
 use std::path::PathBuf;
 use std::time::Duration;
 
-mod serial;
 #[cfg(unix)]
 mod unix;
 #[cfg(windows)]
 mod win;
 
-pub use serial::{starting, SpawnSerial, Starting};
+pub use haetty_startlock::{starting, SpawnSerial, Starting};
 #[cfg(windows)]
 pub use win::{job_processes, Console, ConsoleProgram, Piped};
 
@@ -142,5 +141,35 @@ pub fn spawn(spec: &CommandSpec, size: PtySize, opts: &PtyOptions) -> io::Result
     #[cfg(windows)]
     {
         win::spawn(spec, size, opts)
+    }
+}
+
+#[cfg(test)]
+mod one_start_lock {
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    #[test]
+    fn a_start_of_the_test_kit_waits_for_a_start_of_this_crate_and_the_other_way_round() {
+        let (told, heard) = mpsc::channel();
+        let ours = super::starting();
+        let theirs = std::thread::spawn({
+            let told = told.clone();
+            move || haetty_testkit::platform::starting(|| told.send("the test kit's").unwrap())
+        });
+        assert!(heard.recv_timeout(Duration::from_millis(300)).is_err(), "the test kit has a lock of its own");
+        drop(ours);
+        assert_eq!(heard.recv_timeout(Duration::from_secs(30)), Ok("the test kit's"));
+        theirs.join().unwrap();
+        let ours = haetty_testkit::platform::starting(|| {
+            let ours = std::thread::spawn(move || {
+                let _alone = super::starting();
+                told.send("this crate's").unwrap();
+            });
+            assert!(heard.recv_timeout(Duration::from_millis(300)).is_err(), "this crate has a lock of its own");
+            ours
+        });
+        assert_eq!(heard.recv_timeout(Duration::from_secs(30)), Ok("this crate's"));
+        ours.join().unwrap();
     }
 }

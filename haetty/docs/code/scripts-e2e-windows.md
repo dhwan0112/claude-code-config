@@ -724,6 +724,19 @@ A release haetty.exe without `hosts::without_console_window` (PW5 lane b, item E
 
 Isolation: `test-guard.ps1`'s run folder; a dev instance with a pipe of its own; `USERPROFILE`, `HOME`, `LOCALAPPDATA`, `APPDATA`, `ProgramFiles`, `ProgramW6432` and `ProgramFiles(x86)` in the run folder (the script asks a cmd.exe started with each call's environment what it got); PATH made of the run folder's bin and Windows' own folders; `HAETTY_SSH_CONFIG` an empty file of the run. Every haetty call is refused unless every `tailscale.exe` it could find (each PATH entry, a relative one taken from the call's folder, and ProgramFiles as that cmd.exe saw it, which must be the run folder's) lies in the run folder; a PATH with an entry in quotes is refused too. `-WithoutIsolation inherit|remove` is the refusal's own check: no fake is built, and the three ProgramFiles variables are not set by the script (inherit) or removed (remove); the script must stop with exit 3 before it calls haetty. Exit code: the number of failed checks (3: refused before running; with `-Window` also 77 and 2).
 
+### `scripts/e2e/windows/tailnet.ps1`
+
+Direct tailnet tabs and fallback to SSH on Windows (stage TS; counterpart of `scripts/e2e/tailnet.sh`). Runs on a quiet desktop (`HAETTY_E2E_QUIET=1`, `Start-Quiet`), sending no keyboard or pointer input to the desktop in use.
+
+```text
+$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"
+pwsh -NoProfile -File scripts\e2e\windows\tailnet.ps1 -Exe C:\...\release\haetty.exe [-Out <frames dir>] [-GitRoot <Git for Windows>]
+```
+
+- Compiles a single C# helper into four run-folder binaries (`localapi.exe`, `relay.exe`, `bin\tailscale.exe`, `bin\ssh.exe`): `localapi.exe` serves `/localapi/v0/status` and `/localapi/v0/whois` (reading `$W\whois`) over a Windows named pipe passed via `HAETTY_TEST_LOCALAPI`; `relay.exe` forwards, drops (`down`) or silently holds (`freeze`) TCP traffic from `127.0.0.7` to `127.0.0.2`; `tailscale.exe` returns `lone`, `solo`, `tsbox` (`127.0.0.2`), `viaq` (`127.0.0.7`) and `idle` (`127.0.0.9`); `ssh.exe` records non-`-G` invocations in `$W\in\*.args` and forwards to the system or Git `ssh.exe`.
+- The remote daemon runs inside a kill-on-close Win32 job (`sshd.ps1`'s `HaettyTestJob`) with `tailnet-listen = on`, `tailnet-allow = kramers` and `HAETTY_TEST_TAILNET_ADDRS=127.0.0.2`; when Git for Windows' `sshd.exe` is present, `tsbox` (`daemon = yes`, `shell = cmd`) and `idle` (no daemon) also point at `sshd.ps1`'s loopback `sshd.exe`.
+- Checks: every check of `tailnet.sh` — `lone` direct tailnet connection, remote shell input and environment, no local session or `ssh` run, node name without IP or login name in the remote log, tailnet IP in `last.tsv`; `solo` refusal (`stranger`), no automatic retry, immediate retry on Enter and connection once allowed; `tsbox` refusal falling back to `haetty bridge` over `ssh` and `idle` falling back to a plain `ssh` tab without `bridge` (skipped when `sshd.exe` is absent); `viaq` relay drop while `ticker.cmd` keeps running, dropped keys never replayed after automatic reconnect to the same session, 45 s silent-connection loss (`freeze`) and reconnect; window restart (`-Restore`) reconnecting `viaq` and `lone` over the tailnet and reattaching existing remote sessions. Exit code: the number of failed checks.
+
 ### `scripts/e2e/windows/test-own.ps1`
 
 Self-test of `own.ps1` with `cmd.exe` and `ping.exe`; no haetty, no window, no input. An older process whose row carries the parent number of a held one is refused.

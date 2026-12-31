@@ -1,6 +1,7 @@
 [workspace]
 resolver = "2"
 members = [
+  "crates/haetty-startlock",
   "crates/haetty-pty",
   "crates/haetty-core",
   "crates/haetty-proto",
@@ -25,6 +26,7 @@ repository = "https://github.com/dhwan0112/claude-code-config"
 rust-version = "1.90"
 
 [workspace.dependencies]
+haetty-startlock = { path = "crates/haetty-startlock" }
 haetty-pty = { path = "crates/haetty-pty" }
 haetty-core = { path = "crates/haetty-core", default-features = false }
 haetty-proto = { path = "crates/haetty-proto", default-features = false }
