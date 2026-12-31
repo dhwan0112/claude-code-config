@@ -1133,6 +1133,12 @@ $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File keypad.ps1 -Exe C:\
   (`ENABLE_VIRTUAL_TERMINAL_INPUT`) records exact bytes for all 11 numpad keys across `numlock-off normal`,
   `numlock-on normal`, `numlock-on DECKPAM`, and `numlock-off DECKPAM` (requiring the closing `z` sentinel on every key
   so no check can pass on silence).
+- Six more rows, "taken by the IME", have no Linux twin (54 checks total). They post a key-down whose virtual key is
+  `VK_PROCESSKEY` (what Windows gives a window for a key its IME took) with the scan code of Backspace, Enter, Tab,
+  Escape and a letter, and want nothing at the program; a plain Backspace (`VK_BACK`) before them wants `7f`, so the
+  scan code and the poster are shown to work. On a build without the fix (`5b0ea439`) the Backspace, Enter, Tab and
+  Escape rows fail with `7f`, `0d`, `09` and `1b`. No IME runs here: a posted message does not pass through one, so
+  what the Microsoft Korean IME really sends stays a check on the desktop in use.
 - ConPTY measurement (`HAETTY_LOG=debug` on `4b5431c`, comparing `haetty_core::engine` output in `gui.log` beside
   `keys.bin`): `KP_Down` logged `-> [1b 5b 42]` and `KP_Begin` logged `-> [1b 5b 45]` both before and after `ESC =`,
   and `keypad-prog.exe` received the exact same bytes `[1b 5b 42]` and `[1b 5b 45]` through ConPTY without rewriting

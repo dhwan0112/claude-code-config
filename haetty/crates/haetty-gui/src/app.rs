@@ -3113,9 +3113,15 @@ impl Win {
     }
 
     fn keyboard(&mut self, ev: &KeyEvent) {
-        if input::ime_owns_key(self.preedit.is_some(), ev.state == ElementState::Pressed, ev.text.is_some(), self.mods)
-        {
-            log::debug!("key held back for the IME composition");
+        let taken = input::ime_took(&ev.logical_key);
+        if input::ime_owns_key(
+            self.preedit.is_some(),
+            ev.state == ElementState::Pressed,
+            ev.text.is_some(),
+            taken,
+            self.mods,
+        ) {
+            log::debug!("key held back for the IME (taken by it: {taken})");
             return;
         }
         let code = match ev.physical_key {

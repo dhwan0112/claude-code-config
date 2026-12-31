@@ -428,6 +428,14 @@ $OnKeys = @(
     @{ Name = "KP_Decimal"; Vk = 0x6E; Scan = 0x53; Want = [byte[]]@(0x2E) }
     @{ Name = "KP_5";       Vk = 0x65; Scan = 0x4C; Want = [byte[]]@(0x35) }
 )
+$ImeKeys = @(
+    @{ Name = "Backspace (VK_BACK)";            Vk = 0x08; Scan = 0x0E; Want = [byte[]]@(0x7F) }
+    @{ Name = "Backspace (VK_PROCESSKEY)";      Vk = 0xE5; Scan = 0x0E; Want = [byte[]]@() }
+    @{ Name = "Enter (VK_PROCESSKEY)";          Vk = 0xE5; Scan = 0x1C; Want = [byte[]]@() }
+    @{ Name = "Tab (VK_PROCESSKEY)";            Vk = 0xE5; Scan = 0x0F; Want = [byte[]]@() }
+    @{ Name = "Escape (VK_PROCESSKEY)";         Vk = 0xE5; Scan = 0x01; Want = [byte[]]@() }
+    @{ Name = "a letter key (VK_PROCESSKEY)";   Vk = 0xE5; Scan = 0x13; Want = [byte[]]@() }
+)
 
 try {
     Write-Host "INFO keypad: posts non-extended numpad scan codes with per-thread VK_NUMLOCK state on the quiet desktop; hardware global Num Lock is never toggled"
@@ -444,6 +452,7 @@ try {
 
     foreach ($k in $OffKeys) { Check-Key $pr.Id "numlock-off normal" $k.Name $k.Vk $k.Scan $false $k.Want }
     foreach ($k in $OnKeys)  { Check-Key $pr.Id "numlock-on normal"  $k.Name $k.Vk $k.Scan $true  $k.Want }
+    foreach ($k in $ImeKeys) { Check-Key $pr.Id "taken by the IME"   $k.Name $k.Vk $k.Scan $false $k.Want }
 
     Write-Lf "$KDir\app" ""
     if (Wait-For 5 { Test-Path -LiteralPath "$KDir\app-on" }) { Ok "the program asked for the application keypad (ESC =)" } else { Bad "DECKPAM" "no $KDir\app-on" }
