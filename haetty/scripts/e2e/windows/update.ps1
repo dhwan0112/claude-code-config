@@ -113,7 +113,7 @@ function Wait-Log([string]$Pattern, [int]$Tries = 100) {
 }
 function Last-Log([string]$Pattern) { (Select-String -Path "$W\gui.log" -Pattern $Pattern -ErrorAction SilentlyContinue | Select-Object -Last 1).Line }
 function Count-Log([string]$Pattern) { @(Select-String -Path "$W\gui.log" -Pattern $Pattern -ErrorAction SilentlyContinue).Count }
-function Restarted-Pid { $m = Select-String -Path "$W\gui.log" -Pattern 'started \(pid (\d+)\)' -ErrorAction SilentlyContinue | Select-Object -Last 1; if ($m) { [int]$m.Matches[0].Groups[1].Value } else { 0 } }
+function Restarted-Pid { $m = Select-String -Path "$W\gui.log" -Pattern 'started(?: again)? \(pid (\d+)\)' -ErrorAction SilentlyContinue | Select-Object -Last 1; if ($m) { [int]$m.Matches[0].Groups[1].Value } else { 0 } }
 $script:Held = New-Object System.Collections.Generic.List[Diagnostics.Process]
 $script:Windows = New-Object System.Collections.Generic.List[Diagnostics.Process]
 function Hold-Ours([int]$Id, [switch]$Window) {
@@ -163,7 +163,7 @@ function Stop-Ours([int[]]$Ids, [switch]$Window) {
 }
 function Stop-Everything {
     Stop-Held $script:Windows
-    Stop-Ours @(Select-String -Path "$W\gui.log" -Pattern 'started \(pid (\d+)\)' -ErrorAction SilentlyContinue | ForEach-Object { [int]$_.Matches[0].Groups[1].Value }) -Window
+    Stop-Ours @(Select-String -Path "$W\gui.log" -Pattern 'started(?: again)? \(pid (\d+)\)' -ErrorAction SilentlyContinue | ForEach-Object { [int]$_.Matches[0].Groups[1].Value }) -Window
     Start-Sleep 1
     Stop-Ours @(Select-String -Path "$W\gui.log" -Pattern 'daemon (\d+) listening' -ErrorAction SilentlyContinue | ForEach-Object { [int]$_.Matches[0].Groups[1].Value })
     Start-Sleep 1
@@ -171,7 +171,7 @@ function Stop-Everything {
 function Stop-Left {
     try { $left = @(Hold-Under $W) } catch { Bad "left running" "the processes could not be read: $($_.Exception.Message)"; return }
     if (-not $left.Count) { Ok "no program of the run folder still runs"; return }
-    $logged = @(Select-String -Path "$W\gui.log" -Pattern '(?:started \(pid|daemon) (\d+)' -ErrorAction SilentlyContinue | ForEach-Object { [int]$_.Matches[0].Groups[1].Value })
+    $logged = @(Select-String -Path "$W\gui.log" -Pattern '(?:started(?: again)? \(pid|daemon) (\d+)' -ErrorAction SilentlyContinue | ForEach-Object { [int]$_.Matches[0].Groups[1].Value })
     $said = foreach ($p in $left) {
         $from = (Get-CimInstance Win32_Process -Filter "ProcessId = $($p.Id)" -ErrorAction SilentlyContinue).ParentProcessId
         "$($p.ProcessName) $($p.Id) started $($p.StartTime.ToString('HH:mm:ss.fff')) by $from, its number in gui.log: $($logged -contains $p.Id), held before: $([bool]($script:Held | Where-Object { $_.Id -eq $p.Id }))"
