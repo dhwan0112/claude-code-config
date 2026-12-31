@@ -207,6 +207,11 @@ start rolled the update back. Read in the code; put to the person as two changes
   A limit of the new test of the window's question: it hands the folders in. That the first tab gets no third
   folder is read in `app.rs` (`start_tabs` opens the command line's tab first, with no folder of its own, so it
   gets `start_folder`: launch or home); if that came to change, the test would not see it.
+  **Put to the person afterwards and declined (item 181, 2027-01-01: "다 로 냅둬").** The proposal was to close
+  these cases by letting the window send a whole path whenever the folder it was started in holds the program (as
+  the daemon's own lookup finds it), on every platform or on Windows only. The person chose to leave it as it is:
+  the cases above stay, and a whole path is the way round them. It is not to be proposed again without a new
+  reason.
   An example, step by step: a shortcut with "Start in" `D:\w` and the target `haetty sub\x.exe`, where
   `D:\w\sub\x.exe` is there. The window is not started from a terminal, so with `start-folder` `auto` its first tab
   gets the home folder (`%USERPROFILE%`), not `D:\w`. The daemon joins the word to the folder the tab gets and
