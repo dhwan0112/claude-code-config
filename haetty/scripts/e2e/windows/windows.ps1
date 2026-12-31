@@ -185,6 +185,7 @@ function Write-Lf([string]$Path, [string]$Text) {
 }
 
 $cfgText = @(
+    "notifications = false"
     "sidebar = hide"
     "observe-new-tabs = true"
     "start-folder = launch"

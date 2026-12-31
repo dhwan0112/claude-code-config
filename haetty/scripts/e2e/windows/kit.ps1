@@ -42,7 +42,7 @@ public static class HaettyFrame {
 }
 
 function Open-Gui([int]$Cols, [int]$Rows, [string]$Program, [string[]]$Arguments, [string]$Cwd, [switch]$Restore) {
-    $al = @("--cols", "$Cols", "--rows", "$Rows", "--start-folder", "launch") + $(if ($Restore) { @() } else { @("--restore-tabs", "false") }) + (Engine-Args)
+    $al = @("--notifications", "false", "--cols", "$Cols", "--rows", "$Rows", "--start-folder", "launch") + $(if ($Restore) { @() } else { @("--restore-tabs", "false") }) + (Engine-Args)
     if ($Program) { $al += @($Program) + $Arguments } else { $al += Cmd-Tab-Args }
     if ($script:Quiet) { $script:Gui = Start-Quiet (@($Exe) + $al) $Cwd; Quiet-Up $script:Gui.Id; Start-Sleep 2; Set-Cells $Cols $Rows; return }
     $script:Gui = Start-Process -FilePath $Exe -ArgumentList $al -WorkingDirectory $Cwd -PassThru

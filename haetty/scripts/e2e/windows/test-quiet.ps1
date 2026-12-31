@@ -43,6 +43,17 @@ $run = Initialize-HaettyGuard -Name HAETTY_TEST_TMP
 Set-HaettyClaudeGuard
 $W = Join-Path $run "quiet"; Assert-HaettyPath $W; New-Item -ItemType Directory -Force $W | Out-Null
 if ($BlockMs -lt 0) {
+    $x = "C:\t\haetty.exe"
+    foreach ($case in @(
+            @("options and a program", @($x, "--cols", "80", "cmd.exe", "/d"), "$x|--notifications|false|--cols|80|cmd.exe|/d"),
+            @("no word after the program", @($x), "$x|--notifications|false"),
+            @("the gui subcommand", @($x, "gui", "--cols", "80"), "$x|gui|--notifications|false|--cols|80"),
+            @("haetty ssh, which takes no option", @($x, "ssh", "test-a"), "$x|ssh|test-a"),
+            @("a script that asks for notices", @($x, "--notifications", "true"), "$x|--notifications|true"),
+            @("another program", @("C:\t\powershell.exe", "-NoProfile"), "C:\t\powershell.exe|-NoProfile"))) {
+        $got = @(Notices-Off $case[1]) -join "|"
+        if ($got -ceq $case[2]) { Ok "notices off: $($case[0])" } else { Bad "notices off: $($case[0])" $got }
+    }
     $parts = foreach ($ms in 0, 30, 100, 300) {
         $a = @("-NoProfile", "-File", $PSCommandPath, "-BlockMs", "$ms")
         $one = Start-Process -FilePath (Get-Process -Id $PID).Path -ArgumentList (Quiet-Line $a) -WindowStyle Hidden -PassThru -RedirectStandardOutput "$W\$ms.txt" -RedirectStandardError "$W\$ms.err"
