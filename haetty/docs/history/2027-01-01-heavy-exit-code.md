@@ -25,6 +25,9 @@ the same way.
 - `tools/test-worktree-claim.ps1`, the self-test of this door that `gate.ps1` runs: a run of a program that does not
   exist exits 1 and writes the `end` line of its slot, under Windows PowerShell 5.1 and PowerShell 7. Without the line:
   exit 0 under both. With it: 1.
+- `tools/worktree-claim.ps1` (a second commit): `$global:LASTEXITCODE = 1` before it calls bash. A break read as a
+  claim made, while no claim file was there and anybody got in. The test: exit 0 without the
+  line, 1 with it, under both. The whole self-test with both changes: 54 passed, 0 failed.
 
 ## The same shape elsewhere (read, not run)
 
@@ -32,8 +35,6 @@ the same way.
 
 - `tools/heavy.ps1`, `-Status` through WSL: `& wsl.exe ...; exit $LASTEXITCODE`. A break reads as "no slot in use".
   Not changed.
-- `tools/worktree-claim.ps1`, the last two lines, the same. A break reads as a claim made. The door itself does not use
-  this file. Not changed.
 - Safe, because `$ErrorActionPreference = "Stop"` ends the script with 1: `gate.ps1`, `build.ps1`, `check-range.ps1`,
   and the PowerShell line in `hooks/cargo-checks.sh`.
 - Safe, because an empty code is not 0 there or a verdict or TOTAL line is asked for too: `overnight-soak.ps1`,

@@ -45,6 +45,10 @@ function Claim([string]$Shell, [string]$Tools) {
     $out = (& $Shell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Tools "worktree-claim.ps1") @args 2>&1 | ForEach-Object { "$_" }) -join "`n"
     @{ rc = $LASTEXITCODE; out = $out }
 }
+$noBash = Join-Path $T "worktree-claim-no-bash.ps1"
+$text = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot "worktree-claim.ps1"))
+$aimed = $text.Replace('"C:\Program Files\Git\bin\bash.exe"', "`"$T`"")
+[System.IO.File]::WriteAllText($noBash, $aimed)
 function Direct([string]$Shell, [string]$Name) {
     if ($Name) { $env:HAETTY_CLAIM = $Name }
     & $Shell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $rt "heavy.ps1") -Label door -- cmd /c exit 7 2>&1 | Out-Null
@@ -82,6 +86,9 @@ foreach ($s in @(@("powershell.exe", "51"), @("pwsh.exe", "7"))) {
     Ok ($rc -eq 1) "$shell a run that breaks before its exit code is read is a failure (exit $rc)"
     Ok ($started -eq 1 -and $ended -eq 1) "$shell ... and it gives its slot back itself ($started start and $ended end in the log)"
 
+    & $shell -NoProfile -ExecutionPolicy Bypass -File $noBash claim $one self-test 2>&1 | Out-Null
+    $rc = $LASTEXITCODE
+    Ok ($aimed -ne $text -and $rc -eq 1 -and -not (Test-Path -LiteralPath $claim)) "$shell worktree-claim.ps1 whose bash cannot be started says so and claims nothing (exit $rc)"
     $c = Claim $shell $rt claim $one self-test
     Ok ($c.rc -eq 0 -and $c.out -match "'$one' holds ") "$shell worktree-claim.ps1 claim $one (exit $($c.rc))"
     $r = Job $shell $rt ""

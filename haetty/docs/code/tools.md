@@ -974,7 +974,8 @@ Self-test of the door in `tools\heavy.ps1` and of `tools\worktree-claim.ps1` und
 - a `heavy.ps1` run that breaks before the command's exit code is read exits 1 and gives its slot back itself (an `end` line in the log);
 - a job nested in a slot is not asked again;
 - a linked worktree (a `.git` file, an absolute or a relative gitdir) has a claim of its own;
-- a claim file without a name lets nobody in.
+- a claim file without a name lets nobody in;
+- `worktree-claim.ps1` exits 1 when its bash cannot be started (a copy that is given a folder in place of `bash.exe`).
 
 The claim is made, taken over and released through `worktree-claim.ps1` (Git Bash), so both sides read one file.
 
