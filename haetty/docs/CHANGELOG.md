@@ -20,6 +20,8 @@
 - A new version that really cannot start is rolled back as before: at the next start after its counted start has ended
   unconfirmed, already while its error message is still open, and two minutes after a first start that never came up
   and never ended.
+- **A rollback that fails after a restart is told** (found by reading; it was silent): the reason goes to the log and to
+  the note that the next start shows. Record `docs/history/2026-12-31-rollback-failure.md`.
 - This reaches you when the new version has this change, also from 0.11.0. For an update to 0.13.0 or older, the README's
   "Updating from 0.11.0, 0.12.x or 0.13.0" has the order by hand.
 

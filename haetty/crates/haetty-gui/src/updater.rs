@@ -338,6 +338,22 @@ fn roll_back(form: &Form, previous: &str) -> Option<Result<PathBuf, String>> {
     }
 }
 
+fn back_after_a_failed_start(form: &Form, previous: Option<&str>, d: &Path) -> Option<PathBuf> {
+    let to = if matches!(form, Form::Versioned { .. }) { previous? } else { "the version before" };
+    match roll_back(form, to)? {
+        Ok(start) => {
+            state::set_note(d, &format!("the new version ended at its start: rolled back to {to}"));
+            state::confirm(d);
+            Some(start)
+        }
+        Err(e) => {
+            log::error!("restart: rollback to {to} failed: {e}");
+            state::set_note(d, &format!("the new version ended at its start, and the rollback to {to} failed: {e}"));
+            None
+        }
+    }
+}
+
 fn born(pid: u32) -> Option<u64> {
     #[cfg(windows)]
     {
@@ -511,21 +527,10 @@ pub fn restart_after_close(r: Restart) {
             }
             log::warn!("restart: the new version ended after {:?} ({st})", started.elapsed());
             let d = dir();
-            if let (Form::Versioned { opt, link, .. }, Some(prev)) = (form, previous.as_deref()) {
-                if layout::activate(opt, link, prev).is_ok() {
-                    state::set_note(&d, &format!("the new version ended at its start: rolled back to {prev}"));
-                    state::confirm(&d);
-                    if let Ok(c) = std::process::Command::new(launcher(form)).process_group_if_unix().spawn() {
-                        log::info!("restart: {prev} started (pid {})", c.id());
-                    }
-                }
-            } else if let Form::Single { exe } = form {
-                if layout::rollback_single(exe).is_ok() {
-                    state::set_note(&d, "the new version ended at its start: rolled back");
-                    state::confirm(&d);
-                    if let Ok(c) = std::process::Command::new(exe).process_group_if_unix().spawn() {
-                        log::info!("restart: the version before started (pid {})", c.id());
-                    }
+            if let Some(before) = back_after_a_failed_start(form, previous.as_deref(), &d) {
+                match std::process::Command::new(&before).process_group_if_unix().spawn() {
+                    Ok(c) => log::info!("restart: {} started again (pid {})", before.display(), c.id()),
+                    Err(e) => log::error!("restart: {} did not start: {e}", before.display()),
                 }
             }
             return;
@@ -765,9 +770,9 @@ pub fn still_running(
 #[cfg(test)]
 mod tests {
     use super::{
-        asked_by_a_window, daemon_version, ended_within, is_haetty, is_running, layout, newer_current,
-        no_daemon_for_this_version, older_daemon, older_daemon_text, refused_start, restart_wait, roll_back, state,
-        still_running, this_process, Counted, Form, Older, RESTART_WAIT,
+        asked_by_a_window, back_after_a_failed_start, daemon_version, ended_within, is_haetty, is_running, launcher,
+        layout, newer_current, no_daemon_for_this_version, older_daemon, older_daemon_text, refused_start,
+        restart_wait, roll_back, state, still_running, this_process, Counted, Form, Older, RESTART_WAIT,
     };
     use haetty_proto::client::ConnectError;
     use haetty_proto::{SessionInfo, SessionState};
@@ -1030,6 +1035,29 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&start).unwrap(), before);
         assert!(roll_back(&form, "0.1.0-cccccccccccc").expect("an installed form").is_err(), "not installed");
         assert!(roll_back(&Form::Dev("x".into()), before).is_none());
+    }
+
+    #[test]
+    fn a_rollback_after_a_failed_restart_leaves_a_note_whether_it_worked_or_not() {
+        let (new, before) = ("0.14.0-bbbbbbbbbbbb", "0.13.0-aaaaaaaaaaaa");
+        let l = Layout::new("rollback-note", &[new, before], new);
+        let form = Form::Versioned { opt: l.opt.clone(), link: l.link.clone(), current: before.into() };
+        let d = haetty_testkit::run_dir("rollback-note-state");
+        state::set_pending(&d, new, before).unwrap();
+        assert_eq!(back_after_a_failed_start(&form, Some("0.1.0-cccccccccccc"), &d), None);
+        assert_eq!(layout::active(&l.link).as_deref(), Some(new));
+        let note = state::take_note(&d).expect("the failure is told");
+        assert!(note.contains("0.1.0-cccccccccccc") && note.contains("not installed"), "{note}");
+        assert!(state::pending_path(&d).exists(), "the next start tries again");
+        assert_eq!(back_after_a_failed_start(&form, Some(before), &d), Some(launcher(&form)));
+        assert_eq!(layout::active(&l.link).as_deref(), Some(before));
+        assert_eq!(
+            state::take_note(&d).unwrap(),
+            format!("the new version ended at its start: rolled back to {before}")
+        );
+        assert!(!state::pending_path(&d).exists());
+        assert_eq!(back_after_a_failed_start(&form, None, &d), None);
+        assert_eq!(state::take_note(&d), None);
     }
 
     const NEWER: &str = "0.14.0-cccccccccccc";
