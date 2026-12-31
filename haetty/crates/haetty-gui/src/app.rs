@@ -4046,6 +4046,12 @@ impl ApplicationHandler<UserEvent> for App {
         });
     }
 
+    fn exiting(&mut self, _el: &ActiveEventLoop) {
+        if let Some(win) = &self.win {
+            win.window.set_visible(false);
+        }
+    }
+
     fn user_event(&mut self, _el: &ActiveEventLoop, ev: UserEvent) {
         let Some(win) = self.win.as_mut() else { return };
         let (sid, ev) = match ev {
@@ -4806,6 +4812,14 @@ mod tests {
                 assert_eq!(dock_keys(true, asking, att), want, "focused, {att:?}, asking {asking}");
             }
         }
+    }
+
+    #[test]
+    fn the_window_is_hidden_when_its_loop_ends() {
+        let src = include_str!("app.rs").replace("\r\n", "\n");
+        let src = src.split("\n#[cfg(test)]\nmod tests {").next().unwrap();
+        let body = src.split("    fn exiting(").nth(1).and_then(|s| s.split("\n    }\n").next()).unwrap_or_default();
+        assert!(body.contains("window.set_visible(false)"), "a dropped window stays until the process ends: {body}");
     }
 
     #[test]
