@@ -30,7 +30,10 @@ impl Win {
     fn sudo_shown_tab(&self) -> bool {
         let Some((session, link)) = self.sudo.desk.session() else { return false };
         let tab = self.tab();
-        !self.focused_empty() && tab.session.id == session && tab.remote.as_ref().map(|r| r.host.as_str()) == link
+        !self.focused_empty()
+            && !tab.is_desktop()
+            && tab.session.id == session
+            && tab.remote.as_ref().map(|r| r.host.as_str()) == link
     }
 
     fn sudo_seen(&self) -> Seen {
@@ -81,15 +84,25 @@ impl Win {
         eaten
     }
 
-    pub(super) fn sudo_paint(&mut self, frame: &mut Snapshot) {
+    pub(super) fn sudo_paint(&mut self, frame: &mut Snapshot) -> u16 {
         self.sudo.painted = false;
-        if !self.sudo_shown_tab() || self.overlay_open() || self.palette.is_some() || self.settings_panel.is_some() {
-            return;
+        if !self.sudo_shown_tab()
+            || self.overlay_open()
+            || self.palette.is_some()
+            || self.settings_panel.is_some()
+            || !self.layout.holds(self.size.width, self.size.height, self.grid)
+        {
+            return 0;
         }
-        let Some(rows) = self.sudo.desk.rows(self.focused, frame.cols as usize) else { return };
-        let g = ui::Greys::new(frame.default_fg, frame.default_bg, &self.theme.palette);
+        let Some(rows) = self.sudo.desk.rows(self.focused, frame.cols as usize) else { return 0 };
+        let g = ui::Greys::new(self.theme.foreground, self.theme.background, &self.theme.palette);
         self.sudo.painted = window::paint(frame, &rows, g);
         self.sudo.focus_drawn = self.focused;
+        if self.sudo.painted {
+            rows.len() as u16
+        } else {
+            0
+        }
     }
 
     fn sudo_do(&mut self, effects: Vec<Effect>) {
