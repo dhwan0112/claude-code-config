@@ -113,7 +113,7 @@ function Wait-Log([string]$Pattern, [int]$Tries = 100) {
 }
 function Last-Log([string]$Pattern) { (Select-String -Path "$W\gui.log" -Pattern $Pattern -ErrorAction SilentlyContinue | Select-Object -Last 1).Line }
 function Count-Log([string]$Pattern) { @(Select-String -Path "$W\gui.log" -Pattern $Pattern -ErrorAction SilentlyContinue).Count }
-function Restarted-Pid { $m = Select-String -Path "$W\gui.log" -Pattern 'started \(pid (\d+)\)' -ErrorAction SilentlyContinue | Select-Object -Last 1; if ($m) { [int]$m.Matches[0].Groups[1].Value } else { 0 } }
+function Restarted-Pid { $m = Select-String -Path "$W\gui.log" -Pattern 'started(?: again)? \(pid (\d+)\)' -ErrorAction SilentlyContinue | Select-Object -Last 1; if ($m) { [int]$m.Matches[0].Groups[1].Value } else { 0 } }
 $script:Held = New-Object System.Collections.Generic.List[Diagnostics.Process]
 $script:Windows = New-Object System.Collections.Generic.List[Diagnostics.Process]
 function Hold-Ours([int]$Id, [switch]$Window) {
@@ -163,10 +163,31 @@ function Stop-Ours([int[]]$Ids, [switch]$Window) {
 }
 function Stop-Everything {
     Stop-Held $script:Windows
-    Stop-Ours @(Select-String -Path "$W\gui.log" -Pattern 'started \(pid (\d+)\)' -ErrorAction SilentlyContinue | ForEach-Object { [int]$_.Matches[0].Groups[1].Value }) -Window
+    Stop-Ours @(Select-String -Path "$W\gui.log" -Pattern 'started(?: again)? \(pid (\d+)\)' -ErrorAction SilentlyContinue | ForEach-Object { [int]$_.Matches[0].Groups[1].Value }) -Window
     Start-Sleep 1
     Stop-Ours @(Select-String -Path "$W\gui.log" -Pattern 'daemon (\d+) listening' -ErrorAction SilentlyContinue | ForEach-Object { [int]$_.Matches[0].Groups[1].Value })
     Start-Sleep 1
+}
+function Stop-Left {
+    try { $left = @(Hold-Under $W) } catch { Bad "left running" "the processes could not be read: $($_.Exception.Message)"; return }
+    if (-not $left.Count) { Ok "no program of the run folder still runs"; return }
+    $logged = @(Select-String -Path "$W\gui.log" -Pattern '(?:started(?: again)? \(pid|daemon) (\d+)' -ErrorAction SilentlyContinue | ForEach-Object { [int]$_.Matches[0].Groups[1].Value })
+    $said = foreach ($p in $left) {
+        $from = (Get-CimInstance Win32_Process -Filter "ProcessId = $($p.Id)" -ErrorAction SilentlyContinue).ParentProcessId
+        "$($p.ProcessName) $($p.Id) started $($p.StartTime.ToString('HH:mm:ss.fff')) by $from, its number in gui.log: $($logged -contains $p.Id), held before: $([bool]($script:Held | Where-Object { $_.Id -eq $p.Id }))"
+    }
+    Stop-Held $left
+    $still = @(foreach ($p in $left) { if (-not $p.WaitForExit(5000)) { $p.Id } })
+    Bad "left running" "$($said -join '; '); $(if ($still.Count) { "still there: $($still -join ' ')" } else { 'ended now' })"
+    foreach ($p in $left) { $p.Dispose() }
+}
+function Remove-Run {
+    $run = $env:HAETTY_RUN
+    if ($env:HAETTY_KEEP_RUN -or (Get-HaettyFailed) -or -not $run -or $script:HaettyRunOwner -ne $run) { return }
+    Assert-HaettyPath $run
+    $gone = Remove-HaettyTree $run
+    for ($i = 0; $i -lt 20 -and -not $gone; $i++) { Start-Sleep -Milliseconds 500; $gone = Remove-HaettyTree $run }
+    if ($gone) { Ok "the run folder is removed" } else { Bad "run folder" "could not be removed: something still uses it" }
 }
 function Updates-Row([int]$N) { Palette "updates"; for ($i = 0; $i -lt $N; $i++) { Keys "{DOWN}" 300 } }
 function Closing-Enter {
@@ -312,11 +333,13 @@ try {
 catch { Bad "script error" "$($_.InvocationInfo.ScriptName):$($_.InvocationInfo.ScriptLineNumber): $($_.Exception.Message)" }
 finally {
     Stop-Everything
+    Stop-Left
     Stop-Server
     foreach ($h in $script:Held) { try { $h.Dispose() } catch {} }
     if ($srvProc) { try { $srvProc.Dispose() } catch {} }
     if ((Real-State) -eq $real0) { Ok "the real install folder and Start menu are as before" } else { Bad "real" "changed" }
     Get-ChildItem $OPT -Recurse -File -Force -ErrorAction SilentlyContinue | ForEach-Object { $_.IsReadOnly = $false }
+    if ($whole) { Remove-Run }
     Total $(if ($whole) { "update.ps1" } else { "update.ps1 (stopped before its end)" }) -Stopped:(-not $whole)
 }
 exit (Get-HaettyFailed)
