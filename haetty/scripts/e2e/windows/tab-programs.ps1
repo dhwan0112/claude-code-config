@@ -66,7 +66,9 @@ public static class FakeSsh {
     if (Array.IndexOf(a, "test-y") >= 0) {
       Note("through a jump");
       var s = new System.Diagnostics.ProcessStartInfo(Environment.GetCommandLineArgs()[0], "as-jump"); s.UseShellExecute = false;
-      var j = System.Diagnostics.Process.Start(s); j.WaitForExit(); return j.ExitCode;
+      var j = System.Diagnostics.Process.Start(s);
+      if (!j.WaitForExit(120000)) { Note("jump past its limit"); j.Kill(); j.WaitForExit(5000); return 124; }
+      return j.ExitCode;
     }
     if (cmd.Contains("uname -sm")) { Note("uname"); Console.Write("Linux x86_64\nglibc 99.0\n"); return 0; }
     if (cmd.Contains("cat-file -e")) {
@@ -323,6 +325,8 @@ try {
     Stop-Held $release
     $left = { @(Get-CimInstance Win32_Process | Where-Object { "$($_.ExecutablePath)".StartsWith($W, [StringComparison]::OrdinalIgnoreCase) -or ("$($_.ExecutablePath)" -ieq $origServer -and "$($_.CommandLine)".Contains($W)) }).Count }
     if (Wait-For { (& $left) -eq 0 } 10) { Ok "no program of this run is left, the release server included" } else { Bad "left" "$(& $left) programs" }
+    $late = Ran-Count "jump past its limit"
+    if ($late -eq 0) { Ok "no ssh to a jump host had to be ended by its own limit" } else { Bad "ssh to a jump host" "$late ended by the fake ssh's limit of 120 s" }
 }
 Total "tabprograms (Windows)"
 exit (Get-HaettyFailed)

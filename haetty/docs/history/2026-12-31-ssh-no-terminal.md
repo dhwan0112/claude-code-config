@@ -74,6 +74,17 @@ without host or text to the log. Other endings there keep their box.
   failure, `tailnet_setup_refuses_on_windows_with_exit_2`, which `console-prompts` had already corrected (`97893682`);
   that commit is merged here.
 
+## 2027-01-01: a wait without a limit in the script
+
+The Linux gate stopped at `tools/check-waits.sh`: the fake ssh of `tab-programs.ps1` waited without a limit for the one
+it starts for a jump host. The Windows gate has the same step, but the check list of the trial merge did not. The fake
+now waits 120 s, more than the 60 s after which `handoff` gives up, ends the other one by its handle and notes it; the
+script counts such a note as a failure.
+
+`check-waits.sh` finds nothing now. The script on a desktop of its own, with windowed programs built from the trial
+merge `3b9187b0`: 42 passed, 0 failed. With the limit cut to 2 s in a copy: 39 passed, 3 failed, the new check and the
+two cases with a jump host.
+
 ## Left as it is
 
 - Without any console and output every other ending of these commands shows a box: a refusal before ssh, another haetty
