@@ -1,5 +1,11 @@
 # Changelog
 
+## After 0.13.0, not on `main` yet: a long copy in a remote tab
+
+**Fixed: in a remote tab a selection longer than the screen was not copied** (found by reading): the rows beyond the
+screen were asked of this computer's daemon, which does not have that session. They now come from the tab's own host.
+When that host is not connected, haetty says so. Record `docs/history/2026-12-31-tab-by-host.md`.
+
 ## After 0.13.0, on `main`, not released: Backspace inside a Hangul syllable (Windows)
 
 **Fixed: a key the IME took was also sent to the program** (the person's report of 2026-12-29: "백스페이스도 조금 이상함

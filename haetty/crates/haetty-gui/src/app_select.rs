@@ -1,3 +1,4 @@
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use haetty_core::{CellFlags, ScrollTo, Snapshot, TextRow};
@@ -5,10 +6,11 @@ use haetty_proto::paths::Endpoint;
 use haetty_proto::{Client, Role};
 use winit::event_loop::EventLoopProxy;
 
+use crate::bridges::Link;
 use crate::config::{CopyOnSelect, SelectionEsc};
 use crate::selection::{self, Point, Rows, Selection, Unit};
 
-use super::{UserEvent, Win};
+use super::{Tab, UserEvent, Win};
 
 const MULTI_CLICK: Duration = Duration::from_millis(400);
 const AUTOSCROLL: Duration = Duration::from_millis(50);
@@ -462,11 +464,17 @@ impl Win {
                     return;
                 }
                 let (session, proxy) = (session.clone(), self.proxy.clone());
-                std::thread::Builder::new()
-                    .name("copy".into())
-                    .spawn(move || copy_in_background(session, b, rect, to, proxy))
-                    .map_err(|e| log::warn!("copy thread: {e}"))
-                    .ok();
+                let Some(tab) = self.sel_tab().map(|i| &self.tabs[i]) else { return };
+                match copy_client(tab, &self.links) {
+                    Ok(client) => {
+                        std::thread::Builder::new()
+                            .name("copy".into())
+                            .spawn(move || copy_in_background(client, session, b, rect, to, proxy))
+                            .map_err(|e| log::warn!("copy thread: {e}"))
+                            .ok();
+                    }
+                    Err(e) => self.show_hint(e),
+                }
             }
         }
     }
@@ -520,31 +528,49 @@ fn cap(mut text: String) -> String {
     text
 }
 
-fn copy_in_background(session: String, b: (Point, Point), rect: bool, to: Target, proxy: EventLoopProxy<UserEvent>) {
-    let result = (|| -> Result<(String, bool), String> {
-        let ep = Endpoint::default_for_user().map_err(|e| e.to_string())?;
-        let client = Client::connect(&ep, Role::Control, "copy").map_err(|e| e.to_string())?;
-        let mut rows: Vec<TextRow> = vec![];
-        let mut first = None;
-        let mut next = b.0.row;
-        let mut bytes = 0usize;
-        while next <= b.1.row && bytes <= COPY_LIMIT {
-            let want = ((b.1.row - next + 1).min(ROWS_AT_ONCE as u64)) as u32;
-            let got = client.rows(&session, next, want).map_err(|e| e.to_string())?;
-            if got.rows.is_empty() {
-                break;
-            }
-            first.get_or_insert(got.first);
-            next = got.first + got.rows.len() as u64;
-            bytes += got.rows.iter().map(|r| r.cells.iter().map(|(t, _)| t.len().max(1)).sum::<usize>()).sum::<usize>();
-            rows.extend(got.rows);
+fn copy_client(tab: &Tab, links: &[Link]) -> Result<Option<Arc<Client>>, String> {
+    let Some(r) = &tab.remote else { return Ok(None) };
+    let up = links.iter().find(|l| l.host == r.host).and_then(Link::shared);
+    up.map(Some).ok_or_else(|| format!("not copied: {} is not connected", crate::hosts::short(&r.host)))
+}
+
+fn own_client() -> Result<Arc<Client>, String> {
+    let ep = Endpoint::default_for_user().map_err(|e| e.to_string())?;
+    Client::connect(&ep, Role::Control, "copy").map(Arc::new).map_err(|e| e.to_string())
+}
+
+fn rows_as_text(client: &Client, session: &str, b: (Point, Point), rect: bool) -> Result<(String, bool), String> {
+    let mut rows: Vec<TextRow> = vec![];
+    let mut first = None;
+    let mut next = b.0.row;
+    let mut bytes = 0usize;
+    while next <= b.1.row && bytes <= COPY_LIMIT {
+        let want = ((b.1.row - next + 1).min(ROWS_AT_ONCE as u64)) as u32;
+        let got = client.rows(session, next, want).map_err(|e| e.to_string())?;
+        if got.rows.is_empty() {
+            break;
         }
-        let Some(first) = first else { return Ok((String::new(), false)) };
-        let start = Point { row: b.0.row.max(first), col: if b.0.row < first { 0 } else { b.0.col } };
-        let text = selection::text((start, b.1), rect, first, &rows);
-        let cut = text.len() > COPY_LIMIT || next <= b.1.row;
-        Ok((cap(text), cut))
-    })();
+        first.get_or_insert(got.first);
+        next = got.first + got.rows.len() as u64;
+        bytes += got.rows.iter().map(|r| r.cells.iter().map(|(t, _)| t.len().max(1)).sum::<usize>()).sum::<usize>();
+        rows.extend(got.rows);
+    }
+    let Some(first) = first else { return Ok((String::new(), false)) };
+    let start = Point { row: b.0.row.max(first), col: if b.0.row < first { 0 } else { b.0.col } };
+    let text = selection::text((start, b.1), rect, first, &rows);
+    let cut = text.len() > COPY_LIMIT || next <= b.1.row;
+    Ok((cap(text), cut))
+}
+
+fn copy_in_background(
+    client: Option<Arc<Client>>,
+    session: String,
+    b: (Point, Point),
+    rect: bool,
+    to: Target,
+    proxy: EventLoopProxy<UserEvent>,
+) {
+    let result = client.map_or_else(own_client, Ok).and_then(|c| rows_as_text(&c, &session, b, rect));
     let ev = match result {
         Ok((text, cut)) => UserEvent::Copied { to, text: haetty_proto::wire::Secret(text), cut },
         Err(e) => {
@@ -558,6 +584,92 @@ fn copy_in_background(session: String, b: (Point, Point), rect: bool, to: Target
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn tab_on(host: Option<&str>, id: &str) -> Tab {
+        let remote = host.map(|h| super::super::app_remote::Remote {
+            host: h.into(),
+            live: true,
+            known: true,
+            ts: false,
+            view: false,
+            refused: None,
+        });
+        Tab::new(
+            haetty_proto::RemoteSession::unreachable(id),
+            super::super::TabSpec::default(),
+            haetty_core::GridSize::new(80, 24),
+            false,
+            remote,
+        )
+    }
+
+    fn daemon(name: &str) -> Arc<Client> {
+        let dir = haetty_testkit::run_dir(name);
+        let endpoint = Endpoint(haetty_testkit::platform::endpoint_path(&dir));
+        drop(haetty_daemon::spawn(haetty_daemon::Config {
+            endpoint: endpoint.clone(),
+            state_dir: dir.join("state"),
+            run_dir: dir.join("rt"),
+            idle_exit: None,
+            health_every: haetty_daemon::HEALTH_EVERY,
+        }));
+        haetty_testkit::wait_for("the daemon", Duration::from_secs(10), || {
+            Client::connect(&endpoint, Role::Control, "test").ok().map(Arc::new)
+        })
+    }
+
+    fn a_hundred_lines(client: &Client) -> String {
+        let (program, args) = if cfg!(windows) {
+            ("cmd.exe", ["/d", "/k", "for /l %i in (101,1,200) do @echo line-%i"])
+        } else {
+            ("/bin/sh", ["-c", "i=101; while [ $i -le 200 ]; do echo line-$i; i=$((i+1)); done; read x", "sh"])
+        };
+        client
+            .create(haetty_proto::wire::CreateSpec {
+                program: program.into(),
+                args: args.map(String::from).to_vec(),
+                cwd: None,
+                env: vec![],
+                size: haetty_core::GridSize::new(80, 24).into(),
+                scrollback_limit: 1_000_000,
+                default_fg: [208, 208, 208],
+                default_bg: [16, 16, 16],
+                palette: vec![],
+                cursor_color: None,
+                claude_integration: false,
+                shell_integration: false,
+                ide_integration: false,
+                engine: String::new(),
+                program_status: false,
+            })
+            .unwrap()
+    }
+
+    #[test]
+    fn a_selection_longer_than_the_screen_is_copied_from_the_daemon_of_its_tab() {
+        let (here, there) = (daemon("copy-here"), daemon("copy-there"));
+        let id = a_hundred_lines(&there);
+        let whole = (Point { row: 0, col: 0 }, Point { row: 99, col: 79 });
+        let lines = |r: &Result<(String, bool), String>| {
+            r.as_ref().map(|(t, cut)| (t.lines().filter(|l| l.starts_with("line-")).count(), *cut)).map_err(|_| "error")
+        };
+        haetty_testkit::wait_until("the lines are there", Duration::from_secs(20), || {
+            lines(&rows_as_text(&there, &id, whole, false)) == Ok((100, false))
+        });
+        let mut link = Link::new("pauli");
+        link.client = Some(there.clone());
+        link.state = crate::bridges::State::Up;
+        let links = [Link::new("other"), link];
+        let copied = |host: Option<&str>| {
+            let client = copy_client(&tab_on(host, &id), &links)?.unwrap_or_else(|| here.clone());
+            rows_as_text(&client, &id, whole, false)
+        };
+        assert_eq!(lines(&copied(Some("pauli"))), Ok((100, false)), "from the remote tab's own daemon");
+        assert_eq!(lines(&copied(None)), Err("error"), "a local tab asks the local daemon, which has no such session");
+        let lost = copied(Some("other")).map(|_| ()).unwrap_err();
+        assert!(lost.contains("other is not connected"), "{lost}");
+        there.close(&id).unwrap();
+    }
 
     #[test]
     fn with_a_primary_selection_each_value_goes_where_it_says() {
