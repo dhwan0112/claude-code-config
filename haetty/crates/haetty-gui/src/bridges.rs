@@ -1074,6 +1074,13 @@ mod tests {
                 true
             }
 
+            fn outcome_within(&self, seconds: u64) -> (u64, Connected) {
+                self.outcome.recv_timeout(Duration::from_secs(seconds)).unwrap_or_else(|e| {
+                    let alive = haetty_testkit::platform::started_by(std::process::id());
+                    panic!("an outcome: {e} after {seconds} s; one of these may hold the attempt's pipes: {alive:?}")
+                })
+            }
+
             fn shown_on(&self, link: &mut Link) {
                 if let Some((gen, text, open)) = self.lines.lock().unwrap().last().cloned() {
                     if gen == link.gen {
@@ -1255,7 +1262,7 @@ mod tests {
                 assert!(link.asks() && link.line() == Some(format!("fake: {}", question(2))), "host {k}");
                 assert!(told.outcome.try_recv().is_err(), "host {k}: and the attempt goes on");
                 typed(&link, SECRET);
-                let (gen, connected) = told.outcome.recv_timeout(Duration::from_secs(30)).expect("an outcome");
+                let (gen, connected) = told.outcome_within(30);
                 assert_eq!(gen, link.gen);
                 let (client, sessions) = connected.0.unwrap_or_else(|e| panic!("host {k}: no login: {e}"));
                 assert!(sessions.is_empty());
@@ -1295,15 +1302,15 @@ mod tests {
                 use std::os::windows::process::CommandExt;
                 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
                 let file = Path::new(env!("CARGO_MANIFEST_DIR")).join(r"..\..\scripts\e2e\windows\link-sshd.ps1");
-                let started = Command::new("pwsh")
+                let mut starting = Command::new("pwsh");
+                starting
                     .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
                     .arg(&file)
                     .stdin(Stdio::piped())
                     .stdout(Stdio::piped())
                     .stderr(Stdio::null())
-                    .creation_flags(CREATE_NO_WINDOW)
-                    .spawn();
-                let mut script = match started {
+                    .creation_flags(CREATE_NO_WINDOW);
+                let mut script = match haetty_core::SpawnSerial::spawn_serial(&mut starting) {
                     Ok(script) => script,
                     Err(e) => {
                         println!("SKIP the real ssh.exe: no pwsh to start the test sshd with ({e})");
@@ -1441,7 +1448,7 @@ mod tests {
                 assert!(link.line().is_some_and(|l| l.contains("Enter passphrase for key")), "host {k}");
                 println!("REAL host {k}: a wrong passphrase: the question waits again");
                 typed(&link, passphrase);
-                let (_, connected) = told.outcome.recv_timeout(Duration::from_secs(60)).expect("an outcome");
+                let (_, connected) = told.outcome_within(60);
                 let (client, _) = connected.0.unwrap_or_else(|e| panic!("host {k}: no login: {e}"));
                 link.connected(client);
                 assert!(link.up().is_some_and(|c| c.list_sessions().is_ok()), "host {k}");
@@ -1461,7 +1468,7 @@ mod tests {
                     told_before = told.lines.lock().unwrap().len();
                     typed(&link, "not the passphrase");
                 }
-                let (_, connected) = told.outcome.recv_timeout(Duration::from_secs(60)).expect("an outcome");
+                let (_, connected) = told.outcome_within(60);
                 let why = connected.0.err().expect("three wrong passphrases log in nowhere");
                 assert!(why.contains("Permission denied"), "host {k}: ssh's last words are kept");
                 link.failed(&why, Instant::now());
@@ -1497,7 +1504,7 @@ mod tests {
                 let program = Program::of(&link);
                 link.answer(&key_bytes("c", Some("c"), true).unwrap());
                 assert!(program.gone_within(Duration::from_secs(10)), "host {k}: Ctrl+C ended the program");
-                let (_, connected) = told.outcome.recv_timeout(Duration::from_secs(30)).expect("an outcome");
+                let (_, connected) = told.outcome_within(30);
                 link.failed(&connected.0.err().expect("no login"), Instant::now());
                 assert!(matches!(link.state, State::Lost { .. }), "host {k}: {:?}", link.state);
                 assert_eq!(link.tries, 1, "host {k}: the next try comes by itself");
@@ -1510,7 +1517,7 @@ mod tests {
                     told.shown_on(&mut link);
                     typed(&link, "not it");
                 }
-                let (_, connected) = told.outcome.recv_timeout(Duration::from_secs(30)).expect("an outcome");
+                let (_, connected) = told.outcome_within(30);
                 let why = connected.0.err().expect("no login");
                 assert!(why.contains("Permission denied"), "host {k}: ssh's last words are kept: {why}");
                 told.shown_on(&mut link);
@@ -1538,7 +1545,7 @@ mod tests {
                 println!("host {k}: given up in {returned:?}, its program gone {:?} after that", given_up.elapsed());
                 assert!(returned < Duration::from_millis(500), "host {k}: giving up does not wait: {returned:?}");
                 assert!(matches!(link.state, State::Lost { .. }) && link.line().as_deref() == Some("fake: connecting"));
-                let (gen, connected) = told.outcome.recv_timeout(Duration::from_secs(30)).expect("an outcome");
+                let (gen, connected) = told.outcome_within(30);
                 assert!(
                     gen != link.gen && connected.0.is_err(),
                     "host {k}: the old attempt's outcome is not this one's"
@@ -1612,12 +1619,15 @@ mod tests {
             let dir = haetty_testkit::run_dir("link-hundred");
             fake::asking(&dir.join("ssh.exe"));
             let name = "bridges::tests::on_a_console::starts_and_gives_up_a_hundred_attempts";
-            let out = Command::new(std::env::current_exe().unwrap())
+            let mut alone = Command::new(std::env::current_exe().unwrap());
+            alone
                 .args(["--exact", name, "--nocapture"])
                 .env(ALONE, &dir)
                 .stdin(Stdio::null())
-                .output()
-                .unwrap();
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped());
+            let started = haetty_core::SpawnSerial::spawn_serial(&mut alone).unwrap();
+            let out = started.wait_with_output().unwrap();
             let said = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
             assert!(out.status.success(), "{said}");
             let rows: Vec<&str> = said.lines().filter(|l| l.contains("100 attempts")).collect();
