@@ -3,8 +3,18 @@
 ## After 0.13.0, on `windows/2026-12-31-start-by-word`, not released: a word that is no program does not roll an update back
 
 **Fixed: a call like `haetty list --help` in the first 20 seconds after an update made the next start go back to the
-version before** (record `docs/history/2026-12-31-start-by-word.md`). No protocol change, and the command line is as
-it was.
+version before** (record `docs/history/2026-12-31-start-by-word.md`). No protocol change. The command line changes
+in three places, the first three points:
+- **Changed (Windows): a first word that is neither a subcommand nor a program opens no window.** `haetty lisst`
+  says `'lisst' is no haetty subcommand and no program of that name was found`, names a subcommand one or two
+  letters away, and ends with exit code 2. On Linux and macOS the window opens and closes as before.
+- **New: `haetty help [SUBCOMMAND]` and `haetty version`.** A program called `help` or `version` is run with
+  `haetty -- help`.
+- **Changed: a first word that begins with `-` and is no option is an error** (`unknown option -x`, exit code 2); it
+  used to be taken as a program's name.
+- **Changed: one window that ends in the ordinary way before an update is confirmed no longer rolls the update
+  back.** The first such end (the window closed, or the last tab's program ended with exit code 0, within 20 s) is
+  forgiven once for an update; after a second quick end the next start goes back.
 - A first word that is no subcommand is the program to run in the new window (`haetty [OPTIONS] [PROGRAM [ARGS...]]`),
   and what follows it are that program's arguments. A mistyped subcommand, `haetty list --help`, or a subcommand that
   only a newer version has is therefore a window start. No such program exists, the daemon answers `cannot start

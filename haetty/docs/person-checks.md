@@ -197,18 +197,25 @@ Git Bash) moved for stage PW to [history/2026-11-19-pm.md](history/2026-11-19-pm
     message and the uncounted start in (b) and for the Daemon row in (c); the window that presses "Restart now" for
     the 30 s in (b) and for the restart without a wait in (c). From 0.13.0 or older that window waits 15 s in both,
     which is no failure.
-45. [new, 2026-12-31] **A word that is no program does not roll an update back** (Windows; on Linux the start is
-    still counted and `starts` stays 1; record `history/2026-12-31-start-by-word.md`). Two parts.
+45. [new, 2026-12-31] **A word that is no program does not roll an update back** (Windows; on Linux the window
+    opens, the start is still counted and `starts` stays 1; record `history/2026-12-31-start-by-word.md`). Three
+    parts.
     (a) With a build of that change, never the installed program: in PowerShell `$env:HAETTY_INSTANCE = "dev"; &
     "<the build's folder>\haetty.exe" lisst --help`, a word that is neither a subcommand nor a program. Expected:
-    no usable window, and the call ends with exit code 1 within a few seconds, not after 20. The bare word
-    `haetty` is the installed one and must not be used for this part.
+    no window at all, the line `haetty: 'lisst' is no haetty subcommand and no program of that name was found`,
+    and exit code 2 at once. `statu` in its place adds `did you mean 'haetty status'?`; `help` and `version`
+    print the help and the version with exit code 0; `-x` says `unknown option -x`. A relative path with a folder
+    part that does not exist (`.\nothing\x.exe`) still opens a window that closes with exit code 1 within a few
+    seconds. The bare word `haetty` is the installed one and must not be used for this part.
     (b) Only after a release, on the installed haetty, by the person; it can roll the install back. Install an
     update and, as the first start of the new version, run the installed haetty from a terminal with such a
-    word. Expected: no usable window, exit code 1, and `update/pending` in the state folder still there with
+    word. Expected: no window, exit code 2, and `update/pending` in the state folder still there with
     `starts=0`. Then start it normally: the new version opens, the panel shows no rollback note, and `pending`
-    is gone 20 s later. For comparison, and not a failure of this item: `true` (a program that ends at once) as
-    the first start is still counted, and the start after it goes back.
+    is gone 20 s later.
+    (c) Only after a release, as (b). Install an update, start the new version and close its window within 20 s:
+    `pending` has `starts=0` and `quick=1`. Start again and close within 20 s again: `starts=1`. The third start
+    goes back to the version before. Closing only once and leaving the second start open for 20 s instead:
+    `pending` is gone and nothing goes back.
 
 # Messages between machines (R8)
 

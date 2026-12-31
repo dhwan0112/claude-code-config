@@ -630,6 +630,28 @@ fn named_program_mistake(
         .then(|| forgive_named_program(dir, me, this))
 }
 
+pub fn ends_as_meant(exit_code: i32, restarting: bool) -> bool {
+    exit_code == 0 && !restarting
+}
+
+fn quick_end_in(dir: &Path, me: &str, this: Option<state::Proc>) -> Counted {
+    match state::forgive_quick(dir, me, this) {
+        Ok(state::Forgiven::NotPending) => Counted::NotWatched,
+        Ok(state::Forgiven::TakenBack) => Counted::TakenBack,
+        _ => Counted::Kept,
+    }
+}
+
+pub fn quick_end() {
+    let Some(me) = my_name(&form()) else { return };
+    match quick_end_in(&dir(), &me, this_process()) {
+        Counted::NotWatched => {}
+        counted => log::warn!(
+            "start: the window ended in the ordinary way before the update was confirmed; this start's count: {counted:?}"
+        ),
+    }
+}
+
 pub fn named_program_failed(named: bool, error: &str, program: &str, env: &[(String, String)]) {
     let Some(me) = my_name(&form()) else { return };
     if let Some(counted) = named_program_mistake(&dir(), &me, this_process(), named, error, program, env) {
@@ -846,10 +868,10 @@ pub fn still_running(
 #[cfg(test)]
 mod tests {
     use super::{
-        asked_by_a_window, confirms_now, daemon_version, ended_within, forgive_named_program, is_haetty, is_running,
-        layout, named_program_missing, named_program_mistake, named_program_not_started, newer_current,
-        no_daemon_for_this_version, older_daemon, older_daemon_text, refused_start, restart_wait, roll_back, state,
-        still_running, this_process, Counted, Form, Older, RESTART_WAIT,
+        asked_by_a_window, confirms_now, daemon_version, ended_within, ends_as_meant, forgive_named_program, is_haetty,
+        is_running, layout, named_program_missing, named_program_mistake, named_program_not_started, newer_current,
+        no_daemon_for_this_version, older_daemon, older_daemon_text, quick_end_in, refused_start, restart_wait,
+        roll_back, state, still_running, this_process, Counted, Form, Older, RESTART_WAIT,
     };
     use haetty_proto::client::ConnectError;
     use haetty_proto::{SessionInfo, SessionState};
@@ -1338,6 +1360,42 @@ mod tests {
         assert_eq!(call(true, "attach refused", "nosuch-qz"), None, "another failure");
         assert!(state::fail_start(&d, NEWER, ONE), "so the start stays counted");
         haetty_testkit::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_window_that_ends_in_the_ordinary_way_before_the_update_is_confirmed_is_forgiven_once() {
+        assert!(ends_as_meant(0, false));
+        assert!(!ends_as_meant(1, false), "a first tab that failed, or a program that ended with an error");
+        assert!(!ends_as_meant(0, true), "a restart into another version is no end of the person's");
+        let d = haetty_testkit::run_dir("updater-quick-end");
+        const NEW: &str = "0.9.0-aaaaaaaaaaaa";
+        const OLD: &str = "0.8.0-bbbbbbbbbbbb";
+        let me = Some(state::Proc { pid: 7, born: 70 });
+        let other = Some(state::Proc { pid: 8, born: 80 });
+        let none = |_: &state::Proc| false;
+        assert_eq!(quick_end_in(&d, NEW, me), Counted::NotWatched, "no update waits to be confirmed");
+        state::set_pending(&d, NEW, OLD).unwrap();
+        assert_eq!(state::begin_start(&d, NEW, me, 1000, none), state::Start::Watch);
+        assert_eq!(quick_end_in(&d, NEW, other), Counted::Kept, "a window beside the counted one");
+        assert_eq!(quick_end_in(&d, NEW, me), Counted::TakenBack);
+        assert_eq!(state::begin_start(&d, NEW, other, 1000, none), state::Start::Watch);
+        assert_eq!(quick_end_in(&d, NEW, other), Counted::Kept, "the second quick end is counted");
+        assert!(matches!(state::begin_start(&d, NEW, me, 2000, none), state::Start::RollBack { .. }));
+        haetty_testkit::remove_dir_all(&d);
+        let main = production("main.rs");
+        let end = &main[main.find("    let ran = el.run_app(&mut app);").unwrap()..];
+        let (fatal, forgiven, exit) = (
+            end.find("fatal(&format!(\"event loop: {e}\"));").unwrap(),
+            end.find("    if updater::ends_as_meant(exit_code, restarting) {\n        updater::quick_end();\n    }")
+                .unwrap(),
+            end.find("std::process::exit(exit_code);").unwrap(),
+        );
+        assert!(
+            fatal < forgiven && forgiven < exit,
+            "only an event loop that ended by itself, and before the process ends"
+        );
+        assert!(end.contains("let restarting = restart.is_some();"));
+        assert_eq!(main.matches("quick_end()").count(), 1);
     }
 
     #[test]

@@ -90,6 +90,7 @@ pub enum Forgiven {
     NotPending,
     NothingCounted,
     TakenBack,
+    Spent,
 }
 
 struct Pending {
@@ -98,6 +99,7 @@ struct Pending {
     starts: u32,
     by: Option<Proc>,
     at: Option<u64>,
+    quick: bool,
 }
 
 impl Pending {
@@ -110,6 +112,7 @@ impl Pending {
             starts: get("starts").parse().unwrap_or(0),
             by: Proc::parse(&get("by")),
             at: get("at").parse().ok(),
+            quick: get("quick") == "1",
         };
         (!kv.is_empty() && p.new == me).then_some(p)
     }
@@ -122,6 +125,9 @@ impl Pending {
         }
         if let Some(at) = self.at {
             kv.push(("at", at.to_string()));
+        }
+        if self.quick {
+            kv.push(("quick", "1".into()));
         }
         write_kv(&pending_path(dir), &kv)
     }
@@ -157,6 +163,20 @@ pub fn forgive_start(dir: &Path, me: &str, this: Option<Proc>) -> std::io::Resul
     if p.starts == 0 || p.by.is_some_and(|by| Some(by) != this) {
         return Ok(Forgiven::NothingCounted);
     }
+    p.starts -= 1;
+    p.save(dir)?;
+    Ok(Forgiven::TakenBack)
+}
+
+pub fn forgive_quick(dir: &Path, me: &str, this: Option<Proc>) -> std::io::Result<Forgiven> {
+    let Some(mut p) = Pending::of(dir, me) else { return Ok(Forgiven::NotPending) };
+    if p.starts == 0 || p.by != this {
+        return Ok(Forgiven::NothingCounted);
+    }
+    if p.quick {
+        return Ok(Forgiven::Spent);
+    }
+    p.quick = true;
     p.starts -= 1;
     p.save(dir)?;
     Ok(Forgiven::TakenBack)
@@ -276,6 +296,51 @@ mod tests {
         }
         assert_eq!(begin_start(&d, NEW, None, T0, dead), Start::Watch);
         assert_eq!(begin_start(&d, NEW, None, T0, dead), rolled_back(), "a start that nobody forgave still counts");
+        haetty_testkit::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn one_quick_ordinary_end_is_forgiven_and_the_start_after_a_second_one_rolls_back() {
+        let d = haetty_testkit::run_dir("update-quick");
+        set_pending(&d, NEW, OLD).unwrap();
+        assert_eq!(begin_start(&d, NEW, Some(A), T0, dead), Start::Watch);
+        assert_eq!(forgive_quick(&d, NEW, Some(A)).unwrap(), Forgiven::TakenBack);
+        assert!(text(&d).lines().any(|l| l == "quick=1") && text(&d).lines().any(|l| l == "starts=0"), "{}", text(&d));
+        assert_eq!(
+            begin_start(&d, NEW, Some(B), T0, dead),
+            Start::Watch,
+            "the start after the forgiven one is watched"
+        );
+        assert!(text(&d).lines().any(|l| l == "quick=1"), "the mark outlives the next start: {}", text(&d));
+        assert_eq!(forgive_quick(&d, NEW, Some(B)).unwrap(), Forgiven::Spent, "only once for an update");
+        assert!(text(&d).lines().any(|l| l == "starts=1"));
+        assert_eq!(begin_start(&d, NEW, Some(A), T0 + 100, dead), rolled_back(), "the third start rolls back");
+        set_pending(&d, NEW, OLD).unwrap();
+        assert!(!text(&d).contains("quick"), "a new update starts without the mark");
+        assert_eq!(forgive_quick(&d, NEW, Some(A)).unwrap(), Forgiven::NothingCounted, "no start was counted yet");
+        assert_eq!(begin_start(&d, NEW, Some(A), T0, dead), Start::Watch);
+        assert_eq!(forgive_quick(&d, NEW, Some(B)).unwrap(), Forgiven::NothingCounted, "only the counted start");
+        assert_eq!(forgive_quick(&d, NEW, None).unwrap(), Forgiven::NothingCounted);
+        assert_eq!(forgive_quick(&d, OLD, Some(A)).unwrap(), Forgiven::NotPending, "another version's start");
+        assert!(fail_start(&d, NEW, A));
+        assert_eq!(
+            forgive_quick(&d, NEW, Some(A)).unwrap(),
+            Forgiven::NothingCounted,
+            "a start that failed is not one"
+        );
+        assert_eq!(begin_start(&d, NEW, Some(B), T0, dead), rolled_back());
+        assert_eq!(forgive_quick(&d, NEW, Some(B)).unwrap(), Forgiven::NotPending);
+        set_pending(&d, NEW, OLD).unwrap();
+        assert_eq!(begin_start(&d, NEW, Some(A), T0, dead), Start::Watch);
+        assert_eq!(forgive_start(&d, NEW, Some(A)).unwrap(), Forgiven::TakenBack);
+        assert_eq!(begin_start(&d, NEW, Some(A), T0, dead), Start::Watch);
+        assert_eq!(
+            forgive_quick(&d, NEW, Some(A)).unwrap(),
+            Forgiven::TakenBack,
+            "a start taken back otherwise spends nothing"
+        );
+        confirm(&d);
+        assert_eq!(forgive_quick(&d, NEW, Some(A)).unwrap(), Forgiven::NotPending, "a confirmed update");
         haetty_testkit::remove_dir_all(&d);
     }
 

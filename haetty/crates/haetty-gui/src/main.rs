@@ -128,6 +128,7 @@ pub struct Options {
     pub size_given: bool,
     pub command: CommandSpec,
     pub explicit_program: bool,
+    pub program_after_dashes: bool,
     pub from_terminal: bool,
     pub first_hint: Option<String>,
     pub default_note: Option<String>,
@@ -161,6 +162,8 @@ pub const SUBCOMMANDS: &[&str] = &[
     "tokens",
     "wait",
     "completions",
+    "help",
+    "version",
     "update",
     "install-layout",
     "release-manifest",
@@ -198,6 +201,8 @@ pub const IMPLEMENTED: &[&str] = &[
     "log",
     "wait",
     "completions",
+    "help",
+    "version",
     "update",
     "install-layout",
     "release-manifest",
@@ -481,9 +486,57 @@ fn parse_command(args: Vec<String>) -> Result<Command, String> {
             1 => Ok(Command::InstallDesktop),
             _ => Err("usage: haetty install-desktop".into()),
         },
+        Some("help") => match &args[1..] {
+            [] => Err(help::main_help()),
+            [sub] => Err(help::sub_help(sub)
+                .unwrap_or_else(|| format!("haetty help: '{sub}' is no subcommand (haetty help lists them)"))),
+            _ => Err("usage: haetty help [SUBCOMMAND]".into()),
+        },
+        Some("version") => match args.len() {
+            1 => Err(version_line()),
+            _ => Err("usage: haetty version".into()),
+        },
         Some("gui") => parse_args(args.into_iter().skip(1)).map(|o| Command::Gui(Box::new(o))),
         _ => parse_args(args).map(|o| Command::Gui(Box::new(o))),
     }
+}
+
+fn edits(a: &str, b: &str) -> usize {
+    let b: Vec<char> = b.chars().collect();
+    let mut row: Vec<usize> = (0..=b.len()).collect();
+    for (i, ca) in a.chars().enumerate() {
+        let mut left = i + 1;
+        let mut diagonal = i;
+        for (j, cb) in b.iter().enumerate() {
+            let here = (diagonal + usize::from(ca != *cb)).min(left + 1).min(row[j + 1] + 1);
+            diagonal = row[j + 1];
+            row[j + 1] = here;
+            left = here;
+        }
+        row[0] = i + 1;
+    }
+    row[b.len()]
+}
+
+pub fn nearest_subcommand(word: &str) -> Option<&'static str> {
+    let word = word.to_ascii_lowercase();
+    let far = if word.chars().count() <= 4 { 1 } else { 2 };
+    IMPLEMENTED.iter().map(|s| (edits(&word, s), *s)).filter(|(d, _)| *d <= far).min_by_key(|(d, _)| *d).map(|(_, s)| s)
+}
+
+pub fn not_a_program(o: &Options, missing: impl Fn(&str) -> bool) -> Option<String> {
+    if !o.explicit_program || o.program_after_dashes || o.ssh.is_some() {
+        return None;
+    }
+    let word = o.command.program.to_string_lossy().into_owned();
+    if !missing(&word) {
+        return None;
+    }
+    let near = nearest_subcommand(&word).map(|s| format!("; did you mean 'haetty {s}'?")).unwrap_or_default();
+    Some(format!(
+        "haetty: '{word}' is no haetty subcommand and no program of that name was found{near}\n\
+         (haetty help lists the subcommands; to run a program: haetty -- NAME)"
+    ))
 }
 
 fn ssh_window(host: &str, claude: bool) -> Result<Command, String> {
@@ -503,6 +556,7 @@ fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Options, String>
         command,
         default_note,
         explicit_program: false,
+        program_after_dashes: false,
         from_terminal: false,
         first_hint: None,
         config: config::Config::default(),
@@ -534,6 +588,7 @@ fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Options, String>
             "--version" | "-V" => return Err(version_line()),
             "--" => {
                 program.extend(it.by_ref());
+                o.program_after_dashes = true;
                 break;
             }
             s if s.starts_with("--") => {
@@ -561,6 +616,11 @@ fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Options, String>
                 return Err(format!(
                     "haetty: '{s}' is a subcommand that is not implemented yet; \
                      to run a program named {s}, use: haetty -- {s}"
+                ));
+            }
+            s if s.len() > 1 && s.starts_with('-') => {
+                return Err(format!(
+                    "unknown option {s} (haetty --help lists them); to run a program named {s}, use: haetty -- {s}"
                 ));
             }
             _ => {
@@ -862,7 +922,9 @@ fn message_box(msg: &str) {
 fn parse_exit_code(args: &[String], msg: &str) -> i32 {
     let asked = args.iter().take_while(|a| *a != "--").any(|a| a == "--help" || a == "-h");
     let help = msg == help::main_help() || args.first().and_then(|s| help::sub_help(s)).as_deref() == Some(msg);
-    if (asked && help) || msg == version_line() {
+    let by_word = args.first().is_some_and(|a| a == "help")
+        && (msg == help::main_help() || args.get(1).and_then(|s| help::sub_help(s)).as_deref() == Some(msg));
+    if (asked && help) || by_word || msg == version_line() {
         0
     } else {
         2
@@ -1154,6 +1216,15 @@ fn main() {
         }
         Command::Gui(o) => {
             init_log(None);
+            let sent = || {
+                let inherited: Vec<(String, String)> = std::env::vars_os()
+                    .filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?)))
+                    .collect();
+                config::child_env(inherited, false)
+            };
+            if let Some(msg) = not_a_program(&o, |word| updater::named_program_missing(word, &sent())) {
+                exit_with(&msg, 2)
+            }
             #[cfg(windows)]
             set_app_user_model_id();
             let mut o = *o;
@@ -1188,6 +1259,7 @@ fn main() {
     let mut app = app::App::new(opts, el.create_proxy(), fonts);
     let ran = el.run_app(&mut app);
     let restart = app.restart.take();
+    let restarting = restart.is_some();
     let exit_code = app.exit_code;
     drop(app);
     if let Some(r) = restart {
@@ -1195,6 +1267,9 @@ fn main() {
     }
     if let Err(e) = ran {
         fatal(&format!("event loop: {e}"));
+    }
+    if updater::ends_as_meant(exit_code, restarting) {
+        updater::quick_end();
     }
     std::process::exit(exit_code);
 }
@@ -1379,6 +1454,72 @@ mod tests {
             assert_eq!(code(asked), 0, "{asked:?}");
         }
         assert_eq!(code(&["--version"]), 0);
+    }
+
+    #[test]
+    fn a_first_word_that_is_no_program_opens_no_window_and_help_and_version_are_subcommands() {
+        let yes = |_: &str| true;
+        let no = |_: &str| false;
+        let word = args(&["--cols", "90", "stauts", "--json"]).unwrap();
+        assert!(word.explicit_program && !word.program_after_dashes);
+        let said = not_a_program(&word, yes).unwrap();
+        assert!(said.starts_with("haetty: 'stauts' is no haetty subcommand and no program of that name was found"));
+        assert!(said.contains("; did you mean 'haetty status'?") && said.contains("haetty -- NAME"), "{said}");
+        assert_eq!(not_a_program(&word, no), None, "a word that is a program opens its window");
+        let far = not_a_program(&args(&["frobnicate"]).unwrap(), yes).unwrap();
+        assert!(!far.contains("did you mean"), "{far}");
+        let dashed = args(&["--", "stauts"]).unwrap();
+        assert!(dashed.program_after_dashes);
+        assert_eq!(not_a_program(&dashed, yes), None, "a program named after -- is not asked about");
+        assert_eq!(not_a_program(&args(&[]).unwrap(), yes), None, "the shell of a plain start is not asked about");
+        let Ok(Command::Gui(ssh)) = ssh_window("box", false) else { panic!() };
+        assert_eq!(not_a_program(&ssh, yes), None, "haetty ssh HOST names no program of the person's");
+        assert_eq!(nearest_subcommand("statu"), Some("status"));
+        assert_eq!(nearest_subcommand("Agents"), Some("agents"));
+        assert_eq!(nearest_subcommand("list"), None);
+        for program in ["claude", "pwsh", "bash", "cmd", "ssh2", "vim", "top", "git", "node", "codex", "agy"] {
+            assert!(nearest_subcommand(program).is_none_or(|s| s == "ssh" && program == "ssh2"), "{program}");
+        }
+        assert_eq!(
+            (edits("", "abc"), edits("abc", ""), edits("kitten", "sitting"), edits("same", "same")),
+            (3, 3, 3, 0)
+        );
+
+        let unknown = args(&["-x", "claude"]).unwrap_err();
+        assert!(unknown.starts_with("unknown option -x ") && unknown.contains("haetty -- -x"), "{unknown}");
+        assert_eq!(args(&["--", "-x"]).unwrap().command.program, "-x");
+        assert_eq!(args(&["-"]).unwrap().command.program, "-");
+        assert_eq!(args(&["claude", "-x"]).unwrap().command.args, vec!["-x"], "a program's own options pass");
+
+        let v = |a: &[&str]| parse_command(a.iter().map(|s| s.to_string()).collect());
+        let code = |a: &[&str]| {
+            let all: Vec<String> = a.iter().map(|s| s.to_string()).collect();
+            parse_exit_code(&all, &v(a).err().unwrap())
+        };
+        assert_eq!(v(&["help"]).unwrap_err(), help::main_help());
+        assert_eq!(v(&["help", "status"]).unwrap_err(), help::sub_help("status").unwrap());
+        assert!(v(&["help", "nope"]).unwrap_err().starts_with("haetty help: 'nope' is no subcommand"));
+        assert_eq!(v(&["version"]).unwrap_err(), version_line());
+        assert_eq!(
+            (code(&["help"]), code(&["help", "status"]), code(&["version"]), code(&["help", "--help"])),
+            (0, 0, 0, 0)
+        );
+        assert_eq!(
+            (code(&["help", "nope"]), code(&["help", "a", "b"]), code(&["version", "x"]), code(&["-x"])),
+            (2, 2, 2, 2)
+        );
+
+        let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/main.rs")).unwrap();
+        let text = text.replace("\r\n", "\n");
+        let code = &text[..text.find("#[cfg(test)]\nmod tests").unwrap()];
+        let arm = &code[code.find("        Command::Gui(o) => {").unwrap()..];
+        let asked = arm
+            .find("if let Some(msg) = not_a_program(&o, |word| updater::named_program_missing(word, &sent())) {\n                exit_with(&msg, 2)")
+            .unwrap();
+        assert!(asked < arm.find("updater::hand_over(").unwrap(), "before the start is handed to another version");
+        assert!(asked < arm.find("updater::start_guard()").unwrap(), "before the start is counted");
+        assert!(arm[..asked].contains("config::child_env(inherited, false)"), "with the environment a session is sent");
+        assert_eq!(code.matches("not_a_program(").count(), 2);
     }
 
     #[test]

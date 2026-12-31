@@ -107,10 +107,47 @@ after 20 s when nothing wakes its window.
 - The same answer without a named program: the default shell, a profile or `new-tab-program` from the config file.
   A version that cannot start those is broken for everybody, and the caller made no mistake.
 - Every other error of the first tab (no answer from the daemon, a refused request, a lost connection).
-- A named program that did start and ended at once, so that the only window closed within 20 s: `haetty true`, or on
-  Windows `haetty help`, where `help.exe` exists. The tab's end closes the last tab and the window ends with the
-  program's exit code; the count stays. Whether a window that ended in an orderly way within 20 s should count is a
-  separate decision.
+- A named program that did start and ended at once with an error, so that the only window closed within 20 s with
+  that program's exit code. (A window that ended in the ordinary way within 20 s was a separate decision; it is
+  made below.)
+
+## The command line asks first, and one quick ordinary end is forgiven (the person's decision of 2026-12-31)
+
+Put to the person as three decisions, with what each costs; the answer was A1 with A2, B as it stands, C1. A2 is
+the forgiving above. The rest is this commit. No protocol change, no protected path.
+
+- **A1, asked before the window.** A window start that names a program first looks for it with the lookup the
+  daemon uses and the environment a session is sent (`not_a_program`, in `main`, before the start is handed to
+  another version and before it is counted). When the name certainly leads to no program, no window opens:
+  `haetty: 'lisst' is no haetty subcommand and no program of that name was found`, with `did you mean 'haetty
+  status'?` when a subcommand is one or two letters away (one for a word of up to four letters), and exit code 2.
+  A program named after `--` is not looked for: it opens its window as before. "Certainly" is `named_program_missing`, the
+  same rule as for the forgiving: a bare name, one `PATH` and one `PATHEXT`, absolute folders only, not `claude`
+  or `haetty`, nothing at all under that name in the folders. Everything else opens its window as before, and A2
+  stays the net under it. Off Windows the rule answers "not certain" for every name, so Linux and macOS open the
+  window as before and nothing is forgiven there; that is the fallback, not a twin.
+- **`haetty help [SUBCOMMAND]` and `haetty version`** are subcommands now (exit code 0), in the help table and the
+  completions. Until now `help` was looked for as a program, and Windows has a `help.exe`: a window opened and
+  closed. A program of that name is run with `haetty -- help`.
+- **A first word that begins with `-` and is no option is an error** (`unknown option -x`, exit code 2), where it
+  used to be taken as the program's name. A program's own options after its name pass as before, and so does
+  `haetty -- -x`.
+- **B, nothing more:** `--help` after a program's name belongs to that program. With A1 it is an error when the
+  word is no program and that program's help in a window when it is.
+- **C1, one quick ordinary end.** A watched start whose window ended by itself with exit code 0 before the update
+  was confirmed (the person closed it, or the last tab's program ended well) gives its count back once: `pending`
+  gets `quick=1` and `starts` goes back by one (`state::forgive_quick`, from `updater::quick_end`, called by `main`
+  after the event loop returned). The start after it is watched again; if that one ends before it is confirmed,
+  in whatever way, nothing is given back, and the start after that rolls back. One slip (`haetty true`, a window
+  closed at once) no longer calls a rollback; a version that is closed at once every time goes back at its third
+  start, not its second. Only the counted process's own end counts, and not a restart into another version, an
+  end with another exit code (a first tab that failed, a program that ended with an error), a panic, `fatal`, or
+  a kill. Versions 0.11.0 to 0.13.0 read `pending` by key and pass over a line they do not know.
+
+What it costs, as told to the person: every width of forgiving delays the rollback of a version that is really
+broken; with C1 by one start for a version that opens and is closed at once.
+
+Checked by unit tests only (below). Not run: any window, any installed update.
 
 ## The other side
 

@@ -335,6 +335,13 @@ pub const SUBS: &[Sub] = &[
         options: &[],
     },
     Sub {
+        name: "help",
+        usage: "haetty help [SUBCOMMAND]",
+        about: "print this help, or a subcommand's",
+        options: &[],
+    },
+    Sub { name: "version", usage: "haetty version", about: "print the version, as --version does", options: &[] },
+    Sub {
         name: "hook",
         usage: "haetty hook EVENT",
         about: "run by Claude Code for its hooks (reads stdin, never prints)",
