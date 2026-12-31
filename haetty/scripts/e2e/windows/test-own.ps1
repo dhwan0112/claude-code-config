@@ -39,8 +39,8 @@ try {
     if (-not $wrongs.Count) { Ok "a path is in a folder only below it: $($under.Count) cases, a longer name, '..', a drive and no folder refused" } else { Bad "under" ($wrongs -join '; ') }
     $base = Join-Path $(if ($env:HAETTY_TEST_TMP) { $env:HAETTY_TEST_TMP } else { Join-Path $env:PUBLIC "haetty-test" }) "own-$PID"
     foreach ($d in "$base\run", "$base\run2") { New-Item -ItemType Directory -Force $d | Out-Null; Copy-Item (Join-Path $env:SystemRoot "System32\cmd.exe") "$d\own.exe" }
-    $placed = @(foreach ($f in "$base\run\own.exe", "\\?\$base\run\own.exe", "$base\run2\own.exe") {
-            $one = New-Object Diagnostics.ProcessStartInfo $f, "/d /q /k"
+    $placed = @(foreach ($program in "$base\run\own.exe", "\\?\$base\run\own.exe", "$base\run2\own.exe") {
+            $one = New-Object Diagnostics.ProcessStartInfo $program, "/d /q /k"
             $one.UseShellExecute = $false; $one.CreateNoWindow = $true; $one.RedirectStandardInput = $true; $one.RedirectStandardOutput = $true
             [Diagnostics.Process]::Start($one)
         })
@@ -52,7 +52,7 @@ try {
     if ($root.WaitForExit(5000) -and $ping -and $ping.WaitForExit(5000)) { Ok "the tree is ended" } else { Bad "tree" "something still runs" }
 } catch { Bad "script error" "$($_.InvocationInfo.ScriptName):$($_.InvocationInfo.ScriptLineNumber): $($_.Exception.Message)" } finally {
     Stop-Held $kids; Stop-Held $root; Stop-Held $placed
-    foreach ($p in $placed) { [void]$p.WaitForExit(5000) }
+    foreach ($one in $placed) { [void]$one.WaitForExit(5000) }
     if ($base -and (Test-Path -LiteralPath $base)) { Remove-Item -LiteralPath $base -Recurse -Force -ErrorAction SilentlyContinue }
 }
 Write-Host "TOTAL own.ps1: $(Get-HaettyPassed) passed, $(Get-HaettyFailed) failed"
