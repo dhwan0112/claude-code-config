@@ -3039,8 +3039,7 @@ impl Win {
         .build();
         self.inline_paint(&mut next);
         self.mark_selection(&mut next);
-        self.sudo_paint(&mut next);
-        self.sudo_rows = 0;
+        self.sudo_rows = self.sudo_paint(&mut next);
         cursor_off_the_line(&mut next, self.sudo_rows);
         self.sidebar_hits = new_hits;
         if self.composed.as_ref().is_some_and(|s| (s.cols, s.rows) != (next.cols, next.rows)) {
