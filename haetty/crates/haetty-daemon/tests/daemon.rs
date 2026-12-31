@@ -142,7 +142,7 @@ fn session_survives_a_dead_client_and_reattaches_with_continuing_seq() {
     let id = c
         .create(spec(&os(
             "i=0; while [ $i -lt 2000 ]; do echo line$i; echo $i >> '@PROGRESS@'; i=$((i+1)); sleep 0.01; done; sleep 30",
-            "for ($i = 0; $i -lt 2000; $i++) { \"line$i\"; Add-Content -LiteralPath '@PROGRESS@' -Value $i; \
+            "for ($i = 0; $i -lt 2000; $i++) { \"line$i\"; [IO.File]::AppendAllText('@PROGRESS@', \"$i`n\"); \
              Start-Sleep -Milliseconds 10 }; Start-Sleep 30",
         )
         .replace("@PROGRESS@", &at)))
