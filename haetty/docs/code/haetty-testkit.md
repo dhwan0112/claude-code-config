@@ -9,6 +9,7 @@ Test isolation. A dev-dependency only; never in the binary.
 - Anything else panics before a byte is written.
 - The run directory is `<base>/haetty-test-<pid>-<time>/`. `<base>` is `HAETTY_TEST_TMP` when set; empty or not absolute is refused, because a relative base would land wherever the test happens to run, e.g. the repository. Otherwise it is the system temporary directory on Unix and `%PUBLIC%\haetty-test` on Windows (the Windows temp directory is under `%LOCALAPPDATA%`).
 - The real home and configuration directories are taken from the environment at the first call, before a test points `HOME` or `XDG_*` elsewhere, so call `run_dir` first.
+- git settings given to the test process from outside (`GIT_CONFIG_PARAMETERS`, which `git -c NAME=VALUE push` hands to its hook, and `GIT_CONFIG_COUNT` with its `KEY_n` and `VALUE_n`) are taken out of its environment at the first call, because git puts them before a repository's own settings. The system's and the user's git files are not covered. Only tests do this: the product's git keeps what the person set.
 - The same rules for scripts: `scripts/test-guard.sh` (Linux, Git Bash) and `scripts/test-guard.ps1` (PowerShell).
 
 Functions:

@@ -87,8 +87,22 @@ pub fn base_refusal(base: &Path) -> Option<String> {
     None
 }
 
+fn forget_git_settings_from_outside() {
+    for (name, _) in std::env::vars_os() {
+        let known = name.to_str().is_some_and(|n| {
+            matches!(n, "GIT_CONFIG_PARAMETERS" | "GIT_CONFIG_COUNT")
+                || n.starts_with("GIT_CONFIG_KEY_")
+                || n.starts_with("GIT_CONFIG_VALUE_")
+        });
+        if known {
+            std::env::remove_var(name);
+        }
+    }
+}
+
 fn guard() -> &'static Guard {
     GUARD.get_or_init(|| {
+        forget_git_settings_from_outside();
         let protected = protected_dirs();
         let base = match std::env::var_os("HAETTY_TEST_TMP") {
             Some(v) => {

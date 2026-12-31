@@ -1,5 +1,16 @@
 # Changelog
 
+## After 0.13.0, on `windows/2026-12-31-git-autocrlf`, not on `main`: the Git screen with `core.autocrlf=true`
+
+Git for Windows sets `core.autocrlf=true` unless you choose otherwise when you install it. With it:
+
+- **Fixed:** one hunk of a file with CRLF line ends can be staged. It was always refused with "CRLF in the file: stage
+  the whole file: Space", although git stores such a file with LF anyway. Where git would store the CRLF
+  (`core.autocrlf=false`), where the index holds CRLF, and where your `core.safecrlf=true` makes git refuse such a file, it
+  is still refused.
+- **Fixed:** a merge, a rebase or another git command that is refused shows git's reason. If git first warned about line
+  ends ("LF will be replaced by CRLF"), only that warning was shown.
+
 ## After 0.13.0, on `local/2026-12-31-no-viewer-box`, not on `main`: a command that nobody can see ends without a message box (Windows)
 
 **Fixed, Windows release builds:** a haetty command without a console and with no output redirected shows what it has to

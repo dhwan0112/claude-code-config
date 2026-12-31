@@ -73,7 +73,7 @@ Git for tab names, a shell tab's changes and the diff view's git views (`docs/DE
 - Files are capped by count, size and total bytes (`Limits`: `files` read and diffed, more are counted not shown; `file_bytes` per side, as for Claude Code edits; `total_bytes` for both sides; `time` for every `git` call together). Credential-like paths are listed, never read.
 - `find_top`: the nearest `dir` or parent with `.git`: a folder, or a file `gitdir: …` for linked worktrees and submodules.
 - `head_blobs`: `HEAD` blobs through one `git cat-file --batch` process; `None` for paths not in `HEAD`, `Err` for blobs over the limit or not text.
-- `run_git`: a git command for the orchestrator's worktrees and the Git screen; output up to 1 MiB.
+- `run_git`: a git command for the orchestrator's worktrees and the Git screen; output up to 1 MiB. When git fails, the error is the first line of its stderr that is not a warning (`reason`; only warnings: the first of them). With `core.autocrlf=true` git writes a line-end warning for each changed file before the reason. haetty does not switch these warnings off: `core.safecrlf` is also the person's protection.
 - `commit`: a commit's changed files (`diff-tree` against its first parent, or `--root`), both sides read from the commits through `cat-file --batch`, with `tree`'s limits; credential-like paths listed, never read; a commit id that is not 4 to 64 hex digits is refused before git runs.
 - `has_head` returns `Err` when git could not tell (not found, refused, over its time).
 - `summary`: a folder's git changes against HEAD (numstat; untracked files counted) and its branch, within a few seconds.
