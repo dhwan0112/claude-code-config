@@ -109,6 +109,27 @@ makes to the daemon before it starts claude. The commit before this section's is
 - claude starts whatever the report did: `report_args` returns nothing, and none of the three functions ends the
   process.
 
+Known, found by the independent read after the push (2026-12-31), and not told to the person when the limit was
+approved: the arguments of that report are also what the daemon judges by whether a claude runs without permission
+questions, for messages from another machine (`Sess::bypass`, used by `remote_refusal`), as long as no hook of the
+session has told it a `permission_mode`. When the report is not made (Linux) or is late (Windows, until the daemon
+answers), a `claude --dangerously-skip-permissions` typed in a shell tab is judged by the shell's arguments until a
+hook tells the mode.
+- What that changes, by reading: a message from another machine that should be refused at once with the line about
+  `messages-bypass` is taken and waits. It is not pasted: a paste needs a turn that ended, the `Stop` hook that ends
+  a turn carries the mode (6 of 6 in the recorded run `haetty-cc/tests/data/h0-run1.jsonl`; `SessionStart` and
+  `SessionEnd` carry none), and the daemon notes the mode of a hook before it counts the turn. The message is then
+  withdrawn as `bypass`. A hook that is lost to its own limit changes nothing in the daemon, neither the turn count
+  nor the mode.
+- Not known: whether a `StopFailure` payload carries the mode (none in the recorded run). A first turn that ends
+  that way, with its `UserPromptSubmit` lost too, would leave a turn counted and no mode.
+- Also changed while the report is missing: the sidebar's `bypass permissions` word for that claude.
+- Seen on the way and not from this change: the mode of an earlier claude in the same tab stays after it ended, so
+  a second claude is judged by the first one's mode until its own first hook with a mode, whether or not the report
+  arrived.
+- Closing this in the daemon (a mode that is not known yet counts as "without questions") is proposed to the
+  coordinating session and is not in this branch.
+
 Checked on Windows: in the commit message. No proxy was run, because a proxy that runs starts the real claude; the
 window run is person check 48.
 

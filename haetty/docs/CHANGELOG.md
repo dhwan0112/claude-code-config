@@ -37,6 +37,11 @@ change: the messages are the same, only how long the client waits for the first 
   tab may then not know the arguments its claude was started with.
 
 **Known problem:**
+- When the proxy's report is not made (Linux) or late (Windows), the daemon does not know that a
+  `claude --dangerously-skip-permissions` typed in a shell tab runs without permission questions until a hook of
+  that claude tells it. A message from another machine (`ssh-host.NAME.messages`, off by default) that should be
+  refused at once is then taken and waits; by reading it is withdrawn, not pasted, when the first turn ends. The
+  record has the order of events and what is not known.
 - The daemon that does not answer may be one of the version before (it is found by its endpoint, not by its version).
   The start of the new version then fails all the same and the next start goes back, as it did before this change
   whenever the start failed: the limit does not tell the two apart.
