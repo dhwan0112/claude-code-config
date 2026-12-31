@@ -1597,10 +1597,11 @@ mod tests {
         let dashed = args(&["--", "stauts"]).unwrap();
         assert!(dashed.program_after_dashes);
         assert_eq!(not_a_program(&dashed, yes).as_deref(), Some("haetty: no program named 'stauts' was found"));
-        let path = args(&[r"C:\nowhere-qz\statu"]).unwrap();
+        let nowhere = if cfg!(windows) { r"C:\nowhere-qz\statu" } else { "/nowhere-qz/statu" };
+        let path = args(&[nowhere]).unwrap();
         assert_eq!(
-            not_a_program(&path, yes).as_deref(),
-            Some(r"haetty: no program named 'C:\nowhere-qz\statu' was found"),
+            not_a_program(&path, yes),
+            Some(format!("haetty: no program named '{nowhere}' was found")),
             "a path is not taken for a mistyped subcommand"
         );
         assert_eq!(not_a_program(&args(&[]).unwrap(), yes), None, "the shell of a plain start is not asked about");
