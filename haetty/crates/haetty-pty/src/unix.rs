@@ -176,6 +176,9 @@ impl io::Write for MasterWriter {
                         return Err(io::Error::new(io::ErrorKind::BrokenPipe, "the terminal was closed"));
                     }
                 }
+                _ if cfg!(target_os = "macos") && e.raw_os_error() == Some(libc::EIO) => {
+                    return Err(io::Error::new(io::ErrorKind::BrokenPipe, "the terminal was closed"));
+                }
                 _ => return Err(e),
             }
         }
@@ -213,7 +216,11 @@ struct UnixChild {
 }
 
 fn conv(s: portable_pty::ExitStatus) -> ExitStatus {
-    ExitStatus { code: Some(s.exit_code()), signal: s.signal().map(str::to_owned) }
+    ExitStatus { code: Some(s.exit_code()), signal: s.signal().map(|n| signal_name(n).to_owned()) }
+}
+
+fn signal_name(text: &str) -> &str {
+    text.rsplit_once(": ").filter(|(_, n)| n.parse::<u32>().is_ok()).map_or(text, |(name, _)| name)
 }
 
 impl ChildProcess for UnixChild {
@@ -260,6 +267,13 @@ mod tests {
         }
         let mut child = s.child;
         child.wait().unwrap();
+    }
+
+    #[test]
+    fn a_signal_is_named_without_the_number_macos_adds() {
+        assert_eq!(signal_name("Hangup: 1"), "Hangup");
+        assert_eq!(signal_name("Hangup"), "Hangup");
+        assert_eq!(signal_name("Unknown signal: x"), "Unknown signal: x");
     }
 
     #[test]
