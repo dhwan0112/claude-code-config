@@ -515,3 +515,9 @@ Measured on macOS 15, x86_64, with the stand-in claude of `deliver_check.rs`. Be
 passed, with it 17. The one left expected a claude whose starter has ended to get its message, which is the rule of
 Windows alone: on Linux and macOS such a claude is not in the list of the tab's processes and its messages wait. That
 test is for Windows now, and one for Linux and macOS says that they wait. Not run: Linux, a real claude, arm64.
+
+## Merge of main d2006c44 (the 0.14.0 candidate)
+
+One conflict, in the CHANGELOG: this branch's section stands above the one of 0.14.0, which does not hold it. From
+reading, not from a run: at `ecd405bb` the test of a claude whose starter has ended would have failed on Linux, as it
+did on macOS; `ea75875c` settles it for both. Still not run: Linux, a real tmux, a real claude.
