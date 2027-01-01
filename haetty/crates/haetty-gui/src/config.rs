@@ -501,7 +501,7 @@ pub const SETTINGS: &[Setting] = &[
         default: "auto",
         default_note: None,
         doc: "`auto` / `always` / `never` — the dim ⚙ that opens the settings: auto: always in a Claude Code tab's status row, in other tabs only while the pointer is near the bottom-right corner; always: in every tab, the other tabs then keep a row for it at the bottom; never: no button (Ctrl+, and the palette's \"Settings\" stay)",
-        line: "The ⚙ button: auto (Claude Code tabs; others near the corner), always (a bottom row), never.",
+        line: "The ⚙: auto (Claude Code tabs; others near the corner), always (a bottom row), never.",
         group: Group::Window,
         when: When::Live,
         panel: true,
