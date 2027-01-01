@@ -2,7 +2,8 @@ import json, os, subprocess, sys, termios, threading, time, tty
 
 BIN, DIR, FILE = sys.argv[1:4]
 DEL, INS = "\x1b[48;2;61;1;0m", "\x1b[48;2;2;40;0m"
-TRANSCRIPT = os.path.join(DIR, "transcript.jsonl")
+TRANSCRIPT = os.path.join(DIR, "claude", "projects", "-work", "transcript.jsonl")
+os.makedirs(os.path.dirname(TRANSCRIPT), exist_ok=True)
 base = {"session_id": "5b2c9e0d-1a3f-4c6b-9d8e-7f6a5b4c3d2e", "cwd": os.path.dirname(FILE), "transcript_path": TRANSCRIPT}
 got = 0
 tty.setraw(0)

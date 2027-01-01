@@ -32,14 +32,20 @@ impl Reader {
         self.list.iter()
     }
 
+    fn len(&self) -> Option<u64> {
+        let m = std::fs::symlink_metadata(&self.path).ok()?;
+        (m.is_file() && haetty_cc::orch::is_transcript(&self.path)).then_some(m.len())
+    }
+
     fn start(&self) -> Option<Cursor> {
-        let len = std::fs::metadata(&self.path).ok()?.len();
-        Some(Cursor::near_the_end(len, READ_CAP as u64))
+        Some(Cursor::near_the_end(self.len()?, READ_CAP as u64))
     }
 
     pub fn read(&mut self) -> bool {
         let mut changed = false;
-        let Some(mut cursor) = self.cursor.take().or_else(|| self.start()) else { return false };
+        let Some(len) = self.len() else { return false };
+        let near = self.cursor.take().filter(|c| c.behind(len) <= READ_CAP as u64);
+        let Some(mut cursor) = near.or_else(|| self.start()) else { return false };
         loop {
             let list = &mut self.list;
             let step = cursor.read(&self.path, READ_CAP, |line| {
@@ -76,7 +82,7 @@ mod tests {
     use std::io::Write;
 
     fn folder(name: &str) -> PathBuf {
-        let d = haetty_testkit::run_dir(&format!("bashdiff-{name}"));
+        let d = haetty_testkit::run_dir(&format!("bashdiff-{name}")).join("projects").join("-w");
         std::fs::create_dir_all(&d).unwrap();
         d
     }
@@ -113,6 +119,42 @@ mod tests {
         std::fs::write(&path, line("t9", "/w/a.rs") + "\n").unwrap();
         assert!(r.read(), "the file was written anew");
         assert_eq!(ids(&r), ["t9#0"]);
+        haetty_testkit::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn only_a_transcript_file_itself_is_read() {
+        let dir = folder("where");
+        let good = dir.join("t.jsonl");
+        std::fs::write(&good, line("t1", "/w/a.rs") + "\n").unwrap();
+        assert!(Reader::new(good.clone()).read());
+        let text = dir.join("t.txt");
+        let outside = dir.parent().and_then(Path::parent).unwrap().join("t.jsonl");
+        for other in [text, outside] {
+            std::fs::copy(&good, &other).unwrap();
+            assert!(!Reader::new(other).read());
+        }
+        #[cfg(unix)]
+        {
+            let link = dir.join("link.jsonl");
+            std::os::unix::fs::symlink(&good, &link).unwrap();
+            assert!(!Reader::new(link).read(), "nor what a link points at");
+        }
+        haetty_testkit::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn far_behind_it_starts_again_near_the_end() {
+        let dir = folder("behind");
+        let path = dir.join("t.jsonl");
+        std::fs::write(&path, line("t1", "/w/a.rs") + "\n").unwrap();
+        let mut r = Reader::new(path.clone());
+        assert!(r.read());
+        let mut f = std::fs::OpenOptions::new().append(true).open(&path).unwrap();
+        let pad = format!("{{\"pad\":\"{}\"}}", "x".repeat(READ_CAP));
+        writeln!(f, "{}\n{pad}\n{}", line("t2", "/w/a.rs"), line("t3", "/w/a.rs")).unwrap();
+        assert!(r.read());
+        assert_eq!(ids(&r), ["t1#0", "t3#0"]);
         haetty_testkit::remove_dir_all(&dir);
     }
 

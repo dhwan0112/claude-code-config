@@ -77,6 +77,8 @@ fn structured(hunks: &[Json]) -> Vec<WireHunk> {
         .collect()
 }
 
+pub const MAX_LINES: usize = 2000;
+
 pub fn of_transcript(line: &str) -> Vec<WirePatch> {
     if !line.contains("\"bashEditDiff\"") {
         return vec![];
@@ -102,8 +104,12 @@ pub fn of_transcript(line: &str) -> Vec<WirePatch> {
                 .filter(|h| count(h, "oldLines") > 0.0 && count(h, "newLines") > 0.0)
                 .cloned()
                 .collect();
-            let hunks = structured(&both);
-            (!hunks.is_empty()).then(|| WirePatch {
+            let mut hunks = structured(&both);
+            for l in hunks.iter_mut().flat_map(|h| &mut h.lines) {
+                l.truncate(l.trim_end_matches('\r').len());
+            }
+            let fits = hunks.iter().map(|h| h.lines.len()).sum::<usize>() <= MAX_LINES;
+            (!hunks.is_empty() && fits).then(|| WirePatch {
                 id: format!("{id}#{n}"),
                 path: path.into(),
                 done: true,
@@ -196,6 +202,13 @@ mod tests {
         assert!(of_transcript(&line(&files, "")).is_empty(), "nor when it does not say");
         assert!(of_transcript(r#"{"message":{"content":"\"bashEditDiff\""}}"#).is_empty(), "only the words");
         assert!(of_transcript(r#"{"toolUseResult":{"bashEditDiff":"#).is_empty(), "half a line");
+        let crlf = line(&files[..1], r#","screened":false"#).replace(r#""+c""#, r#""+c\r""#);
+        assert_eq!(of_transcript(&crlf)[0].hunks[0].lines, [" a", "-b", "+c"], "no CR on the screen");
+        let long = |n: usize| {
+            let lines = vec![r#""+c""#; n].join(",");
+            of_transcript(&line(&files[..1], r#","screened":false"#).replace(r#"" a","-b","+c""#, &lines)).len()
+        };
+        assert_eq!((long(MAX_LINES), long(MAX_LINES + 1)), (1, 0), "a huge edit stays as drawn");
     }
 
     fn j(t: &str) -> Json {
