@@ -65,9 +65,16 @@ grid_to 120
 grid_to 100
 until_redrawn 0 && ok "a narrow window ($(cols) columns): as drawn" || bad "narrow" "$(cols) $(redrawn)"
 shot narrow
+grid_to 160
+until_redrawn 1 || bad "wide again" "$(cols) $(redrawn)"
+touch $W/step4; sleep 1
+[ "$(redrawn)" = 1 ] && ok "a Bash command's block without a record is left as drawn" || bad "Bash, no record" "$(redrawn)"
+touch $W/step5; sleep 0.2; touch $W/step6
+until_redrawn 2 && ok "it is redrawn once the transcript has the edit" || bad "Bash" "$(redrawn)"
+shot bash
 kill -0 $GP 2>/dev/null && ok "the window outlived every resize" || bad "window" "the GUI process ended"
 [ "$(cat $W/input)" = 0 ] && ok "the program got 0 bytes" || bad "input" "$(cat $W/input) bytes"
-grep -q "add_numbers\|# add two numbers" $W/gui.log && bad "logs" "file text in the GUI log" || ok "no file text in the GUI log"
+grep -q "add_numbers\|# add two numbers\|SCALE" $W/gui.log && bad "logs" "file text in the GUI log" || ok "no file text in the GUI log"
 touch $W/stop; sleep 0.5
 kill $GP 2>/dev/null; sleep 0.5; haetty_stop_daemon "$BIN"
 echo "TOTAL inline-diff.sh: $P passed, $F failed"
