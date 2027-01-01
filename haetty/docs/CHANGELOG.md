@@ -2,6 +2,12 @@
 
 ## After 0.13.0, on `windows/2026-12-27-keychain-kc2`, not released: a password store and `haetty sudo` (stages KC1, KC2; protocol 41)
 
+**Fixed before any release, on `windows/2027-01-01-webauthn-late-load`: haetty starts on a Windows without
+WebAuthn.** With the password store, `haetty.exe` imported eight functions of `webauthn.dll` when it was loaded, so a
+Windows whose `webauthn.dll` lacks one of them (Windows 10 1809, the floor these documents name) could not start
+haetty at all. The library is now loaded at run time, from System32 only; without it the password store says that
+it is not available on this system and everything else works. Not run on Windows 10 1809.
+
 **New, on the Windows branch `windows/2026-12-26-keychain-kc1` only: the password store** (design/22, stage KC1,
 the person 2026-12-26).
 - Settings → Advanced: "Make the store", "Add a password" and "Delete the store". sudo and ssh passwords and key
