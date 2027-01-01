@@ -57,6 +57,15 @@ function Get-HaettyTestBase {
     $base
 }
 
+function Get-HaettyOutDir([string]$Given, [string]$Leaf) {
+    if (-not $Given -and -not $env:SystemDrive) { throw "refusing: neither -OutDir nor `$env:SystemDrive is set" }
+    $dir = if ($Given) { [IO.Path]::GetFullPath([IO.Path]::Combine((Get-Location -PSProvider FileSystem).ProviderPath, $Given)) } else { "$env:SystemDrive\haetty-night\$Leaf" }
+    foreach ($d in Get-HaettyIndexed) {
+        if (Test-HaettyInside $dir $d) { throw "refusing: the output folder $dir is (inside) $d; Windows Search adds a rule for every git repository there. Give -OutDir a folder elsewhere, or leave it out" }
+    }
+    $dir
+}
+
 function New-HaettyTestFolder([string]$Dir) {
     try { [void][System.IO.Directory]::CreateDirectory($Dir) }
     catch { throw "test-guard: refusing: the test folder $Dir cannot be made ($($_.Exception.Message)). Set `$env:HAETTY_TEST_TMP to a folder outside $((Get-HaettyIndexed) -join ' and ')" }

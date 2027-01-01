@@ -1,5 +1,6 @@
 use std::path::Path;
 
+use crate::keymap::KeySet;
 use haetty_core::theme::{self, Theme};
 
 use crate::tabwidth;
@@ -24,6 +25,7 @@ pub enum WindowSystem {
     Windows,
     X11,
     Wayland,
+    MacOs,
 }
 
 impl WindowSystem {
@@ -37,7 +39,7 @@ impl Decorations {
         match (self, ws) {
             (Decorations::Auto, WindowSystem::Wayland) => Decorations::Integrated,
             (Decorations::Auto, _) => Decorations::Native,
-            (Decorations::Integrated, WindowSystem::Windows) => Decorations::Native,
+            (Decorations::Integrated, WindowSystem::Windows | WindowSystem::MacOs) => Decorations::Native,
             (d, _) => d,
         }
     }
@@ -144,6 +146,8 @@ pub struct Config {
     pub tab_max_width: usize,
     pub git_strip: bool,
     pub sidebar_panel: bool,
+    pub sidebar_key_tab: bool,
+    pub sidebar_on: [bool; 6],
     pub sidebar_agents: bool,
     pub sidebar_files: bool,
     pub sidebar_workers: bool,
@@ -166,6 +170,7 @@ pub struct Config {
     pub program_status: bool,
     pub programs: bool,
     pub program_colour: ProgramColour,
+    pub mac_keys: KeySet,
     pub copy_on_select: CopyOnSelect,
     pub selection_clear_on_typing: bool,
     pub selection_esc: SelectionEsc,
@@ -207,6 +212,11 @@ pub struct Config {
     pub opencode: haetty_daemon::opencode::Settings,
 }
 
+fn side_kind(key: &str) -> Option<usize> {
+    let kind = key.strip_prefix("sidebar-on-")?;
+    crate::sidebar::TAB_KINDS.iter().position(|k| *k == kind)
+}
+
 impl Default for Config {
     fn default() -> Self {
         Config {
@@ -228,6 +238,8 @@ impl Default for Config {
             tab_max_width: tabwidth::DEFAULT_MAX,
             git_strip: false,
             sidebar_panel: false,
+            sidebar_key_tab: false,
+            sidebar_on: [true; 6],
             sidebar_agents: true,
             sidebar_files: true,
             sidebar_workers: true,
@@ -250,6 +262,7 @@ impl Default for Config {
             program_status: false,
             programs: false,
             program_colour: ProgramColour::Off,
+            mac_keys: KeySet::Command,
             copy_on_select: CopyOnSelect::Primary,
             selection_clear_on_typing: true,
             selection_esc: SelectionEsc::Clear,
@@ -487,8 +500,8 @@ pub const SETTINGS: &[Setting] = &[
         kind: Kind::Choice(&["auto", "always", "never"]),
         default: "auto",
         default_note: None,
-        doc: "`auto` / `always` / `never` — the dim ⚙ that opens the settings: auto: always in a Claude Code tab's status row, in other tabs only while the pointer is near the bottom-right corner; always: in other tabs whenever the pointer is in the window; never: no button (Ctrl+, and the palette's \"Settings\" stay)",
-        line: "The ⚙ button: auto (Claude Code tabs; others near the corner), always, never.",
+        doc: "`auto` / `always` / `never` — the dim ⚙ that opens the settings: auto: always in a Claude Code tab's status row, in other tabs only while the pointer is near the bottom-right corner; always: in every tab, the other tabs then keep a row for it at the bottom; never: no button (Ctrl+, and the palette's \"Settings\" stay)",
+        line: "The ⚙: auto (Claude Code tabs; others near the corner), always (a bottom row), never.",
         group: Group::Window,
         when: When::Live,
         panel: true,
@@ -703,8 +716,8 @@ pub const SETTINGS: &[Setting] = &[
         kind: Kind::Choice(&["auto", "hide"]),
         default: "auto",
         default_note: None,
-        doc: "`auto` / `hide` — auto: the sidebar on the right from `sidebar-min-cols` columns on, for every tab (Ctrl+Shift+S hides or shows it; a narrower window shows it over the terminal); hide: only over the terminal, on Ctrl+Shift+S",
-        line: "The sidebar on the right when the window is wide enough, or only on Ctrl+Shift+S.",
+        doc: "`auto` / `hide` — auto: the sidebar on the right from `sidebar-min-cols` columns on, for every tab (Ctrl+Shift+S hides or shows it; a narrower window shows it over the terminal); hide: a window starts without it, and Ctrl+Shift+S shows it the same way",
+        line: "Start with the sidebar on the right when the window is wide enough, or without it.",
         group: Group::Sidebar,
         when: When::NextStart,
         panel: true,
@@ -731,6 +744,90 @@ pub const SETTINGS: &[Setting] = &[
         line: "From this many window columns the sidebar stays on the right.",
         group: Group::Sidebar,
         when: When::NextStart,
+        panel: true,
+        cli: true,
+    },
+    Setting {
+        key: "sidebar-key",
+        kind: Kind::Choice(&["all", "tab"]),
+        default: "all",
+        default_note: None,
+        doc: "`all` / `tab` — what Ctrl+Shift+S changes in a window wide enough for the sidebar: all: every tab; tab: only the tab you are in, kept with the tab when it comes back",
+        line: "Ctrl+Shift+S shows or hides the sidebar for every tab, or only for this one.",
+        group: Group::Sidebar,
+        when: When::Live,
+        panel: true,
+        cli: true,
+    },
+    Setting {
+        key: "sidebar-on-claude",
+        kind: Kind::Bool,
+        default: "true",
+        default_note: None,
+        doc: "`true` / `false` — the sidebar in a Claude Code tab (decided when you switch to the tab, not when the program starts; Ctrl+Shift+S still shows it in such a tab alone)",
+        line: "Show the sidebar in Claude Code tabs.",
+        group: Group::Sidebar,
+        when: When::Live,
+        panel: true,
+        cli: true,
+    },
+    Setting {
+        key: "sidebar-on-agy",
+        kind: Kind::Bool,
+        default: "true",
+        default_note: None,
+        doc: "`true` / `false` — the sidebar in a tab running agy",
+        line: "Show the sidebar in agy tabs.",
+        group: Group::Sidebar,
+        when: When::Live,
+        panel: true,
+        cli: true,
+    },
+    Setting {
+        key: "sidebar-on-opencode",
+        kind: Kind::Bool,
+        default: "true",
+        default_note: None,
+        doc: "`true` / `false` — the sidebar in a tab running OpenCode",
+        line: "Show the sidebar in OpenCode tabs.",
+        group: Group::Sidebar,
+        when: When::Live,
+        panel: true,
+        cli: true,
+    },
+    Setting {
+        key: "sidebar-on-codex",
+        kind: Kind::Bool,
+        default: "true",
+        default_note: None,
+        doc: "`true` / `false` — the sidebar in a tab running Codex",
+        line: "Show the sidebar in Codex tabs.",
+        group: Group::Sidebar,
+        when: When::Live,
+        panel: true,
+        cli: true,
+    },
+    Setting {
+        key: "sidebar-on-grok",
+        kind: Kind::Bool,
+        default: "true",
+        default_note: None,
+        doc: "`true` / `false` — the sidebar in a tab running Grok",
+        line: "Show the sidebar in Grok tabs.",
+        group: Group::Sidebar,
+        when: When::Live,
+        panel: true,
+        cli: true,
+    },
+    Setting {
+        key: "sidebar-on-shell",
+        kind: Kind::Bool,
+        default: "true",
+        default_note: None,
+        doc: "`true` / `false` — the sidebar in every other tab",
+        line: "Show the sidebar in tabs without such a program.",
+        group: Group::Sidebar,
+        when: When::Live,
         panel: true,
         cli: true,
     },
@@ -1527,6 +1624,18 @@ pub const SETTINGS: &[Setting] = &[
         cli: true,
     },
     Setting {
+        key: "mac-keys",
+        kind: Kind::Choice(&["command", "control"]),
+        default: "command",
+        default_note: None,
+        doc: "`command` / `control` — which shortcuts haetty has on macOS: `command` the Mac's (⌘T, ⌘W, ⌘C, ⌘V …), `control` those of Linux and Windows (Ctrl+Shift+T …); see [Command keys on macOS](#command-keys-on-macos); `keybind` lines apply on top of either. Nothing changes on Linux and Windows",
+        line: "Shortcuts: the Mac's (command: Cmd+T, Cmd+C) or those of Linux (control: Ctrl+Shift+T).",
+        group: Group::Terminal,
+        when: When::Live,
+        panel: cfg!(target_os = "macos"),
+        cli: true,
+    },
+    Setting {
         key: "keybind",
         kind: Kind::Repeat,
         default: "",
@@ -1977,6 +2086,8 @@ impl Config {
             "tab-max-width" => self.tab_max_width = int() as usize,
             "git-strip" => self.git_strip = text() == "auto",
             "sidebar-panel" => self.sidebar_panel = text() == "on",
+            "sidebar-key" => self.sidebar_key_tab = text() == "tab",
+            k if side_kind(k).is_some() => self.sidebar_on[side_kind(k).unwrap_or_default()] = flag(),
             "sidebar-agents" => self.sidebar_agents = flag(),
             "sidebar-files" => self.sidebar_files = flag(),
             "sidebar-workers" => self.sidebar_workers = flag(),
@@ -2017,6 +2128,9 @@ impl Config {
                     "line" => ProgramColour::Line,
                     _ => ProgramColour::Off,
                 }
+            }
+            "mac-keys" => {
+                self.mac_keys = if text() == "control" { KeySet::Control } else { KeySet::Command };
             }
             "copy-on-select" => {
                 self.copy_on_select = match text().as_str() {
@@ -2185,6 +2299,8 @@ impl Config {
             "tab-max-width" => self.tab_max_width.to_string(),
             "git-strip" => (if self.git_strip { "auto" } else { "off" }).into(),
             "sidebar-panel" => (if self.sidebar_panel { "on" } else { "off" }).into(),
+            "sidebar-key" => (if self.sidebar_key_tab { "tab" } else { "all" }).into(),
+            k if side_kind(k).is_some() => b(self.sidebar_on[side_kind(k).unwrap_or_default()]),
             "sidebar-agents" => b(self.sidebar_agents),
             "sidebar-files" => b(self.sidebar_files),
             "sidebar-workers" => b(self.sidebar_workers),
@@ -2217,6 +2333,11 @@ impl Config {
                 ProgramColour::Off => "off",
                 ProgramColour::Dot => "dot",
                 ProgramColour::Line => "line",
+            }
+            .into(),
+            "mac-keys" => match self.mac_keys {
+                KeySet::Command => "command",
+                KeySet::Control => "control",
             }
             .into(),
             "copy-on-select" => match self.copy_on_select {
@@ -2451,6 +2572,14 @@ impl Config {
             system_name()
         } else {
             own.to_string()
+        }
+    }
+
+    pub fn key_set(&self) -> KeySet {
+        if cfg!(target_os = "macos") {
+            self.mac_keys
+        } else {
+            KeySet::Control
         }
     }
 
@@ -3111,6 +3240,8 @@ mod tests {
             tab_max_width: tabwidth::DEFAULT_MAX,
             git_strip: false,
             sidebar_panel: false,
+            sidebar_key_tab: false,
+            sidebar_on: [true; 6],
             sidebar_agents: true,
             sidebar_files: true,
             sidebar_workers: true,
@@ -3133,6 +3264,7 @@ mod tests {
             program_status: false,
             programs: false,
             program_colour: ProgramColour::Off,
+            mac_keys: KeySet::Command,
             copy_on_select: CopyOnSelect::Primary,
             selection_clear_on_typing: true,
             selection_esc: SelectionEsc::Clear,
@@ -3207,6 +3339,8 @@ mod tests {
             tab_max_width: tabwidth::DEFAULT_MAX,
             git_strip: false,
             sidebar_panel: false,
+            sidebar_key_tab: false,
+            sidebar_on: [true; 6],
             sidebar_agents: true,
             sidebar_files: true,
             sidebar_workers: true,
@@ -3322,6 +3456,7 @@ mod tests {
             ids: vec![1, 2, 3],
             names: vec![None; 3],
             observed: vec![false; 3],
+            programs: vec![None; 3],
             fixed: vec![None; 3],
             span: 300,
             max: tabwidth::clamp_max(c.tab_max_width),
@@ -3403,6 +3538,7 @@ mod tests {
             assert_eq!((D::Auto.effective(W::X11), D::Auto.effective(W::Windows)), (D::Native, D::Native));
             assert_eq!(D::Integrated.effective(W::X11), D::Integrated, "Linux: integrated on request");
             assert_eq!(D::Integrated.effective(W::Windows), D::Native, "not on Windows yet");
+            assert_eq!((D::Auto.effective(W::MacOs), D::Integrated.effective(W::MacOs)), (D::Native, D::Native));
             assert_eq!((D::None.effective(W::Wayland), D::Native.effective(W::Wayland)), (D::None, D::Native));
             assert!(W::Wayland.opens_tabs_after_first_frame(), "the scale is known only once shown");
             assert!(W::Windows.opens_tabs_after_first_frame(), "the default-size Resized passes first");

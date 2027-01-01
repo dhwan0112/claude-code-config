@@ -468,10 +468,7 @@ mod tests {
     }
 
     fn temp(name: &str) -> std::path::PathBuf {
-        let d = std::env::temp_dir().join(format!("haetty-correct-{}-{name}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(&d).unwrap();
-        d
+        haetty_testkit::run_dir(&format!("correct-{name}"))
     }
 
     fn reader(p: &str) -> Option<String> {

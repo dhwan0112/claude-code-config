@@ -212,10 +212,14 @@ fn iso_ms(s: &str) -> Option<u64> {
     u64::try_from(((days * 24 + h) * 60 + mi) * 60_000 + sec * 1000 + ms).ok()
 }
 
+pub fn is_transcript(p: &Path) -> bool {
+    let folder = p.parent().and_then(Path::parent).and_then(Path::file_name);
+    folder.is_some_and(|f| f == "projects") && p.extension().is_some_and(|e| e == "jsonl")
+}
+
 pub fn transcript_text(path: &str, since_ms: u64) -> Option<String> {
     let p = Path::new(path);
-    let in_projects = p.parent()?.parent()?.file_name()? == "projects";
-    if !in_projects || p.extension()? != "jsonl" {
+    if !is_transcript(p) {
         return None;
     }
     let mut f = std::fs::File::open(p).ok()?;

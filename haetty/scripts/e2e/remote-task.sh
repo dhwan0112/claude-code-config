@@ -41,7 +41,7 @@ X11Forwarding no
 SetEnv HOME=$W/rhome ZDOTDIR=$W/rhome BASH_ENV=$W/rhome/.bashenv SHELL=/bin/sh ENV=$W/rhome/.profile PATH=$W/rbin:/usr/bin:/bin $REMOTE_ENV
 EOF
 sshd_up() {
-  $SSHD -D -e -f $W/sshd_config >> $W/sshd.log 2>&1 & SP=$!
+  $SSHD -D -e -f $W/sshd_config >> $W/sshd.log 2>&1 & SP=$!; own_hold $SP
   for _ in $(seq 50); do [ "$(grep -c "Server listening" $W/sshd.log)" -ge "$1" ] && return 0; sleep 0.1; done; return 1
 }
 sshd_up 1 && ok "isolated sshd on 127.0.0.1:$PORT (pid $SP)" || { bad "sshd" "$(tail -3 $W/sshd.log)"; echo "TOTAL remotetask: $P passed, $F failed"; exit 1; }
@@ -160,8 +160,9 @@ echo "$out" | grep -q "^t2 on task/t2-second in $W/rhome/projects/repo-tasks/t2-
 waitlog "remote test-r: worker t2 is running" 1 60 || bad "t2 running" "$(grep 'remote test-r' $W/gui.log | tail -3)"
 HAETTY_LOG=warn $BIN wait worker t2 --host test-r --until verified --timeout 60 > $W/wait2.out 2>&1 & WP=$!
 sleep 1.5
-CH=$(pgrep -P $SP); kill $SP; haetty_reap 10 $SP
-[ -n "$CH" ] && kill $CH
+CH=$(pgrep -P $SP); own_hold -x $CH
+own_kill $SP; haetty_reap 10 $SP
+own_kill $CH
 waitlog "remote test-r: connection lost" && ok "the drop is seen (connection lost)" || bad "lost" "$(grep remote $W/gui.log | tail -3)"
 waitlog "worker(s) keep their last state (host unreachable)" 1 20 && ok "the local Workers keep the last known state, host unreachable" || bad "unreachable" "$(grep remote $W/gui.log | tail -3)"
 shot r7-e2e-2-unreachable
@@ -195,6 +196,6 @@ rbin send --list | grep -qi queued && ok "the message waits in the remote's queu
 kill $GP; haetty_reap 20 $GP
 haetty_stop_daemon "$BIN"
 ( export ${REMOTE_ENV?} HOME=$W/rhome; haetty_stop_daemon "$BIN" )
-CH=$(pgrep -P $SP); kill $SP $CH 2>/dev/null; haetty_reap 10 $SP
+CH=$(pgrep -P $SP); own_hold -x $CH; own_kill $SP $CH; haetty_reap 10 $SP
 echo "TOTAL remotetask: $P passed, $F failed"
 exit $((F > 0))

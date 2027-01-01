@@ -5,6 +5,7 @@ use std::sync::OnceLock;
 pub mod beside;
 #[cfg(windows)]
 pub mod fake;
+pub mod held;
 #[cfg(windows)]
 mod job;
 pub mod picture;
@@ -165,7 +166,15 @@ fn guard() -> &'static Guard {
         if let Some(why) = indexed_refusal(&base, &indexed_dirs()) {
             panic!("test isolation: {why} — refusing to run");
         }
-        let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
+        #[cfg(target_os = "macos")]
+        let base = std::fs::create_dir_all(&base).and_then(|()| std::fs::canonicalize(&base)).unwrap_or(base);
+        let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| {
+            if cfg!(target_os = "macos") {
+                d.as_secs().into()
+            } else {
+                d.as_nanos()
+            }
+        });
         let root = base.join(format!("haetty-test-{}-{stamp}", std::process::id()));
         if let Some(p) = protected.iter().find(|d| inside(&root, d)) {
             panic!(

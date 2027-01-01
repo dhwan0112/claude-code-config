@@ -97,12 +97,12 @@ function Stop-Mine {
     if ($script:Stopped) { return }
     $script:Stopped = $true
     $watch = @()
-    try { $st = Status; $watch = @(@($st.daemon_pid) + @($st.sessions | ForEach-Object { $_.pid }) | Where-Object { $_ } | ForEach-Object { Get-Process -Id $_ -ErrorAction SilentlyContinue }) } catch {}
+    try { $st = Status; $watch = @(@($st.daemon_pid) + @($st.sessions | ForEach-Object { $_.pid }) | Where-Object { $_ } | ForEach-Object { Hold-Process $_ }) } catch {}
     if ($script:Gui) { $watch += $script:Gui }
     Stop-All
     [void](Wait-Until { @($watch | Where-Object { -not $_.HasExited }).Count -eq 0 } 10000)
     $still = @($watch | Where-Object { -not $_.HasExited })
-    foreach ($p in $still) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
+    Stop-Held $still
     if ($still.Count -eq 0) { Ok "nothing of the run is left running: the window, its daemon and the sessions' programs are gone" } else { Bad "leftovers" "still running after the stop, then stopped by PID: $(($still | ForEach-Object { $_.Id }) -join ' ')" }
 }
 function Stop-Run([string]$What, [string]$Why) { Bad $What $Why; Stop-Mine; Total "design-2-3 (Windows)" -Stopped; exit 2 }

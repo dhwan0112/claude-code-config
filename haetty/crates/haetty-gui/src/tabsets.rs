@@ -19,6 +19,7 @@ pub struct SavedTab {
     pub pane: u8,
     pub width: Option<u16>,
     pub agent: String,
+    pub side: Option<bool>,
 }
 
 pub const CLOSED: &str = "closed";
@@ -88,7 +89,7 @@ const COLUMNS: &str = "name, folder, program, args (U+001F-separated), Claude Co
 
 pub fn format_with(name: &str, tabs: &[SavedTab], layout: Option<&str>) -> String {
     let mut s = format!(
-        "# haetty tabs \"{name}\": {} tab(s). Columns: {COLUMNS}, pane (0 or 1), session (empty here), width (empty: automatic), agent program (agy or empty)\n",
+        "# haetty tabs \"{name}\": {} tab(s). Columns: {COLUMNS}, pane (0 or 1), session (empty here), width (empty: automatic), agent program (agy or empty), sidebar (show, hide or empty)\n",
         tabs.len()
     );
     if let Some(l) = layout {
@@ -129,12 +130,10 @@ fn tab_line(t: &SavedTab) -> String {
 const MAX_PANE: u8 = 3;
 
 fn after_session(t: &SavedTab) -> String {
-    let width = t.width.map(|w| w.to_string()).unwrap_or_default();
-    match (t.agent.is_empty(), width.is_empty()) {
-        (true, true) => String::new(),
-        (true, false) => format!("\t{width}"),
-        (false, _) => format!("\t{width}\t{}", esc(&t.agent)),
-    }
+    let side = t.side.map(|on| if on { "show" } else { "hide" }.to_string()).unwrap_or_default();
+    let all = [t.width.map(|w| w.to_string()).unwrap_or_default(), esc(&t.agent), side];
+    let n = all.iter().rposition(|x| !x.is_empty()).map_or(0, |i| i + 1);
+    all[..n].iter().map(|x| format!("\t{x}")).collect()
 }
 
 fn parse_line(l: &str) -> Option<(SavedTab, String)> {
@@ -164,6 +163,11 @@ fn parse_line(l: &str) -> Option<(SavedTab, String)> {
         pane: f.get(11).and_then(|p| p.trim().parse::<u8>().ok()).filter(|p| *p <= MAX_PANE).unwrap_or(0),
         width: f.get(13).and_then(|w| parse_width(w)),
         agent: f.get(14).map(|a| unesc(a)).filter(|a| a == ProgramKind::Agy.name()).unwrap_or_default(),
+        side: match f.get(15).map(|s| s.trim()) {
+            Some("show") => Some(true),
+            Some("hide") => Some(false),
+            _ => None,
+        },
     };
     Some((tab, f.get(12).map(|s| unesc(s)).unwrap_or_default()))
 }
@@ -539,7 +543,7 @@ pub fn parse_rows(text: &str) -> Vec<WindowRow> {
 
 pub fn format_window(set: &str, w: &SavedWindow) -> String {
     let mut s = format!(
-        "# haetty tabs \"{set}/{}\": {} tab(s). Columns: {COLUMNS}, pane (0 to 3), session, width (empty: automatic), agent program (agy or empty)\n",
+        "# haetty tabs \"{set}/{}\": {} tab(s). Columns: {COLUMNS}, pane (0 to 3), session, width (empty: automatic), agent program (agy or empty), sidebar (show, hide or empty)\n",
         w.row.id,
         w.tabs.len()
     );
@@ -1132,6 +1136,7 @@ mod tests {
             pane: u8::from(name.starts_with("two")),
             width: name.starts_with("two").then_some(44),
             agent: String::new(),
+            side: None,
         }
     }
 
@@ -1309,6 +1314,7 @@ mod tests {
             ts: String::new(),
             pane: 0,
             width: None,
+            side: None,
             agent: String::new(),
         };
         let resume = format!("claude --dangerously-skip-permissions --resume {id}");
@@ -1440,6 +1446,7 @@ mod tests {
             ts: String::new(),
             pane: 0,
             width: None,
+            side: None,
             agent: String::new(),
         };
         let saved = vec![
@@ -1516,7 +1523,7 @@ mod tests {
             .lines()
             .next()
             .unwrap()
-            .ends_with("tailnet address, pane (0 or 1), session (empty here), width (empty: automatic), agent program (agy or empty)"));
+            .ends_with("tailnet address, pane (0 or 1), session (empty here), width (empty: automatic), agent program (agy or empty), sidebar (show, hide or empty)"));
         assert!(text.lines().nth(1).unwrap().ends_with("\t0"));
         assert_eq!(parse(&text).iter().map(|t| t.pane).collect::<Vec<_>>(), [0, 1, 1]);
         assert_eq!(parse(&text), tabs);
@@ -1559,6 +1566,21 @@ mod tests {
     }
 
     #[test]
+    fn a_tab_keeps_its_own_sidebar_choice() {
+        let tabs = vec![
+            SavedTab { side: Some(true), ..t("one", false) },
+            SavedTab { side: Some(false), width: Some(30), ..t("two", true) },
+            t("three", false),
+        ];
+        let text = format("last", &tabs);
+        let lines: Vec<&str> = text.lines().skip(1).collect();
+        assert!(lines[0].ends_with("\t0\t\t\t\tshow") && lines[1].ends_with("\t\t30\t\thide"), "{text}");
+        assert_eq!(lines[2].split('\t').count(), 12, "a tab without one is written as before");
+        assert_eq!(parse(&text), tabs);
+        assert_eq!(parse(&text.replace("\thide", "\tmaybe"))[1].side, None);
+    }
+
+    #[test]
     fn a_file_without_the_width_column_reads_as_automatic_and_garbage_too() {
         let twelve = "n\t/p\tclaude\t\tsid\t1\t0\t\tme@h\tr1\t100.64.0.2\t1\n";
         let old = parse(twelve);
@@ -1581,14 +1603,15 @@ mod tests {
 
     #[test]
     fn an_older_reader_by_position_sees_the_same_twelve_columns() {
-        let tabs = vec![SavedTab { width: Some(30), ..t("two", true) }];
+        let tabs = vec![SavedTab { width: Some(30), side: Some(false), ..t("two", true) }];
         let text = format("last", &tabs);
         let line = text.lines().nth(1).unwrap();
         let f: Vec<&str> = line.split('\t').collect();
-        let auto = format("last", &[SavedTab { width: None, ..tabs[0].clone() }]);
+        let auto = format("last", &[SavedTab { width: None, side: None, ..tabs[0].clone() }]);
         let g: Vec<&str> = auto.lines().nth(1).unwrap().split('\t').collect();
-        assert_eq!(f[..12], g[..12], "the first twelve columns do not depend on the width");
+        assert_eq!(f[..12], g[..12], "the first twelve columns do not depend on the width or the sidebar");
         assert_eq!((f[11], f[12], f[13], g.len()), ("1", "", "30", 12));
+        assert_eq!(f[14..], ["", "hide"], "the sidebar choice comes after all that an older reader takes");
         let w = SavedWindow { row: wrow("w1", 0), tabs: tabs.clone(), sessions: vec!["s-9".into()], layout: None };
         let text = format_window("last", &w);
         let f: Vec<&str> = text.lines().nth(1).unwrap().split('\t').collect();
@@ -1792,7 +1815,7 @@ mod tests {
         let lines: Vec<&str> = text.lines().collect();
         assert_eq!(
             lines[0],
-            format!("# haetty tabs \"last/w2\": 3 tab(s). Columns: {COLUMNS}, pane (0 to 3), session, width (empty: automatic), agent program (agy or empty)")
+            format!("# haetty tabs \"last/w2\": 3 tab(s). Columns: {COLUMNS}, pane (0 to 3), session, width (empty: automatic), agent program (agy or empty), sidebar (show, hide or empty)")
         );
         assert_eq!(lines[1], format!("#layout {LAYOUT}"));
         assert_eq!(lines[2].split('\t').count(), 13);
@@ -1824,7 +1847,7 @@ mod tests {
             .lines()
             .next()
             .unwrap()
-            .ends_with("pane (0 or 1), session (empty here), width (empty: automatic), agent program (agy or empty)"));
+            .ends_with("pane (0 or 1), session (empty here), width (empty: automatic), agent program (agy or empty), sidebar (show, hide or empty)"));
     }
 
     #[test]

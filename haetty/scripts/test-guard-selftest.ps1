@@ -20,6 +20,11 @@ $judged = @(
     @("//?/$drive/Users/someone-else/tests", "Windows Search"), @("\\?\$ok", "TAKEN"), @($ok, "TAKEN")
 )
 $made = @(@("$ok\home\made", "refuse"), @("$ok\public\made", "refuse"), @("$drive\Users\made", "refuse"), @("$blocked\below", "refuse"), @($ok, "accept"))
+$outs = @(
+    @("", "[$drive\haetty-night\leaf]"), @("$ok\out", "[$ok\out]"), @("below\out", "[$ok\below\out]"),
+    @("$ok\public\out", "Windows Search"), @("$drive\Users\someone-else\out", "Windows Search"), @("\\?\$drive\Users\someone-else\out", "Windows Search"),
+    @("$drive\haetty-night\..\USERS\someone-else\out", "Windows Search")
+)
 $fail = 0
 function Invoke-Child([string]$Shell, [string]$Text) {
     $coded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($Text))
@@ -38,6 +43,13 @@ foreach ($shell in "powershell.exe", "pwsh.exe") {
         $out = Invoke-Child $shell "`$ErrorActionPreference='Continue'; . '$guard'; `$env:SystemDrive='$drive'; try { Assert-HaettyTestBase HAETTY_TEST_TMP `$env:GUARD_SELFTEST_BASE; 'TAKEN' } catch { `"REFUSED `$_`" }"
         $shown = if ($c[0]) { $c[0] } else { "(empty)" }
         if ($out.Contains($c[1])) { Write-Host "PASS $shell judged: $shown ($($c[1]))" } else { Write-Host "FAIL $shell judged: $shown (want $($c[1])): $($out.Trim())"; $fail++ }
+    }
+    foreach ($c in $outs) {
+        $env:GUARD_SELFTEST_BASE = $c[0]
+        $out = Invoke-Child $shell "`$ErrorActionPreference='Continue'; . '$guard'; `$env:SystemDrive='$drive'; Set-Location -LiteralPath '$ok'; try { '[' + (Get-HaettyOutDir `$env:GUARD_SELFTEST_BASE 'leaf') + ']' } catch { `"REFUSED `$_`" }"
+        $shown = if ($c[0]) { $c[0] } else { "(none given)" }
+        $left = @("$drive\haetty-night", "$ok\out", "$ok\below", "$ok\public\out", "$drive\Users\someone-else" | Where-Object { Test-Path -LiteralPath $_ })
+        if (($out -replace '\r?\n', '').Contains($c[1]) -and -not $left.Count) { Write-Host "PASS $shell output folder: $shown ($($c[1]))" } else { Write-Host "FAIL $shell output folder: $shown (want $($c[1]), and no folder made): $($out.Trim()) $left"; $fail++ }
     }
     foreach ($c in $made) {
         $base, $want = $c

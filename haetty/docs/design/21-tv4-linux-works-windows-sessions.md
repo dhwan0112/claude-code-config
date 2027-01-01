@@ -1,6 +1,9 @@
-# 21. TV4: Linux works the Windows PC's sessions (design, not started)
+# 21. TV4: Linux works the Windows PC's sessions (design)
 
-**Status: design only, written 2026-12-25 on `haetty/tv4-prep` (from `haetty/tv2` `54b4b2f`). Nothing is built.**
+**Status: design only, written 2026-12-25 on `haetty/tv4-prep` (from `haetty/tv2` `54b4b2f`).** On 2027-01-01 TS-W's listener
+(`windows/2026-12-29-tn-r`, `haetty/tailnet-link`) is on `main`, so the Windows daemon needs nothing new; what is left is
+on the window's side. Starting with a fake device is approved; the merge waits for a real Tailscale run (the coordinator's
+item 204, [record](../history/2027-01-01-north-star-sync.md)).
 Stage TV4 of STAGES "PV"; the plan record is [history/2026-12-25-tv4-plan.md](../history/2026-12-25-tv4-plan.md), the
 person's words are in it ("나중에는 내가 반대로도 할 수 있게"). This file answers the plan's item 6: what a Linux window
 does with a Windows host. It is also the text design/20 §20.9 points to. Read from the source on 2026-12-25; the
@@ -74,7 +77,8 @@ From the plan record and §20.3.10: (a) the LocalAPI over the named pipe (`local
 Windows with the pipe probe as a non-administrator refused; (b) `haetty status` there says `listening on N
 address(es)` and a user process can bind the Wintun address; (c) `tailnet-setup` and `--uninstall` as a Task Scheduler
 logon task, with its RULES text; (d) a Windows twin of `tests/tailnet.rs`; (e) the rebase onto `main` after TV2 (one
-rebase, `tailnet_setup.rs` by hand). TV4 starts only when (a) and (b) have passed on the real Windows PC. The code of
+rebase, `tailnet_setup.rs` by hand). TV4 was to start only when (a) and (b) had passed on the real
+Windows PC; since 2027-01-01 that run is the condition of its merge, not of its start. The code of
 21.2 points 1 to 4 does not need TS-W to be written and unit-tested on Linux.
 
 ## 21.4 Tests
@@ -107,7 +111,7 @@ the PC asleep then awake; `view`-only right shows `view` and refuses typing.
 - Claude Code's observing settings may not reach a daemon-started session on Windows (the proxy is made for the
   window's shell tabs): listed for the Windows PC; if it fails, a note in the stage record, no workaround in TV4.
 - ConPTY output differences (repaints, width flags): the Windows PC's list; no Linux-side fix expected.
-- TS-W not merged: the listener does not exist on Windows, so TV4 waits for it (21.3).
+- TS-W is on `main`, but no real Tailscale has been tried with it (waiting item 11), so TV4's merge waits (21.3).
 
 ## 21.6 What TV4 needs approved on screen (DESIGN §2): none decided here
 
@@ -144,6 +148,5 @@ The person approved all six on 2026-12-29: "전부 승인", typed in the coordin
    from the result.
 6. A posix-shell Windows host (MSYS) is set with `ssh-host.NAME.shell = posix`.
 
-Nothing is built by this: TV4 still waits for TS-W, whose listener (`windows/2026-12-29-tn-r`, and `haetty/tailnet-link`
-on it) waits for the check with a real Tailscale (waiting item 11). The seventh question of the same item, a key for a
-new session on a found device, was not part of this answer and stays open as waiting item 37.
+Point 1's order was changed on 2027-01-01 (21.3). The seventh question of the same item, a key for a new session on a
+found device, was not part of this answer; starting it was approved on 2027-01-01 (waiting item 37).

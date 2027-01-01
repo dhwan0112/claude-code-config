@@ -789,7 +789,11 @@ fn image_of(pid: u32) -> Option<PathBuf> {
     {
         std::fs::read_link(format!("/proc/{pid}/exe")).ok()
     }
-    #[cfg(not(any(windows, target_os = "linux")))]
+    #[cfg(target_os = "macos")]
+    {
+        haetty_pty::macproc::exe(pid)
+    }
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
     {
         let _ = pid;
         None
@@ -2006,7 +2010,7 @@ mod tests {
         haetty_testkit::remove_dir_all(&d);
     }
 
-    #[cfg(any(windows, target_os = "linux"))]
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
     #[test]
     fn this_process_is_running_and_one_with_another_start_time_or_another_program_is_not() {
         let me = this_process().expect("this process's start time");
@@ -2041,7 +2045,7 @@ mod tests {
         drop(child);
     }
 
-    #[cfg(any(windows, target_os = "linux"))]
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
     fn idle_child() -> std::process::Child {
         let mut c = std::process::Command::new(std::env::current_exe().unwrap());
         c.args([
@@ -2058,7 +2062,7 @@ mod tests {
         c.spawn().unwrap()
     }
 
-    #[cfg(any(windows, target_os = "linux"))]
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
     #[test]
     fn a_restart_that_does_not_wait_for_the_daemon_waits_for_this_windows_programs() {
         let short = Duration::from_millis(300);
@@ -2077,7 +2081,7 @@ mod tests {
         assert_eq!(super::own_programs(&["mine-1", "mine-2"], &l), [11], "not one shown elsewhere, not another's");
     }
 
-    #[cfg(any(windows, target_os = "linux"))]
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
     #[test]
     fn the_counted_process_is_asked_for_from_another_process_while_it_runs_and_after_it_ended() {
         if std::env::var_os("HAETTY_TEST_IDLE").is_some() {

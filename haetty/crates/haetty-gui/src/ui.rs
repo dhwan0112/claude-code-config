@@ -278,7 +278,7 @@ pub fn tab_bar_dim(bar: &Bar, cols: usize, g: Greys) -> Vec<Cell> {
 }
 
 fn tab_bar_in(bar: &Bar, cols: usize, g: Greys, focused: bool) -> Vec<Cell> {
-    use crate::tabwidth::{attention_shown, cells, host_cells, HINT, MIN};
+    use crate::tabwidth::{attention_shown, cells, host_cells, lead, HINT, MIN};
     let mut row = vec![blank(g.dim, g.bg); cols];
     if bar.tabs.is_empty() || cols == 0 {
         return row;
@@ -332,9 +332,9 @@ fn tab_bar_in(bar: &Bar, cols: usize, g: Greys, focused: bool) -> Vec<Cell> {
         let name_w = cells(t.name);
         let hint = if t.clear && end.saturating_sub(cx) >= cells(HINT) + 1 + name_w.clamp(1, 3) { HINT } else { "" };
         let mut room = end.saturating_sub(cx + 1 + hint.len());
-        if let Some(lead) = t.program.map(|p| format!("{p} ")) {
+        if let Some(lead) = lead(t) {
             let width = cells(&lead);
-            if room >= width + 6 {
+            if room >= width + name_w.min(6) {
                 cx = put(&mut row[..end], cx, &lead, g.dim, bg, false);
                 room -= width;
             }
@@ -901,6 +901,14 @@ pub fn status_row_gear(
     row
 }
 
+pub fn gear_row(cols: usize, g: Greys, narrow: bool) -> Vec<Cell> {
+    let mut row = vec![blank(g.dim, g.bg); cols];
+    if narrow && cols >= 6 {
+        row[cols - 4].text = NARROW_MARK.into();
+    }
+    row
+}
+
 pub type PanelGrid = (Vec<Vec<Cell>>, Option<(u16, u16)>);
 
 #[derive(Clone, Copy, Debug)]
@@ -1069,7 +1077,7 @@ impl Compose<'_> {
                     for c in line.iter_mut() {
                         *c = blank(g.dim, g.bg);
                     }
-                    put(line, 0, &fit(EMPTY_PANE, w), g.dim, g.bg, false);
+                    put(line, 0, &fit(&crate::keymap::shown(EMPTY_PANE), w), g.dim, g.bg, false);
                 }
                 continue;
             };
@@ -1442,6 +1450,15 @@ mod tests {
         assert!(t.contains("2 ? oc build") || t.contains("oc build"), "{t:?}");
         let at = t.find("cx").unwrap();
         assert!(row.iter().skip(at).take(2).all(|c| c.fg == Some(g.dim)), "dim, not an accent colour");
+        let short = TabView { name: "api", ..tab(Some("agy"), Attention::None) };
+        let same = TabView { name: "agy", ..tab(Some("agy"), Attention::None) };
+        let tabs = [short, same];
+        let own = tab_bar(&Bar::auto(&tabs, 0, 40), 40, g);
+        assert_eq!(
+            text(&own).trim_end(),
+            " 1 agy api    2 agy",
+            "whole at its own width, room for a mark, the name only once"
+        );
         let narrow = even_bar(&[tab(Some("agy"), Attention::None)], 0, 8, g);
         assert!(!text(&narrow).contains("agy"), "no room for the label: {:?}", text(&narrow));
     }

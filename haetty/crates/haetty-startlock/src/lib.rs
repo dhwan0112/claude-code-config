@@ -18,7 +18,7 @@ pub trait SpawnSerial {
 
 impl SpawnSerial for Command {
     fn spawn_serial(&mut self) -> io::Result<Child> {
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "macos"))]
         let _alone = starting();
         self.spawn()
     }

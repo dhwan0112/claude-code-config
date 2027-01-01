@@ -5,12 +5,15 @@ use haetty_cc::programs::codex::codex_step;
 use haetty_cc::programs::{self, Step};
 use haetty_cc::Json;
 use haetty_core::{ProgramStatus, StatusApp};
-use haetty_proto::wire::{DaemonMsg, ProgramKind, ProgramMark, ProgramSource, Role, Secret, SessionState};
+use haetty_proto::wire::{
+    DaemonMsg, ProgramKind, ProgramMark, ProgramSource, ProgramState, Role, Secret, SessionState,
+};
 
 use crate::{now_ms, procs, ClientId, Daemon};
 
 pub(crate) const WATCH_EVERY: Duration = Duration::from_secs(2);
 const MISSES_TO_CLEAR: u8 = 2;
+const ABSENT_MS: u64 = 1000;
 
 fn program_names(kind: ProgramKind) -> &'static [&'static str] {
     match kind {
@@ -56,8 +59,27 @@ fn after_check(misses: u8, found: bool) -> (u8, bool) {
     (n, n >= MISSES_TO_CLEAR)
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Check {
+    Take,
+    Drop,
+    Look,
+}
+
+fn check(kind: ProgramKind, step: Step, known: bool, shut: bool, absent: Option<u64>, now: u64) -> Check {
+    match step {
+        _ if known || kind != ProgramKind::Agy => Check::Take,
+        Step::Set(_) if !shut && absent.is_none_or(|t| now.saturating_sub(t) >= ABSENT_MS) => Check::Look,
+        _ => Check::Drop,
+    }
+}
+
+fn since(old: Option<ProgramMark>, kind: ProgramKind, state: ProgramState, now: u64) -> u64 {
+    old.filter(|m| m.program == kind && m.state == state).map_or(now, |m| m.since_ms)
+}
+
 fn watched(m: ProgramMark) -> bool {
-    matches!(m.source, ProgramSource::Hooks | ProgramSource::Events)
+    m.program == ProgramKind::Agy || matches!(m.source, ProgramSource::Hooks | ProgramSource::Events)
 }
 
 fn hook_kind(prefix: &str) -> Option<ProgramKind> {
@@ -66,6 +88,7 @@ fn hook_kind(prefix: &str) -> Option<ProgramKind> {
 
 fn osc_kind(app: Option<StatusApp>) -> Option<ProgramKind> {
     match app {
+        Some(StatusApp::Antigravity) => Some(ProgramKind::Agy),
         Some(StatusApp::OpenCode) => Some(ProgramKind::OpenCode),
         Some(StatusApp::Other) | None => None,
     }
@@ -152,7 +175,21 @@ impl Daemon {
         let Some(s) = self.sessions.get(sid).filter(|s| s.claude.is_none()) else { return };
         let step = programs::osc_step(status);
         let Some(kind) = osc_target(status.app, step, s.info.program_mark) else { return };
-        self.apply_program(sid, kind, ProgramSource::Osc, step, now_ms());
+        let known = s.info.program_mark.is_some_and(|m| m.program == kind);
+        let now = now_ms();
+        match check(kind, step, known, self.programs_shut(), s.agy_absent_ms, now) {
+            Check::Take => {}
+            Check::Drop => return,
+            Check::Look if s.info.pid.is_some_and(|root| runs(kind, &procs::tree(root))) => {}
+            Check::Look => {
+                log::debug!("session {sid}: an agy status, but no agy runs on this computer in that tab");
+                if let Some(s) = self.sessions.get_mut(sid) {
+                    s.agy_absent_ms = Some(now);
+                }
+                return;
+            }
+        }
+        self.apply_program(sid, kind, ProgramSource::Osc, step, now);
     }
 
     pub(crate) fn program_exited(&mut self, sid: &str) {
@@ -185,6 +222,10 @@ impl Daemon {
         }
     }
 
+    fn programs_shut(&self) -> bool {
+        self.programs_gate.as_ref().is_some_and(|open| !open())
+    }
+
     fn mark_of(&self, sid: &str) -> Option<ProgramMark> {
         self.sessions.get(sid).and_then(|s| s.info.program_mark)
     }
@@ -195,10 +236,9 @@ impl Daemon {
             Step::Keep => return,
             Step::Clear if old.is_some_and(|m| m.program != kind) => return,
             Step::Clear => None,
-            Step::Set(_) if self.programs_gate.as_ref().is_some_and(|open| !open()) => return,
+            Step::Set(_) if self.programs_shut() => return,
             Step::Set(state) => {
-                let same = old.filter(|m| m.program == kind && m.source == source && m.state == state);
-                Some(ProgramMark { program: kind, state, source, since_ms: same.map_or(now, |m| m.since_ms) })
+                Some(ProgramMark { program: kind, state, source, since_ms: since(old, kind, state, now) })
             }
         };
         if old == new {
@@ -232,7 +272,6 @@ impl Daemon {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use haetty_proto::wire::ProgramState;
 
     fn mark(program: ProgramKind, source: ProgramSource) -> Option<ProgramMark> {
         Some(ProgramMark { program, state: ProgramState::Working, source, since_ms: 1 })
@@ -269,6 +308,27 @@ mod tests {
     }
 
     #[test]
+    fn the_processes_are_read_only_for_a_new_agy_state_and_at_most_once_a_second() {
+        let (agy, set) = (ProgramKind::Agy, Step::Set(ProgramState::Working));
+        assert_eq!(check(agy, set, false, false, None, 5000), Check::Look);
+        assert_eq!(check(agy, set, false, true, None, 5000), Check::Drop, "programs = off");
+        assert_eq!(check(agy, Step::Clear, false, false, None, 5000), Check::Drop, "nothing to clear");
+        assert_eq!(check(agy, set, false, false, Some(4500), 5000), Check::Drop, "just looked");
+        assert_eq!(check(agy, set, false, false, Some(4000), 5000), Check::Look);
+        assert_eq!(check(agy, Step::Clear, true, true, None, 5000), Check::Take);
+        assert_eq!(check(ProgramKind::OpenCode, set, false, false, None, 5000), Check::Take);
+    }
+
+    #[test]
+    fn the_same_state_from_another_source_keeps_its_time() {
+        let hook = mark(ProgramKind::Agy, ProgramSource::Hooks);
+        assert_eq!(since(hook, ProgramKind::Agy, ProgramState::Working, 90_000), 1, "a long turn stays long");
+        assert_eq!(since(hook, ProgramKind::Agy, ProgramState::Waiting, 90_000), 90_000);
+        assert_eq!(since(hook, ProgramKind::Codex, ProgramState::Working, 90_000), 90_000);
+        assert_eq!(since(None, ProgramKind::Agy, ProgramState::Working, 90_000), 90_000);
+    }
+
+    #[test]
     fn a_mark_is_cleared_only_after_two_checks_in_a_row_that_miss_the_program() {
         assert_eq!(after_check(0, false), (1, false));
         assert_eq!(after_check(1, false), (2, true));
@@ -277,15 +337,17 @@ mod tests {
     }
 
     #[test]
-    fn only_hooks_and_events_marks_are_watched() {
+    fn marks_that_no_end_report_clears_are_watched() {
+        assert!(watched(mark(ProgramKind::Agy, ProgramSource::Osc).unwrap()));
         assert!(watched(mark(ProgramKind::Codex, ProgramSource::Hooks).unwrap()));
         assert!(watched(mark(ProgramKind::OpenCode, ProgramSource::Events).unwrap()));
         assert!(!watched(mark(ProgramKind::OpenCode, ProgramSource::Osc).unwrap()));
     }
 
     #[test]
-    fn a_record_that_names_opencode_targets_it() {
+    fn a_record_that_names_its_program_targets_it() {
         let step = Step::Set(ProgramState::Working);
+        assert_eq!(osc_target(Some(StatusApp::Antigravity), step, None), Some(ProgramKind::Agy));
         assert_eq!(osc_target(Some(StatusApp::OpenCode), step, None), Some(ProgramKind::OpenCode));
         assert_eq!(osc_target(Some(StatusApp::Other), step, None), None);
     }

@@ -36,8 +36,10 @@ pub(crate) fn allowed(m: &ClientMsg, role: Role) -> bool {
             _,
         ) => false,
         (_, Role::Report) => false,
-        (ClientMsg::CreateHeld { .. }, Role::Task) => true,
+        (ClientMsg::CreateHeld { .. } | ClientMsg::SudoRequest { .. }, Role::Task) => true,
         (_, Role::Task) => false,
+        (ClientMsg::SudoRequest { .. } | ClientMsg::SudoAnswer { .. }, Role::Control) => true,
+        (ClientMsg::SudoRequest { .. } | ClientMsg::SudoAnswer { .. }, _) => false,
         (ClientMsg::ReadEvents { .. } | ClientMsg::GetScreen { .. }, Role::Observe) => true,
         (ClientMsg::ReadEvents { .. } | ClientMsg::GetScreen { .. }, _) => false,
         (
@@ -303,6 +305,10 @@ impl Daemon {
             | ClientMsg::DesktopPointer(_)
             | ClientMsg::DesktopButton(_)
             | ClientMsg::DesktopWheel(_)) => self.desktop_input(c, m),
+            ClientMsg::SudoRequest { req, session, host, words, cwd } => {
+                self.sudo_request(c, req, session, host, words, cwd)
+            }
+            ClientMsg::SudoAnswer { id, step } => self.sudo_answer(c, id, step),
             input => {
                 let held = held_target(&input)
                     .filter(|id| self.sessions.get(*id).is_some_and(|s| s.held.is_some() || s.session.live().is_none()))

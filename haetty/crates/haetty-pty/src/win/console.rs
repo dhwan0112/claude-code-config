@@ -16,12 +16,13 @@ impl Console {
         let (mut out_r, mut out_w) = pipe()?;
         let flags = api.flags(opts);
         let mut hpc: Hpcon = 0;
-        let hr = unsafe { (api.create)(coord(size), in_r.0, out_w.0, flags, &mut hpc) };
+        let (hr, _) =
+            missed::Host::of_what_is_opened(|| unsafe { (api.create)(coord(size), in_r.0, out_w.0, flags, &mut hpc) });
         if hr < 0 {
             return Err(io::Error::other(format!("CreatePseudoConsole failed: HRESULT {hr:#x}")));
         }
         let describe = format!("conpty {} flags={flags:#x}", api.origin);
-        let pc = PseudoConsole { hpc, api, job: None, end: None };
+        let pc = PseudoConsole { hpc, api, job: None, end: None, missed: None };
         in_r.take_and_close();
         out_w.take_and_close();
         let reader = unsafe { File::from_raw_handle(out_r.take() as RawHandle) };

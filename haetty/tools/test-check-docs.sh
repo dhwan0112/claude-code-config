@@ -55,6 +55,12 @@ printf '\tDLL Name: KERNEL32.dll\r\n\tDLL Name: VCRUNTIME140.dll\r\n'
 EOF
 chmod +x "$HAETTY_RUN/objdump-crlf"
 ok "$([ "$(shape HAETTY_SHAPE_EXE=Cargo.lock HAETTY_SHAPE_OBJDUMP="$HAETTY_RUN/objdump-crlf")" = 1 ] && grep -q "not Windows' own: vcruntime140.dll (" "$HAETTY_RUN/out" && echo 1)" "an objdump that prints upper case and CR LF: only the DLL that is not Windows' own is named"
+cat > "$HAETTY_RUN/objdump-webauthn" <<'EOF'
+#!/bin/sh
+printf '\tDLL Name: KERNEL32.dll\n\tDLL Name: webauthn.dll\n'
+EOF
+chmod +x "$HAETTY_RUN/objdump-webauthn"
+ok "$(shape HAETTY_SHAPE_EXE=Cargo.lock HAETTY_SHAPE_OBJDUMP="$HAETTY_RUN/objdump-webauthn" > /dev/null; grep -q "not Windows' own" "$HAETTY_RUN/out" || echo 1)" "webauthn.dll, which the password store calls, counts as Windows' own"
 built=$T/release/haetty
 [ "${HAETTY_SHAPE_ELF:-}" = none ] && built=$T/x86_64-pc-windows-gnu/release/haetty.exe
 if [ -f "$built" ]; then

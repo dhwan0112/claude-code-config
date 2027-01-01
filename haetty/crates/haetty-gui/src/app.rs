@@ -59,6 +59,8 @@ mod app_graph;
 mod app_hosts;
 #[path = "app_inline.rs"]
 mod app_inline;
+#[path = "app_keychain.rs"]
+mod app_keychain;
 #[path = "app_last.rs"]
 mod app_last;
 #[path = "app_lessons.rs"]
@@ -83,6 +85,8 @@ mod app_settings;
 mod app_sidebar;
 #[path = "app_strip.rs"]
 mod app_strip;
+#[path = "app_sudo.rs"]
+mod app_sudo;
 #[path = "app_tabat.rs"]
 pub(crate) mod app_tabat;
 #[path = "app_tabs.rs"]
@@ -152,9 +156,12 @@ pub enum UserEvent {
     Git(crate::gitscreen::Event),
     Transfer(crate::transferrun::Event),
     Desktop,
+    Keychain(app_keychain::KcDone),
+    Sudo(crate::sudo::window::In),
     Strip(crate::gitstrip::Read),
     Panel(app_panel::PanelRead),
     PanelFile(app_panel::PanelFile),
+    BashEdits(app_inline::BashRead),
     PanelProg(u64, crate::panelprog::Event),
 }
 
@@ -208,6 +215,7 @@ struct Tab {
     claude_folder: Option<(String, u64, Option<String>)>,
     custom_name: Option<String>,
     width: Option<u16>,
+    side: crate::sidebar::TabSide,
     git_name: Option<String>,
     git_read: Option<(String, Instant)>,
     task: Option<(String, String)>,
@@ -260,6 +268,7 @@ impl Tab {
             claude_folder: None,
             custom_name,
             width: None,
+            side: Default::default(),
             git_name: None,
             git_read: None,
             task: None,
@@ -566,6 +575,7 @@ struct Win {
     key_at: Option<(Instant, u64)>,
     focused: bool,
     preedit: Option<Preedit>,
+    ime_off: bool,
     mods: ModifiersState,
     mouse: PhysicalPosition<f64>,
     held: Vec<MouseButton>,
@@ -683,6 +693,9 @@ struct Win {
     requested_grid: GridSize,
     cfg: crate::config::Config,
     settings_panel: Option<crate::settings::SettingsPanel>,
+    kc: app_keychain::KcState,
+    sudo: app_sudo::SudoState,
+    sudo_rows: u16,
     cfg_file: crate::config_edit::ConfigFile,
     font_list: Option<Vec<String>>,
     finder: crate::shells::Finder,
@@ -720,7 +733,9 @@ impl App {
     fn create(&mut self, el: &ActiveEventLoop) -> Result<(), String> {
         #[cfg(windows)]
         let ws = crate::config::WindowSystem::Windows;
-        #[cfg(not(windows))]
+        #[cfg(target_os = "macos")]
+        let ws = crate::config::WindowSystem::MacOs;
+        #[cfg(all(unix, not(target_os = "macos")))]
         let ws = if winit::platform::wayland::ActiveEventLoopExtWayland::is_wayland(el) {
             crate::config::WindowSystem::Wayland
         } else {
@@ -876,6 +891,7 @@ impl App {
             key_at: None,
             focused: true,
             preedit: None,
+            ime_off: false,
             mods: ModifiersState::empty(),
             mouse: PhysicalPosition::new(0.0, 0.0),
             held: vec![],
@@ -934,7 +950,7 @@ impl App {
             restore_claude_args: self.opts.config.restore_claude_args,
             notifications: self.opts.config.notifications,
             observe_new_tabs: self.opts.config.observe_new_tabs,
-            sidebar_shown: ui_state.shown,
+            sidebar_shown: self.opts.config.sidebar_auto && ui_state.shown,
             strip: crate::gitstrip::StripState::new(ui_state.strip_shown, ui_state.strip),
             panel: app_panel::PanelState::new(&ui_state.panel),
             fold: Default::default(),
@@ -982,6 +998,9 @@ impl App {
             last_slow_draw: None,
             cfg: self.opts.config.clone(),
             settings_panel: None,
+            kc: Default::default(),
+            sudo: Default::default(),
+            sudo_rows: 0,
             cfg_file: crate::config_edit::ConfigFile::new(crate::config::file_path()),
             font_list: None,
             finder: crate::shells::Finder::start(),
@@ -1018,6 +1037,7 @@ impl App {
             pending_since: None,
             requested_grid,
         };
+        win.use_key_set();
         app_query::answers_to(&win.client, &self.proxy, None);
         win.tasks = win.local_tasks();
         let start = PendingStart {
@@ -1183,42 +1203,70 @@ impl Win {
     }
 
     fn panel_cols(&self) -> u16 {
-        if self.fold.folded() {
-            return 0;
+        self.panel_cols_if(self.side_shown())
+    }
+
+    fn panel_cols_if(&self, shown: bool) -> u16 {
+        let min = self.cfg.sidebar_min_cols;
+        self.split_docks(crate::sidebar::docked_cols(self.grid.cols, min, self.panel_width, shown))
+    }
+
+    fn side_shown(&self) -> bool {
+        self.tabs.get(self.active).map_or(self.sidebar_shown, |t| t.side.shown(self.sidebar_shown, self.fold.folded()))
+    }
+
+    fn panel_cols_for(&self, i: usize) -> u16 {
+        if i == self.active || self.panes.is_split() {
+            return self.panel_cols();
         }
-        self.split_docks(crate::sidebar::docked_cols(
-            self.grid.cols,
-            self.cfg.sidebar_auto,
-            self.cfg.sidebar_min_cols,
-            self.panel_width,
-            self.sidebar_shown,
-        ))
+        self.panel_cols_if(self.tabs[i].side.hidden_shown(self.sidebar_shown, self.cfg.sidebar_fold_empty))
+    }
+
+    fn side_off(&self, t: &Tab) -> bool {
+        !self.cfg.sidebar_on[crate::sidebar::tab_kind(t.program_id())]
     }
 
     fn settle_fold(&mut self) -> bool {
         let Some(t) = self.tabs.get(self.active) else { return false };
-        let (uid, empty, before) = (t.uid, t.folds_when_empty(), self.fold.folded());
-        self.fold.settle(self.cfg.sidebar_fold_empty, uid, || empty) != before
+        let (uid, empty, off) = (t.uid, t.folds_when_empty(), self.side_off(t));
+        let on = self.cfg.sidebar_fold_empty;
+        self.tabs[self.active].side.arrive(&mut self.fold, on, uid, off, empty)
+    }
+
+    pub(super) fn side_kinds_changed(&mut self) {
+        for i in 0..self.tabs.len() {
+            self.tabs[i].side.off = self.side_off(&self.tabs[i]);
+        }
+        self.relayout();
+    }
+
+    fn side_press(&mut self) {
+        let side = self.tab().side;
+        match side.press(self.cfg.sidebar_key_tab, self.sidebar_shown, self.fold.folded()) {
+            crate::sidebar::Press::Tab(p) => {
+                let i = self.active;
+                self.tabs[i].side.person = p;
+            }
+            crate::sidebar::Press::Window(shown) => {
+                self.sidebar_shown = shown;
+                for t in &mut self.tabs {
+                    t.side.person = None;
+                }
+                self.save_ui();
+            }
+        }
+        self.sidebar_overlay = false;
+        self.save_last();
+        self.relayout();
     }
 
     fn sidebar_wide(&self) -> bool {
-        self.split_docks(crate::sidebar::docked_cols(
-            self.grid.cols,
-            self.cfg.sidebar_auto,
-            self.cfg.sidebar_min_cols,
-            self.panel_width,
-            true,
-        )) > 0
+        self.panel_cols_if(true) > 0
     }
 
     fn sidebar_narrow(&self) -> bool {
-        crate::sidebar::narrow(
-            self.grid.cols,
-            self.cfg.sidebar_auto,
-            self.cfg.sidebar_min_cols,
-            self.panel_width,
-            self.sidebar_shown,
-        ) || self.split_undocked()
+        crate::sidebar::narrow(self.grid.cols, self.cfg.sidebar_min_cols, self.panel_width, self.side_shown())
+            || self.split_undocked()
     }
 
     pub(super) fn dock_tick(&mut self, now: Instant) -> Option<Instant> {
@@ -1372,7 +1420,7 @@ impl Win {
     fn status_rows(&self) -> u16 {
         u16::from(
             !self.panes.is_split()
-                && self.tabs.get(self.active).is_some_and(|t| t.integrated)
+                && self.tabs.get(self.active).is_some_and(|t| t.integrated || self.gear_row())
                 && self.panel_cols() == 0,
         )
     }
@@ -1654,7 +1702,7 @@ impl Win {
             match self.open_spec(spec) {
                 Ok(()) => {
                     n += 1;
-                    self.restore_width(before, t.width);
+                    self.restore_look(before, t);
                     if let Some(line) = resume_in_shell {
                         self.tab().session.handle.write(Origin::Program, format!("{line}\r"));
                     }
@@ -1703,6 +1751,7 @@ impl Win {
                 .unwrap_or_default(),
             pane: self.pane_column(i),
             width: t.width,
+            side: t.side.person,
             agent: t.agent_track.column(t.program_mark()),
         }
     }
@@ -2558,10 +2607,8 @@ impl Win {
             }
             Action::StatusPanel => {
                 self.sidebar_focus = false;
-                if crate::sidebar::status_panel_docks(self.fold.folded(), self.sidebar_wide()) {
-                    self.sidebar_shown = !self.sidebar_shown;
-                    self.save_ui();
-                    self.relayout();
+                if self.sidebar_wide() {
+                    self.side_press();
                 } else {
                     self.sidebar_overlay = !self.sidebar_overlay;
                     self.sidebar_sel = None;
@@ -2938,6 +2985,14 @@ impl Win {
     }
 
     fn recompose(&mut self) {
+        let off = self.settings_panel.as_ref().is_some_and(|p| p.typing_secret());
+        if off != self.ime_off {
+            self.ime_off = off;
+            self.window.set_ime_allowed(!off);
+            if off {
+                self.preedit = None;
+            }
+        }
         if self.tabs.is_empty() {
             return;
         }
@@ -2992,9 +3047,12 @@ impl Win {
         let diff_key = self.keys.chord_for(Action::DiffView).map(|c| c.to_string()).unwrap_or_default();
         let docked = self.panel_cols() as usize;
         let left = self.strip_cols() as usize;
-        let status = (tab.integrated && docked == 0 && !self.panes.is_split()).then(|| {
+        let status = (self.status_rows() > 0).then(|| {
             let gear = gear_at.is_some();
             let narrow = self.sidebar_narrow();
+            if !tab.integrated {
+                return ui::gear_row((self.grid.cols as usize).saturating_sub(left), g, narrow);
+            }
             ui::status_row_gear(
                 tab.claude.as_deref(),
                 (self.grid.cols as usize).saturating_sub(left),
@@ -3088,6 +3146,8 @@ impl Win {
         .build();
         self.inline_paint(&mut next);
         self.mark_selection(&mut next);
+        self.sudo_rows = self.sudo_paint(&mut next);
+        cursor_off_the_line(&mut next, self.sudo_rows);
         self.sidebar_hits = new_hits;
         if self.composed.as_ref().is_some_and(|s| (s.cols, s.rows) != (next.cols, next.rows)) {
             self.full = true;
@@ -3184,25 +3244,31 @@ impl Win {
     }
 
     fn keyboard(&mut self, ev: &KeyEvent) {
-        let taken = input::ime_took(&ev.logical_key);
-        if input::ime_owns_key(
-            self.preedit.is_some(),
-            ev.state == ElementState::Pressed,
-            ev.text.is_some(),
-            taken,
-            self.mods,
-        ) {
-            log::debug!("key held back for the IME (taken by it: {taken})");
-            return;
-        }
         let code = match ev.physical_key {
             PhysicalKey::Code(c) => Some(c),
             PhysicalKey::Unidentified(_) => None,
         };
-        if ev.state == ElementState::Pressed && !self.tab().integrated {
+        let plain_escape = code == Some(KeyCode::Escape) && self.mods.is_empty();
+        if ev.repeat && plain_escape && self.swallowed.contains(&KeyCode::Escape) {
+            return;
+        }
+        let pressed = ev.state == ElementState::Pressed;
+        let taken = input::ime_took(&ev.logical_key);
+        let ime = input::ime_owns_key(self.preedit.is_some(), pressed, ev.text.is_some(), taken, self.mods);
+        match key_to(pressed, || self.sudo_key(code, plain_escape), ime) {
+            KeyTo::Line => {
+                self.swallowed.insert(KeyCode::Escape);
+                return;
+            }
+            KeyTo::Ime => {
+                log::debug!("key held back for the IME (taken by it: {taken})");
+                return;
+            }
+            KeyTo::Rest => {}
+        }
+        if pressed && !self.tab().integrated {
             self.gear_away(false);
         }
-        let plain_escape = code == Some(KeyCode::Escape) && self.mods.is_empty();
         if ev.state == ElementState::Pressed
             && plain_escape
             && self.sel.is_some()
@@ -3238,25 +3304,26 @@ impl Win {
                 return;
             }
             let action = self.keys.action(&chord);
+            let typed = input::palette_text(ev.text.as_deref()).filter(|_| !(cfg!(target_os = "macos") && chord.sup));
             if action.is_none() && (self.over_terminal() || self.sidebar_keys()) {
                 let taken = if self.transfers.view.is_some() {
-                    self.transfer_key(&chord, input::palette_text(ev.text.as_deref()))
+                    self.transfer_key(&chord, typed)
                 } else if self.fleet_view.is_some() {
                     self.fleet_key(&chord)
                 } else if self.proc_view.is_some() {
                     self.proc_key(&chord)
                 } else if self.conn_view.is_some() {
-                    self.conn_key(&chord, input::palette_text(ev.text.as_deref()))
+                    self.conn_key(&chord, typed)
                 } else if self.host_view.is_some() {
-                    self.host_key(&chord, input::palette_text(ev.text.as_deref()))
+                    self.host_key(&chord, typed)
                 } else if self.session_view.is_some() {
-                    self.session_key(&chord, input::palette_text(ev.text.as_deref()))
+                    self.session_key(&chord, typed)
                 } else if self.lesson_view.is_some() {
                     self.lesson_key(&chord)
                 } else if self.agent_view.is_some() {
                     self.agent_key(&chord)
                 } else if self.git_view.is_some() {
-                    self.git_key(&chord, input::palette_text(ev.text.as_deref()))
+                    self.git_key(&chord, typed)
                 } else if self.graph_view.is_some() {
                     self.graph_key(&chord)
                 } else {
@@ -3388,7 +3455,7 @@ impl Win {
             return;
         }
         let unshifted = match ev.key_without_modifiers() {
-            WKey::Character(s) => s.chars().next(),
+            WKey::Character(s) => s.chars().next().map(|c| input::latin_letter(c, code)),
             WKey::Named(NamedKey::Space) => Some(' '),
             _ => None,
         };
@@ -3742,11 +3809,13 @@ impl Win {
 
     fn resized(&mut self, size: PhysicalSize<u32>) {
         self.renderer.resize(size.width, size.height);
+        let held = self.layout.holds(self.size.width, self.size.height, self.grid);
         self.size = size;
         self.full = true;
         self.ime_at = None;
         self.panel_prog_window();
         if size.width == 0 || size.height == 0 {
+            self.recompose();
             return;
         }
         let grid = self.layout.grid(size.width, size.height);
@@ -3754,6 +3823,8 @@ impl Win {
             log::debug!("resize {}x{} px -> grid {}x{}", size.width, size.height, grid.cols, grid.rows);
             self.grid = grid;
             self.relayout();
+        } else if held != self.layout.holds(size.width, size.height, grid) {
+            self.recompose();
         }
         self.redraw();
     }
@@ -3792,9 +3863,10 @@ impl Win {
         let balloon = self.balloon_tick(now);
         let desk = self.desk_tick(now);
         let strip = if self.daemon_lost { None } else { self.strip_tick(now) };
+        let sudo = self.sudo_tick(now);
         [
             paste, hint, ended, relayout, geometry, update, sidebar, dock, procs, fleet, beat, select, links, strip,
-            balloon, desk,
+            balloon, desk, sudo,
         ]
         .into_iter()
         .flatten()
@@ -3877,11 +3949,14 @@ fn program_notice(
     before: Option<haetty_proto::wire::ProgramMark>,
     after: Option<haetty_proto::wire::ProgramMark>,
 ) -> Option<&'static str> {
-    use haetty_proto::wire::{ProgramKind, ProgramState};
+    use haetty_proto::wire::{ProgramKind, ProgramSource, ProgramState};
+    const START_MS: u64 = 5000;
     let after = after.filter(|m| m.program == ProgramKind::Agy)?;
     let was_working = before.is_some_and(|m| m.program == ProgramKind::Agy && m.state == ProgramState::Working);
     let ended = matches!(after.state, ProgramState::Done | ProgramState::Waiting | ProgramState::Error);
-    (was_working && ended).then_some("agy is waiting for you")
+    let starting =
+        before.is_some_and(|m| m.source == ProgramSource::Osc && after.since_ms.saturating_sub(m.since_ms) < START_MS);
+    (was_working && ended && !starting).then_some("agy is waiting for you")
 }
 
 #[cfg(all(unix, not(target_os = "macos")))]
@@ -3998,7 +4073,13 @@ pub(crate) use haetty_proto::paths::osc7_folder as osc7_path;
 
 fn chord_of(ev: &KeyEvent, m: ModifiersState) -> Option<Chord> {
     let key = match ev.key_without_modifiers() {
-        WKey::Character(s) => s.to_lowercase(),
+        WKey::Character(s) => {
+            let code = match ev.physical_key {
+                PhysicalKey::Code(c) => Some(c),
+                PhysicalKey::Unidentified(_) => None,
+            };
+            s.chars().map(|c| input::latin_letter(c, code)).collect::<String>().to_lowercase()
+        }
         WKey::Named(n) => match n {
             NamedKey::Tab => "tab".into(),
             NamedKey::Enter => "enter".into(),
@@ -4053,8 +4134,12 @@ impl ApplicationHandler<UserEvent> for App {
         });
     }
 
-    fn exiting(&mut self, _el: &ActiveEventLoop) {
-        if let Some(win) = &self.win {
+    fn exiting(&mut self, el: &ActiveEventLoop) {
+        if let Some(win) = self.win.as_mut() {
+            if cfg!(target_os = "macos") && !el.exiting() {
+                log::info!("quit from the menu: the window closes first");
+                close_window(win, el);
+            }
             win.window.set_visible(false);
         }
     }
@@ -4124,12 +4209,24 @@ impl ApplicationHandler<UserEvent> for App {
                 }
                 return;
             }
+            UserEvent::Keychain(d) => {
+                win.kc_done(d);
+                return;
+            }
+            UserEvent::Sudo(e) => {
+                win.sudo_event(e);
+                return;
+            }
             UserEvent::Strip(read) => {
                 win.strip_got(read);
                 return;
             }
             UserEvent::Panel(read) => {
                 win.panel_got(read);
+                return;
+            }
+            UserEvent::BashEdits(read) => {
+                win.bash_got(read);
                 return;
             }
             UserEvent::PanelFile(read) => {
@@ -4214,6 +4311,10 @@ impl ApplicationHandler<UserEvent> for App {
 
     fn window_event(&mut self, el: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
         let Some(win) = self.win.as_mut() else { return };
+        let event = match event {
+            WindowEvent::Resized(_) if cfg!(target_os = "macos") => WindowEvent::Resized(win.window.inner_size()),
+            e => e,
+        };
         if win.pending_start.is_some() && !matches!(event, WindowEvent::ScaleFactorChanged { .. }) {
             match event {
                 WindowEvent::CloseRequested => win.quit = Some(0),
@@ -4251,12 +4352,20 @@ impl ApplicationHandler<UserEvent> for App {
                 win.layout = Layout { cell: win.renderer.cell_metrics(), padding: pad.min, balance: pad.balance };
                 let keep =
                     if win.pending_start.is_some() || win.grid.cols == 0 { win.requested_grid } else { win.grid };
-                let (w, h) = win.layout.window_size(keep.cols, keep.rows);
-                log::info!("scale {scale_factor}: keeping the {}x{} grid, window {w}x{h} px", keep.cols, keep.rows);
-                if let Err(e) = inner_size_writer.request_inner_size(PhysicalSize::new(w, h)) {
-                    log::debug!("window size {w}x{h}: {e}");
-                }
-                let size = PhysicalSize::new(w, h);
+                let zoomed = cfg!(target_os = "macos") && win.window.is_maximized();
+                let size = if zoomed {
+                    let size = win.window.inner_size();
+                    log::info!("scale {scale_factor}: maximized, window {}x{} px", size.width, size.height);
+                    size
+                } else {
+                    let (w, h) = win.layout.window_size(keep.cols, keep.rows);
+                    log::info!("scale {scale_factor}: keeping the {}x{} grid, window {w}x{h} px", keep.cols, keep.rows);
+                    let size = PhysicalSize::new(w, h);
+                    if let Err(e) = inner_size_writer.request_inner_size(size) {
+                        log::debug!("window size {w}x{h}: {e}");
+                    }
+                    size
+                };
                 if win.pending_start.is_some() {
                     win.pending_resized(size);
                     win.start_pending();
@@ -4537,6 +4646,28 @@ fn padding_style(c: &crate::config::Config, scale: f64) -> PaddingStyle {
     }
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum KeyTo {
+    Line,
+    Ime,
+    Rest,
+}
+
+fn key_to(pressed: bool, line: impl FnOnce() -> bool, ime: bool) -> KeyTo {
+    if pressed && line() {
+        KeyTo::Line
+    } else if ime {
+        KeyTo::Ime
+    } else {
+        KeyTo::Rest
+    }
+}
+
+fn cursor_off_the_line(frame: &mut Snapshot, line_rows: u16) {
+    let first = frame.rows.saturating_sub(line_rows);
+    frame.cursor = frame.cursor.filter(|c| c.y < first);
+}
+
 fn preedit_cursor(cursor: Option<(usize, usize)>) -> Option<(usize, usize)> {
     match cursor {
         Some((0, 0)) if cfg!(windows) => None,
@@ -4736,6 +4867,13 @@ mod tests {
         assert_eq!(program_notice(None, mark(ProgramKind::Agy, ProgramState::Waiting)), None, "a start is no turn end");
         assert_eq!(program_notice(working, mark(ProgramKind::Agy, ProgramState::Working)), None);
         assert_eq!(program_notice(working, None), None, "a cleared mark gives no notice");
+        let osc = |state, since_ms| {
+            Some(ProgramMark { program: ProgramKind::Agy, state, source: ProgramSource::Osc, since_ms })
+        };
+        let (began, soon, later) =
+            (osc(ProgramState::Working, 1), osc(ProgramState::Waiting, 2400), osc(ProgramState::Waiting, 5001));
+        assert_eq!(program_notice(began, soon), None, "agy reports working for a moment when it starts");
+        assert_eq!(program_notice(began, later), Some("agy is waiting for you"));
         let codex = mark(ProgramKind::Codex, ProgramState::Working);
         assert_eq!(program_notice(codex, mark(ProgramKind::Codex, ProgramState::Done)), None, "Codex: not approved");
         let oc = mark(ProgramKind::OpenCode, ProgramState::Working);
@@ -5079,6 +5217,58 @@ mod tests {
         assert!(!asking.contains("program_status"), "the input hold never reads a program's record");
         assert!(!asking.contains("program_mark"), "the input hold never reads a program's state either");
         assert!(!after_edit_allowed(true, false, Attention::None, true));
+    }
+
+    #[test]
+    fn the_sudo_line_sees_a_key_before_the_ime_keeps_it() {
+        use super::{key_to, KeyTo};
+        let go = |pressed: bool, line_takes_it: bool, ime: bool| {
+            let mut asked = 0;
+            let to = key_to(
+                pressed,
+                || {
+                    asked += 1;
+                    line_takes_it
+                },
+                ime,
+            );
+            (to, asked)
+        };
+        assert_eq!(go(true, true, true), (KeyTo::Line, 1), "Esc in the middle of a syllable refuses a waiting request");
+        assert_eq!(go(true, true, false), (KeyTo::Line, 1));
+        assert_eq!(go(true, false, true), (KeyTo::Ime, 1), "a finished line hears of the key, the IME keeps it");
+        assert_eq!(go(true, false, false), (KeyTo::Rest, 1));
+        assert_eq!(go(false, true, false), (KeyTo::Rest, 0), "a release refuses nothing");
+        let src = include_str!("app.rs").replace("\r\n", "\n");
+        let keyboard = &src[src.find("    fn keyboard(&mut self, ev: &KeyEvent) {").unwrap()..];
+        let keyboard = &keyboard[..keyboard.find("\n    }\n").unwrap()];
+        let at = keyboard.find("match key_to(pressed, || self.sudo_key(code, plain_escape), ime) {").unwrap();
+        let before = &keyboard[..at];
+        assert_eq!(before.matches("return;").count(), 1, "only a held-down Esc that was taken already ends before it");
+        let sudo = include_str!("app_sudo.rs");
+        let none =
+            "if self.sudo.desk.session().is_none() || !self.sudo.painted || modifier {\n            return false;";
+        assert!(sudo.replace("\r\n", "\n").contains(none), "without a line on the screen the order is the IME's");
+    }
+
+    #[test]
+    fn no_cursor_and_no_syllable_being_composed_is_drawn_on_a_row_of_the_sudo_line() {
+        let shown = |y: u16, line_rows: u16| {
+            let cursor = Some(haetty_core::Cursor { x: 3, y, shape: haetty_core::CursorShape::Block, blinking: false });
+            let mut f = haetty_core::Snapshot { cols: 80, rows: 24, cursor, ..Default::default() };
+            super::cursor_off_the_line(&mut f, line_rows);
+            f.cursor.map(|c| (c.x, c.y))
+        };
+        assert_eq!([shown(23, 1), shown(22, 2), shown(23, 2)], [None; 3], "on a row of the line");
+        assert_eq!([shown(23, 0), shown(22, 1), shown(21, 2)], [Some((3, 23)), Some((3, 22)), Some((3, 21))]);
+        let src = include_str!("app.rs").replace("\r\n", "\n");
+        let hook =
+            "self.sudo_rows = self.sudo_paint(&mut next);\n        cursor_off_the_line(&mut next, self.sudo_rows);";
+        let at = src.find(hook).expect("the cursor goes right after the line is painted");
+        assert!(at < src.find("self.composed = Some(next);").unwrap(), "in the frame that is drawn");
+        let paint = include_str!("render/paint.rs");
+        let only = "if let (Some(pre), Some(c)) = (scene.preedit, snap.cursor.filter(|c| c.y == y)) {";
+        assert_eq!((paint.matches(only).count(), paint.matches("self.paint_preedit(").count()), (1, 1));
     }
 
     use super::preedit_cursor;

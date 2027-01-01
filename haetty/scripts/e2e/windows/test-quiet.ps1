@@ -6,11 +6,14 @@ using System; using System.IO; using System.Runtime.InteropServices; using Syste
 public class KeyForm : Form {
   [DllImport("user32.dll")] static extern short GetKeyState(int vk);
   [DllImport("user32.dll")] static extern bool ReplyMessage(IntPtr r);
+  [StructLayout(LayoutKind.Sequential)] struct Queued { public IntPtr hwnd; public uint message; public IntPtr wParam; public IntPtr lParam; public uint time; public int x; public int y; }
+  [DllImport("user32.dll")] static extern bool PeekMessageW(out Queued m, IntPtr w, uint first, uint last, uint remove);
+  string Letter(Message m) { Queued next; return m.WParam.ToInt32() == 0xE8 && PeekMessageW(out next, m.HWnd, 0x100, 0x109, 0) && next.message == 0x102 ? "+" : ""; }
   public string Log; public int StallMs;
   protected override void WndProc(ref Message m) {
-    if (m.Msg == 0x102) File.AppendAllText(Log + ".text", ((char)m.WParam.ToInt32()).ToString());
+    if (m.Msg == 0x102) { File.AppendAllText(Log + ".units", m.WParam.ToInt32() + " "); if (!char.IsSurrogate((char)m.WParam.ToInt32())) File.AppendAllText(Log + ".text", ((char)m.WParam.ToInt32()).ToString()); }
     if (m.Msg == 0x100 || m.Msg == 0x104) {
-      File.AppendAllText(Log, (GetKeyState(0x11) < 0 ? "ctrl+" : "") + (GetKeyState(0x10) < 0 ? "shift+" : "") + (GetKeyState(0x12) < 0 ? "alt+" : "") + m.WParam.ToInt32() + "\n");
+      File.AppendAllText(Log, (GetKeyState(0x11) < 0 ? "ctrl+" : "") + (GetKeyState(0x10) < 0 ? "shift+" : "") + (GetKeyState(0x12) < 0 ? "alt+" : "") + m.WParam.ToInt32() + Letter(m) + "\n");
     }
     if (m.Msg == 0x200 || m.Msg == 0x201 || m.Msg == 0x202) {
       long lp = m.LParam.ToInt64();
@@ -112,7 +115,13 @@ try {
         Quiet-Keys $form.Process.Id ($text.Replace("{+}", "#").Replace("%", "{%}").Replace("#", "{+}")) 0
         $got = [IO.File]::ReadAllText("$($form.Log).text")
         if ($got -ceq $text.Replace("{+}", "+")) { Ok "text with capitals, and signs" } else { Bad "text" $got }
-        foreach ($bad in "(ab)", "{NOKEY}", "^", "$([char]0xD55C)") { $said = ""; try { Quiet-Keys $form.Process.Id $bad 0 } catch { $said = "$_" }; if ($said) { Ok "refused: $bad" } else { Bad "refusal" "'$bad' was sent" } }
+        [IO.File]::Delete("$($form.Log).units"); $n = @(Lines $form.Log).Count
+        Quiet-Keys $form.Process.Id "a$([char]0xD55C)$([char]0xAE00)b$([char]0xD83D)$([char]0xDE00)c" 0
+        $got = "$([IO.File]::ReadAllText("$($form.Log).units").Trim()) | $(@(Lines $form.Log | Select-Object -Skip $n) -join " ")"
+        if ($got -ceq "97 54620 44544 98 55357 56832 99 | 65 232+ 232+ 66 232+ 67") { Ok "letters that are no key of the keyboard arrive as their code units, each in the queue behind one empty key when the window takes that key; a pair of halves behind one" } else { Bad "letters without a key" $got }
+        $said = ""; try { Quiet-Keys $PID "$([char]0xD55C)" 0 } catch { $said = "$_" }
+        if ($said -match "Start-Quiet") { Ok "refused: a letter without a key for a process that Start-Quiet did not start" } else { Bad "letter for another process" "said: $said" }
+        foreach ($bad in "(ab)", "{NOKEY}", "^", "^$([char]0xD55C)", "$([char]0xD83D)x", "$([char]0xDE00)") { $said = ""; try { Quiet-Keys $form.Process.Id $bad 0 } catch { $said = "$_" }; $name = -join ($bad.ToCharArray() | ForEach-Object { if ([int]$_ -gt 126) { "<U+{0:X4}>" -f [int]$_ } else { "$_" } }); if ($said) { Ok "refused: $name" } else { Bad "refusal" "'$name' was sent" } }
         $stalled = Open-Form "stall" 5000
         $script:QuietLimitMs = 2000; $said = ""
         try { Quiet-Chord $stalled.Process.Id "ctrl+shift+p" 0 } catch { $said = "$_" }

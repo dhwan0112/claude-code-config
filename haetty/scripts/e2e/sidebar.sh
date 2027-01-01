@@ -181,5 +181,16 @@ for th in "haetty classic" "IBM 5153 CGA (Black)"; do
   shot "8-theme-$(echo "$th" | tr 'A-Z ()' 'a-z-' | tr -s - | sed 's/-$//')"
   stop
 done
+rm -f $W/state/tabs/*.tsv
+printf 'sidebar-key = tab\nkeybind = ctrl+shift+w=close_tab\nkeybind = ctrl+shift+y=reopen_closed_tab\n' > $W/cfg/config
+start --cols 130 --rows 30 --restore-tabs false --start-folder launch
+tabs() { J | python3 -Ic "import json,sys; print(len(json.load(sys.stdin)['sessions']))"; }
+key ctrl+shift+t; until_true '[ "$(tabs)" = 2 ]' && ok "a second tab" || bad "second tab" "$(tabs)"
+key ctrl+shift+s; until_true '[ "$(sess cols)" = 130 ]' && ok "sidebar-key = tab: the second tab has the whole width" || bad "this tab" "$(sess cols)"
+key ctrl+shift+w; key ctrl+shift+w; until_true '[ "$(tabs)" = 1 ]' && ok "the second tab is closed" || bad "close" "$(tabs)"
+[ "$(sess cols)" = 88 ] && ok "the first tab keeps the sidebar" || bad "the other tab" "$(sess cols)"
+key ctrl+shift+y; key Return; until_true '[ "$(tabs)" = 2 ]' && ok "the closed tab is open again" || bad "reopen" "$(tabs)"
+until_true '[ "$(sess cols)" = 130 ]' && ok "it has no sidebar and the whole width" || bad "reopened" "$(sess cols)"
+stop
 echo "TOTAL sidebar.sh: $P passed, $F failed"
 [ $F = 0 ]

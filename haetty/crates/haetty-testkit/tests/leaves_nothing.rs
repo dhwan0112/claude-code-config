@@ -3,7 +3,9 @@
 use std::io::{BufRead, BufReader, Read};
 use std::process::{Command, Stdio};
 use std::sync::mpsc::{channel, RecvTimeoutError};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
+
+use haetty_testkit::held::Held;
 
 const HOW: &str = "HAETTY_TEST_LEAVES_A_PROGRAM";
 
@@ -34,13 +36,14 @@ fn left_by_a_test(how: &str, keep: bool) -> (Option<i32>, bool) {
     }
     let mut test = c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped()).spawn().unwrap();
     let mut told = BufReader::new(test.stderr.take().unwrap());
-    let mut pid = None;
+    let mut left = None;
     let mut line = String::new();
-    while pid.is_none() && told.read_line(&mut line).unwrap() > 0 {
-        pid = line.trim().strip_prefix("left ").map(str::to_owned);
+    while left.is_none() && told.read_line(&mut line).unwrap() > 0 {
+        let pid = line.trim().strip_prefix("left ").map(|pid| pid.parse().unwrap());
+        left = pid.and_then(|pid| Held::of(pid, SystemTime::now()));
         line.clear();
     }
-    let pid = pid.expect("the program that the test leaves");
+    let left = left.expect("the program that the test leaves");
     if how == "killed" {
         test.kill().unwrap();
     }
@@ -52,7 +55,7 @@ fn left_by_a_test(how: &str, keep: bool) -> (Option<i32>, bool) {
     });
     let ended = rx.recv_timeout(Duration::from_secs(if keep { 3 } else { 30 })) != Err(RecvTimeoutError::Timeout);
     if !ended {
-        let _ = Command::new("taskkill.exe").args(["/F", "/PID", &pid]).stdout(Stdio::null()).status();
+        left.end();
     }
     (code, ended)
 }

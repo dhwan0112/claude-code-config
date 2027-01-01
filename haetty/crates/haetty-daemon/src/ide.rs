@@ -87,7 +87,12 @@ fn alive(pid: u32) -> bool {
     }
 }
 
-#[cfg(not(any(target_os = "linux", windows)))]
+#[cfg(target_os = "macos")]
+fn alive(pid: u32) -> bool {
+    !haetty_pty::macproc::ended(pid)
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
 fn alive(_: u32) -> bool {
     true
 }

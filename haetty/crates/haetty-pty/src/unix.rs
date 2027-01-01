@@ -15,6 +15,8 @@ fn err(e: impl std::fmt::Display) -> io::Error {
 }
 
 pub(crate) fn spawn(spec: &CommandSpec, size: PtySize) -> io::Result<Spawned> {
+    #[cfg(target_os = "macos")]
+    let alone = crate::starting();
     let pair = native_pty_system().openpty(to_pp(size)).map_err(err)?;
 
     let mut cmd = CommandBuilder::new(&spec.program);
@@ -39,6 +41,8 @@ pub(crate) fn spawn(spec: &CommandSpec, size: PtySize) -> io::Result<Spawned> {
 
     let mfd = pair.master.as_raw_fd().ok_or_else(|| err("the PTY master has no descriptor"))?;
     let (close_r, close_w) = close_pipe()?;
+    #[cfg(target_os = "macos")]
+    drop(alone);
     let close_r = Arc::new(close_r);
     let reader = MasterReader { fd: dup_cloexec(mfd)?, closed: close_r.clone() };
     let writer = MasterWriter { fd: dup_cloexec(mfd)?, closed: close_r };
@@ -74,6 +78,7 @@ fn set_nonblocking(fd: RawFd) -> io::Result<()> {
     Ok(())
 }
 
+#[cfg(not(target_os = "macos"))]
 fn close_pipe() -> io::Result<(OwnedFd, OwnedFd)> {
     let mut p = [0 as RawFd; 2];
     // SAFETY: pipe2 fills `p` with two new descriptors on success.
@@ -82,6 +87,24 @@ fn close_pipe() -> io::Result<(OwnedFd, OwnedFd)> {
     }
     // SAFETY: both are fresh descriptors owned by nobody else.
     Ok(unsafe { (OwnedFd::from_raw_fd(p[0]), OwnedFd::from_raw_fd(p[1])) })
+}
+
+#[cfg(target_os = "macos")]
+fn close_pipe() -> io::Result<(OwnedFd, OwnedFd)> {
+    let mut p = [0 as RawFd; 2];
+    // SAFETY: pipe fills `p` with two new descriptors on success.
+    if unsafe { libc::pipe(p.as_mut_ptr()) } < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: both are fresh descriptors owned by nobody else.
+    let fds = unsafe { (OwnedFd::from_raw_fd(p[0]), OwnedFd::from_raw_fd(p[1])) };
+    for fd in [&fds.0, &fds.1] {
+        // SAFETY: `fd` is open for the whole call.
+        if unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_SETFD, libc::FD_CLOEXEC) } < 0 {
+            return Err(io::Error::last_os_error());
+        }
+    }
+    Ok(fds)
 }
 
 fn wait_ready(fd: &OwnedFd, events: libc::c_short, closed: &OwnedFd) -> io::Result<bool> {
@@ -153,6 +176,9 @@ impl io::Write for MasterWriter {
                         return Err(io::Error::new(io::ErrorKind::BrokenPipe, "the terminal was closed"));
                     }
                 }
+                _ if cfg!(target_os = "macos") && e.raw_os_error() == Some(libc::EIO) => {
+                    return Err(io::Error::new(io::ErrorKind::BrokenPipe, "the terminal was closed"));
+                }
                 _ => return Err(e),
             }
         }
@@ -190,7 +216,11 @@ struct UnixChild {
 }
 
 fn conv(s: portable_pty::ExitStatus) -> ExitStatus {
-    ExitStatus { code: Some(s.exit_code()), signal: s.signal().map(str::to_owned) }
+    ExitStatus { code: Some(s.exit_code()), signal: s.signal().map(|n| signal_name(n).to_owned()) }
+}
+
+fn signal_name(text: &str) -> &str {
+    text.rsplit_once(": ").filter(|(_, n)| n.parse::<u32>().is_ok()).map_or(text, |(name, _)| name)
 }
 
 impl ChildProcess for UnixChild {
@@ -237,6 +267,13 @@ mod tests {
         }
         let mut child = s.child;
         child.wait().unwrap();
+    }
+
+    #[test]
+    fn a_signal_is_named_without_the_number_macos_adds() {
+        assert_eq!(signal_name("Hangup: 1"), "Hangup");
+        assert_eq!(signal_name("Hangup"), "Hangup");
+        assert_eq!(signal_name("Unknown signal: x"), "Unknown signal: x");
     }
 
     #[test]

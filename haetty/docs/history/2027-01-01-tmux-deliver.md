@@ -112,7 +112,7 @@ shortcuts, and a popup with a shell ran the third line of a message while the pa
   says nothing), so a claude whose report was lost is not counted while its hooks still reach the tab's record; a
   second claude is then kept as if alone. Telling whose hook it is belongs to the hook path, a protected area, and
   was not touched.
-- macOS: a start report carries no process id there and no process list is read. Once this branch is on `main`, a
+- macOS: a start report carries no process id there, and the looks this branch adds answer "not known". Once this branch is on `main`, a
   `claude` typed into a shell tab gets no message at all on macOS (a tab opened with claude as its program is as
   before), until a branch brings the peer's process id, a process reader and the reading of a gone process for macOS.
   Nothing of this change was compiled or run there.
@@ -480,3 +480,18 @@ passed, 0 failed; `cargo test -p haetty-daemon --test '*' --no-fail-fast` 97 pas
 haetty-gui --test messages --no-fail-fast` 4 passed, 0 failed. A whole run of `deliver_check.rs` counts 20: the 19
 tests of the parts before and the stand-in's own entry, which the filtered runs leave out. Not run: anything on
 Linux, a real tmux, macOS, a real claude.
+
+## Merge of main 55309a0c (the sixteenth batch and macOS)
+
+Five files had conflicts, each settled by keeping both sides: the daemon's wait (`lib.rs`: main's deadline of a
+`haetty sudo` request and this branch's watch of claudes), the two callbacks of a client (`client.rs`), the tests of
+`procs.rs`, the CHANGELOG and the code page of `haetty-proto`.
+
+One thing was not a conflict and would not have compiled: main has a process reader for macOS now, a module of its
+own, and the four functions this branch calls are not in it (`surely_gone`, `on_terminal`, `set_aside`, `in_tree`).
+They were added there with the answers a system without a reader gives: nothing is surely gone, nothing is on the
+tab's terminal. So macOS does what "Limits" above says, and its messages wait. Main's reader could answer all four; that
+needs a Mac to build and run it, and a start report with the process's id there.
+
+Not compiled and not run: macOS. The tests of `deliver_check.rs` that expect a message to arrive have no answer for
+macOS yet.

@@ -137,7 +137,33 @@ pub fn argv(pid: u32, start: u64) -> Option<Vec<String>> {
     sys::argv(pid, start)
 }
 
-#[cfg(any(target_os = "linux", windows))]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+const MAX_COMMAND: usize = 4096;
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn parse_nul_argv(bytes: &[u8]) -> Vec<String> {
+    if bytes.is_empty() || bytes.iter().all(|&b| b == 0) {
+        return Vec::new();
+    }
+    let trimmed = bytes.strip_suffix(b"\0").unwrap_or(bytes);
+    trimmed.split(|&b| b == 0).map(|w| String::from_utf8_lossy(w).into_owned()).collect()
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn shown_command(mut raw: Vec<u8>) -> Option<String> {
+    while raw.last() == Some(&0) {
+        raw.pop();
+    }
+    let s = String::from_utf8_lossy(&raw).replace('\0', " ");
+    Some(s).filter(|s| !s.is_empty())
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn words_of(raw: &[u8]) -> Vec<String> {
+    whole_words(parse_nul_argv(raw), cut_in_a_word(raw, MAX_COMMAND))
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos", windows))]
 fn whole_words(mut words: Vec<String>, cut: bool) -> Vec<String> {
     if cut {
         words.pop();
@@ -145,7 +171,7 @@ fn whole_words(mut words: Vec<String>, cut: bool) -> Vec<String> {
     words
 }
 
-#[cfg(any(target_os = "linux", test))]
+#[cfg(any(target_os = "linux", target_os = "macos", test))]
 fn cut_in_a_word(raw: &[u8], cap: usize) -> bool {
     raw.len() >= cap && raw.last() != Some(&0)
 }
@@ -192,10 +218,9 @@ mod sys {
     use std::io::Read;
     use std::os::unix::fs::MetadataExt;
 
-    use super::{Proc, Sig};
+    use super::{Proc, Sig, MAX_COMMAND};
 
     const MAX_ENVIRON: u64 = 1 << 20;
-    const MAX_COMMAND: u64 = 4096;
     const MAX_DEPTH: usize = 256;
 
     #[derive(Debug, PartialEq, Eq)]
@@ -309,25 +334,12 @@ mod sys {
 
     fn raw_cmdline(pid: u32) -> Option<Vec<u8>> {
         let mut buf = Vec::new();
-        fs::File::open(format!("/proc/{pid}/cmdline")).ok()?.take(MAX_COMMAND).read_to_end(&mut buf).ok()?;
+        fs::File::open(format!("/proc/{pid}/cmdline")).ok()?.take(MAX_COMMAND as u64).read_to_end(&mut buf).ok()?;
         Some(buf)
     }
 
     fn command_of(pid: u32) -> Option<String> {
-        let mut buf = raw_cmdline(pid)?;
-        while buf.last() == Some(&0) {
-            buf.pop();
-        }
-        let s = String::from_utf8_lossy(&buf).replace('\0', " ");
-        Some(s).filter(|s| !s.is_empty())
-    }
-
-    pub fn parse_nul_argv(bytes: &[u8]) -> Vec<String> {
-        if bytes.is_empty() || bytes.iter().all(|&b| b == 0) {
-            return Vec::new();
-        }
-        let trimmed = bytes.strip_suffix(b"\0").unwrap_or(bytes);
-        trimmed.split(|&b| b == 0).map(|w| String::from_utf8_lossy(w).into_owned()).collect()
+        super::shown_command(raw_cmdline(pid)?)
     }
 
     pub fn argv(pid: u32, start: u64) -> Option<Vec<String>> {
@@ -339,9 +351,7 @@ mod sys {
         if st.start != start || matches!(st.state, 'Z' | 'X') {
             return None;
         }
-        let raw = raw_cmdline(pid)?;
-        let cut = super::cut_in_a_word(&raw, MAX_COMMAND as usize);
-        let words = super::whole_words(parse_nul_argv(&raw), cut);
+        let words = super::words_of(&raw_cmdline(pid)?);
         if words.is_empty() || read_stat(pid)?.start != start {
             return None;
         }
@@ -739,7 +749,145 @@ mod sys {
     }
 }
 
-#[cfg(not(any(target_os = "linux", windows)))]
+#[cfg(target_os = "macos")]
+mod sys {
+    use std::collections::{HashMap, HashSet};
+
+    use haetty_pty::macproc::{self, Info};
+
+    use super::{Proc, Sig, MAX_COMMAND};
+
+    const MAX_DEPTH: usize = 256;
+
+    fn mine(pid: u32) -> Option<Info> {
+        // SAFETY: geteuid has no arguments and cannot fail.
+        macproc::info(pid).filter(|i| i.uid == unsafe { libc::geteuid() })
+    }
+
+    fn marked(pid: u32, session: &str) -> bool {
+        let want = format!("{}={session}", haetty_proto::product::SESSION_ENV);
+        macproc::args(pid).is_some_and(|a| a.env.iter().any(|e| e == want.as_bytes()))
+    }
+
+    fn raw_cmdline(pid: u32) -> Option<Vec<u8>> {
+        let mut raw: Vec<u8> = macproc::args(pid)?.argv.into_iter().flat_map(|w| w.into_iter().chain([0])).collect();
+        raw.truncate(MAX_COMMAND);
+        Some(raw)
+    }
+
+    pub fn argv(pid: u32, start: u64) -> Option<Vec<String>> {
+        let same = || mine(pid).is_some_and(|i| i.start == start);
+        if !same() {
+            return None;
+        }
+        let words = super::words_of(&raw_cmdline(pid)?);
+        (!words.is_empty() && same()).then_some(words)
+    }
+
+    pub fn surely_gone(_: u32, _: Option<u64>) -> bool {
+        false
+    }
+
+    pub fn on_terminal(_: u32, _: u32, _: u64, _: bool) -> bool {
+        false
+    }
+
+    pub fn set_aside(_: u32, _: u64) -> bool {
+        false
+    }
+
+    pub fn in_tree(_: u32, _: u32, _: u64) -> bool {
+        false
+    }
+
+    pub fn list(root: u32, session: &str, commands: bool, daemon: u32) -> Vec<Proc> {
+        let all: HashMap<u32, Info> = macproc::pids().into_iter().filter_map(|p| Some((p, mine(p)?))).collect();
+        if !all.contains_key(&root) {
+            return Vec::new();
+        }
+        let mut children: HashMap<u32, Vec<u32>> = HashMap::new();
+        for (pid, i) in &all {
+            children.entry(i.ppid).or_default().push(*pid);
+        }
+        let mut tree: HashSet<u32> = HashSet::from([root]);
+        let mut todo = vec![root];
+        while let Some(p) = todo.pop() {
+            for c in children.get(&p).into_iter().flatten() {
+                if tree.insert(*c) {
+                    todo.push(*c);
+                }
+            }
+        }
+        let mut out: Vec<Proc> = all
+            .iter()
+            .filter(|(pid, _)| **pid != daemon)
+            .filter_map(|(pid, i)| {
+                let left = !tree.contains(pid);
+                if left && (session.is_empty() || !marked(*pid, session)) {
+                    return None;
+                }
+                let usage = macproc::usage(*pid);
+                Some(Proc {
+                    pid: *pid,
+                    ppid: i.ppid,
+                    start: i.start,
+                    name: macproc::name(i),
+                    command: if commands { raw_cmdline(*pid).and_then(super::shown_command) } else { None },
+                    cpu_ms: usage.cpu_ms,
+                    rss_kb: usage.rss_kb,
+                    left,
+                })
+            })
+            .collect();
+        out.sort_by_key(|p| (p.left, p.pid));
+        out
+    }
+
+    pub fn check(root: u32, session: &str, pid: u32, start: u64) -> Result<(), String> {
+        let Some(found) = mine(pid) else {
+            // SAFETY: signal 0 only asks whether the process id is taken.
+            let kept = macproc::ended(pid) && unsafe { libc::kill(pid as libc::pid_t, 0) } == 0;
+            return Err(if kept { "that process has already ended" } else { "no such process" }.into());
+        };
+        if found.start != start {
+            return Err("that process id belongs to another process now".into());
+        }
+        let mut parent = found.ppid;
+        for _ in 0..MAX_DEPTH {
+            if parent == root {
+                return Ok(());
+            }
+            if parent <= 1 {
+                break;
+            }
+            match mine(parent) {
+                Some(up) => parent = up.ppid,
+                None => break,
+            }
+        }
+        if marked(pid, session) {
+            Ok(())
+        } else {
+            Err("not a process of this session".into())
+        }
+    }
+
+    pub fn signal(pid: u32, start: u64, sig: Sig) -> Result<Sig, String> {
+        let found = mine(pid).ok_or("no such process")?;
+        if found.start != start {
+            return Err("that process id belongs to another process now".into());
+        }
+        let n = if sig == Sig::Kill { libc::SIGKILL } else { libc::SIGTERM };
+        // SAFETY: a plain signal to one process of this user whose start time was just read.
+        if unsafe { libc::kill(pid as libc::pid_t, n) } == 0 {
+            Ok(sig)
+        } else {
+            Err(format!("not signalled ({})", std::io::Error::last_os_error()))
+        }
+    }
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
 mod sys {
     use super::{Proc, Sig};
 
@@ -970,8 +1118,11 @@ mod tests {
             assert_eq!(stopped_or_behind(state, pgrp, tpgid), aside, "{why}");
         }
     }
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     use std::process::{Child, Command};
+
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    const APART: &str = if cfg!(target_os = "macos") { "" } else { "setsid " };
 
     #[test]
     fn a_second_request_within_five_seconds_kills() {
@@ -1000,13 +1151,13 @@ mod tests {
         assert!(check(10, "s-1", 10, 1, 99).unwrap_err().contains("own program"));
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     fn reap(mut c: Child) {
         let _ = c.kill();
         let _ = c.wait();
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[test]
     fn a_child_is_listed_and_checked_and_a_wrong_start_time_is_refused() {
         let child = Command::new("sleep").arg("60").spawn().unwrap();
@@ -1030,10 +1181,9 @@ mod tests {
         reap(child);
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[test]
     fn nul_separated_cmdline_splits_into_argv_for_all_three_agy_cases() {
-        use super::sys::parse_nul_argv;
         use haetty_cc::programs::activity::agy_cli_from_args;
 
         let a1 = parse_nul_argv(b"agy\0--model\0Gemini Carbon\0--effort\0high\0");
@@ -1053,7 +1203,7 @@ mod tests {
         assert!(parse_nul_argv(b"").is_empty() && parse_nul_argv(b"\0").is_empty());
     }
 
-    #[cfg(any(target_os = "linux", windows))]
+    #[cfg(any(target_os = "linux", target_os = "macos", windows))]
     #[test]
     fn a_command_line_cut_at_the_cap_loses_its_cut_last_word() {
         let words = |cut| {
@@ -1082,7 +1232,7 @@ mod tests {
         assert!(!cut_in_a_word(b"", cap));
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[test]
     fn a_command_line_of_exactly_the_cap_keeps_its_last_word_and_one_byte_more_loses_it() {
         let me = std::process::id();
@@ -1114,8 +1264,8 @@ mod tests {
         let spec = haetty_pty::CommandSpec::new(haetty_testkit::fake::powershell())
             .args(["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", &cmd])
             .env(haetty_testkit::fake::STAY_MS, "60000");
-        let mut spawned =
-            haetty_pty::spawn(&spec, haetty_pty::PtySize::cells(80, 24), &haetty_pty::PtyOptions::default()).unwrap();
+        let opts = haetty_pty::PtyOptions { conpty_dir: Some(dir.join("conpty")), ..haetty_pty::PtyOptions::default() };
+        let mut spawned = haetty_pty::spawn(&spec, haetty_pty::PtySize::cells(80, 24), &opts).unwrap();
         let root = spawned.child.pid().expect("conpty root pid");
         haetty_testkit::wait_until("agy.exe to start inside the session job", Duration::from_secs(30), || {
             haetty_testkit::fake::started(&agy).is_some()
@@ -1135,29 +1285,32 @@ mod tests {
         haetty_testkit::remove_dir_all(&dir);
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[test]
     fn a_child_that_ended_but_is_not_reaped_yet_is_refused() {
         let mut child = Command::new("sleep").arg("62").spawn().unwrap();
         let me = std::process::id();
         let row = list(me, "s-unit-z", false).into_iter().find(|r| r.pid == child.id()).expect("the child is listed");
         child.kill().unwrap();
+        #[cfg(target_os = "linux")]
         let zombie = || {
             std::fs::read_to_string(format!("/proc/{}/stat", row.pid))
                 .is_ok_and(|s| s.rsplit(')').next().is_some_and(|r| r.trim_start().starts_with('Z')))
         };
+        #[cfg(target_os = "macos")]
+        let zombie = || haetty_pty::macproc::ended(row.pid);
         haetty_testkit::wait_until("the killed child to wait to be reaped", Duration::from_secs(30), zombie);
         assert!(check(me, "s-unit-z", row.pid, row.start, 0).unwrap_err().contains("already ended"));
         assert!(list(me, "s-unit-z", false).iter().all(|r| r.pid != row.pid));
         child.wait().unwrap();
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[test]
     fn a_process_that_left_the_tree_is_found_by_the_marker_only() {
         let session = format!("s-unit-{}", std::process::id());
         let sh = Command::new("sh")
-            .args(["-c", "setsid sleep 61 >/dev/null 2>&1 &"])
+            .args(["-c", &format!("{APART}sleep 61 >/dev/null 2>&1 &")])
             .env(haetty_proto::product::SESSION_ENV, &session)
             .status()
             .unwrap();
@@ -1173,12 +1326,12 @@ mod tests {
         assert_eq!(signal(row.pid, row.start, Sig::Kill), Ok(Sig::Kill));
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[test]
     fn the_tree_listing_reads_no_environment_and_leaves_out_what_left_the_tree() {
         let session = format!("s-unit-tree-{}", std::process::id());
         let sh = Command::new("sh")
-            .args(["-c", "setsid sleep 63 >/dev/null 2>&1 &"])
+            .args(["-c", &format!("{APART}sleep 63 >/dev/null 2>&1 &")])
             .env(haetty_proto::product::SESSION_ENV, &session)
             .status()
             .unwrap();
@@ -1196,7 +1349,7 @@ mod tests {
         reap(child);
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[test]
     fn term_then_kill_reach_a_process_that_ignores_term() {
         let dir = haetty_testkit::run_dir("procs-ignores-term");

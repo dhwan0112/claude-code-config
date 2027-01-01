@@ -4,6 +4,7 @@ mod agentview;
 mod app;
 mod asks;
 mod balloon;
+mod bashdiff;
 mod bridges;
 mod chrome;
 mod cli;
@@ -51,6 +52,7 @@ mod icon;
 mod inline_diff;
 mod input;
 mod install;
+mod keychain;
 mod keymap;
 #[cfg(test)]
 mod layoutlook;
@@ -91,6 +93,8 @@ mod settings;
 mod shells;
 mod shells_windows;
 mod sidebar;
+mod sudo;
+mod sudocli;
 mod syntax;
 mod tabnames;
 mod tabsets;
@@ -185,6 +189,7 @@ pub const SUBCOMMANDS: &[&str] = &[
     "remote",
     "transfer",
     "orch",
+    "sudo",
 ];
 pub const IMPLEMENTED: &[&str] = &[
     "gui",
@@ -224,6 +229,7 @@ pub const IMPLEMENTED: &[&str] = &[
     "remote",
     "transfer",
     "orch",
+    "sudo",
 ];
 
 #[derive(Debug)]
@@ -265,6 +271,7 @@ pub enum Command {
     McpAdmin(mcp::Admin),
     Transfer(transfer::Cli),
     Orch(Box<orchcli::Cmd>),
+    Sudo(sudocli::Sudo),
 }
 
 fn parse_command(args: Vec<String>) -> Result<Command, String> {
@@ -480,6 +487,7 @@ fn parse_command(args: Vec<String>) -> Result<Command, String> {
         Some("handoff") => msgcli::parse_handoff(&args[1..]).map(Command::Handoff),
         Some("merge") => mergecli::parse_merge(&args[1..]).map(Command::Merge),
         Some("tailnet") => tailnetcli::parse(&args[1..]).map(|_| Command::Tailnet(args[1..].to_vec())),
+        Some("sudo") => sudocli::parse(&args[1..]).map(Command::Sudo),
         Some("lesson") if args.len() > 1 => Ok(Command::Lesson(args[1..].to_vec())),
         Some("lesson") => Err(lessoncli::LESSON_USAGE.into()),
         Some("install-layout") => Ok(Command::InstallLayout(args[1..].to_vec())),
@@ -693,7 +701,9 @@ impl log::Log for Logger {
             Some(f) => {
                 let _ = f.lock().map(|mut f| f.write_all(line.as_bytes()));
             }
-            None => eprint!("{line}"),
+            None => {
+                let _ = std::io::stderr().write_all(line.as_bytes());
+            }
         }
     }
     fn flush(&self) {}
@@ -770,6 +780,16 @@ fn windows_console(stderr: bool) -> bool {
 
 #[cfg(windows)]
 fn attach_parent_console() -> bool {
+    attach_parent(false)
+}
+
+#[cfg(windows)]
+pub(crate) fn attach_parent_console_for_a_child() {
+    attach_parent(true);
+}
+
+#[cfg(windows)]
+fn attach_parent(every_stream: bool) -> bool {
     #[link(name = "kernel32")]
     extern "system" {
         fn AttachConsole(pid: u32) -> i32;
@@ -783,7 +803,9 @@ fn attach_parent_console() -> bool {
     // SAFETY: plain Win32 call without pointer arguments; it fails, harmlessly, when this process has a console.
     let attached = unsafe { AttachConsole(ATTACH_PARENT_PROCESS) } != 0;
     if attached {
-        for (which, handle, _) in given.into_iter().filter(|(_, _, usable)| *usable) {
+        let kept =
+            |h: *mut core::ffi::c_void, usable: bool| usable || (every_stream && !h.is_null() && h as isize != -1);
+        for (which, handle, _) in given.into_iter().filter(|(_, h, usable)| kept(*h, *usable)) {
             // SAFETY: a standard handle this process was started with, which attaching may have replaced.
             unsafe { SetStdHandle(which, handle) };
         }
@@ -1246,6 +1268,10 @@ fn main() {
             init_log(None);
             let (text, code) = msgcli::send(&c);
             exit_with(&text, code)
+        }
+        Command::Sudo(s) => {
+            init_log(None);
+            sudocli::run(&s)
         }
         Command::Ask(a) => {
             init_log(None);

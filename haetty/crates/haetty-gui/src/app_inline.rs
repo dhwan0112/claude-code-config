@@ -3,13 +3,17 @@ use std::time::{Duration, Instant};
 
 use haetty_core::Snapshot;
 
-use super::Win;
+use super::{UserEvent, Win};
+use crate::bashdiff::Reader;
 use crate::inline_diff::{self, Drawn, Patch};
+use crate::panes::TabId;
 use crate::selection::{self, Point};
 use crate::ui;
 use haetty_core::TextRow;
 
 const BUDGET: Duration = Duration::from_millis(1);
+const SETTLE: Duration = Duration::from_millis(400);
+const TRIES: u8 = 4;
 
 pub(super) struct Inline {
     key: u64,
@@ -22,6 +26,25 @@ pub(super) struct TabPatches {
     pub gen: u64,
     pub list: Vec<Patch>,
     pub off: std::collections::HashSet<(String, usize)>,
+    edits: Vec<Patch>,
+    bash: Vec<Patch>,
+    bash_gen: u64,
+    reader: Option<Box<Reader>>,
+    reading: bool,
+    tries: u8,
+}
+
+impl TabPatches {
+    fn join(&mut self) {
+        self.list = self.edits.iter().chain(&self.bash).cloned().collect();
+    }
+}
+
+#[derive(Debug)]
+pub struct BashRead {
+    uid: TabId,
+    reader: Box<Reader>,
+    changed: bool,
 }
 
 impl Win {
@@ -35,14 +58,15 @@ impl Win {
         if let Ok((gen, list)) = c.patches(&self.tabs[i].session.id) {
             let p = &mut self.tabs[i].patches;
             p.gen = gen;
-            p.list = list.iter().map(Patch::from_wire).collect();
+            p.edits = list.iter().map(Patch::from_wire).collect();
+            p.join();
         }
     }
 
     fn inline_key(&self, s: &Snapshot) -> u64 {
         let t = self.tab();
         let mut h = std::collections::hash_map::DefaultHasher::new();
-        (s.cols, s.rows, t.patches.gen, t.patches.off.len(), self.cfg.inline_min_cols).hash(&mut h);
+        (s.cols, s.rows, t.patches.gen, t.patches.bash_gen, t.patches.off.len(), self.cfg.inline_min_cols).hash(&mut h);
         t.session.id.hash(&mut h);
         for c in &s.cells {
             c.text.hash(&mut h);
@@ -61,7 +85,7 @@ impl Win {
         }
         self.inline_fetch();
         let Some(s) = self.tab().snap.as_ref() else { return self.inline_off() };
-        if s.cols < self.cfg.inline_min_cols || self.tab().patches.list.is_empty() {
+        if s.cols < self.cfg.inline_min_cols {
             return self.inline_off();
         }
         let key = self.inline_key(s);
@@ -70,7 +94,11 @@ impl Win {
         }
         let t0 = Instant::now();
         let t = self.tab();
-        let found: Vec<_> = inline_diff::find(s, &t.patches.list)
+        let blocks = inline_diff::candidates(s);
+        let seen = blocks.len();
+        let all = inline_diff::find_in(blocks, &t.patches.list);
+        let unknown = seen > all.len();
+        let found: Vec<_> = all
             .into_iter()
             .filter(|f| !t.patches.off.contains(&(t.patches.list[f.patch].id.clone(), f.hunk)))
             .filter_map(|f| inline_diff::layout(s, &f, &t.patches.list[f.patch]).map(|d| (f, d)))
@@ -83,6 +111,7 @@ impl Win {
                 log::debug!("inline diff: over the frame budget ({} us)", t0.elapsed().as_micros());
             }
             self.inline = Some(Inline { key, blocks: vec![], drawn: vec![] });
+            self.bash_look(unknown);
             return;
         }
         log::trace!("inline diff: {} block(s) in {} us", found.len(), t0.elapsed().as_micros());
@@ -93,6 +122,61 @@ impl Win {
         let blocks = found.iter().map(|(f, _)| (f.clone(), list[f.patch].clone())).collect();
         let drawn = found.into_iter().map(|(_, d)| d).collect();
         self.inline = Some(Inline { key, blocks, drawn });
+        self.bash_look(unknown);
+    }
+
+    fn bash_look(&mut self, unknown: bool) {
+        if !unknown {
+            return;
+        }
+        let i = self.active;
+        self.tabs[i].patches.tries = 0;
+        self.bash_read(i);
+    }
+
+    fn bash_read(&mut self, i: usize) {
+        let t = &mut self.tabs[i];
+        if t.remote.is_some() || t.patches.reading {
+            return;
+        }
+        let Some(path) = t.claude.as_ref().map(|c| c.transcript.as_str()).filter(|p| !p.is_empty()) else { return };
+        let path = std::path::PathBuf::from(path);
+        let reader = match t.patches.reader.take() {
+            Some(r) if r.path() == path => r,
+            _ => Box::new(Reader::new(path)),
+        };
+        t.patches.tries += 1;
+        t.patches.reading = true;
+        let (uid, proxy) = (t.uid, self.proxy.clone());
+        let spawned = std::thread::Builder::new().name("haetty-bash-edits".into()).spawn(move || {
+            let mut reader = reader;
+            std::thread::sleep(SETTLE);
+            let changed = reader.read();
+            let _ = proxy.send_event(UserEvent::BashEdits(BashRead { uid, reader, changed }));
+        });
+        if spawned.is_err() {
+            self.tabs[i].patches.reading = false;
+        }
+    }
+
+    pub(super) fn bash_got(&mut self, read: BashRead) {
+        let Some(i) = self.tabs.iter().position(|t| t.uid == read.uid) else { return };
+        let p = &mut self.tabs[i].patches;
+        p.reading = false;
+        if read.changed {
+            p.bash = read.reader.list().map(Patch::from_wire).collect();
+            p.bash_gen += 1;
+            p.join();
+        }
+        p.reader = Some(read.reader);
+        if i != self.active {
+            return;
+        }
+        if read.changed {
+            self.recompose();
+        } else if self.tabs[i].patches.tries < TRIES {
+            self.bash_read(i);
+        }
     }
 
     fn inline_off(&mut self) {

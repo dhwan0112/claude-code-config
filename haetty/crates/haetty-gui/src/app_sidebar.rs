@@ -44,7 +44,7 @@ impl Win {
 
     pub(super) fn save_ui(&self) {
         let st = super::UiState {
-            shown: self.sidebar_shown,
+            shown: self.sidebar_shown || !self.cfg.sidebar_auto,
             width: Some(self.panel_width),
             folded: self.folded.clone(),
             strip_shown: self.strip.shown,

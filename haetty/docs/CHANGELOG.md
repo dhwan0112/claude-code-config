@@ -34,7 +34,132 @@ shell tab in which you started `claude` yourself; a tab whose program is `claude
   they wait. `haetty events`: `message_waits` with `print_mode`. And `claude -cp` and `claude -pc` are now started
   like `claude -p`: as they are, without haetty's hooks and status line, so the window shows no claude for them.
 - Limits: a `claude` inside a tmux that was started outside the tab and only attached there gets no messages (they
-  wait); if the daemon was too busy to hear a claude start, that claude gets none until it is started again.
+  wait); if the daemon was too busy to hear a claude start, that claude gets none until it is started again. macOS: a
+  `claude` started in a shell tab gets no messages yet (they wait); a tab whose program is `claude` is as before.
+
+## After 0.13.0, on `main`, not released: which tabs have the sidebar, and a ⚙ that stays
+
+**Changed: with `sidebar = hide`, Ctrl+Shift+S (⇧⌘S) shows the sidebar beside the terminal**, which takes the smaller
+width, and no longer over it. `hide` now means that a window starts without the sidebar. A window narrower than
+`sidebar-min-cols` has it over the terminal as before. With `sidebar-fold-empty = on` the key does the same in a folded tab.
+
+**New: choose the tabs that have the sidebar** (settings, Sidebar; all on by default): by program with
+`sidebar-on-claude`, `-agy`, `-opencode`, `-codex`, `-grok`, `-shell`, and one by one with `sidebar-key = tab`. A tab's
+program is looked at when you switch to the tab, not when it starts. In a split window all tabs have the width of the
+active one.
+
+**Changed: `settings-button = always` shows the ⚙ all the time**, on a row of its own at the bottom of tabs without a
+status row. Before, it showed only while the pointer was in the window. The default, `auto`, is as before.
+
+## After 0.13.0, on `main`, not released: a Bash command's edits side by side
+
+**Edit blocks of files that a Bash command changed are now side by side too.** Claude Code draws them like its own
+edits, but does not report them through its hooks, so haetty left them one above the other. haetty now takes such an
+edit from the tab's own transcript file, and only that. The block can change its shape a moment after it appears. In a
+remote tab, and for edits that Claude Code did not record, it stays as drawn. README "Edit blocks side by side".
+
+## After 0.13.0, on `main`, not released: shortcuts with the Command key on macOS
+
+**New, macOS only:** haetty has the Mac's shortcuts (⌘T, ⌘W, ⌘C, ⌘V, ⌘1 … ⌘9, ⌘D, ⌘,; README "Command keys on macOS").
+`mac-keys = control`, also in the settings under Terminal, brings the Ctrl+Shift keys of Linux and Windows back.
+`keybind` lines apply on top of either.
+
+**New, with `programs = on`:** agy 1.6.7 is recognised from its own OSC 7501 report (`app=antigravity`), so an agy tab
+shows its name and state and comes back on its conversation without hook lines in agy's config. A tab is now wide
+enough for the program's short name and for the waiting mark beside it
+(in a full bar the other tabs get narrower), also when the program starts later in a tab that was open. The short name
+is left out when the tab's name is the same word. Shared code; tried with a
+real agy on macOS only. An agy turn shorter than five seconds gives no notice when the last
+report before its end came this way, also with agy's hooks set up, where the hooks alone used to give one; an agy in WSL, on
+another machine or started under another name is not recognised.
+
+**Changed, all platforms:** a `keybind` line with an unknown action is reported and leaves the key as it was; it used to
+take the key's default away. An OSC 7501 `clear` that names agy no longer clears an OpenCode mark. The time beside a
+program's state goes on when a hook and OSC 7501 report the same state.
+
+**Fixed, macOS:** a window closed while maximized came back smaller than its content, which cut off the sidebar and
+the last lines; it now comes back maximized.
+
+**Fixed, macOS:** with a Korean input source the letter shortcuts did nothing, and a Ctrl+letter could reach the program
+as the Hangul on the key.
+
+**Fixed, macOS:** an update would have taken the Linux file, failed its check and left that version in the list, where
+"Roll back to" could choose it, after which haetty would not start. No release has a file for macOS: an update now says so and downloads
+nothing.
+
+**Fixed, macOS:** ⌘Q ended haetty without closing its tabs; it now does what the window's close button does.
+
+## After 0.13.0, on `main`, not released: no console window from `orch slot run` and `mcp install`
+
+**Fixed (Windows): in a tab, `haetty orch slot run R -- COMMAND` started COMMAND in a new console window**, also when
+Claude Code ran it. `haetty mcp install` and `uninstall` did the same for `claude` when Enter came from a pipe or a file.
+In a tab the program now runs on the tab's console; where there is no console with a window to share, it gets no window.
+In a tab Ctrl+C now reaches haetty and the program at once; what they leave running is ended by the job as before.
+Found by reading the code, not measured before the fix. Record `docs/history/2027-01-01-no-console-children.md`.
+
+## After 0.13.0, on `main`, not released: programs that stayed after a closed tab
+
+No protocol change, no screen. Windows only. Record `docs/history/2027-01-01-close-ends-what-stayed.md`.
+- **Fixed: a program that was just starting when its tab was closed stayed for good, without a window.** It is now ended
+  once 6 s have gone by in which nothing on that tab finished. Windows still gives each program its own time to finish.
+- **What a program starts while it finishes (a clean-up, a hook at the end of a session) has those 6 s too.** Such a
+  program missed the close as well; before, it ran to its own end. One with a window of its own, or without a console, is
+  left alone.
+
+## After 0.13.0, on `main`, not released: the long Windows runs write to `C:\haetty-night`
+
+Scripts only. `tools\overnight-soak.ps1` and `tools\windows-catchup.ps1` keep their output in
+`%SystemDrive%\haetty-night\haetty-overnight` and `...\haetty-catchup` by default, not in `%PUBLIC%`, and refuse an
+`-OutDir` in `%SystemDrive%\Users` or `%PUBLIC%`. Old output stays where it is. Record
+`docs/history/2027-01-01-night-out-dir.md`.
+
+## After 0.13.0, on `main`, not released: a password store and `haetty sudo` (stages KC1, KC2; protocol 41)
+
+**New, on the Windows branch `windows/2026-12-26-keychain-kc1` only: the password store** (design/22, stage KC1,
+the person 2026-12-26).
+- Settings → Advanced: "Make the store", "Add a password" and "Delete the store". sudo and ssh passwords and key
+  passphrases are kept in one encrypted file. It opens only with the YubiKey's PIN and touch, through Windows' own
+  security window.
+- Nothing is filled into sudo or ssh yet; that comes in KC2 and KC4.
+- On Linux and the Mac the row says "not on this system yet".
+
+**New, on the Windows branch `windows/2026-12-27-keychain-kc2` only: `haetty sudo`, which asks and does not run yet**
+(design/22, stage KC2, the person 2026-12-27; protocol 41; 38 on that branch).
+- `haetty sudo [--host HOST] -- COMMAND WORDS…` asks the window that shows the tab to run one command with sudo on a
+  host. The request carries no password and gets none back.
+- The window shows the command on the tab's bottom line, word for word as it would run:
+  `sudo on HOST as USER: COMMAND · touch the key to run · Esc: refuse`. No key of the keyboard confirms. After half a
+  second Windows' security-key window opens; Esc refuses; without an answer the request is refused after 2 minutes.
+- Nothing hides that line: its colours are the theme's, whatever colours the tab's program sets; the cursor and a
+  Hangul syllable being composed on its rows are not drawn until it is gone; a remote desktop in a pane beside or
+  below the tab gives up the line's rows; a desktop tab never shows a line.
+- In this version the request ends after the key's answer with `haetty sudo: refused: the run is not opened yet`.
+  No command is run: the way from the window to the remote sudo is still under review (design/22 §22.13).
+- A host needs a stored item `sudo USER@HOST` (Settings, the password store of KC1). Without one that fits, the
+  request is refused at once, and the tab's bottom line says why in one dim row until the next key.
+- A sudo or ssh item is now bound to its host's key (Windows). Adding one asks the host for its key and shows the
+  fingerprint to compare before the YubiKey's touch; `b` on a stored item binds it. The name is `USER@HOST` or
+  `USER@HOST:PORT`, with the name or address ssh is given: a short name from `~/.ssh/config` does not work.
+- The store file is version 2 after its next save. An older haetty does not open it and leaves it as it is. Items
+  stored before read `stored · not bound`, and a request for one is refused until it is bound.
+- A request that is refused before the touch for a cause in the password store reads the same to the program that
+  asked, whatever the cause: `the request cannot be confirmed in this window`. Six causes that do not depend on
+  the store are told as they are: a malformed request, a window that is not on Windows, a machine without the
+  system's ssh, another request already waiting, a tab of this machine without `--host`, a host that is set as a
+  Windows host.
+- The window shows the person the cause of a refusal before the touch: one dim sentence in the place of the
+  confirmation line, in the tab that asked (`no sudo password is stored for HOST`, `no host key is stored for HOST
+  yet` and so on). It asks nothing and the next key takes it away. Where the sentence does not fit the window it is
+  shown without the host's name (`… for that host`), never cut.
+- A name with `+`, `~`, `=` or a letter outside ASCII cannot be bound to a host key: remove the item and add it
+  again under a plain name.
+- `haetty sudo` can end with `failed`: the host was tried after the touch and could not be reached, gave no login,
+  or showed another key than the stored one. Nothing was sent and nothing ran.
+- Holding Esc down does one thing only: once an Esc was taken (it closed a panel, cleared a selection or refused a
+  request), its repeats are dropped until it is let go. On `main` they do not reach the tab's program either, but they
+  can close the next panel (by reading).
+- Protocol 41: a haetty with this and a daemon of another version refuse each other, as with every protocol
+  change.
 
 ## After 0.13.0, on `main`, not released: a slow first answer over the tailnet
 
@@ -588,7 +713,7 @@ Hosts screen has a `desktop` row under the host; Enter opens that machine's scre
 sent to it. The daemon there captures the screen itself (X11; Wayland through the screen-sharing portal, where the
 person at that machine consents once) and sends changed tiles (lz4), moved areas and, for moving parts, JPEG. Only a
 Control connection may open a desktop; View is refused (waiting item 89). At most two desktops per daemon.
-- Protocol 39: 35 on its branch; programs' 37 reached `main` first and 38 is KC2's. 38 and older refuse it.
+- Protocol 39: 35 on its branch; programs' 37 reached `main` first and 38 was KC2's on its branch (now 41). 38 and older refuse it.
 - Checks: `scripts/e2e/desktop.sh` joins `run-all.sh` (waiting item 90).
 - Windows: a desktop tab against a Windows machine shows the daemon's refusal; the window side is unverified there.
 - Input to that desktop (stage RD2, off by default, protocol 40, branch `haetty/rd2-r`) goes off, held keys released, when the sidebar, the docked diff, the transfer form, the workflow graph or an empty pane takes the keyboard.

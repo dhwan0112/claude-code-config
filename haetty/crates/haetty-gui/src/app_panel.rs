@@ -341,7 +341,7 @@ impl Win {
             return;
         }
         if self.panel_cols() == 0 {
-            self.show_hint(DOCKED_HINT.into());
+            self.show_hint(crate::keymap::shown(DOCKED_HINT).into_owned());
             return;
         }
         match a {
@@ -692,7 +692,7 @@ impl Win {
         let size = self.size;
         Facts {
             panel_on: self.cfg.sidebar_panel,
-            sidebar_shown: self.sidebar_shown,
+            sidebar_shown: self.side_shown(),
             chosen,
             open: !self.panel.folded_in(self.tab().uid),
             docked: self.panel_cols() > 0,

@@ -179,6 +179,8 @@ when its program exits and `haetty` returns the program's exit code.
 
 Application shortcuts use Ctrl+Shift (plus Ctrl+Tab, Alt+digit and Ctrl+, for the
 settings); plain Ctrl+letter keys go to the program.
+On macOS haetty starts with the Mac's shortcuts instead ([Command keys on macOS](#command-keys-on-macos)); the keys this
+README names elsewhere are those of `mac-keys = control`.
 
 Shell profiles: haetty looks for the shells installed on the machine (Linux and macOS: your login shell, `/etc/shells`, and bash, zsh, fish,
 nu, pwsh, dash, ksh, tcsh, xonsh and elvish on `PATH`, each file once; Windows: `cmd`, Windows PowerShell, `pwsh` when installed, Git Bash, each WSL distribution
@@ -252,6 +254,29 @@ Ctrl+Shift+digit goes to haetty and not to the program in the tab (with the kitt
 | Open saved tabs | — (palette) | `open_saved_tabs` |
 | Open the previous run's tabs | — (palette) | `open_previous_tabs` |
 
+#### Command keys on macOS
+
+`mac-keys` (Settings, Terminal; it applies at once) picks one of two sets on macOS. On Linux and Windows the line is
+accepted without a message and does nothing, so one config file can serve all. `command` (the default) is the table
+below; every Ctrl+Shift key then goes to the program. `control` is the table above. Linux and Windows always have the
+table above.
+
+| Action | `mac-keys = command` |
+|---|---|
+| New tab / close tab (press twice) / reopen a closed tab | ⌘T / ⌘W / ⇧⌘T |
+| Next tab / previous tab | ⇧⌘] or Ctrl+Tab / ⇧⌘[ or Ctrl+Shift+Tab |
+| Go to tab N / new tab with shell profile N | ⌘1 … ⌘9 / ⌥⌘1 … ⌥⌘9 |
+| Copy / paste | ⌘C / ⌘V |
+| Settings / command palette | ⌘, / ⇧⌘P |
+| Split pane right / down / close pane | ⌘D / ⇧⌘D / ⇧⌘X |
+| Focus a pane / move the tab to a pane | ⌥⌘ and an arrow / ⌥⇧⌘ and an arrow |
+| Diff overlay | ⇧⌘Y |
+| Git strip: narrow / wide | ⌥⌘[ / ⌥⌘] |
+| Rename tab, sidebar (show, keyboard), docked diff, Git strip, panel (next view, fold), all agents, sessions, processes, fleet, note a correction | ⇧⌘ and the letter of the table above (R, S, E, G, B, J, H, A, O, K, F, N) |
+
+⌘Q closes the window as its close button does, tabs saved. The key that turns input to a remote desktop on or off stays
+Ctrl+Shift+I in both sets. In a `keybind` line ⌘ is `cmd`: `keybind = cmd+shift+u=new_tab`.
+
 - Close: while the program runs, the first Ctrl+Shift+W shows a hint over
   the bottom row ("Ctrl+Shift+W again closes this tab"); the same chord
   again within 3 s closes the tab; the palette's "Close tab" does the same
@@ -314,8 +339,8 @@ symbolic link stays a link. Before the first change of a run the file is copied 
 kept: the new one gets the date, `config.bak.2026-11-16`). If the file changed elsewhere while the panel was open, the
 other lines are kept as they are now.
 
-`settings-button = auto | always | never`: `always` also shows the button in other tabs whenever the pointer is in
-the window; `never` removes it (Ctrl+, and the palette stay). Ctrl+, used to reach the program (as `,`, or as a
+`settings-button = auto | always | never`: `always` shows the button all the time, in other tabs on a row kept for it
+at the bottom of the window (the terminal has one row less); `never` removes it (Ctrl+, and the palette stay). Ctrl+, used to reach the program (as `,`, or as a
 Ctrl+comma key report for programs using the kitty keyboard protocol); Claude Code binds nothing to it. A program
 that needs it: `keybind = ctrl+,=unbind`. Not in the panel, file only: `keybind`, `palette`, `saving-mode`,
 `worker-command` (what changes how Claude Code itself works is not offered in the panel).
@@ -422,7 +447,7 @@ keybind = ctrl+shift+n=new_tab
 | `window-padding-balance` | `true` / `false` — spread leftover space evenly on all sides | `true` |
 | `window-padding-color` | `background` / `extend` / `extend-always` (as in Ghostty) | `extend` |
 | `decorations` | `auto` / `native` / `integrated` / `none` — auto: the system's title bar where it takes the theme's colour (Windows 11, X11), haetty's own (integrated) on Wayland; integrated is Linux only (Windows: native) | `auto` |
-| `settings-button` | `auto` / `always` / `never` — the dim ⚙ that opens the settings: auto: always in a Claude Code tab's status row, in other tabs only while the pointer is near the bottom-right corner; always: in other tabs whenever the pointer is in the window; never: no button (Ctrl+, and the palette's "Settings" stay) | `auto` |
+| `settings-button` | `auto` / `always` / `never` — the dim ⚙ that opens the settings: auto: always in a Claude Code tab's status row, in other tabs only while the pointer is near the bottom-right corner; always: in every tab, the other tabs then keep a row for it at the bottom; never: no button (Ctrl+, and the palette's "Settings" stay) | `auto` |
 | `pane-min-cols` | columns (40–400): the narrowest pane beside another; two panes side by side need twice this plus one column (the docked sidebar undocks first), else only the focused pane is shown | `80` |
 | `tab-max-width` | columns (12–120): the widest a tab grows to show its whole name; tabs are as wide as their names need up to this, and the widest give way first when the row is short | `60` |
 | `git-strip` | `off` / `auto` — auto: a narrow strip of the git graph on the left of the window (Ctrl+Shift+B shows or hides it, Ctrl+Shift+[ narrow, Ctrl+Shift+] wide with the subjects, a drag of its line sets the width), only while the chat keeps 80 columns and the sidebar is docked or hidden by you; a click on a commit opens the Git screen; off: nothing changes | `off` |
@@ -440,9 +465,16 @@ keybind = ctrl+shift+n=new_tab
 | `start-folder` | `auto` / `home` / `launch` — the folder of a window's first tab, and of a new tab when the active tab has none: `home` is your home folder (`%USERPROFILE%` on Windows, `$HOME` elsewhere); `launch` the folder haetty was started in (on Windows a start in the Windows folder or System32 means home); `auto` is `launch` when haetty was started from a terminal (`cd repo` then `haetty`) and `home` otherwise (Start menu, taskbar, desktop, a file manager). A written value wins over `auto`'s guess. Later new tabs follow `new-tab-folder`; tabs reopened from a saved tab set keep theirs | `auto` |
 | `new-tab-folder` | `active` / `home` — the folder of a new tab (Ctrl+Shift+T, a profile's Ctrl+Shift+1 … 9, the palette): `active` the active tab's folder (when it has none, the window's start folder, `start-folder`); `home` always your home folder. Tabs with a folder of their own keep it: reopened from a tab set, workers in their worktree, tabs of a remote host, a window's first tab (`start-folder`) | `active` |
 | `restore-tabs` | `true` / `false` — reopen the previous run's tabs at start | `true` |
-| `sidebar` | `auto` / `hide` — auto: the sidebar on the right from `sidebar-min-cols` columns on, for every tab (Ctrl+Shift+S hides or shows it; a narrower window shows it over the terminal); hide: only over the terminal, on Ctrl+Shift+S | `auto` |
+| `sidebar` | `auto` / `hide` — auto: the sidebar on the right from `sidebar-min-cols` columns on, for every tab (Ctrl+Shift+S hides or shows it; a narrower window shows it over the terminal); hide: a window starts without it, and Ctrl+Shift+S shows it the same way | `auto` |
 | `sidebar-width` | columns, the line included (24–80); the palette's "Sidebar wider" / "Sidebar narrower" change it for the window | `42` |
 | `sidebar-min-cols` | the window's width in columns from which the sidebar stays on the right (narrower: over the terminal, on Ctrl+Shift+S) | `121` |
+| `sidebar-key` | `all` / `tab` — what Ctrl+Shift+S changes in a window wide enough for the sidebar: all: every tab; tab: only the tab you are in, kept with the tab when it comes back | `all` |
+| `sidebar-on-claude` | `true` / `false` — the sidebar in a Claude Code tab (decided when you switch to the tab, not when the program starts; Ctrl+Shift+S still shows it in such a tab alone) | `true` |
+| `sidebar-on-agy` | `true` / `false` — the sidebar in a tab running agy | `true` |
+| `sidebar-on-opencode` | `true` / `false` — the sidebar in a tab running OpenCode | `true` |
+| `sidebar-on-codex` | `true` / `false` — the sidebar in a tab running Codex | `true` |
+| `sidebar-on-grok` | `true` / `false` — the sidebar in a tab running Grok | `true` |
+| `sidebar-on-shell` | `true` / `false` — the sidebar in every other tab | `true` |
 | `sidebar-agents` | `true` / `false` — the Agents section (subagents of the tab's Claude Code) | `true` |
 | `sidebar-files` | `true` / `false` — the Files section (files changed in the conversation; a shell tab: git changes) | `true` |
 | `sidebar-workers` | `true` / `false` — the Workers section (orchestrator tasks) | `true` |
@@ -509,6 +541,7 @@ keybind = ctrl+shift+n=new_tab
 | `clear-hint` | a percentage, 0 for off: a worker tab shows a dim `/clear` once its context has passed that share of `context-window`. A hint only: nothing is sent ([Orchestrator](#orchestrator-tasks-and-workers)) | `60` |
 | `context-window` | the context window of the workers' model, in tokens, for `clear-hint` (at least 1000) | `200000` |
 | `saving-mode` | `true` / `false` — saving mode: Claude Code sessions haetty starts get `BASH_MAX_OUTPUT_LENGTH=12000` and `MAX_MCP_OUTPUT_TOKENS=12000`, the official limits on Bash output read back and on MCP tool output ([the values and sources](docs/tokens/README.md#saving-mode)); the status row shows a dim `◆ saving` | `false` |
+| `mac-keys` | `command` / `control` — which shortcuts haetty has on macOS: `command` the Mac's (⌘T, ⌘W, ⌘C, ⌘V …), `control` those of Linux and Windows (Ctrl+Shift+T …); see [Command keys on macOS](#command-keys-on-macos); `keybind` lines apply on top of either. Nothing changes on Linux and Windows | `command` |
 | `keybind` | `CHORD=ACTION` or `CHORD=unbind` (file only, may repeat) | see [Tabs and keys](#tabs-and-keys) |
 | `theme` | a built-in theme, a theme file's name in the themes folder, or a path (see [Themes](#themes)) | `IBM 5153 CGA` |
 | `palette` | `N=COLOR`, N 0–15 (may repeat) — on top of the theme | the theme's |
@@ -756,7 +789,11 @@ nothing of it is logged.
 
 **The sidebar (Ctrl+Shift+S).** From `sidebar-min-cols` (121) window columns on, a column of `sidebar-width` (42) on
 the right, for every tab, from the moment a tab opens: switching tabs or anything Claude Code does never resizes a
-terminal; only resizing the window or Ctrl+Shift+S (hide/show) does. A narrower window: Ctrl+Shift+S shows it over the
+terminal; only resizing the window or Ctrl+Shift+S (hide/show) does. `sidebar = hide` starts a window without it. You
+can choose the tabs that have it: by program with `sidebar-on-claude`, `-agy`, `-opencode`, `-codex`, `-grok` and
+`-shell` (looked at when you switch to the tab, not when a program starts in it), and one by one with
+`sidebar-key = tab`, where Ctrl+Shift+S changes only the tab you are in, also after a restart. In a tab whose program
+you turned off, Ctrl+Shift+S shows it for that tab. A narrower window: Ctrl+Shift+S shows it over the
 terminal (↑/↓ choose a row, Enter opens it, ←/→ fold a section, Esc closes); the terminal keeps its size. Docked, the
 same keys work after Ctrl+Shift+E: a `›` marks the chosen row, Enter does what a click does (a file's diff, an agent's
 record, a worker's tab), and Esc, Ctrl+Shift+E again or a click in the terminal gives the keyboard back; until then
@@ -923,7 +960,11 @@ after on the right, line numbers on both sides, changed words in a deeper tint, 
 only: Claude Code, what it does and what it prints do not change, the terminal's size and the bytes it gets stay the
 same, and `haetty screen` and observers read Claude Code's own rows. A block is redrawn only when every visible row
 matches one edit the hooks reported, line by line (the edit's `structuredPatch`, or while a permission question
-waits, the file before the edit with the tool's input); otherwise it shows as Claude Code drew it. If Claude Code
+waits, the file before the edit with the tool's input), or one that a Bash command made. The hooks do not carry those;
+haetty takes them from the tab's own transcript file, where Claude Code writes them a moment later, so such a block can
+change its shape a moment after it appears. For this, haetty uses only these edits of that file, skips files that look like they
+hold secrets, and writes nothing of it to its log or to a file. Blocks in a remote tab whose edit came from Bash, and
+edits Claude Code did not record, stay as drawn. Otherwise it shows as Claude Code drew it. If Claude Code
 changes the shape of its blocks in a new version, the original shape shows until haetty follows. A click on `⇄`
 turns that block back to Claude Code's shape; a click on the file's name in the header opens the diff overlay on
 that file; a selection over the block copies the side the drag is on, whole lines without numbers. A new file and a
@@ -989,7 +1030,7 @@ is each program's own hooks or output; haetty reads nothing else.
 
 | Row | Claude | agy | Codex | OpenCode | Grok / Cursor |
 |---|---|---|---|---|---|
-| state and time | its own hooks and status line | hooks (`haetty program-hook agy`) | hooks (`haetty program-hook codex`) | OSC 7501 (and the optional event stream) | not shown: only recognised by the tab's program name (the colour mark) |
+| state and time | its own hooks and status line | OSC 7501 (agy 1.6.7), or hooks (`haetty program-hook agy`) | hooks (`haetty program-hook codex`) | OSC 7501 (and the optional event stream) | not shown: only recognised by the tab's program name (the colour mark) |
 | model | yes (model and effort, from its status line) | `modelName` of every hook, or a `model` field that is a string; without one, `--model` of the tab's `agy`. When an execution mode is shown, the effort follows the model in brackets | `model` of every hook | no | no |
 | mode | only `bypass permissions` | an execution mode from the hook (`mode`, `approvalMode`, `permissionMode`, `toolPermission`, `permission_mode`) or from `--mode` / `--dangerously-skip-permissions` of the tab's `agy` (with both on the command line, `dangerously-skip-permissions` is shown, whichever comes first); without one, the effort: the hook's `effort`, the tag at the end of `modelName` (`(High)`, `-medium`) or `--effort` of the tab's `agy` (`none`, `low`, `medium`, `high`, `xhigh`, `extra` or `max`; another word there is not shown) | `permission_mode` of every hook | no | no |
 | commands | no (its Agents and Log sections show its work) | `CommandLine` (`commandLine`, `command`, `cmd`) in `toolCall.args` (or `tool_input`) of `run_command` and the shell tools (`bash`, `shell`, `local_shell`, `exec_command`; the tool is named by `toolCall.name` or `tool_name`), on `PreToolUse` and `PostToolUse`; `toolCall.id` (or `tool_use_id`) counts the two hooks of one call once | `tool_input.command` of the shell tool | no | no |
@@ -1027,6 +1068,16 @@ on the command line included, are not kept, shown or logged.
 
 #### agy
 
+agy 1.6.7 reports its state itself, with the OSC 7501 line that haetty understands (`app=antigravity`), from its start
+on: with `programs = on` a tab that runs agy shows `agy` and its state, and comes back on its conversation, with
+nothing added to agy's config (seen on macOS, 2027-01-01). Idle is `waits`, working is `working`, a question is `asks`.
+haetty takes the line only when an `agy` process runs in that tab on this computer, so an agy inside WSL or on another
+machine is not shown, nor one started under another name. agy says "working" for about two
+seconds when it starts, so a turn of less than five seconds gives no "agy is waiting for you" when the last report before
+its end was this line, also when the hooks are set up. The
+hooks below are needed only for an agy without that line, and for the model, the mode, and the last commands and files
+in the sidebar.
+
 agy has hooks, and `haetty program-hook agy` is the command they run (it is an observe-only reporter: it reads the
 hook's JSON on standard input, prints `{}` on standard output as agy's hook contract expects, always exits 0, and
 reports nothing to the daemon unless `programs = on`, the command runs inside a haetty tab and no Claude Code child
@@ -1056,9 +1107,11 @@ looked at in that run: a turn with tools, a second turn, and what agy logs about
 
 What shows: `SessionStart` is `waits`; `PreInvocation`, `PreToolUse`, `PostToolUse` and `PostInvocation` are `working`;
 `Stop` is `error` when it carries a non-empty `error`, `done` when `fullyIdle` is true, and `working` otherwise (agy
-continues by itself: `continuationActive`). **agy has no asking state here:** it has no hook for a permission question
+continues by itself: `continuationActive`). **agy has no asking state through its hooks:** it has no hook for a permission question
 (its status line knows one, but the status line also carries your account's email and quota, so haetty does not use
-it), so an agy tab never shows `?`, and `haetty wait event SESSION --permission` never ends on one. agy has no hook for
+it), so only the OSC 7501 line can show `?` on an agy tab. With both, the last report wins: a
+hook's `working` that arrives after the line's question takes the `?` away (whether agy sends them in that order is not
+known). agy has no hook for
 its end: the state goes when the tab's program exits.
 
 What is never read: agy's transcript, conversations, settings and login files under `~/.gemini`, its status line, the
@@ -1085,7 +1138,7 @@ nothing is added to it: that tab comes back on that conversation, also when haet
 `--conversation ID` when two such tabs share a folder: haetty reads `-r` and `--resume` as Claude Code's words
 when it pairs saved tabs with running sessions, and can take one of the two for the other after a window is
 started again. An agy started for one prompt (`-p`) is started as
-it was. haetty knows that agy ran in a tab only through agy's hooks, so without the hook lines above a tab opens as
+it was. haetty knows that agy ran in a tab through agy's OSC 7501 line or its hooks; with neither, a tab opens as
 before, and so does a tab in which Codex or OpenCode also reported during that agy run (the hooks do not say which
 started which). Known limits: agy's help calls `--continue` "the most recent conversation" and does not say whether
 that is per folder, so two agy tabs of one folder continue the same conversation, and a tab may continue a

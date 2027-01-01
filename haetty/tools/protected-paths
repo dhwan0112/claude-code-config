@@ -10,3 +10,9 @@ tools/install-stable.ps1
 crates/haetty-daemon/src/desktop/input.rs
 crates/haetty-daemon/src/desktop/portal_input.rs
 crates/haetty-gui/src/deskinput.rs
+crates/haetty-gui/src/sudo/
+crates/haetty-gui/src/app_sudo.rs
+crates/haetty-gui/src/sudocli.rs
+crates/haetty-daemon/src/sudo.rs
+crates/haetty-gui/src/keychain/
+crates/haetty-gui/src/app_keychain.rs

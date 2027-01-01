@@ -132,6 +132,10 @@ impl Fold {
         self.folded
     }
 
+    pub fn is_new(&self, active: crate::panes::TabId) -> bool {
+        self.tab != Some(active)
+    }
+
     pub fn forget(&mut self) {
         self.tab = None;
     }
@@ -191,20 +195,72 @@ pub struct Model<'a> {
     pub processes: Option<(&'a str, Option<&'a str>)>,
 }
 
-pub fn docked_cols(window_cols: u16, auto: bool, min_cols: u16, width: u16, shown: bool) -> u16 {
-    if auto && shown && window_cols >= min_cols.max(width + 40) {
+pub fn docked_cols(window_cols: u16, min_cols: u16, width: u16, shown: bool) -> u16 {
+    if shown && window_cols >= min_cols.max(width + 40) {
         width.min(window_cols.saturating_sub(40))
     } else {
         0
     }
 }
 
-pub fn status_panel_docks(folded: bool, wide: bool) -> bool {
-    wide && !folded
+pub fn narrow(window_cols: u16, min_cols: u16, width: u16, shown: bool) -> bool {
+    shown && docked_cols(window_cols, min_cols, width, shown) == 0
 }
 
-pub fn narrow(window_cols: u16, auto: bool, min_cols: u16, width: u16, shown: bool) -> bool {
-    auto && shown && docked_cols(window_cols, auto, min_cols, width, shown) == 0
+pub const TAB_KINDS: [&str; 6] = ["claude", "agy", "opencode", "codex", "grok", "shell"];
+
+pub fn tab_kind(program: Option<crate::programcolour::ProgramId>) -> usize {
+    use crate::programcolour::ProgramId;
+    match program {
+        Some(ProgramId::Claude) => 0,
+        Some(ProgramId::Agy) => 1,
+        Some(ProgramId::OpenCode) => 2,
+        Some(ProgramId::Codex) => 3,
+        Some(ProgramId::Grok) => 4,
+        None => 5,
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TabSide {
+    pub person: Option<bool>,
+    pub off: bool,
+    pub folded: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Press {
+    Tab(Option<bool>),
+    Window(bool),
+}
+
+impl TabSide {
+    pub fn shown(self, window: bool, folded: bool) -> bool {
+        self.person.unwrap_or(window && !self.off && !folded)
+    }
+
+    pub fn hidden_shown(self, window: bool, fold_on: bool) -> bool {
+        self.shown(window, fold_on && self.folded)
+    }
+
+    pub fn arrive(&mut self, fold: &mut Fold, on: bool, tab: crate::panes::TabId, off: bool, empty: bool) -> bool {
+        let new = fold.is_new(tab);
+        if new {
+            self.off = off;
+        }
+        let before = std::mem::replace(&mut self.folded, fold.settle(on, tab, || empty));
+        new || before != self.folded
+    }
+
+    pub fn press(self, this_tab: bool, window: bool, folded: bool) -> Press {
+        let want = !self.shown(window, folded);
+        if this_tab || self.off || folded {
+            let plain = TabSide { person: None, ..self }.shown(window, folded);
+            Press::Tab((want != plain).then_some(want))
+        } else {
+            Press::Window(want)
+        }
+    }
 }
 
 pub const SHOWN_DONE: usize = 6;
@@ -809,15 +865,6 @@ fn log_text(e: &LogEvent, now_ms: u64) -> Option<(String, String)> {
 
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn status_panel_flips_the_dock_only_when_a_docked_sidebar_can_show() {
-        use super::status_panel_docks;
-        assert!(status_panel_docks(false, true));
-        assert!(!status_panel_docks(true, true), "a folded tab opens the overlay and leaves the saved choice alone");
-        assert!(!status_panel_docks(false, false));
-        assert!(!status_panel_docks(true, false));
-    }
-
     use super::*;
     use haetty_proto::wire::FileStat;
 
@@ -1204,33 +1251,54 @@ mod tests {
     }
 
     #[test]
+    fn the_key_acts_on_every_tab_or_on_this_one() {
+        let plain = TabSide::default();
+        assert!(plain.shown(true, false) && !plain.shown(false, false) && !plain.shown(true, true));
+        assert_eq!(plain.press(false, true, false), Press::Window(false));
+        assert_eq!(plain.press(false, false, false), Press::Window(true));
+        let set = TabSide { person: Some(false), ..plain };
+        assert_eq!(set.press(false, true, false), Press::Window(true), "what this tab shows is what the key changes");
+        assert_eq!(plain.press(true, true, false), Press::Tab(Some(false)));
+        assert_eq!(set.press(true, true, false), Press::Tab(None), "back to what every tab does");
+    }
+
+    #[test]
+    fn a_tab_whose_program_has_no_sidebar_shows_it_on_request_alone() {
+        let off = TabSide { off: true, ..TabSide::default() };
+        assert!(!off.shown(true, false));
+        assert_eq!(off.press(false, true, false), Press::Tab(Some(true)), "the other tabs keep theirs");
+        let on = TabSide { person: Some(true), off: true, ..TabSide::default() };
+        assert!(on.shown(false, true));
+        assert_eq!(on.press(false, true, false), Press::Tab(None));
+        assert_eq!(TabSide::default().press(false, true, true), Press::Tab(Some(true)), "an empty program tab too");
+    }
+
+    #[test]
     fn docking_depends_on_the_window_and_settings_only() {
-        assert_eq!(docked_cols(121, true, 121, 42, true), 42);
-        assert_eq!(docked_cols(120, true, 121, 42, true), 0, "narrow: over the terminal on request");
-        assert_eq!(docked_cols(200, false, 121, 42, true), 0, "sidebar = hide");
-        assert_eq!(docked_cols(200, true, 121, 42, false), 0, "hidden by the person");
-        assert_eq!(docked_cols(70, true, 60, 42, true), 0, "the terminal keeps 40 columns");
-        assert_eq!(docked_cols(100, true, 60, 42, true), 42);
+        assert_eq!(docked_cols(121, 121, 42, true), 42);
+        assert_eq!(docked_cols(120, 121, 42, true), 0, "narrow: over the terminal on request");
+        assert_eq!(docked_cols(200, 121, 42, false), 0, "hidden");
+        assert_eq!(docked_cols(200, 121, 42, false), 0, "hidden by the person");
+        assert_eq!(docked_cols(70, 60, 42, true), 0, "the terminal keeps 40 columns");
+        assert_eq!(docked_cols(100, 60, 42, true), 42);
     }
 
     #[test]
     fn the_mark_shows_only_when_the_sidebar_would_dock_in_a_wider_window() {
-        assert!(narrow(120, true, 121, 42, true), "one column short of sidebar-min-cols");
-        assert!(!narrow(121, true, 121, 42, true), "docked: no mark");
-        assert!(!narrow(200, true, 121, 42, true));
-        assert!(narrow(70, true, 60, 42, true), "the terminal keeps 40 columns");
-        assert!(!narrow(100, true, 60, 42, true));
+        assert!(narrow(120, 121, 42, true), "one column short of sidebar-min-cols");
+        assert!(!narrow(121, 121, 42, true), "docked: no mark");
+        assert!(!narrow(200, 121, 42, true));
+        assert!(narrow(70, 60, 42, true), "the terminal keeps 40 columns");
+        assert!(!narrow(100, 60, 42, true));
         for cols in 20..300 {
-            let docked = docked_cols(cols, true, 121, 42, true) > 0;
-            assert_eq!(narrow(cols, true, 121, 42, true), !docked, "{cols} columns");
+            let docked = docked_cols(cols, 121, 42, true) > 0;
+            assert_eq!(narrow(cols, 121, 42, true), !docked, "{cols} columns");
         }
     }
 
     #[test]
-    fn sidebar_hide_and_a_hidden_sidebar_show_no_mark() {
-        assert!(!narrow(100, false, 121, 42, true), "sidebar = hide");
-        assert!(!narrow(100, true, 121, 42, false), "hidden by the person");
-        assert!(!narrow(100, false, 121, 42, false));
+    fn a_hidden_sidebar_shows_no_mark() {
+        assert!(!narrow(100, 121, 42, false), "hidden by the person");
     }
 
     #[test]
@@ -1328,5 +1396,63 @@ mod tests {
         let (rows2, _) = draw(&Model { workers: &[imitation], ..model(None, 62_000) }, 90, 30, g);
         let line = text(&rows2).lines().find(|l| l.contains("t5")).unwrap().to_string();
         assert!(line.starts_with("  – t5 held · by bot") || line.contains("– t5 held · by bot"), "{line}");
+    }
+
+    struct Strip {
+        fold: Fold,
+        on: bool,
+        active: usize,
+        tabs: Vec<(TabSide, bool, bool, u16)>,
+        resizes: usize,
+    }
+
+    impl Strip {
+        fn new(on: bool, tabs: &[(bool, bool)]) -> Strip {
+            let tabs = tabs.iter().map(|&(off, empty)| (TabSide::default(), off, empty, 151)).collect();
+            let mut s = Strip { fold: Fold::default(), on, active: 0, tabs, resizes: 0 };
+            s.go(0);
+            s
+        }
+
+        fn docked(&self, i: usize) -> u16 {
+            let side = self.tabs[i].0;
+            let shown =
+                if i == self.active { side.shown(true, self.fold.folded()) } else { side.hidden_shown(true, self.on) };
+            docked_cols(151, 121, 42, shown)
+        }
+
+        fn go(&mut self, i: usize) -> u16 {
+            self.active = i;
+            let (side, off, empty, _) = &mut self.tabs[i];
+            self.resizes = 0;
+            if side.arrive(&mut self.fold, self.on, i as crate::panes::TabId, *off, *empty) {
+                for k in 0..self.tabs.len() {
+                    let w = 151 - self.docked(k);
+                    self.resizes += usize::from(std::mem::replace(&mut self.tabs[k].3, w) != w);
+                }
+            }
+            assert_eq!(self.tabs[i].3 + self.docked(i), 151, "the terminal ends where the sidebar begins");
+            self.tabs[i].3
+        }
+    }
+
+    #[test]
+    fn going_between_folded_tabs_leaves_each_terminal_its_whole_width() {
+        let mut s = Strip::new(true, &[(false, true), (false, true), (false, false)]);
+        assert_eq!([s.go(1), s.go(0), s.go(2)], [151, 151, 109]);
+        for (i, want) in [(0, 151), (1, 151), (2, 109), (1, 151)] {
+            assert_eq!((s.go(i), s.resizes), (want, 0), "each tab was looked at before");
+        }
+        s.tabs[0].2 = false;
+        assert_eq!((s.go(0), s.resizes), (109, 1), "it has something to show now");
+    }
+
+    #[test]
+    fn a_program_that_ended_in_a_hidden_tab_does_not_leave_the_sidebar_over_it() {
+        let mut s = Strip::new(false, &[(false, false), (true, false)]);
+        assert_eq!([s.go(1), s.go(0)], [151, 109]);
+        s.tabs[1].1 = false;
+        assert_eq!((s.go(1), s.resizes), (109, 1));
+        assert_eq!((s.go(0), s.resizes), (109, 0));
     }
 }

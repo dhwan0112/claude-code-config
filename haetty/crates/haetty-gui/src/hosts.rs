@@ -200,6 +200,12 @@ pub(crate) fn without_console_window(c: &mut Command) -> bool {
     false
 }
 
+pub(crate) fn on_the_callers_console(c: &mut Command) {
+    #[cfg(windows)]
+    crate::attach_parent_console_for_a_child();
+    without_console_window(c);
+}
+
 pub(crate) fn output_within(c: Command, limit: Duration) -> Option<String> {
     let (ok, text, _) = run_within(c, limit, false)?;
     ok.then_some(text)
@@ -842,15 +848,26 @@ mod tests {
             ("githubs.rs", "end", "kill, Unix only: the process group of a gh or glab past its time limit"),
             ("links.rs", "open", "the program the tests name in HAETTY_LINK_OPENER"),
             ("links.rs", "open_default", "xdg-open, not on Windows"),
-            ("mcp.rs", "admin", "the real claude, started on the person's answer to a question on the command line"),
             ("refstrip.rs", "git", "a test fixture of the reference frames, never in a build"),
-            ("orchcli.rs", "slot_run", "the command given to haetty orch slot run, on that command line's own console"),
             ("remote.rs", "bridge_command", "remote::check hides it; the window starts it on a console of its own"),
             ("tailnet_setup.rs", "run_systemctl", "systemctl, Linux only: the command returns before it on Windows"),
             ("titlebar.rs", "run", "Linux only"),
             ("updater.rs", "start_with_my_arguments", "haetty.exe, a program with a window of its own"),
             ("updater.rs", "relaunch", "haetty.exe, a program with a window of its own"),
             ("updater.rs", "restart_after_close", "haetty.exe, a program with a window of its own"),
+            ("keychain/scan.rs", "scan", "keychain::scan::hidden gives it CREATE_NO_WINDOW"),
+            ("sudo/run.rs", "system_ssh", "keychain::scan::hidden gives it CREATE_NO_WINDOW"),
+            ("sudo/run.rs", "ssh", "a test's stand-in for ssh: the file is built for tests only"),
+            (
+                "sudo/run.rs",
+                "a_value_that_is_not_one_line_or_a_program_that_does_not_start_writes_nothing",
+                "a test: the program it names does not exist",
+            ),
+            (
+                "sudo/run.rs",
+                "a_native_program_receives_every_argument_as_it_was_built",
+                "a test: the test kit's echo program, on the test's own console",
+            ),
             ("haetty-cc/proxy.rs", "main", "the real claude, on the console of the tab that called it"),
             ("haetty-daemon/desktop/testx.rs", "start", "Xvfb, Linux only, for tests"),
             ("haetty-daemon/desktop/testx.rs", "drop", "kill, Linux only, for tests"),
@@ -890,6 +907,7 @@ mod tests {
                 let end = (i + 1..lines.len()).find(|&j| fn_name(lines[j]).is_some()).unwrap_or(lines.len());
                 let body = lines[start..end].join("\n");
                 if body.contains("without_console_window(")
+                    || body.contains("on_the_callers_console(")
                     || body.contains("output_within(")
                     || body.contains("run_within(")
                     || body.contains("creation_flags(CREATE_NO_WINDOW)")

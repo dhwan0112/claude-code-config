@@ -118,6 +118,14 @@ fn every_message() -> Vec<ClientMsg> {
         ClientMsg::DesktopPointer(haetty_desktop::input::Pointer { desk: "d1".into(), x: 1, y: 1, w: 8, h: 8 }),
         ClientMsg::DesktopButton(haetty_desktop::input::Button { desk: "d1".into(), button: 1, down: true }),
         ClientMsg::DesktopWheel(haetty_desktop::input::Wheel { desk: "d1".into(), dx: 0, dy: 120 }),
+        ClientMsg::SudoRequest {
+            req: 1,
+            session: Some(s()),
+            host: Secret(None),
+            words: Secret(vec!["true".into()]),
+            cwd: Secret(None),
+        },
+        ClientMsg::SudoAnswer { id: 1, step: SudoStep::Running },
     ]
 }
 
@@ -229,7 +237,7 @@ fn the_other_roles_keep_their_sets() {
         assert_eq!(allowed(&m, Role::Control), control, "{name} as Control");
         let observe = VIEW_MAY.contains(&name) || matches!(name, "ReadEvents" | "GetScreen");
         assert_eq!(allowed(&m, Role::Observe), observe, "{name} as Observe");
-        let task = matches!(name, "CreateHeld" | "Sync");
+        let task = matches!(name, "CreateHeld" | "Sync" | "SudoRequest");
         assert_eq!(allowed(&m, Role::Task), task, "{name} as Task");
         let report = matches!(name, "Hook" | "StatusLine" | "ClaudeArgs" | "Sync");
         assert_eq!(allowed(&m, Role::Report), report, "{name} as Report");

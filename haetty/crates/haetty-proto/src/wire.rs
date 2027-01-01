@@ -8,7 +8,7 @@ use haetty_core::{
 use serde::{Deserialize, Serialize};
 
 pub const MAGIC: [u8; 4] = *b"CCTM";
-pub const VERSION: u32 = 40;
+pub const VERSION: u32 = 41;
 pub const MAX_FRAME: usize = 32 << 20;
 
 pub type SessionId = String;
@@ -428,6 +428,17 @@ pub enum ClientMsg {
     DesktopPointer(haetty_desktop::input::Pointer),
     DesktopButton(haetty_desktop::input::Button),
     DesktopWheel(haetty_desktop::input::Wheel),
+    SudoRequest {
+        req: u32,
+        session: Option<SessionId>,
+        host: Secret<Option<String>>,
+        words: Secret<Vec<String>>,
+        cwd: Secret<Option<String>>,
+    },
+    SudoAnswer {
+        id: u64,
+        step: SudoStep,
+    },
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -1019,12 +1030,70 @@ pub enum DaemonMsg {
         desk: crate::desktop::DeskId,
         state: haetty_desktop::input::InputState,
     },
+    SudoAsk(Box<SudoAsk>),
+    SudoGone {
+        id: u64,
+    },
+    SudoGrant {
+        id: u64,
+    },
+    SudoResult {
+        req: u32,
+        outcome: SudoOutcome,
+    },
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EndSignal {
     Term,
     Kill,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct SudoAsk {
+    pub id: u64,
+    pub session: SessionId,
+    pub host: Secret<Option<String>>,
+    pub words: Secret<Vec<String>>,
+    pub cwd: Secret<Option<String>>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub enum SudoStep {
+    Pass { reason: String },
+    Running,
+    Done(SudoOutcome),
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub enum SudoOutcome {
+    Ran { code: Option<i32>, stdout: Secret<Vec<u8>>, stderr: Secret<Vec<u8>>, cut: bool },
+    Refused { reason: String },
+    TimedOut,
+    PasswordRefused,
+    Interrupted,
+    Failed { reason: String },
+}
+
+impl SudoOutcome {
+    pub fn refused(reason: &str) -> SudoOutcome {
+        SudoOutcome::Refused { reason: reason.to_string() }
+    }
+
+    pub fn failed(reason: &str) -> SudoOutcome {
+        SudoOutcome::Failed { reason: reason.to_string() }
+    }
+
+    pub fn word(&self) -> &'static str {
+        match self {
+            SudoOutcome::Ran { .. } => "ran",
+            SudoOutcome::Refused { .. } => "refused",
+            SudoOutcome::TimedOut => "timed_out",
+            SudoOutcome::PasswordRefused => "password_refused",
+            SudoOutcome::Interrupted => "interrupted",
+            SudoOutcome::Failed { .. } => "failed",
+        }
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -1592,12 +1661,12 @@ mod tests {
     }
 
     #[test]
-    fn the_protocol_of_the_remote_desktop_input_is_40_with_the_view_at_39() {
-        assert_eq!(VERSION, 40);
+    fn the_protocol_of_kc2_is_41_after_the_remote_desktop_s_39_and_40() {
+        assert_eq!(VERSION, 41);
     }
 
     #[test]
-    fn the_input_messages_come_last_and_a_39_peer_cannot_read_them() {
+    fn the_desktop_input_messages_come_after_the_view_and_the_sudo_messages_after_both() {
         let key =
             ClientMsg::DesktopKey(haetty_desktop::input::Key { desk: "d".into(), keysym: 0x61, code: 30, down: true });
         let bytes = postcard::to_stdvec(&key).unwrap();
@@ -1608,6 +1677,12 @@ mod tests {
         let closed =
             postcard::to_stdvec(&DaemonMsg::DesktopClosed { desk: "d".into(), reason: String::new() }).unwrap();
         assert!(postcard::to_stdvec(&state).unwrap()[0] > closed[0]);
+        let wheel = ClientMsg::DesktopWheel(haetty_desktop::input::Wheel { desk: "d".into(), dx: 0, dy: 120 });
+        let last = postcard::to_stdvec(&wheel).unwrap()[0];
+        let (from_clients, from_daemon) = sudo_messages();
+        assert!(from_clients.iter().all(|m| postcard::to_stdvec(m).unwrap()[0] > last));
+        let last = postcard::to_stdvec(&state).unwrap()[0];
+        assert!(from_daemon.iter().all(|m| postcard::to_stdvec(m).unwrap()[0] > last));
         let mut buf = vec![];
         write_msg(&mut buf, &key).unwrap();
         assert_eq!(read_msg::<ClientMsg>(&mut &buf[..]).unwrap(), key);
@@ -1643,6 +1718,144 @@ mod tests {
             read_hello(&mut &buf[..]).unwrap(),
             HelloRead::Hello { role: Role::View, name: "gui".into(), via: Via::Direct }
         );
+    }
+
+    fn sudo_messages() -> (Vec<ClientMsg>, Vec<DaemonMsg>) {
+        let words = || Secret(vec!["systemctl".to_string(), "restart".into(), "word-marker-41c7".into()]);
+        let cwd = || Secret(Some("/srv/folder-marker-9d02".to_string()));
+        let ran = || SudoOutcome::Ran {
+            code: Some(3),
+            stdout: Secret(b"out-marker-77ab".to_vec()),
+            stderr: Secret(b"err-marker-5e19".to_vec()),
+            cut: true,
+        };
+        let outcomes = || {
+            vec![
+                ran(),
+                SudoOutcome::refused("no window shows this tab"),
+                SudoOutcome::TimedOut,
+                SudoOutcome::PasswordRefused,
+                SudoOutcome::Interrupted,
+                SudoOutcome::failed("testhost cannot be reached"),
+            ]
+        };
+        let mut from_clients = vec![
+            ClientMsg::SudoRequest {
+                req: 7,
+                session: Some("s-1".into()),
+                host: Secret(Some("user-marker-c3@testhost".into())),
+                words: words(),
+                cwd: cwd(),
+            },
+            ClientMsg::SudoRequest { req: 8, session: None, host: Secret(None), words: words(), cwd: Secret(None) },
+            ClientMsg::SudoAnswer { id: 9, step: SudoStep::Running },
+            ClientMsg::SudoAnswer { id: 9, step: SudoStep::Pass { reason: "another request waits".into() } },
+        ];
+        let mut from_daemon = vec![
+            DaemonMsg::SudoAsk(Box::new(SudoAsk {
+                id: 9,
+                session: "s-1".into(),
+                host: Secret(Some("user-marker-c3@testhost".into())),
+                words: words(),
+                cwd: cwd(),
+            })),
+            DaemonMsg::SudoGone { id: 9 },
+            DaemonMsg::SudoGrant { id: 9 },
+        ];
+        for o in outcomes() {
+            from_clients.push(ClientMsg::SudoAnswer { id: 9, step: SudoStep::Done(o.clone()) });
+            from_daemon.push(DaemonMsg::SudoResult { req: 7, outcome: o });
+        }
+        (from_clients, from_daemon)
+    }
+
+    #[test]
+    fn the_sudo_messages_round_trip_and_their_debug_text_shows_no_word_folder_or_output() {
+        let (from_clients, from_daemon) = sudo_messages();
+        let mut shown = String::new();
+        for m in &from_clients {
+            let mut buf = vec![];
+            write_msg(&mut buf, m).unwrap();
+            let back: ClientMsg = read_msg(&mut &buf[..]).unwrap();
+            assert_eq!(format!("{back:?}"), format!("{m:?}"));
+            shown.push_str(&format!("{m:?}\n"));
+        }
+        for m in &from_daemon {
+            let mut buf = vec![];
+            write_msg(&mut buf, m).unwrap();
+            let back: DaemonMsg = read_msg(&mut &buf[..]).unwrap();
+            assert_eq!(&back, m);
+            shown.push_str(&format!("{m:?}\n"));
+        }
+        for marker in [
+            "word-marker-41c7",
+            "folder-marker-9d02",
+            "out-marker-77ab",
+            "err-marker-5e19",
+            "systemctl",
+            "user-marker-c3",
+        ] {
+            assert!(!shown.contains(marker), "{marker} in {shown}");
+        }
+        assert!(shown.contains("<3 arguments>"), "{shown}");
+        let words: Vec<&str> = [
+            SudoOutcome::Ran { code: None, stdout: Secret(vec![]), stderr: Secret(vec![]), cut: false },
+            SudoOutcome::refused("x"),
+            SudoOutcome::TimedOut,
+            SudoOutcome::PasswordRefused,
+            SudoOutcome::Interrupted,
+            SudoOutcome::failed("x"),
+        ]
+        .iter()
+        .map(SudoOutcome::word)
+        .collect();
+        assert_eq!(words, ["ran", "refused", "timed_out", "password_refused", "interrupted", "failed"]);
+    }
+
+    #[test]
+    fn a_sudo_message_has_these_fields_and_no_other_so_none_carries_a_password_or_confirms() {
+        let (from_clients, from_daemon) = sudo_messages();
+        let outcome = |o: SudoOutcome| match o {
+            SudoOutcome::Ran { code: _, stdout: Secret(_), stderr: Secret(_), cut: _ } => 4,
+            SudoOutcome::Refused { reason: _ } | SudoOutcome::Failed { reason: _ } => 1,
+            SudoOutcome::TimedOut | SudoOutcome::PasswordRefused | SudoOutcome::Interrupted => 0,
+        };
+        let mut fields = 0;
+        for m in from_clients {
+            fields += match m {
+                ClientMsg::SudoRequest { req: _, session: _, host: Secret(_), words: Secret(_), cwd: Secret(_) } => 5,
+                ClientMsg::SudoAnswer { id: _, step: SudoStep::Running } => 1,
+                ClientMsg::SudoAnswer { id: _, step: SudoStep::Pass { reason: _ } } => 2,
+                ClientMsg::SudoAnswer { id: _, step: SudoStep::Done(o) } => 1 + outcome(o),
+                other => panic!("not a sudo message: {other:?}"),
+            };
+        }
+        for m in from_daemon {
+            fields += match m {
+                DaemonMsg::SudoAsk(ask) => {
+                    let SudoAsk { id: _, session: _, host: Secret(_), words: Secret(_), cwd: Secret(_) } = *ask;
+                    5
+                }
+                DaemonMsg::SudoGone { id: _ } | DaemonMsg::SudoGrant { id: _ } => 1,
+                DaemonMsg::SudoResult { req: _, outcome: o } => 1 + outcome(o),
+                other => panic!("not a sudo message: {other:?}"),
+            };
+        }
+        assert_eq!(fields, 44);
+        let src = include_str!("wire.rs");
+        let code = &src[..src.find("#[cfg(test)]").unwrap()];
+        let names: std::collections::BTreeSet<&str> = code
+            .match_indices("Sudo")
+            .map(|(i, _)| {
+                let rest = &code[i..];
+                &rest[..rest.find(|c: char| !c.is_alphanumeric()).unwrap_or(rest.len())]
+            })
+            .collect();
+        let known: std::collections::BTreeSet<&str> =
+            ["SudoRequest", "SudoAnswer", "SudoAsk", "SudoGone", "SudoGrant", "SudoResult", "SudoStep", "SudoOutcome"]
+                .into_iter()
+                .collect();
+        assert_eq!(names, known, "a new sudo message or type is added to this test by hand");
     }
 
     #[test]

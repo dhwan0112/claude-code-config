@@ -19,11 +19,14 @@ cut even with the rest of the row empty, and a short name took as much room as a
 The cells the tab row draws for a tab, counted with real cell widths (`tabwidth::cells`: `unicode-width`, a wide
 character such as Hangul counts 2, a zero-width character 1 because `ui::put` gives it a cell):
 
-    1 pad + "N " + marks + name + " host" + " /clear" + 1 pad
+    1 pad + "N " + marks + program + name + " host" + " /clear" + 1 pad
 
 - marks: 2 cells each for `◦` (observable), `✉` (messages waiting), `†` (Windows' own console host) and the `●`/`?`
   slot when the tab's attention is Wait or Ask at the moment it is measured (§24.5) and the tab is not its row's
   active tab: the row draws that mark on inactive tabs only (`tabwidth::attention_shown`, the one rule for both);
+- program: with `programs = on`, the program's short name and a space (`agy `, `oc `, `cx `; `tabwidth::lead`), left
+  out when the tab's name is the same word; such a tab always counts the 2 cells of the `●`/`?` slot, so it does not
+  move when the mark comes or goes;
 - ` host`: a remote or SSH tab's host as `ui::tab_bar` draws it (`pauli`, `pauli ts`);
 - ` /clear`: 7 cells when the tab carries the clear mark.
 
@@ -78,12 +81,15 @@ the remembered needs:
   moves or resizes something.
 - **Widened only** when the active tab changes (the person selects a tab or a pane): a tab whose name grew since gets
   room, no tab shrinks, so going back and forth between tabs does not make the row breathe.
+- **Measured again, the one exception that is not the person's act** (approved 2027-01-01): with `programs = on`, when
+  the program of a tab starts or ends (its short name appears, changes or goes), also in a background tab. The tabs to
+  its right can move then. Without it, a program started in an open tab had no room for its name until the next act.
 - **Never** on a program's title, an attention mark, the message mark or the clear mark: the text is drawn again inside
   the tab's current width and the name gives way (cut with `…`) until the next act above.
 
 Why this rule: shells set the title at every prompt and command (`zsh`, `cargo build`, `zsh`) and Claude Code names
 the conversation after the first prompt and again later, so a width that followed the title would move every tab to
-its right at each command. Tying re-measuring to the person's acts keeps §2's rule literally (no event moves the row)
+its right at each command. Tying re-measuring to the person's acts keeps §2's rule (no event moves the row but the one above)
 and still shows a long name at the next tab switch. Quantizing widths (steps of 4 or 8 cells) was not taken: with no
 re-measure on events it would only add empty cells. A grow-only width that follows titles at once is the alternative
 for the person to choose instead (§24.9 item 4): it shows a new title at once but moves the tabs to its right on an
