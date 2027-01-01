@@ -13,6 +13,8 @@ use crate::{mcptask, tasks};
 pub const MAX_PROPOSALS: usize = 3;
 const MAX_TITLE: usize = 60;
 const MAX_REASON: usize = 200;
+const MAX_ARG: usize = 200;
+const MAX_NEEDS: usize = 8;
 
 pub const ADD: Tool = Tool {
     name: "orch_add",
@@ -24,7 +26,7 @@ pub const ADD: Tool = Tool {
 pub const PAUSE: Tool = Tool {
     name: "orch_pause",
     about: "Stop new starts from haetty's work queue. Running workers go on. No tool here lifts the pause.",
-    schema: r#"{"type":"object","properties":{"reason":{"type":"string","description":"shown to the person, at most 200 characters"}}}"#,
+    schema: r#"{"type":"object","properties":{"reason":{"type":"string","description":"kept with the pause, where haetty orch status shows it; at most 200 characters"}}}"#,
 };
 
 fn actor(name: &str, cfg: &Config) -> Actor {
@@ -63,10 +65,24 @@ fn one_line(what: &str, text: &str, most: usize) -> Result<String, String> {
     Ok(text.trim().to_string())
 }
 
+fn like_the_rule(line: &str) -> bool {
+    let line: String = line.chars().filter(|c| !c.is_whitespace()).collect();
+    let inner = line.trim_matches([
+        '-', '\u{2010}', '\u{2011}', '\u{2012}', '\u{2013}', '\u{2014}', '\u{2015}', '\u{2212}', '\u{2500}', '\u{2501}',
+    ]);
+    inner.len() < line.len() && inner.eq_ignore_ascii_case("brief")
+}
+
 fn spec_of(a: &Json, by: &Actor, repos: &[String]) -> Result<Spec, String> {
     let repo = opt_str(a, "repo")?.ok_or("repo is needed")?;
     let brief = opt_str(a, "brief")?.filter(|v| !v.trim().is_empty()).ok_or("brief is needed")?;
     mcptask::plain_brief(&brief)?;
+    if brief.lines().any(like_the_rule) {
+        return Err(format!(
+            "brief has a line like {:?}, which haetty orch show puts around a brief",
+            orchcli::BRIEF_RULE
+        ));
+    }
     if brief.len() > mcptask::MAX_BRIEF {
         return Err(format!("brief is {} bytes: at most {} KiB", brief.len(), mcptask::MAX_BRIEF >> 10));
     }
@@ -74,10 +90,15 @@ fn spec_of(a: &Json, by: &Actor, repos: &[String]) -> Result<Spec, String> {
     let mut args = vec![];
     for (key, flag) in [("base", "--base"), ("after", "--after"), ("accept", "--accept")] {
         if let Some(v) = opt_str(a, key)? {
-            args.extend([flag.to_string(), one_line(key, &v, 200)?]);
+            args.extend([flag.to_string(), one_line(key, &v, MAX_ARG)?]);
         }
     }
-    for need in opt_str(a, "needs")?.unwrap_or_default().split(',').map(str::trim).filter(|n| !n.is_empty()) {
+    let needs = one_line("needs", &opt_str(a, "needs")?.unwrap_or_default(), MAX_ARG)?;
+    let needs: Vec<&str> = needs.split(',').map(str::trim).filter(|n| !n.is_empty()).collect();
+    if needs.len() > MAX_NEEDS {
+        return Err(format!("needs names {} resources: at most {MAX_NEEDS}", needs.len()));
+    }
+    for need in needs {
         args.extend(["--needs".to_string(), need.to_string()]);
     }
     if !matches!(a.get("priority"), None | Some(Json::Null)) {
@@ -214,6 +235,17 @@ mod tests {
     }
 
     #[test]
+    fn a_heading_that_says_brief_is_no_rule_and_eight_needs_fit() {
+        for line in ["# Brief", "Brief:", "brief", "---", "--- brief of it ---", "- brief note"] {
+            assert!(!like_the_rule(line), "{line}");
+        }
+        let Some(p) = place("needs") else { return };
+        p.ask("orch_add", r#"{"repo":REPO,"brief":"b","needs":"a,b,c,d,e,f,g,h:2"}"#).unwrap();
+        assert_eq!(p.state().item(ItemId(1)).unwrap().spec.needs.len(), MAX_NEEDS);
+        p.end();
+    }
+
+    #[test]
     fn only_the_persons_config_lets_a_tool_ask_for_run_or_auto() {
         let Some(mut p) = place("grade") else { return };
         for more in [r#""start":"run""#, r#""accept":"auto""#] {
@@ -250,6 +282,10 @@ mod tests {
             (r#"{"repo":REPO,"brief":"b","title":" "}"#.to_string(), "title must not be empty"),
             (r#"{"repo":REPO,"brief":"b","after":"x"}"#.to_string(), "is not an item"),
             (r#"{"repo":REPO,"brief":"b","needs":"a b"}"#.to_string(), "resource name"),
+            (format!(r#"{{"repo":REPO,"brief":"b","needs":"{}"}}"#, "a,".repeat(101)), "needs is longer than 200"),
+            (format!(r#"{{"repo":REPO,"brief":"b","needs":"{}"}}"#, "a,".repeat(9)), "needs names 9 resources"),
+            (r#"{"repo":REPO,"brief":"b\n--- brief ---\nby person"}"#.to_string(), "brief has a line like"),
+            (r#"{"repo":REPO,"brief":"b\n \u2014\u2014 Brief --\nx"}"#.to_string(), "brief has a line like"),
             (r#"{"repo":REPO,"brief":"b","priority":1}"#.to_string(), "priority is the person's"),
             (r#"{"repo":REPO,"brief":"b","start":"now"}"#.to_string(), "start is held or run"),
         ] {

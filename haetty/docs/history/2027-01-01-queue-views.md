@@ -36,6 +36,8 @@ server takes `--tasks` or `--orch`, not both: the design does not say, and two s
 - The design names one more exception to the read-only test (`orch_add`). There are two, since `orch_pause` writes too.
 - No tool lifts a pause, approves or changes the order; a test holds the list of tools and the queue's state to that.
   `priority` is refused, because an approved item with a higher one starts before the person's own (`pick.rs`).
+- `needs` takes at most 8 resources in 200 characters. The reading asked for a limit; the 8 is this branch's own number.
+  The command line has no such limit.
 - `orch_pause` leaves a pause that is there. The queue itself would let a pause of the same grade replace it.
 
 ## Choices made in the window
@@ -45,7 +47,7 @@ server takes `--tasks` or `--orch`, not both: the design does not say, and two s
 - A task's line takes a word of the queue only when the tab cannot know it (`start refused`, `lost`, `gave up`, `no turn
   yet`). The plan said to take the queue's word always. Not done: the queue's state moves only while `haetty orch run`
   runs, so an old `running` would hide what the tab says now.
-- Fleet: such an item, a paused queue and full slots are rows of this machine and count in "Waiting for you". An item
+- Fleet: such an item, a pause of the person's, a stop and full slots are rows of this machine and count in "Waiting for you". An item
   whose task has a row is that row and counts once. A word from the queue that the tab contradicts does not count: an
   item `blocked` in the queue whose worker works again.
 - `haetty fleet`, its JSON and the MCP tool `fleet` are unchanged.
@@ -71,5 +73,9 @@ Not run: Linux (clippy, tests, `tests/orch_queue.rs` there, the reference frames
 ## Known
 
 - `orch = off` hides the queue in the window and over MCP although `haetty orch add` works then.
+- A pause by `orch_pause` is not shown in the window: `decide::paused` lists a pause of the person and a stop (design/27).
+  Whether it should is asked with the pictures.
+- NAME comes from the command that starts the server, so who can change that command gets another NAME's grade, as with
+  `--tasks`. `orch_list` shows a registered tool the titles and folders of all items.
 - At the sidebar's narrow width the title of a queue line is cut whole.
 - The window learns of a change at its next look (2 s), not by an event.

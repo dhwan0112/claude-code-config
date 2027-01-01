@@ -366,7 +366,8 @@ daemon's own event log does not get them). It reads two states and the op.
 Reading the queue for someone who only looks (the window, `haetty mcp --orch`): no lock, no folder made, no file moved.
 
 - `read(dir)`: the state; a folder that does not exist is an empty queue. Tries `TRIES` (20) times, `PAUSE` (10 ms)
-  apart. `once(dir)`: one try, `None` when the files changed meanwhile (the window's own thread uses this).
+  apart. `once(dir)`: one try, `None` when the files changed meanwhile (the window's own thread uses this). `Fault::NotRead` is a
+  file that could not be opened, `Fault::Damaged` one whose content is wrong.
 - `mark(dir)`: time and size of the snapshot and the journal. Equal before and after a read means that no compaction came
   between the two files.
 - A torn end or a damaged last line of the journal is left out, as in `store::read`. Any other damage is an error, where

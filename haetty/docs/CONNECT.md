@@ -298,11 +298,13 @@ The same server plus five tools for haetty's work queue (`haetty orch`) on this 
 - With `orch = off` each of them answers `orch is off (config: orch = on)`, reads nothing and makes nothing.
 - The first three read the queue's files without its lock and change none of them.
 - `orch_add` proposes: the item never starts before the person approves it (`haetty orch show qN`, then `haetty orch
-  approve qN --seen V`). `repo` must be listed in `mcp-task-repos`. `brief` is text, at most 16 KiB, never a file's path.
+  approve qN --seen V`). `repo` must be listed in `mcp-task-repos`. `brief` is text, at most 16 KiB, never a file's path,
+  and has no line like `--- brief ---`. `needs` names at most 8 resources in 200 characters.
   At most 3 items of one NAME wait for approval. The queue shows who added an item: `mcp-NAME`.
 - An item is added with `start: held` and `accept: review`. `start: run` and `accept: auto` are refused unless the config
   has `mcp-orch.NAME = plan`.
-- `orch_pause` stops new starts. When the queue is paused already, it changes nothing and says who paused it. No tool
+- `orch_pause` stops new starts. The window does not show such a pause, and `orch_decisions` does not list it; `haetty orch
+  status` does, with the reason. When the queue is paused already, it changes nothing and says who paused it. No tool
   lifts a pause, approves, accepts, edits or cancels.
 - No tool changes the order: `orch_add` refuses `priority`, since an item with a higher one would start before yours once
   you approve it. `haetty orch edit qN --priority N` is yours.

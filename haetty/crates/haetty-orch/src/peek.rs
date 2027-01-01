@@ -12,6 +12,20 @@ pub const PAUSE: Duration = Duration::from_millis(10);
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Mark([Option<(Option<SystemTime>, u64)>; 2]);
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Fault {
+    NotRead(String),
+    Damaged(String),
+}
+
+impl Fault {
+    pub fn text(self) -> String {
+        match self {
+            Fault::NotRead(t) | Fault::Damaged(t) => t,
+        }
+    }
+}
+
 pub fn mark(dir: &Path) -> Mark {
     Mark([store::SNAPSHOT, store::JOURNAL].map(|f| {
         let m = fs::metadata(dir.join(f)).ok()?;
@@ -25,29 +39,31 @@ pub fn read(dir: &Path) -> Result<State, String> {
             std::thread::sleep(PAUSE);
         }
         if let Some(state) = once(dir) {
-            return state;
+            return state.map_err(Fault::text);
         }
     }
     Err("the queue changed at each try to read it; try again".to_string())
 }
 
-pub fn once(dir: &Path) -> Option<Result<State, String>> {
+pub fn once(dir: &Path) -> Option<Result<State, Fault>> {
     let before = mark(dir);
     let state = load(dir);
     (mark(dir) == before).then_some(state)
 }
 
-fn bytes_of(dir: &Path, name: &str) -> Result<Option<Vec<u8>>, String> {
+fn bytes_of(dir: &Path, name: &str) -> Result<Option<Vec<u8>>, Fault> {
     match fs::read(dir.join(name)) {
         Ok(b) => Ok(Some(b)),
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(format!("{name} could not be read ({e})")),
+        Err(e) => Err(Fault::NotRead(format!("{name} could not be read ({e})"))),
     }
 }
 
-fn load(dir: &Path) -> Result<State, String> {
+fn load(dir: &Path) -> Result<State, Fault> {
     let mut state = match bytes_of(dir, store::SNAPSHOT)? {
-        Some(b) => store::parse_snapshot(&b).map_err(|e| format!("{} is damaged ({e})", store::SNAPSHOT))?.0,
+        Some(b) => {
+            store::parse_snapshot(&b).map_err(|e| Fault::Damaged(format!("{} is damaged ({e})", store::SNAPSHOT)))?.0
+        }
         None => State::default(),
     };
     let ops = ops_after(state.seq, &bytes_of(dir, store::JOURNAL)?.unwrap_or_default())?;
@@ -55,7 +71,7 @@ fn load(dir: &Path) -> Result<State, String> {
     Ok(state)
 }
 
-fn ops_after(seq: u64, journal: &[u8]) -> Result<Vec<Op>, String> {
+fn ops_after(seq: u64, journal: &[u8]) -> Result<Vec<Op>, Fault> {
     let whole = journal.iter().rposition(|&b| b == b'\n').map_or(0, |i| i + 1);
     let torn = whole < journal.len();
     let lines: Vec<(usize, &[u8])> = journal
@@ -71,7 +87,7 @@ fn ops_after(seq: u64, journal: &[u8]) -> Result<Vec<Op>, String> {
             Ok((at, op)) if at > seq => ops.push(op),
             Ok(_) => {}
             Err(_) if k + 1 == lines.len() && !torn => {}
-            Err(e) => return Err(format!("{} line {} is damaged ({e})", store::JOURNAL, n + 1)),
+            Err(e) => return Err(Fault::Damaged(format!("{} line {} is damaged ({e})", store::JOURNAL, n + 1))),
         }
     }
     Ok(ops)

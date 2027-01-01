@@ -1291,6 +1291,7 @@ every write.
 
 What the window shows of the work queue (stages OQ3 and OQ6), read by `refresh` in the Workers refresh and, while it is
 open, by Fleet's. It opens the files only when `peek::mark` or the limits changed, and not at all with `orch = off`.
+A file that could not be opened (`Fault::NotRead`) leaves the lines and the mark as they were, so the next look tries again.
 
 - `worker_rows(tasks)`: a line for each item in `decide::list` that has no task in the list. `WorkerRow::queue` is the
   text a click shows (`Hit::Queue`).

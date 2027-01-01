@@ -30,6 +30,7 @@ pub struct QueueView {
     read: Option<(peek::Mark, Limits)>,
     due: Vec<Due>,
     known: Vec<Known>,
+    told: bool,
 }
 
 pub fn words(what: &str) -> &'static str {
@@ -120,12 +121,19 @@ impl QueueView {
         }
         let state = match peek::once(dir) {
             Some(Ok(s)) => s,
-            Some(Err(e)) => {
+            Some(Err(peek::Fault::NotRead(e))) => {
+                if !std::mem::replace(&mut self.told, true) {
+                    log::warn!("work queue: {e}; what was shown stays");
+                }
+                return false;
+            }
+            Some(Err(peek::Fault::Damaged(e))) => {
                 log::warn!("work queue: {e}");
                 State::default()
             }
             None => return false,
         };
+        self.told = false;
         self.read = Some(key);
         self.take(&state, limits)
     }
@@ -295,6 +303,27 @@ pub mod tests {
         std::fs::write(d.join(haetty_orch::store::SNAPSHOT), b"{").unwrap();
         assert!(v.refresh(&d, true, &more));
         assert!(v.worker_rows(&[]).is_empty(), "a damaged queue shows no line");
+        haetty_testkit::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_opened_keeps_the_lines_and_is_tried_again() {
+        let (d, _) = queue("unopened", &["one"]);
+        let (journal, away) = (d.join(haetty_orch::store::JOURNAL), d.join("away"));
+        let mut v = QueueView::default();
+        assert!(v.refresh(&d, true, &Limits::default()));
+        let seen = v.read.clone();
+        std::fs::rename(&journal, &away).unwrap();
+        std::fs::create_dir(&journal).unwrap();
+        assert!(!v.refresh(&d, true, &Limits::default()));
+        assert_eq!(v.worker_rows(&[]).len(), 1, "what waits for the person stays on the screen");
+        assert!(v.told && v.read == seen, "the files do not count as read");
+        std::fs::remove_dir(&journal).unwrap();
+        std::fs::rename(&away, &journal).unwrap();
+        v.due.clear();
+        v.read = None;
+        assert!(v.refresh(&d, true, &Limits::default()));
+        assert!(!v.told && v.worker_rows(&[]).len() == 1);
         haetty_testkit::remove_dir_all(&d);
     }
 
