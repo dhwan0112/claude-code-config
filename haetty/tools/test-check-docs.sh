@@ -28,6 +28,8 @@ fresh; printf '\n- `docs/NORTH-STAR.md`: the four points.\n- `docs/DESIGN.md`: t
 fresh; rm "$R/docs/pitfalls.md"; docs 1 "a pointer to a file that moved" 'docs/pitfalls.md` does not exist'
 fresh; echo 'See `docs/handoff-sections.md`.' >> "$R/docs/OPERATING.md"; docs 1 "a backticked path that does not exist" 'handoff-sections.md` does not exist'
 fresh; $py -I -c "import sys,pathlib; p=pathlib.Path(sys.argv[1]); p.write_bytes(p.read_bytes().replace(b'## Always read', b'## Read first'))" "$R/CLAUDE.md"; docs 1 "no \"Always read\" heading" "no heading"
+fresh; $py -I -c "import sys,pathlib; p=pathlib.Path(sys.argv[1]); p.write_bytes(p.read_bytes().replace(b'\n## Rules without an enforcement', b'| 9998 | a new rule | a test | here |\n\n## Rules without an enforcement', 1))" "$R/docs/RULES.md"; docs 1 "a new row in RULES without its count" 'RULES.md says [0-9]* of [0-9]* at its end'
+fresh; $py -I -c "import sys,pathlib; p=pathlib.Path(sys.argv[1]); p.write_bytes(p.read_bytes().replace(b'Rows whose enforcement is', b'Rows with'))" "$R/docs/RULES.md"; docs 1 "RULES without its count line" 'RULES.md has no line'
 shape() { env "$@" bash "$here/check-build-shape.sh" "$T" > "$HAETTY_RUN/out" 2>&1; echo $?; }
 printf '[[package]]\nname = "wgpu"\nversion = "25.0.0"\n' > "$HAETTY_RUN/lock"
 cat "$top/Cargo.lock" >> "$HAETTY_RUN/lock"

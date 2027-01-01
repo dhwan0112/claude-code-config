@@ -14,6 +14,23 @@ PATH_RE = re.compile(r"`((?:\.\./)?(?:docs|tools|scripts|crates|skills|agents|as
 LINK_RE = re.compile(r"\]\(([^)#\s]+)(?:#[^)]*)?\)")
 
 
+RULES = "docs/RULES.md"
+CELL_RE = re.compile(r"(?<!\\)\|")
+COUNT_RE = re.compile(r"^Rows whose enforcement is `none`.*: (\d+) of (\d+)\.$", re.M)
+
+
+def rules_count(text):
+    rows = [CELL_RE.split(line) for line in text.splitlines() if line.startswith("|")]
+    rows = [r for r in rows if len(r) >= 5 and r[1].strip().isdecimal()]
+    want = (sum(r[3].strip().startswith("`none`") for r in rows), len(rows))
+    m = COUNT_RE.search(text)
+    if not m:
+        return [f"{RULES} has no line \"Rows whose enforcement is `none` ...: N of M.\""]
+    if (int(m[1]), int(m[2])) != want:
+        return [f"{RULES} says {m[1]} of {m[2]} at its end, but its rows give {want[0]} of {want[1]}"]
+    return []
+
+
 def always_read(claude):
     m = re.search(r"^## Always read\n(.*?)(?=^## )", claude, re.S | re.M)
     if not m:
@@ -70,6 +87,8 @@ def main(argv):
     for rel in ["CLAUDE.md", *always, *POINTED]:
         if (ROOT / rel).exists():
             errors.extend(dangling(rel))
+    if (ROOT / RULES).exists():
+        errors.extend(rules_count((ROOT / RULES).read_text(encoding="utf-8")))
     if "--list" in argv:
         print(f"always read: CLAUDE.md {size} B + {' + '.join(f'{p} {(ROOT / p).stat().st_size} B' for p in always)} = {total} B (~{total // 4} tokens)")
     for e in errors:

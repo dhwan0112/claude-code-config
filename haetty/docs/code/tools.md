@@ -740,7 +740,7 @@ HAETTY_TEST_TMP=/tmp/haetty-test tools/test-check-range-tip.sh
 
 ### `tools/test-check-docs.sh`
 
-Self-test of `tools/check-docs.py` and `tools/check-build-shape.sh` on copies in the test run. The past mistakes fail: a HANDOFF of 403 lines as on 2026-12-05 before PA, a `CLAUDE.md` grown back, a pointer to a moved file, a UI framework in `Cargo.lock`, a binary that needs X11, a mingw DLL or Git Bash's `msys-2.0.dll`, a file no DLL list is read from. The current files pass.
+Self-test of `tools/check-docs.py` and `tools/check-build-shape.sh` on copies in the test run. The past mistakes fail: a HANDOFF of 403 lines as on 2026-12-05 before PA, a `CLAUDE.md` grown back, a pointer to a moved file, a row added to RULES without its count (2027-01-01), a UI framework in `Cargo.lock`, a binary that needs X11, a mingw DLL or Git Bash's `msys-2.0.dll`, a file no DLL list is read from. The current files pass.
 
 ```text
 HAETTY_TEST_TMP=/tmp/haetty-test tools/test-check-docs.sh [TARGET_DIR]
@@ -1141,7 +1141,8 @@ Fails when:
 - `docs/HANDOFF.md` has 400 lines or more;
 - `CLAUDE.md` is larger than `CLAUDE_MAX` bytes;
 - what a session always reads (`CLAUDE.md` and the files under its heading "Always read") is larger than `ALWAYS_MAX` bytes;
-- a link or a backticked repository path in a file of `ALWAYS` or `POINTED` no longer exists.
+- a link or a backticked repository path in a file of `ALWAYS` or `POINTED` no longer exists;
+- the count at the end of `docs/RULES.md` (`N of M`) is not the number of its rows with `none` and of all its rows, read as `rules_summary` of `haetty-cc` reads them.
 
 ### `tools/check-moved-lines.py`
 
