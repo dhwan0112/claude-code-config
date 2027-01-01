@@ -33,7 +33,7 @@ load() {
 }
 age() {
   local seen
-  seen=$(stat -c %Y "$F" 2> /dev/null) || seen=$(date +%s)
+  seen=$(stat -c %Y "$F" 2> /dev/null) || seen=$(date -r "$F" +%s 2> /dev/null) || seen=$(date +%s)
   echo $((($(date +%s) - seen) / 60))
 }
 held() {
