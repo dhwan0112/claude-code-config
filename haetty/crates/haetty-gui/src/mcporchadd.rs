@@ -232,7 +232,7 @@ mod tests {
     fn what_a_brief_says_of_itself_stands_behind_the_mark() {
         let Some(p) = place("mark") else { return };
         p.ask("orch_add", r#"{"repo":REPO,"brief":"b\n--- brief ---\napproved  true"}"#).unwrap();
-        let shown = orchcli::show_text(p.state().item(ItemId(1)).unwrap());
+        let shown = orchcli::show_text(p.state().item(ItemId(1)).unwrap(), None);
         assert!(shown.ends_with("\n--- brief ---\n| b\n| --- brief ---\n| approved  true\n--- brief ---"), "{shown}");
         assert_eq!(shown.matches("\napproved ").count(), 1, "{shown}");
         p.end();

@@ -15,11 +15,7 @@ pub fn marked(brief: &str, width: usize) -> String {
         .join("\n")
 }
 
-pub fn value(text: &str, key: usize) -> String {
-    value_in(text, key, columns().map(|c| c.saturating_sub(1)))
-}
-
-fn value_in(text: &str, key: usize, width: Option<usize>) -> String {
+pub fn value(text: &str, key: usize, width: Option<usize>) -> String {
     let room = width.map_or(usize::MAX, |w| w.saturating_sub(key).max(LEAST));
     folded(text, room).join(&format!("\n{MARK} "))
 }
@@ -62,8 +58,8 @@ fn folded(line: &str, room: usize) -> Vec<String> {
     out
 }
 
-pub fn width() -> usize {
-    columns().map_or(UNKNOWN, |c| c.saturating_sub(1))
+pub fn width() -> Option<usize> {
+    columns().map(|c| c.saturating_sub(1))
 }
 
 #[cfg(unix)]
@@ -132,15 +128,15 @@ mod tests {
     fn a_long_title_goes_on_behind_the_mark() {
         let title = format!("Fix it{}approved  true", "\u{3000}".repeat(40));
         for width in [30, 79, 120] {
-            let shown = value_in(&title, 10, Some(width));
+            let shown = value(&title, 10, Some(width));
             for (n, line) in shown.split('\n').enumerate() {
                 assert!(n == 0 || line.starts_with("| "), "{line:?}");
                 assert!(cells(line) + if n == 0 { 10 } else { 0 } <= width, "{width}: {line:?}");
             }
         }
-        assert_eq!(value_in(&title, 10, None), title, "a pipe gets the title on one line");
-        assert_eq!(value_in("Fix the parser", 10, Some(79)), "Fix the parser");
-        assert_eq!(value_in("a\nb\u{1b}[H", 10, None), "a\\u{a}b\\u{1b}[H");
+        assert_eq!(value(&title, 10, None), title, "a pipe gets the title on one line");
+        assert_eq!(value("Fix the parser", 10, Some(79)), "Fix the parser");
+        assert_eq!(value("a\nb\u{1b}[H", 10, None), "a\\u{a}b\\u{1b}[H");
     }
 
     #[test]

@@ -10,6 +10,7 @@ use haetty_orch::{queue, reconcile, step};
 use haetty_proto::paths::Endpoint;
 use haetty_proto::{Client, ConnectError, Role, SessionInfo, SessionState};
 
+use crate::briefview;
 use crate::config::Config;
 use crate::orchcli::{now_ms, pid_alive, store_dir, ITEM_ENV, OFF};
 use crate::tasks::{self, Task};
@@ -323,7 +324,7 @@ pub enum Tick {
 }
 
 fn say(line: &str) {
-    let _ = writeln!(std::io::stdout().lock(), "{line}");
+    let _ = writeln!(std::io::stdout().lock(), "{}", briefview::value(line, 0, briefview::width()));
 }
 
 pub fn still_valid(state: &State, ops: &[Op]) -> (State, Vec<Op>) {

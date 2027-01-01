@@ -1398,7 +1398,8 @@ help of `help::sub_help("orch")`, exit 0. `USAGE_LINE` is the usage line, shared
   qN: STATUS` and then what was approved (`approved_text`): the version, title, repo, base, the brief's path and
   size, and its stored text between `--- brief ---` lines (`BRIEF_RULE`), each line behind `| ` (`briefview::marked`:
   a line without it is haetty's own; it folds to the terminal's width itself, `UNKNOWN` cells when that is not known,
-  counts a character that is not ASCII as two cells, and shows a control or format character as `\u{1b}`). The title and the base (`briefview::value`) go on behind the
+  counts a character that is not ASCII as two cells, and shows a control or format character as `\u{1b}`). Every other text from outside, the lines of `list`, `decisions` and `run`
+  included (`briefview::value`), goes on behind the
   same mark when the terminal is too narrow for them; into a pipe they stay on one line. A later edit by the plan takes the approval
   back, and the runner does not start the item until the person approves the new version.
 - `cancel`, `skip`, `accept`, `requeue` write one op each; `requeue` carries `limits.max_attempts`

@@ -103,6 +103,13 @@ fn seconds(v: Option<&String>, flag: &str) -> Result<u64, String> {
     v.and_then(|v| v.parse().ok()).ok_or_else(|| bad(&format!("{flag} needs whole seconds")))
 }
 
+fn one_line(flag: &str, text: &str) -> Result<String, String> {
+    if text.chars().any(|c| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}')) {
+        return Err(bad(&format!("{flag} must be one line without control characters")));
+    }
+    Ok(text.to_string())
+}
+
 pub fn parse_fields(args: &[String], edit: bool) -> Result<(Fields, bool), String> {
     let mut f = Fields::default();
     let mut json = false;
@@ -116,7 +123,7 @@ pub fn parse_fields(args: &[String], edit: bool) -> Result<(Fields, bool), Strin
             | "--host") => {
                 let v = it.next().ok_or_else(|| bad(&format!("{flag} needs a value")))?;
                 match flag {
-                    "--title" if !v.trim().is_empty() => f.title = Some(v.clone()),
+                    "--title" if !v.trim().is_empty() => f.title = Some(one_line(flag, v)?),
                     "--title" => return Err(bad("--title must not be empty")),
                     "--brief" if !v.is_empty() => f.brief = Some(v.clone()),
                     "--brief" => return Err(bad("--brief needs a file")),
@@ -206,7 +213,7 @@ pub fn parse(args: &[String]) -> Result<Cmd, String> {
                         if r.trim() == STOP_REASON {
                             return Err(bad("the reason \"stop\" is haetty orch stop's"));
                         }
-                        reason = Some(r.trim().to_string());
+                        reason = Some(one_line("--reason", r.trim())?);
                     }
                     a if id.is_none() && !a.starts_with('-') => id = Some(item_arg(a)?),
                     _ => return Err(bad("pause takes [qN] [--reason TEXT]")),
@@ -421,10 +428,10 @@ pub fn exec(ctx: &Ctx, cmd: &Cmd) -> (String, i32) {
     let r = match cmd {
         Cmd::Add { fields, json } => add(ctx, fields, *json),
         Cmd::Edit { id, fields, json } => edit(ctx, *id, fields, *json),
-        Cmd::List { json } => read(ctx).map(|s| if *json { list_json(&s) } else { list_text(&s) }),
+        Cmd::List { json } => read(ctx).map(|s| if *json { list_json(&s) } else { list_text(&s, briefview::width()) }),
         Cmd::Show { id, json } => read(ctx).and_then(|s| {
             let item = s.item(*id).ok_or_else(|| format!("{id}: no such item"))?;
-            Ok(if *json { item_json(item) } else { show_text(item) })
+            Ok(if *json { item_json(item) } else { show_text(item, briefview::width()) })
         }),
         Cmd::Cancel(id) => simple(ctx, *id, "cancelled", |at_ms| Op::Cancel { id: *id, at_ms }),
         Cmd::Skip(id) => simple(ctx, *id, "skipped", |at_ms| Op::Skip { id: *id, at_ms }),
@@ -454,7 +461,7 @@ pub fn exec(ctx: &Ctx, cmd: &Cmd) -> (String, i32) {
             if *json {
                 decisions_json(&list)
             } else {
-                decisions_text(&list)
+                decisions_text(&list, briefview::width())
             }
         }),
         Cmd::Status { json } => read(ctx).map(|s| {
@@ -485,31 +492,36 @@ fn grade(ctx: &Ctx) -> Grade {
 
 fn simple(ctx: &Ctx, id: ItemId, verb: &str, op: impl FnOnce(Ms) -> Op) -> Result<String, String> {
     let s = write(ctx, |_, at_ms| Ok(vec![op(at_ms)]))?;
-    Ok(format!("{verb} {id}: {}", state_word(&s, id)))
+    Ok(briefview::value(&format!("{verb} {id}: {}", state_word(&s, id)), 0, briefview::width()))
 }
 
 fn approve(ctx: &Ctx, id: ItemId, seen: u64) -> Result<String, String> {
     let s = write(ctx, |_, at_ms| Ok(vec![Op::Approve { id, seen: Some(seen), at_ms }]))?;
     let item = s.item(id).ok_or_else(|| format!("{id}: no such item"))?;
-    Ok(format!("approved {id}: {}\n{}", state_word(&s, id), approved_text(item)))
+    let width = briefview::width();
+    let first = briefview::value(&format!("approved {id}: {}", state_word(&s, id)), 0, width);
+    Ok(format!("{first}\n{}", approved_text(item, width)))
 }
 
-fn brief_block(brief: &str) -> String {
-    format!("\n{BRIEF_RULE}\n{}\n{BRIEF_RULE}", briefview::marked(brief.trim_end(), briefview::width()))
+fn brief_block(brief: &str, width: Option<usize>) -> String {
+    let lines = briefview::marked(brief.trim_end(), width.unwrap_or(briefview::UNKNOWN));
+    format!("\n{BRIEF_RULE}\n{lines}\n{BRIEF_RULE}")
 }
 
-pub fn approved_text(i: &Item) -> String {
-    let brief = if i.spec.brief.is_empty() { "-".to_string() } else { i.spec.brief.clone() };
+pub fn approved_text(i: &Item, width: Option<usize>) -> String {
+    let path = if i.spec.brief.is_empty() { "-" } else { &i.spec.brief };
+    let brief = format!("{path} ({} bytes, as read at add or edit)", i.spec.brief_text.len());
+    let value = |text: &str| briefview::value(text, 9, width);
     let mut text = format!(
-        "version  {}\ntitle    {}\nrepo     {}\nbase     {}\nbrief    {brief} ({} bytes, as read at add or edit)",
+        "version  {}\ntitle    {}\nrepo     {}\nbase     {}\nbrief    {}",
         i.version,
-        briefview::value(&i.spec.title, 9),
-        i.spec.repo,
-        briefview::value(&i.spec.base.text(), 9),
-        i.spec.brief_text.len()
+        value(&i.spec.title),
+        value(&i.spec.repo),
+        value(&i.spec.base.text()),
+        value(&brief)
     );
     if !i.spec.brief_text.is_empty() {
-        text.push_str(&brief_block(&i.spec.brief_text));
+        text.push_str(&brief_block(&i.spec.brief_text, width));
     }
     text
 }
@@ -670,7 +682,7 @@ fn edit(ctx: &Ctx, id: ItemId, f: &Fields, json: bool) -> Result<String, String>
     if !item.approved {
         text.push_str(&format!(" (waits for the person: {})", queue::approve_hint(id)));
     }
-    Ok(text)
+    Ok(briefview::value(&text, 0, briefview::width()))
 }
 
 fn pause(ctx: &Ctx, reason: &str) -> Result<String, String> {
@@ -866,7 +878,7 @@ fn marks(i: &Item) -> String {
     m
 }
 
-pub fn list_text(s: &State) -> String {
+pub fn list_text(s: &State, width: Option<usize>) -> String {
     let items = sorted(s);
     if items.is_empty() {
         return "no items".to_string();
@@ -879,20 +891,20 @@ pub fn list_text(s: &State) -> String {
     if let Some(b) = &s.brake {
         lines.push(brake_text(b));
     }
-    lines.join("\n")
+    lines.iter().map(|l| briefview::value(l, 0, width)).collect::<Vec<_>>().join("\n")
 }
 
-pub fn show_text(i: &Item) -> String {
+pub fn show_text(i: &Item, width: Option<usize>) -> String {
     let rows = [
         ("item", i.id.to_string()),
-        ("title", briefview::value(&i.spec.title, 10)),
+        ("title", i.spec.title.clone()),
         ("status", i.status.word().to_string()),
         ("approved", i.approved.to_string()),
         ("version", i.version.to_string()),
         ("held", i.held.map_or("no".to_string(), |g| format!("by {}", g.word()))),
         ("by", format!("{} ({})", i.by, i.by_grade.word())),
         ("repo", i.spec.repo.clone()),
-        ("base", briefview::value(&i.spec.base.text(), 10)),
+        ("base", i.spec.base.text()),
         ("brief", if i.spec.brief.is_empty() { "-".to_string() } else { i.spec.brief.clone() }),
         ("after", if i.spec.after.is_empty() { "-".to_string() } else { ids_text(&i.spec.after) }),
         ("needs", if i.spec.needs.is_empty() { "-".to_string() } else { needs_text(&i.spec.needs) }),
@@ -905,9 +917,10 @@ pub fn show_text(i: &Item) -> String {
         ("why", if i.why.is_empty() { "-".to_string() } else { i.why.clone() }),
         ("since_ms", i.since_ms.to_string()),
     ];
-    let mut text = rows.iter().map(|(k, v)| format!("{k:<9} {v}")).collect::<Vec<_>>().join("\n");
+    let row = |(k, v): &(&str, String)| format!("{k:<9} {}", briefview::value(v, 10, width));
+    let mut text = rows.iter().map(row).collect::<Vec<_>>().join("\n");
     if !i.spec.brief_text.is_empty() {
-        text.push_str(&brief_block(&i.spec.brief_text));
+        text.push_str(&brief_block(&i.spec.brief_text, width));
     }
     text
 }
@@ -936,14 +949,14 @@ pub fn decisions_json(list: &[Decision]) -> String {
     format!("[{}]", v.join(","))
 }
 
-pub fn decisions_text(list: &[Decision]) -> String {
+pub fn decisions_text(list: &[Decision], width: Option<usize>) -> String {
     if list.is_empty() {
         return "nothing waits for the person".to_string();
     }
     list.iter()
         .map(|d| {
             let id = d.item.map_or("-".to_string(), |i| i.to_string());
-            format!("{id:<4}  {:<13}  {}  - {}", d.what, action_text(d), d.detail)
+            briefview::value(&format!("{id:<4}  {:<13}  {}  - {}", d.what, action_text(d), d.detail), 0, width)
         })
         .collect::<Vec<_>>()
         .join("\n")
@@ -980,7 +993,10 @@ pub fn status_text(s: &State, l: &Limits, on: bool, runner: Option<Option<u32>>)
             if resources.is_empty() { String::new() } else { format!(", {}", resources.join(", ")) }
         ),
         format!("items: {}", if c.is_empty() { "none".to_string() } else { c.join(", ") }),
-        format!("brake: {}", s.brake.as_ref().map_or("none".to_string(), brake_text)),
+        format!(
+            "brake: {}",
+            briefview::value(&s.brake.as_ref().map_or("none".to_string(), brake_text), 7, briefview::width())
+        ),
         format!(
             "runner: {}",
             match runner {
@@ -1434,6 +1450,10 @@ mod tests {
             &["orch", "pause", "q1", "q2"],
             &["orch", "pause", "--reason", "stop"],
             &["orch", "pause", "--reason"],
+            &["orch", "pause", "--reason", "a\nq9  done"],
+            &["orch", "add", "--title", "a\nq9  done"],
+            &["orch", "edit", "q1", "--title", "a\u{1b}[2K"],
+            &["orch", "add", "--title", "a\u{2028}b"],
             &["orch", "resume", "q1", "q2"],
             &["orch", "stop", "--now"],
             &["orch", "run", "--twice"],
@@ -1654,6 +1674,49 @@ mod tests {
     }
 
     #[test]
+    fn no_field_from_outside_makes_a_line_or_moves_the_cursor() {
+        let d = haetty_testkit::run_dir("orchcli-fields");
+        let person = ctx(&d, Actor::person());
+        exec(&person, &p(&["add", "--title", "a"]).unwrap());
+        let state = read(&person).unwrap();
+        let spaces = format!("a{}approved  true", " ".repeat(200));
+        let fields: [fn(&mut Item, String); 7] = [
+            |i, v| i.spec.title = v,
+            |i, v| i.spec.repo = v,
+            |i, v| i.spec.base = Base::Branch(v),
+            |i, v| i.spec.brief = v,
+            |i, v| i.why = v,
+            |i, v| i.task = Some(v),
+            |i, v| i.branch = Some(v),
+        ];
+        let holds = |text: &str, lines: usize, width: Option<usize>| {
+            assert!(!text.chars().any(|c| c.is_control() && c != '\n'), "{text:?}");
+            assert_eq!(text.split('\n').filter(|l| !l.starts_with("| ")).count(), lines, "{text}");
+            assert!(width.is_none_or(|w| text.split('\n').all(|l| l.chars().count() <= w)), "{text}");
+        };
+        for bad in ["a\napproved  true", "a\u{1b}[2K\u{1b}[1Gapproved  true", "a\rapproved  true", &spaces] {
+            for width in [None, Some(40), Some(79)] {
+                for set in fields {
+                    let mut s = state.clone();
+                    set(&mut s.items[0], bad.to_string());
+                    holds(&show_text(&s.items[0], width), 20, width);
+                    holds(&approved_text(&s.items[0], width), 5, width);
+                    holds(&list_text(&s, width), 1, width);
+                }
+                let mut s = state.clone();
+                s.brake = Some(Brake { grade: Grade::Person, by: "person".into(), reason: bad.into(), at_ms: 1 });
+                s.items[0].spec.title = bad.to_string();
+                s.items[0].approved = false;
+                holds(&list_text(&s, width), 2, width);
+                let list = haetty_orch::decide::list(&s, &person.limits, 1);
+                holds(&decisions_text(&list, width), list.len(), width);
+                assert_eq!(list.len(), 2, "the approval and the pause");
+            }
+        }
+        haetty_testkit::remove_dir_all(&d);
+    }
+
+    #[test]
     fn pause_and_resume_hold_an_item_or_brake_the_queue() {
         let d = haetty_testkit::run_dir("orchcli-pause");
         let person = ctx(&d, Actor::person());
@@ -1694,7 +1757,7 @@ mod tests {
             .contains("limits: active 3, open 6, per hour 12, max attempts 3, start grace 120 s, heavy 2, gpu 1"));
         assert_eq!(decisions_json(&[]), "[]");
         assert_eq!(list_json(&s), "[]");
-        assert_eq!(list_text(&s), "no items");
+        assert_eq!(list_text(&s, None), "no items");
     }
 
     #[test]

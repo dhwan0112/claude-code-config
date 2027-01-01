@@ -16,8 +16,9 @@ question as it was put: "216: 큐 화면을 권고대로(항목 줄은 안 1, Fl
 - a line in Workers reads `◇ q5 approve? · TITLE`, with the short words (`approve?`, `can't start`, `stuck`);
 - every row that Fleet counts for the queue has ◇, unless its tab asks;
 - the title of Workers counts the tasks only, and reads `N queued` when there is none;
-- the frames are `workers-queue`, `workers-queue-only` and `fleet-queue`. Their scenes are in `reftest.rs`; their files
-  are to be recorded on Linux, and until then `reference_frames` fails there for these three.
+- the frames are `workers-queue`, `workers-queue-only` and `fleet-queue`. Their scenes are in `reftest.rs`; the
+  Windows files were drawn on Windows. The Linux files are to be recorded on Linux, and until then `reference_frames`
+  fails there for these three.
   `fleet-queue` shows the keys line of Fleet, which `windows/2027-01-01-fleet-new-tab` changes (item 219): whichever
   branch reaches `main` later has that frame recorded again.
 
@@ -78,9 +79,15 @@ honest lines. Now `| ` stands before every line of a brief, and a line without i
   the output is not a terminal. A character that is not ASCII counts as two cells, since terminals differ on some.
 - Control and format characters are shown as `\u{1b}`: a brief from a file of the command line is not checked for them,
   and one that moves the cursor would write over the mark.
-- A title or a base too long for the terminal goes on behind the same mark. Into a pipe both stay on one line.
+- Every other text from outside goes the same way: title, repository, base, the brief's path, why, task and branch in
+  `show` and `approve`, and the lines of `list`, `decisions`, `run` and the brake. On Linux and macOS a file name can hold a
+  line break. Too long for the terminal, they go on behind the mark. Into a pipe each stays on one line, so a pager or
+  a Git Bash window without a console may fold a long one without the mark.
+- `--title` and `--reason` are refused with a control character or a line break, since the window draws them too. An
+  older one is harmless there: `QueueView` draws both through `tasks::plain`, which drops such characters.
 - A window made narrower after the print folds the lines again, without the mark. `less` in a terminal under 78 cells
-  does the same. Not closed.
+  does the same. So does a terminal narrower than 13 cells. A terminal that reorders Hebrew or Arabic text by itself
+  may show such a line in another order, and U+200D is shown as text, so a joined emoji reads as its parts. Not closed.
 - The MCP tools give JSON, where a line break is escaped, and give no brief at all.
 
 ## Choices made in the window
@@ -90,9 +97,9 @@ honest lines. Now `| ` stands before every line of a brief, and a line without i
 - A task's line takes a word of the queue only when the tab cannot know it (`start refused`, `lost`, `gave up`, `no turn
   yet`). The plan said to take the queue's word always. Not done: the queue's state moves only while `haetty orch run`
   runs, so an old `running` would hide what the tab says now.
-- Fleet: such an item, a pause, a stop and full slots are rows of this machine and count in "Waiting for
-  you". An item whose task has a row is that row and counts once. A word from the queue that the tab contradicts does
-  not count: an item `blocked` in the queue whose worker works again.
+- Fleet: such an item, a pause, a stop and full slots are rows of this machine and count in "Waiting for you".
+  An item whose task has a row is that row and counts once. A word from the queue that the tab contradicts does not
+  count: an item `blocked` in the queue whose worker works again.
 - `haetty fleet`, its JSON and the MCP tool `fleet` are unchanged.
 - With `orch = off` no file of the queue is opened and both screens are as before.
 
