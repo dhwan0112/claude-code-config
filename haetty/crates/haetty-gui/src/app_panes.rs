@@ -109,6 +109,14 @@ fn strip_beside_dock(p: &Panes, f: Frame, split_cols: Option<u16>, widths: &[u16
     widths.iter().copied().find(|w| !held || docks(*w)).unwrap_or(0)
 }
 
+fn side_one(split: bool, panel: u16, dock: impl FnOnce() -> u16) -> u16 {
+    if split {
+        panel
+    } else {
+        panel + dock()
+    }
+}
+
 fn geo_docked(p: &Panes, f: Frame, split_cols: Option<u16>) -> Geo {
     let mut g = geo_with(p, f);
     g.dock = dock_on(p, &g, split_cols).map(|d| (p.focus(), d));
@@ -263,7 +271,7 @@ impl Win {
         Frame {
             grid: self.grid,
             side_split: panel,
-            side_one: if self.panes.is_split() { panel } else { self.side_cols() },
+            side_one: side_one(self.panes.is_split(), panel, || self.dock_cols()),
             integrated: self.integrated,
             status_ok: panel == 0,
             min: self.min_cols(),
@@ -852,6 +860,25 @@ mod tests {
     }
 
     const COLS: &str = "cols=0,0.5,1 rows=0,1 cells=0,0,1,1;1,0,2,1 focus=1";
+
+    fn docked_frame(p: &Panes, f: Frame, panel: u16, split_cols: Option<u16>, depth: u8) -> Frame {
+        assert!(depth < 4, "the frame of a split asks for the dock, and the dock asks for the frame");
+        let dock = || {
+            let inner = docked_frame(p, f, panel, split_cols, depth + 1);
+            dock_on(p, &geo_with(p, inner), split_cols).unwrap_or(0)
+        };
+        Frame { side_split: panel, side_one: side_one(p.is_split(), panel, dock), ..f }
+    }
+
+    #[test]
+    fn the_frame_of_a_split_with_a_diff_docked_in_a_pane_never_asks_for_the_dock() {
+        let rows: Vec<(TabId, u8, bool)> = vec![(1, 0, false), (2, 1, true)];
+        let p = planned(Some(COLS), &rows).expect("split");
+        let out = docked_frame(&p, frame(420, 40), 40, Some(100), 0);
+        assert_eq!((out.side_split, out.side_one), (40, 40));
+        assert!(dock_on(&p, &geo_with(&p, out), Some(100)).is_some());
+        assert_eq!(side_one(false, 40, || 100), 140);
+    }
 
     #[test]
     fn the_strip_moves_every_pane_right_and_narrows_the_area_by_its_width() {

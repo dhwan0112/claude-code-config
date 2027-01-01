@@ -366,7 +366,7 @@ function Cpu-Pct([int]$PidVal, [int]$Seconds) {
 }
 
 try {
-    Write-Lf "$W\cfg\config" "restore-tabs = false`nsidebar = hide`nobserve-new-tabs = true`nnew-tab-program = cmd.exe`n"
+    Write-Lf "$W\cfg\config" "restore-tabs = false`nsidebar = hide`nobserve-new-tabs = true`nnew-tab-program = cmd.exe`npane-min-cols = 80`n"
     Start-PaneGui @("--cols", "200", "--rows", "30", "--restore-tabs", "false", "--start-folder", "launch", "cmd.exe", "/d")
     $s1 = Sid-At 1; $g0 = Grid-Of $s1
     $cc = [int]($g0 -split 'x')[0]; $rr = [int]($g0 -split 'x')[1]
@@ -495,14 +495,14 @@ try {
     Remove-Item -LiteralPath "$W\ask" -ErrorAction SilentlyContinue
     $firstGuiGone = Stop-OnlyGui
     if (-not $firstGuiGone) { Bad "(10) first window exited before restart" "window handle still running" }
-    Write-Lf "$W\cfg\config" "restore-tabs = true`nsidebar = hide`nobserve-new-tabs = true`nnew-tab-program = cmd.exe`n"
+    Write-Lf "$W\cfg\config" "restore-tabs = true`nsidebar = hide`nobserve-new-tabs = true`nnew-tab-program = cmd.exe`npane-min-cols = 80`n"
     $l0 = (Log-Lines).Count
     Start-PaneGui @("--cols", "200", "--rows", "30", "--start-folder", "launch")
     Start-Sleep 2
     $tailLogs = @(Log-Lines | Select-Object -Skip $l0)
     $nr0 = @($tailLogs | Where-Object { $_.Contains("resize session") }).Count
     if ($nr0 -eq 0) { Ok "(10) the restored sessions start at their pane's size: no resize line from the restart to the first act" } else { Bad "restore resizes" "$nr0 lines" }
-    if (@($tailLogs | Where-Object { $_.Contains("panes: restoring a Some(Cols) split, focus 2") }).Count -ge 1) { Ok "(10) after the restart the GUI restored the side-by-side split with the focus on pane 2" } else { Bad "restore log" (($tailLogs | Where-Object { $_.Contains("panes:") } | Select-Object -Last 2) -join " | ") }
+    if (@($tailLogs | Where-Object { $_.Contains("panes: restoring 2 panes, focus 2") }).Count -ge 1) { Ok "(10) after the restart the GUI restored the side-by-side split with the focus on pane 2" } else { Bad "restore log" (($tailLogs | Where-Object { $_.Contains("panes:") } | Select-Object -Last 2) -join " | ") }
     $nl = @(Sessions-Sorted | Where-Object { $_.state -eq "running" -and [int]$_.cols -eq $lc }).Count
     $nr = @(Sessions-Sorted | Where-Object { $_.state -eq "running" -and [int]$_.cols -eq $rc }).Count
     if ($nl -ge 4 -and $nr -ge 1) { Ok "(10) after the restart both panes came back: $nl sessions at $lc columns, $nr at $rc" } else { Bad "restore panes" "$nl at $lc, $nr at $rc" }
@@ -512,7 +512,7 @@ try {
 
     Remove-Item -Recurse -Force "$W\state\tabs" -ErrorAction SilentlyContinue
     New-Item -ItemType Directory -Force "$W\state\tabs" | Out-Null
-    Write-Lf "$W\cfg\config" "restore-tabs = false`nsidebar = auto`nnew-tab-program = cmd.exe`n"
+    Write-Lf "$W\cfg\config" "restore-tabs = false`nsidebar = auto`nnew-tab-program = cmd.exe`npane-min-cols = 80`n"
     Start-PaneGui @("--cols", "175", "--rows", "30", "--restore-tabs", "false", "--start-folder", "launch", "cmd.exe", "/d")
     $s1b = Sid-At 1; $g1b = Grid-Of $s1b; $c1b = [int]($g1b -split 'x')[0]
     if ($c1b -lt 175) {
@@ -525,7 +525,7 @@ try {
 
     Remove-Item -Recurse -Force "$W\state\tabs" -ErrorAction SilentlyContinue
     New-Item -ItemType Directory -Force "$W\state\tabs" | Out-Null
-    Write-Lf "$W\cfg\config" "restore-tabs = true`nsidebar = hide`nobserve-new-tabs = true`nnew-tab-program = cmd.exe`n"
+    Write-Lf "$W\cfg\config" "restore-tabs = true`nsidebar = hide`nobserve-new-tabs = true`nnew-tab-program = cmd.exe`npane-min-cols = 80`n"
     Write-Lf $last ("# panes.ps1`n#layout cols=0,0.5,1 rows=0,1 cells=0,0,1,1;1,0,2,1 focus=1`n" + (Pane-Row "p0a" 0 $true) + "`n" + (Pane-Row "p0b" 0 $false) + "`n" + (Pane-Row "p0c" 0 $false) + "`n" + (Pane-Row "p1a" 1 $true) + "`n")
     $lA = (Log-Lines).Count
     Start-PaneGui @("--cols", "200", "--rows", "30", "--start-folder", "launch")
@@ -540,7 +540,7 @@ try {
     if ($sAR -and ([int]$sAR.rows -eq $rr -or [int]$sAR.rows -eq ($rr - 1))) { Ok "(A) a pane without a tab row has the window's rows ($($sAR.rows) of $rr)" } else { Bad "(A) rows" "right=$(if ($sAR) { "$($sAR.cols)x$($sAR.rows)" } else { 'none' }) base=$rr" }
     $rzA = @($tailA | Where-Object { $_.Contains("resize session") }).Count
     if ($rzA -eq 0) { Ok "(A) the restored sessions started at their pane's size: no resize line" } else { Bad "(A) resizes" "$rzA lines" }
-    if (@($tailA | Where-Object { $_.Contains("panes: restoring a Some(Cols) split, focus 2") }).Count -ge 1) { Ok "(A) the GUI restored the side-by-side split with the focus on pane 2" } else { Bad "(A) log" (($tailA | Where-Object { $_.Contains("panes:") } | Select-Object -Last 2) -join " | ") }
+    if (@($tailA | Where-Object { $_.Contains("panes: restoring 2 panes, focus 2") }).Count -ge 1) { Ok "(A) the GUI restored the side-by-side split with the focus on pane 2" } else { Bad "(A) log" (($tailA | Where-Object { $_.Contains("panes:") } | Select-Object -Last 2) -join " | ") }
     $lastA = if (Test-Path -LiteralPath $last) { @([IO.File]::ReadAllText($last) -split "`r?`n" | Where-Object { $_ }) } else { @() }
     $rewrittenA = ($lastA.Count -gt 0 -and $lastA[0] -ne "# panes.ps1")
     if ($rewrittenA -and @($lastA | Where-Object { $_.StartsWith("#layout cols=0,0.5,1 rows=0,1 ") }).Count -eq 1) { Ok "(A) the tab set is written again with its layout line" } else { Bad "(A) layout line" "rewritten=$rewrittenA $(($lastA | Where-Object { $_.StartsWith('#') }) -join ' | ')" }
@@ -552,7 +552,7 @@ try {
 
     Remove-Item -Recurse -Force "$W\state\tabs" -ErrorAction SilentlyContinue
     New-Item -ItemType Directory -Force "$W\state\tabs" | Out-Null
-    Write-Lf "$W\cfg\config" "restore-tabs = true`nsidebar = hide`nobserve-new-tabs = true`nnew-tab-program = cmd.exe`n"
+    Write-Lf "$W\cfg\config" "restore-tabs = true`nsidebar = hide`nobserve-new-tabs = true`nnew-tab-program = cmd.exe`npane-min-cols = 80`n"
     Write-Lf $last ("# panes.ps1`n#layout cols=0,1 rows=0,0.5,1 cells=0,0,1,1;0,1,1,2 focus=0`n" + (Pane-Row "r0" 0 $true) + "`n" + (Pane-Row "r1" 1 $true) + "`n")
     $lE = (Log-Lines).Count
     Start-PaneGui @("--cols", "200", "--rows", "30", "--start-folder", "launch")
@@ -565,7 +565,7 @@ try {
     if ($sR0 -and $sR1 -and ($sumE -eq ($rr - 1) -or $sumE -eq ($rr - 2)) -and [Math]::Abs([int]$sR0.rows - [int]$sR1.rows) -le 1) { Ok "(E) rows split restore: the two panes split the rows ($($sR0.rows) + 1 + $($sR1.rows))" } else { Bad "(E) rows" "sum=$sumE of $rr" }
     $rzE = @($tailE | Where-Object { $_.Contains("resize session") }).Count
     if ($rzE -eq 0) { Ok "(E) no resize line on the rows-split restore" } else { Bad "(E) resizes" "$rzE lines" }
-    if (@($tailE | Where-Object { $_.Contains("panes: restoring a Some(Rows) split, focus 1") }).Count -ge 1) { Ok "(E) the GUI restored the rows split with the focus on pane 1" } else { Bad "(E) log" (($tailE | Where-Object { $_.Contains("panes:") } | Select-Object -Last 2) -join " | ") }
+    if (@($tailE | Where-Object { $_.Contains("panes: restoring 2 panes, focus 1") }).Count -ge 1) { Ok "(E) the GUI restored the rows split with the focus on pane 1" } else { Bad "(E) log" (($tailE | Where-Object { $_.Contains("panes:") } | Select-Object -Last 2) -join " | ") }
     Stop-Both
 
     Remove-Item -Recurse -Force "$W\state\tabs" -ErrorAction SilentlyContinue
@@ -582,7 +582,7 @@ try {
     if ($sF0 -and $sF1 -and "$($sF0.cols)x$($sF0.rows)" -eq "$($sF1.cols)x$($sF1.rows)") { Ok "(F) the folded-away pane's tab already has the size it gets when shown ($($sF0.cols)x$($sF0.rows))" } else { Bad "(F) hidden size" "$(if ($sF0) { "$($sF0.cols)x$($sF0.rows)" } else { 'none' }) vs $(if ($sF1) { "$($sF1.cols)x$($sF1.rows)" } else { 'none' })" }
     $rzF = @($tailF | Where-Object { $_.Contains("resize session") }).Count
     if ($rzF -eq 0) { Ok "(F) no resize line on the folded restore" } else { Bad "(F) resizes" "$rzF lines" }
-    if (@($tailF | Where-Object { $_.Contains("panes: restoring a Some(Cols) split, focus 2") }).Count -ge 1) { Ok "(F) the side-by-side split is restored folded, the focus on pane 2" } else { Bad "(F) log" (($tailF | Where-Object { $_.Contains("panes:") } | Select-Object -Last 2) -join " | ") }
+    if (@($tailF | Where-Object { $_.Contains("panes: restoring 2 panes, focus 2") }).Count -ge 1) { Ok "(F) the side-by-side split is restored folded, the focus on pane 2" } else { Bad "(F) log" (($tailF | Where-Object { $_.Contains("panes:") } | Select-Object -Last 2) -join " | ") }
 } catch {
     Bad "script error" "$($_.InvocationInfo.ScriptName):$($_.InvocationInfo.ScriptLineNumber): $($_.Exception.Message)"
 } finally {
