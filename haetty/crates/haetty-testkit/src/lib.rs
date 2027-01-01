@@ -287,6 +287,14 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
+    fn this_pcs_users_and_public_folders_are_on_the_list() {
+        let users = PathBuf::from(format!(r"{}\Users", std::env::var("SystemDrive").unwrap()));
+        let public = PathBuf::from(std::env::var_os("PUBLIC").unwrap());
+        assert_eq!(indexed_dirs(), [users, public]);
+    }
+
+    #[cfg(windows)]
+    #[test]
     fn a_device_prefix_hides_no_folder_from_the_refusals() {
         let home = PathBuf::from(r"Y:\Homes\someone");
         let run = Path::new(r"C:\haetty-test\run-1");
