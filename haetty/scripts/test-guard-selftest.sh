@@ -6,14 +6,18 @@ haetty_guard_init HAETTY_TEST_TMP || exit 3
 P=0 F=0; ok() { P=$((P+1)); echo "PASS $1"; }; bad() { F=$((F+1)); echo "FAIL $1: $2"; }
 B=$HAETTY_RUN/base; haetty_guard $B; mkdir -p $B
 sleep 300 & LIVE=$!
-dead=$(sh -c 'echo $$'); while [ -d /proc/$dead ]; do dead=$((dead + 7919)); done
+dead=$(sh -c 'echo $$'); while [ -d /proc/$dead ] || kill -0 $dead 2>/dev/null; do dead=$((dead + 7919)); done
+ago() {
+  local h=$1; shift
+  if [ "$(uname -s)" = Darwin ]; then touch -t "$(date -v-"${h}"H +%Y%m%d%H%M)" "$@"; else touch -d "$h hours ago" "$@"; fi
+}
 mkdir -p $B/haetty-run.old $B/haetty-run.fresh $B/haetty-run.busy $B/haetty-test-$dead-1 $B/haetty-test-$LIVE-1 $B/haetty-test-$dead-2
 echo $LIVE > $B/haetty-run.busy/.owner; echo $dead > $B/haetty-run.old/.owner
 mkdir $B/haetty-run.old/ro && chmod a-w $B/haetty-run.old/ro
-touch -d '30 hours ago' $B/haetty-run.old $B/haetty-run.busy
-touch -d '2 hours ago' $B/haetty-test-$dead-1 $B/haetty-test-$LIVE-1
+ago 30 $B/haetty-run.old $B/haetty-run.busy
+ago 2 $B/haetty-test-$dead-1 $B/haetty-test-$LIVE-1
 haetty_sweep $B 2>$HAETTY_RUN/sweep.err; rc=$?
-left=$(cd $B && /usr/bin/ls | sed "s/-$dead-/-DEAD-/; s/-$LIVE-/-LIVE-/" | sort | paste -sd' ')
+left=$(cd $B && command ls | sed "s/-$dead-/-DEAD-/; s/-$LIVE-/-LIVE-/" | sort | paste -sd' ' -)
 [ $rc = 0 ] && [ "$left" = "haetty-run.busy haetty-run.fresh haetty-test-DEAD-2 haetty-test-LIVE-1" ] \
   && ok "sweep: an old kept run (a read-only folder inside) and an ended test process's folder go; a live owner's and fresh ones stay" \
   || bad "sweep" "rc $rc, left: $left"

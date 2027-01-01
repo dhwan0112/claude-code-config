@@ -81,6 +81,7 @@ _haetty_cleanup() {
 }
 
 _haetty_alive() {
+  if [ "$(uname -s)" = Darwin ]; then [ -n "$1" ] && ps -p "$1" >/dev/null 2>&1; return; fi
   [ -n "$1" ] && [ -d /proc/1 ] && [ -d "/proc/$1" ]
 }
 
@@ -95,7 +96,7 @@ haetty_sweep() {
   done < <(find "$base" -mindepth 1 -maxdepth 1 -type d -name 'haetty-run.*' -mmin +$((hours * 60)) 2>/dev/null)
   while IFS= read -r d; do
     pid=${d##*/haetty-test-}; pid=${pid%%-*}
-    if [ "$(uname -s)" = Linux ]; then _haetty_alive "$pid" && continue; else find "$d" -maxdepth 0 -mmin +$((hours * 60)) | grep -q . || continue; fi
+    if [ "$(uname -s)" != Linux ] && [ "$(uname -s)" != Darwin ]; then find "$d" -maxdepth 0 -mmin +$((hours * 60)) | grep -q . || continue; else _haetty_alive "$pid" && continue; fi
     chmod -R u+w "$d" 2>/dev/null
     rm -rf "$d" && gone=$((gone + 1))
   done < <(find "$base" -mindepth 1 -maxdepth 1 -type d -name 'haetty-test-*-*' -mmin +60 2>/dev/null)
