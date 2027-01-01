@@ -6,7 +6,7 @@ pub const MOST: u32 = 240;
 pub const LEAST: u32 = 16;
 pub const DEFAULT: u32 = 120;
 const STEP: f32 = 1.0;
-const BLOCKS: [char; 8] = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
+const BLOCKS: [char; 7] = ['▁', '▂', '▃', '▄', '▅', '▆', '▇'];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Series {
@@ -111,7 +111,7 @@ pub fn spark(values: &[f32], top: f32, cells: usize) -> String {
     for i in 0..shown {
         let peak = values[i * n / shown..(i + 1) * n / shown].iter().copied().fold(0.0, f32::max);
         let share = if top > 0.0 { (peak / top).clamp(0.0, 1.0) } else { 0.0 };
-        out.push(BLOCKS[(share * 7.0).round() as usize]);
+        out.push(BLOCKS[(share * 6.0).round() as usize]);
     }
     out
 }
@@ -174,11 +174,11 @@ mod tests {
     }
 
     #[test]
-    fn a_sparkline_maps_its_range_to_eight_blocks() {
-        assert_eq!(spark(&[0.0, 14.3, 50.0, 100.0, 250.0], 100.0, 5), "▁▂▅██");
+    fn a_sparkline_maps_its_range_to_seven_blocks_and_never_fills_a_cell() {
+        assert_eq!(spark(&[0.0, 14.3, 50.0, 100.0, 250.0], 100.0, 5), "▁▂▄▇▇");
         assert_eq!(spark(&[0.0, 0.0], 0.0, 2), "▁▁", "a cost of nothing");
         assert_eq!(spark(&[-3.0], 100.0, 1), "▁");
-        assert_eq!(spark(&[100.0], 100.0, 3), "  █", "the newest is at the right");
+        assert_eq!(spark(&[100.0], 100.0, 3), "  ▇", "the newest is at the right");
         assert_eq!(spark(&[], 100.0, 3), "   ");
         assert_eq!(spark(&[50.0], 100.0, 0), "");
     }
@@ -189,7 +189,7 @@ mod tests {
         for at in [0, 57, 119] {
             v[at] = 100.0;
             let s = spark(&v, 100.0, 12);
-            assert_eq!((s.chars().count(), s.chars().filter(|c| *c == '█').count()), (12, 1), "{at}: {s}");
+            assert_eq!((s.chars().count(), s.chars().filter(|c| *c == '▇').count()), (12, 1), "{at}: {s}");
             v[at] = 0.0;
         }
     }

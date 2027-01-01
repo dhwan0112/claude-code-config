@@ -596,14 +596,14 @@ mod tests {
         assert_eq!(
             at(42),
             [
-                "│ cost               ▅█   $4.00",
-                "│ 5h limit           ▁▅     50% 14:30 UTC",
-                "│ context            ▅█    100%",
+                "│ cost               ▄▇   $4.00",
+                "│ 5h limit           ▁▄     50% 14:30 UTC",
+                "│ context            ▄▇    100%",
                 "│",
                 "│",
             ]
         );
-        assert_eq!(at(24)[..2], ["│ cost       ▅█   $4.00", "│ 5h limit   ▁▅     50%"], "no room for the reset");
+        assert_eq!(at(24)[..2], ["│ cost       ▄▇   $4.00", "│ 5h limit   ▁▄     50%"], "no room for the reset");
         assert_eq!(rows(&s, 42, 3, greys()).0.len(), 3, "a short panel cuts the last series");
     }
 

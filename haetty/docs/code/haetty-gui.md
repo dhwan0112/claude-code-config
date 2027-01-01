@@ -934,7 +934,7 @@ in the sidebar's bar grey) and the panel's rows to the top's rows and moves the 
 - Stage LY10: the samples and the curve of a `usage` view, without a window. `Series` (name in the config, label, value
   and reset out of a `ClaudeInfo`). `Rings::offer(&ClaudeInfo, turn_ended)` keeps a value when it moved by at least 1
   (a point of a percentage, a dollar of cost) from the last one kept, or at a turn end, at most `MOST` (240) of each.
-  `spark(values, top, cells)`: U+2581 to U+2588; with more values than cells each cell shows the highest of its share.
+  `spark(values, top, cells)`: seven heights, U+2581 to U+2587, so that a line never touches the one above; with more values than cells each cell shows the highest of its share.
 - `PanelState::sample` (`app_panel.rs`) holds one `Rings` for each tab, in memory only, and does nothing unless a shown
   view is a `usage` view. A new conversation in the tab starts them again, a closed tab drops them. `Win::refresh` calls
   it when the tab's `ClaudeInfo` changed; there is no timer. `paneldraw.rs` `usage` draws one line for each series that
