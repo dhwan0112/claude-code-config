@@ -293,15 +293,16 @@ fn initialize(params: &Json) -> Json {
     ])
 }
 
+fn writes(name: &str) -> bool {
+    name == crate::mcptask::TASK_TOOL.name || crate::mcporch::WRITING.iter().any(|t| t.name == name)
+}
+
 fn tool_json(t: &Tool) -> Json {
     obj([
         ("name", s(t.name)),
         ("description", s(t.about)),
         ("inputSchema", Json::parse(t.schema).unwrap_or(Json::Null)),
-        (
-            "annotations",
-            obj([("readOnlyHint", Json::Bool(t.name != "task_new")), ("openWorldHint", Json::Bool(false))]),
-        ),
+        ("annotations", obj([("readOnlyHint", Json::Bool(!writes(t.name))), ("openWorldHint", Json::Bool(false))])),
     ])
 }
 
@@ -724,14 +725,15 @@ mod tests {
     #[test]
     fn the_tools_only_read_and_their_schemas_parse() {
         let mut names = HashSet::new();
-        let mut excepted = 0;
-        for t in TOOLS.iter().chain([&crate::mcptask::TASK_TOOL]).chain(crate::mcporch::TOOLS) {
+        let mut excepted = vec![];
+        let orch = crate::mcporch::TOOLS.iter().chain(crate::mcporch::WRITING);
+        for t in TOOLS.iter().chain([&crate::mcptask::TASK_TOOL]).chain(orch) {
             assert!(names.insert(t.name), "{} twice", t.name);
             let schema = Json::parse(t.schema).unwrap_or_else(|e| panic!("{}: {e}", t.name));
             assert_eq!(schema.get("type").and_then(Json::str), Some("object"), "{}", t.name);
             assert!(t.about.len() <= 130, "{}: keep the description short", t.name);
-            if t.name == crate::mcptask::TASK_TOOL.name {
-                excepted += 1;
+            if writes(t.name) {
+                excepted.push(t.name);
                 continue;
             }
             for verb in ["send", "type", "write", "key", "paste", "input", "create", "task", "answer", "close", "kill"]
@@ -739,7 +741,7 @@ mod tests {
                 assert!(!t.name.contains(verb), "{} sounds like input", t.name);
             }
         }
-        assert_eq!(excepted, 1, "task_new is the one named exception");
+        assert_eq!(excepted, ["task_new", "orch_add", "orch_pause"], "the named exceptions");
     }
 
     fn lines(input: &[u8]) -> Vec<String> {

@@ -59,6 +59,7 @@ mod lessonview;
 mod links;
 mod mcp;
 mod mcporch;
+mod mcporchadd;
 mod mcptask;
 mod mergecli;
 mod migrate;

@@ -1274,6 +1274,19 @@ opened.
 - `orch_wait` uses `orchcli::wait_check`, as `haetty orch wait` does; its time is at most `mcp::MAX_WAIT`.
 - A test checks that the source names no writer of the queue and no client of the daemon.
 
+### `crates/haetty-gui/src/mcporchadd.rs`
+
+`orch_add` and `orch_pause` of `haetty mcp --orch NAME`, apart from `mcporch.rs` so that the source test there can forbid
+every write.
+
+- The actor is `mcp-NAME`, so no NAME can pass for `person`, `runner` or a Claude Code tab (`llm-...`). Its grade is
+  propose, or plan with `mcp-orch.NAME = plan`, read from the config at each call.
+- `add`: the checks come before anything is made; `mcptask::listed` and `plain_brief` are those of `task_new`, and the
+  other fields go through `orchcli::parse_fields`. `MAX_PROPOSALS` is counted under the queue's lock.
+- `pause` writes nothing over a pause that is there, also one of its own grade, which the queue would let it replace. The
+  word `stop` as a reason is refused: it would make the pause a stop.
+- A test checks that the source names the two operations `Add` and `Pause` and no other.
+
 ### `crates/haetty-gui/src/queueview.rs`
 
 What the window shows of the work queue (stages OQ3 and OQ6), read by `refresh` in the Workers refresh and, while it is

@@ -128,7 +128,7 @@ fn orch(dir: &std::path::Path, args: &[&str]) {
 }
 
 #[test]
-fn the_queue_tools_come_only_with_the_flag_and_read_only_while_the_queue_is_on() {
+fn the_queue_tools_come_only_with_the_flag_and_work_only_while_the_queue_is_on() {
     let dir = haetty_testkit::run_dir("mcp-orch");
     let ep = endpoint(&dir, "mcp-orch");
     std::fs::create_dir_all(dir.join("config")).unwrap();
@@ -137,7 +137,8 @@ fn the_queue_tools_come_only_with_the_flag_and_read_only_while_the_queue_is_on()
         let list = s.ask(2, "tools/list", "{}");
         let tools = list.at(&["result", "tools"]).and_then(Json::arr).unwrap();
         for t in tools.iter().filter(|t| t.to_string().contains("orch_")) {
-            assert_eq!(t.at(&["annotations", "readOnlyHint"]).and_then(Json::bool), Some(true), "{t}");
+            let writes = ["orch_add", "orch_pause"].contains(&t.get("name").and_then(Json::str).unwrap());
+            assert_eq!(t.at(&["annotations", "readOnlyHint"]).and_then(Json::bool), Some(!writes), "{t}");
         }
         tools.iter().filter_map(|t| t.get("name").and_then(Json::str)).map(String::from).collect()
     };
@@ -149,9 +150,11 @@ fn the_queue_tools_come_only_with_the_flag_and_read_only_while_the_queue_is_on()
 
     let mut s = Server::start_with(&dir, &ep, &["--orch", "bot"]);
     let with = names(&mut s);
-    assert_eq!(with.iter().filter(|n| n.starts_with("orch_")).count(), 3, "{with:?}");
+    assert_eq!(with.iter().filter(|n| n.starts_with("orch_")).count(), 5, "{with:?}");
     assert!(!with.iter().any(|n| n == "task_new"), "{with:?}");
     let (text, failed) = s.tool(4, "orch_decisions", "{}");
+    assert!(failed && text.contains("orch is off"), "{text}");
+    let (text, failed) = s.tool(8, "orch_pause", "{}");
     assert!(failed && text.contains("orch is off"), "{text}");
     assert!(!dir.join("state/orch").exists(), "nothing was made");
 
@@ -162,6 +165,11 @@ fn the_queue_tools_come_only_with_the_flag_and_read_only_while_the_queue_is_on()
     assert!(!failed && text.contains("paused") && text.contains("lunch"), "{text}");
     let (text, failed) = s.tool(7, "orch_wait", r#"{"timeout":1}"#);
     assert!(!failed && text.contains(r#""met":false"#), "{text}");
+    let (text, failed) = s.tool(9, "orch_pause", r#"{"reason":"mine"}"#);
+    assert!(!failed && text.contains(r#""already":true"#), "{text}");
+    let here = Json::Str(env!("CARGO_MANIFEST_DIR").into()).to_string();
+    let (text, failed) = s.tool(10, "orch_add", &format!(r#"{{"repo":{here},"brief":"b"}}"#));
+    assert!(failed && text.contains("not a repository listed"), "{text}");
     drop(s);
     haetty_testkit::remove_dir_all(&dir);
 }

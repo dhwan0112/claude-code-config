@@ -78,6 +78,7 @@ pub struct Orch {
     pub max_attempts: u32,
     pub start_grace_s: u64,
     pub resources: std::collections::BTreeMap<String, u32>,
+    pub plan: std::collections::BTreeSet<String>,
 }
 
 pub const ORCH_HEAVY: (&str, u32) = ("heavy", 2);
@@ -92,6 +93,7 @@ impl Default for Orch {
             max_attempts: 3,
             start_grace_s: 120,
             resources: [(ORCH_HEAVY.0.to_string(), ORCH_HEAVY.1)].into_iter().collect(),
+            plan: Default::default(),
         }
     }
 }
@@ -1443,6 +1445,18 @@ pub const SETTINGS: &[Setting] = &[
         cli: false,
     },
     Setting {
+        key: "mcp-orch.NAME",
+        kind: Kind::Choice(&["propose", "plan"]),
+        default: "propose",
+        default_note: None,
+        doc: "`propose` / `plan` — what the server `haetty mcp --orch NAME` may ask for in the work queue (one line per NAME): with `propose` its items wait to be started in the sidebar and for your review; with `plan` it may also ask that an item starts by itself (`start: run`) or is done without your review (`accept: auto`). Every item waits for `haetty orch approve` either way (file only)",
+        line: "What an outside tool may ask for in the work queue.",
+        group: Group::Advanced,
+        when: When::NextStart,
+        panel: false,
+        cli: false,
+    },
+    Setting {
         key: "notifications",
         kind: BOOL,
         default: "true",
@@ -1935,6 +1949,9 @@ impl Config {
         if let Some(name) = key.strip_prefix("orch-resource.") {
             return self.set_orch_resource(name, value);
         }
+        if let Some(name) = key.strip_prefix("mcp-orch.") {
+            return self.set_mcp_orch(name, value);
+        }
         let Some(s) = Setting::find(key) else { return Err(format!("unknown setting {key:?}")) };
         if s.kind == Kind::Repeat && key == "keybind" {
             return Err(format!("unknown setting {key:?}"));
@@ -2275,6 +2292,9 @@ impl Config {
             "orch-per-hour" => self.orch.per_hour.to_string(),
             "orch-max-attempts" => self.orch.max_attempts.to_string(),
             "orch-start-grace" => self.orch.start_grace_s.to_string(),
+            k if k.starts_with("mcp-orch.") => {
+                (if self.orch.plan.contains(&k["mcp-orch.".len()..]) { "plan" } else { "propose" }).into()
+            }
             k if k.starts_with("orch-resource.") => {
                 self.orch.resources.get(&k["orch-resource.".len()..]).map(u32::to_string)?
             }
@@ -2439,6 +2459,18 @@ impl Config {
             }
             _ => Err(format!("orch-resource.{name} is a whole number from 0 to 64, not {:?}", value.trim())),
         }
+    }
+
+    fn set_mcp_orch(&mut self, name: &str, value: &str) -> Result<(), String> {
+        if !crate::mcptask::name_ok(name) {
+            return Err(format!("mcp-orch.{name}: not a name that haetty mcp --orch takes"));
+        }
+        match value.trim() {
+            "plan" => self.orch.plan.insert(name.to_string()),
+            "propose" => self.orch.plan.remove(name),
+            v => return Err(format!("mcp-orch.{name} is propose or plan, not {v:?}")),
+        };
+        Ok(())
     }
 
     pub fn ssh_host(&self, name: &str) -> SshHost {
@@ -3619,6 +3651,23 @@ mod tests {
         ] {
             assert!(c.clone().set(k, v).is_err(), "{k} = {v}");
         }
+    }
+
+    #[test]
+    fn a_tool_proposes_unless_the_file_says_plan_for_its_name() {
+        let mut c = Config::default();
+        assert_eq!(c.value("mcp-orch.bot").as_deref(), Some("propose"));
+        let bad = c.apply_file(
+            "mcp-orch.bot = plan\nmcp-orch.b.2 = plan\nmcp-orch.b.2 = propose\n",
+            &mut crate::keymap::Keymap::default(),
+        );
+        assert!(bad.is_empty(), "{bad:?}");
+        assert_eq!(c.orch.plan, ["bot".to_string()].into());
+        assert_eq!(c.value("mcp-orch.bot").as_deref(), Some("plan"));
+        for (k, v) in [("mcp-orch.bot", "person"), ("mcp-orch.", "plan"), ("mcp-orch.a b", "plan")] {
+            assert!(c.clone().set(k, v).is_err(), "{k} = {v}");
+        }
+        assert!(!is_cli_key("mcp-orch.bot") && !is_cli_key("mcp-orch.NAME"), "file only");
     }
 
     #[test]

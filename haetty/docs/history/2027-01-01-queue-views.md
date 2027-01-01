@@ -1,4 +1,4 @@
-# 2027-01-01: the work queue in the window and over MCP (reading)
+# 2027-01-01: the work queue in the window and over MCP
 
 Branch `windows/2027-01-01-queue-views`, on `main` `0af678ca`. Design/27 stages OQ3, OQ5 and OQ6, the parts of waiting
 items 122, 124 and 127. No protocol change, no protected path, no reference frame.
@@ -9,7 +9,7 @@ Starting the three items as recommended: the coordinator's item 206, and what th
 questions and answers are in the record `2027-01-01-north-star-sync.md` (branch `windows/2027-01-01-north-star-sync`).
 Not approved here: the merge, the DESIGN §2 text, the reference frames. The pictures are candidates.
 
-For the tools that write (not built yet) the coordinator took three choices on the narrower side: only a repository in
+For the tools that write the coordinator took three choices on the narrower side: only a repository in
 `mcp-task-repos`, the brief as text and never as a path, at most 3 proposals of one NAME waiting. This is the
 coordinator's provisional choice, the narrower side, reported to the person; it is not the person's answer.
 
@@ -27,6 +27,15 @@ equal. A test lets a reader run beside a writer that compacts after every write.
 coordinator agreed: a brief's text and its file's path are not shown (the list names the fields it gives, so a new field
 of the command line does not appear by itself); the ssh rule of `--tasks` holds; with `orch = off` each tool refuses. One
 server takes `--tasks` or `--orch`, not both: the design does not say, and two servers can be registered.
+
+`orch_add` and `orch_pause`:
+
+- The three narrower choices stand in `mcporchadd.rs`: `mcptask::listed`, the brief's checks, `MAX_PROPOSALS`.
+- `mcp-orch.NAME = plan` does not change what an item gets by default: it stays held and for review. It only allows `run`
+  and `accept auto` to be asked for. An item of grade plan waits for the approval too.
+- The design names one more exception to the read-only test (`orch_add`). There are two, since `orch_pause` writes too.
+- No tool lifts a pause, approves or changes the order; a test holds the list of tools and the queue's state to that.
+- `orch_pause` leaves a pause that is there. The queue itself would let a pause of the same grade replace it.
 
 ## The window
 

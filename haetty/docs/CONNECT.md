@@ -282,9 +282,9 @@ The forced command decides it, not the tool. `haetty mcp --tasks NAME` (NAME: le
   from one the client sent, and it does not look at other variables (`HOME`, `PATH`): the forced command's account and
   its login files are the person's to keep clean.
 
-### Reading the work queue: `haetty mcp --orch NAME`
+### The work queue: `haetty mcp --orch NAME`
 
-The same server plus three tools that read haetty's work queue (`haetty orch`) on this machine. NAME follows the rule of
+The same server plus five tools for haetty's work queue (`haetty orch`) on this machine: three read it, two change it. NAME follows the rule of
 `--tasks`; one server takes one of the two flags. Without the flag the tools are not listed and not callable.
 
 | tool | arguments | gives |
@@ -292,9 +292,18 @@ The same server plus three tools that read haetty's work queue (`haetty orch`) o
 | `orch_list` | none | the items as `haetty orch list --json` prints them, without `brief`, `brief_text` and `host` |
 | `orch_decisions` | none | `haetty orch decisions --json`: what waits for the person |
 | `orch_wait` | `item` (`qN` or `any`), `until` (statuses, comma-separated), `timeout` (default 60 s, at most 600) | `{"met","line"}` |
+| `orch_add` | `repo`, `brief`; optional `title`, `base`, `after`, `needs`, `priority`, `start`, `accept` | the new item; `approved` is always `false` |
+| `orch_pause` | optional `reason` (at most 200 characters) | `{"paused","by","already"}` |
 
-- With `orch = off` each of them answers `orch is off (config: orch = on)` and reads nothing.
-- They read the queue's files without its lock and change none of them, so a tool that reads cannot hold up the queue.
+- With `orch = off` each of them answers `orch is off (config: orch = on)`, reads nothing and makes nothing.
+- The first three read the queue's files without its lock and change none of them.
+- `orch_add` proposes: the item never starts before the person approves it (`haetty orch show qN`, then `haetty orch
+  approve qN --seen V`). `repo` must be listed in `mcp-task-repos`. `brief` is text, at most 16 KiB, never a file's path.
+  At most 3 items of one NAME wait for approval. The queue shows who added an item: `mcp-NAME`.
+- An item is added with `start: held` and `accept: review`. `start: run` and `accept: auto` are refused unless the config
+  has `mcp-orch.NAME = plan`.
+- `orch_pause` stops new starts. When the queue is paused already, it changes nothing and says who paused it. No tool
+  lifts a pause, approves, accepts, edits or cancels.
 - A title, a repository's path and the reason an item stopped are shown; the text of a brief and its file's path are not.
 - The ssh rule of `--tasks` holds here too: it refuses to serve an ssh login that moved the settings or the daemon.
 

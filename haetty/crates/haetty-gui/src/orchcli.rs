@@ -102,7 +102,7 @@ fn seconds(v: Option<&String>, flag: &str) -> Result<u64, String> {
     v.and_then(|v| v.parse().ok()).ok_or_else(|| bad(&format!("{flag} needs whole seconds")))
 }
 
-fn parse_fields(args: &[String], edit: bool) -> Result<(Fields, bool), String> {
+pub fn parse_fields(args: &[String], edit: bool) -> Result<(Fields, bool), String> {
     let mut f = Fields::default();
     let mut json = false;
     let mut it = args.iter();
@@ -536,7 +536,7 @@ fn repo_of(ctx: &Ctx, given: Option<&str>) -> Result<String, String> {
         .ok_or_else(|| format!("{}: not in a git repository; give --repo", dir.display()))
 }
 
-fn current_branch(repo: &str) -> Result<String, String> {
+pub fn current_branch(repo: &str) -> Result<String, String> {
     crate::gitview::repo_branch(Path::new(repo))
         .and_then(|r| r.split_once(':').map(|x| x.1.to_string()))
         .ok_or_else(|| format!("{repo}: no current branch; give --base"))

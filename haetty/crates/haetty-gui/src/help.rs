@@ -163,7 +163,7 @@ pub const SUBS: &[Sub] = &[
             ("--scope SCOPE", "user (default: every project), local (this folder, private) or project (.mcp.json)"),
             ("--print", "only show the command"),
             ("--tasks NAME", "serve task_new too, as NAME (docs/CONNECT.md)"),
-            ("--orch NAME", "serve the work queue's read tools too, as NAME (docs/CONNECT.md)"),
+            ("--orch NAME", "serve the work queue's tools too, as NAME (docs/CONNECT.md)"),
         ],
     },
     Sub {

@@ -8,7 +8,7 @@ use haetty_orch::{decide, peek};
 
 use crate::cli::json_str;
 use crate::mcp::Tool;
-use crate::orchcli;
+use crate::{mcporchadd, orchcli};
 
 const POLL: Duration = Duration::from_secs(1);
 
@@ -45,24 +45,23 @@ pub fn enabled() -> Option<&'static str> {
     NAME.get().map(String::as_str)
 }
 
-pub fn tools() -> &'static [Tool] {
-    if enabled().is_some() {
-        TOOLS
-    } else {
-        &[]
-    }
+pub const WRITING: &[Tool] = &[mcporchadd::ADD, mcporchadd::PAUSE];
+
+pub fn tools() -> impl Iterator<Item = &'static Tool> {
+    enabled().into_iter().flat_map(|_| TOOLS.iter().chain(WRITING))
 }
 
 pub fn instructions() -> &'static str {
-    " The orch_ tools read haetty's work queue. What waits for the person there is the person's to decide."
+    " The orch_ tools read haetty's work queue; orch_add proposes an item, which never starts before the person approves it, and orch_pause stops new starts. What waits for the person there is the person's to decide."
 }
 
 pub fn run(name: &str, a: &Json, max_wait: u64) -> Result<String, String> {
-    if enabled().is_none() {
-        return Err(format!("unknown tool: {name}"));
-    }
+    let Some(who) = enabled() else { return Err(format!("unknown tool: {name}")) };
     let (cfg, _) = crate::config::reread(&[]);
     let dir = orchcli::store_dir();
+    if WRITING.iter().any(|t| t.name == name) {
+        return mcporchadd::run(name, a, who, &cfg, &dir);
+    }
     answer(name, a, &dir, cfg.orch.on, &crate::config::limits_from_config(&cfg), max_wait)
 }
 
