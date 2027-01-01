@@ -27,6 +27,7 @@ own_hold() {
   local x='' p st
   [ "${1:-}" = -x ] && { x=1; shift; }
   for p in "$@"; do
+    [ -n "$p" ] || continue
     st=$(_own_start "$p") || { echo "INFO own_hold: pid $p is already gone; not held"; continue; }
     _OWN_START[$p]=$st
     _OWN_EXE[$p]=
