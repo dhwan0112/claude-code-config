@@ -12,6 +12,7 @@ use haetty_orch::{queue, slots};
 use haetty_proto::paths::Endpoint;
 use haetty_proto::{Client, ConnectError, Role, SessionInfo, SessionState};
 
+use crate::briefview;
 use crate::cli::json_str;
 use crate::tasks::{self, Task};
 
@@ -493,18 +494,22 @@ fn approve(ctx: &Ctx, id: ItemId, seen: u64) -> Result<String, String> {
     Ok(format!("approved {id}: {}\n{}", state_word(&s, id), approved_text(item)))
 }
 
+fn brief_block(brief: &str) -> String {
+    format!("\n{BRIEF_RULE}\n{}\n{BRIEF_RULE}", briefview::marked(brief.trim_end(), briefview::width()))
+}
+
 pub fn approved_text(i: &Item) -> String {
     let brief = if i.spec.brief.is_empty() { "-".to_string() } else { i.spec.brief.clone() };
     let mut text = format!(
         "version  {}\ntitle    {}\nrepo     {}\nbase     {}\nbrief    {brief} ({} bytes, as read at add or edit)",
         i.version,
-        i.spec.title,
+        briefview::value(&i.spec.title, 9),
         i.spec.repo,
-        i.spec.base.text(),
+        briefview::value(&i.spec.base.text(), 9),
         i.spec.brief_text.len()
     );
     if !i.spec.brief_text.is_empty() {
-        text.push_str(&format!("\n{BRIEF_RULE}\n{}\n{BRIEF_RULE}", i.spec.brief_text.trim_end()));
+        text.push_str(&brief_block(&i.spec.brief_text));
     }
     text
 }
@@ -880,14 +885,14 @@ pub fn list_text(s: &State) -> String {
 pub fn show_text(i: &Item) -> String {
     let rows = [
         ("item", i.id.to_string()),
-        ("title", i.spec.title.clone()),
+        ("title", briefview::value(&i.spec.title, 10)),
         ("status", i.status.word().to_string()),
         ("approved", i.approved.to_string()),
         ("version", i.version.to_string()),
         ("held", i.held.map_or("no".to_string(), |g| format!("by {}", g.word()))),
         ("by", format!("{} ({})", i.by, i.by_grade.word())),
         ("repo", i.spec.repo.clone()),
-        ("base", i.spec.base.text()),
+        ("base", briefview::value(&i.spec.base.text(), 10)),
         ("brief", if i.spec.brief.is_empty() { "-".to_string() } else { i.spec.brief.clone() }),
         ("after", if i.spec.after.is_empty() { "-".to_string() } else { ids_text(&i.spec.after) }),
         ("needs", if i.spec.needs.is_empty() { "-".to_string() } else { needs_text(&i.spec.needs) }),
@@ -902,7 +907,7 @@ pub fn show_text(i: &Item) -> String {
     ];
     let mut text = rows.iter().map(|(k, v)| format!("{k:<9} {v}")).collect::<Vec<_>>().join("\n");
     if !i.spec.brief_text.is_empty() {
-        text.push_str(&format!("\n{BRIEF_RULE}\n{}\n{BRIEF_RULE}", i.spec.brief_text.trim_end()));
+        text.push_str(&brief_block(&i.spec.brief_text));
     }
     text
 }
@@ -1509,7 +1514,7 @@ mod tests {
         let (ok, code) = exec(&person, &Cmd::Approve { id: ItemId(2), seen: 1 });
         assert_eq!(code, 0, "{ok}");
         assert!(ok.starts_with("approved q2: pending\nversion  1\ntitle    second\n"), "{ok}");
-        assert!(ok.ends_with("(5 bytes, as read at add or edit)\n--- brief ---\ndo it\n--- brief ---"), "{ok}");
+        assert!(ok.ends_with("(5 bytes, as read at add or edit)\n--- brief ---\n| do it\n--- brief ---"), "{ok}");
         let (json, _) = exec(&person, &Cmd::Show { id: ItemId(2), json: true });
         assert!(json.contains(r#""brief_text":"do it""#), "the text read at add is what starts: {json}");
         let (dec, _) = exec(&person, &Cmd::Decisions { json: false });
@@ -1527,7 +1532,7 @@ mod tests {
         let (show, _) = exec(&person, &Cmd::Show { id: ItemId(2), json: false });
         assert!(show.contains("priority  6") && show.contains("by        llm (plan)"), "{show}");
         assert!(show.contains("\nversion   3\n"), "the add, the person's edit and the plan's edit: {show}");
-        assert!(show.ends_with("--- brief ---\ndo it\n--- brief ---"), "{show}");
+        assert!(show.ends_with("--- brief ---\n| do it\n--- brief ---"), "{show}");
         let (stale, code) = exec(&person, &p(&["approve", "q2", "--seen", "2"]).unwrap());
         assert_eq!(
             (stale.as_str(), code),

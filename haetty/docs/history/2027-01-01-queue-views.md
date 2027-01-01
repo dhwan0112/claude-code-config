@@ -55,6 +55,22 @@ server takes `--tasks` or `--orch`, not both: the design does not say, and two s
   The command line has no such limit.
 - `orch_pause` leaves a pause that is there. The queue itself would let a pause of the same grade replace it.
 
+## What `show` and `approve` print of a brief
+
+The person reads them before an approval, and the text may come from outside. `orch_add` first refused a brief with a
+line like `--- brief ---`. A list of such lines can always be passed by (`=== brief ===`, another dash, a letter that
+looks the same, `--- end of brief ---`, spaces that push text to the start of the terminal's next line), and it refused
+honest lines. Now `| ` stands before every line of a brief, and a line without it is haetty's. The refusal is gone.
+
+- haetty folds the lines itself, so that the terminal never does: to one cell less than the terminal has, or to 78 when
+  the output is not a terminal. A character that is not ASCII counts as two cells, since terminals differ on some.
+- Control and format characters are shown as `\u{1b}`: a brief from a file of the command line is not checked for them,
+  and one that moves the cursor would write over the mark.
+- A title or a base too long for the terminal goes on behind the same mark. Into a pipe both stay on one line.
+- A window made narrower after the print folds the lines again, without the mark. `less` in a terminal under 78 cells
+  does the same. Not closed.
+- The MCP tools give JSON, where a line break is escaped, and give no brief at all.
+
 ## Choices made in the window
 
 - Workers: an item without a task gets a line only when it needs the person. The words come before the title, as in a

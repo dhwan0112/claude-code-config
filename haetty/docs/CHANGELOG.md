@@ -2,9 +2,11 @@
 
 ## After 0.13.0, on `windows/2027-01-01-queue-views`, not released: the work queue in the window and for other tools
 
-No protocol change. Record `docs/history/2027-01-01-queue-views.md`. All of it only with `orch = on`.
+No protocol change. Record `docs/history/2027-01-01-queue-views.md`. All of it but the second point only with `orch = on`.
 - **Workers and Fleet show what in the work queue needs you:** an item that waits for approval or cannot start is a line
   in Workers and a row in Fleet, and Fleet's "Waiting for you" counts it, with full slots and a pause of yours.
+- **`haetty orch show` and `approve` put `| ` before every line of a brief,** so a brief cannot pass for what haetty says
+  of the item.
 - **`haetty mcp --orch NAME`:** another tool can read the queue (`orch_list`, `orch_decisions`, `orch_wait`) without the
   briefs, propose an item (`orch_add`) and stop new starts (`orch_pause`; only `haetty orch status` shows such a pause).
   A proposed item never starts before you approve it. New setting `mcp-orch.NAME`.

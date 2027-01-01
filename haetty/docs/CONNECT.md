@@ -91,7 +91,7 @@ daemon's roles, not a security boundary: a program that drops the variable is th
 |---|---|
 | `haetty orch add --title T [--brief FILE] [--repo DIR] [--base B\|@qN] [--after qN,qN] [--needs NAME[:N]]... [--priority N] [--accept auto\|review] [--held] [--json]` | adds an item, prints `qN`. Defaults: the repository is the current folder's git top level, the base its current branch, no brief. `@qN` is qN's task branch and puts qN in `--after`. The brief file (at most 64 KiB) is read now and its text stored: the worker gets that text, a later change to the file does nothing. `--held`: the worker starts held, only the person's click starts claude. `--host` other than `local` is refused (`only local items in this stage`) |
 | `haetty orch edit qN [the flags of add] [--run] [--json]` | changes a pending or ready item; `--after ''` and `--needs none` clear, `--run` undoes `--held` |
-| `haetty orch list [--json]`, `haetty orch show qN [--json]` | every item, one line each (status, title, after, needs, approval, hold, task, why) and the brake; one item in full with its version and stored brief |
+| `haetty orch list [--json]`, `haetty orch show qN [--json]` | every item, one line each (status, title, after, needs, approval, hold, task, why) and the brake; one item in full with its version and stored brief, each line of it behind `\| ` |
 | `haetty orch approve qN --seen V` | the person's go for an LLM's item as of version V (from `show`); without `--seen`, exit 2; a stale V, exit 1 and nothing written. Prints what was approved: version, title, repo, base, the brief's path, size and text |
 | `haetty orch cancel qN`, `skip qN`, `accept qN`, `requeue qN` | cancelled; skipped (dependents go on as if it were done); done (from blocked, needs_review, no_report or a stopped status); ready again (from a stopped status only) |
 | `haetty orch pause [qN] [--reason T]`, `resume [qN]` | with an item: a hold of a pending or ready item, which does not start until resumed. Without: the brake, no new starts, running workers go on |
@@ -298,8 +298,8 @@ The same server plus five tools for haetty's work queue (`haetty orch`) on this 
 - With `orch = off` each of them answers `orch is off (config: orch = on)`, reads nothing and makes nothing.
 - The first three read the queue's files without its lock and change none of them.
 - `orch_add` proposes: the item never starts before the person approves it (`haetty orch show qN`, then `haetty orch
-  approve qN --seen V`). `repo` must be listed in `mcp-task-repos`. `brief` is text, at most 16 KiB, never a file's path,
-  and has no line like `--- brief ---`. `needs` names at most 8 resources in 200 characters.
+  approve qN --seen V`). `repo` must be listed in `mcp-task-repos`. `brief` is text, at most 16 KiB, never a file's path;
+  `haetty orch show` and `approve` put `| ` before each of its lines (a line without it is haetty's). `needs` names at most 8 resources in 200 characters.
   At most 3 items of one NAME wait for approval. The queue shows who added an item: `mcp-NAME`.
 - An item is added with `start: held` and `accept: review`. `start: run` and `accept: auto` are refused unless the config
   has `mcp-orch.NAME = plan`.

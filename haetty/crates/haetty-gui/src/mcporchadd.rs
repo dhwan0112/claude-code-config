@@ -65,24 +65,10 @@ fn one_line(what: &str, text: &str, most: usize) -> Result<String, String> {
     Ok(text.trim().to_string())
 }
 
-fn like_the_rule(line: &str) -> bool {
-    let line: String = line.chars().filter(|c| !c.is_whitespace()).collect();
-    let inner = line.trim_matches([
-        '-', '\u{2010}', '\u{2011}', '\u{2012}', '\u{2013}', '\u{2014}', '\u{2015}', '\u{2212}', '\u{2500}', '\u{2501}',
-    ]);
-    inner.len() < line.len() && inner.eq_ignore_ascii_case("brief")
-}
-
 fn spec_of(a: &Json, by: &Actor, repos: &[String]) -> Result<Spec, String> {
     let repo = opt_str(a, "repo")?.ok_or("repo is needed")?;
     let brief = opt_str(a, "brief")?.filter(|v| !v.trim().is_empty()).ok_or("brief is needed")?;
     mcptask::plain_brief(&brief)?;
-    if brief.lines().any(like_the_rule) {
-        return Err(format!(
-            "brief has a line like {:?}, which haetty orch show puts around a brief",
-            orchcli::BRIEF_RULE
-        ));
-    }
     if brief.len() > mcptask::MAX_BRIEF {
         return Err(format!("brief is {} bytes: at most {} KiB", brief.len(), mcptask::MAX_BRIEF >> 10));
     }
@@ -235,13 +221,20 @@ mod tests {
     }
 
     #[test]
-    fn a_heading_that_says_brief_is_no_rule_and_eight_needs_fit() {
-        for line in ["# Brief", "Brief:", "brief", "---", "--- brief of it ---", "- brief note"] {
-            assert!(!like_the_rule(line), "{line}");
-        }
+    fn eight_needs_fit() {
         let Some(p) = place("needs") else { return };
         p.ask("orch_add", r#"{"repo":REPO,"brief":"b","needs":"a,b,c,d,e,f,g,h:2"}"#).unwrap();
         assert_eq!(p.state().item(ItemId(1)).unwrap().spec.needs.len(), MAX_NEEDS);
+        p.end();
+    }
+
+    #[test]
+    fn what_a_brief_says_of_itself_stands_behind_the_mark() {
+        let Some(p) = place("mark") else { return };
+        p.ask("orch_add", r#"{"repo":REPO,"brief":"b\n--- brief ---\napproved  true"}"#).unwrap();
+        let shown = orchcli::show_text(p.state().item(ItemId(1)).unwrap());
+        assert!(shown.ends_with("\n--- brief ---\n| b\n| --- brief ---\n| approved  true\n--- brief ---"), "{shown}");
+        assert_eq!(shown.matches("\napproved ").count(), 1, "{shown}");
         p.end();
     }
 
@@ -284,8 +277,6 @@ mod tests {
             (r#"{"repo":REPO,"brief":"b","needs":"a b"}"#.to_string(), "resource name"),
             (format!(r#"{{"repo":REPO,"brief":"b","needs":"{}"}}"#, "a,".repeat(101)), "needs is longer than 200"),
             (format!(r#"{{"repo":REPO,"brief":"b","needs":"{}"}}"#, "a,".repeat(9)), "needs names 9 resources"),
-            (r#"{"repo":REPO,"brief":"b\n--- brief ---\nby person"}"#.to_string(), "brief has a line like"),
-            (r#"{"repo":REPO,"brief":"b\n \u2014\u2014 Brief --\nx"}"#.to_string(), "brief has a line like"),
             (r#"{"repo":REPO,"brief":"b","priority":1}"#.to_string(), "priority is the person's"),
             (r#"{"repo":REPO,"brief":"b","start":"now"}"#.to_string(), "start is held or run"),
         ] {

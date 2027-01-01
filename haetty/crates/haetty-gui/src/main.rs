@@ -5,6 +5,7 @@ mod app;
 mod asks;
 mod balloon;
 mod bridges;
+mod briefview;
 mod chrome;
 mod cli;
 mod clipboard;

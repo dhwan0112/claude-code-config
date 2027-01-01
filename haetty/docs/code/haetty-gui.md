@@ -1394,7 +1394,10 @@ help of `help::sub_help("orch")`, exit 0. `USAGE_LINE` is the usage line, shared
   A V that is not the item's version (the plan edited it after the person's `show`) is refused by the queue, exit 1:
   `qN changed after version V: read it again with haetty orch show qN`, and nothing is written. It prints `approved
   qN: STATUS` and then what was approved (`approved_text`): the version, title, repo, base, the brief's path and
-  size, and its stored text between `--- brief ---` lines (`BRIEF_RULE`). A later edit by the plan takes the approval
+  size, and its stored text between `--- brief ---` lines (`BRIEF_RULE`), each line behind `| ` (`briefview::marked`:
+  a line without it is haetty's own; it folds to the terminal's width itself, `UNKNOWN` cells when that is not known,
+  counts a character that is not ASCII as two cells, and shows a control or format character as `\u{1b}`). The title and the base (`briefview::value`) go on behind the
+  same mark when the terminal is too narrow for them; into a pipe they stay on one line. A later edit by the plan takes the approval
   back, and the runner does not start the item until the person approves the new version.
 - `cancel`, `skip`, `accept`, `requeue` write one op each; `requeue` carries `limits.max_attempts`
   (`Op::Requeue { max_attempts }`), so at the limit the item gives up (`gave_up`) instead of starting again. Output:
