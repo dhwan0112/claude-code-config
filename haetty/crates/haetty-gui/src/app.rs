@@ -152,6 +152,7 @@ pub enum UserEvent {
     Strip(crate::gitstrip::Read),
     Panel(app_panel::PanelRead),
     PanelFile(app_panel::PanelFile),
+    BashEdits(app_inline::BashRead),
     PanelProg(u64, crate::panelprog::Event),
 }
 
@@ -4126,6 +4127,10 @@ impl ApplicationHandler<UserEvent> for App {
             }
             UserEvent::Panel(read) => {
                 win.panel_got(read);
+                return;
+            }
+            UserEvent::BashEdits(read) => {
+                win.bash_got(read);
                 return;
             }
             UserEvent::PanelFile(read) => {

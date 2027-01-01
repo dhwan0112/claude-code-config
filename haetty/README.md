@@ -949,7 +949,11 @@ after on the right, line numbers on both sides, changed words in a deeper tint, 
 only: Claude Code, what it does and what it prints do not change, the terminal's size and the bytes it gets stay the
 same, and `haetty screen` and observers read Claude Code's own rows. A block is redrawn only when every visible row
 matches one edit the hooks reported, line by line (the edit's `structuredPatch`, or while a permission question
-waits, the file before the edit with the tool's input); otherwise it shows as Claude Code drew it. If Claude Code
+waits, the file before the edit with the tool's input), or one that a Bash command made. The hooks do not carry those;
+haetty takes them from the tab's own transcript file, where Claude Code writes them a moment later, so such a block can
+change its shape a moment after it appears. haetty uses only these edits of that file, skips files that look like they
+hold secrets, and writes nothing of it to its log or to a file. Blocks in a remote tab whose edit came from Bash, and
+edits Claude Code did not record, stay as drawn. Otherwise it shows as Claude Code drew it. If Claude Code
 changes the shape of its blocks in a new version, the original shape shows until haetty follows. A click on `⇄`
 turns that block back to Claude Code's shape; a click on the file's name in the header opens the diff overlay on
 that file; a selection over the block copies the side the drag is on, whole lines without numbers. A new file and a

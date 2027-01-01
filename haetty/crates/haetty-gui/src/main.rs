@@ -4,6 +4,7 @@ mod agentview;
 mod app;
 mod asks;
 mod balloon;
+mod bashdiff;
 mod bridges;
 mod chrome;
 mod cli;

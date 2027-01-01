@@ -77,6 +77,43 @@ fn structured(hunks: &[Json]) -> Vec<WireHunk> {
         .collect()
 }
 
+pub fn of_transcript(line: &str) -> Vec<WirePatch> {
+    if !line.contains("\"bashEditDiff\"") {
+        return vec![];
+    }
+    let Ok(j) = Json::parse(line) else { return vec![] };
+    let Some(diff) = j.at(&["toolUseResult", "bashEditDiff"]) else { return vec![] };
+    if diff.get("screened").and_then(Json::bool) != Some(false) {
+        return vec![];
+    }
+    let results = j.at(&["message", "content"]).and_then(Json::arr).unwrap_or_default();
+    let Some(id) = results.iter().find_map(|c| c.get("tool_use_id").and_then(Json::str)) else { return vec![] };
+    let files = diff.get("files").and_then(Json::arr).unwrap_or_default();
+    files
+        .iter()
+        .enumerate()
+        .filter_map(|(n, f)| {
+            let path = f.get("filePath").and_then(Json::str).filter(|p| !edit::looks_secret(p))?;
+            let count = |h: &Json, key: &str| h.get(key).and_then(Json::num).unwrap_or(0.0);
+            let both: Vec<Json> = f
+                .get("hunks")?
+                .arr()?
+                .iter()
+                .filter(|h| count(h, "oldLines") > 0.0 && count(h, "newLines") > 0.0)
+                .cloned()
+                .collect();
+            let hunks = structured(&both);
+            (!hunks.is_empty()).then(|| WirePatch {
+                id: format!("{id}#{n}"),
+                path: path.into(),
+                done: true,
+                hunks,
+                turn: 0,
+            })
+        })
+        .collect()
+}
+
 pub fn hunks_of(before: &str, after: &str) -> Vec<WireHunk> {
     if before.is_empty() {
         return vec![];
@@ -135,6 +172,31 @@ pub fn changed_words(a: &str, b: &str) -> (Vec<Span>, Vec<Span>) {
 mod tests {
     use super::*;
     use haetty_proto::wire::{Secret, SnapStatus};
+
+    #[test]
+    fn a_bash_result_in_the_transcript_gives_its_edited_files() {
+        let file = |path: &str, old: u32, new: u32| {
+            format!(
+                r#"{{"filePath":"{path}","hunks":[{{"oldStart":3,"oldLines":{old},"newStart":4,"newLines":{new},"lines":[" a","-b","+c"]}}]}}"#
+            )
+        };
+        let line = |files: &[String], screened: &str| {
+            format!(
+                r#"{{"message":{{"content":[{{"tool_use_id":"t1","type":"tool_result"}}]}},"toolUseResult":{{"bashEditDiff":{{"files":[{}]{screened}}}}}}}"#,
+                files.join(",")
+            )
+        };
+        let files = [file("/w/a.rs", 2, 2), file("/w/.env", 2, 2), file("/w/new.rs", 0, 2), file("/w/gone.rs", 2, 0)];
+        let got = of_transcript(&line(&files, r#","screened":false"#));
+        assert_eq!(got.len(), 1, "not a secret file, a new one or a deleted one");
+        assert_eq!((got[0].id.as_str(), got[0].path.as_str(), got[0].done), ("t1#0", "/w/a.rs", true));
+        assert_eq!((got[0].hunks[0].old_start, got[0].hunks[0].new_start), (3, 4));
+        assert_eq!(got[0].hunks[0].lines, [" a", "-b", "+c"]);
+        assert!(of_transcript(&line(&files, r#","screened":true"#)).is_empty(), "Claude Code held the lines back");
+        assert!(of_transcript(&line(&files, "")).is_empty(), "nor when it does not say");
+        assert!(of_transcript(r#"{"message":{"content":"\"bashEditDiff\""}}"#).is_empty(), "only the words");
+        assert!(of_transcript(r#"{"toolUseResult":{"bashEditDiff":"#).is_empty(), "half a line");
+    }
 
     fn j(t: &str) -> Json {
         Json::parse(t).unwrap()

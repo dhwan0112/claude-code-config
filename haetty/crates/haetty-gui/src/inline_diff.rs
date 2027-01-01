@@ -253,8 +253,13 @@ fn unique(rows: &[Row], patches: &[Patch]) -> Option<Found> {
     })
 }
 
+#[cfg(test)]
 pub fn find(s: &Snapshot, patches: &[Patch]) -> Vec<Found> {
-    candidates(s)
+    find_in(candidates(s), patches)
+}
+
+pub fn find_in(blocks: Vec<Vec<Row>>, patches: &[Patch]) -> Vec<Found> {
+    blocks
         .into_iter()
         .filter_map(|rows| {
             let n = rows.len();

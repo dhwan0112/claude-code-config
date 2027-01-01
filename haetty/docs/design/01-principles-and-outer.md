@@ -566,10 +566,12 @@ away. Functions stay; what changes is when they are visible.
   on the left and after on the right, with `inline-diff = split` (the default).
 - **The condition.** A block is redrawn only when every visible row of it (line number, mark and text; a long line's
   next rows joined) matches one edit the hooks reported, line by line: PostToolUse's `structuredPatch`, or, while the
-  tool waits, the hunks of the PreToolUse snapshot against the tool input. No match, or two edits that match, and the
-  block shows as Claude Code drew it. A first or last row that does not match (cut by scrolling, covered by Claude
-  Code's own label) is left out and the rest must match. Files are not read again; files that look secret are not
-  handled; at most 1 ms per frame, over it the frame shows as it was.
+  tool waits, the hunks of the PreToolUse snapshot against the tool input. Files changed by a Bash command are not in
+  the hooks; for those an edit that the tab's own transcript file records (`bashEditDiff`) counts like a reported
+  one. Of that file only these entries are used, up to its last complete line, and nothing of it is logged. No match,
+  or two edits that match, and the block shows as Claude Code drew it. A first or last row that does not match (cut
+  by scrolling, covered by Claude Code's own label) is left out and the rest must match. Files are not read again;
+  files that look secret are not handled; at most 1 ms per frame, over it the frame shows as it was.
 - **What changes.** Only the cells inside the rows and columns the block took: the number of rows, the terminal's
   size, the bytes the program gets, the snapshot and what `haetty screen` and Observe clients read stay the same. One
   logical line is one screen row; a line wider than its half is cut with `…`; rows left over are blank. Changed lines

@@ -1,5 +1,12 @@
 # Changelog
 
+## After 0.13.0, on `haetty/inline-bash`, not released: a Bash command's edits side by side
+
+**Edit blocks of files that a Bash command changed are now side by side too.** Claude Code draws them like its own
+edits, but does not report them through its hooks, so haetty left them one above the other. haetty now takes such an
+edit from the tab's own transcript file, and only that. The block can change its shape a moment after it appears. In a
+remote tab, and for edits that Claude Code did not record, it stays as drawn. README "Edit blocks side by side".
+
 ## After 0.13.0, on `haetty/macos-gui`, not on `main`: shortcuts with the Command key on macOS
 
 **New, macOS only:** haetty has the Mac's shortcuts (⌘T, ⌘W, ⌘C, ⌘V, ⌘1 … ⌘9, ⌘D, ⌘,; README "Command keys on macOS").

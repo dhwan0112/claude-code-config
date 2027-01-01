@@ -9,20 +9,25 @@ const LINE_CAP: usize = 8 << 20;
 const JOURNAL_FILE: &str = "journal.jsonl";
 
 #[derive(Debug, Default)]
-struct Cursor {
+pub struct Cursor {
     pos: u64,
     rest: Vec<u8>,
     skipping: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Step {
+pub enum Step {
     Read { more: bool },
     Reset,
 }
 
 impl Cursor {
-    fn read(&mut self, path: &Path, cap: usize, mut sink: impl FnMut(&str)) -> io::Result<Step> {
+    pub fn near_the_end(len: u64, back: u64) -> Cursor {
+        let pos = len.saturating_sub(back);
+        Cursor { pos, rest: vec![], skipping: pos > 0 }
+    }
+
+    pub fn read(&mut self, path: &Path, cap: usize, mut sink: impl FnMut(&str)) -> io::Result<Step> {
         let mut file = File::open(path)?;
         let len = file.metadata()?.len();
         if len < self.pos {

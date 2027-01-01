@@ -112,6 +112,7 @@ The Hosts screen and SSH tabs (stage P6). The list is read off the UI thread (`h
 Inline diff (stage PD, `inline-diff = split`): redraws the active tab's matched edit blocks side by side, cached by the screen's content, and paints them into the composed frame (not while an overlay covers the screen).
 
 - A press on the `⇄` mark turns a block back to Claude Code's own shape (`off` holds the blocks turned back); a press on the file's name opens the diff overlay on that file.
+- `bash_look`, `bash_read`, `bash_got`: when a block on the active local tab matches no known edit, a thread reads the transcript (`bashdiff::Reader`) after `SETTLE` (400 ms, Claude Code writes the record after the hook), up to `TRIES` (4) times until something new comes; a changed screen starts the count again. One read per tab at a time. The patches join the hooks' in `TabPatches::list`.
 - `inline_copy`: a selection crossing a redrawn block copies, on the block's rows, the side the drag is on, as whole lines (no line numbers, no dim line, an empty side row gives nothing); other rows as usual.
 
 ### `crates/haetty-gui/src/app_last.rs`
@@ -409,6 +410,10 @@ The notice for an unfocused window that a tab waits or asks (decision 9 (a), 202
 - `Lifetime`: the icon's life as a value. `show(now)` is true when the icon must be added (false when one is shown: its balloon is renewed and the 8 s start again), `clear()` is true when there was one, `expire(now)` is true once `SHOWN_FOR` (8 s, as Linux's `--expire-time`) has passed, `next()` is the instant `Win::tick` wakes for.
 - `Tray` (Windows): `Tray::new(&Window)` takes the window's `HWND`; `show` adds the icon (`NIM_ADD`, `NIF_ICON | NIF_TIP`, the embedded icon resource 1, else `IDI_APPLICATION`) and sets the balloon (`NIM_MODIFY`, `NIF_INFO`, `NIIF_INFO | NIIF_RESPECT_QUIET_TIME`); `clear` is `NIM_DELETE`. No callback message: winit owns the window procedure, so a click on the balloon does nothing and the icon is removed by haetty's own three ends: the 8 s `tick`, `Focused(true)` (`Win::balloon_clear`), and `Drop` (the field comes before `window` in `Win`, so the icon goes before the window). An add or modify that fails is logged at debug and leaves no icon.
 - No new crate: `windows-sys` features `Win32_UI_Shell`, `Win32_UI_WindowsAndMessaging`, `Win32_System_LibraryLoader` (`Cargo.lock` is unchanged).
+
+### `crates/haetty-gui/src/bashdiff.rs`
+
+The edits Bash commands made, from a local tab's transcript (DESIGN.md §2.5), no window. `Reader::read` reads what was added since the last call with `paneltail`'s `Cursor` (complete lines only; the first call starts at most `READ_CAP`, 4 MiB, before the end) and keeps the newest 64 patches of `haetty_cc::patch::of_transcript`. True when there are new ones. Its `Debug` prints only the count, since a `UserEvent` can be logged.
 
 ### `crates/haetty-gui/src/bridges.rs`
 

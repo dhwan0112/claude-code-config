@@ -163,6 +163,7 @@ The orchestrator's pieces that the daemon, the GUI, the CLI and the boundary tes
 A session's edits in the shape Claude Code draws them, for the inline diff (stage PD, `docs/DESIGN.md` §2.5): the PostToolUse `structuredPatch` of Edit and Write, and before it, while the tool waits (a permission question), the hunks of the PreToolUse snapshot against the tool input. Files that look secret are left out, as for the edit snapshot.
 
 - `KEEP` (64) patches per session, the newest.
+- `of_transcript(line)`: the edits of a Bash command in one line of the transcript (`toolUseResult.bashEditDiff`, seen with Claude Code 2.1.358; the PostToolUse hook does not carry it). One `WirePatch` per file, id `TOOL_USE_ID#N`, `turn` 0. Nothing unless `screened` is false, for a file that looks secret, or for a hunk with no old or no new lines (a new or a deleted file).
 - `hunks_of`: three lines of context, a tab as two spaces. A new file has none (Claude Code shows its content, not a diff).
 - `Span` is a range of characters, end excluded. `changed_words` gives the ranges of both texts, in characters, that a word diff marks as changed (the deeper tint of a changed line).
 - `WirePatch.turn` (stage DF3): the count of `Stop` and `StopFailure` events `Patches` has seen when the edit first arrived, the same count as `ClaudeInfo.turns` (a test feeds both through `state::Claude`). A turn's edits are those with `turn` equal to `turns` while Claude Code is busy, `turns - 1` once it stopped.
