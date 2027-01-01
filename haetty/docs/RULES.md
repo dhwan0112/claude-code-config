@@ -256,5 +256,5 @@ Enforcement names: the gate = `scripts/gate.sh`; check-range = `tools/check-rang
 
 ## Rules without an enforcement
 
-Rows whose enforcement is `none` (a person or a session has to remember them; a note in the row says what covers a part, if anything; counted by script, the rows whose enforcement cell begins with `none`, as `rules_summary` in `crates/haetty-cc/src/lessons.rs` does; row 52 was deleted 2026-12-20, so the numbers have a gap): 77 of 179.
+Rows whose enforcement is `none` (a person or a session has to remember them; a note in the row says what covers a part, if anything; counted by script, the rows whose enforcement cell begins with `none`, as `rules_summary` in `crates/haetty-cc/src/lessons.rs` does; row 52 was deleted 2026-12-20, so the numbers have a gap): 77 of 180.
 #4, #6, #8, #10, #18, #23, #24, #29, #30, #31, #32, #34, #35, #36, #37, #38, #41, #42, #44, #45, #47, #49, #50, #51, #53, #54, #55, #57, #59, #60, #62, #63, #66, #67, #68, #70, #72, #74, #75, #76, #77, #80, #82, #83, #84, #87, #89, #90, #92, #94, #97, #98, #99, #100, #101, #102, #103, #106, #107, #108, #109, #111, #112, #115, #116, #117, #118, #121, #122, #127, #129, #130, #131, #132, #135, #161, #177
