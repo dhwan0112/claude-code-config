@@ -35,9 +35,10 @@ server takes `--tasks` or `--orch`, not both: the design does not say, and two s
   and `accept auto` to be asked for. An item of grade plan waits for the approval too.
 - The design names one more exception to the read-only test (`orch_add`). There are two, since `orch_pause` writes too.
 - No tool lifts a pause, approves or changes the order; a test holds the list of tools and the queue's state to that.
+  `priority` is refused, because an approved item with a higher one starts before the person's own (`pick.rs`).
 - `orch_pause` leaves a pause that is there. The queue itself would let a pause of the same grade replace it.
 
-## The window
+## Choices made in the window
 
 - Workers: an item without a task gets a line only when it needs the person. The words come before the title, as in a
   held worker's line, so that a title from outside cannot pass for them. A click shows the command to use.

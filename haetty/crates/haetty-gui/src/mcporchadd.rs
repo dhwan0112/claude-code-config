@@ -18,7 +18,7 @@ pub const ADD: Tool = Tool {
     name: "orch_add",
     about:
         "Propose an item for haetty's work queue in a listed repository. It never starts before the person approves it.",
-    schema: r#"{"type":"object","properties":{"repo":{"type":"string","description":"a repository the person listed"},"brief":{"type":"string","description":"what to do and when it is done, as text, at most 16 KiB"},"title":{"type":"string","description":"default: the brief's first line"},"base":{"type":"string","description":"a branch, or @qN for the branch of item qN (default: the repository's current branch)"},"after":{"type":"string","description":"items that must be done first: qN,qN"},"needs":{"type":"string","description":"resources: NAME or NAME:N, comma-separated"},"priority":{"type":"integer"},"start":{"type":"string","enum":["held","run"],"description":"default held; run needs grade plan"},"accept":{"type":"string","enum":["review","auto"],"description":"default review; auto needs grade plan"}},"required":["repo","brief"]}"#,
+    schema: r#"{"type":"object","properties":{"repo":{"type":"string","description":"a repository the person listed"},"brief":{"type":"string","description":"what to do and when it is done, as text, at most 16 KiB"},"title":{"type":"string","description":"default: the brief's first line"},"base":{"type":"string","description":"a branch, or @qN for the branch of item qN (default: the repository's current branch)"},"after":{"type":"string","description":"items that must be done first: qN,qN"},"needs":{"type":"string","description":"resources: NAME or NAME:N, comma-separated"},"start":{"type":"string","enum":["held","run"],"description":"default held; run needs grade plan"},"accept":{"type":"string","enum":["review","auto"],"description":"default review; auto needs grade plan"}},"required":["repo","brief"]}"#,
 };
 
 pub const PAUSE: Tool = Tool {
@@ -80,9 +80,8 @@ fn spec_of(a: &Json, by: &Actor, repos: &[String]) -> Result<Spec, String> {
     for need in opt_str(a, "needs")?.unwrap_or_default().split(',').map(str::trim).filter(|n| !n.is_empty()) {
         args.extend(["--needs".to_string(), need.to_string()]);
     }
-    match a.get("priority") {
-        None | Some(Json::Null) => {}
-        Some(n) => args.extend(["--priority".to_string(), n.to_string()]),
+    if !matches!(a.get("priority"), None | Some(Json::Null)) {
+        return Err("priority is the person's: haetty orch edit qN --priority N".into());
     }
     let first_line = |e: String| e.lines().next().unwrap_or_default().trim_start_matches("haetty orch: ").to_string();
     let (mut f, _) = orchcli::parse_fields(&args, false).map_err(first_line)?;
@@ -198,14 +197,14 @@ mod tests {
     #[test]
     fn a_proposal_is_held_reviewed_and_waits_for_the_person() {
         let Some(p) = place("add") else { return };
-        let out = p.ask("orch_add", r##"{"repo":REPO,"brief":"# Fix it\nall of it","needs":"heavy:2","priority":3}"##);
+        let out = p.ask("orch_add", r##"{"repo":REPO,"brief":"# Fix it\nall of it","needs":"heavy:2"}"##);
         let j = Json::parse(&out.unwrap()).unwrap();
         assert_eq!(j.get("id").and_then(Json::str), Some("q1"));
         assert_eq!(j.get("approved").and_then(Json::bool), Some(false));
         let s = p.state();
         let i = s.item(ItemId(1)).unwrap();
         assert_eq!((i.by.as_str(), i.by_grade, i.approved), ("mcp-bot", Grade::Propose, false));
-        assert_eq!((i.spec.start, i.spec.accept, i.spec.priority), (StartMode::Held, Accept::Review, 3));
+        assert_eq!((i.spec.start, i.spec.accept, i.spec.priority), (StartMode::Held, Accept::Review, 0));
         assert_eq!((i.spec.title.as_str(), i.spec.brief.as_str()), ("Fix it", ""));
         assert_eq!(i.spec.brief_text, "# Fix it\nall of it");
         assert_eq!((i.spec.needs[0].resource.as_str(), i.spec.needs[0].units), ("heavy", 2));
@@ -251,7 +250,7 @@ mod tests {
             (r#"{"repo":REPO,"brief":"b","title":" "}"#.to_string(), "title must not be empty"),
             (r#"{"repo":REPO,"brief":"b","after":"x"}"#.to_string(), "is not an item"),
             (r#"{"repo":REPO,"brief":"b","needs":"a b"}"#.to_string(), "resource name"),
-            (r#"{"repo":REPO,"brief":"b","priority":"high"}"#.to_string(), "a whole number"),
+            (r#"{"repo":REPO,"brief":"b","priority":1}"#.to_string(), "priority is the person's"),
             (r#"{"repo":REPO,"brief":"b","start":"now"}"#.to_string(), "start is held or run"),
         ] {
             let e = p.ask("orch_add", &args).unwrap_err();

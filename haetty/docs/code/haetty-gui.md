@@ -1200,10 +1200,10 @@ Tests check: argument parsing of `wait`, `run`, `log`, `--version`; `--tab-max-w
 
 `haetty mcp` (stage P5, DESIGN.md §6.1): a Model Context Protocol server on standard input and output, JSON-RPC 2.0 written by hand, one message per line.
 
-- Every tool only reads: the tabs that allow observing, a tab's screen, the event log, a wait for one condition, the worker and agent tables, the saved run logs.
+- Every tool but the named exceptions of `--tasks` and `--orch` (`writes`: `task_new`, `orch_add`, `orch_pause`; their `readOnlyHint` is false) only reads: the tabs that allow observing, a tab's screen, the event log, a wait for one condition, the worker and agent tables, the saved run logs.
 - It talks to the daemon only through `ObserverClient` (role Observe) and never starts a daemon.
 - A tab whose observing is off does not exist for it (`observable_sessions`): it is in no list and its id is answered like an unknown one. `worker_rows` leaves out a task whose session cannot be seen, so the reduced list cannot tell "observing off" from "session gone".
-- No tool types into a tab or answers a permission question; none makes a task unless the server was started with `--tasks NAME` (`mcptask.rs`: `tools/list` and `tools/call` then include `task_new`, whose `readOnlyHint` is false, and `initialize`'s instructions say so).
+- No tool types into a tab or answers a permission question; none makes a task unless the server was started with `--tasks NAME`, and none touches the work queue unless it was started with `--orch NAME` (`mcporch.rs`, `mcporchadd.rs`) (`mcptask.rs`: `tools/list` and `tools/call` then include `task_new`, whose `readOnlyHint` is false, and `initialize`'s instructions say so).
 - `PROTOCOLS` lists the protocol versions it speaks, newest first.
 - `serve` reads until input ends. Each tool call runs on its own thread, so a long wait does not hold back a ping or another call. At the end, calls still running get `LAST_CALLS` (2 s) to answer. A call the client cancelled has its answer dropped; the server does not exit before every started call is answered or dropped (`Calls::finish`, `Calls::answered`).
 - A UTF-8 byte order mark before the first message is accepted (`BYTE_ORDER_MARK`): Windows PowerShell's pipeline puts it there once `$OutputEncoding` is UTF-8, and so do files saved by Notepad or PowerShell 5.1.
@@ -1282,7 +1282,7 @@ every write.
 - The actor is `mcp-NAME`, so no NAME can pass for `person`, `runner` or a Claude Code tab (`llm-...`). Its grade is
   propose, or plan with `mcp-orch.NAME = plan`, read from the config at each call.
 - `add`: the checks come before anything is made; `mcptask::listed` and `plain_brief` are those of `task_new`, and the
-  other fields go through `orchcli::parse_fields`. `MAX_PROPOSALS` is counted under the queue's lock.
+  other fields go through `orchcli::parse_fields`. `priority` is refused: `pick.rs` starts a higher one first. `MAX_PROPOSALS` is counted under the queue's lock.
 - `pause` writes nothing over a pause that is there, also one of its own grade, which the queue would let it replace. The
   word `stop` as a reason is refused: it would make the pause a stop.
 - A test checks that the source names the two operations `Add` and `Pause` and no other.

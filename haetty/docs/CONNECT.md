@@ -292,7 +292,7 @@ The same server plus five tools for haetty's work queue (`haetty orch`) on this 
 | `orch_list` | none | the items as `haetty orch list --json` prints them, without `brief`, `brief_text` and `host` |
 | `orch_decisions` | none | `haetty orch decisions --json`: what waits for the person |
 | `orch_wait` | `item` (`qN` or `any`), `until` (statuses, comma-separated), `timeout` (default 60 s, at most 600) | `{"met","line"}` |
-| `orch_add` | `repo`, `brief`; optional `title`, `base`, `after`, `needs`, `priority`, `start`, `accept` | the new item; `approved` is always `false` |
+| `orch_add` | `repo`, `brief`; optional `title`, `base`, `after`, `needs`, `start`, `accept` | the new item; `approved` is always `false` |
 | `orch_pause` | optional `reason` (at most 200 characters) | `{"paused","by","already"}` |
 
 - With `orch = off` each of them answers `orch is off (config: orch = on)`, reads nothing and makes nothing.
@@ -304,6 +304,8 @@ The same server plus five tools for haetty's work queue (`haetty orch`) on this 
   has `mcp-orch.NAME = plan`.
 - `orch_pause` stops new starts. When the queue is paused already, it changes nothing and says who paused it. No tool
   lifts a pause, approves, accepts, edits or cancels.
+- No tool changes the order: `orch_add` refuses `priority`, since an item with a higher one would start before yours once
+  you approve it. `haetty orch edit qN --priority N` is yours.
 - A title, a repository's path and the reason an item stopped are shown; the text of a brief and its file's path are not.
 - The ssh rule of `--tasks` holds here too: it refuses to serve an ssh login that moved the settings or the daemon.
 
