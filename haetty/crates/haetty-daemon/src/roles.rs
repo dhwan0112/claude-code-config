@@ -155,6 +155,7 @@ impl Daemon {
             ClientMsg::Close { session } => self.drop_session(&session),
             ClientMsg::Hook { session, event, json, ts_ms, snapshot } => {
                 if let Some(sid) = session.as_deref() {
+                    self.hook_time(sid, ts_ms);
                     self.note_mode(sid, &json.0);
                 }
                 let before = session.as_deref().and_then(|sid| self.turn_of(sid));
@@ -165,6 +166,7 @@ impl Daemon {
                 }
             }
             ClientMsg::ClaudeArgs { session, args } => {
+                self.claude_reported(c, &session);
                 let Some(s) = self.sessions.get_mut(&session).filter(|s| s.proxy) else { return };
                 s.launch_args = args.0;
                 if let Some(cl) = s.claude.as_mut() {
@@ -339,6 +341,13 @@ impl Daemon {
         {
             self.event("attention", &session, &[("event", "person_input"), ("attention", "None")]);
             self.push_claude(&session);
+        }
+        if origin == Some(Origin::Program)
+            && matches!(m, ClientMsg::Paste { .. } | ClientMsg::Write { .. })
+            && self.program_input_refused(&session)
+        {
+            self.denied(c, haetty_cc::orch::NOT_RUNNING);
+            return;
         }
         let Some(s) = self.sessions.get_mut(&session) else {
             self.reply(c, DaemonMsg::NoSession { session });
