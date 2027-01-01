@@ -56,7 +56,7 @@ Self-test of `scripts/test-guard.ps1` under both Windows PowerShell 5.1 (`powers
 
 It writes only in `haetty-test-<its PID>-guard-selftest` in the test folder (`Get-HaettyTestBase`) and removes it. The folder is its own (two self-tests at once do not remove each other's files) and is named like a test process's folder, so the sweep takes what a stopped run left.
 
-Each base must be refused or accepted as stated. It checks:
+Each base must be refused or accepted as stated, also with a `\\?\` or `\\.\` in front (`Get-HaettyTestBase`, which makes no folder, so that a failing case leaves nothing in the real home). It checks:
 
 - the sweep: a kept run with an ended owner (a read-only file inside), one whose owner's PID now belongs to a younger process, and an ended test process's folder go; a live owner's and fresh ones stay;
 - a base over `HAETTY_TEST_TMP_MAX_MB` refuses; a file with three more hard links counts once (600000 bytes stay under a limit of 1 MB), a copy of it with a link of its own counts a second time (over it); a size that cannot be measured (`Add-Type` builds nothing, no handler on the stack) stops the script and does not count as empty;

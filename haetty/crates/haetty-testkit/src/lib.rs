@@ -13,7 +13,22 @@ struct Guard {
 
 static GUARD: OnceLock<Guard> = OnceLock::new();
 
+#[cfg(windows)]
+fn without_device_prefix(p: &Path) -> PathBuf {
+    let text = p.to_string_lossy().replace('/', "\\");
+    let Some(rest) = text.strip_prefix(r"\\?\").or_else(|| text.strip_prefix(r"\\.\")) else {
+        return p.to_path_buf();
+    };
+    match rest.as_bytes() {
+        [drive, b':', b'\\', ..] if drive.is_ascii_alphabetic() => PathBuf::from(rest),
+        [b'u' | b'U', b'n' | b'N', b'c' | b'C', b'\\', ..] => PathBuf::from(format!(r"\\{}", &rest[4..])),
+        _ => p.to_path_buf(),
+    }
+}
+
 fn norm(p: &Path) -> PathBuf {
+    #[cfg(windows)]
+    let p = &without_device_prefix(p);
     let abs = if p.is_absolute() { p.to_path_buf() } else { std::env::current_dir().unwrap_or_default().join(p) };
     let mut out = PathBuf::new();
     for c in abs.components() {
@@ -264,6 +279,25 @@ mod tests {
         assert_eq!(indexed_refusal(&default_base(), &indexed_dirs()), None);
         assert_eq!(indexed_refusal(root(), &indexed_dirs()), None);
         assert!(indexed_dirs().iter().any(|d| inside(Path::new(&std::env::var_os("PUBLIC").unwrap()), d)));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_device_prefix_hides_no_folder_from_the_refusals() {
+        let home = PathBuf::from(r"D:\Homes\someone");
+        let run = Path::new(r"C:\haetty-test\run-1");
+        for prefix in [r"\\?\", r"\\.\", "//?/", "//./"] {
+            let given = |rest: &str| PathBuf::from(format!("{prefix}{rest}"));
+            let users = given(r"C:\Users\someone\tests");
+            assert!(indexed_refusal(&users, &[PathBuf::from(r"C:\Users")]).is_some(), "{} is taken", users.display());
+            let real = given(r"D:\Homes\someone\.claude");
+            let why = refusal(&real, run, std::slice::from_ref(&home))
+                .unwrap_or_else(|| panic!("{} is taken", real.display()));
+            assert!(why.contains("the real"), "{why}");
+            assert_eq!(refusal(&given(r"C:\haetty-test\run-1\a"), run, std::slice::from_ref(&home)), None);
+            assert_eq!(indexed_refusal(&given(r"C:\haetty-test"), &indexed_dirs()), None);
+        }
+        assert!(inside(Path::new(r"\\?\UNC\server\share\a"), Path::new(r"\\server\share")));
     }
 
     #[test]

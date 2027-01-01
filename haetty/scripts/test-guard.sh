@@ -16,6 +16,7 @@ fi
 _haetty_norm() {
   local p=$1 lead=
   if command -v cygpath >/dev/null 2>&1; then
+    [[ $p =~ ^[/\\]{2}[?.][/\\]([A-Za-z]:[/\\].*)$ ]] && p=${BASH_REMATCH[1]}
     p=$(cygpath -m -a "$p" 2>/dev/null) || p=$1
     p=${p,,}
     lead=${p%%/*}; p=${p#*/}

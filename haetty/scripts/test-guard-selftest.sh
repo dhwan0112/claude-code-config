@@ -41,6 +41,10 @@ if command -v cygpath >/dev/null 2>&1; then
     out=$(start "$b"); rc=$?
     [ $rc = 3 ] && grep -q 'Windows Search' <<< "$out" && [ ! -e "$b" ] && ok "a base Windows Search indexes is refused and not made: ${b//\\//}" || bad "indexed base $b" "rc $rc $out"
   done
+  for b in "//?/$SYSTEMDRIVE/Users/haetty-refused" "//./$SYSTEMDRIVE/Users/haetty-refused" "//./$(cygpath -m "$HAETTY_REAL_HOME")/haetty-refused"; do
+    out=$( (HAETTY_TEST_TMP=$b; mkdir() { echo "mkdir $*"; return 1; }; unset HAETTY_RUN; haetty_guard_init HAETTY_TEST_TMP) 2>&1); rc=$?
+    [ $rc = 3 ] && grep -q '(inside)' <<< "$out" && ok "a device prefix hides no folder: $b" || bad "device prefix $b" "rc $rc $out"
+  done
   out=$(PUBLIC=$HAETTY_RUN/public start "$HAETTY_RUN/public/t"); rc=$?
   [ $rc = 3 ] && ok "a public folder somewhere else is refused too" || bad "public folder elsewhere" "rc $rc $out"
 else

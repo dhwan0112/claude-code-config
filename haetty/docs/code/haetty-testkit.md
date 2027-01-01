@@ -12,7 +12,7 @@ Test isolation. A dev-dependency only; never in the binary.
 - The same rules for scripts: `scripts/test-guard.sh` (Linux, Git Bash) and `scripts/test-guard.ps1` (PowerShell).
 
 Functions:
-- `norm`: lexically absolute and normalised (`.`/`..` resolved, no symlink lookups, so paths that do not exist yet work); on Windows lower-cased with `\` separators.
+- `norm`: lexically absolute and normalised (`.`/`..` resolved, no symlink lookups, so paths that do not exist yet work); on Windows lower-cased with `\` separators, and without a `\\?\` or `\\.\` in front of a drive or `UNC`, so that such a path is compared like the plain one.
 - `base_refusal`: `C:foo` and `\foo` are not absolute on Windows either.
 - `indexed_refusal`: on Windows a base in `%SystemDrive%\Users` or in `%PUBLIC%` is refused, because Windows Search adds a rule for every git repository there (`docs/pitfalls.md`). A base that cannot be made is an error; no other folder is tried.
 - `root`: this run's directory (created). `run_dir(name)`: a fresh `<run dir>/<name>` for one test, emptied if it exists.

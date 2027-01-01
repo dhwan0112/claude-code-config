@@ -28,6 +28,12 @@ foreach ($shell in "powershell.exe", "pwsh.exe") {
         $shown = if ($base) { $base } else { "(empty)" }
         if ($got -eq $want) { Write-Host "PASS $shell $want $shown" } else { Write-Host "FAIL $shell $shown -> $got (want $want): $($out.Trim())"; $fail++ }
     }
+    foreach ($c in @("\\?\$env:USERPROFILE\tests", "the real"), @("\\.\$env:USERPROFILE\tests", "the real"), @("\\?\$env:SystemDrive\Users\someone-else\tests", "Windows Search"),
+        @("//?/$env:SystemDrive/Users/someone-else/tests", "Windows Search"), @("\\?\$ok", "TAKEN")) {
+        $env:GUARD_SELFTEST_BASE = $c[0]
+        $out = Invoke-Child $shell "`$ErrorActionPreference='Continue'; . '$guard'; `$env:HAETTY_TEST_TMP=`$env:GUARD_SELFTEST_BASE; try { [void](Get-HaettyTestBase); 'TAKEN' } catch { `"REFUSED `$_`" }"
+        if ($out.Contains($c[1])) { Write-Host "PASS $shell a device prefix changes no answer: $($c[0]) ($($c[1]))" } else { Write-Host "FAIL $shell $($c[0]) (want $($c[1])): $($out.Trim())"; $fail++ }
+    }
     $script = "`$ErrorActionPreference='Continue'; . '$guard'; `$env:HAETTY_TEST_TMP=''; 'DEFAULT [' + (Get-HaettyTestBase) + ']'; `$env:HAETTY_TEST_TMP='$ok'; 'GIVEN [' + (Get-HaettyTestBase) + ']'; `$env:HAETTY_TEST_TMP=`$env:PUBLIC; try { Get-HaettyTestBase } catch { 'WHY ' + `$_ }; `$env:HAETTY_TEST_TMP='$blocked\below'; try { Initialize-HaettyGuard -Name HAETTY_TEST_TMP } catch { 'UNMADE ' + `$_ }"
     $out = Invoke-Child $shell $script
     foreach ($w in @("DEFAULT [$env:SystemDrive\haetty-test]", "the default test folder"), @("GIVEN [$ok]", "a test folder that was given is kept"),

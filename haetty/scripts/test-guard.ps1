@@ -6,6 +6,7 @@ if (-not $env:HAETTY_REAL_PROGRAMFILES) { $env:HAETTY_REAL_PROGRAMFILES = [Envir
 
 function Get-HaettyNormPath([string]$p) {
     if (-not $p) { return "" }
+    $p = $p -replace '^[\\/]{2}[?.][\\/](?=[A-Za-z]:[\\/])', '' -replace '^[\\/]{2}[?.][\\/]UNC[\\/]', '\\'
     [System.IO.Path]::GetFullPath($p).TrimEnd('\', '/').ToLowerInvariant()
 }
 
