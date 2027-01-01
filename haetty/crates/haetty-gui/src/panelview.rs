@@ -212,10 +212,6 @@ impl Content {
             _ => None,
         }
     }
-
-    fn folds_when_empty(&self) -> bool {
-        !matches!(self, Content::Program { .. } | Content::Faulty { .. })
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -324,6 +320,21 @@ pub struct View {
     pub title: String,
     pub hidden: bool,
     pub content: Content,
+    pub mistake: Option<(PanelViewError, usize)>,
+}
+
+impl View {
+    fn built_in(name: &str, title: &str, content: Content) -> View {
+        View { name: name.into(), title: title.into(), hidden: false, content, mistake: None }
+    }
+
+    pub fn mistake_rows(&self) -> u16 {
+        u16::from(self.mistake.is_some())
+    }
+
+    fn folds_when_empty(&self) -> bool {
+        self.mistake.is_none() && !matches!(self.content, Content::Program { .. } | Content::Faulty { .. })
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -344,6 +355,29 @@ pub enum PanelViewError {
     BadBool { name: String, field: Field, value: String },
     ControlCharacter { name: String, field: Field },
     UnknownView { key: &'static str, name: String },
+}
+
+impl PanelViewError {
+    fn hides_the_view(&self) -> bool {
+        match self {
+            PanelViewError::UnknownKind { .. }
+            | PanelViewError::MissingKind { .. }
+            | PanelViewError::BuiltInKind { .. }
+            | PanelViewError::MissingKey { .. }
+            | PanelViewError::EmptyCommand { .. }
+            | PanelViewError::ClaudeCommand { .. }
+            | PanelViewError::BadFile { .. } => true,
+            PanelViewError::NotFromUser { .. }
+            | PanelViewError::UnknownKey { .. }
+            | PanelViewError::UnknownField { .. }
+            | PanelViewError::BadName { .. }
+            | PanelViewError::NotForKind { .. }
+            | PanelViewError::BadNumber { .. }
+            | PanelViewError::BadBool { .. }
+            | PanelViewError::ControlCharacter { .. }
+            | PanelViewError::UnknownView { .. } => false,
+        }
+    }
 }
 
 impl fmt::Display for PanelViewError {
@@ -493,6 +527,17 @@ impl Draft {
         }
     }
 
+    fn drop_refused_looks(&mut self) {
+        for field in &self.refused {
+            match field {
+                Field::Fps => self.fps = None,
+                Field::Title => self.title = None,
+                Field::Hidden => self.hidden = None,
+                Field::Kind | Field::Command | Field::File => {}
+            }
+        }
+    }
+
     fn set(&mut self, field: Field, v: &str) -> Result<(), PanelViewError> {
         let name = || self.name.clone();
         match field.takes() {
@@ -613,10 +658,12 @@ impl Builder {
                 }
             }
             bad.extend(found.iter().cloned());
-            let mut faults = d.faults.iter().map(|(_, e)| e).chain(&found);
-            let content = match (faults.next(), kind) {
-                (Some(first), _) => Content::Faulty { kind, first: first.clone(), more: faults.count() },
-                (None, Some(kind)) => content_of(&d, kind),
+            d.drop_refused_looks();
+            let faults: Vec<&PanelViewError> = d.faults.iter().map(|(_, e)| e).chain(&found).collect();
+            let more = faults.len().saturating_sub(1);
+            let (content, mistake) = match (faults.iter().find(|e| e.hides_the_view()), kind) {
+                (Some(first), _) => (Content::Faulty { kind, first: (*first).clone(), more }, None),
+                (None, Some(kind)) => (content_of(&d, kind), faults.first().map(|e| ((*e).clone(), more))),
                 (None, None) => continue,
             };
             let view = View {
@@ -624,6 +671,7 @@ impl Builder {
                 hidden: d.hidden.unwrap_or(false),
                 name: d.name,
                 content,
+                mistake,
             };
             match base {
                 Some(i) => views[i] = view,
@@ -651,14 +699,9 @@ impl Builder {
 
 fn built_in() -> Vec<View> {
     vec![
-        View { name: "workflow".into(), title: "Workflow".into(), hidden: false, content: Content::Workflow },
-        View { name: "todo".into(), title: "To-do".into(), hidden: false, content: Content::Todo { file: None } },
-        View {
-            name: "diagram".into(),
-            title: "Diagram".into(),
-            hidden: false,
-            content: Content::Diagram { file: None },
-        },
+        View::built_in("workflow", "Workflow", Content::Workflow),
+        View::built_in("todo", "To-do", Content::Todo { file: None }),
+        View::built_in("diagram", "Diagram", Content::Diagram { file: None }),
     ]
 }
 
@@ -871,7 +914,7 @@ impl Panel {
     }
 
     pub fn folded(&self, tab: &TabFold, registry: &Registry) -> Option<bool> {
-        let folds = self.current(registry).is_some_and(|v| v.content.folds_when_empty());
+        let folds = self.current(registry).is_some_and(|v| v.folds_when_empty());
         match self.standing {
             Standing::Folded => Some(true),
             Standing::Open => Some(false),
@@ -927,7 +970,7 @@ impl Panel {
 impl TabFold {
     pub fn first_frame(&mut self, panel: &Panel, registry: &Registry, empty: bool) -> bool {
         if self.auto.is_none() {
-            let folds = panel.current(registry).is_some_and(|v| v.content.folds_when_empty());
+            let folds = panel.current(registry).is_some_and(|v| v.folds_when_empty());
             self.auto = Some(empty && folds);
         }
         panel.folded(self, registry) != Some(false)
@@ -1316,14 +1359,16 @@ mod tests {
         assert_eq!(names(&r), all);
         for name in &all[3..] {
             let v = r.get(name).unwrap();
-            assert!(matches!(v.content, Content::Faulty { .. }), "{v:?}");
-            assert_eq!(v.content.word(), FAULTY_WORD);
+            let works = ["e", "m"].contains(name);
+            assert_eq!(matches!(v.content, Content::Faulty { .. }), !works, "{v:?}");
+            assert_eq!(v.mistake.is_some(), works, "{v:?}");
+            assert_eq!(v.content.word() == FAULTY_WORD, !works, "{v:?}");
         }
         for name in &all[..3] {
             assert!(!matches!(r.get(name).unwrap().content, Content::Faulty { .. }), "{name}");
         }
         let Content::Faulty { first, more, .. } = &r.get("i").unwrap().content else { panic!() };
-        assert_eq!((first, *more), (&number("0"), 2));
+        assert_eq!((first, *more), (&missing("i", Field::Command, Kind::Program), 2));
     }
 
     fn good(field: Field, kind: Kind) -> &'static str {
@@ -1434,30 +1479,60 @@ mod tests {
     }
 
     #[test]
-    fn a_view_with_a_mistake_gives_no_program_and_no_file() {
+    fn a_mistake_in_what_to_show_gives_no_program_and_no_file() {
         let program = [("panel-view.t.kind", "program"), ("panel-view.t.command", "pattern")];
         let file = [("panel-view.t.kind", "todo"), ("panel-view.t.file", "~/a.txt")];
-        assert!(reg(&program).0.get("t").unwrap().content.program().is_some());
-        assert!(reg(&file).0.get("t").unwrap().content.file().is_some());
-        let wrong = [
-            ("panel-view.t.command", " "),
-            ("panel-view.t.fps", "0"),
-            ("panel-view.t.file", "a.txt"),
-            ("panel-view.t.hidden", "maybe"),
-            ("panel-view.t.title", "a\u{7}b"),
-            ("panel-view.t.size", "3"),
-            ("panel-view.t.kind", "movie"),
+        let kind = ("panel-view.t.kind", "movie");
+        let soft = ("panel-view.t.fps", "x");
+        let cases = [
+            (program, ("panel-view.t.command", " ")),
+            (program, ("panel-view.t.command", "claude")),
+            (program, kind),
+            (file, ("panel-view.t.file", "a.txt")),
+            (file, kind),
+        ];
+        for (good, bad) in cases {
+            for lines in [[good[0], good[1], bad, soft], [soft, bad, good[0], good[1]]] {
+                let (r, found) = reg(&lines);
+                let v = r.get("t").unwrap();
+                assert!(found.len() >= 2, "{lines:?}");
+                assert!(v.content.program().is_none() && v.content.file().is_none(), "{lines:?}: {v:?}");
+                let Content::Faulty { first, .. } = &v.content else { panic!("{lines:?}: {v:?}") };
+                assert!(first.hides_the_view() && v.mistake.is_none(), "{lines:?}: {v:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_mistake_in_how_it_shows_leaves_that_key_at_its_default_and_the_view_at_work() {
+        let program = [("panel-view.t.kind", "program"), ("panel-view.t.command", "pattern")];
+        let file = [("panel-view.t.kind", "todo"), ("panel-view.t.file", "~/a.txt")];
+        let soft = [
+            ("panel-view.t.fps", "0", "5"),
+            ("panel-view.t.hidden", "maybe", "true"),
+            ("panel-view.t.title", "a\u{7}b", "T"),
+            ("panel-view.t.size", "3", "3"),
         ];
         for good in [program, file] {
-            for bad in wrong {
-                for lines in [[good[0], good[1], bad], [bad, good[0], good[1]]] {
+            let plain = reg(&good).0.get("t").unwrap().clone();
+            for (key, bad, fine) in soft {
+                for lines in [
+                    vec![good[0], good[1], (key, bad)],
+                    vec![(key, bad), good[0], good[1]],
+                    vec![(key, bad), good[0], good[1], (key, fine)],
+                    vec![(key, fine), good[0], good[1], (key, bad)],
+                ] {
                     let (r, found) = reg(&lines);
-                    let content = &r.get("t").unwrap().content;
+                    let v = r.get("t").unwrap();
                     assert!(!found.is_empty(), "{lines:?}");
-                    assert!(content.program().is_none() && content.file().is_none(), "{lines:?}: {content:?}");
+                    assert_eq!(v.mistake, Some((found[0].clone(), found.len() - 1)), "{lines:?}");
+                    assert_eq!(View { mistake: None, ..v.clone() }, plain, "{lines:?}");
                 }
             }
         }
+        let claude = [("panel-view.t.kind", "todo"), ("panel-view.t.command", "claude")];
+        let v = reg(&claude).0.get("t").unwrap().clone();
+        assert!(v.content.program().is_none() && v.mistake.is_some(), "{v:?}");
     }
 
     #[test]
@@ -1467,8 +1542,8 @@ mod tests {
         let (r, bad) = reg(&[fps, ("panel-view.workflow.hidden", "maybe")]);
         assert_eq!(bad.len(), 2, "{bad:?}");
         assert_eq!(bad[0], unfit("workflow", Field::Fps, Kind::Workflow));
-        let content = &r.get("workflow").unwrap().content;
-        assert!(matches!(content, Content::Faulty { first, more: 1, .. } if *first == bad[0]), "{content:?}");
+        let v = r.get("workflow").unwrap();
+        assert_eq!((&v.content, &v.mistake), (&Content::Workflow, &Some((bad[0].clone(), 1))));
         assert_eq!(reg(&[fps, ("panel-view.workflow.fps", "5")]).1, [unfit("workflow", Field::Fps, Kind::Workflow)]);
         let todo = [("panel-view.t.command", "claude"), ("panel-view.t.kind", "todo")];
         assert_eq!(reg(&todo).1, [unfit("t", Field::Command, Kind::Todo)]);

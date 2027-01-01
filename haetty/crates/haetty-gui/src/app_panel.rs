@@ -474,10 +474,14 @@ impl Win {
         open
     }
 
+    fn panel_body_top(&self) -> usize {
+        1 + usize::from(self.panel.current().map_or(0, View::mistake_rows))
+    }
+
     fn panel_text_room(&self) -> Option<(usize, usize)> {
         let FileText::Lines(l) = self.panel.current_file()? else { return None };
         let (_, n) = self.panel_split(self.panel_area())?;
-        Some((l.len(), n.saturating_sub(1)))
+        Some((l.len(), n.saturating_sub(self.panel_body_top())))
     }
 
     pub(super) fn panel_scroll(&mut self, delta: isize) -> bool {
@@ -667,7 +671,7 @@ impl Win {
 
     fn panel_prog_size(&self) -> Option<(u16, u16)> {
         let (_, n) = self.panel_split(self.panel_area())?;
-        let rows = u16::try_from(n.checked_sub(1)?).ok().filter(|r| *r > 0)?;
+        let rows = u16::try_from(n.checked_sub(self.panel_body_top())?).ok().filter(|r| *r > 0)?;
         let cols = self.panel_cols().saturating_sub(3);
         (cols >= panelprog::MIN_COLS).then_some((cols, rows))
     }
@@ -831,7 +835,7 @@ impl Win {
         }
         let (width, grid_cols, grid_rows) =
             (usize::from(self.panel_cols()), self.grid.cols as usize, self.grid.rows as usize);
-        let (x0, y0) = (grid_cols.saturating_sub(width), usize::from(self.top()) + top_h + 2);
+        let (x0, y0) = (grid_cols.saturating_sub(width), usize::from(self.top()) + top_h + 1 + self.panel_body_top());
         let Some(comp) = self.composed.as_mut() else { return false };
         if (comp.cols as usize, comp.rows as usize) != (grid_cols, grid_rows) || y0 + usize::from(rows) > grid_rows {
             return false;

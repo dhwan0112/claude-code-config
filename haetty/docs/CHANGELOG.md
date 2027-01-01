@@ -2,10 +2,12 @@
 
 ## On the branch `windows/2027-01-01-panel-keys`: a mistake in a panel view's settings shows in the panel
 
-Record `docs/history/2027-01-01-panel-keys.md`. The new dim line waits for the person's look at its pictures.
-- **A view whose `panel-view.NAME.*` lines have a mistake says so in the panel**, in one dim line in place of its
-  content, with `+N` when there are more, and `error` in its title row. Before, a view of your own disappeared from
-  the list, and a built-in one left the line out; only the log said why.
+Record `docs/history/2027-01-01-panel-keys.md`. The person chose the two steps (item 224).
+- **A view whose `panel-view.NAME.*` lines have a mistake says so in the panel**, in one dim line, with `+N` when there
+  are more; before, only the log did. A mistake in what the view shows (`kind`, `command`, `file`) puts the line in
+  place of the content, with `error` in the title row, and nothing is started or read. A mistake in how it shows (`fps`,
+  `hidden`, `title`, an unknown key, a key of another kind) leaves that key at its default and the view at work, with
+  the line as the first line of its content.
 - **"Panel: choose a view" lists every mistake in full** under the views.
 - **The log no longer holds the value of a wrong panel setting**, only the view, the key and the kind of mistake.
 

@@ -921,8 +921,9 @@ verbatim in the normal grey (`Lines::verbatim`: cut at the panel's edge without 
 art stays whole), a To-do view with a file draws `- [ ] text` normal, `- [x] text` dim and every other line as it is
 (count `2 of 6` from the checkbox lines); both start at `Spec.scroll` (clamped), and say `reading the file`, the file's
 problem (`paneltext::Problem::line`) or `the file is empty` in one dim line. A Diagram view without a file says
-`panel-view.diagram.file = PATH names a file`. A view with a mistake, also in a remote tab, is one dim line
-(`Lines::mistake`: `PanelViewError::short`, and `+N` at the right). `count` is the title's count (`2 of 6`, `5 steps`
+`panel-view.diagram.file = PATH names a file`. A mistake, also in a remote tab, is one dim line
+(`Lines::mistake`: `PanelViewError::short`, and `+N` at the right): the whole body of a `Content::Faulty` view, or the
+first body row above the content when `View::mistake` is set. `count` is the title's count (`2 of 6`, `5 steps`
 while folded, `none`, `remote`, `error`). `is_empty` is what the first-frame decision asks. `link_of` / `agent_of_step` give a
 step's agent: an exact link always, an inferred one (equal titles) only while no step of the workflow has an exact one. A
 selected line gets the `›` mark and the normal grey like the sidebar's rows. `assemble` appends the split row (`├` and `─`
@@ -2560,9 +2561,13 @@ window does not use (`Registry::views`, `Panel::standing`, `Panel::placed_rows`,
   `check` derives `NotForKind` and `MissingKey` from it, and the lists of kinds and keys in the full texts come from
   `Kind::ALL` and `Field::ALL`, so a new kind is a row and a `content_of` arm. A key that was written but refused does
   not count as missing too. A built-in view needs no required key.
-- A view with a mistake stays in the list as `Content::Faulty { kind, first, more }`. The window gets a command to run
+- `PanelViewError::hides_the_view` splits the mistakes in two (item 224). One in what the view shows makes it
+  `Content::Faulty { kind, first, more }`, `first` being the first that hides. Any other sets `View::mistake` (the first
+  and how many more), puts that key back to its default even when another line gave it a good value, and leaves the
+  content at work one row lower (`View::mistake_rows`, `Win::panel_body_top`: the program gets one row less).
+  A `Faulty` view stays in the list. The window gets a command to run
   only from `Content::program()` and a file to read only from `Content::file()`, and both are empty for it, a program that was running under that name ends as for a changed kind,
-  and it never folds for being empty. A mistake without a view (`BadName`, `UnknownKey`, `UnknownView` of the order
+  and a view with any mistake never folds for being empty. A mistake without a view (`BadName`, `UnknownKey`, `UnknownView` of the order
   line) is only in `mistakes()`. Each error has three texts: `Display` (full, with the value: the palette), `short(room)`
   (the panel's line, without the view's name; the value only when it fits whole) and `logged()` (view, key and kind of
   mistake; never a value).

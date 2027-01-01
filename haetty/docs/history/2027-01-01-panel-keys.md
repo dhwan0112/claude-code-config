@@ -7,8 +7,11 @@ as recommended"); design/26 §26.2.2 and Q8 name LY8 as one of the first two sta
 
 - `panelview.rs`: `KEYS` says for each kind of view which keys it takes and which it needs. The checks and their errors
   come from it; before, they were conditions in the code.
-- A view with a mistake stays in the list and shows one dim line in place of its content. It starts no program and reads
-  no file. Before, a view of the person's own was dropped, and a built-in one ignored the line; only the log said so.
+- A view with a mistake stays in the list and shows one dim line. A mistake in what it shows (`kind`, `command`, `file`)
+  puts the line in place of the content, and the view starts no program and reads no file. A mistake in how it shows
+  (`fps`, `hidden`, `title`, an unknown key, a key of another kind) leaves that key at its default and the view at work,
+  with the line above its content. The panel's height stays: the content has one row less.
+  Before, a view of the person's own was dropped, and a built-in one ignored the line; only the log said so.
 - The palette's "Panel: choose a view" lists every mistake in full under the views; those rows cannot be chosen.
 - The log has the view, the key and the kind of mistake. On `main` it also has the value as written in the file.
 
@@ -19,14 +22,15 @@ The coordinator's provisional choices, to be shown to the person with the pictur
 - The line in the panel is shorter than design/26 had it: 39 cells fit in a sidebar of 42, 36 beside `+2`. The view's
   name is left out, since the title row has it; the value is there only when it fits whole.
 - No new palette entry "Panel views": "Panel: choose a view" is the same list.
-- A mistake in a built-in view's lines replaces its content too, as design/26 says. One typing mistake therefore hides
-  the to-do list or the workflow until it is corrected. The other form, the content with the dim line above it, is drawn
-  for the person to choose from, not built.
-- The title row says `error` where the count stands.
+- The first build (`4a57d425`) hid the content for every mistake. The person was shown both forms and chose the two steps
+  (item 224, 2027-01-01, "권고대로").
+- The title row says `error` where the count stands, when the content is hidden.
 - A view with a mistake does not count as empty, or it would fold by itself and hide the line.
 
 Mine:
 
+- When a view has mistakes of both steps, the line names the first one that hides the view.
+- A key written twice, once wrong, is at its default, also when the other line is good.
 - A key that was written but refused is not also called missing: an empty `command` in a program view is one mistake,
   not two.
 - All keys that do not fit a view's kind are named, not only the first. A wrong value for such a key is named as not for
@@ -39,10 +43,8 @@ Mine:
   `reference_frames`, until the person approves the pictures, and `every_scene_has_a_windows_frame_or_a_line_in_pw`,
   which passes once the three names are in HANDOFF's PW list (they are, since the commit after `4a57d425`). The second
   test is for Unix only, so the run on Windows below could not show it.
-- Lines that `main` only logged now hide the view and end a program that runs in the panel: a wrong `fps`, `hidden` or
-  `title` or an unknown key beside a good `command`; a relative `file`; a wrong line for a built-in view; a key on two
-  lines of which one is good. A view that uses a key of a newer version shows the error after a return to an older one.
-  Whether such a mistake hides the view or only adds the dim line above its content is the person's choice.
+- Lines that `main` only logged now show, and a few of them hide the view and end a program that runs in it: a wrong
+  `command` or `kind` beside a good one, a relative `file`, a changed `kind` of a built-in view.
 
 ## Known
 

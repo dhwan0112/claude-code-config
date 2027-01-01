@@ -37,6 +37,9 @@ pub struct Spec<'a> {
 }
 
 pub fn is_empty(view: &View, data: Option<&Snap>) -> bool {
+    if view.mistake.is_some() {
+        return false;
+    }
     match (&view.content, data) {
         (Content::Workflow, Some(d)) => d.workflow.steps.is_empty(),
         (Content::Todo { file: None }, Some(d)) => d.todos.is_empty(),
@@ -422,6 +425,9 @@ pub fn rows(s: &Spec, w: usize, n: usize, g: Greys) -> Drawn {
     }
     title(&mut l, s);
     if !s.folded {
+        if let Some((first, more)) = &s.view.mistake {
+            l.mistake(first, *more);
+        }
         match (&s.view.content, s.data, s.remote) {
             (Content::Faulty { first, more, .. }, _, _) => l.mistake(first, *more),
             (Content::Program { .. }, _, _) => program(&mut l, s),
@@ -593,30 +599,54 @@ mod tests {
     }
 
     #[test]
-    fn a_view_with_a_mistake_shows_one_dim_line_instead_of_its_content() {
+    fn a_mistake_is_one_dim_line_in_place_of_the_content_or_above_it() {
         let d = snap(vec![step("1", "a", Status::Active, &[], None, false)]);
         let read = |lines: &[(&str, &str)]| {
             crate::panelview::parse(&crate::panelview::UserFile::of(lines)).get("workflow").cloned().unwrap()
         };
-        let one = read(&[("panel-view.workflow.hidden", "maybe")]);
-        let (drawn, hits) = rows_of(&spec(&one, Some(&d), false), 42, 5);
+        let (drawn, plain_hits) = rows_of(&spec(&view("workflow"), Some(&d), false), 42, 5);
+        let plain = text(&drawn);
+        let soft = read(&[("panel-view.workflow.hidden", "maybe")]);
+        let (drawn, hits) = rows_of(&spec(&soft, Some(&d), false), 42, 5);
         let t = text(&drawn);
-        assert!(t[0].starts_with("│ Workflow  error ─"), "{}", t[0]);
-        assert_eq!(&t[1..], ["│ hidden is true or false, not \"maybe\"", "│", "│", "│"]);
-        assert_eq!(hits, [(0, Hit::Panel)]);
+        assert_eq!(t.len(), plain.len(), "the height stays");
+        assert_eq!(t[0], plain[0], "the title row stays");
+        assert_eq!(t[1], "│ hidden is true or false, not \"maybe\"");
+        assert_eq!(t[2..], plain[1..4], "the content starts one row lower");
+        let lower: Vec<_> = plain_hits.into_iter().map(|(y, h)| (y + usize::from(h != Hit::Panel), h)).collect();
+        assert_eq!(hits, lower, "a click still finds its step");
+        assert!(hits.iter().any(|(_, h)| *h == Hit::Step("1".into())), "{hits:?}");
         let g = greys();
         assert!(drawn[1][2..].iter().filter(|c| !c.text.trim().is_empty()).all(|c| c.fg == Some(g.dim)));
         let three = read(&[
             ("panel-view.workflow.hidden", "perhaps"),
             ("panel-view.workflow.size", "3"),
-            ("panel-view.workflow.file", "~/a"),
+            ("panel-view.workflow.kind", "program"),
         ]);
-        let t = text(&rows_of(&spec(&three, Some(&d), false), 42, 5).0);
-        assert_eq!(t[1], format!("│ {:<36} +2", "hidden is true or false"));
-        let mut remote = spec(&one, Some(&d), false);
+        let (drawn, hits) = rows_of(&spec(&three, Some(&d), false), 42, 5);
+        let t = text(&drawn);
+        assert!(t[0].starts_with("│ Workflow  error ─"), "{}", t[0]);
+        assert_eq!(t[1], format!("│ {:<36} +2", "kind cannot change: it is built in"));
+        assert_eq!(t[2..], ["│", "│", "│"]);
+        assert_eq!(hits, [(0, Hit::Panel)]);
+        let mut remote = spec(&soft, Some(&d), false);
         remote.remote = true;
-        assert_eq!(text(&rows_of(&remote, 42, 5).0)[1], "│ hidden is true or false, not \"maybe\"");
-        assert!(!is_empty(&one, Some(&d)) && !is_empty(&one, None));
+        let t = text(&rows_of(&remote, 42, 5).0);
+        assert_eq!(t[1..3], ["│ hidden is true or false, not \"maybe\"", "│ remote: not shown"]);
+        for v in [&soft, &three] {
+            assert!(!is_empty(v, Some(&d)) && !is_empty(v, None));
+        }
+    }
+
+    #[test]
+    fn a_program_runs_below_the_line_of_its_mistake() {
+        let lines = [("panel-view.p.kind", "program"), ("panel-view.p.command", "pattern"), ("panel-view.p.fps", "x")];
+        let v = crate::panelview::parse(&crate::panelview::UserFile::of(&lines)).get("p").cloned().unwrap();
+        assert_eq!(v.mistake_rows(), 1);
+        let snap = screen(&["hello", "world"]);
+        let draw = ProgDraw { screen: Some(&snap), notice: None, dimmed: false };
+        let t = text(&rows_of(&program_spec(&v, draw), 42, 4).0);
+        assert_eq!(t[1..], ["│ fps is a number from 1 to 30, not \"x\"", "│ hello", "│ world"]);
     }
 
     #[test]

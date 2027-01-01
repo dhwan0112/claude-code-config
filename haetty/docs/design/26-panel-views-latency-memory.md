@@ -131,10 +131,11 @@ Errors are values (`PanelViewError`, `Display`), collected as a list; how the sc
    that is not a regular file at read time (checked on the reader thread with `metadata`, not at parse time), a file
    over its cap is cut and says so, a missing file is `file not found`, not an error of the config.
 5. **What is refused, and where it shows.** Refusals at parse time (the `PanelViewError` list: unknown key,
-   wrong-kind key, bad number, relative path, `claude` command) keep that view in the registry as an error that shows
-   its line and does nothing else, and leave every other view working. Read-time problems (`file not found`, `not a regular file`, `cut at 1 MiB`) belong to the view.
+   wrong-kind key, bad number, relative path, `claude` command) keep that view in the registry with its line, and
+   leave every other view working. A mistake in `kind`, `command` or `file` stops the view; any other leaves it at
+   work (the person's choice of 2027-01-01, item 224). Read-time problems (`file not found`, `not a regular file`, `cut at 1 MiB`) belong to the view.
 6. **How an error shows: one dim line.** When the chosen view has a parse error, the panel's body is that one dim
-   line, short enough for the width, without the view's name (the title row has it): `lines is a number from 1 to 200`,
+   line, or has it above the content when the view still works, short enough for the width, without the view's name (the title row has it): `lines is a number from 1 to 200`,
    the value (`, not "x"`) only when it fits whole, and, if more exist, a dim `+2` at its right; a read problem is one dim line in place of the content. Nothing
    pops up, nothing blinks, nothing is coloured, the error never changes the fold or the height, and the line is not
    written to the log beyond `panel view NAME: refused (key)`. The palette entry "Panel: choose a view" lists every parse
