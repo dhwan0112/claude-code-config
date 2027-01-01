@@ -68,7 +68,7 @@ impl Win {
 
     fn transfer_tool_word(&self, host: &str) -> String {
         let shell = transfer::shell_of(&self.cfg, host);
-        let here = transfer::rsync_here(crate::hosts::on_path("rsync"));
+        let here = transferrun::rsync_here();
         match transfer::known_before_check(self.cfg.transfer_tool, here, shell) {
             Some(t) => t.name().into(),
             None => "rsync or scp".into(),
@@ -252,7 +252,7 @@ impl Win {
         }
         let id = self.transfers.next;
         self.transfers.next += 1;
-        let here = transfer::rsync_here(crate::hosts::on_path("rsync"));
+        let here = transferrun::rsync_here();
         let tool = transfer::known_before_check(self.cfg.transfer_tool, here, shell);
         let plan = Plan {
             dir,
@@ -535,7 +535,7 @@ impl Win {
             Ok(a) => a,
             Err(e) => return self.transfer_fail(id, e, true),
         };
-        let local_rsync = transfer::rsync_here(crate::hosts::on_path("rsync"));
+        let local_rsync = transferrun::rsync_here();
         let setting = self.cfg.transfer_tool;
         let Some(p) = self.transfers.plans.get_mut(&id) else { return };
         p.plan.tool = transfer::choose(setting, local_rsync, p.plan.shell, answer.rsync);

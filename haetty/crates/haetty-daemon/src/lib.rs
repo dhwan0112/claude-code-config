@@ -14,6 +14,7 @@ mod queries;
 mod roles;
 #[cfg(test)]
 mod roles_view;
+mod sudo;
 pub mod tailnet;
 
 pub use messages::{HostPolicy, Policy};
@@ -43,6 +44,7 @@ pub struct Config {
     pub health_every: Duration,
 }
 
+const END_MISSED_CLOSE: Duration = Duration::from_secs(6);
 pub const HEALTH_EVERY: Duration = health::EVERY;
 pub const CANNOT_START: &str = "cannot start ";
 
@@ -147,6 +149,7 @@ struct Sess {
     claude_mode: Option<String>,
     opencode_session: Option<String>,
     program_misses: u8,
+    agy_absent_ms: Option<u64>,
     spawn_args: Vec<String>,
     signals: haetty_cc::correct::Signals,
     mark_turns: u32,
@@ -402,6 +405,7 @@ pub fn run_gated(
         desk_input: desktop::DeskInput::new(&cfg.state_dir),
         #[cfg(test)]
         routes: HashMap::new(),
+        sudo: sudo::Sudo::default(),
     };
     d.event("daemon_start", "", &[("pid", &std::process::id().to_string())]);
     d.run(rx, cfg.idle_exit);
@@ -551,11 +555,11 @@ fn tailnet_write_within() -> Duration {
 }
 
 fn process_folder(pid: u32) -> Option<String> {
-    if cfg!(target_os = "linux") {
-        std::fs::read_link(format!("/proc/{pid}/cwd")).ok().map(|p| p.to_string_lossy().into_owned())
-    } else {
-        None
-    }
+    #[cfg(target_os = "macos")]
+    let folder = haetty_pty::macproc::folder(pid);
+    #[cfg(not(target_os = "macos"))]
+    let folder = cfg!(target_os = "linux").then(|| std::fs::read_link(format!("/proc/{pid}/cwd"))).and_then(Result::ok);
+    folder.map(|p| p.to_string_lossy().into_owned())
 }
 
 fn session_folder(s: &Sess) -> String {
@@ -602,6 +606,7 @@ struct Daemon {
     desk_input: desktop::DeskInput,
     #[cfg(test)]
     routes: HashMap<SessionId, handover::Route>,
+    sudo: sudo::Sudo,
 }
 
 impl Daemon {
@@ -610,6 +615,9 @@ impl Daemon {
         loop {
             let busy = self.occupied();
             let mut wait = self.next_health.saturating_duration_since(Instant::now());
+            if let Some(t) = self.sudo.next_deadline() {
+                wait = wait.min(t.saturating_duration_since(Instant::now()));
+            }
             let watching = self.watching_programs();
             if watching {
                 wait = wait.min(self.next_watch.saturating_duration_since(Instant::now()));
@@ -629,6 +637,7 @@ impl Daemon {
                 Err(crossbeam_channel::RecvTimeoutError::Timeout) => {}
                 Err(_) => return,
             }
+            self.sudo_tick(Instant::now());
             if watching && Instant::now() >= self.next_watch {
                 self.watch_programs();
                 self.next_watch = Instant::now() + programs::WATCH_EVERY;
@@ -799,6 +808,7 @@ impl Daemon {
                     let _ = self.cancel_message(ask, "asker_gone");
                 }
                 self.relay_gone(id);
+                self.sudo_client_gone(id);
             }
             Ev::Msg(id, m) => {
                 self.message(id, m);
@@ -1703,6 +1713,7 @@ impl Daemon {
         let mut cfg = SessionConfig::new(cmd);
         cfg.size = GridSize::from(spec.size);
         cfg.pty.conpty_dir = Some(self.conpty_dir.clone());
+        cfg.pty.end_missed_close = Some(END_MISSED_CLOSE);
         cfg.scrollback_limit = spec.scrollback_limit as usize;
         cfg.program_status = spec.program_status;
         cfg.default_fg = from_rgb(spec.default_fg);
@@ -1779,6 +1790,7 @@ impl Daemon {
             claude_mode: None,
             opencode_session: None,
             program_misses: 0,
+            agy_absent_ms: None,
             codex_turn: haetty_cc::programs::codex::CodexTurn::default(),
             agy_cli: None,
             activity: Default::default(),
@@ -1887,6 +1899,7 @@ impl Daemon {
                 self.log_latency(session, f);
             }
             self.event("session_closed", session, &[]);
+            self.sudo_session_gone(session);
             self.queries.forget(session);
             for cl in self.clients.values_mut() {
                 if cl.subs.remove(session).is_some() {
@@ -2019,6 +2032,8 @@ fn msg_name(m: &ClientMsg) -> &'static str {
         ClientMsg::DesktopPointer(_) => "DesktopPointer",
         ClientMsg::DesktopButton(_) => "DesktopButton",
         ClientMsg::DesktopWheel(_) => "DesktopWheel",
+        ClientMsg::SudoRequest { .. } => "SudoRequest",
+        ClientMsg::SudoAnswer { .. } => "SudoAnswer",
     }
 }
 
@@ -2187,6 +2202,20 @@ mod proxy_folder_tests {
         assert_eq!(std::fs::read(&dst).unwrap(), b"console program v2", "an older one is replaced");
         place_console(&src, &dst, |_, _| panic!("a file with the same bytes is not made again")).unwrap();
         haetty_testkit::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod close_tests {
+    use super::*;
+
+    #[test]
+    fn a_daemon_whose_last_tab_held_nothing_ends_later_than_what_missed_that_tab_s_close() {
+        let src = include_str!("lib.rs");
+        let default = &src[src.find("pub fn default_for_user(").unwrap()..];
+        let idle = default.split("idle_exit: Some(Duration::from_secs(").nth(1).unwrap();
+        let idle = Duration::from_secs(idle.split(')').next().unwrap().parse().unwrap());
+        assert!(idle >= END_MISSED_CLOSE + Duration::from_secs(3), "{idle:?} against {END_MISSED_CLOSE:?}");
     }
 }
 

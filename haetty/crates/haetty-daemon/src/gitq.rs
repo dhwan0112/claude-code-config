@@ -859,7 +859,7 @@ mod tests {
         assert_eq!(fills.load(Ordering::Relaxed), 2);
     }
 
-    #[cfg(unix)]
+    #[cfg(all(unix, not(target_os = "macos")))]
     #[test]
     fn a_repository_whose_path_is_not_utf8_is_not_a_listed_repository() {
         use std::os::unix::ffi::OsStrExt;

@@ -2,7 +2,9 @@ import json, os, subprocess, sys, termios, threading, time, tty
 
 BIN, DIR, FILE = sys.argv[1:4]
 DEL, INS = "\x1b[48;2;61;1;0m", "\x1b[48;2;2;40;0m"
-base = {"session_id": "5b2c9e0d-1a3f-4c6b-9d8e-7f6a5b4c3d2e", "cwd": os.path.dirname(FILE)}
+TRANSCRIPT = os.path.join(DIR, "claude", "projects", "-work", "transcript.jsonl")
+os.makedirs(os.path.dirname(TRANSCRIPT), exist_ok=True)
+base = {"session_id": "5b2c9e0d-1a3f-4c6b-9d8e-7f6a5b4c3d2e", "cwd": os.path.dirname(FILE), "transcript_path": TRANSCRIPT}
 got = 0
 tty.setraw(0)
 
@@ -76,4 +78,21 @@ block("a.py", 8, L2)
 out("\n")
 wait("step3")
 edit("t2", "    # add two numbers\n", "    # add two numbers, then return them\n", L2, 8)
+wait("step4")
+L3 = [" import math", " ", "-SCALE = 10", "+SCALE = 20", " ", " "]
+text = open(FILE).read()
+open(FILE, "w").write(text.replace("SCALE = 10", "SCALE = 20"))
+command = {"tool_name": "Bash", "tool_use_id": "t3", "tool_input": {"command": "sed -i s/10/20/ a.py"}}
+hook("PreToolUse", command)
+hook("PostToolUse", {**command, "tool_response": {"stdout": "", "stderr": "", "interrupted": False}})
+block("a.py", 3, L3)
+out("\n")
+wait("step5")
+hunks = [{"oldStart": 3, "oldLines": 5, "newStart": 3, "newLines": 5, "lines": L3}]
+result = {"stdout": "", "bashEditDiff": {"files": [{"filePath": FILE, "hunks": hunks}], "moreFiles": 0, "screened": False}}
+line = json.dumps({"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t3"}]}, "toolUseResult": result})
+with open(TRANSCRIPT, "a") as f:
+    f.write(line + "\n")
+wait("step6")
+out("\x1b]0;done\x07Done.\n")
 wait("stop")

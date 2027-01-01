@@ -507,6 +507,44 @@ fn a_claude_tab_keeps_its_own_state_and_stores_no_program_mark() {
 const CODEX: ProgramKind = ProgramKind::Codex;
 
 #[test]
+fn an_agy_osc_record_counts_only_in_a_tab_that_runs_agy_and_goes_when_agy_ends() {
+    let dir = tmp("agy-osc");
+    let ep = start(&dir);
+    let gui = Client::connect(&ep, Role::Control, "gui").unwrap();
+    let record = os(
+        r"printf '\033]7501;state=working:app=antigravity\007'; echo sent",
+        r#"[Console]::Write("$([char]27)]7501;state=working:app=antigravity$([char]7)"); 'sent'"#,
+    );
+    let with_agy = os(
+        "'AGY' & p=$!; (while :; do RECORD; sleep 1; done) & l=$!; read a; kill $l $p; sleep 60",
+        "$p = Start-Process -FilePath 'AGY' -NoNewWindow -PassThru; \
+         while (-not [Console]::KeyAvailable) { RECORD; Start-Sleep 1 }; \
+         [void][Console]::ReadLine(); $p.Kill(); Start-Sleep 60",
+    );
+    let tab = |script: String| {
+        let mut sp = spec(&script);
+        sp.program_status = true;
+        let id = gui.create(sp).unwrap();
+        let s = gui.attach(&id, None).unwrap();
+        wait_text(&s, "sent");
+        (id, s)
+    };
+    let (without, _s) = tab(format!("{record}; {}", os("sleep 60", "Start-Sleep 60")));
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(mark_of(&gui, &without), None, "no agy runs in this tab");
+    let agy = sleeper_named(&dir, "agy");
+    let (with, s) = tab(with_agy.replace("AGY", &agy.program).replace("RECORD", record));
+    until_mark(&gui, &with, Some((AGY, ProgramState::Working, ProgramSource::Osc)));
+    s.handle.key(Origin::Human, haetty_core::KeyInput::parse("Enter").unwrap());
+    until_mark(&gui, &with, None);
+    for id in [without, with] {
+        gui.close(&id).unwrap();
+    }
+    assert!(gui.sync(Duration::from_secs(5)));
+    haetty_testkit::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_clear_from_one_program_leaves_the_mark_of_another() {
     let dir = tmp("clear-scope");
     let ep = start(&dir);

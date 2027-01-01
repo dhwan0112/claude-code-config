@@ -566,6 +566,14 @@ try {
     $rzE = @($tailE | Where-Object { $_.Contains("resize session") }).Count
     if ($rzE -eq 0) { Ok "(E) no resize line on the rows-split restore" } else { Bad "(E) resizes" "$rzE lines" }
     if (@($tailE | Where-Object { $_.Contains("panes: restoring 2 panes, focus 1") }).Count -ge 1) { Ok "(E) the GUI restored the rows split with the focus on pane 1" } else { Bad "(E) log" (($tailE | Where-Object { $_.Contains("panes:") } | Select-Object -Last 2) -join " | ") }
+    $r0 = if ($sR0) { [string]$sR0.id } else { "" }; $r1 = if ($sR1) { [string]$sR1.id } else { "" }
+    K "ctrl+shift+d" 1000
+    $docked = Wait-For 10 { $n = [int](Field-Of $r0 "cols"); $n -ge 80 -and $n -le ($cc - 100) }
+    $alive = -not $script:Gui.HasExited
+    if ($docked -and $alive) { Ok "(G) the diff docked in the focused pane of a split: the program beside it has $(Field-Of $r0 'cols') of $cc columns, the window answers" } else { Bad "(G) docked" "$(Grid-Of $r0), window alive: $alive" }
+    if ([int](Field-Of $r1 "cols") -eq $cc) { Ok "(G) the other pane keeps its $cc columns" } else { Bad "(G) other pane" (Grid-Of $r1) }
+    K "ctrl+shift+d" 1000
+    if (Wait-For 10 { [int](Field-Of $r0 "cols") -eq $cc }) { Ok "(G) the diff closed: the pane's program has $cc columns again" } else { Bad "(G) closed" (Grid-Of $r0) }
     Stop-Both
 
     Remove-Item -Recurse -Force "$W\state\tabs" -ErrorAction SilentlyContinue

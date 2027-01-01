@@ -168,6 +168,10 @@ From hand corrections to checks (stage PL). A GUI whose tab runs a fake `claude`
 
 Sourced by the end-to-end scripts in this folder. Sets `E2E` (this folder), `REPO` (the haetty folder), `BIN` and `HL` (the release `haetty` and `haetty-headless`, or `$HAETTY_BIN` / `$HAETTY_HEADLESS_BIN`), `PROBE`, and test isolation (`scripts/test-guard.sh`: everything is written only in `$HAETTY_RUN` under `$HAETTY_TEST_TMP`). Runs in a heavy-job slot (at most two heavy jobs, `tools/heavy.sh`). Claude Code's own markers are unset so they do not reach programs started here (they would count as child sessions).
 
+- `own_hold [-x] PID...` records each PID with its start time (`/proc/PID/stat`, field 22, read after the last `)`); with `-x` also `readlink /proc/PID/exe` (use it only for a process that has already exec'd, as the exe of a fresh fork still names the shell). Kept in shell arrays of the running script. A PID already gone is not held (one `INFO` line).
+- `own_kill [-SIGNAL] PID...` (default TERM) sends the signal only to a held PID whose start time (and exe, if recorded) still match. A PID that is gone or reused, or was never held, gets nothing and one `INFO own_kill:` line; always returns 0. Used with `haetty_reap` so a saved PID is never signalled after the number was reused.
+- Linux only. A macOS version would compare `ps -o lstart= -p PID` (a fixed-format string such as `Fri Jan  1 10:23:45 2027`, one-second resolution) taken at hold time with the one taken at kill time.
+
 ### `scripts/e2e/links.sh`
 
 ```text

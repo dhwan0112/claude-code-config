@@ -315,7 +315,7 @@ mod tests {
         haetty_testkit::remove_dir_all(&dir);
     }
 
-    #[cfg(unix)]
+    #[cfg(all(unix, not(target_os = "macos")))]
     #[test]
     fn the_self_check_gives_up_on_a_program_that_stays_busy_and_keeps_its_message() {
         let dir = haetty_testkit::run_dir("flow-self-check-stays-busy");

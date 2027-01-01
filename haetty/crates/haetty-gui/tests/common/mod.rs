@@ -2,11 +2,12 @@
 
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use haetty_proto::paths::Endpoint;
 use haetty_proto::wire::{CreateSpec, Grid};
 use haetty_proto::{Client, Role};
+use haetty_testkit::held::Held;
 
 pub fn bin() -> PathBuf {
     std::env::var_os("HAETTY_TEST_BIN").map_or_else(|| PathBuf::from(env!("CARGO_BIN_EXE_haetty")), PathBuf::from)
@@ -167,11 +168,12 @@ pub fn daemon_env(dir: &Path, ep: &Endpoint, remove: &[&str], set: &[(&str, &std
 }
 
 pub fn close_sessions(client: &Client) {
+    let asked = SystemTime::now();
     let sessions = client.list_sessions().unwrap_or_default();
-    let mut programs: Vec<u32> = sessions.iter().filter_map(|s| s.pid).collect();
+    let mut programs: Vec<Held> = sessions.iter().filter_map(|s| Held::of(s.pid?, asked)).collect();
     let mut seen = 0;
     while seen < programs.len() {
-        let started = children(programs[seen]);
+        let started = held_children(programs[seen].pid());
         programs.extend(started);
         seen += 1;
     }
@@ -180,7 +182,7 @@ pub fn close_sessions(client: &Client) {
     }
     let end = Instant::now() + Duration::from_secs(10);
     while Instant::now() < end
-        && (client.list_sessions().is_ok_and(|v| !v.is_empty()) || programs.iter().any(|p| alive(*p)))
+        && (client.list_sessions().is_ok_and(|v| !v.is_empty()) || programs.iter().any(Held::runs))
     {
         std::thread::sleep(Duration::from_millis(50));
     }
@@ -228,21 +230,22 @@ fn powershell(cmd: &str) -> String {
     String::from_utf8_lossy(&out.stdout).into_owned()
 }
 
+#[cfg(target_os = "macos")]
+fn ps(args: &[&str]) -> String {
+    let out = Command::new("/bin/ps").args(args).stdin(Stdio::null()).stderr(Stdio::null()).output().expect("ps");
+    String::from_utf8_lossy(&out.stdout).into_owned()
+}
+
 pub fn alive(pid: u32) -> bool {
-    #[cfg(unix)]
-    {
-        std::fs::read_to_string(format!("/proc/{pid}/stat"))
-            .is_ok_and(|s| s.rsplit_once(')').is_some_and(|(_, r)| !r.trim_start().starts_with(['Z', 'X'])))
-    }
-    #[cfg(windows)]
-    {
-        let out = Command::new("tasklist").args(["/FI", &format!("PID eq {pid}"), "/NH", "/FO", "CSV"]).output();
-        out.is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains(&format!("\"{pid}\"")))
-    }
+    haetty_testkit::held::runs(pid)
 }
 
 pub fn threads(pid: u32) -> usize {
-    #[cfg(unix)]
+    #[cfg(target_os = "macos")]
+    {
+        ps(&["-M", "-p", &pid.to_string()]).lines().count().saturating_sub(1)
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
     {
         std::fs::read_dir(format!("/proc/{pid}/task")).map_or(0, |d| d.count())
     }
@@ -253,7 +256,11 @@ pub fn threads(pid: u32) -> usize {
 }
 
 pub fn thread_names(pid: u32) -> String {
-    #[cfg(unix)]
+    #[cfg(target_os = "macos")]
+    {
+        format!("{} threads", threads(pid))
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
     {
         let mut m = std::collections::BTreeMap::new();
         for e in std::fs::read_dir(format!("/proc/{pid}/task")).into_iter().flatten().flatten() {
@@ -268,8 +275,22 @@ pub fn thread_names(pid: u32) -> String {
     }
 }
 
+pub fn held_children(pid: u32) -> Vec<Held> {
+    let asked = SystemTime::now();
+    children(pid).into_iter().filter_map(|child| Held::of(child, asked)).collect()
+}
+
 pub fn children(pid: u32) -> Vec<u32> {
-    #[cfg(unix)]
+    #[cfg(target_os = "macos")]
+    {
+        ps(&["-axo", "ppid=,pid="])
+            .lines()
+            .filter_map(|l| l.trim().split_once(char::is_whitespace))
+            .filter(|(parent, _)| parent.parse() == Ok(pid))
+            .filter_map(|(_, p)| p.trim().parse().ok())
+            .collect()
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
     {
         let mut v = vec![];
         for e in std::fs::read_dir("/proc").into_iter().flatten().flatten() {

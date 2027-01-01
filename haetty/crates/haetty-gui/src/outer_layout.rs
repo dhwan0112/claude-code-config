@@ -344,7 +344,7 @@ mod model {
         let body_rows = i.rows.saturating_sub(top);
 
         let width = i.sidebar.width.clamp(SIDEBAR_WIDTH_MIN, SIDEBAR_WIDTH_MAX);
-        let mut side = docked_cols(cols, i.sidebar.auto, i.sidebar.min_cols, width, i.sidebar.shown);
+        let mut side = docked_cols(cols, i.sidebar.min_cols, width, i.sidebar.auto && i.sidebar.shown);
         if two && cols.saturating_sub(side) < panes_need {
             side = 0;
         }

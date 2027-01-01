@@ -5,12 +5,13 @@ mod common;
 use std::os::windows::process::CommandExt as _;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use common::{alive, below, connect, processes, processes_matching, Proc};
 use haetty_proto::paths::Endpoint;
 use haetty_proto::wire::{CreateSpec, Grid, Origin};
 use haetty_proto::Client;
+use haetty_testkit::held::Held;
 
 const LEAVE_ENV: &str = "HAETTY_TEST_LEAVES_THE_JOB";
 
@@ -32,7 +33,7 @@ impl Drop for Daemon {
         let tree = below(self.0.id(), &processes());
         let _ = self.0.kill();
         let _ = self.0.wait();
-        stop(&still_running(&tree));
+        stop(&tree);
     }
 }
 
@@ -163,13 +164,18 @@ fn wait_gone(of: &[Proc], seconds: u64) -> Vec<Proc> {
 }
 
 fn stop(of: &[Proc]) {
-    for p in of {
-        let _ = Command::new("taskkill").args(["/PID", &p.pid.to_string(), "/F"]).output();
+    if of.is_empty() {
+        return;
+    }
+    let seen = SystemTime::now();
+    for held in still_running(of).iter().filter_map(|p| Held::of(p.pid, seen)) {
+        held.end();
     }
 }
 
-fn stop_pid(pid: u32) {
-    let _ = Command::new("taskkill").args(["/PID", &pid.to_string(), "/F"]).output();
+fn held(note: &Path) -> Held {
+    Held::told_in(note)
+        .unwrap_or_else(|| panic!("no such program runs: {}: {:?}", note.display(), std::fs::read_to_string(note)))
 }
 
 fn count(tree: &[Proc], name: &str) -> usize {
@@ -347,10 +353,12 @@ fn a_gone_client_a_closed_tab_and_the_daemons_own_exit_keep_what_they_kept() {
 
     let first = connect(&ep, "window-1");
     let stays = first.create(tab(&h, "cmd.exe", &["/c", "ping -n 600 127.0.0.1 > nul"], &[], false)).unwrap();
+    let asked = SystemTime::now();
     let shell = first.list_sessions().unwrap()[0].pid.expect("the tab's program");
+    let held_shell = Held::of(shell, asked).expect("the tab's program runs");
     let end = Instant::now() + Duration::from_secs(30);
     let ping = loop {
-        if let Some(p) = common::children(shell).into_iter().next() {
+        if let Some(p) = common::held_children(shell).into_iter().next() {
             break p;
         }
         assert!(Instant::now() < end, "the tab's ping did not start");
@@ -363,7 +371,7 @@ fn a_gone_client_a_closed_tab_and_the_daemons_own_exit_keep_what_they_kept() {
     let second = connect(&ep, "window-2");
     let list = second.list_sessions().unwrap();
     assert!(list.iter().any(|s| s.id == stays && s.pid == Some(shell)), "the window went, the session stays: {list:?}");
-    assert!(alive(shell) && alive(ping), "and so do its programs");
+    assert!(held_shell.runs() && ping.runs(), "and so do its programs");
 
     let note = h.join("left.txt");
     let script = format!(
@@ -373,19 +381,23 @@ fn a_gone_client_a_closed_tab_and_the_daemons_own_exit_keep_what_they_kept() {
     );
     let leaves =
         second.create(tab(&h, &ps, &["-NoProfile", "-NonInteractive", "-Command", &script], &[], false)).unwrap();
-    let left_the_tab: u32 = wait_file(&note, 30).trim().parse().unwrap();
+    wait_file(&note, 30);
+    let left_the_tab = held(&note);
+    let asked = SystemTime::now();
     let its_shell = second.list_sessions().unwrap().iter().find(|s| s.id == leaves).and_then(|s| s.pid).unwrap();
-    assert!(alive(left_the_tab) && alive(its_shell));
+    let its_shell = Held::of(its_shell, asked).expect("the tab's shell runs");
+    assert!(left_the_tab.runs() && its_shell.runs());
 
     second.close(&leaves).unwrap();
     second.close(&stays).unwrap();
     let end = Instant::now() + Duration::from_secs(30);
-    while [its_shell, shell, ping].into_iter().any(alive) && Instant::now() < end {
+    let programs = [&its_shell, &held_shell, &ping];
+    while programs.iter().any(|p| p.runs()) && Instant::now() < end {
         std::thread::sleep(Duration::from_millis(200));
     }
-    let gone: Vec<u32> = [its_shell, shell, ping].into_iter().filter(|p| alive(*p)).collect();
-    assert!(gone.is_empty(), "a closed tab ends its program and what its console holds: {gone:?}");
-    assert!(alive(left_the_tab), "a program with a console of its own stays when its tab is closed");
+    let left: Vec<u32> = programs.iter().filter(|p| p.runs()).map(|p| p.pid()).collect();
+    assert!(left.is_empty(), "a closed tab ends its program and what its console holds: {left:?}");
+    assert!(left_the_tab.runs(), "a program with a console of its own stays when its tab is closed");
 
     second.disconnect();
     drop(second);
@@ -395,8 +407,7 @@ fn a_gone_client_a_closed_tab_and_the_daemons_own_exit_keep_what_they_kept() {
         std::thread::sleep(Duration::from_millis(200));
     }
     std::thread::sleep(Duration::from_secs(1));
-    let kept = alive(left_the_tab);
-    stop_pid(left_the_tab);
+    let kept = left_the_tab.end();
     assert!(kept, "the daemon's own exit ends nothing that outlived its tab");
     haetty_testkit::remove_dir_all(&dir);
 }
@@ -416,16 +427,13 @@ fn a_program_with_a_console_of_its_own_ends_with_a_daemon_killed_while_its_tab_i
         note.display().to_string().replace('\'', "''")
     );
     client.create(tab(&h, &ps, &["-NoProfile", "-NonInteractive", "-Command", &script], &[], false)).unwrap();
-    let own_console: u32 = wait_file(&note, 30).trim().parse().unwrap();
-    assert!(alive(own_console));
+    wait_file(&note, 30);
+    let own_console = held(&note);
+    assert!(own_console.runs());
 
     d.kill();
-    let end = Instant::now() + Duration::from_secs(30);
-    while alive(own_console) && Instant::now() < end {
-        std::thread::sleep(Duration::from_millis(200));
-    }
-    let ended = !alive(own_console);
-    stop_pid(own_console);
+    let ended = own_console.ended_within(Duration::from_secs(30));
+    own_console.end();
     assert!(ended, "it is in its tab's job and ends with the daemon");
     drop(d);
     haetty_testkit::remove_dir_all(&dir);
@@ -452,18 +460,13 @@ fn a_program_that_asks_to_leave_the_job_stays_in_it_and_ends_with_a_killed_daemo
     client.create(spec).unwrap();
     let text = wait_file(&note, 30);
     println!("the program that asks to leave: {}", text.trim());
-    let pid = text.split_whitespace().next().and_then(|w| w.parse::<u32>().ok());
-    let inside = pid.unwrap_or_else(|| panic!("the program was not started: {text}"));
+    let inside = held(&note);
     assert!(text.contains("inside the job"), "leaving the session's job is refused: {text}");
-    assert!(alive(inside));
+    assert!(inside.runs());
 
     d.kill();
-    let end = Instant::now() + Duration::from_secs(30);
-    while alive(inside) && Instant::now() < end {
-        std::thread::sleep(Duration::from_millis(200));
-    }
-    let ended = !alive(inside);
-    stop_pid(inside);
+    let ended = inside.ended_within(Duration::from_secs(30));
+    inside.end();
     assert!(ended, "started the way `spawn_daemon` starts a daemon, it ends with the tab's daemon: {text}");
     drop(d);
     haetty_testkit::remove_dir_all(&dir);

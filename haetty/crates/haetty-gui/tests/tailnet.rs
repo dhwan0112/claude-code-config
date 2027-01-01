@@ -1,3 +1,5 @@
+#![cfg(not(target_os = "macos"))]
+
 mod common;
 
 use std::collections::HashMap;

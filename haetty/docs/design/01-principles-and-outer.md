@@ -36,11 +36,17 @@ away. Functions stay; what changes is when they are visible.
 - Default view: the terminal and, from `sidebar-min-cols` (121) window columns on, the **sidebar** on the right
   (§13.3; stage PH, approved): `sidebar-width` (42) columns with its line, the same for every tab and shown from the
   moment a tab opens, so switching tabs or any event never resizes a terminal; only the person's window resize or
-  Ctrl+Shift+S (hide/show, kept per user) does. Narrower (or `sidebar = hide`): no sidebar; Ctrl+Shift+S shows it over
-  the terminal, which keeps its size. Tab bar only with two or more tabs. While the sidebar is docked a Claude Code tab
+  Ctrl+Shift+S (hide/show, kept per user) does. With `sidebar = hide` a window starts without it, and Ctrl+Shift+S
+  shows it beside the terminal in the same way. Narrower: no sidebar; Ctrl+Shift+S shows it over
+  the terminal, which keeps its size. The person can choose the tabs (2027-01-01; the defaults are as above):
+  `sidebar-on-claude`, `-agy`, `-opencode`, `-codex`, `-grok` and `-shell` by the tab's program, decided when the
+  person switches to the tab and never when a program starts, and with `sidebar-key = tab` Ctrl+Shift+S acts on the
+  one tab, kept with it. Each tab's terminal has the width of its own choice. Tab bar only with two or more
+  tabs. While the sidebar is docked a Claude Code tab
   has no status line (the sidebar shows all of it); without it, the status line exists only in Claude Code tabs and
   shows only when it has something to show (a reserved row stays blank until then, §3.10); a shell tab has no status
-  line and gets the whole height. A `claude` started in a shell tab (the proxy, §13) never adds a status line. The
+  line and gets the whole height (but one row with `settings-button = always`, §2.4). A `claude` started in
+  a shell tab (the proxy, §13) never adds a status line. The
   diff overlay and an agent's record are hidden by default and opened by key, palette or click; folded sections and
   sizes persist per user. The diff overlay (stage PM, §13.4) covers the terminal area beside the docked sidebar, side by
   side from `diff-split-cols` (100) columns else top and bottom, and closes back to the exact screen it covered; its
@@ -92,12 +98,15 @@ away. Functions stay; what changes is when they are visible.
   pane. Reference frames `panes-three`, `panes-grid`, `panes-tee`, `panes-max`, `panes-drag-sep`, `panes-drag-tab`,
   `panes-dock` (each in the three themes).
   **Tab widths** (stage TABW, 2026-12-26; the person's waiting items 56–60, design/24): each tab in a tab row is as
-  wide as its number, marks, name, host and `/clear` hint need (a wide character counts two cells), at most
+  wide as its number, marks, program name (with `programs = on`), name, host and `/clear` hint need (a wide
+  character counts two cells), at most
   `tab-max-width` (60) columns, and the rest of the row stays empty; when the row is short the widest tabs give way
   first, never below 6 cells, and the tabs past the row's end are cut off as before. Each pane's row is laid out over
   its own width. Widths are measured again only on the person's acts (a tab opened, closed or moved, a split, a
   resize, a rename, the observe toggle, a new maximum, a width set by hand); switching tabs only widens, and a
-  program's title or a mark never moves a tab (the name is cut with `…` until the next act). Dragging a tab's right
+  program's title or a mark never moves a tab (the name is cut with `…` until the next act).
+  One exception: with `programs = on`, a program that starts or ends in a tab, also in a background one, has the row
+  measured again. Dragging a tab's right
   edge (its last cell and the next tab's first) gives it a width of its own, a double press there makes it automatic
   again, and the pointer is the column-resize cursor over that edge; the tab's body still selects it and the free row
   still drags and maximizes the window. Reference frames `tabs`, `integrated-tabs`, `ssh-tab-lost`, the six
@@ -264,6 +273,66 @@ away. Functions stay; what changes is when they are visible.
   drawn at the session's own size, clipped at the right and bottom or padded with blank cells; the window never
   resizes it. Nothing else changes: no accent colour, no pop-up, no sound. Reference frames `remote-tab-view`,
   `remote-tab-view-hint`.
+- The sudo confirmation line (stage KC2, DESIGN §2 change, approved by the person 2026-12-27: the line as drawn;
+  design/22 §22.4 and §22.8): while a `haetty sudo` request waits for the tab that is shown, the bottom row's hint
+  place shows one line, right-aligned, where any hint shows (no row is added; it is painted over a hint):
+  `sudo on HOST as USER: COMMAND WORDS · touch the key to run · Esc: refuse`, with ` in FOLDER` after the user when
+  the request comes from a remote tab without `--host`. `HOST` is the stored item's host word: the name ssh
+  connects to, with `:PORT` when the port is not 22 (`sudo on testhost:2222 as tester: …`; approved by the person
+  2026-12-27). `sudo on HOST as USER` and its colon are in the question
+  colour, the command in the strong grey, the folder and the keys in the normal grey, on the bar grey. The command
+  is shown word for word as it would run, quoted where a shell needs it, and never cut: when the one line does not
+  fit, the row above takes `sudo on HOST as USER · touch the key to run · Esc: refuse` (right-aligned) and the bottom
+  row the command alone from the left edge; a command that does not fit that row either gets no line and is refused.
+  No key of the keyboard confirms (no `y`, no Enter): Windows' security-key window opens after the line has been
+  seen for half a second in the focused window, and is taken back when the line is no longer drawn (another tab, a
+  panel, the palette). Esc refuses. In a window without focus the line ends `· waiting for this window` (normal
+  grey) and the key is not asked. After a request ended without a touch that counted (its requester went away,
+  2 minutes passed, Esc, the security-key window ended without an answer, or the request was dropped because its
+  line did not fit the window, item 102, approved by the person 2026-12-29), the next request in that window
+  within 10 minutes, whichever tab asks, is drawn at once and ends `· a new command · the key is asked in N s ·
+  Esc: refuse` (normal grey) in the place of the keys, in the row above as well when the line takes two rows: the
+  security-key window opens only after that line has been seen in the focused window for the whole time without a
+  break, 5 s after the first such end, then 10, 20, 40 and at most 60 s. `N` counts down by the second and starts
+  anew when the line is covered or the window loses focus; a window too narrow for that line refuses the request
+  as it refuses a command too long to show. Only a touch that counts, or 10 minutes without such an end, brings
+  the half second back. (Approved by the person 2026-12-29: way (a) of item 86, a wait after an end without the
+  person's act, 5 s doubled up to 60 s, shown on the line; and item 95, only the touch ends the wait, and the
+  count is the window's, not the tab's. The words `a new command · the key is asked in N s` were proposed with way
+  (a); that `· Esc: refuse` follows them is the builder's reading, and the person has not seen the line drawn.)
+  While the command runs the line ends `· running` (normal grey; Esc does not stop
+  it). After the end the line stays, dim, until the next key: `· ran, exit N`, `· ran, exit code not read` (the
+  command's end was seen and its code was not), `· refused`, `· not confirmed in 2 minutes`, `· may have started; its
+  end was not seen` (a run that was cut short; the recorded word is `interrupted`), `· the stored password was
+  refused` with those words in the question colour, or one of the failures that are known only after the touch (texts
+  approved by the person 2026-12-27): `· HOST cannot be reached`, `· cannot log in to HOST without a question`, `· the
+  login to HOST was not finished in 60 seconds (touch the security key when it blinks)`, `· no host key is stored
+  for HOST yet`, or `· the host key of HOST is not the stored one` with those words in the question colour; no other
+  result takes that colour. Every other failure of a run ends the line `· refused`. A request that is refused before
+  the touch draws the notice row below or nothing. No sound, no pop-up of haetty's own and no animation; no
+  reference frame is recorded yet. In this version a shipped build ends the request after the key's
+  answer as `· refused` (design/22 §22.4, "The state of the run").
+- The sudo notice row (stage KC2, DESIGN §2 change, approved by the person 2026-12-27: the row, its sentences and
+  the form without the host's name; design/22 §22.4, "What a refusal says, and to whom"): when a window refuses a
+  `haetty sudo` request before the touch, the place of the confirmation line shows one sentence that says why, for
+  the person: right-aligned on the bottom row of the tab that asked, all of it in the dim grey on the bar grey, no
+  `sudo on …` head, no command and no keys. It asks nothing, opens no security-key window and takes no key: the
+  next key in that tab takes the row away and goes to the tab's program as it is, Esc included. It has no time
+  limit. A request that fits replaces it with the confirmation line, and a later refused request replaces its
+  sentence. It is not drawn while a confirmation line or its result is shown (that request's line stays), under a
+  panel, the palette or an overlay, or in another tab. The sentences: `sudo runs on Linux or a Mac; name a host with
+  --host`, `the host of the request is not a name haetty sudo takes`, `the host of this tab is not a name haetty sudo
+  takes`, `sudo runs on Linux or a Mac, and HOST is set as a Windows host`, `this machine has no system ssh`, `haetty
+  sudo starts from a window on Windows only, for now`, `the command cannot be shown as it would run`, `the folder of
+  the request cannot be shown as a path of that host`, `the password store has not been made`, `no sudo password is
+  stored for HOST`, `no sudo password is stored for USER on HOST`, `more than one sudo user is stored for HOST; name
+  one with --host USER@HOST`, `no host key is stored for HOST yet`, `the command is too long to show`. A sentence is
+  never cut and a name is never shortened: where a sentence with the host's name does not fit the window's width,
+  the row says it without the name (`… and that host is set as a Windows host`, `no sudo password is stored for
+  that host`, `no sudo password is stored for USER on that host`, `more than one sudo user is stored for that host;
+  name one with --host USER@HOST`, `no host key is stored for that host yet`), and where that does not fit either,
+  nothing is drawn. A request that the daemon refuses before it asks a window shows nothing in any window. No accent
+  colour, no sound, no animation; no reference frame is recorded yet.
 - Processes (stage TM, DESIGN §2 change, approved TM-2 by the person 2026-12-13; design/16 §16.5): the palette's
   `Processes`, Ctrl+Shift+K or a click on the sidebar's `processes` line opens an overlay over the terminal, like the
   Connections screen, grey only: a head line (the tab, the count), a keys line, one reserved line for what `x` did, a
@@ -544,7 +613,8 @@ away. Functions stay; what changes is when they are visible.
     near the bottom-right corner (the last 6 columns of the bottom 2 rows) and goes when the pointer leaves or a key
     is typed. Never while the program has asked for mouse reports, nor over the palette, the diff view or the panel.
     Drawing it changes nothing else: the session's size, the bytes the program gets and its screen stay as they are.
-  - `settings-button = auto | always | never`: `always` shows it in other tabs whenever the pointer is in the window;
+  - `settings-button = auto | always | never`: `always` keeps one blank row at the bottom of the window in other
+    tabs, with the button at its right end, always shown (not beside a docked sidebar, which has the button);
     `never` removes it (Ctrl+, and the palette's "Settings" stay).
 - **The panel** opens only from the person: a click on the button, Ctrl+, or the palette's "Settings" — never from
   an event. It covers the screen area like the diff view (the tab bar, the status row and the status panel stay),
@@ -581,10 +651,12 @@ away. Functions stay; what changes is when they are visible.
   on the left and after on the right, with `inline-diff = split` (the default).
 - **The condition.** A block is redrawn only when every visible row of it (line number, mark and text; a long line's
   next rows joined) matches one edit the hooks reported, line by line: PostToolUse's `structuredPatch`, or, while the
-  tool waits, the hunks of the PreToolUse snapshot against the tool input. No match, or two edits that match, and the
-  block shows as Claude Code drew it. A first or last row that does not match (cut by scrolling, covered by Claude
-  Code's own label) is left out and the rest must match. Files are not read again; files that look secret are not
-  handled; at most 1 ms per frame, over it the frame shows as it was.
+  tool waits, the hunks of the PreToolUse snapshot against the tool input. Files changed by a Bash command are not in
+  the hooks; for those an edit that the tab's own transcript file records (`bashEditDiff`) counts like a reported
+  one. Of that file only these entries are used, up to its last complete line, and nothing of it is logged. No match,
+  or two edits that match, and the block shows as Claude Code drew it. A first or last row that does not match (cut
+  by scrolling, covered by Claude Code's own label) is left out and the rest must match. Files are not read again;
+  files that look secret are not handled; at most 1 ms per frame, over it the frame shows as it was.
 - **What changes.** Only the cells inside the rows and columns the block took: the number of rows, the terminal's
   size, the bytes the program gets, the snapshot and what `haetty screen` and Observe clients read stay the same. One
   logical line is one screen row; a line wider than its half is cut with `…`; rows left over are blank. Changed lines

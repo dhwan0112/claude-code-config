@@ -676,7 +676,10 @@ pub fn admin(a: &Admin, input: &mut dyn BufRead) -> (String, i32) {
     if !input.read_line(&mut line).is_ok_and(|n| n > 0 && line.trim().is_empty()) {
         return ("cancelled".into(), 1);
     }
-    match std::process::Command::new(&claude).args(&args).status() {
+    let mut command = std::process::Command::new(&claude);
+    command.args(&args);
+    crate::hosts::on_the_callers_console(&mut command);
+    match command.status() {
         Ok(st) => (String::new(), st.code().unwrap_or(1)),
         Err(e) => (format!("haetty mcp: {}: {e}", claude.display()), 1),
     }

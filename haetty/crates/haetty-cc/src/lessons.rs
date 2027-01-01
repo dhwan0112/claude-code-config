@@ -550,20 +550,13 @@ mod tests {
     impl Tmp {
         fn new() -> Tmp {
             static N: AtomicUsize = AtomicUsize::new(0);
-            let nanos = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
-            let p = std::env::temp_dir().join(format!(
-                "haetty-lessons-{}-{}-{nanos}",
-                std::process::id(),
-                N.fetch_add(1, Ordering::SeqCst)
-            ));
-            fs::create_dir_all(&p).unwrap();
-            Tmp(p)
+            Tmp(haetty_testkit::run_dir(&format!("lessons-{}", N.fetch_add(1, Ordering::SeqCst))))
         }
     }
 
     impl Drop for Tmp {
         fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
+            haetty_testkit::remove_dir_all(&self.0);
         }
     }
 
@@ -804,11 +797,12 @@ mod tests {
         let work = |p: PathBuf| {
             move || {
                 for _ in 0..40 {
-                    update(&p, |b| {
+                    while let Err(e) = update(&p, |b| {
                         let id = b.next_id();
                         b.add(lesson(&id, "g", State::Open, false));
-                    })
-                    .unwrap();
+                    }) {
+                        assert_eq!(e.kind(), ErrorKind::TimedOut, "{e}");
+                    }
                 }
             }
         };

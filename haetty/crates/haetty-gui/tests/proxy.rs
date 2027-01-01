@@ -83,7 +83,11 @@ impl Setup {
         let line = format!("claude {}", quoted.join(" "));
         let mut c = if tty {
             let mut c = Command::new("script");
-            c.args(["-qec", &line, "/dev/null"]);
+            if cfg!(target_os = "macos") {
+                c.args(["-q", "/dev/null", "/bin/sh", "-c", &line]).stdin(std::process::Stdio::null());
+            } else {
+                c.args(["-qec", &line, "/dev/null"]);
+            }
             c
         } else {
             let mut c = Command::new("/bin/sh");

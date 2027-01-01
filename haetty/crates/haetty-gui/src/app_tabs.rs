@@ -75,6 +75,7 @@ impl Win {
             ids: idx.iter().map(|&i| self.tabs[i].uid).collect(),
             names: idx.iter().map(|&i| self.tabs[i].custom_name.clone()).collect(),
             observed: idx.iter().map(|&i| self.tabs[i].observable).collect(),
+            programs: idx.iter().map(|&i| self.tabs[i].program_label()).collect(),
             fixed: idx.iter().map(|&i| self.tabs[i].width).collect(),
             span,
             max: self.tab_max(),
@@ -147,23 +148,31 @@ impl Win {
         self.tab_widths.panes.get(pane).map_or(&[], Memo::widths)
     }
 
-    pub(super) fn restore_width(&mut self, before: usize, width: Option<u16>) {
-        if width.is_none() || self.tabs.len() <= before {
+    pub(super) fn restore_look(&mut self, before: usize, saved: &crate::tabsets::SavedTab) {
+        if saved.width.is_none() && saved.side.is_none() || self.tabs.len() <= before {
             return;
         }
         if let Some(t) = self.tabs.last_mut() {
-            t.width = width;
+            t.width = saved.width;
+            t.side.person = saved.side;
         }
         self.save_last();
+        if saved.side.is_some() {
+            self.relayout();
+        }
     }
 
     pub(super) fn restore_attached_widths(&mut self, previous: &[SavedTab], live: &[SessionInfo]) {
         debug_assert!(self.tabs.iter().all(|t| t.remote.is_none()), "widths are given back before a remote tab opens");
         for (t, m) in previous.iter().zip(tabsets::matched(previous, live)) {
-            let (Some(id), Some(w)) = (m, t.width) else { continue };
+            let Some(id) = m else { continue };
             if let Some(x) = self.tabs.iter_mut().find(|x| x.session.id == id) {
-                x.width = Some(w);
+                x.width = t.width.or(x.width);
+                x.side.person = t.side.or(x.side.person);
             }
+        }
+        if previous.iter().any(|t| t.side.is_some()) {
+            self.relayout();
         }
     }
 

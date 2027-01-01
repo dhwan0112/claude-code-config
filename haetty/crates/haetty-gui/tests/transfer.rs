@@ -238,6 +238,12 @@ fn without_rsync(dir: &Path) -> String {
 }
 
 #[cfg(unix)]
+fn rsync_on_path() -> bool {
+    let out = Command::new("rsync").arg("--version").stdin(Stdio::null()).output();
+    out.is_ok_and(|o| cfg!(not(target_os = "macos")) || o.stdout.starts_with(b"rsync "))
+}
+
+#[cfg(unix)]
 fn tools_path() -> String {
     std::env::var("PATH").unwrap_or_default()
 }
@@ -427,10 +433,8 @@ fn send_get_keep_replace_create(tool: &str, path: &str) {
 #[cfg(unix)]
 #[test]
 fn rsync_sends_and_gets_files_and_folders_and_asks_before_replacing() {
-    if !Path::new("/usr/bin/rsync").exists()
-        && !std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()).any(|d| d.join("rsync").is_file())
-    {
-        eprintln!("SKIP: no rsync on this machine");
+    if !rsync_on_path() {
+        eprintln!("SKIP: no rsync haetty uses on this machine");
         return;
     }
     send_get_keep_replace_create("rsync", &std::env::var("PATH").unwrap_or_default());
@@ -462,8 +466,8 @@ fn a_refused_login_ends_at_once_with_a_clear_line() {
 fn sigterm_ends_a_large_transfer_and_its_children_within_ten_seconds() {
     let dir = haetty_testkit::run_dir("transfer-cancel");
     let Some(sshd) = sshd(&dir) else { return };
-    if std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()).all(|d| !d.join("rsync").is_file()) {
-        eprintln!("SKIP: no rsync on this machine");
+    if !rsync_on_path() {
+        eprintln!("SKIP: no rsync haetty uses on this machine");
         return;
     }
     let big = dir.join("big.bin");

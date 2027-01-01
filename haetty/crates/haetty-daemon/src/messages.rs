@@ -295,8 +295,7 @@ mod tests {
 
     #[test]
     fn the_hours_are_kept_in_a_file_and_read_back_without_what_aged_out() {
-        let dir = std::env::temp_dir().join(format!("haetty-hours-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = haetty_testkit::run_dir("hours");
         let path = dir.join(HOURS_FILE);
         let mut hours = Hours::new();
         for k in 0..3u64 {
@@ -312,7 +311,7 @@ mod tests {
         assert_eq!(later["pauli"].stamps(), vec![1002]);
         std::fs::write(&path, "-bad 1 2\npauli x y\n\n").unwrap();
         assert!(load_hours(&path, 5000).is_empty(), "a bad name or no numbers read as nothing");
-        let _ = std::fs::remove_dir_all(&dir);
+        haetty_testkit::remove_dir_all(&dir);
     }
 
     fn new(from: Option<&str>, to: Option<&str>, ask: bool, text: &str) -> New {

@@ -99,7 +99,8 @@ impl LessonView {
         }
         if book.lessons().next().is_none() {
             rows.push(Row::Gap);
-            rows.push(Row::Head("No lessons yet: Ctrl+Shift+N or \"Note a correction\" writes one.".into()));
+            let how = "No lessons yet: Ctrl+Shift+N or \"Note a correction\" writes one.";
+            rows.push(Row::Head(crate::keymap::shown(how).into_owned()));
         }
         let keep = self.current_id();
         self.rows = rows;

@@ -46,10 +46,10 @@ try {
     foreach ($shell in "", "powershell.exe -NoLogo -NoProfile") {
         $n++; $name = if ($shell) { "Windows PowerShell" } else { "cmd" }
         if ($shell) { Keys "$shell{ENTER}" 4000 }
-        $p = Started ($base + $n); $held += $p
-        if (-not $p) { Bad "$name" "no ping started"; continue }
+        $ping = Started ($base + $n); $held += $ping
+        if (-not $ping) { Bad "$name" "no ping started"; continue }
         Keys "^c" 500
-        if (Wait-For { $p.HasExited } 8) { Ok "${name}: Ctrl+C ends a ping" } else { Bad "${name}: Ctrl+C" "the ping runs on"; Stop-Held $p; Start-Sleep 1 }
+        if (Wait-For { $ping.HasExited } 8) { Ok "${name}: Ctrl+C ends a ping" } else { Bad "${name}: Ctrl+C" "the ping runs on"; Stop-Held $ping; Start-Sleep 1 }
     }
     if ($keeps -and -not $keeps.HasExited) { Ok "the first tab's ping runs on" } else { Bad "first tab" "its ping ended with the other tab's Ctrl+C" }
     if ([int](Status).daemon_pid -eq $daemon -and (Ids).Count -eq $had + 1) { Ok "the daemon and both tabs are still there" } else { Bad "daemon" "another daemon, or a tab is gone" }

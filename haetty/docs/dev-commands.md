@@ -239,7 +239,7 @@ candidate, a stage or a Windows branch.
       growing, on libghostty when they reach the band its pages hold, FAIL above that band; then at least 30 min, and
       +4 MB at most). It runs with the test-only scrollback limit of 800 kB, so
       both engines fill within the first 15 min.
-    - Result: `%PUBLIC%\haetty-overnight\latest.txt`, first lines `RESULT WINDOWS|GUI-TABS|GUI-ORCHESTRATOR …`
+    - Result: `%SystemDrive%\haetty-night\haetty-overnight\latest.txt`, first lines `RESULT WINDOWS|GUI-TABS|GUI-ORCHESTRATOR …`
       (a result written before PW3 starts with a `RESULT LINUX` line), then the commit and `engine: native`;
       `progress.log` and `build.log` beside it. Exit code 0 when everything asked for passed.
     - `-DryRun` does everything up to the wait for the desktop — the slots, the build, the version lines, a parse of

@@ -26,6 +26,7 @@ pub enum StatusKind {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StatusApp {
+    Antigravity,
     OpenCode,
     Other,
 }
@@ -40,6 +41,7 @@ pub struct ProgramStatus {
 impl StatusApp {
     pub fn name(self) -> &'static str {
         match self {
+            StatusApp::Antigravity => "antigravity",
             StatusApp::OpenCode => "opencode",
             StatusApp::Other => "other",
         }
@@ -47,6 +49,7 @@ impl StatusApp {
 
     pub fn from_name(name: &str) -> StatusApp {
         match name {
+            "antigravity" => StatusApp::Antigravity,
             "opencode" => StatusApp::OpenCode,
             _ => StatusApp::Other,
         }
@@ -378,6 +381,11 @@ mod tests {
             s.feed(b"\x1b]7501;app=opencode:state=working:msg=aGk=\x1b\\"),
             app(StatusState::Working, Some(StatusApp::OpenCode))
         );
+        assert_eq!(
+            s.feed(b"\x1b]7501;state=working:app=antigravity\x07"),
+            app(StatusState::Working, Some(StatusApp::Antigravity))
+        );
+        assert_eq!(StatusApp::from_name(StatusApp::Antigravity.name()), StatusApp::Antigravity);
         assert_eq!(s.feed(b"\x1b]7501;state=done:app=brew\x07"), app(StatusState::Done, Some(StatusApp::Other)));
         assert_eq!(s.feed(b"\x1b]7501;state=done:app=OpenCode\x07"), app(StatusState::Done, Some(StatusApp::Other)));
         assert_eq!(s.feed(b"\x1b]7501;state=done:app=\x07"), app(StatusState::Done, None));

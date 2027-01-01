@@ -22,6 +22,9 @@ libc = "0.2"
 x11rb = { version = "0.13.2", default-features = false, features = ["shm", "damage", "xfixes", "xkb", "xtest"] }
 libloading = "0.8.9"
 
+[target.'cfg(target_os = "macos")'.dependencies]
+haetty-pty.workspace = true
+
 [target.'cfg(windows)'.dependencies]
 haetty-pty.workspace = true
 windows-sys = { version = "0.59", features = [

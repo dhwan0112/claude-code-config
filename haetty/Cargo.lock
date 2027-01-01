@@ -801,12 +801,14 @@ dependencies = [
  "haetty-update",
  "libc",
  "log",
+ "ring",
  "smithay-clipboard",
  "softbuffer",
  "swash",
  "unicode-width",
  "windows-sys 0.59.0",
  "winit",
+ "zeroize",
 ]
 
 [[package]]
@@ -878,6 +880,7 @@ dependencies = [
  "blake2",
  "ed25519-dalek",
  "haetty-json",
+ "haetty-pty",
  "haetty-testkit",
  "haetty-update",
  "log",
