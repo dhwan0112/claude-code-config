@@ -20,6 +20,7 @@ const SET_UNWRITTEN: &str =
     "the tab set could not be written: the windows whose tabs opened here stay in it until it can";
 const CLOSED_UNWRITTEN: &str =
     "the closed tabs could not be written: this window does not save its tabs until they can";
+const STILL_OPEN: &str = "still open in another window";
 
 #[derive(Default)]
 pub(super) struct StartEnd {
@@ -380,6 +381,26 @@ pub(super) fn close_plan(tabs: &[(String, bool)], live: Option<&[SessionInfo]>) 
         .collect()
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum OneClose {
+    AsBefore,
+    Detached,
+    TakeBack,
+}
+
+fn close_one(id: &str, mut list: impl FnMut() -> Option<Vec<SessionInfo>>, detach: impl FnOnce() -> bool) -> OneClose {
+    let tab = [(id.to_string(), false)];
+    let Some(live) = list() else { return OneClose::AsBefore };
+    let plan = close_plan(&tab, Some(&live));
+    if plan != [CloseAct::Detach] || !detach() {
+        return OneClose::AsBefore;
+    }
+    match list() {
+        Some(again) if recheck(&plan, &tab, &again) == [CloseAct::Close] => OneClose::TakeBack,
+        _ => OneClose::Detached,
+    }
+}
+
 pub(super) fn saved_tab_indices(tabs: &[Tab]) -> Vec<usize> {
     (0..tabs.len()).filter(|&i| tabs[i].exited.is_none() && !tabs[i].spec.plain && !tabs[i].is_desktop()).collect()
 }
@@ -428,6 +449,38 @@ impl Win {
             }
         }
         log::info!("window close: {closed} closed, {detached} detached (shown in another window), {remote} remote");
+    }
+
+    pub(super) fn close_shared(&mut self, i: usize) -> bool {
+        let t = &self.tabs[i];
+        if self.daemon_lost || t.remote.is_some() || t.is_desktop() {
+            return false;
+        }
+        let id = t.session.id.clone();
+        let step = |what: &str, e: std::io::Error| log::warn!("close tab {}: {what} failed: {e}", i + 1);
+        let act = close_one(
+            &id,
+            || self.client.list_sessions().map_err(|e| step("the session list", e)).ok(),
+            || self.client.detach(&id).map_err(|e| step("the detach", e)).is_ok(),
+        );
+        match act {
+            OneClose::AsBefore => return false,
+            OneClose::TakeBack => {
+                log::info!("close tab {}: the other window of session {id} went first, so it is attached again", i + 1);
+                self.attach_again(i);
+                return false;
+            }
+            OneClose::Detached => {
+                log::info!("close tab {}: session {id} is only detached, another window shows it", i + 1);
+                self.pending_close = None;
+                self.hint = None;
+                self.drop_on_close(i);
+                if !self.tabs.is_empty() {
+                    self.show_hint(STILL_OPEN.into());
+                }
+            }
+        }
+        true
     }
 
     fn drop_on_close(&mut self, i: usize) {
@@ -1543,6 +1596,43 @@ mod tests {
             close_plan(&[local("s1"), local("s2"), local("s3")], Some(&live)),
             [CloseAct::Detach, CloseAct::Detach, CloseAct::Close]
         );
+    }
+
+    fn one(lists: &[Option<&[SessionInfo]>], detaches: bool) -> (OneClose, bool, usize) {
+        let (mut asked, mut detached) = (0, false);
+        let act = close_one(
+            "s1",
+            || {
+                asked += 1;
+                lists.get(asked - 1).expect("a list too many").map(<[_]>::to_vec)
+            },
+            || {
+                detached = true;
+                detaches
+            },
+        );
+        (act, detached, asked)
+    }
+
+    #[test]
+    fn closing_one_tab_only_detaches_a_session_another_window_shows() {
+        let (shared, left) = ([sess("s1", 2), sess("s2", 1)], [sess("s1", 1)]);
+        assert_eq!(one(&[Some(&shared), Some(&left)], true), (OneClose::Detached, true, 2));
+        assert_eq!(one(&[Some(&shared), None], true), (OneClose::Detached, true, 2), "the second list failed");
+        assert_eq!(one(&[Some(&shared), Some(&[])], true), (OneClose::Detached, true, 2), "ended meanwhile");
+    }
+
+    #[test]
+    fn closing_one_tab_takes_the_session_back_to_ask_when_the_other_window_went_first() {
+        assert_eq!(one(&[Some(&[sess("s1", 2)]), Some(&[sess("s1", 0)])], true), (OneClose::TakeBack, true, 2));
+    }
+
+    #[test]
+    fn closing_one_tab_asks_and_ends_as_before_when_nothing_shows_it_is_shared() {
+        assert_eq!(one(&[Some(&[sess("s1", 1), sess("s2", 2)])], true), (OneClose::AsBefore, false, 1));
+        assert_eq!(one(&[Some(&[])], true), (OneClose::AsBefore, false, 1), "not in the list");
+        assert_eq!(one(&[None], true), (OneClose::AsBefore, false, 1), "no list");
+        assert_eq!(one(&[Some(&[sess("s1", 2)])], false), (OneClose::AsBefore, true, 1), "the detach failed");
     }
 
     #[test]

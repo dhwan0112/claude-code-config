@@ -1797,6 +1797,22 @@ impl Win {
         self.push_tab(session, spec, size, integrated, None)
     }
 
+    fn attach_again(&mut self, i: usize) {
+        let id = self.tabs[i].session.id.clone();
+        match attach_local(&self.client, &id).and_then(|s| forward_events(s, id.clone(), &self.proxy)) {
+            Ok(s) => {
+                if self.programs {
+                    s.handle.seed_program_mark(self.tabs[i].program_mark);
+                }
+                self.tabs[i].session = s;
+                if self.focused && i == self.active {
+                    self.handle().focus(true);
+                }
+            }
+            Err(e) => log::warn!("tab {}: session {id} was not attached again: {e}", i + 1),
+        }
+    }
+
     fn push_tab(
         &mut self,
         session: RemoteSession,
@@ -2355,6 +2371,9 @@ impl Win {
 
     fn request_close(&mut self, via: CloseVia) {
         if self.focused_empty() {
+            return;
+        }
+        if self.close_shared(self.active) {
             return;
         }
         let id = self.tab().session.id.clone();

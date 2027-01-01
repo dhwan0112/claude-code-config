@@ -663,6 +663,34 @@ try {
         Bad "(2) set kept" "$(Tabs-Of $LASTF) rows"
     }
     [void](Teardown)
+    Remove-Item -Recurse -Force $T -ErrorAction SilentlyContinue
+
+    $g1 = Start-Win @("--cols", "100", "--rows", "26")
+    K $g1 @("ctrl+shift+1")
+    [void](Wait-For 10 { (NRun) -eq 2 })
+    $s1 = Sid-At 1
+    $g2 = Start-Win @("gui") $R @{ HAETTY_ATTACH = $s1 }
+    [void](Wait-For 10 { (Field-Of $s1 "attached") -eq "2" })
+    K $g2 @("ctrl+shift+2")
+    [void](Wait-For 10 { (NRun) -eq 3 })
+    $s3 = Sid-At 3
+    $shared = Field-Of $s1 "attached"
+    K $g2 @("alt+1", "ctrl+shift+w")
+    [void](Wait-For 10 { (Field-Of $s1 "attached") -eq "1" })
+    if ($s1 -and $s3 -and $shared -eq "2" -and (Field-Of $s1 "state") -eq "running" -and (Field-Of $s1 "attached") -eq "1" -and -not (Gone $g1) -and -not (Gone $g2) -and (Field-Of $s3 "state") -eq "running") {
+        Ok "(2b) one Ctrl+Shift+W on S1's tab in w2: S1 keeps running in w1 (attached 2 -> 1), w2 stays with S3"
+    } else {
+        Bad "(2b) shared tab" "S1 $(Field-Of $s1 'state') attached $shared -> $(Field-Of $s1 'attached'); S3 $(Field-Of $s3 'state'); gone w1=$(Gone $g1) w2=$(Gone $g2)"
+    }
+    if ((Tabs-Of "$T\closed.tsv") -eq 0) { Ok "(2b) the detached tab is not in the closed tabs" } else { Bad "(2b) closed.tsv" "$(Tabs-Of "$T\closed.tsv") rows" }
+    K $g2 @("ctrl+shift+w")
+    Start-Sleep 4
+    if ((Field-Of $s3 "state") -eq "running" -and -not (Gone $g2)) { Ok "(2b) S3, shown only in w2: one Ctrl+Shift+W still only asks" } else { Bad "(2b) asks" "S3 $(Field-Of $s3 'state')" }
+    K $g2 @("ctrl+shift+w")
+    Send-Quiet { try { Quiet-Chord $g2 "ctrl+shift+w" 500 } catch { if (-not (Wait-For 5 { Gone $g2 })) { throw } } }
+    [void](Wait-For 10 { (Gone $g2) -and (Field-Of $s3 "state") -ne "running" })
+    if ((Gone $g2) -and $null -ne (Status-Obj) -and (Field-Of $s3 "state") -ne "running" -and (Field-Of $s1 "state") -eq "running") { Ok "(2b) a second press ends S3 and closes w2; S1 still runs" } else { Bad "(2b) ends" "w2 gone=$(Gone $g2) S3 $(Field-Of $s3 'state') S1 $(Field-Of $s1 'state')" }
+    [void](Teardown)
 
     Fixture-One (@("w1", "0", "30000", "25000", "0", "0", "800", "600", "HDMI-9", "1", "0", "0", "0") -join "`t")
     $g1 = Start-Win

@@ -243,6 +243,28 @@ closewin "$G1"
 waitfor 10 eval 'not_running "$S1" && not_running "$S2"'
 not_running "$S1" && not_running "$S2" && ok "(2) the last window's close ends S1 and S2 (today's close)" || bad "(2) last close" "S1 $(field "$S1" state), S2 $(field "$S2" state)"
 [ "$(body "$LASTF" | cut -f1-4)" = "$R1" ] && tabs_are "$LASTF" 2 && ok "(2) last.tsv still lists w1's 2 tabs" || bad "(2) set kept" "$(tabs_of "$LASTF") rows: $(body "$LASTF" | cut -f1-4 | tr '\n' '|')"
+teardown; rm -rf "$T"
+
+start_gui
+G1=$GP
+key ctrl+shift+1
+waitfor 10 nrun_is 2
+S1=$(sid 1)
+GENV=("HAETTY_ATTACH=$S1"); start_gui gui
+G2=$GP W2=$GW
+waitfor 10 attached_is "$S1" 2
+focus "$W2"; key ctrl+shift+2
+waitfor 10 nrun_is 3
+S3=$(sid 3) A1=$(field "$S1" attached)
+focus "$W2"; key alt+1; key ctrl+shift+w
+waitfor 10 attached_is "$S1" 1
+[ -n "$S3" ] && [ "$A1" = 2 ] && [ "$(field "$S1" state)" = running ] && attached_is "$S1" 1 && ! gone "$G1" && ! gone "$G2" && [ "$(field "$S3" state)" = running ] && ok "(2b) one Ctrl+Shift+W on S1's tab in w2: S1 keeps running in w1 (attached 2 -> 1), w2 stays with S3" || bad "(2b) shared tab" "S1 $(field "$S1" state) attached $A1 -> $(field "$S1" attached); S3 $(field "$S3" state)"
+tabs_are "$T/closed.tsv" 0 && ok "(2b) the detached tab is not in the closed tabs" || bad "(2b) closed.tsv" "$(tabs_of "$T/closed.tsv") rows"
+focus "$W2"; key ctrl+shift+w; sleep 4
+[ "$(field "$S3" state)" = running ] && ! gone "$G2" && ok "(2b) S3, shown only in w2: one Ctrl+Shift+W still only asks" || bad "(2b) asks" "S3 $(field "$S3" state)"
+focus "$W2"; key ctrl+shift+w; key ctrl+shift+w
+waitfor 10 gone "$G2"; waitfor 10 not_running "$S3"
+gone "$G2" && not_running "$S3" && [ "$(field "$S1" state)" = running ] && ok "(2b) a second press ends S3 and closes w2; S1 still runs" || bad "(2b) ends" "S3 $(field "$S3" state), S1 $(field "$S1" state)"
 teardown
 
 fixture_one "$(printf 'w1\t0\t3000\t2500\t0\t0\t800\t600\tHDMI-9\t1\t0\t0\t0')"

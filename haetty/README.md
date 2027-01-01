@@ -261,6 +261,9 @@ Ctrl+Shift+digit goes to haetty and not to the program in the tab (with the kitt
   detaches it: the session keeps running on its host (hint `detached · still
   runs on HOST`), the tab is not put on the reopen list, and the session list
   attaches it again. The palette's "End session on host" ends it there.
+  A tab whose session another window also shows closes on the first press and
+  only detaches it (hint `still open in another window`); it is not put on the
+  reopen list either.
 - Command palette (Ctrl+Shift+P): lists every action with its shortcut.
   Type to filter, arrow keys to move, Enter to run, Esc to close.
 - Alt+digit is also bash/readline's numeric argument; rebind it if you need

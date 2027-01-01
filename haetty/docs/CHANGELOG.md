@@ -1,5 +1,11 @@
 # Changelog
 
+## After 0.13.0, not on `main` yet: closing a tab that another window shows too
+
+**Changed: Ctrl+Shift+W on a tab whose session another window also shows only takes it out of this window.** It used to
+end the session in both. It closes on the first press, since nothing ends, with the hint `still open in another window`.
+Every other tab asks and ends as before. Record `docs/history/2027-01-01-tab-detach.md`.
+
 ## After 0.13.0, on `main`, not released: a slow first answer over the tailnet
 
 No protocol change, no screen. Record `docs/history/2027-01-01-tsway-read-limit.md`.

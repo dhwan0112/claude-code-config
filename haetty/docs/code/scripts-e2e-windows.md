@@ -1024,7 +1024,8 @@ $env:HAETTY_TEST_TMP = "$env:SystemDrive\haetty-test"; pwsh -File windows.ps1 -E
   whose daemon exited on its own before capture is neither stopped nor counted.
 - Covers all ten sections of `windows.sh` in order: (1) Move tab to new window, `w1.tsv`/`w2.tsv`/`windows.tsv`/
   `last.tsv` mirror, (1a) GUIs killed with daemon alive, (1b) GUIs and daemon stopped (verifying a new daemon PID);
-  (2) `HAETTY_ATTACH` shared session and `WM_CLOSE` per-window vs last-window close; (3) saved on missing monitor
+  (2) `HAETTY_ATTACH` shared session and `WM_CLOSE` per-window vs last-window close, (2b) one
+  Ctrl+Shift+W on a tab that `w1` also shows only detaches it, another tab still asks; (3) saved on missing monitor
   `HDMI-9` clamped inside the real monitor and monitor name matched against `GetMonitorInfoW`; (4) moved and resized
   window saved and restored to position and inner size; (5) working set and private bytes across three windows (`w3`);
   (6) saved at a different scale restored in cells (`100x30`, width < 3000 px); (7) old MV1 `last.tsv` with `#layout`
