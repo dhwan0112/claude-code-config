@@ -730,7 +730,7 @@ dependencies = [
 
 [[package]]
 name = "haetty-cc"
-version = "0.13.0"
+version = "0.14.0"
 dependencies = [
  "haetty-core",
  "haetty-json",
@@ -742,7 +742,7 @@ dependencies = [
 
 [[package]]
 name = "haetty-core"
-version = "0.13.0"
+version = "0.14.0"
 dependencies = [
  "bitflags 2.13.2",
  "crossbeam-channel",
@@ -755,7 +755,7 @@ dependencies = [
 
 [[package]]
 name = "haetty-daemon"
-version = "0.13.0"
+version = "0.14.0"
 dependencies = [
  "crossbeam-channel",
  "haetty-cc",
@@ -774,7 +774,7 @@ dependencies = [
 
 [[package]]
 name = "haetty-desktop"
-version = "0.13.0"
+version = "0.14.0"
 dependencies = [
  "jpeg-encoder",
  "lz4_flex",
@@ -785,7 +785,7 @@ dependencies = [
 
 [[package]]
 name = "haetty-gui"
-version = "0.13.0"
+version = "0.14.0"
 dependencies = [
  "copypasta",
  "crossbeam-channel",
@@ -813,7 +813,7 @@ dependencies = [
 
 [[package]]
 name = "haetty-headless"
-version = "0.13.0"
+version = "0.14.0"
 dependencies = [
  "haetty-cc",
  "haetty-core",
@@ -823,11 +823,11 @@ dependencies = [
 
 [[package]]
 name = "haetty-json"
-version = "0.13.0"
+version = "0.14.0"
 
 [[package]]
 name = "haetty-orch"
-version = "0.13.0"
+version = "0.14.0"
 dependencies = [
  "haetty-json",
  "haetty-testkit",
@@ -835,7 +835,7 @@ dependencies = [
 
 [[package]]
 name = "haetty-proto"
-version = "0.13.0"
+version = "0.14.0"
 dependencies = [
  "crossbeam-channel",
  "haetty-core",
@@ -850,7 +850,7 @@ dependencies = [
 
 [[package]]
 name = "haetty-pty"
-version = "0.13.0"
+version = "0.14.0"
 dependencies = [
  "conpty-bin-vendored",
  "haetty-startlock",
@@ -863,18 +863,18 @@ dependencies = [
 
 [[package]]
 name = "haetty-startlock"
-version = "0.13.0"
+version = "0.14.0"
 
 [[package]]
 name = "haetty-testkit"
-version = "0.13.0"
+version = "0.14.0"
 dependencies = [
  "haetty-startlock",
 ]
 
 [[package]]
 name = "haetty-update"
-version = "0.13.0"
+version = "0.14.0"
 dependencies = [
  "base64 0.22.1",
  "blake2",
@@ -893,7 +893,7 @@ dependencies = [
 
 [[package]]
 name = "haetty-vt"
-version = "0.13.0"
+version = "0.14.0"
 dependencies = [
  "miniz_oxide",
  "vte",
@@ -901,7 +901,7 @@ dependencies = [
 
 [[package]]
 name = "haetty-vtdiff"
-version = "0.13.0"
+version = "0.14.0"
 dependencies = [
  "haetty-core",
  "haetty-vt",

@@ -9,6 +9,7 @@ else to read and when).
 - **Version `haetty-v0.13.0` = `efac9f6`** (protocol 34; builds need glibc 2.35 at most): tag and GitHub release
   published by the person (2026-12-27 10:21 UTC, "Latest"; read 2026-12-29). Record:
   [history/2026-12-27-rel130.md](history/2026-12-27-rel130.md).
+- **Candidate 0.14.0** (protocol 41), not tagged: [history/2027-01-01-rel140.md](history/2027-01-01-rel140.md).
 - **Before it:** 0.12.3 = `dfe581e` (protocol 32; tag and release published 2026-12-26 14:16 UTC;
   [record](history/2026-12-26-rel123.md)), 0.12.2 = `3303be1`, 0.12.1 = `f5df5c2`, 0.12.0 = `fa01b30` (all 32),
   0.11.0 = `d420be3` (31).
