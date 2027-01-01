@@ -27,7 +27,10 @@
   `savetabs.sh`): per tab name, folder (OSC 7, else the start folder),
   program, arguments, Claude Code session id, active flag; never
   environment variables. `last` follows the open tabs (rewritten only when
-  the content changes); at start it becomes `previous` and is reopened
+  the content changes; not while the tabs of a start are still opening,
+  so a start that stops midway leaves the set as it found it, and a row
+  that cannot open then goes to the closed tabs); at start it becomes
+  `previous` and is reopened
   after the requested tab; `restore-tabs = false` (config or
   `--restore-tabs false`) turns that off; palette: save as `saved`, open
   `saved`, open `previous`. A seventh column `custom` (1: the person named

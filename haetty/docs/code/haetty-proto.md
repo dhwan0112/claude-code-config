@@ -118,6 +118,7 @@ The read-only queries of a daemon about the files of its own machine (stage R3, 
 The connection of a tool that makes tasks (stage D1, `haetty mcp --tasks`): `TaskClient` says `Hello` with `Role::Task` and can then send only `CreateHeld`.
 
 - `create_held(spec, by)` makes a session that runs nothing until a Control connection starts it, and answers its id; a refusal (the daemon holds at most 8 waiting sessions) is an error.
+- `create` and `create_held` wait `CREATE_LIMIT` (10 s) through `created(req, limit)`. A wait that ends without the answer notes the request number (`gave_up`, at most `GIVEN_UP_MAX`, 64, the newest); the reader (`Shared::creation_answered`) sends `Close` for a `Created` with a noted number and hands it to nobody, drops a `CreateFailed` with one, and hands every other one on. `gave_up` first reads the replies already queued under the list's lock and returns the creation's answer if it is there, so no answer falls between the wait and the note. Only this client knows the note: a client that has ended closes nothing.
 - Like `ObserverClient` it has no method that takes a `ClientMsg`, no input and no start; the daemon refuses every other message from `Role::Task`, and the role is refused through a bridge or the tailnet. A test checks that the source names no message beyond `Hello` and `CreateHeld`, no `Origin` and no other role.
 
 ### `crates/haetty-proto/src/transport.rs`

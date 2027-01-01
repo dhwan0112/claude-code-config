@@ -49,7 +49,7 @@ haetty statusline        (run by Claude Code)
   `powershell.exe -NoLogo`, else `%COMSPEC%`, else `cmd.exe`; `new-tab-program` changes it); `haetty claude` runs a program directly. `haetty gui ...`
   is the same as `haetty ...`.
 - Subcommands must be the first word. The names `gui`, `daemon`, `status`,
-  `events`, `screen`, `install-desktop`, `completions`, `hook`, `program-hook`, `statusline` are subcommands, and `run` and
+  `events`, `screen`, `install-desktop`, `completions`, `help`, `version`, `hook`, `program-hook`, `statusline` are subcommands, and `run` and
   `headless` are reserved (they end with "not implemented yet", exit code 2).
   To run a program with one of these names, put it after `--`:
   `haetty -- status`.
@@ -874,7 +874,7 @@ own files and never written: the MCP servers by scope (local, project, user) wit
 skills, commands, subagents and plugins, and the hook events by name. A server's state is "unknown" until checked.
 Every row shows Claude Code's own command on the last line and Enter runs it in a new tab of the project's folder:
 `claude mcp get NAME`, `claude mcp list` ("Check every server's state"), `claude mcp remove NAME --scope S` (`x` on a
-server first), haetty's own registration; "Add a server…" types `claude mcp add --scope local ` in a new shell tab
+server first), haetty's own registration; "Add a server…" types `claude mcp add --scope local ` in a new shell tab (on Linux, if zsh shows no prompt within 5 s, nothing is typed and the status row shows the command)
 for you to finish. The sidebar's Tools section shows the servers and opens the screen.
 
 **haetty as an MCP server.** `haetty mcp` is a read-only MCP server for Claude Code and other tools (sessions, screen,
@@ -1369,6 +1369,10 @@ commands instead of the palette:
 - `haetty wait worker ID|any [--until STATE,...]`: waits until that worker's (or any worker's) state changes, or is
   one of the named states, and prints one line, e.g. `t3: running -> needs_review after 412.0 s`. Exit 124 after
   `--timeout` (600 s), 1 for an unknown task.
+- On Windows, send the output of a haetty command in a scheduled task to a file (`cmd /c "haetty ... > FILE 2>&1"`).
+  Without that, a task that runs only when you are logged on shows it in a message box and waits until you close it. Where
+  no window can be seen (a service, or a task that runs whether you are logged on or not) the command ends with its exit
+  code only; this was tested on such a hidden window station, not with a real task or service.
 
 The worker gets haetty's environment without the coordinator's Claude Code markers and without the `claude` proxy of
 the coordinator's tab. `observe-workers = true` makes worker tabs observable at their start, so the coordinator can

@@ -2,11 +2,16 @@ use std::time::{Duration, Instant};
 
 use crate::config::SshHost;
 use crate::coord::{NewTask, WorkerWait};
-use crate::remote_install::Answer;
+use crate::remote_install::{Answer, FIRST_LIMIT};
 
 fn run_ssh(host: &str, cmd: &str, input: Option<&[u8]>) -> Result<Answer, String> {
     crate::asks::attach_tab();
     crate::remote_install::ssh(host, cmd, input)
+}
+
+fn run_first_ssh(host: &str, cmd: &str, limit: Duration) -> Result<Answer, String> {
+    crate::asks::attach_tab();
+    crate::remote_install::ssh_first(host, cmd, limit)
 }
 
 pub fn default_repo(name: &str) -> String {
@@ -173,18 +178,58 @@ pub fn allowed_with(host: &str, set: &SshHost, remote_command: &dyn Fn(&str) -> 
     crate::remote::bridge_command(host, set, false, rc).map(|_| ())
 }
 
-pub(crate) fn ssh_text(host: &str, a: &Answer) -> String {
+const NEW_KEY: &str = "Host key verification failed";
+const CHANGED_KEY: &str = "REMOTE HOST IDENTIFICATION HAS CHANGED";
+const REFUSED: [&str; 2] = ["Permission denied", "Too many authentication failures"];
+
+pub(crate) fn unasked_line(a: &Answer) -> Option<&str> {
+    let named = |l: &&str| l.contains(NEW_KEY) || REFUSED.iter().any(|r| l.contains(r));
+    a.err.lines().map(str::trim).find(named).filter(|_| a.unasked && a.code == 255)
+}
+
+pub(crate) fn unasked_advice(host: &str, a: &Answer, file: &str) -> String {
+    let Some(line) = unasked_line(a) else { return String::new() };
+    if a.err.contains(CHANGED_KEY) {
+        return format!(
+            "\nA key has CHANGED, that of {host} or of a host on the way to it: it is not the machine ssh knows by that name, \
+             or it was set up anew. \
+             Find out which before you log in there."
+        );
+    }
+    let what = if line.contains(NEW_KEY) {
+        format!("Connect once with `ssh {host}` in a tab and check the key it asks about.")
+    } else if file.is_empty() {
+        "Log in with a key in ssh-agent, or run this in the shell of a haetty tab.".into()
+    } else {
+        format!(
+            "Log in with a key in ssh-agent, or run this in the shell of a haetty tab with `{file}` in place of the pipe."
+        )
+    };
+    format!("\nssh could not ask here (no terminal). {what}")
+}
+
+pub(crate) fn ssh_text(host: &str, a: &Answer, file: &str) -> String {
     let first = a.err.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("");
+    let said = unasked_line(a).unwrap_or(first);
     format!(
-        "{host}: ssh failed (exit {}){}",
+        "{host}: ssh failed (exit {}){}{}",
         a.code,
-        if first.is_empty() { String::new() } else { format!(": {first}") }
+        if said.is_empty() { String::new() } else { format!(": {said}") },
+        unasked_advice(host, a, file)
     )
 }
 
-pub fn relay(host: &str, a: &Answer) -> (String, i32) {
+fn instead_of_pipe(given: Option<&str>, option: &'static str) -> &'static str {
+    if given == Some("-") {
+        option
+    } else {
+        ""
+    }
+}
+
+pub fn relay(host: &str, a: &Answer, file: &str) -> (String, i32) {
     if a.code == 255 {
-        return (ssh_text(host, a), 255);
+        return (ssh_text(host, a, file), 255);
     }
     let text = if a.code == 0 { a.out.trim_end() } else { a.err.trim_end() };
     let text = if text.is_empty() { a.out.trim_end() } else { text };
@@ -205,8 +250,9 @@ pub fn task_new(n: &NewTask, host: &str) -> (String, i32) {
 }
 
 fn task_new_on(n: &NewTask, host: &str, preflighted: bool) -> (String, i32) {
-    match task_new_inner(n, host, preflighted) {
-        Ok(a) => relay(host, &a),
+    let file = instead_of_pipe(n.brief.as_deref(), "--brief FILE");
+    match task_new_inner(n, host, preflighted, file) {
+        Ok(a) => relay(host, &a, file),
         Err(e) => (e, 1),
     }
 }
@@ -218,7 +264,7 @@ pub(crate) fn local_repo_name() -> Result<String, String> {
     top.file_name().map(|n| n.to_string_lossy().into_owned()).ok_or_else(|| "the repository has no name".into())
 }
 
-fn task_new_inner(n: &NewTask, host: &str, preflighted: bool) -> Result<Answer, String> {
+fn task_new_inner(n: &NewTask, host: &str, preflighted: bool, file: &str) -> Result<Answer, String> {
     let (cfg, _) = crate::config::reread(&[]);
     allowed(host, &cfg.ssh_host(host))?;
     let repo = match &n.repo {
@@ -234,7 +280,7 @@ fn task_new_inner(n: &NewTask, host: &str, preflighted: bool) -> Result<Answer, 
         return Err(format!("{base}: not a branch or commit"));
     }
     if !preflighted {
-        preflight(host, &repo, &base)?;
+        preflight(host, &repo, &base, file)?;
     }
     let mut n = n.clone();
     n.coordinator = coordinator_here(&cfg, host);
@@ -243,9 +289,9 @@ fn task_new_inner(n: &NewTask, host: &str, preflighted: bool) -> Result<Answer, 
     run_ssh(host, &cmd, Some(brief.unwrap_or_default().as_bytes()))
 }
 
-fn check_version(host: &str, a: &Answer) -> Result<Option<Found>, String> {
+fn check_version(host: &str, a: &Answer, file: &str) -> Result<Option<Found>, String> {
     if a.code != 0 && a.out.trim().is_empty() {
-        return Err(ssh_text(host, a));
+        return Err(ssh_text(host, a, file));
     }
     let (version, found) = read_preflight(&a.out);
     let here = this_version();
@@ -255,9 +301,9 @@ fn check_version(host: &str, a: &Answer) -> Result<Option<Found>, String> {
     Ok(found)
 }
 
-fn preflight(host: &str, repo: &str, base: &str) -> Result<(), String> {
-    let a = run_ssh(host, &preflight_command(repo, base), None)?;
-    match check_version(host, &a)? {
+fn preflight(host: &str, repo: &str, base: &str, file: &str) -> Result<(), String> {
+    let a = run_first_ssh(host, &preflight_command(repo, base), FIRST_LIMIT)?;
+    match check_version(host, &a, file)? {
         Some(f) => missing_text(host, &f, repo, base).map_or(Ok(()), Err),
         None => Err(format!("{host}: the repository check gave no answer")),
     }
@@ -285,8 +331,9 @@ pub fn handoff_dry_run(h: &crate::msgcli::Handoff, pool: Option<&[String]>) -> (
 }
 
 fn handoff_on(h: &crate::msgcli::Handoff, host: &str, summary: &str, preflighted: bool) -> (String, i32) {
-    match handoff_inner(h, host, summary, preflighted) {
-        Ok(a) => relay(host, &a),
+    let file = instead_of_pipe(h.summary.as_deref(), "--summary FILE");
+    match handoff_inner(h, host, summary, preflighted, file) {
+        Ok(a) => relay(host, &a, file),
         Err(e) => (e, 1),
     }
 }
@@ -316,7 +363,13 @@ fn coordinator_of(cfg: &crate::config::Config, host: &str, own: Option<String>) 
     Some(format!("{}:{own}", cfg.machine_name()))
 }
 
-fn handoff_inner(h: &crate::msgcli::Handoff, host: &str, summary: &str, preflighted: bool) -> Result<Answer, String> {
+fn handoff_inner(
+    h: &crate::msgcli::Handoff,
+    host: &str,
+    summary: &str,
+    preflighted: bool,
+    file: &str,
+) -> Result<Answer, String> {
     let (cfg, _) = crate::config::reread(&[]);
     allowed(host, &cfg.ssh_host(host))?;
     if h.to == crate::msgcli::Where::NewWindow {
@@ -327,7 +380,7 @@ fn handoff_inner(h: &crate::msgcli::Handoff, host: &str, summary: &str, prefligh
         None => default_repo(&local_repo_name()?),
     };
     if !preflighted {
-        preflight(host, &repo, "HEAD")?;
+        preflight(host, &repo, "HEAD", file)?;
     }
     log::info!("remote handoff: the summary sent to {host}");
     let mut h = h.clone();
@@ -344,25 +397,27 @@ pub fn wait_worker(w: &WorkerWait, host: &str, timeout: Duration) -> (String, i3
     let mut checked = false;
     loop {
         let left = timeout.saturating_sub(t0.elapsed());
-        let cmd = if checked {
-            remote_haetty(&wait_words(w, left.as_secs() + u64::from(left.subsec_nanos() > 0)))
+        let answer = if checked {
+            let secs = left.as_secs() + u64::from(left.subsec_nanos() > 0);
+            run_ssh(host, &remote_haetty(&wait_words(w, secs)), None)
         } else {
-            version_command()
+            run_first_ssh(host, &version_command(), first_limit(left))
         };
-        match run_ssh(host, &cmd, None) {
-            Ok(a) if a.code != 255 && !checked => match check_version(host, &a) {
+        match answer {
+            Ok(a) if a.code != 255 && !checked => match check_version(host, &a, "") {
                 Ok(_) => {
                     checked = true;
                     continue;
                 }
                 Err(e) => return (e, 1),
             },
-            Ok(a) if a.code != 255 => return relay(host, &a),
+            Ok(a) if a.code != 255 => return relay(host, &a, ""),
             Ok(a) => {
                 if let crate::bridges::Verdict::Stop(why) = crate::bridges::verdict(&a.err) {
-                    return (format!("{host}: {why}"), 1);
+                    return (format!("{host}: {why}{}", unasked_advice(host, &a, "")), 1);
                 }
             }
+            Err(_) if !checked && timeout.saturating_sub(t0.elapsed()).is_zero() => {}
             Err(e) => return (e, 1),
         }
         let left = timeout.saturating_sub(t0.elapsed());
@@ -376,6 +431,10 @@ pub fn wait_worker(w: &WorkerWait, host: &str, timeout: Duration) -> (String, i3
         }
         std::thread::sleep(Duration::from_secs(1).min(left));
     }
+}
+
+fn first_limit(left: Duration) -> Duration {
+    left.clamp(Duration::from_secs(1), FIRST_LIMIT)
 }
 
 pub fn wait_words(w: &WorkerWait, secs: u64) -> Vec<String> {
@@ -506,7 +565,8 @@ mod tests {
 
     #[test]
     fn the_version_check_alone_refuses_another_haetty_before_anything_else_runs() {
-        let a = |code, out: &str| Answer { code, out: out.into(), err: String::new() };
+        let a = |code, out: &str| Answer { code, out: out.into(), err: String::new(), unasked: false };
+        let check_version = |host, a: &Answer| check_version(host, a, "");
         let here = this_version();
         let same = format!("haetty {} (commit {}, built x)\n", here.0, here.1);
         assert_eq!(check_version("p", &a(0, &same)), Ok(None));
@@ -564,13 +624,50 @@ mod tests {
 
     #[test]
     fn the_remote_s_answer_is_relayed_as_it_is() {
-        let a = |code, out: &str, err: &str| Answer { code, out: out.into(), err: err.into() };
+        let a = |code, out: &str, err: &str| Answer { code, out: out.into(), err: err.into(), unasked: false };
+        let relay = |host, a: &Answer| relay(host, a, "");
         assert_eq!(relay("p", &a(0, "t1 on b\n", "")), ("t1 on b".into(), 0));
         assert_eq!(relay("p", &a(1, "", "haetty task: x\n")), ("haetty task: x".into(), 1));
         assert_eq!(relay("p", &a(124, "timed out after 5 s: worker t1 is verified\n", "")).1, 124);
         let (t, c) = relay("p", &a(255, "", "ssh: connect to host p port 22: Connection refused\n"));
         assert_eq!(c, 255);
         assert_eq!(t, "p: ssh failed (exit 255): ssh: connect to host p port 22: Connection refused");
+    }
+
+    #[test]
+    fn an_ssh_that_could_not_ask_says_what_to_do() {
+        let a = |unasked, err: &str| Answer { code: 255, out: String::new(), err: err.into(), unasked };
+        let refused = "me@p: Permission denied (publickey,password).\n";
+        assert_eq!(
+            ssh_text("p", &a(true, refused), ""),
+            "p: ssh failed (exit 255): me@p: Permission denied (publickey,password).\nssh could not ask here (no \
+             terminal). Log in with a key in ssh-agent, or run this in the shell of a haetty tab."
+        );
+        let piped = ssh_text("p", &a(true, refused), instead_of_pipe(Some("-"), "--brief FILE"));
+        assert!(piped.ends_with("in the shell of a haetty tab with `--brief FILE` in place of the pipe."), "{piped}");
+        assert_eq!(instead_of_pipe(Some("b.md"), "--brief FILE"), "");
+        let changed = "@@@@@@@@\n@ WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED! @\nHost key verification failed.\n";
+        assert_eq!(
+            ssh_text("p", &a(true, changed), ""),
+            "p: ssh failed (exit 255): Host key verification failed.\nA key has CHANGED, that of p or of a host on \
+             the way to it: it is not the machine ssh knows by that name, or it was set up anew. Find out which before you log in there."
+        );
+        assert_eq!(
+            ssh_text("p", &a(true, "Host key verification failed.\n"), ""),
+            "p: ssh failed (exit 255): Host key verification failed.\nssh could not ask here (no terminal). Connect \
+             once with `ssh p` in a tab and check the key it asks about."
+        );
+        assert!(!ssh_text("p", &a(false, refused), "").contains('\n'), "ssh could ask: only its own line");
+        assert!(!ssh_text("p", &a(true, "ssh: connect to host p port 22: Connection refused\n"), "").contains('\n'));
+        let ran = Answer { code: 1, ..a(true, "x: Permission denied\n") };
+        assert_eq!(unasked_advice("p", &ran, ""), "", "a command there that was refused something is not a login");
+    }
+
+    #[test]
+    fn the_first_ssh_of_a_wait_gets_no_more_than_the_time_left() {
+        assert_eq!(first_limit(Duration::from_secs(600)), FIRST_LIMIT);
+        assert_eq!(first_limit(Duration::from_secs(5)), Duration::from_secs(5));
+        assert_eq!(first_limit(Duration::ZERO), Duration::from_secs(1));
     }
 
     #[test]

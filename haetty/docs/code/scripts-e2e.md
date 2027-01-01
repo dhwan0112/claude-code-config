@@ -29,6 +29,7 @@ The Connections screen (stage P5), with a fake Claude Code configuration (`CLAUD
 
 - the palette opens the screen; Enter runs Claude Code's own command (a recording fake claude first on PATH) in a new tab without haetty's settings: `mcp get`, `mcp list`, `x` then Enter `mcp remove … --scope`, haetty's own `mcp add`;
 - `Add a server…` types the command in a shell tab and runs nothing;
+- with zsh, both integrations off and a home without a `.zshrc`: the command is typed only after the first-run screen was left (`q`), and without that nothing is typed and the log says so after 5 s (`SKIP` without zsh or without that screen);
 - no command tab is saved in a tab set; Claude Code's files are never written;
 - `haetty mcp install --print` names the same command.
 

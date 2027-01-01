@@ -40,7 +40,7 @@ function First-Folder([string]$Case, [bool]$Terminal, [string]$Cwd, [string]$Con
     $script:N++
     $out = "$W\pwd-$($script:N).txt"
     [IO.File]::WriteAllText("$W\cfg\config", $Config, (New-Object Text.UTF8Encoding $false))
-    $words = @($Exe, "--cols", "90", "--rows", "20") + (Engine-Args) + $Extra
+    $words = @($Exe, "--notifications", "false", "--cols", "90", "--rows", "20") + (Engine-Args) + $Extra
     if ($Restore) {
         $tab = (@("saved", "$W\other", "cmd.exe", (@("/d", "/k", "cd", ">", $out) -join [char]0x1f), "", "1", "", "", "", "", "") | ForEach-Object { $_ -replace '\\', '\\' }) -join "`t"
         [IO.File]::WriteAllText("$W\state\tabs\last.tsv", "# start-folder.ps1`n$tab`n", (New-Object Text.UTF8Encoding $false))

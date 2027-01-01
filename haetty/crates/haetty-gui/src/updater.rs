@@ -240,6 +240,10 @@ impl Updater {
         Some(true)
     }
 
+    pub fn note_shown(&self) -> Option<String> {
+        self.note.as_deref().map(|n| note_with_the_way_back(n, self.rollback_target().is_some()))
+    }
+
     pub fn rollback_target(&self) -> Option<String> {
         match &self.form {
             Form::Versioned { opt, link, current } => {
@@ -338,6 +342,52 @@ fn roll_back(form: &Form, previous: &str) -> Option<Result<PathBuf, String>> {
     }
 }
 
+const BEFORE: &str = "the version before";
+
+pub fn back_by_hand(form: &Form, target: Option<&str>) -> Result<(), String> {
+    let to = if matches!(form, Form::Versioned { .. }) { target.ok_or("no version to go back to")? } else { BEFORE };
+    let tried = roll_back(form, to).ok_or_else(|| form.refusal().unwrap_or_default())?;
+    tried.map(|_| ()).map_err(|e| {
+        log::error!("update: the rollback to {to} by hand failed: {e}");
+        "the log says why".to_string()
+    })
+}
+
+const FAILED: &str = " failed; ";
+
+fn note_with_the_way_back(note: &str, target: bool) -> String {
+    match note.split_once(FAILED).filter(|_| target) {
+        Some((_, why)) => format!("the rollback failed: use the \"Roll back to\" row below; {why}"),
+        None => note.to_string(),
+    }
+}
+
+fn back_to(form: &Form, to: &str, why: &str, d: &Path) -> Option<PathBuf> {
+    match roll_back(form, to)? {
+        Ok(start) => {
+            log::warn!("update: {why}: rolled back to {to}");
+            state::set_note(d, &format!("{why}: rolled back to {to}"));
+            state::confirm(d);
+            Some(start)
+        }
+        Err(e) => {
+            log::error!("update: {why}, and the rollback to {to} failed: {e}");
+            state::set_note(d, &format!("the rollback to {to}{FAILED}{why}; the log says why"));
+            None
+        }
+    }
+}
+
+fn back_after_a_failed_start(form: &Form, previous: Option<&str>, d: &Path) -> Option<PathBuf> {
+    let previous = previous?;
+    let to = if matches!(form, Form::Versioned { .. }) { previous } else { BEFORE };
+    back_to(form, to, "the new version ended at its start", d)
+}
+
+fn back_at_the_start(form: &Form, new: &str, previous: &str, d: &Path) -> Option<PathBuf> {
+    back_to(form, previous, &format!("{new} did not stay up for 20 s"), d)
+}
+
 fn born(pid: u32) -> Option<u64> {
     #[cfg(windows)]
     {
@@ -393,21 +443,10 @@ pub fn start_guard() -> bool {
             false
         }
         state::Start::Watch | state::Start::Beside => true,
-        state::Start::RollBack { new, previous } => {
-            let Some(back) = roll_back(&form, &previous) else { return false };
-            match back {
-                Ok(launcher) => {
-                    let note = format!("{new} did not stay up for 20 s: rolled back to {previous}");
-                    log::warn!("update: {note}");
-                    state::set_note(&d, &note);
-                    relaunch(&launcher);
-                }
-                Err(e) => {
-                    log::error!("update: rollback to {previous} failed: {e}");
-                    false
-                }
-            }
-        }
+        state::Start::RollBack { new, previous } => match back_at_the_start(&form, &new, &previous, &d) {
+            Some(launcher) => relaunch(&launcher),
+            None => false,
+        },
     }
 }
 
@@ -499,6 +538,11 @@ pub fn restart_after_close(r: Restart) {
             return;
         }
     };
+    #[cfg(windows)]
+    // SAFETY: a plain Win32 call without pointers; without the right to give it does nothing.
+    unsafe {
+        windows_sys::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow(child.id());
+    }
     log::info!("restart: {} started (pid {})", exe.display(), child.id());
     while started.elapsed() < state::CONFIRM_AFTER {
         if let Ok(Some(st)) = child.try_wait() {
@@ -511,21 +555,10 @@ pub fn restart_after_close(r: Restart) {
             }
             log::warn!("restart: the new version ended after {:?} ({st})", started.elapsed());
             let d = dir();
-            if let (Form::Versioned { opt, link, .. }, Some(prev)) = (form, previous.as_deref()) {
-                if layout::activate(opt, link, prev).is_ok() {
-                    state::set_note(&d, &format!("the new version ended at its start: rolled back to {prev}"));
-                    state::confirm(&d);
-                    if let Ok(c) = std::process::Command::new(launcher(form)).process_group_if_unix().spawn() {
-                        log::info!("restart: {prev} started (pid {})", c.id());
-                    }
-                }
-            } else if let Form::Single { exe } = form {
-                if layout::rollback_single(exe).is_ok() {
-                    state::set_note(&d, "the new version ended at its start: rolled back");
-                    state::confirm(&d);
-                    if let Ok(c) = std::process::Command::new(exe).process_group_if_unix().spawn() {
-                        log::info!("restart: the version before started (pid {})", c.id());
-                    }
+            if let Some(before) = back_after_a_failed_start(form, previous.as_deref(), &d) {
+                match std::process::Command::new(&before).process_group_if_unix().spawn() {
+                    Ok(c) => log::info!("restart: {} started again (pid {})", before.display(), c.id()),
+                    Err(e) => log::error!("restart: {} did not start: {e}", before.display()),
                 }
             }
             return;
@@ -560,6 +593,148 @@ pub fn refused_start(
     e: &haetty_proto::client::ConnectError,
 ) -> Option<Counted> {
     refused_for_protocol(e).then(|| take_back_start(dir, me, this))
+}
+
+pub fn named_program_not_started(named: bool, error: &str, missing: bool) -> bool {
+    named && missing && error.starts_with(haetty_daemon::CANNOT_START)
+}
+
+#[cfg(windows)]
+fn with_a_drive(path: &Path) -> bool {
+    path.is_absolute()
+        && matches!(
+            path.components().next(),
+            Some(std::path::Component::Prefix(p)) if matches!(p.kind(), std::path::Prefix::Disk(_))
+        )
+}
+
+#[cfg(windows)]
+fn first_tab_folders(launch: Option<&Path>, home: Option<&Path>) -> Option<Vec<std::path::PathBuf>> {
+    let mut folders = vec![launch?.to_path_buf()];
+    folders.extend(home.filter(|home| *home != folders[0]).map(Path::to_path_buf));
+    folders.iter().all(|folder| with_a_drive(folder) && folder.is_dir()).then_some(folders)
+}
+
+#[cfg(windows)]
+pub fn named_program_missing(program: &str, env: &[(String, String)]) -> bool {
+    let launch = std::env::current_dir().ok();
+    let home = crate::config::home_folder().map(std::path::PathBuf::from);
+    named_program_missing_in(program, env, first_tab_folders(launch.as_deref(), home.as_deref()))
+}
+
+#[cfg(windows)]
+fn named_program_missing_in(program: &str, env: &[(String, String)], folders: Option<Vec<std::path::PathBuf>>) -> bool {
+    use std::ffi::{OsStr, OsString};
+    let value = |key: &str| {
+        let mut all = env.iter().filter(|(k, _)| k.eq_ignore_ascii_case(key)).map(|(_, v)| v);
+        let first = all.next()?;
+        (!first.is_empty() && all.all(|v| v == first)).then_some(first)
+    };
+    let name = Path::new(program);
+    let bare = name.components().count() == 1 && !name.is_absolute();
+    let whole = with_a_drive(name) && name.file_name().is_some();
+    let relative = haetty_pty::from_the_folder(name) && name.file_name().is_some();
+    let Some(exts) = value("PATHEXT") else { return false };
+    let stem = name.file_stem().map(|n| n.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+    if !(bare || whole || relative)
+        || haetty_cc::settings::is_claude(program)
+        || ["claude", "haetty"].contains(&stem.as_str())
+    {
+        return false;
+    }
+    let not_found_at = |word: &OsStr, sent: &[(OsString, OsString)]| {
+        haetty_pty::resolve_program(word, sent).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+    };
+    let not_found = |sent: &[(OsString, OsString)]| not_found_at(OsStr::new(program), sent);
+    let something_at = |plain: &Path| {
+        std::iter::once(plain.as_os_str().to_owned())
+            .chain(exts.split(';').filter(|e| !e.is_empty()).map(|e| {
+                let mut with = plain.as_os_str().to_owned();
+                with.push(e);
+                with
+            }))
+            .any(|candidate| std::fs::symlink_metadata(&candidate).is_ok())
+    };
+    if whole {
+        return not_found(&[("PATHEXT".into(), exts.into())]) && !something_at(name);
+    }
+    if relative {
+        return folders.is_some_and(|folders| {
+            folders
+                .iter()
+                .map(|folder| folder.join(name))
+                .all(|at| not_found_at(at.as_os_str(), &[("PATHEXT".into(), exts.into())]) && !something_at(&at))
+        });
+    }
+    let Some(path) = value("PATH") else { return false };
+    let dirs: Vec<std::path::PathBuf> = std::env::split_paths(path).filter(|d| !d.as_os_str().is_empty()).collect();
+    if dirs.is_empty() || dirs.iter().any(|dir| !dir.is_absolute()) {
+        return false;
+    }
+    let Ok(searched) = std::env::join_paths(&dirs) else { return false };
+    not_found(&[("PATH".into(), searched), ("PATHEXT".into(), exts.into())])
+        && !dirs.iter().any(|dir| something_at(&dir.join(name)))
+}
+
+#[cfg(not(windows))]
+pub fn named_program_missing(_program: &str, _env: &[(String, String)]) -> bool {
+    false
+}
+
+fn forgive_named_program(dir: &Path, me: &str, this: Option<state::Proc>) -> Counted {
+    match state::forgive_start(dir, me, this) {
+        Ok(state::Forgiven::NotPending) => Counted::NotWatched,
+        Ok(state::Forgiven::TakenBack) => Counted::TakenBack,
+        _ => Counted::Kept,
+    }
+}
+
+fn named_program_mistake(
+    dir: &Path,
+    me: &str,
+    this: Option<state::Proc>,
+    named: bool,
+    error: &str,
+    program: &str,
+    env: &[(String, String)],
+) -> Option<Counted> {
+    named_program_not_started(named, error, named && named_program_missing(program, env))
+        .then(|| forgive_named_program(dir, me, this))
+}
+
+pub fn ends_as_meant(exit_code: i32, restarting: bool) -> bool {
+    exit_code == 0 && !restarting
+}
+
+fn quick_end_in(dir: &Path, me: &str, this: Option<state::Proc>) -> Counted {
+    match state::forgive_quick(dir, me, this) {
+        Ok(state::Forgiven::NotPending) => Counted::NotWatched,
+        Ok(state::Forgiven::TakenBack) => Counted::TakenBack,
+        _ => Counted::Kept,
+    }
+}
+
+pub fn quick_end() {
+    let Some(me) = my_name(&form()) else { return };
+    match quick_end_in(&dir(), &me, this_process()) {
+        Counted::NotWatched => {}
+        counted => log::warn!(
+            "start: the window ended in the ordinary way before the update was confirmed; this start's count: {counted:?}"
+        ),
+    }
+}
+
+pub fn named_program_failed(named: bool, error: &str, program: &str, env: &[(String, String)]) {
+    let Some(me) = my_name(&form()) else { return };
+    if let Some(counted) = named_program_mistake(&dir(), &me, this_process(), named, error, program, env) {
+        log::warn!(
+            "start: the program named on the command line could not be started; this start's count: {counted:?}"
+        );
+    }
+}
+
+pub fn confirms_now(at: Option<Instant>, now: Instant, quitting: bool) -> bool {
+    !quitting && at.is_some_and(|t| now >= t)
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -769,15 +944,17 @@ pub fn still_running(
 #[cfg(test)]
 mod tests {
     use super::{
-        asked_by_a_window, daemon_version, ended_within, layout, newer_current, no_daemon_for_this_version,
-        older_daemon, older_daemon_text, refused_start, restart_wait, roll_back, state, still_running, Counted, Form,
-        Older, RESTART_WAIT,
+        asked_by_a_window, back_after_a_failed_start, back_at_the_start, back_by_hand, confirms_now, daemon_version,
+        ended_within, ends_as_meant, forgive_named_program, is_haetty, is_running, launcher, layout,
+        named_program_missing, named_program_not_started, newer_current, no_daemon_for_this_version,
+        note_with_the_way_back, older_daemon, older_daemon_text, quick_end_in, refused_start, restart_wait, roll_back,
+        state, still_running, this_process, Counted, Form, Older, RESTART_WAIT,
     };
-    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
-    use super::{is_haetty, is_running, this_process};
+    #[cfg(windows)]
+    use super::{first_tab_folders, named_program_missing_in, named_program_mistake};
     use haetty_proto::client::ConnectError;
     use haetty_proto::{SessionInfo, SessionState};
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
     use std::time::{Duration, Instant};
 
     fn session(id: &str, attached: u32, state: SessionState) -> SessionInfo {
@@ -1038,6 +1215,83 @@ mod tests {
         assert!(roll_back(&Form::Dev("x".into()), before).is_none());
     }
 
+    #[test]
+    fn a_rollback_after_a_failed_start_leaves_a_note_without_a_path_whether_it_worked_or_not() {
+        let (new, before) = ("0.14.0-bbbbbbbbbbbb", "0.13.0-aaaaaaaaaaaa");
+        type Back = fn(&Form, &Path) -> Option<PathBuf>;
+        let ways: [(&str, &str, Back); 2] = [
+            ("rollback-restart", "the new version ended at its start", |f, d| {
+                back_after_a_failed_start(f, Some("0.13.0-aaaaaaaaaaaa"), d)
+            }),
+            ("rollback-start-note", "0.14.0-bbbbbbbbbbbb did not stay up for 20 s", |f, d| {
+                back_at_the_start(f, "0.14.0-bbbbbbbbbbbb", "0.13.0-aaaaaaaaaaaa", d)
+            }),
+        ];
+        for (tag, why, back) in ways {
+            let l = Layout::new(tag, &[new, before], new);
+            let form = Form::Versioned { opt: l.opt.clone(), link: l.link.clone(), current: before.into() };
+            let d = haetty_testkit::run_dir(&format!("{tag}-state"));
+            state::set_pending(&d, new, before).unwrap();
+            let aside = l.link.with_file_name("aside");
+            std::fs::rename(&l.link, &aside).unwrap();
+            std::fs::write(&l.link, b"not a link").unwrap();
+            assert_eq!(back(&form, &d), None, "{tag}");
+            let note = state::take_note(&d).unwrap_or_default();
+            assert_eq!(note, format!("the rollback to {before} failed; {why}; the log says why"), "{tag}");
+            assert_eq!(
+                note_with_the_way_back(&note, true),
+                format!("the rollback failed: use the \"Roll back to\" row below; {why}; the log says why"),
+                "{tag}"
+            );
+            assert_eq!(note_with_the_way_back(&note, false), note, "{tag}: no version to go back to");
+            assert!(state::pending_path(&d).exists(), "{tag}: a failed rollback forgets nothing");
+            std::fs::remove_file(&l.link).unwrap();
+            std::fs::rename(&aside, &l.link).unwrap();
+            assert_eq!(back(&form, &d), Some(launcher(&form)), "{tag}");
+            assert_eq!(layout::active(&l.link).as_deref(), Some(before), "{tag}");
+            let note = state::take_note(&d).unwrap_or_default();
+            assert_eq!(note, format!("{why}: rolled back to {before}"), "{tag}");
+            assert_eq!(note_with_the_way_back(&note, true), note, "{tag}: nothing left to do");
+            assert!(!state::pending_path(&d).exists(), "{tag}");
+        }
+        assert_eq!(back_after_a_failed_start(&Form::Dev("x".into()), Some(before), Path::new("unused")), None);
+    }
+
+    #[test]
+    fn a_rollback_by_hand_that_fails_names_no_path() {
+        let (new, before) = ("0.14.0-bbbbbbbbbbbb", "0.13.0-aaaaaaaaaaaa");
+        let l = Layout::new("rollback-hand", &[new, before], new);
+        let form = Form::Versioned { opt: l.opt.clone(), link: l.link.clone(), current: new.into() };
+        let aside = l.link.with_file_name("aside");
+        std::fs::rename(&l.link, &aside).unwrap();
+        std::fs::write(&l.link, b"not a link").unwrap();
+        assert_eq!(back_by_hand(&form, Some(before)), Err("the log says why".into()));
+        std::fs::remove_file(&l.link).unwrap();
+        std::fs::rename(&aside, &l.link).unwrap();
+        assert_eq!(back_by_hand(&form, None), Err("no version to go back to".into()));
+        assert_eq!(back_by_hand(&form, Some(before)), Ok(()));
+        assert_eq!(layout::active(&l.link).as_deref(), Some(before));
+        let dev = Form::Dev("x".into());
+        assert_eq!(back_by_hand(&dev, Some(before)), Err(dev.refusal().unwrap()));
+    }
+
+    #[test]
+    fn a_single_executable_put_back_by_hand_is_not_put_back_once_more() {
+        let d = haetty_testkit::run_dir("rollback-single");
+        let exe = d.join(layout::exe_name());
+        let old = d.join(format!("{}.old", layout::exe_name()));
+        std::fs::write(&exe, "new").unwrap();
+        std::fs::write(&old, "before").unwrap();
+        let form = Form::Single { exe: exe.clone() };
+        assert_eq!(back_by_hand(&form, None), Ok(()));
+        assert_eq!(std::fs::read_to_string(&exe).unwrap(), "before");
+        assert_eq!(back_after_a_failed_start(&form, None, &d), None);
+        assert_eq!(state::take_note(&d), None, "the rollback by hand had worked");
+        std::fs::write(&old, "older").unwrap();
+        assert_eq!(back_after_a_failed_start(&form, Some("0.13.0"), &d), Some(exe.clone()));
+        assert_eq!(std::fs::read_to_string(&exe).unwrap(), "older", "after an update it is put back");
+    }
+
     const NEWER: &str = "0.14.0-cccccccccccc";
     const MIDDLE: &str = "0.13.0-bbbbbbbbbbbb";
     const OLDEST: &str = "0.11.0-aaaaaaaaaaaa";
@@ -1117,6 +1371,375 @@ mod tests {
             "a window that came up and ended inside 20 s"
         );
         haetty_testkit::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn only_a_program_named_on_the_command_line_that_the_daemon_could_not_start_is_the_callers_mistake() {
+        const WHY: &str = "cannot start \"list\": program not found";
+        assert!(WHY.starts_with(haetty_daemon::CANNOT_START));
+        assert!(named_program_not_started(true, WHY, true));
+        assert!(!named_program_not_started(false, WHY, true), "the default shell or the program of the config file");
+        for other in ["no answer from the daemon", "denied: create", "daemon connection: broken pipe", "list", ""] {
+            assert!(!named_program_not_started(true, other, true), "{other}");
+        }
+        for broken in [
+            "cannot start \"claude\": CreatePseudoConsole: The parameter is incorrect. (os error 87)",
+            "cannot start \"ssh\": conpty.dll could not be loaded",
+            "cannot start \"pwsh\": The directory name is invalid. (os error 267)",
+            "cannot start \"sh\": openpty: Too many open files (os error 24)",
+            WHY,
+        ] {
+            assert!(broken.starts_with(haetty_daemon::CANNOT_START));
+            assert!(
+                !named_program_not_started(true, broken, false),
+                "{broken}: the window finds the program, or cannot say: a version that opens no tab stays counted"
+            );
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_relative_program_is_missing_only_when_nothing_is_there_under_every_folder_the_first_tab_can_get() {
+        let d = haetty_testkit::run_dir("update-named-relative");
+        let (launch, home, other) = (d.join("launch"), d.join("home"), d.join("other"));
+        for (folder, file) in [(&launch, "here.cmd"), (&home, "athome.exe"), (&other, "elsewhere.exe")] {
+            std::fs::create_dir_all(folder.join("sub")).unwrap();
+            std::fs::write(folder.join("sub").join(file), "").unwrap();
+        }
+        std::fs::create_dir_all(launch.join("sub").join("folder.exe")).unwrap();
+        std::fs::write(home.join("sub").join("noext"), "").unwrap();
+        let var = |k: &str, v: &str| (k.to_string(), v.to_string());
+        let env = vec![var("Path", &other.join("sub").display().to_string()), var("PATHEXT", ".COM;.EXE;.BAT;.CMD")];
+        let both = || first_tab_folders(Some(&launch), Some(&home));
+        assert_eq!(both(), Some(vec![launch.clone(), home.clone()]), "SETUP: two folders with a drive letter");
+        for missing in [
+            r"sub\nosuch-qz",
+            r".\nosuch-qz",
+            "sub/nosuch-qz.exe",
+            r"sub\elsewhere",
+            r"..\nosuch-qz\x.exe",
+            r"nosub\here",
+        ] {
+            assert!(named_program_missing_in(missing, &env, both()), "{missing}: under neither folder");
+        }
+        for (found, wher) in [
+            (r"sub\here", "the launch folder"),
+            (r".\sub\here.cmd", "the launch folder"),
+            ("sub/athome", "the home folder"),
+            (r"sub\athome.exe", "the home folder"),
+            (r"..\launch\sub\here", "the launch folder"),
+        ] {
+            assert!(
+                !named_program_missing_in(found, &env, both()),
+                "{found}: it is under {wher}, which the tab may get"
+            );
+        }
+        for unsure in [r"sub\folder", r"sub\noext", r"sub\claude.exe", r".\haetty"] {
+            assert!(!named_program_missing_in(unsure, &env, both()), "{unsure}: something is there, or one of the two");
+        }
+        let word = r"sub\nosuch-qz";
+        assert!(!named_program_missing_in(word, &env, None), "no folder is known: not sure");
+        assert!(
+            named_program_missing_in(word, &env, first_tab_folders(Some(&launch), None)),
+            "no home: the launch folder"
+        );
+        assert!(named_program_missing_in(word, &env, first_tab_folders(Some(&launch), Some(&launch))));
+        assert_eq!(first_tab_folders(Some(&launch), Some(&launch)), Some(vec![launch.clone()]));
+        assert!(
+            named_program_missing_in(r"sub\here", &env, first_tab_folders(Some(&home), None)),
+            "only the home folder"
+        );
+        assert!(!named_program_missing_in(word, &env[1..], None) && named_program_missing_in(word, &env[1..], both()));
+        assert!(!named_program_missing_in(word, &env[..1], both()), "no PATHEXT: not sure");
+        let unc = Path::new(r"\\nohost-qz\share\folder");
+        let gone = d.join("no-such-folder");
+        let file = launch.join("sub").join("here.cmd");
+        for (launch_of, home_of, why) in [
+            (None, Some(home.as_path()), "the folder the window was started in cannot be read"),
+            (Some(unc), Some(home.as_path()), "a launch folder on another machine"),
+            (Some(launch.as_path()), Some(unc), "a home folder on another machine"),
+            (Some(gone.as_path()), Some(home.as_path()), "a launch folder that is not there"),
+            (Some(launch.as_path()), Some(gone.as_path()), "a home folder that is not there"),
+            (Some(file.as_path()), None, "a file where the folder should be"),
+            (Some(Path::new(r"sub")), None, "a launch folder without a drive letter"),
+            (Some(Path::new(r"\sub")), None, "a launch folder without a drive letter"),
+        ] {
+            assert_eq!(first_tab_folders(launch_of, home_of), None, "{why}");
+            assert!(!named_program_missing_in(word, &env, first_tab_folders(launch_of, home_of)), "{why}: not sure");
+        }
+        let own = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/updater.rs")).unwrap();
+        let own = own.split("#[cfg(test)]").next().unwrap();
+        assert!(
+            own.contains(
+                "named_program_missing_in(program, env, first_tab_folders(launch.as_deref(), home.as_deref()))"
+            ) && own.contains("let launch = std::env::current_dir().ok();")
+                && own.contains("let home = crate::config::home_folder().map(std::path::PathBuf::from);"),
+            "the question is asked with the folder the window was started in and the home folder"
+        );
+        let config = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/config.rs")).unwrap();
+        let config = config.replace("\r\n", "\n");
+        let start = &config[config.find("pub fn start_folder(").unwrap()..];
+        let start = &start[..start.find("\n}\n").unwrap()];
+        assert!(
+            start.matches("Some(h.to_string())").count() == 2
+                && start.contains("_ => Some(cwd),")
+                && !start.contains("Some(root"),
+            "the first tab gets the home folder or the launch folder and no third one: {start}"
+        );
+        haetty_testkit::remove_dir_all(&d);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_named_program_is_missing_only_when_the_daemon_s_own_lookup_finds_nothing_for_a_bare_name() {
+        let d = haetty_testkit::run_dir("update-named-lookup");
+        let (bin, sub) = (d.join("bin"), d.join("bin").join("sub"));
+        std::fs::create_dir_all(&sub).unwrap();
+        for file in ["there.cmd", "more.com", "tool.exe", "noext"] {
+            std::fs::write(bin.join(file), "").unwrap();
+        }
+        std::fs::create_dir_all(bin.join("folder.exe")).unwrap();
+        let var = |k: &str, v: &str| (k.to_string(), v.to_string());
+        let path = format!("{};{}", d.join("nowhere").display(), bin.display());
+        let env = vec![var("Path", &path), var("PATHEXT", ".COM;.EXE;.BAT;.CMD"), var("OTHER", "x")];
+        for missing in ["nosuch-qz", "list", "help", "noext.txt"] {
+            assert!(named_program_missing(missing, &env), "{missing}");
+        }
+        for found in ["there", "there.cmd", "THERE", "more", "tool", "tool.exe"] {
+            assert!(!named_program_missing(found, &env), "{found}: the daemon finds it, so the failure is another one");
+        }
+        assert!(!named_program_missing("folder", &env), "something of that name is there: not sure");
+        assert!(!named_program_missing("noext", &env), "a file without an ending is there: not sure");
+        for unsure in ["C:nosuch-qz", r"\nosuch-qz.exe", r"\\nohost-qz\share\nosuch-qz.exe", ""] {
+            assert!(
+                !named_program_missing(unsure, &env),
+                "{unsure:?}: tried from a drive's own folder or root, or on a machine that may not answer"
+            );
+            assert!(
+                !named_program_missing_in(unsure, &env, Some(vec![bin.clone()])),
+                "{unsure:?}: no folder decides it"
+            );
+        }
+        let at = |rest: &str| bin.join(rest).display().to_string();
+        assert!(
+            bin.is_absolute() && !bin.display().to_string().starts_with(r"\\"),
+            "SETUP: a folder with a drive letter"
+        );
+        let only_exts = vec![var("PATHEXT", ".COM;.EXE;.BAT;.CMD")];
+        for missing in ["nosuch-qz.exe", "nosuch-qz", r"nowhere\tool.exe", r"sub\tool"] {
+            assert!(named_program_missing(&at(missing), &env), "{missing}: a whole path with nothing at it");
+            assert!(named_program_missing(&at(missing), &only_exts), "{missing}: a whole path needs no search path");
+        }
+        for found in ["tool.exe", "tool", "there", "more.com"] {
+            assert!(!named_program_missing(&at(found), &env), "{found}: the daemon finds it at that path");
+        }
+        for unsure in ["folder", "noext", "sub", "claude.exe", "haetty"] {
+            assert!(!named_program_missing(&at(unsure), &env), "{unsure}: something is there, or it is one of the two");
+        }
+        assert!(!named_program_missing(&at("nosuch-qz.exe"), &[var("PATH", &path)]), "no PATHEXT: not sure");
+        for own in ["claude", "claude.exe", "Claude.EXE", "haetty", "HAETTY.exe", "claude.cmd"] {
+            assert!(!named_program_missing(own, &env), "{own}: the daemon looks in one more folder, which holds both");
+        }
+        let no_path = vec![var("PATHEXT", ".COM;.EXE;.BAT;.CMD")];
+        let no_exts = vec![var("PATH", &path)];
+        let empty = vec![var("PATH", ""), var("PATHEXT", ".EXE")];
+        for (env, why) in [(&no_path, "no PATH"), (&no_exts, "no PATHEXT"), (&empty, "an empty PATH")] {
+            assert!(!named_program_missing("nosuch-qz", env), "{why}: the daemon would use its own");
+        }
+        let exts = || var("PATHEXT", ".COM;.EXE;.BAT;.CMD");
+        let with = |path: String| vec![var("PATH", &path), exts()];
+        let whole = bin.display().to_string();
+        assert!(named_program_missing("nosuch-qz", &with(whole.clone())));
+        for (path, why) in [
+            (format!("{whole};sub"), "a folder without a drive and a root"),
+            (format!("{whole};."), "the current folder"),
+            (";".to_string(), "nothing but an empty entry"),
+            (";;".to_string(), "nothing but empty entries"),
+            (format!(r"{whole};\tools"), "a root without a drive"),
+            (format!("{whole};C:tools"), "a drive without a root"),
+        ] {
+            assert!(!named_program_missing("nosuch-qz", &with(path)), "{why}: the daemon looks from its own folder");
+        }
+        for path in [format!("{whole};"), format!(";{whole}"), format!("{whole};;{whole}"), format!(";{whole};;")] {
+            let env = with(path.clone());
+            assert!(named_program_missing("nosuch-qz", &env), "{path:?}: an empty entry is passed over");
+            assert!(!named_program_missing("there", &env), "{path:?}: and what is there is still found");
+            assert!(!named_program_missing("folder", &env), "{path:?}: and what is no plain file is still seen");
+        }
+        let in_this_folder = vec![var("PATH", &format!("{whole};")), var("PATHEXT", ".toml")];
+        assert!(Path::new("Cargo.toml").is_file(), "the test runs in the crate's folder");
+        assert!(
+            named_program_missing("Cargo", &in_this_folder),
+            "an empty entry is not read as the window's own current folder either"
+        );
+        let twice = |a: &str, b: &str| vec![var("PATH", a), var("Path", b), exts()];
+        let other = sub.display().to_string();
+        assert!(!named_program_missing("nosuch-qz", &twice(&whole, &other)), "two search paths: which one counts?");
+        assert!(!named_program_missing("nosuch-qz", &twice(&other, &whole)));
+        assert!(!named_program_missing("nosuch-qz", &twice("", &whole)));
+        assert!(named_program_missing("nosuch-qz", &twice(&whole, &whole)), "the same value twice is one value");
+        let two_exts = vec![var("PATH", &whole), exts(), var("PathExt", ".EXE")];
+        assert!(!named_program_missing("nosuch-qz", &two_exts), "two lists of endings");
+        assert!(named_program_not_started(true, "cannot start \"nosuch-qz\": nosuch-qz not found on PATH", true));
+        haetty_testkit::remove_dir_all(&d);
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn where_the_lookup_was_not_read_no_named_program_is_called_missing() {
+        let env = vec![("PATH".to_string(), "/nonexistent-qz".to_string())];
+        assert!(!named_program_missing("nosuch-qz", &env));
+        assert!(!named_program_not_started(true, "cannot start \"nosuch-qz\": No such file", false));
+    }
+
+    #[test]
+    fn a_start_whose_named_program_could_not_be_started_is_not_counted_and_not_marked_as_up() {
+        let d = haetty_testkit::run_dir("update-named-program");
+        watched(&d);
+        state::mark_up(&d, NEWER).unwrap();
+        assert_eq!(forgive_named_program(&d, NEWER, Some(ONE)), Counted::TakenBack);
+        assert!(!state::fail_start(&d, NEWER, ONE), "the fatal end after it finds nothing counted");
+        assert_eq!(state::begin_start(&d, NEWER, Some(TWO), NOW, dead), state::Start::Watch, "the next start");
+        assert_eq!(forgive_named_program(&d, NEWER, Some(ONE)), Counted::Kept, "another start's count is not taken");
+        assert_eq!(state::begin_start(&d, NEWER, Some(ONE), NOW, dead), rolled_back());
+        assert_eq!(forgive_named_program(&d, NEWER, Some(ONE)), Counted::NotWatched, "no update is pending");
+        haetty_testkit::remove_dir_all(&d);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn the_one_call_takes_the_count_back_only_for_a_named_program_that_the_lookup_does_not_find() {
+        let d = haetty_testkit::run_dir("update-named-call");
+        let bin = d.join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::write(bin.join("there.cmd"), "").unwrap();
+        let var = |k: &str, v: &str| (k.to_string(), v.to_string());
+        let env = vec![var("PATH", &bin.display().to_string()), var("PATHEXT", ".COM;.EXE;.BAT;.CMD")];
+        const WHY: &str = "cannot start \"nosuch-qz\": program not found";
+        assert!(WHY.starts_with(haetty_daemon::CANNOT_START));
+        let call = |named: bool, error: &str, program: &str| {
+            watched(&d);
+            named_program_mistake(&d, NEWER, Some(ONE), named, error, program, &env)
+        };
+        assert_eq!(call(true, WHY, "nosuch-qz"), Some(Counted::TakenBack));
+        assert!(!state::fail_start(&d, NEWER, ONE), "nothing is left to count");
+        assert_eq!(call(true, WHY, "there"), None, "the lookup finds it: this failure is not the caller's word");
+        assert!(state::fail_start(&d, NEWER, ONE), "so the start stays counted");
+        assert_eq!(call(false, WHY, "nosuch-qz"), None, "not named on the command line");
+        assert!(state::fail_start(&d, NEWER, ONE), "so the start stays counted");
+        assert_eq!(call(true, "attach refused", "nosuch-qz"), None, "another failure");
+        assert!(state::fail_start(&d, NEWER, ONE), "so the start stays counted");
+        haetty_testkit::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_window_that_ends_in_the_ordinary_way_before_the_update_is_confirmed_is_forgiven_once() {
+        assert!(ends_as_meant(0, false));
+        assert!(!ends_as_meant(1, false), "a first tab that failed, or a program that ended with an error");
+        assert!(!ends_as_meant(0, true), "a restart into another version is no end of the person's");
+        let d = haetty_testkit::run_dir("updater-quick-end");
+        const NEW: &str = "0.9.0-aaaaaaaaaaaa";
+        const OLD: &str = "0.8.0-bbbbbbbbbbbb";
+        let me = Some(state::Proc { pid: 7, born: 70 });
+        let other = Some(state::Proc { pid: 8, born: 80 });
+        let none = |_: &state::Proc| false;
+        assert_eq!(quick_end_in(&d, NEW, me), Counted::NotWatched, "no update waits to be confirmed");
+        state::set_pending(&d, NEW, OLD).unwrap();
+        assert_eq!(state::begin_start(&d, NEW, me, 1000, none), state::Start::Watch);
+        assert_eq!(quick_end_in(&d, NEW, other), Counted::Kept, "a window beside the counted one");
+        assert_eq!(quick_end_in(&d, NEW, me), Counted::TakenBack);
+        assert_eq!(state::begin_start(&d, NEW, other, 1000, none), state::Start::Watch);
+        assert_eq!(quick_end_in(&d, NEW, other), Counted::Kept, "the second quick end is counted");
+        assert!(matches!(state::begin_start(&d, NEW, me, 2000, none), state::Start::RollBack { .. }));
+        haetty_testkit::remove_dir_all(&d);
+        let main = production("main.rs");
+        let end = &main[main.find("    let ran = el.run_app(&mut app);").unwrap()..];
+        let (fatal, forgiven, exit) = (
+            end.find("fatal(&format!(\"event loop: {e}\"));").unwrap(),
+            end.find("    if updater::ends_as_meant(exit_code, restarting) {\n        updater::quick_end();\n    }")
+                .unwrap(),
+            end.find("std::process::exit(exit_code);").unwrap(),
+        );
+        assert!(
+            fatal < forgiven && forgiven < exit,
+            "only an event loop that ended by itself, and before the process ends"
+        );
+        assert!(end.contains("let restarting = restart.is_some();"));
+        assert_eq!(main.matches("quick_end()").count(), 1);
+    }
+
+    #[test]
+    fn a_window_that_is_ending_confirms_no_update() {
+        let now = Instant::now();
+        let due = Some(now - Duration::from_secs(1));
+        assert!(confirms_now(due, now, false));
+        assert!(confirms_now(Some(now), now, false));
+        assert!(!confirms_now(due, now, true), "a window whose first tab failed has not stayed up");
+        assert!(!confirms_now(Some(now + Duration::from_secs(1)), now, false));
+        assert!(!confirms_now(None, now, false));
+        let panel = production("app_settings.rs");
+        assert!(
+            panel.contains("if crate::updater::confirms_now(self.updater.confirm_at, now, self.quit.is_some()) {"),
+            "the tick asks with the window's own end"
+        );
+        let app = production("app.rs");
+        let wait = &app[app.find("    fn about_to_wait(").unwrap()..];
+        let wait = &wait[..wait.find("\n    }\n").unwrap()];
+        let (tick, ends) = (wait.find("win.tick()").unwrap(), wait.find("win.quit.take()").unwrap());
+        assert!(tick < ends, "an end that the tick decided is seen before the window waits again");
+        assert!(wait.contains("if win.quit.is_none() {"), "a window that is ending does not tick first");
+        assert_eq!(wait.matches("win.tick()").count(), 1);
+        let ticking = &app[app.find("    fn tick(&mut self) -> Option<Instant> {").unwrap()..];
+        assert!(
+            ticking.find("=> self.start_pending(),").unwrap() < ticking.find("self.update_tick(now)").unwrap(),
+            "the start that can end the window runs before the update's tick"
+        );
+    }
+
+    #[test]
+    fn a_first_tab_that_fails_without_a_named_program_still_counts_as_a_failed_start() {
+        let d = haetty_testkit::run_dir("update-own-program");
+        watched(&d);
+        assert!(!named_program_not_started(false, "cannot start \"pwsh\": program not found", true));
+        assert!(state::fail_start(&d, NEWER, ONE), "the fatal end gives the record up and keeps the count");
+        assert_eq!(state::begin_start(&d, NEWER, Some(TWO), NOW, dead), rolled_back());
+        watched(&d);
+        state::mark_up(&d, NEWER).unwrap();
+        assert_eq!(
+            state::begin_start(&d, NEWER, Some(TWO), NOW, dead),
+            rolled_back(),
+            "where the tabs open after the first frame the window ends with code 1 and nothing more is written"
+        );
+        haetty_testkit::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn the_first_tab_is_the_only_place_that_asks_whether_the_named_program_failed() {
+        let app = production("app.rs");
+        assert_eq!(callers(&app, "updater::named_program_failed("), ["start_tabs"]);
+        assert_eq!(app.matches("crate::updater::named_program_failed(").count(), 1);
+        assert!(
+            app.contains("let sent = self.session_env(&self.command.0);")
+                && app.contains("crate::updater::named_program_failed(p.explicit, &e, &self.command.0, &sent);"),
+            "asked with the program and the environment that were sent to the daemon"
+        );
+        assert_eq!(app.matches("env: self.session_env(&spec.program),").count(), 1, "what a new tab is sent with");
+        let body = &app[app.find("fn start_tabs(").unwrap()..];
+        let body = &body[..body.find("\n    }\n").unwrap()];
+        let named = body.find("if p.explicit || ").unwrap();
+        let asked = body.find("crate::updater::named_program_failed(").unwrap();
+        let fallback = body.find("if self.tabs.is_empty() {").unwrap();
+        assert!(named < asked && asked < fallback, "the tab opened because a program was named");
+        let own = production("updater.rs");
+        assert_eq!(callers(&own, "forgive_named_program("), ["named_program_mistake"]);
+        assert_eq!(callers(&own, "named_program_mistake("), ["named_program_failed"]);
+        assert!(
+            own.contains("named_program_mistake(&dir(), &me, this_process(), named, error, program, env)"),
+            "handed on in the order it came"
+        );
+        assert_eq!(callers(&own, "named_program_missing(program, env)"), ["named_program_mistake"]);
+        assert_eq!(callers(&own, "state::forgive_start("), ["take_back_start", "forgive_named_program"]);
+        assert_eq!(callers(&app, "start_tabs("), ["create", "start_pending"], "both ways to the first tab");
     }
 
     #[test]
@@ -1258,10 +1881,10 @@ mod tests {
     }
 
     #[test]
-    fn only_a_protocol_refusal_takes_a_start_back_or_marks_it_up_before_the_window() {
+    fn only_a_protocol_refusal_takes_a_start_back_and_marks_it_up_before_the_window() {
         let updater = production("updater.rs");
         assert_eq!(callers(&updater, "state::mark_up("), ["start", "take_back_start"]);
-        assert_eq!(callers(&updater, "state::forgive_start("), ["take_back_start"]);
+        assert_eq!(callers(&updater, "state::forgive_start("), ["take_back_start", "forgive_named_program"]);
         assert_eq!(callers(&updater, "take_back_start("), ["refused_start"]);
         assert_eq!(callers(&updater, "refused_start("), ["connect_failure"]);
         assert_eq!(callers(&updater, "args(STATUS_ARGS)"), ["ask_status"]);
@@ -1519,5 +2142,15 @@ mod tests {
         assert_eq!(daemon_version(&form, Some(l.link.join(layout::exe_name()))), None, "through the link: not known");
         assert_eq!(daemon_version(&form, None), None);
         assert_eq!(daemon_version(&Form::Dev("x".into()), Some(exe(OLDEST))), None);
+    }
+
+    #[test]
+    fn the_new_version_gets_the_right_to_come_to_the_front_as_soon_as_it_runs() {
+        let src = include_str!("updater.rs").replace("\r\n", "\n");
+        let src = src.split("\n#[cfg(test)]\nmod tests {").next().unwrap();
+        let body = src.split("\npub fn restart_after_close(").nth(1).and_then(|s| s.split("\n}\n").next()).unwrap();
+        let at = |part: &str| body.find(part).unwrap_or_else(|| panic!("no {part} in: {body}"));
+        let given = at("AllowSetForegroundWindow(child.id())");
+        assert!(at("spawn_serial(&mut cmd)") < given && given < at("while started.elapsed()"));
     }
 }

@@ -214,6 +214,59 @@ Git Bash) moved for stage PW to [history/2026-11-19-pm.md](history/2026-11-19-pm
     message and the uncounted start in (b) and for the Daemon row in (c); the window that presses "Restart now" for
     the 30 s in (b) and for the restart without a wait in (c). From 0.13.0 or older that window waits 15 s in both,
     which is no failure.
+45. [new, 2026-12-31] **A word that is no program does not roll an update back** (Windows; on Linux the window
+    opens, the start is still counted and `starts` stays 1; record `history/2026-12-31-start-by-word.md`). Three
+    parts.
+    (a) With a build of that change, never the installed program: in PowerShell `$env:HAETTY_INSTANCE = "dev"; &
+    "<the build's folder>\haetty.exe" lisst --help`, a word that is neither a subcommand nor a program. Expected:
+    no window at all, the line `haetty: 'lisst' is no haetty subcommand and no program of that name was found`,
+    and exit code 2 at once. `statu` in its place adds `did you mean 'haetty status'?`; `help` and `version`
+    print the help and the version with exit code 0; `-x` says `unknown option -x`. A whole path that leads to
+    nothing (`C:\nothing-qz\x.exe`) opens no window either: `haetty: no program named 'C:\nothing-qz\x.exe' was
+    found`, exit code 2. A relative path with a folder part that leads to nothing (`.\nothing\x.exe`), typed in a folder on a drive
+    with a letter, opens no window either (the same line, exit code 2); `\nothing-qz\x.exe` still opens a window
+    that closes with exit code 1 within a few seconds. In a folder that has `tools\hello.cmd`, `.\tools\hello.cmd`
+    opens a tab that runs it, whatever folder the first window of that daemon was started in (with `start-folder`
+    `auto` or `launch`; with `start-folder = home` the tab opens at home and the file is looked for there, so this
+    part fails unless the home folder has the file). The bare word `haetty` is the installed one and must not be used for this part.
+    (b) Only after a release, on the installed haetty, by the person; it can roll the install back. Install an
+    update and, as the first start of the new version, run the installed haetty from a terminal with such a
+    word. Expected: no window, exit code 2, and `update/pending` in the state folder still there with
+    `starts=0`. Then start it normally: the new version opens, the panel shows no rollback note, and `pending`
+    is gone 20 s later.
+    (c) Only after a release, as (b). Install an update, start the new version and close its window within 20 s:
+    `pending` has `starts=0` and `quick=1`. Start again and close within 20 s again: `starts=1`. The third start
+    goes back to the version before. Closing only once and leaving the second start open for 20 s instead:
+    `pending` is gone and nothing goes back.
+
+46. [new, 2026-12-31] **One computer under two host names** (Windows window; record `history/2026-12-31-tab-by-host.md`).
+    Use a haetty built from the source, started by its whole path with `HAETTY_INSTANCE=dev`, so that the installed one is
+    not touched. PowerShell: `$env:HAETTY_INSTANCE = 'dev'; & '<folder of the build>\haetty.exe'`.
+    Needs: one other computer with the same haetty build, two `Host` names for it in the ssh config, and
+    `ssh-host.NAME.daemon = yes` for both names in the dev config (`%APPDATA%\haetty-dev\config`). A Claude Code session
+    runs there in a haetty tab.
+    (a) Hosts screen: open a tab under each name. Fleet (Ctrl+Shift+F): open that running session from the first name's
+    row, then from the second name's. The two tabs now show the same session.
+    (b) Select text in the second tab: the marked cells are in that tab only. Scroll up, select more than a screen, copy:
+    the pasted text is complete.
+    (c) Open the Connections screen in each of the two tabs: each fills, and names its own host's tools.
+    (d) With a worker running there, click its row under each name: the tab of that name comes to the front.
+
+47. [new, 2026-12-31: not run] **An ssh that cannot ask** (a `HAETTY_INSTANCE=dev` release build of
+    `windows/2026-12-31-ssh-no-terminal`; record `history/2026-12-31-ssh-no-terminal.md`). HOST needs haetty of the same
+    version and commit; with another one the lines below log in and then end with a text about the version. A handoff
+    that works opens a real tab on HOST.
+    - Start its window from PowerShell with that build's own file by its full path: `$env:HAETTY_INSTANCE = "dev"; &
+      "<the build's folder>\haetty.exe"`. In a PowerShell tab of that window, in a folder without a `haetty.exe`:
+      `$h = (Get-Command haetty).Source; $h; Get-Content (Join-Path (Split-Path $h) haetty.path)`. The first line must
+      be a file in the dev build's run folder, the second this build's `haetty.exe`: a dev daemon that was running
+      before may name another build. If either is not so, stop here. That first file is the console program which lets
+      ssh ask in the tab; the build's own path would not.
+    - With a HOST that asks for a password or a passphrase: `haetty handoff --summary FILE --to new-tab --host HOST`
+      asks in the tab, and `cmd /c "haetty handoff --summary FILE --to new-tab --host HOST < NUL"` ends within seconds
+      and says to use ssh-agent or a tab.
+    - If you log in with a security key: the `< NUL` line with a key that only wants a touch (expected: it works after
+      the touch) and with one that wants a PIN (expected: refused with that text). Note down what happens.
 
 # Messages between machines (R8)
 

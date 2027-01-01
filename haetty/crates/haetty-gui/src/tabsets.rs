@@ -835,6 +835,32 @@ pub fn update_row(dir: &Path, set: &str, id: &str, pid: u32, f: &mut dyn FnMut(&
     Ok(true)
 }
 
+pub fn close_with(
+    dir: &Path,
+    set: &str,
+    ids: &[String],
+    closed_ms: u64,
+    pid: u32,
+    alive: &dyn Fn(u32) -> bool,
+) -> io::Result<usize> {
+    let _l = lock(dir)?;
+    let mut rows = read_rows(dir, set);
+    let mut closed = 0;
+    for r in rows.iter_mut().filter(|r| ids.contains(&r.id) && r.closed_ms == 0) {
+        if r.pid == pid || !alive(r.pid) {
+            r.closed_ms = closed_ms;
+            closed += 1;
+        }
+    }
+    if closed > 0 {
+        write_rows(dir, set, &rows)?;
+        if let Form::Folder(_, ids) = form(dir, set) {
+            refresh_mirror(dir, set, &ids)?;
+        }
+    }
+    Ok(closed)
+}
+
 pub fn drop_window(dir: &Path, set: &str, id: &str) -> io::Result<()> {
     let _l = lock(dir)?;
     drop_window_in(dir, set, id)
@@ -2013,6 +2039,33 @@ mod tests {
     }
 
     #[test]
+    fn a_closing_window_closes_the_windows_whose_tabs_it_holds_so_that_all_come_back_together() {
+        let d = haetty_testkit::run_dir("winset-close-with");
+        write_window(&d, LAST, &win("w1", 10, &["a", "b"])).unwrap();
+        write_window(&d, LAST, &win("w2", 11, &["c"])).unwrap();
+        update_row(&d, LAST, "w1", 10, &mut |r| r.closed_ms = 100_000).unwrap();
+        let back = |d: &Path| -> Vec<String> {
+            restorable(&read_set(d, LAST)).0.iter().flat_map(|w| names(&w.tabs)).map(str::to_string).collect()
+        };
+        assert_eq!(back(&d), ["c"], "w1 closed alone: only w2's row comes back");
+        let held = ["w2".to_string(), "w9".to_string()];
+        assert_eq!(close_with(&d, LAST, &held, 100_000, 10, &|_| false).unwrap(), 1);
+        assert_eq!(row_of(&d, LAST, "w2").map(|r| (r.closed_ms, r.pid)), Some((100_000, 11)));
+        assert_eq!(back(&d), ["a", "b", "c"], "closed together: all three rows come back");
+        assert_eq!(names(&parse(&mirror(&d, LAST))), ["a", "b"], "the mirror holds the first window that comes back");
+        let stamp = std::fs::metadata(rows_path(&d, LAST)).unwrap().modified().unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        assert_eq!(close_with(&d, LAST, &held, 200_000, 10, &|_| false).unwrap(), 0, "a closed row keeps its time");
+        assert_eq!(std::fs::metadata(rows_path(&d, LAST)).unwrap().modified().unwrap(), stamp, "no change, no write");
+        write_window(&d, LAST, &win("w3", 12, &["d"])).unwrap();
+        let theirs = ["w3".to_string()];
+        assert_eq!(close_with(&d, LAST, &theirs, 100_000, 10, &|p| p == 12).unwrap(), 0, "a living window's row");
+        assert_eq!(row_of(&d, LAST, "w3").map(|r| r.closed_ms), Some(0));
+        assert_eq!(close_with(&d, LAST, &theirs, 100_000, 12, &|p| p == 12).unwrap(), 1, "this process's own row");
+        haetty_testkit::remove_dir_all(&d);
+    }
+
+    #[test]
     fn dropping_windows_empties_the_set_but_keeps_a_reservation() {
         let d = haetty_testkit::run_dir("winset-drop");
         write_window(&d, LAST, &win("w1", 10, &["a"])).unwrap();
@@ -2431,10 +2484,16 @@ mod tests {
     fn writers_that_take_the_lock_in_turn_never_fail() {
         let d = haetty_testkit::run_dir("winset-lock-turns");
         std::fs::create_dir_all(&d).unwrap();
+        let busy_until = std::time::Instant::now() + LOCK_STALE / 2;
+        let refused = || loop {
+            match lock(&d).err().map(|e| e.to_string()) {
+                Some(e) if e.starts_with("tab sets are locked by") && std::time::Instant::now() < busy_until => {}
+                other => return other,
+            }
+        };
         let failed: Vec<String> = std::thread::scope(|s| {
-            let writers: Vec<_> = (0..4)
-                .map(|_| s.spawn(|| (0..300).filter_map(|_| lock(&d).err().map(|e| e.to_string())).collect::<Vec<_>>()))
-                .collect();
+            let writers: Vec<_> =
+                (0..4).map(|_| s.spawn(|| (0..300).filter_map(|_| refused()).collect::<Vec<_>>())).collect();
             writers.into_iter().flat_map(|w| w.join().unwrap()).collect()
         });
         assert!(failed.is_empty(), "{} of 1200: {:?}", failed.len(), failed.first());

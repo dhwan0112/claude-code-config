@@ -45,7 +45,9 @@ public static class FakeSsh {
   static void Note(string what) {
     for (int i = 0; i < 50; i++) { try { File.AppendAllText(Path.Combine(Dir, "ran.log"), what + "\n"); return; } catch (IOException) { Thread.Sleep(20); } }
   }
+  static bool Batch;
   static bool Password() {
+    if (Batch) { Note("refused, batch"); return false; }
     var i = new Microsoft.Win32.SafeHandles.SafeFileHandle(CreateFileW("CONIN$", 0xC0000000, 3, IntPtr.Zero, 3, 0, IntPtr.Zero), true);
     var o = new Microsoft.Win32.SafeHandles.SafeFileHandle(CreateFileW("CONOUT$", 0xC0000000, 3, IntPtr.Zero, 3, 0, IntPtr.Zero), true);
     if (i.IsInvalid || o.IsInvalid) { Note("no console"); return false; }
@@ -59,6 +61,15 @@ public static class FakeSsh {
     if (Path.GetFileNameWithoutExtension(Environment.GetCommandLineArgs()[0]).ToLowerInvariant() == "scp") { Note("scp"); return 0; }
     string cmd = a.Length > 0 ? a[a.Length - 1] : "";
     if (Array.IndexOf(a, "-G") >= 0) { Console.Write("user t\nhostname 127.0.0.1\nport 22\n"); return 0; }
+    Batch = all.Contains("BatchMode=yes");
+    if (cmd == "as-jump") { Note("jump"); Password(); return 255; }
+    if (Array.IndexOf(a, "test-y") >= 0) {
+      Note("through a jump");
+      var s = new System.Diagnostics.ProcessStartInfo(Environment.GetCommandLineArgs()[0], "as-jump"); s.UseShellExecute = false;
+      var j = System.Diagnostics.Process.Start(s);
+      if (!j.WaitForExit(120000)) { Note("jump past its limit"); j.Kill(); j.WaitForExit(5000); return 124; }
+      return j.ExitCode;
+    }
     if (cmd.Contains("uname -sm")) { Note("uname"); Console.Write("Linux x86_64\nglibc 99.0\n"); return 0; }
     if (cmd.Contains("cat-file -e")) {
       Note("task check");
@@ -74,9 +85,8 @@ public static class FakeSsh {
       Console.Write(File.ReadAllText(Path.Combine(Dir, "version.txt")).Trim() + "\n"); return 0;
     }
     if (cmd.Contains("rsync")) {
-      bool batch = all.Contains("BatchMode=yes");
-      Note(batch ? "transfer check, batch" : "transfer check");
-      if (batch || !Password()) { Console.Error.WriteLine("Permission denied (test)."); return 255; }
+      Note(Batch ? "transfer check, batch" : "transfer check");
+      if (!Password()) { Console.Error.WriteLine("Permission denied (test)."); return 255; }
       Console.Write("dir\nhave 0\nend\n"); return 0;
     }
     if (cmd.StartsWith("test -d")) { Note("installed?"); return 0; }
@@ -168,10 +178,13 @@ public static class QuietOthers {
   [DllImport("user32.dll")] static extern bool EnumDesktopWindows(IntPtr d, P p, IntPtr l);
   [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr w);
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr w, out uint p);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassNameW(IntPtr w, System.Text.StringBuilder s, int n);
+  public static string Seen = "";
   public static int Count(string desktop, int gui) {
+    Seen = "";
     IntPtr d = OpenDesktopW(desktop, 0, false, 0x10000000); if (d == IntPtr.Zero) return -1;
     int n = 0;
-    EnumDesktopWindows(d, delegate(IntPtr w, IntPtr l) { uint p; GetWindowThreadProcessId(w, out p); if (IsWindowVisible(w) && p != (uint)gui) n++; return true; }, IntPtr.Zero);
+    EnumDesktopWindows(d, delegate(IntPtr w, IntPtr l) { uint p; GetWindowThreadProcessId(w, out p); if (IsWindowVisible(w) && p != (uint)gui) { n++; var c = new System.Text.StringBuilder(128); GetClassNameW(w, c, 128); string o = "gone"; try { o = System.Diagnostics.Process.GetProcessById((int)p).ProcessName; } catch (Exception) { } Seen += c + " of " + o + "; "; } return true; }, IntPtr.Zero);
     CloseDesktop(d); return n;
   }
 }
@@ -187,20 +200,19 @@ function Typed([string]$Id, [string]$Line, [string]$Step, [string]$Command, [str
     Keys "pw{ENTER}"
     Check ((Shows $Id $Then) -and (Ran-Count "password of 2 characters") -eq $p + 1) "${Command}: the typed password reaches ssh and its answer is shown" $Id
 }
-function No-Terminal([string]$Id, [string]$Line, [string]$Step, [string]$Command, [string]$Ends) {
+function No-Terminal([string]$Id, [string]$Line, [string]$Step, [string]$Command, [string]$Ends, [int]$Within = 45, [string]$From = "< NUL") {
     $n = Ran-Count $Step; $p = Ran-Count "password of 2 characters"
-    Keys "cls & $Line < NUL{ENTER}" 300
+    $whole = if ($From.EndsWith("|")) { "$From $Line" } else { "$Line $From" }
+    Keys "cls & $whole{ENTER}" 300
     $started = Wait-For { (Ran-Count $Step) -gt $n }
     Start-Sleep 2
     Keys "pw{ENTER}" 1500
     $quiet = -not (Screen $Id).Contains("test password:")
-    if ($Ends) {
-        Check ($started -and $quiet -and (Shows $Id $Ends 45) -and (Ran-Count "password of 2 characters") -eq $p) "$Command, no terminal as its input: nothing is asked in the tab, no answer is taken, and it ends" $Id
-    } else {
-        Check ($started -and $quiet -and (Ran-Count "password of 2 characters") -eq $p) "$Command, no terminal as its input: nothing is asked in the tab and no answer is taken" $Id
-        Stop-Held (Waiting-Ssh)
-    }
-    if (-not (Wait-For { @(Waiting-Ssh).Count -eq 0 -and (Body $Id) -match '>$' } 10)) { Bad "$Command, no terminal" "its ssh is still there, or the shell did not come back" }
+    $ended = Shows $Id $Ends $Within
+    Check ($started -and $quiet -and $ended -and (Ran-Count "password of 2 characters") -eq $p) "$Command, no terminal as its input: nothing is asked in the tab, no answer is taken, and it ends with the reason" $Id
+    $back = Wait-For { @(Waiting-Ssh).Count -eq 0 -and (Body $Id) -match '>$' } 10
+    Check $back "$Command, no terminal as its input: no ssh of it is left and the shell is back" $Id
+    if (-not $back) { Stop-Held (Waiting-Ssh); Start-Sleep 1 }
 }
 function Empty-Tab([string]$Why) {
     $u = Ran-Count "uname"
@@ -208,13 +220,15 @@ function Empty-Tab([string]$Why) {
     Start-Sleep 3
     $others = [QuietOthers]::Count((Quiet-Desktop), $script:Gui.Id)
     Check ($t -and (Body $t) -eq "" -and (Ran-Count "uname") -eq $u) "$Why, install: the tab stays empty and no ssh is started" $t
-    if ($others -eq 0) { Ok "$Why, install: no message box" } else { Bad "$Why, install: a window beside haetty's" "$others" }
+    if ($others -eq 0) { Ok "$Why, install: no message box" } else { Bad "$Why, install: a window beside haetty's" "${others}: $([QuietOthers]::Seen)" }
     foreach ($k in @("task", "task check", { Open-Task }), @("transfer", "transfer check", { Open-Transfer })) {
         $n = Ran-Count $k[1]; $p = Ran-Count "password of 2 characters"
         $t = New-Tab $k[2]
         [void](Wait-For { (Ran-Count $k[1]) -gt $n })
         Keys "pw{ENTER}" 1500
         Check ($t -and (Body $t) -eq "" -and (Ran-Count $k[1]) -eq $n + 1 -and (Ran-Count "password of 2 characters") -eq $p) "$Why, $($k[0]): the tab stays empty and takes no answer" $t
+        $others = [QuietOthers]::Count((Quiet-Desktop), $script:Gui.Id)
+        if ($others -eq 0) { Ok "$Why, $($k[0]): no message box" } else { Bad "$Why, $($k[0]): a window beside haetty's" "${others}: $([QuietOthers]::Seen)" }
     }
 }
 
@@ -234,9 +248,9 @@ try {
     $port = (Get-Content -LiteralPath "$W\srv\port" -Raw).Trim()
 
     Write-Lf "$W\fake\version.txt" "$(Run-Haetty @('--version'))`n"
-    Write-Lf "$W\ssh_config" "Host test-r`n  HostName 127.0.0.1`nHost test-x`n  HostName 127.0.0.1`n"
+    Write-Lf "$W\ssh_config" "Host test-r`n  HostName 127.0.0.1`nHost test-x`n  HostName 127.0.0.1`nHost test-y`n  HostName 127.0.0.1`n"
     Write-Lf "$W\s.md" "a summary`n"
-    Write-Lf "$W\cfg\config" "update-url = https://localhost:$port/r`nssh-host.test-r.daemon = yes`nssh-host.test-x.daemon = yes`nobserve-new-tabs = true`nrestore-tabs = false`nsidebar = hide`ntransfer-tool = scp`n"
+    Write-Lf "$W\cfg\config" "update-url = https://localhost:$port/r`nssh-host.test-r.daemon = yes`nssh-host.test-x.daemon = yes`nssh-host.test-y.daemon = yes`nobserve-new-tabs = true`nrestore-tabs = false`nsidebar = hide`ntransfer-tool = scp`n"
     Write-Lf "$W\a.txt" "one`n"
     [void](RepoGit "$W\home\projects\repo" init -q -b main)
 
@@ -253,12 +267,19 @@ try {
     $handoff = "haetty handoff --summary $W\s.md --to new-tab --host test-r"
     $wait = "haetty wait worker any --host test-r --timeout 60"
     $waitShort = "haetty wait worker any --host test-r --timeout 5"
+    $brief = "haetty task new --title x --brief - --host test-r"
+    $jump = "haetty handoff --summary $W\s.md --to new-tab --host test-y"
+    $waitJump = "haetty wait worker any --host test-y --timeout 5"
+    $noTerminal = "ssh could not ask here (no terminal). Log in with a key in ssh-agent, or run this in the shell of a haetty tab"
     Typed $shell $check "bridge" "remote check" "test-x: the password was read (test)"
     Typed $shell $handoff "task check" "handoff --host" "handed over (test)"
     Typed $shell $wait "version" "wait worker --host" "t1 is done (test)"
     No-Terminal $shell $check "bridge" "remote check" "test-x: no answer within 30 s"
-    No-Terminal $shell $handoff "task check" "handoff --host" ""
-    No-Terminal $shell $waitShort "version" "wait worker --host" ""
+    No-Terminal $shell $handoff "task check" "handoff --host" "test-r: ssh failed (exit 255): Permission denied (test). $noTerminal."
+    No-Terminal $shell $waitShort "version" "wait worker --host" "test-r: the login was refused $noTerminal."
+    No-Terminal $shell $brief "task check" "task new --host with the brief from a pipe" "$noTerminal with ``--brief FILE`` in place of the pipe." 45 "type $W\s.md |"
+    No-Terminal $shell $waitJump "jump" "wait worker --timeout 5 through a jump host that asks" "timed out after 5 s:" 15
+    No-Terminal $shell $jump "jump" "handoff through a jump host that asks" "test-y: no answer within 60 s." 75
     Keys "cls{ENTER}" 500
 
     Palette "SSH: connect"; Start-Sleep 1
@@ -304,6 +325,8 @@ try {
     Stop-Held $release
     $left = { @(Get-CimInstance Win32_Process | Where-Object { "$($_.ExecutablePath)".StartsWith($W, [StringComparison]::OrdinalIgnoreCase) -or ("$($_.ExecutablePath)" -ieq $origServer -and "$($_.CommandLine)".Contains($W)) }).Count }
     if (Wait-For { (& $left) -eq 0 } 10) { Ok "no program of this run is left, the release server included" } else { Bad "left" "$(& $left) programs" }
+    $late = Ran-Count "jump past its limit"
+    if ($late -eq 0) { Ok "no ssh to a jump host had to be ended by its own limit" } else { Bad "ssh to a jump host" "$late ended by the fake ssh's limit of 120 s" }
 }
 Total "tabprograms (Windows)"
 exit (Get-HaettyFailed)

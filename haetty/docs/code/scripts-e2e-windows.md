@@ -353,6 +353,7 @@ Finds, holds and ends processes that the calling script started. Dot-sourced by 
 - `Hold-Process ID [SINCE] [-Path EXE]`: opens the process, keeps its handle (its number cannot be given out again while it is held), then checks on that object that it runs, started no earlier than SINCE (default: the calling script's own start) and is EXE. Windows gives no path for a process that has only just started, so with `-Path` it waits up to about 2 s for one. Nothing when a check fails or something cannot be read.
 - `Hold-Listed ROW`: the same for a `Win32_Process` row, and the start time has to be the row's.
 - `Hold-Children PROCESS ROWS`: the processes of ROWS whose parent number is PROCESS's and that started no earlier than it. PROCESS's handle has to be held since before ROWS were read.
+- `Test-Under FILE FOLDER`, `Hold-Under FOLDER [SINCE]`: whether FILE lies below FOLDER (both made whole, a `\\?\` in front left out, compared up to and with the `\` after FOLDER, so `run2` is not in `run`; a drive's root or a path that is not whole is never a FOLDER), and the running processes whose executable does, each held by `Hold-Listed`. It throws when the process list cannot be read, so that "none" is never a guess.
 - `Stop-Held PROCESSES`, `Stop-HeldTree PROCESS`: end the held objects; the second also everything below, and looks a second time for what was starting meanwhile.
 
 ### `scripts/e2e/windows/quiet.ps1`
@@ -739,7 +740,7 @@ pwsh -NoProfile -File scripts\e2e\windows\tailnet.ps1 -Exe C:\...\release\haetty
 
 ### `scripts/e2e/windows/test-own.ps1`
 
-Self-test of `own.ps1` with `cmd.exe` and `ping.exe`; no haetty, no window, no input. An older process whose row carries the parent number of a held one is refused.
+Self-test of `own.ps1` with `cmd.exe` and `ping.exe`; no haetty, no window, no input. An older process whose row carries the parent number of a held one is refused. Copies of `cmd.exe` in two folders of the test root (`run`, `run2`) show that `Hold-Under` takes the first folder's programs only.
 
 ```text
 pwsh -NoProfile -File scripts\e2e\windows\test-own.ps1
@@ -845,6 +846,7 @@ pwsh -File update.ps1 -Old C:\...\haetty-0.90.0.exe -New C:\...\haetty-0.90.1.ex
 - The haetty window must stay in the foreground while it runs.
 - Exit code: the number of failed checks; an error of the script counts as one. A run that did not reach its end (an error, or `Keys` leaving with `exit`) keeps its run folder, also when no check had failed, and its last TOTAL line says `stopped before its end`.
 - The restarted window's PID is read from the log line "restart: ... started (pid N)", never by name. Every window this run started or took over, and every daemon the log names, is held through `Hold-Process` (verifying start time and a path inside this run's folder on the held handle) and stopped through that held handle at the end, whatever way the script ends (`Keys` of `lib.ps1` leaves with `exit` when the focus is lost or somebody types); only processes whose executable lies in this run's folder are stopped.
+- After that, every process whose executable lies in this run's folder is looked for by path (`Hold-Under`). One that is still there is ended by its held handle and is a failed check all the same, with its number, start time, parent, and whether `gui.log` named it. A run without a failed check then removes its folder; a folder that cannot be removed is a failed check, and TOTAL counts both.
 - The Start menu shortcut is made as `install-stable.ps1` makes it, in the run's own APPDATA, naming `current\haetty.exe`. `Run-Exe` reads a program's stdout through a pipe of its own (haetty.exe is a GUI-subsystem program); one still running after 120 s is ended and counts as a failed check.
 
 ### `scripts/e2e/windows/start-folder.ps1`
@@ -862,6 +864,56 @@ $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File start-folder.ps1 -E
 - Cases: `auto` from a terminal in a folder opens there; `auto` like a shortcut opens at home; `auto` from a terminal
   in System32 opens at home; `start-folder = home` in the file wins over a terminal start; `--start-folder launch`
   wins over a shortcut-like start; a restored tab opens in its own folder.
+- Exit code: the number of failed checks; the run folder stays when there is one.
+
+### `scripts/e2e/windows/startup-tabset.ps1`
+
+A start that stops midway, and rows that cannot open (record `docs/history/2026-12-31-startup-tabset.md`; no Linux
+counterpart yet). Runs while the PC is in use: every window is on a desktop of its own; its key chords (Alt+F4 to close a
+window, the close chord for a tab) are posted to its own window there, and nothing goes to the desktop in use.
+
+```text
+$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File startup-tabset.ps1 -Exe C:\...\haetty.exe
+```
+
+- Seeds `last.tsv` with `-Rows` rows (24), each `cmd.exe /d /k rem tN` in the run's `work` folder; the last argument
+  is the row's mark, which `Marks` reads back from a set's file (names are recomputed, arguments are not).
+- The cut: starts the window, waits for the log line `opening tabs at a`, sleeps a delay and ends the window by its
+  held handle. `status --json` then gives k, the sessions that start had opened. With k = 0 the delay doubles, with
+  k = all rows it is cut to a third, up to `-Tries` (6) times, each from a fresh seed and a fresh daemon. No try with
+  0 < k < all is a failed check ("not measured"), never a pass.
+- Checks after the cut: `last.tsv` holds all rows. Then a second start, awaited from its own `opening tabs at a` line in
+  the log until the count of running sessions is the same three times 1 s apart: that count is the number of rows; `previous.tsv` holds all rows; `last.tsv`
+  holds all rows.
+- The lost daemon: the same seed and wait, then the daemon named in the log line `daemon N listening on` is ended
+  by its held handle after a delay; k is the count of `tab N = session` lines in the log, and the delay is adjusted
+  as above. Checks: `last.tsv` holds all rows; `closed.tsv` holds none; the window is still there. The window is
+  then ended and started again, with a new daemon: as many sessions as rows, and `last.tsv` holds all rows.
+- The silent daemon: six rows; the daemon is halted (`NtSuspendProcess` on its held handle, always resumed) a delay
+  after `opening tabs at a`, until every row has either a `tab N = session` line or a `tab set: "tN":` line. With
+  some but not all open: `last.tsv` holds all rows and `closed.tsv` none while it is silent; after it goes on, the
+  log line `this window's start has ended` comes, `last.tsv` holds the rows that opened and `closed.tsv` the
+  others, every row in exactly one. The count of running sessions after that is printed, not checked.
+- Rows that cannot open: a fresh seed of four rows, the second with a folder that does not exist and the third with
+  a program that does not exist: two sessions run and `last.tsv` holds the other two rows; `closed.tsv` holds the
+  two, the earlier row on top; the log says that 2 tabs did not open and 2 were kept.
+- Closed tabs that cannot be written: the same four rows with a folder in the place of `closed.tsv`. `last.tsv`
+  keeps all four rows; with the folder removed the log line that the start has ended comes within 30 s and the two
+  files are as in the case before. Once more, but after the window's second try (two `row(s) not written` lines)
+  the folder is removed and the window is closed at once with Alt+F4, posted to it on its own desktop: the two
+  files are as in the case before. A window that did not close is "not measured". A third time, with the folder
+  removed after the second try and the window's tabs closed one by one (the close chord, posted to the window)
+  until the window ends: `last.tsv` holds none of the four rows and `closed.tsv` holds the two that did not open;
+  the start after it runs one session and `last.tsv` still holds none of the four.
+- A first session list that does not come: six rows are started and the window is ended, so the daemon runs six
+  detached sessions; the next window's daemon is halted when the log shows its `(gui) connected as` line and
+  resumed when the window has logged `the daemon gave no list of its sessions` (or after 8 s). Checks: that line
+  once, six running sessions, all six shown by the window (`attached`), `last.tsv` whole. Up to three tries; a
+  daemon that was never silent at that moment is "not measured".
+- A start without a session list: the same, but the daemon stays halted until the line is in the log twice and the
+  window has ended (45 s at most). Checks: the window ended, `last.tsv` whole, the window's row in
+  `last\windows.tsv` (found by its pid) with closing time 0 and the ended mark; then the next start shows six
+  sessions, six run, `last.tsv` whole.
 - Exit code: the number of failed checks; the run folder stays when there is one.
 
 ### `scripts/e2e/windows/firehose.ps1`
@@ -1292,8 +1344,12 @@ $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File tab-programs.ps1 -F
 - A tab is read with `haetty screen` (`observe-new-tabs = true`).
 - In the first tab's cmd, `haetty remote check`, `handoff --host` and `wait worker --host` are typed twice: as they are,
   where the password must be asked and read in the tab, and with `< NUL`, where nothing may be asked in the tab and no
-  answer taken. `remote check` must then end by itself; the other two wait at a hidden question (a known problem), so
-  the script ends their fake ssh by its process handle.
+  answer taken. All three must then end by themselves with the reason and leave no ssh. The fake refuses when it is
+  given BatchMode and asks otherwise. The same with `task new --brief -` from a pipe, and with the host `test-y`,
+  whose fake ssh starts a second one without BatchMode that asks, as the ssh of a jump host does: `wait worker
+  --timeout 5` ends after 5 s and `handoff` after 60 s, both programs with it. The first
+  fake waits at most 120 s for the second, which is past both; then it ends it, notes `jump past its limit` in `ran.log`,
+  and the script counts that as a failure.
 - At its end the script checks that no program of its run is left, the release server included.
 - The last part points `bin\haetty.path` at another program, then removes the console `haetty.exe`: the tabs must stay
   empty, start no install, take no answer and show no message box (visible windows of other processes on the quiet

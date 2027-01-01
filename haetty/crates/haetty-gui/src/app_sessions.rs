@@ -212,7 +212,7 @@ impl Win {
                     width: None,
                     agent: String::new(),
                 };
-                if self.open_saved_remote(&t) {
+                if self.open_saved_remote(&t) == super::app_remote::Reopened::Opened {
                     Ok(())
                 } else {
                     Err("not attached (log)".into())

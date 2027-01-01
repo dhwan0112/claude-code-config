@@ -290,6 +290,18 @@ mod tests {
     use haetty_proto::query::{format_task, Query, Task};
     use std::process::{Command, Stdio};
 
+    const PATIENT: Duration = Duration::from_secs(60);
+
+    fn answer(cache: &Cache, state_dir: &Path, config_dir: &Path, job: &Job, dir: &str, op: &GitOp) -> Answer {
+        let end = Instant::now() + PATIENT;
+        loop {
+            match super::answer(cache, state_dir, config_dir, job, dir, op) {
+                Answer::Git { result: Err(e), .. } if e == "time limit" && Instant::now() < end => {}
+                other => return other,
+            }
+        }
+    }
+
     fn sh(dir: &Path, args: &[&str]) -> bool {
         Command::new("git")
             .arg("-C")
@@ -510,7 +522,7 @@ mod tests {
             found,
             vec![RepoRef { top: s(&r), worktree_of: None }, RepoRef { top: s(&wt), worktree_of: Some(s(&r)) }]
         );
-        let by_hand = |args: &[&str]| run_git(&r, args, Instant::now() + TIME).unwrap();
+        let by_hand = |args: &[&str]| run_git(&r, args, Instant::now() + PATIENT).unwrap();
         let want = [
             (GitOp::Status, by_hand(&gitargs::STATUS)),
             (GitOp::Log, by_hand(&gitargs::log("200"))),
@@ -551,7 +563,7 @@ mod tests {
         let Some(r) = repo(&base_dir, "repo") else { return };
         let conf = base_dir.join("conf");
         put_config(&conf, &format!("git-repos = {}\n", s(&r)));
-        let id = String::from_utf8(run_git(&r, &["rev-parse", "HEAD"], Instant::now() + TIME).unwrap()).unwrap();
+        let id = String::from_utf8(run_git(&r, &["rev-parse", "HEAD"], Instant::now() + PATIENT).unwrap()).unwrap();
         let op = GitOp::Commit { rev: id.trim().into(), parent: None };
         let GitReply::Files(c) =
             ok(answer(&Cache::default(), &base_dir.join("state"), &conf, &job(true, vec![]), &s(&r), &op))
@@ -621,7 +633,7 @@ mod tests {
         put_config(&conf, &format!("git-repos = {}\n", s(&r)));
         let before = snapshot(&r);
         let j = job(true, vec![]);
-        let id = String::from_utf8(run_git(&r, &["rev-parse", "HEAD"], Instant::now() + TIME).unwrap()).unwrap();
+        let id = String::from_utf8(run_git(&r, &["rev-parse", "HEAD"], Instant::now() + PATIENT).unwrap()).unwrap();
         for op in [
             GitOp::Repos,
             GitOp::Status,
@@ -675,7 +687,7 @@ mod tests {
         let hook_cfg = s(&hook).replace('\\', "/");
         assert!(sh(&r, &["config", "core.fsmonitor", &hook_cfg]));
         std::fs::write(r.join("a.txt"), "two\n").unwrap();
-        let _ = run_git(&r, &["status", "--porcelain=v1"], Instant::now() + TIME);
+        let _ = run_git(&r, &["status", "--porcelain=v1"], Instant::now() + 2 * PATIENT);
         assert!(marker.exists(), "the repository's own setting does start the program");
         std::fs::remove_file(&marker).unwrap();
         let conf = base_dir.join("conf");

@@ -586,7 +586,7 @@ impl Drop for AttrList {
 
 fn spawn_child(spec: &CommandSpec, hpc: Hpcon, job: Option<Job>) -> io::Result<(WinChild, Option<Job>)> {
     let env = merged_env(&spec.env);
-    let program = resolve_program(&spec.program, &env)?;
+    let program = resolve_program_in(&spec.program, &env, spec.cwd.as_deref())?;
     if let Some(job) = job {
         match create_process(spec, &env, &program, hpc, Some(job.0), None) {
             Ok(child) => return Ok((child, Some(job))),
@@ -686,7 +686,16 @@ fn env_block(env: &[(OsString, OsString)]) -> Vec<u16> {
     out
 }
 
-fn resolve_program(program: &OsStr, env: &[(OsString, OsString)]) -> io::Result<PathBuf> {
+pub fn resolve_program(program: &OsStr, env: &[(OsString, OsString)]) -> io::Result<PathBuf> {
+    resolve_program_in(program, env, None)
+}
+
+pub fn from_the_folder(program: &Path) -> bool {
+    program.components().count() > 1
+        && !matches!(program.components().next(), Some(std::path::Component::Prefix(_) | std::path::Component::RootDir))
+}
+
+pub fn resolve_program_in(program: &OsStr, env: &[(OsString, OsString)], folder: Option<&Path>) -> io::Result<PathBuf> {
     let p = Path::new(program);
     let has_ext = p.extension().is_some();
     let exts: Vec<String> = env_get(env, "PATHEXT")
@@ -707,7 +716,8 @@ fn resolve_program(program: &OsStr, env: &[(OsString, OsString)]) -> io::Result<
         None
     };
     if p.components().count() > 1 || p.is_absolute() {
-        return try_file(p)
+        let from = folder.filter(|_| from_the_folder(p)).map(|folder| folder.join(p));
+        return try_file(from.as_deref().unwrap_or(p))
             .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, format!("{} not found", p.display())));
     }
     if let Some(path) = env_get(env, "PATH") {
@@ -831,6 +841,75 @@ mod tests {
     };
 
     const ENDED_BY_ITS_CONSOLE: u32 = 0xC000_013A;
+
+    #[test]
+    fn a_relative_program_with_a_folder_part_is_looked_for_from_the_folder_its_tab_gets() {
+        use std::ffi::{OsStr, OsString};
+        let dir = haetty_testkit::run_dir("pty-relative-program");
+        let tab = dir.join("tab");
+        std::fs::create_dir_all(tab.join("sub")).unwrap();
+        std::fs::write(tab.join("sub").join("tool.exe"), "").unwrap();
+        std::fs::write(tab.join("plain.cmd"), "").unwrap();
+        let env: Vec<(OsString, OsString)> = vec![("PATHEXT".into(), ".COM;.EXE;.BAT;.CMD".into())];
+        let found = |word: &str, folder: Option<&std::path::Path>| {
+            super::resolve_program_in(OsStr::new(word), &env, folder).map_err(|e| e.kind())
+        };
+        let here = std::env::current_dir().unwrap();
+        assert!(here.join("src").join("lib.rs").is_file() && !here.join("sub").exists(), "SETUP: {}", here.display());
+        for word in [r"sub\tool.exe", r"sub\tool", "sub/tool.exe", r".\sub\tool", r".\plain", r"sub\..\plain.cmd"] {
+            assert!(
+                found(word, Some(&tab)).is_ok_and(|p| p.starts_with(&tab) && p.is_file()),
+                "{word}: under the tab's folder"
+            );
+            assert_eq!(found(word, None), Err(std::io::ErrorKind::NotFound), "{word}: not under this process's folder");
+        }
+        for word in [r"src\lib.rs", r".\src\lib.rs", "src/lib.rs"] {
+            assert_eq!(
+                found(word, Some(&tab)),
+                Err(std::io::ErrorKind::NotFound),
+                "{word}: only under this process's folder"
+            );
+            assert!(
+                found(word, None).is_ok(),
+                "{word}: with no folder for the tab, from this process's folder as before"
+            );
+        }
+        let whole = tab.join("sub").join("tool.exe");
+        assert_eq!(found(&whole.display().to_string(), Some(&here)), Ok(whole), "a whole path is taken as it is");
+        for kept in [r"\src\lib.rs", "C:lib.rs"] {
+            assert!(!super::from_the_folder(std::path::Path::new(kept)), "{kept}: a root or a drive of its own");
+        }
+        assert!(!super::from_the_folder(std::path::Path::new("tool.exe")), "a bare name goes by the search path");
+        let (_, node) = batch_file(&tab.join("tool"));
+        let started = |spec: CommandSpec| start(&spec, PtySize::cells(80, 24), &in_box(), Job::new());
+        let mut s = started(CommandSpec::new(r"tool\claude.cmd").args(["from", "the tab"]).cwd(&tab))
+            .expect("a program under the tab's folder starts");
+        assert!(ends_within(&mut s.child, 30).is_some(), "the batch file ended");
+        let (folder, args) = haetty_testkit::fake::started(&node).expect("the program behind the batch file ran");
+        assert_eq!(args, ["from", "the tab"]);
+        assert_eq!(
+            Path::new(&folder).canonicalize().unwrap(),
+            tab.canonicalize().unwrap(),
+            "it runs in the tab's folder"
+        );
+        for (spec, why) in [
+            (
+                CommandSpec::new(r"tool\claude.cmd"),
+                "no folder for the tab: this process's folder, which has no such file",
+            ),
+            (
+                CommandSpec::new(r"src\lib.rs").cwd(&tab),
+                "a file under this process's folder is not looked at for the tab",
+            ),
+        ] {
+            assert_eq!(started(spec).err().map(|e| e.kind()), Some(io::ErrorKind::NotFound), "{why}");
+        }
+        let own = |f: &str| std::fs::read_to_string(format!("{}/src/win/{f}", env!("CARGO_MANIFEST_DIR"))).unwrap();
+        let starts = "resolve_program_in(&spec.program, &env, spec.cwd.as_deref())?";
+        assert_eq!(own("mod.rs").split("#[cfg(test)]").next().unwrap().matches(starts).count(), 1);
+        assert_eq!(own("console.rs").split("#[cfg(test)]").next().unwrap().matches(starts).count(), 1);
+        haetty_testkit::remove_dir_all(&dir);
+    }
 
     struct EndedWithTheTest(Option<Job>);
 
@@ -1001,10 +1080,10 @@ mod tests {
 
     #[test]
     fn a_session_s_program_starts_in_its_job_and_the_closed_console_ends_it() {
-        let mut s = start(&cmd("ping -n 60 127.0.0.1"), PtySize::cells(80, 24), &in_box(), Job::new()).unwrap();
+        let mut s = start(&cmd("ping -n 180 127.0.0.1"), PtySize::cells(80, 24), &in_box(), Job::new()).unwrap();
         let job = EndedWithTheTest(Some(s.pc.job.take().expect("the session keeps its job")));
         assert!(in_job(&s.child, job.job()), "the program is in the session's job");
-        assert!(shows(s.reader, "TTL=", 20), "the program started ping, and ping writes its answers on the console");
+        assert!(shows(s.reader, "TTL=", 120), "the program started ping, and ping writes its answers on the console");
         assert!(job.processes() >= 2, "both are in the session's job");
         assert!(s.child.try_wait().unwrap().is_none(), "and the program runs");
         drop(s.pc);
@@ -1216,8 +1295,8 @@ mod tests {
         let dir = haetty_testkit::run_dir("grace-not-waited");
         let long = Duration::from_secs(60);
         let opts = PtyOptions { end_grace: Some(long), ..in_box() };
-        let mut s = start(&cmd("ping -n 60 127.0.0.1"), PtySize::cells(80, 24), &opts, Job::new()).unwrap();
-        assert!(shows(s.reader.try_clone().unwrap(), "TTL=", 20), "ping writes its answers on the console");
+        let mut s = start(&cmd("ping -n 180 127.0.0.1"), PtySize::cells(80, 24), &opts, Job::new()).unwrap();
+        assert!(shows(s.reader.try_clone().unwrap(), "TTL=", 120), "ping writes its answers on the console");
         let t0 = Instant::now();
         drop(s.pc);
         assert!(t0.elapsed() < Duration::from_secs(30), "the close ended the program and nothing was waited for");

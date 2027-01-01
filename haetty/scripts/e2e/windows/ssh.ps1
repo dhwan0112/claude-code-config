@@ -205,7 +205,7 @@ function Invoke-WindowHalf {
     $client = $clients[0]
     $rec = New-RecordDir "window"
     $env:HAETTY_TEST_SSH_REAL = $client.Path; $env:HAETTY_TEST_RECORD = $rec; $env:HAETTY_SSH_CONFIG = $client.Config; $env:HAETTY_DUMP_FRAME = "$W\f.ppm"
-    [IO.File]::WriteAllText("$W\cfg\config", "ssh-host.test-a.dir = `"$subDir`"`nssh-host.test-b.command = echo `"ran on b: `$TERM_PROGRAM`"; exec sh`n")
+    [IO.File]::WriteAllText("$W\cfg\config", "notifications = false`nssh-host.test-a.dir = `"$subDir`"`nssh-host.test-b.command = echo `"ran on b: `$TERM_PROGRAM`"; exec sh`n")
     $newest = { @(Sessions | Sort-Object created_ms)[-1].id }
     $screen = { (Run-Cli @("status", "--screen", (& $newest))).out }
     $shows = { param([string]$Text, [int]$Ms = 30000) Wait-For { (& $screen) -match [regex]::Escape($Text) } $Ms }

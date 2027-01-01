@@ -531,7 +531,7 @@ impl Win {
             last_check,
             warn: (!warn.is_empty()).then(|| warn.join(" · ")),
             tabs: self.tabs.len(),
-            note: u.note.clone(),
+            note: u.note_shown(),
             remains: self.update_remains.clone(),
             daemon: self.update_daemon.clone(),
         }
@@ -587,15 +587,8 @@ impl Win {
                 self.restart_req = Some(previous);
             }
             UpdateCmd::RollBack => {
-                let r = match &self.updater.form {
-                    haetty_update::layout::Form::Versioned { opt, link, .. } => match self.updater.rollback_target() {
-                        Some(t) => haetty_update::layout::activate(opt, link, &t).map(|_| ()),
-                        None => Err("no version to go back to".into()),
-                    },
-                    haetty_update::layout::Form::Single { exe } => haetty_update::layout::rollback_single(exe),
-                    f => Err(f.refusal().unwrap_or_default()),
-                };
-                match r {
+                let target = self.updater.rollback_target();
+                match crate::updater::back_by_hand(&self.updater.form, target.as_deref()) {
                     Ok(()) => {
                         log::info!("update: rolled back by the person");
                         haetty_update::state::confirm(&crate::updater::dir());
@@ -612,12 +605,10 @@ impl Win {
     }
 
     pub(super) fn update_tick(&mut self, now: Instant) -> Option<Instant> {
-        if let Some(t) = self.updater.confirm_at {
-            if now >= t {
-                haetty_update::state::confirm(&crate::updater::dir());
-                log::info!("update: this version stayed up; kept");
-                self.updater.confirm_at = None;
-            }
+        if crate::updater::confirms_now(self.updater.confirm_at, now, self.quit.is_some()) {
+            haetty_update::state::confirm(&crate::updater::dir());
+            log::info!("update: this version stayed up; kept");
+            self.updater.confirm_at = None;
         }
         let allowed = self.cfg.update_check && crate::updater::may_check(&self.updater.form);
         if self.updater.due(now, allowed) == Some(true) {
