@@ -129,7 +129,7 @@ The connection of a tool that makes tasks (stage D1, `haetty mcp --tasks`): `Tas
 
 Local transport (DESIGN.md §3.5): a Unix socket on Linux, a per-user named pipe on Windows. Both give a `Stream` (`Read + Write`, clonable so one thread reads while another writes) and a `Listener`. A `Stream` can also be a child's standard input and output (`ssh HOST haetty bridge`, design/14 §14.4), a TCP connection or any pair of pipes (tests).
 
-`Stream::peer_pid` (`Local::peer_pid`) is the process at the other end of a local connection: `SO_PEERCRED` on Linux, `LOCAL_PEERPID` on macOS (only while the other end is connected), `GetNamedPipeClientProcessId` on Windows, `None` for a stream of pipes and where the system does not tell. The daemon keeps it per client (`Cli::pid`, not for a remote one) and uses it only to know which process sent a report.
+`Stream::peer_pid` (`Local::peer_pid`) is the process at the other end of a local connection: `SO_PEERCRED` on Linux, `LOCAL_PEERPID` on macOS (only while the other end is connected, so the daemon asks before it answers the greeting), `GetNamedPipeClientProcessId` on Windows, `None` for a stream of pipes and where the system does not tell. The daemon keeps it per client (`Cli::pid`, not for a remote one) and uses it only to know which process sent a report.
 
 - `NotRunning`: nobody listens (no socket/pipe, or a stale socket).
 - Unix `bind`: a stale socket file (nobody answers) is removed; a live one means another daemon runs: `AddrInUse`.

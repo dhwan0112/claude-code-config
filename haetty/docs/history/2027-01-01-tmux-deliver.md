@@ -503,7 +503,7 @@ Branch `haetty/macos-deliver-rules`, on `ecd405bb`. The four functions and the p
 macOS now, so "Merge of main" above describes the state before it.
 
 - The peer: `LOCAL_PEERPID` on the connection. The kernel gives it only while the other end is connected (`ENOTCONN`
-  after it ended); the daemon reads it before the first message, and the proxy waits for the daemon's answer.
+  after it ended); the daemon reads it before it answers the greeting, which the other end waits for.
 - A process: `proc_pidinfo` through `haetty_pty::macproc::info`, which now also tells the process group, the group in
   front of the terminal, the controlling terminal and whether the process is stopped. No new dependency.
 - No controlling terminal is `0xffffffff` there and handed on as 0, so the rule and its table are the ones of Linux.

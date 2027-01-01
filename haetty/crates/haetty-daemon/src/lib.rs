@@ -524,6 +524,7 @@ fn client_reader(id: ClientId, mut s: Stream, tx: Sender<Ev>, mut door: Option<t
     if matches!(via, Via::Tailnet { .. }) {
         let _ = w.set_write_timeout(Some(tailnet_write_within()));
     }
+    let pid = if via.is_remote() { None } else { s.peer_pid() };
     if write_msg(&mut w, &DaemonMsg::Welcome { version: VERSION, daemon_pid: std::process::id() }).is_err() {
         return;
     }
@@ -540,7 +541,6 @@ fn client_reader(id: ClientId, mut s: Stream, tx: Sender<Ev>, mut door: Option<t
     if let Some(d) = &door {
         d.register(role, wtx.clone());
     }
-    let pid = if via.is_remote() { None } else { s.peer_pid() };
     if tx.send(Ev::Hello(id, role, name, via, wtx, pid)).is_err() {
         return;
     }

@@ -335,6 +335,34 @@ mod tests {
     }
 
     #[test]
+    fn a_client_that_leaves_right_after_the_welcome_is_still_known_by_its_process() {
+        use haetty_proto::transport::{dial, Dial, Listener};
+        use haetty_proto::wire::{read_msg, write_msg, ClientMsg, DaemonMsg, Via, MAGIC, VERSION};
+        const TIMES: usize = 200;
+        let limit = std::time::Duration::from_secs(10);
+        let dir = haetty_testkit::run_dir("left-early");
+        let ep = haetty_proto::paths::Endpoint(haetty_testkit::platform::endpoint_path(&dir));
+        let listener = Listener::bind(&ep).unwrap();
+        let (tx, rx) = crossbeam_channel::unbounded();
+        let mut unknown = 0;
+        for id in 0..TIMES {
+            let Dial::Connected(mut client) = dial(&ep, limit) else { panic!("no connection") };
+            let (server, tx) = (listener.accept().unwrap(), tx.clone());
+            let reader = std::thread::spawn(move || crate::client_reader(id as ClientId, server, tx, None));
+            let (role, name, via) = (haetty_proto::Role::Report, "early".to_string(), Via::Direct);
+            write_msg(&mut client, &ClientMsg::Hello { magic: MAGIC, version: VERSION, role, name, via }).unwrap();
+            assert!(matches!(read_msg::<DaemonMsg>(&mut client), Ok(DaemonMsg::Welcome { .. })));
+            drop(client);
+            let crate::Ev::Hello(.., pid) = rx.recv_timeout(limit).unwrap() else { panic!("not the greeting") };
+            unknown += usize::from(pid != Some(std::process::id()));
+            reader.join().unwrap();
+            rx.try_iter().for_each(drop);
+        }
+        assert_eq!(unknown, 0, "of {TIMES} clients");
+        haetty_testkit::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn a_hook_is_older_than_the_report_only_while_the_clock_has_not_gone_back_behind_it() {
         for (hook, reported, now, older, why) in [
             (None, 500, 900, false, "no time was handed in: every hook is taken as before"),
