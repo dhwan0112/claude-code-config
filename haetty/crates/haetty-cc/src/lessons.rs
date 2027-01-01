@@ -797,11 +797,12 @@ mod tests {
         let work = |p: PathBuf| {
             move || {
                 for _ in 0..40 {
-                    update(&p, |b| {
+                    while let Err(e) = update(&p, |b| {
                         let id = b.next_id();
                         b.add(lesson(&id, "g", State::Open, false));
-                    })
-                    .unwrap();
+                    }) {
+                        assert_eq!(e.kind(), ErrorKind::TimedOut, "{e}");
+                    }
                 }
             }
         };
