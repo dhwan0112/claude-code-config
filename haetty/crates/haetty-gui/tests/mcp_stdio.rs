@@ -337,9 +337,10 @@ fn the_bytes_of_haetty_mcp_through_pipes_and_shells() {
         println!("{line}");
     }
     let root = haetty_testkit::root().file_name().unwrap().to_string_lossy().into_owned();
+    let seen = std::time::SystemTime::now();
     let left = processes_matching(&format!("{root}.mcp-stdio.(windowed|proxy-bin|io-)"));
-    for p in &left {
-        let _ = Command::new("taskkill").args(["/PID", &p.pid.to_string(), "/F"]).output();
+    for held in left.iter().filter_map(|p| haetty_testkit::held::Held::of(p.pid, seen)) {
+        held.end();
     }
     assert!(left.is_empty(), "programs of this test still running (stopped by PID now): {left:?}");
 

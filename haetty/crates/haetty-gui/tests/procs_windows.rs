@@ -9,6 +9,7 @@ use common::*;
 use haetty_proto::query::{Answer, ProcessRow, Query};
 use haetty_proto::wire::{read_msg, write_msg, ClientMsg, DaemonMsg, EndSignal, Origin, Via, MAGIC, VERSION};
 use haetty_proto::{Client, Role};
+use haetty_testkit::held::Held;
 
 const ASK: Duration = Duration::from_secs(10);
 
@@ -61,12 +62,8 @@ fn asked_over(s: &mut haetty_proto::transport::Stream, session: &str) -> Answer 
     }
 }
 
-fn gone(pid: u32) -> bool {
-    let end = Instant::now() + Duration::from_secs(30);
-    while alive(pid) && Instant::now() < end {
-        std::thread::sleep(Duration::from_millis(50));
-    }
-    !alive(pid)
+fn held(row: &ProcessRow) -> Held {
+    Held::started_at(row.pid, row.start).expect("the listed program runs")
 }
 
 fn events(dir: &Path) -> String {
@@ -165,6 +162,7 @@ fn end_process_is_the_person_s_alone_and_the_daemon_checks_the_process_again() {
     let own = ping_of(&rows, 4751).unwrap();
     let other = ping_of(&rows_b, 4761).unwrap();
     let top_row = rows.iter().find(|r| r.pid == top).unwrap().clone();
+    let (held_own, held_other, held_top) = (held(&own), held(&other), held(&top_row));
     let refused = |r: std::io::Result<Result<EndSignal, String>>| match r {
         Ok(r) => r.unwrap_err(),
         Err(e) => e.to_string(),
@@ -172,7 +170,7 @@ fn end_process_is_the_person_s_alone_and_the_daemon_checks_the_process_again() {
 
     let why = refused(c.end_process(&a, Origin::Program, own.pid, own.start));
     assert!(why.starts_with("denied: EndProcess from a program"), "{why}");
-    assert!(alive(own.pid));
+    assert!(held_own.runs());
 
     let why = refused(c.end_process(&a, Origin::Human, top, top_row.start));
     assert!(why.contains("own program"), "{why}");
@@ -188,9 +186,10 @@ fn end_process_is_the_person_s_alone_and_the_daemon_checks_the_process_again() {
     assert!(why.contains("not a process id"), "{why}");
     let why = refused(c.end_process("no-such", Origin::Human, own.pid, own.start));
     assert!(why.contains("no such session"), "{why}");
-    for p in [own.pid, other.pid, top, d.id()] {
-        assert!(alive(p), "{p} was not touched");
+    for p in [&held_own, &held_other, &held_top] {
+        assert!(p.runs(), "{} was not touched", p.pid());
     }
+    assert!(alive(d.id()), "the daemon was not touched");
 
     let o = Client::connect(&ep, Role::Observe, "test-observer").unwrap();
     let why = refused(o.end_process(&a, Origin::Human, own.pid, own.start));
@@ -211,7 +210,7 @@ fn end_process_is_the_person_s_alone_and_the_daemon_checks_the_process_again() {
             _ => {}
         }
     }
-    assert!(denied && alive(own.pid));
+    assert!(denied && held_own.runs());
 
     let log = events(&dir);
     assert!(!log.contains("ping") && !log.contains("127.0.0.1"), "no command line in the event log:\n{log}");
@@ -227,12 +226,13 @@ fn a_child_is_ended_at_once_and_a_process_that_is_gone_is_not_ended_again() {
     let s = c.create(pinging(4781)).unwrap();
     let (top, rows) = rows_until(&c, &s, |r| ping_of(r, 4781).is_some());
     let child = ping_of(&rows, 4781).unwrap();
+    let (held_child, held_top) = (held(&child), held(rows.iter().find(|r| r.pid == top).unwrap()));
 
     assert_eq!(c.end_process(&s, Origin::Human, child.pid, child.start).unwrap(), Ok(EndSignal::Kill));
-    assert!(gone(child.pid), "TerminateProcess ends it");
+    assert!(held_child.ended_within(Duration::from_secs(30)), "TerminateProcess ends it");
     let again = c.end_process(&s, Origin::Human, child.pid, child.start).unwrap();
     assert!(again.is_err(), "a process that is gone is not ended: {again:?}");
-    assert!(gone(top), "cmd ends after its ping");
+    assert!(held_top.ended_within(Duration::from_secs(30)), "cmd ends after its ping");
 
     let log = events(&dir);
     assert!(log.contains("process_end") && log.contains("result=kill") && log.contains("result=refused"), "{log}");

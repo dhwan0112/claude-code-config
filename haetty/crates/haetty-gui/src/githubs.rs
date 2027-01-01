@@ -1323,17 +1323,9 @@ mod tests {
                 Duration::from_secs(20),
                 || std::fs::read_to_string(pid).ok().and_then(|t| t.trim().parse().ok()),
             );
-            let mut ended = false;
-            for _ in 0..60 {
-                ended = matches!(crate::wait::pid_ended(n), Ok(true));
-                if ended {
-                    break;
-                }
-                std::thread::sleep(Duration::from_millis(50));
-            }
-            if !ended {
-                let _ = Command::new("taskkill").args(["/PID", &n.to_string(), "/F"]).output();
-            }
+            let Some(held) = haetty_testkit::held::Held::told_in(pid) else { return (n, true) };
+            let ended = held.ended_within(Duration::from_secs(3));
+            held.end();
             (n, ended)
         }
 
@@ -1394,9 +1386,9 @@ mod tests {
                 haetty_testkit::wait_for("the process id of the helper the tool left", Duration::from_secs(20), || {
                     std::fs::read_to_string(&pid).ok().and_then(|t| t.trim().parse().ok())
                 });
+            let held = haetty_testkit::held::Held::told_in(&pid);
             std::thread::sleep(Duration::from_millis(500));
-            let kept = matches!(crate::wait::pid_ended(n), Ok(false));
-            let _ = Command::new("taskkill").args(["/PID", &n.to_string(), "/F"]).output();
+            let kept = held.is_some_and(|held| held.end());
             assert!(kept, "the helper {n} that the tool left running was ended with it");
             let _ = std::fs::remove_dir_all(&dir);
         }
