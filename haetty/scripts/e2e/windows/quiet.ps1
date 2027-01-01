@@ -33,6 +33,7 @@ function Notices-Off([string[]]$Words) {
 }
 function Start-Quiet([string[]]$Words, [string]$Cwd) {
     $p = Get-Process -Id ([QuietDesk]::Start((Quiet-Line (Notices-Off $Words)), $Cwd, (Quiet-Desktop), 0)); [void]$p.Handle
+    $script:QuietOwn[$p.Id] = $p
     Write-Host "INFO quiet: the window runs on the desktop $(Quiet-Desktop), never the one in use; the desktop in use gets no key or pointer input"
     $p
 }
@@ -64,6 +65,21 @@ public static class QuietKeys {
   [DllImport("user32.dll")] static extern uint MapVirtualKeyW(uint c, uint t);
   static bool Extended(int vk) { return vk >= 0x21 && vk <= 0x28 || vk == 0x2D || vk == 0x2E; }
   [DllImport("user32.dll")] static extern bool IsWindow(IntPtr w);
+  [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr OpenThread(uint access, bool inherit, uint id);
+  [DllImport("kernel32.dll", SetLastError = true)] static extern uint SuspendThread(IntPtr t);
+  [DllImport("kernel32.dll")] static extern uint ResumeThread(IntPtr t);
+  [DllImport("kernel32.dll", SetLastError = true)] static extern bool GetThreadContext(IntPtr t, IntPtr context);
+  static string Stopped(IntPtr th) {
+    IntPtr raw = Marshal.AllocHGlobal(2048);
+    try {
+      IntPtr c = new IntPtr((raw.ToInt64() + 15) & ~15L);
+      for (int i = 0; i < 1232; i += 8) Marshal.WriteInt64(c, i, 0L);
+      Marshal.WriteInt32(c, 0x30, 0x100001);
+      for (int tries = 0; tries < 200; tries++) { if (GetThreadContext(th, c)) return ""; Thread.Sleep(1); }
+      return "GetThreadContext error " + Marshal.GetLastWin32Error();
+    } finally { Marshal.FreeHGlobal(raw); }
+  }
+  [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
   static bool Asked(IntPtr win, Stopwatch t, int limitMs, out long state) {
     IntPtr r; state = 0;
     long left = limitMs - t.ElapsedMilliseconds;
@@ -131,6 +147,38 @@ public static class QuietKeys {
     } finally { SetKeyboardState(new byte[256]); AttachThreadInput(me, tid, false); }
     return "";
   }
+  static string PostText(string desktop, int pid, int[] units, int limitMs) {
+    if (IntPtr.Size != 8 || Environment.GetEnvironmentVariable("PROCESSOR_ARCHITECTURE") != "AMD64") return "a letter without a key is sent only from a 64-bit x86 process";
+    IntPtr win; string none = Find(desktop, pid, out win);
+    if (none != "") return none;
+    Stopwatch t = Stopwatch.StartNew(); long state;
+    if (!Asked(win, t, limitMs, out state)) return IsWindow(win) ? "the window does not answer; the letter was not sent" : "the window closed before the letter";
+    long want = (state & 1) ^ 1;
+    uint owner; uint tid = GetWindowThreadProcessId(win, out owner);
+    if (owner != (uint)pid) return "the window is not of process " + pid;
+    IntPtr th = OpenThread(0x000A, false, tid);
+    if (th == IntPtr.Zero) return "OpenThread error " + Marshal.GetLastWin32Error();
+    string e = "";
+    try {
+      if (SuspendThread(th) == 0xFFFFFFFF) return "SuspendThread error " + Marshal.GetLastWin32Error();
+      try {
+        e = Stopped(th);
+        if (e == "" && !PostMessageW(win, 0x100, new IntPtr(0xE8), new IntPtr(1L))) e = "PostMessage error " + Marshal.GetLastWin32Error();
+        foreach (int u in units) { if (e == "" && !PostMessageW(win, 0x102, new IntPtr(u), new IntPtr(1L))) e = "PostMessage error " + Marshal.GetLastWin32Error(); }
+        if (e == "" && !PostMessageW(win, 0x101, new IntPtr(0xE8), new IntPtr(1L | (1L << 30) | (1L << 31)))) e = "PostMessage error " + Marshal.GetLastWin32Error();
+        if (e == "" && !PostMessageW(win, 0x128, new IntPtr((1L << 16) | (want == 1 ? 1L : 2L)), IntPtr.Zero)) e = "PostMessage error " + Marshal.GetLastWin32Error();
+      } finally { ResumeThread(th); }
+    } finally { CloseHandle(th); }
+    if (e != "") return e;
+    while (Asked(win, t, limitMs, out state)) { if ((state & 1) == want) return ""; Thread.Sleep(2); }
+    return IsWindow(win) ? "the window did not take the letter within " + limitMs + " ms" : "the window closed on the letter";
+  }
+  public static string Text(string desktop, int pid, int[] units, int limitMs) {
+    string r = "no answer";
+    Thread t = new Thread(delegate() { try { r = PostText(desktop, pid, units, limitMs); } catch (Exception e) { r = e.GetType().Name + ": " + e.Message; } });
+    t.IsBackground = true; t.Start(); t.Join();
+    return r;
+  }
   public static string Send(string desktop, int pid, int[] mods, int[] keys, int limitMs) {
     string r = "no answer";
     Thread t = new Thread(delegate() { try { r = Post(desktop, pid, mods, keys, limitMs); } catch (Exception e) { r = e.GetType().Name + ": " + e.Message; } });
@@ -157,6 +205,7 @@ public static class QuietKeys {
 }
 "@
 $script:QuietLimitMs = 10000
+$script:QuietOwn = @{}
 $script:QuietVk = @{ bs = 0x08; enter = 0x0D; esc = 0x1B; space = 0x20; left = 0x25; up = 0x26; right = 0x27; down = 0x28; end = 0x23; tab = 0x09; backspace = 0x08; "]" = 0xDD; "[" = 0xDB; "/" = 0xBF; "-" = 0xBD; "." = 0xBE }
 $script:QuietVk["home"] = 0x24
 function Quiet-Vk([string]$Name) {
@@ -202,7 +251,14 @@ function Quiet-Read([string]$Keys) {
             continue
         }
         $scan = [int][QuietKeys]::VkKeyScanW([char]$one)
-        if ($scan -eq -1) { throw "quiet.ps1: '$one' is no key of this keyboard" }
+        if ($scan -eq -1) {
+            $units = @([int][char]$one)
+            if ([char]::IsHighSurrogate([char]$one) -and $at -lt $Keys.Length -and [char]::IsLowSurrogate($Keys[$at])) { $units += [int]$Keys[$at]; $at++ }
+            elseif ([char]::IsSurrogate([char]$one)) { throw "quiet.ps1: half a letter (U+$('{0:X4}' -f $units[0])) at place $at" }
+            if ($held.Count) { throw "quiet.ps1: '$one' is no key of this keyboard, so no key can be held with it" }
+            [pscustomobject]@{ Held = [int[]]@(); Vk = 0; Units = [int[]]$units }
+            continue
+        }
         if ($scan -band 0x100 -and $held -notcontains 0x10) { $held += 0x10 }
         if ($scan -band 0x200 -and $held -notcontains 0x11) { $held += 0x11 }
         if ($scan -band 0x400 -and $held -notcontains 0x12) { $held += 0x12 }
@@ -211,7 +267,11 @@ function Quiet-Read([string]$Keys) {
 }
 function Quiet-Keys([int]$ProcessId, [string]$Keys, [int]$WaitMs = 600) {
     foreach ($key in @(Quiet-Read $Keys)) {
-        $r = [QuietKeys]::Send((Quiet-Desktop), $ProcessId, $key.Held, [int[]]@($key.Vk), $script:QuietLimitMs)
+        if ($key.Units) {
+            $own = $script:QuietOwn[$ProcessId]
+            if (-not $own -or $own.HasExited) { throw "quiet.ps1: process $ProcessId is no living window that Start-Quiet started here; a letter without a key is sent to no other" }
+        }
+        $r = if ($key.Units) { [QuietKeys]::Text((Quiet-Desktop), $ProcessId, $key.Units, $script:QuietLimitMs) } else { [QuietKeys]::Send((Quiet-Desktop), $ProcessId, $key.Held, [int[]]@($key.Vk), $script:QuietLimitMs) }
         if ($r) { throw "quiet.ps1: $r" }
     }
     Start-Sleep -Milliseconds $WaitMs
