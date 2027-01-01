@@ -413,7 +413,7 @@ The notice for an unfocused window that a tab waits or asks (decision 9 (a), 202
 
 ### `crates/haetty-gui/src/bashdiff.rs`
 
-The edits Bash commands made, from a local tab's transcript (DESIGN.md §2.5), no window. `Reader::read` reads what was added since the last call with `paneltail`'s `Cursor` (complete lines only; the first call starts at most `READ_CAP`, 4 MiB, before the end) and keeps the newest 64 patches of `haetty_cc::patch::of_transcript`. True when there are new ones. Its `Debug` prints only the count, since a `UserEvent` can be logged.
+The edits Bash commands made, from a local tab's transcript (DESIGN.md §2.5), no window. `Reader::read` reads what was added since the last call with `paneltail`'s `Cursor` (complete lines only; the first call, and one that is further behind, starts at most `READ_CAP`, 4 MiB, before the end), only from a regular file at `projects/FOLDER/NAME.jsonl` (`orch::is_transcript`, no link) and keeps the newest 64 patches of `haetty_cc::patch::of_transcript`. True when there are new ones. Its `Debug` prints only the count, since a `UserEvent` can be logged.
 
 ### `crates/haetty-gui/src/bridges.rs`
 

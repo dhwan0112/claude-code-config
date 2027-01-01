@@ -27,6 +27,10 @@ impl Cursor {
         Cursor { pos, rest: vec![], skipping: pos > 0 }
     }
 
+    pub fn behind(&self, len: u64) -> u64 {
+        len.saturating_sub(self.pos)
+    }
+
     pub fn read(&mut self, path: &Path, cap: usize, mut sink: impl FnMut(&str)) -> io::Result<Step> {
         let mut file = File::open(path)?;
         let len = file.metadata()?.len();

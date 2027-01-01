@@ -925,7 +925,7 @@ same, and `haetty screen` and observers read Claude Code's own rows. A block is 
 matches one edit the hooks reported, line by line (the edit's `structuredPatch`, or while a permission question
 waits, the file before the edit with the tool's input), or one that a Bash command made. The hooks do not carry those;
 haetty takes them from the tab's own transcript file, where Claude Code writes them a moment later, so such a block can
-change its shape a moment after it appears. haetty uses only these edits of that file, skips files that look like they
+change its shape a moment after it appears. For this, haetty uses only these edits of that file, skips files that look like they
 hold secrets, and writes nothing of it to its log or to a file. Blocks in a remote tab whose edit came from Bash, and
 edits Claude Code did not record, stay as drawn. Otherwise it shows as Claude Code drew it. If Claude Code
 changes the shape of its blocks in a new version, the original shape shows until haetty follows. A click on `⇄`
