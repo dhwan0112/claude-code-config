@@ -35,16 +35,28 @@ t0=$(date +%s); haetty_reap 1 $LIVE 2>$HAETTY_RUN/reap.err; rc=$?; el=$(( $(date
 Z=$B/tools; mkdir -p $Z; printf '#!/bin/sh\necho fake-claude\n' > $Z/claude; printf '#!/bin/sh\necho zig-ok\n' > $Z/zig; chmod +x $Z/claude $Z/zig
 out=$( (HAETTY_RUN=$HAETTY_RUN/other; mkdir -p $HAETTY_RUN; PATH=$Z:/usr/bin:/bin; haetty_guard_claude; echo "claude=$(command -v claude || echo none) zig=$(zig)") 2>&1)
 [ "$out" = "claude=none zig=zig-ok" ] && ok "guard_claude: the folder holding a claude is dropped, its zig stays reachable" || bad "zig" "$out"
-start() { (unset HAETTY_RUN; HAETTY_TEST_TMP=$1; haetty_guard_init HAETTY_TEST_TMP && echo "started") 2>&1; }
+W=$HAETTY_RUN/world; mkdir -p $W/home $W/public $W/drive/Users
+world() { HAETTY_REAL_HOME=$W/home HAETTY_REAL_XDG_CONFIG_HOME='' HAETTY_REAL_XDG_DATA_HOME='' HAETTY_REAL_XDG_STATE_HOME='' HAETTY_REAL_APPDATA=$W/roaming HAETTY_REAL_LOCALAPPDATA='' HAETTY_REAL_USERPROFILE='' HAETTY_REAL_WINHOME='' SYSTEMDRIVE=$D PUBLIC=$U "$@"; }
+D=$W/drive U=$W/public M=$W
+if command -v cygpath >/dev/null 2>&1; then D=$(cygpath -m $W/drive); U=$(cygpath -w $W/public); M=$(cygpath -m $W); fi
+judge() { (world haetty_guard_base HAETTY_TEST_TMP "$1" && echo taken) 2>&1; }
+refused() { (mkdir() { echo "NOT REFUSED"; return 1; }; start "$1"); }
+start() { (unset HAETTY_RUN; HAETTY_TEST_TMP=$1; world haetty_guard_init HAETTY_TEST_TMP && echo started) 2>&1; }
+judged() {
+  local out rc; out=$(judge "$1"); rc=$?
+  [ $rc = 3 ] && grep -qF "$2" <<< "$out" && ok "judged: ${1//\\//} ($2)" || bad "judged: $1, want $2" "rc $rc $out"
+}
+judged "" "is unset or empty"; judged relative/dir "is not an absolute path"
+judged $W/home "the real"; judged $W/home/tests "the real"; judged $W/home/.claude/x "the real"; judged $W/roaming/x "the real"
 if command -v cygpath >/dev/null 2>&1; then
-  for b in "$SYSTEMDRIVE/Users/haetty-refused" "$(cygpath -u "$PUBLIC")/haetty-refused" "$(cygpath -w "$PUBLIC" | tr a-z A-Z)\\haetty-refused"; do
-    out=$(start "$b"); rc=$?
-    [ $rc = 3 ] && grep -q 'Windows Search' <<< "$out" && [ ! -e "$b" ] && ok "a base Windows Search indexes is refused and not made: ${b//\\//}" || bad "indexed base $b" "rc $rc $out"
+  for b in "$D/Users/someone-else" "$W/public/tests" "${U^^}\\tests"; do judged "$b" "Windows Search"; done
+  for p in '//?/' '//./'; do judged "$p$M/home/tests" "the real"; judged "$p$D/Users/someone-else" "Windows Search"; done
+  for b in "$W/home/made" "$W/public/made" "$D/Users/made"; do
+    out=$(refused "$b"); rc=$?
+    [ $rc = 3 ] && ! grep -q "NOT REFUSED" <<< "$out" && [ ! -e "$b" ] && ok "a refused base is not made: $b" || bad "refused base $b" "rc $rc $out"
   done
-  out=$(PUBLIC=$HAETTY_RUN/public start "$HAETTY_RUN/public/t"); rc=$?
-  [ $rc = 3 ] && ok "a public folder somewhere else is refused too" || bad "public folder elsewhere" "rc $rc $out"
 else
-  out=$(SYSTEMDRIVE=$HAETTY_RUN PUBLIC=$HAETTY_RUN/Users start "$HAETTY_RUN/Users/t"); rc=$?
+  out=$(start "$D/Users/t"); rc=$?
   [ $rc = 0 ] && [ "$out" = started ] && ok "off Windows no folder counts as indexed" || bad "indexed off Windows" "rc $rc $out"
 fi
 out=$(start "$HAETTY_RUN/elsewhere"); rc=$?

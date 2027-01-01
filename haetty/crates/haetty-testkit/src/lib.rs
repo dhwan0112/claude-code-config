@@ -15,7 +15,22 @@ struct Guard {
 
 static GUARD: OnceLock<Guard> = OnceLock::new();
 
+#[cfg(windows)]
+fn without_device_prefix(p: &Path) -> PathBuf {
+    let text = p.to_string_lossy().replace('/', "\\");
+    let Some(rest) = text.strip_prefix(r"\\?\").or_else(|| text.strip_prefix(r"\\.\")) else {
+        return p.to_path_buf();
+    };
+    match rest.as_bytes() {
+        [drive, b':', b'\\', ..] if drive.is_ascii_alphabetic() => PathBuf::from(rest),
+        [b'u' | b'U', b'n' | b'N', b'c' | b'C', b'\\', ..] => PathBuf::from(format!(r"\\{}", &rest[4..])),
+        _ => p.to_path_buf(),
+    }
+}
+
 fn norm(p: &Path) -> PathBuf {
+    #[cfg(windows)]
+    let p = &without_device_prefix(p);
     let abs = if p.is_absolute() { p.to_path_buf() } else { std::env::current_dir().unwrap_or_default().join(p) };
     let mut out = PathBuf::new();
     for c in abs.components() {
@@ -83,8 +98,12 @@ fn indexed_dirs() -> Vec<PathBuf> {
     if !cfg!(windows) {
         return vec![];
     }
-    let drive = std::env::var("SystemDrive").ok().map(|d| PathBuf::from(format!(r"{d}\Users")));
-    drive.into_iter().chain(std::env::var_os("PUBLIC").filter(|v| !v.is_empty()).map(PathBuf::from)).collect()
+    indexed_in(std::env::var("SystemDrive").ok(), std::env::var_os("PUBLIC").map(PathBuf::from))
+}
+
+fn indexed_in(drive: Option<String>, public: Option<PathBuf>) -> Vec<PathBuf> {
+    let users = drive.map(|d| PathBuf::from(format!(r"{d}\Users")));
+    users.into_iter().chain(public.filter(|p| !p.as_os_str().is_empty())).collect()
 }
 
 pub fn indexed_refusal(base: &Path, indexed: &[PathBuf]) -> Option<String> {
@@ -255,24 +274,51 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn a_test_folder_under_the_users_folders_is_refused() {
-        let indexed = [PathBuf::from(r"C:\Users"), PathBuf::from(r"D:\Shared")];
+        let indexed = indexed_in(Some("X:".into()), Some(r"Y:\Shared".into()));
+        assert_eq!(indexed_in(None, Some(PathBuf::new())), Vec::<PathBuf>::new());
         for bad in
-            [r"C:\Users", r"c:\users\Public\tests", "C:/Users/someone/tests", r"C:\x\..\Users\a", r"D:\Shared\tests"]
+            [r"X:\Users", r"x:\users\Public\tests", "X:/Users/someone/tests", r"X:\x\..\Users\a", r"Y:\Shared\tests"]
         {
             let why = indexed_refusal(Path::new(bad), &indexed).unwrap_or_else(|| panic!("{bad} is taken"));
             assert!(why.contains("Windows Search"), "{why}");
         }
-        for good in [r"C:\haetty-test", r"C:\UsersElsewhere\tests", r"D:\tests"] {
+        for good in [r"X:\haetty-test", r"X:\UsersElsewhere\tests", r"Y:\tests"] {
             assert_eq!(indexed_refusal(Path::new(good), &indexed), None);
         }
         assert_eq!(indexed_refusal(&default_base(), &indexed_dirs()), None);
         assert_eq!(indexed_refusal(root(), &indexed_dirs()), None);
-        assert!(indexed_dirs().iter().any(|d| inside(Path::new(&std::env::var_os("PUBLIC").unwrap()), d)));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn this_pcs_users_and_public_folders_are_on_the_list() {
+        let users = PathBuf::from(format!(r"{}\Users", std::env::var("SystemDrive").unwrap()));
+        let public = PathBuf::from(std::env::var_os("PUBLIC").unwrap());
+        assert_eq!(indexed_dirs(), [users, public]);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_device_prefix_hides_no_folder_from_the_refusals() {
+        let home = PathBuf::from(r"Y:\Homes\someone");
+        let run = Path::new(r"C:\haetty-test\run-1");
+        for prefix in [r"\\?\", r"\\.\", "//?/", "//./"] {
+            let given = |rest: &str| PathBuf::from(format!("{prefix}{rest}"));
+            let users = given(r"X:\Users\someone\tests");
+            assert!(indexed_refusal(&users, &[PathBuf::from(r"X:\Users")]).is_some(), "{} is taken", users.display());
+            let real = given(r"Y:\Homes\someone\.claude");
+            let why = refusal(&real, run, std::slice::from_ref(&home))
+                .unwrap_or_else(|| panic!("{} is taken", real.display()));
+            assert!(why.contains("the real"), "{why}");
+            assert_eq!(refusal(&given(r"C:\haetty-test\run-1\a"), run, std::slice::from_ref(&home)), None);
+            assert_eq!(indexed_refusal(&given(r"C:\haetty-test"), &indexed_dirs()), None);
+        }
+        assert!(inside(Path::new(r"\\?\UNC\server\share\a"), Path::new(r"\\server\share")));
     }
 
     #[test]
     fn refuses_real_home_config_and_outside_paths() {
-        let home = PathBuf::from(if cfg!(windows) { r"C:\Users\someone" } else { "/home/someone" });
+        let home = PathBuf::from(if cfg!(windows) { r"X:\Users\someone" } else { "/home/someone" });
         let protected: Vec<PathBuf> = ["", ".config", ".local", ".claude"]
             .iter()
             .map(|s| if s.is_empty() { home.clone() } else { home.join(s) })

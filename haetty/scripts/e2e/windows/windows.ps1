@@ -3,6 +3,7 @@ $ErrorActionPreference = "Continue"
 $env:HAETTY_E2E_QUIET = "1"
 $origExe = (Resolve-Path -LiteralPath $Exe).ProviderPath
 . (Join-Path $PSScriptRoot "lib.ps1")
+. (Join-Path $PSScriptRoot "own.ps1")
 
 $script:RunStart = (Get-Date).AddSeconds(-2)
 $script:Aborted = $false
@@ -185,6 +186,7 @@ function Write-Lf([string]$Path, [string]$Text) {
 }
 
 $cfgText = @(
+    "notifications = false"
     "sidebar = hide"
     "observe-new-tabs = true"
     "start-folder = launch"
@@ -359,7 +361,7 @@ function Track-Pid([int]$PidVal, [datetime]$NotBefore, [string]$PathPrefix = "",
     } catch { if ($pr) { $pr.Dispose() } }
 }
 function Track-RunProcs {
-    foreach ($wp in @(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith("$W\", [StringComparison]::OrdinalIgnoreCase) })) {
+    foreach ($wp in @(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and (Test-Under $_.ExecutablePath $W) })) {
         Track-Pid ([int]$wp.ProcessId) $script:RunStart "$W\"
     }
 }
