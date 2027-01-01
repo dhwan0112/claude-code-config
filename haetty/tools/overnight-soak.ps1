@@ -2,7 +2,7 @@ param(
     [string]$Commit = "HEAD",
     [int]$Minutes = 60,
     [int]$IdleWaitMinutes = 240,
-    [string]$OutDir = (Join-Path $env:PUBLIC "haetty-overnight"),
+    [string]$OutDir,
     [switch]$GuiE2E,
     [ValidateSet("ghostty", "native")][string]$Engine = "native",
     [switch]$DryRun
@@ -17,7 +17,7 @@ $e2e = Join-Path $root "scripts\e2e\windows"
 . (Join-Path $PSScriptRoot "heavy.ps1")
 . (Join-Path $root "scripts\test-guard.ps1")
 . (Join-Path $e2e "idle.ps1")
-try { $env:HAETTY_TEST_TMP = Get-HaettyTestBase } catch { Write-Host "overnight-soak.ps1: $_"; exit 1 }
+try { $env:HAETTY_TEST_TMP = Get-HaettyTestBase; $OutDir = Get-HaettyOutDir $OutDir "haetty-overnight" } catch { Write-Host "overnight-soak.ps1: $_"; exit 1 }
 New-Item -ItemType Directory -Force $OutDir | Out-Null
 $OutDir = (Resolve-Path -LiteralPath $OutDir).ProviderPath
 $stamp = Get-Date -Format "yyyyMMdd-HHmm"

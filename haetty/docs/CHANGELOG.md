@@ -1,5 +1,12 @@
 # Changelog
 
+## After 0.13.0, not on `main` yet: the long Windows runs write to `C:\haetty-night`
+
+Scripts only. `tools\overnight-soak.ps1` and `tools\windows-catchup.ps1` keep their output in
+`%SystemDrive%\haetty-night\haetty-overnight` and `...\haetty-catchup` by default, not in `%PUBLIC%`, and refuse an
+`-OutDir` in `%SystemDrive%\Users` or `%PUBLIC%`. Old output stays where it is. Record
+`docs/history/2027-01-01-night-out-dir.md`.
+
 ## After 0.13.0, on `main`, not released: a slow first answer over the tailnet
 
 No protocol change, no screen. Record `docs/history/2027-01-01-tsway-read-limit.md`.
