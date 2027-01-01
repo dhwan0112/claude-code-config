@@ -59,7 +59,7 @@ cargo run --release -p haetty-pty --example console_inherit --target x86_64-pc-w
 
 macOS only: what Linux reads from `/proc`, for the other crates (`haetty-daemon`, `haetty-gui`, `haetty-update`).
 - `info(pid)`: parent, user, start time (microseconds since 1970) and program name; `None` for an ended process, one not reaped yet included, and for another user's process. `ended(pid)` is true only when the kernel says there is no such process (`ESRCH`), so another user's process counts as running.
-- `args(pid)` reads `KERN_PROCARGS2`, which holds the arguments and the environment together; callers take only the part they may use.
+- `args(pid)` reads `KERN_PROCARGS2`, which holds the arguments and the environment together; callers take only the part they may use. The arguments start at the next multiple of 8 bytes after the program's path (`PATH_ALIGN`, measured on macOS 15), so an empty first argument is kept and does not pull the first environment entry in. When the first argument has a space and is not the program's name, the program wrote a title over its arguments, and perhaps over the environment after them: then only that title is given. A title without a space is not recognised.
 - `name(info)`: macOS gives a script the name of its shell (`bash`) where Linux gives the name of the script file. For a shell started with an absolute path whose first argument is the absolute path of a file that starts with `#!`, the file's name is returned; `/bin/sh`, which hands over to `bash`, is `sh`. `/bin/sh /path/script` typed by hand looks the same and gets the script's name too.
 - `exe`, `folder`, `usage`, `pids`: the program file, the working folder, processor time and resident memory, all process ids.
 

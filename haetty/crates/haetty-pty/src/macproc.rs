@@ -5,6 +5,7 @@ use std::os::unix::ffi::OsStringExt;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
+const PATH_ALIGN: usize = 8;
 const SHELLS: [&str; 7] = ["sh", "bash", "dash", "zsh", "ksh", "csh", "tcsh"];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -158,11 +159,26 @@ pub fn args(pid: u32) -> Option<Args> {
 fn parse_args(raw: &[u8]) -> Option<Args> {
     let (count, rest) = raw.split_first_chunk::<4>()?;
     let count = usize::try_from(i32::from_ne_bytes(*count)).ok()?;
-    let rest = &rest[rest.iter().position(|b| *b == 0)?..];
-    let rest = &rest[rest.iter().position(|b| *b != 0).unwrap_or(rest.len())..];
+    let end = rest.iter().position(|b| *b == 0)?;
+    let (path, rest) = rest.split_at_checked((end / PATH_ALIGN + 1) * PATH_ALIGN)?;
+    if path[end..].iter().any(|b| *b != 0) {
+        return None;
+    }
     let mut words = rest.split(|b| *b == 0).map(<[u8]>::to_vec);
-    let argv: Vec<_> = words.by_ref().take(count).collect();
-    (argv.len() == count).then(|| Args { argv, env: words.take_while(|w| !w.is_empty()).collect() })
+    let mut argv: Vec<_> = words.by_ref().take(count).collect();
+    if argv.len() != count {
+        return None;
+    }
+    if argv.first().is_some_and(|first| is_title(first, &path[..end])) {
+        argv.truncate(1);
+        return Some(Args { argv, env: vec![] });
+    }
+    Some(Args { argv, env: words.take_while(|w| !w.is_empty()).collect() })
+}
+
+fn is_title(first: &[u8], path: &[u8]) -> bool {
+    let base = |p: &[u8]| p.rsplit(|b| *b == b'/').next().map(<[u8]>::to_vec);
+    first.contains(&b' ') && base(first) != base(path)
 }
 
 pub fn name(info: &Info) -> String {
@@ -206,12 +222,35 @@ mod tests {
 
     #[test]
     fn the_arguments_end_where_the_environment_starts() {
-        let a = parse_args(&raw(3, b"/bin/sh\0\0\0\0sh\0\0-c\0A=1\0B=2\0\0junk\0")).unwrap();
+        let a = parse_args(&raw(3, b"/bin/sh\0sh\0\0-c\0A=1\0B=2\0\0junk\0")).unwrap();
         assert_eq!(a.argv, [&b"sh"[..], b"", b"-c"]);
         assert_eq!(a.env, [b"A=1", b"B=2"]);
         assert_eq!(parse_args(&raw(4, b"/bin/sh\0sh\0")), None, "fewer words than the count");
         assert_eq!(parse_args(&raw(-1, b"/bin/sh\0sh\0")), None);
         assert_eq!(parse_args(b"\0\0"), None);
+    }
+
+    #[test]
+    fn an_environment_entry_is_never_taken_for_an_argument() {
+        let argv = |argc, tail: &[u8]| parse_args(&raw(argc, tail)).map(|a| a.argv);
+        let empty = argv(2, b"/bin/sleep\0\0\0\0\0\0\0ten\0A=1\0\0").unwrap();
+        assert_eq!(empty, [&b""[..], b"ten"], "an empty first argument is not padding");
+        let title = argv(3, b"/x/y/wd\0wd: a long title\0ecret\0A=1\0\0").unwrap();
+        assert_eq!(title, [b"wd: a long title"], "a title written over the arguments and into what follows");
+        let spaced = argv(2, b"/x/My App\0\0\0\0\0\0\0/x/My App\0-v\0A=1\0\0").unwrap();
+        assert_eq!(spaced, [&b"/x/My App"[..], b"-v"], "a name with a space is no title");
+        assert_eq!(argv(1, b"/bin/sleep\0\0x\0\0\0\0sleep\0A=1\0\0"), None, "a path written over");
+    }
+
+    #[test]
+    fn a_child_with_an_empty_first_argument_shows_no_environment_among_its_arguments() {
+        use std::os::unix::process::CommandExt;
+        let mut child = Command::new("/bin/sleep").arg0("").arg("60").env("MACPROC", "here").spawn().unwrap();
+        let a = args(child.id()).unwrap();
+        child.kill().unwrap();
+        child.wait().unwrap();
+        assert_eq!(a.argv, [&b""[..], b"60"]);
+        assert!(a.env.contains(&b"MACPROC=here".to_vec()));
     }
 
     #[test]
