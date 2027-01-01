@@ -2,6 +2,7 @@ pub mod cell;
 pub mod decide;
 pub mod events;
 pub mod model;
+pub mod peek;
 pub mod pick;
 pub mod queue;
 pub mod reconcile;

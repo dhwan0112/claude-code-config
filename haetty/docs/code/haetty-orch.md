@@ -361,10 +361,21 @@ daemon's own event log does not get them). It reads two states and the op.
 - Privacy: titles, briefs, repos, branches, reasons and `why` never appear. Values are ids, words, counts, numbers or
   names that pass `check_name`.
 
+### `crates/haetty-orch/src/peek.rs`
+
+Reading the queue for someone who only looks (the window, `haetty mcp --orch`): no lock, no folder made, no file moved.
+
+- `read(dir)`: the state; a folder that does not exist is an empty queue. Tries `TRIES` (20) times, `PAUSE` (10 ms)
+  apart. `once(dir)`: one try, `None` when the files changed meanwhile (the window's own thread uses this).
+- `mark(dir)`: time and size of the snapshot and the journal. Equal before and after a read means that no compaction came
+  between the two files.
+- A torn end or a damaged last line of the journal is left out, as in `store::read`. Any other damage is an error, where
+  `store::read` goes on with what came before it and keeps a copy.
+
 ### `crates/haetty-orch/src/store.rs`
 
 The queue directory: a snapshot, a journal of ops since the snapshot, and a lock. With `cell.rs`, the only file in the
-crate that touches the disk; callers use `cell.rs`, not these functions.
+crate that writes to the disk (`peek.rs` only reads); callers use `cell.rs`, not these functions.
 
 - Constants: `FORMAT` 2 (the format written; 2 since waiting item 56, for `version`), `FIRST_FORMAT` 1 (the oldest
   format read), `SNAPSHOT` `queue.json`, `JOURNAL` `journal`, `LOCK` `lock`, `HOLDER` `lock.pid`,

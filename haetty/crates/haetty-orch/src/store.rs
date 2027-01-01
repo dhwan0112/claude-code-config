@@ -474,7 +474,7 @@ fn io_err(path: &Path, e: std::io::Error) -> String {
     format!("{}: {e}", path.display())
 }
 
-fn parse_snapshot(bytes: &[u8]) -> Result<(State, u64), String> {
+pub(crate) fn parse_snapshot(bytes: &[u8]) -> Result<(State, u64), String> {
     let text = std::str::from_utf8(bytes).map_err(|e| format!("not UTF-8: {e}"))?;
     let j = Json::parse(text)?;
     Ok((decode_state(&j)?, uint(&j, "format")?))
@@ -525,7 +525,7 @@ fn load_snapshot(dir: &Path, notes: &mut Vec<String>) -> Result<(State, bool), S
     }
 }
 
-fn parse_line(bytes: &[u8]) -> Result<(u64, Op), String> {
+pub(crate) fn parse_line(bytes: &[u8]) -> Result<(u64, Op), String> {
     let text = std::str::from_utf8(bytes).map_err(|e| format!("not UTF-8: {e}"))?;
     decode_op(&Json::parse(text)?)
 }
