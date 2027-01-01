@@ -1,5 +1,11 @@
 # Changelog
 
+## After 0.13.0, on `windows/2027-01-01-fleet-new-tab`, not on `main`: a key for a new tab in Fleet
+
+No protocol change. The keys line of the Fleet screen gets one entry. Record `docs/history/2027-01-01-fleet-new-tab.md`.
+- **`n` in Fleet opens a new shell tab on the selected line's machine** when that is another machine and connected. It
+  works on a machine that has open tabs already, where Enter goes to one of them.
+
 ## After 0.13.0, on `main`, not released: a slow first answer over the tailnet
 
 No protocol change, no screen. Record `docs/history/2027-01-01-tsway-read-limit.md`.

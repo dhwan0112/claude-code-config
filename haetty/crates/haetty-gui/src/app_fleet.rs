@@ -469,6 +469,7 @@ impl Win {
             Key::Stay => {}
             Key::Close => self.close_fleet(),
             Key::Go(t) => self.fleet_go(t),
+            Key::New(host) => self.fleet_new(&host),
         }
         if again {
             self.found_scan();
@@ -567,10 +568,14 @@ impl Win {
             self.select(i);
             return;
         }
-        if !self.cfg.ssh_host(&h).daemon {
-            self.found_link(&h);
+        self.fleet_new(&h);
+    }
+
+    fn fleet_new(&mut self, h: &str) {
+        if !self.cfg.ssh_host(h).daemon {
+            self.found_link(h);
         }
-        match self.open_remote(&h, false) {
+        match self.open_remote(h, false) {
             Ok(()) => {
                 self.close_fleet();
                 self.select(self.tabs.len() - 1);
