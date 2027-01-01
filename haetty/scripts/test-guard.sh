@@ -82,7 +82,7 @@ haetty_guard_init() {
   haetty_sweep "$base" || exit 3
   HAETTY_RUN=$(mktemp -d "$base/haetty-run.XXXXXX") || _haetty_refuse "mktemp in $base failed"
   [ -n "$HAETTY_RUN" ] && [ -d "$HAETTY_RUN" ] || _haetty_refuse "no run directory"
-  echo $$ > "$HAETTY_RUN/.owner"
+  _haetty_own_number > "$HAETTY_RUN/.owner"
   export HAETTY_RUN
   trap _haetty_cleanup EXIT
 }
@@ -98,12 +98,35 @@ _haetty_cleanup() {
   return $rc
 }
 
+_haetty_on_windows() { case "$OSTYPE" in msys*|cygwin*) true ;; *) false ;; esac; }
+
+_haetty_own_number() {
+  if _haetty_on_windows; then cat "/proc/$$/winpid" 2>/dev/null || echo $$; else echo $$; fi
+}
+
+_haetty_windows_alive() {
+  local pid=${1%$'\r'} list self
+  [[ $pid =~ ^[0-9]+$ ]] || return 1
+  [ -d "/proc/$pid" ] && return 0
+  if [ -z "${winpids:-}" ]; then
+    self=$(cat "/proc/$$/winpid" 2>/dev/null)
+    list=$(ps -W 2>/dev/null) && winpids=" $(awk '{ sub(/^[A-Z] +/, ""); printf "%s ", $4 }' <<< "$list")"
+    if [ -z "$self" ] || [[ "$winpids" != *" $self "* ]]; then
+      winpids=unknown
+      echo "test-guard: Windows could not be asked which processes run (ps -W): folders with an owner are kept" >&2
+    fi
+  fi
+  [ "$winpids" = unknown ] || [[ "$winpids" == *" $pid "* ]]
+}
+
 _haetty_alive() {
+  if _haetty_on_windows; then _haetty_windows_alive "$1"; return; fi
   [ -n "$1" ] && [ -d /proc/1 ] && [ -d "/proc/$1" ]
 }
 
 haetty_sweep() {
   local base=$1 hours=${HAETTY_KEEP_HOURS:-24} max=${HAETTY_TEST_TMP_MAX_MB:-4096} d pid mb gone=0
+  local winpids=
   [ -d "$base" ] || return 0
   while IFS= read -r d; do
     pid=$(cat "$d/.owner" 2>/dev/null)
