@@ -1,7 +1,7 @@
 param(
     [int]$SoakMinutes = 10,
     [int]$IdleWaitMinutes = 60,
-    [string]$OutDir = (Join-Path $env:PUBLIC "haetty-catchup"),
+    [string]$OutDir,
     [string[]]$Only = @(),
     [int]$Restarts = 1,
     [switch]$NoBuild,
@@ -13,6 +13,8 @@ $root = Split-Path $PSScriptRoot
 $e2e = Join-Path $root "scripts\e2e\windows"
 $targetDir = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $root "target-win" }
 $built = Join-Path $targetDir "x86_64-pc-windows-gnu\release"
+. (Join-Path $root "scripts\test-guard.ps1")
+try { $OutDir = Get-HaettyOutDir $OutDir "haetty-catchup" } catch { Write-Host "windows-catchup.ps1: $_"; exit 1 }
 $bin = Join-Path $OutDir "bin"; $logs = Join-Path $OutDir "logs"
 $stamp = Get-Date -Format "yyyyMMdd-HHmm"
 $result = Join-Path $OutDir "result-$stamp.txt"
@@ -103,7 +105,6 @@ function Version-Of([string]$File) {
 $needed = @((Join-Path $root "scripts\test-guard.ps1"), (Join-Path $e2e "own.ps1"), (Join-Path $e2e "lib.ps1"), (Join-Path $e2e "count.ps1"), (Join-Path $e2e "kit.ps1"), (Join-Path $e2e "idle.ps1"), (Join-Path $e2e "leftovers.ps1"), (Join-Path $e2e "real-claude.ps1"), (Join-Path $e2e "soak-verdict.ps1"), (Join-Path $e2e "sshd.ps1"),
     (Join-Path $PSScriptRoot "heavy.ps1"), (Join-Path $PSScriptRoot "build.ps1"), (Join-Path $PSScriptRoot "windows-env.ps1"))
 
-. (Join-Path $root "scripts\test-guard.ps1")
 $noBase = ""
 try { $env:HAETTY_TEST_TMP = Get-HaettyTestBase } catch { $noBase = "$_" }
 

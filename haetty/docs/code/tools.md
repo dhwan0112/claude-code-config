@@ -550,7 +550,7 @@ It needs no WSL: the checkout is a Windows folder and the build is native. The L
 2. builds `-Commit` (default HEAD: the commit this checkout has when the run starts, resolved to its hash in the result file) in a checkout of its own, `-OutDir\wt`, with that commit's `tools\build.ps1` (the tools: `tools\windows-env.ps1`; the target folder is `CARGO_TARGET_DIR`, else `-OutDir\target`, kept for the next night: several GB), and copies `haetty.exe` and `haetty-headless.exe` to `-OutDir\bin`. The test scripts are this checkout's (the current harness, its fixes included), the program is the commit's;
 3. waits (up to `-IdleWaitMinutes`, default 240) for a desktop nobody has touched for 120 s and runs the Windows soak v2 for `-Minutes` (default 60); any keyboard or mouse input from you stops it at once (no more keys are sent) and it counts as not passed;
 4. with `-GuiE2E`, then the Windows GUI end-to-end runs of that commit (`scripts/e2e/windows/tabs.ps1` and `orchestrator.ps1`), each again only after 120 s without input (the soak's own keys count as input) and stopped at once by any input of yours;
-5. writes the verdicts and the time series into one file, `-OutDir\result-<date-time>.txt`, also copied to `-OutDir\latest.txt` (default `-OutDir` is `%PUBLIC%\haetty-overnight`);
+5. writes the verdicts and the time series into one file, `-OutDir\result-<date-time>.txt`, also copied to `-OutDir\latest.txt` (default `-OutDir` is `%SystemDrive%\haetty-night\haetty-overnight`; one in `%SystemDrive%\Users` or `%PUBLIC%` is refused);
 6. keeps the computer from sleeping (and the screen from locking, which would stop the run) only while it runs (`SetThreadExecutionState` with continuous, system required and display required); normal power settings return when it ends.
 
 Options and outputs:
@@ -1009,7 +1009,7 @@ pwsh -NoProfile -ExecutionPolicy Bypass -File <checkout>\haetty\tools\windows-ca
 
 It:
 
-1. builds this checkout natively (`tools\build.ps1 -Profile release`, which takes a heavy-job slot) and copies `haetty.exe` and `haetty-headless.exe` (the claude proxy runs it) to `-OutDir\bin`; `-NoBuild` uses the two files of the last run there;
+1. builds this checkout natively (`tools\build.ps1 -Profile release`, which takes a heavy-job slot) and copies `haetty.exe` and `haetty-headless.exe` (the claude proxy runs it) to `-OutDir\bin` (default `-OutDir`: `%SystemDrive%\haetty-night\haetty-catchup`; one in `%SystemDrive%\Users` or `%PUBLIC%` is refused); `-NoBuild` uses the two files of the last run there;
 2. runs the end-to-end scripts of `scripts\e2e\windows` in this order, each only after 120 s without any keyboard or mouse input (it waits up to `-IdleWaitMinutes` for that; the scripts' own keys count as input):
    - `focus-probe`: can this session bring a haetty window to the foreground? (with the DIAG lines)
    - `tabs`: the tab features

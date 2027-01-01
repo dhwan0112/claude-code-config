@@ -1,5 +1,12 @@
 # Changelog
 
+## After 0.13.0, not on `main` yet: the long Windows runs write to `C:\haetty-night`
+
+Scripts only. `tools\overnight-soak.ps1` and `tools\windows-catchup.ps1` keep their output in
+`%SystemDrive%\haetty-night\haetty-overnight` and `...\haetty-catchup` by default, not in `%PUBLIC%`, and refuse an
+`-OutDir` in `%SystemDrive%\Users` or `%PUBLIC%`. Old output stays where it is. Record
+`docs/history/2027-01-01-night-out-dir.md`.
+
 ## After 0.13.0, on `main`, not released: tailnet links that misbehave (waiting item 38)
 
 The person's answer of 2026-12-29 ("전부 승인", the coordinator's item 87: (a) to (c) as recommended; (d) stays as it
