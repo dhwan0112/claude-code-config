@@ -770,6 +770,16 @@ fn windows_console(stderr: bool) -> bool {
 
 #[cfg(windows)]
 fn attach_parent_console() -> bool {
+    attach_parent(false)
+}
+
+#[cfg(windows)]
+pub(crate) fn attach_parent_console_for_a_child() {
+    attach_parent(true);
+}
+
+#[cfg(windows)]
+fn attach_parent(every_stream: bool) -> bool {
     #[link(name = "kernel32")]
     extern "system" {
         fn AttachConsole(pid: u32) -> i32;
@@ -783,7 +793,9 @@ fn attach_parent_console() -> bool {
     // SAFETY: plain Win32 call without pointer arguments; it fails, harmlessly, when this process has a console.
     let attached = unsafe { AttachConsole(ATTACH_PARENT_PROCESS) } != 0;
     if attached {
-        for (which, handle, _) in given.into_iter().filter(|(_, _, usable)| *usable) {
+        let kept =
+            |h: *mut core::ffi::c_void, usable: bool| usable || (every_stream && !h.is_null() && h as isize != -1);
+        for (which, handle, _) in given.into_iter().filter(|(_, h, usable)| kept(*h, *usable)) {
             // SAFETY: a standard handle this process was started with, which attaching may have replaced.
             unsafe { SetStdHandle(which, handle) };
         }

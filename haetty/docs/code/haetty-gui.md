@@ -1061,6 +1061,7 @@ Hosts for SSH tabs (stage P6, DESIGN.md §2.1): the hosts named in `~/.ssh/confi
 - `config_hosts`: `Host` names in order, each once; patterns (`*`, `?`, `!name`) and `Match` blocks name no host.
 - `Resolved` is what `ssh -G` printed (one `keyword value` per line, lower-case keywords). `remote_command` set means the config has a `RemoteCommand`: haetty then adds no command of its own (ssh refuses both).
 - `without_console_window` (Windows): a console program that a windowed program (the release `haetty.exe`) starts gets a console of its own, and with it a window, so `c` starts with `CREATE_NO_WINDOW` when this process has no console window (returns true then). Not `DETACHED_PROCESS`: a console program such a child starts in turn (ssh's `ProxyCommand` or `ProxyJump`, which Win32-OpenSSH starts without a flag) would get a window again, where it shares the windowless console. A question of ssh's (a passphrase) waits there for an answer nobody can give: a caller that connects gives up after a time.
+- `on_the_callers_console` (Windows): for a command line whose program is the person's own (`orch slot run`, `mcp install`). The release `haetty.exe` has no console until it attaches, and it attaches by itself only when its output has no place. In a tab the console stand-in `haetty.exe` always hands it a pipe. So this takes the parent's console first, keeping all three standard streams as they were given, `NUL` too (`main.rs`, `attach_parent_console_for_a_child`); without a parent's console, or on one without a window, the program gets a windowless one.
 - `Device`: `name` is `HostName`; `dns` is `DNSName` without the final dot (empty without MagicDNS); `ssh` is true when the device published SSH host keys (`sshHostKeys`); `last_seen` is `LastSeen`, only present when offline, `YYYY-MM-DD`; `target` is the MagicDNS name, else the first address. `parse_tailscale` reads `Peer` (this machine, `Self`, is left out), by name.
 - `tailscale_status`: no state when `tailscale` is not installed, an empty `backend` when the command could not reach its daemon.
 - `Host`: `name` is what `ssh` is given (the config's name, else the device's MagicDNS name or address); `address` is `user@hostname:port` as `ssh -G` resolved it (empty for a device the config does not name); `online`, `tailscale_ssh`, `last_seen`, `device` (name `tailscale ping` gets) and `ts_ip` (first IPv4 address, where the daemon's tailnet listener would be, stage TS) come from Tailscale.
@@ -1405,8 +1406,8 @@ help of `help::sub_help("orch")`, exit 0. `USAGE_LINE` is the usage line, shared
   lease whose pid has ended (`slots::reclaim` with `pid_alive`, in the same write), so a killed holder blocks
   nothing even while no runner runs, then writes `slots::take` as the actor with this process's pid once the units
   fit. An unknown resource, or more units than exist, is refused at once; else it says once on standard error what
-  it waits for and tries each second (124 at the time limit, none by default). COMMAND runs with this console and
-  standard streams; then the lease is given back (a lease already reclaimed is no error; a failed give is said on
+  it waits for and tries each second (124 at the time limit, none by default). COMMAND runs with this command line's
+  console (`hosts::on_the_callers_console`) and standard streams; then the lease is given back (a lease already reclaimed is no error; a failed give is said on
   standard error and left to a reclaim) and the exit code is COMMAND's (128 + the signal on Unix).
 - `pid_alive(pid)` is `wait::pid_ended` is not `Ok(true)`: an OS where it errs counts the pid as alive.
 - Tests of `approve --seen` (waiting item 56): the parser takes `approve q4 --seen 3` and `approve --seen 3 q4`, and
@@ -2214,6 +2215,14 @@ Windows: `haetty mcp install` / `uninstall` (stage P5's Windows lines, PW4), wit
 - Enter runs `claude.exe` and an npm-style `claude.cmd` with those arguments.
 - The program named is the `haetty.exe` on `PATH` behind the install's `current` junction, never a `\\?\` path.
 - In a tab (the proxy folder's console `haetty.exe` in a terminal of its own, no window) Enter reaches the question.
+
+### `crates/haetty-gui/tests/child_console.rs`
+
+Windows: the program that `haetty orch slot run` and `haetty mcp install` start, with a windowed `haetty.exe` (`common::windowed_at`). A stand-in for it notes its console's window, how many programs share the console, and whether its input has ended.
+
+- Started by a program without a console, and by the proxy folder's `haetty.exe` on a windowless console with pipes (as Claude Code's Bash does): the program has no window.
+- In a tab, `slot run` as typed and `mcp install` with Enter from a pipe: the program shares the tab's console.
+- The input given stays: `NUL` reads as ended, not as the console's keyboard.
 
 ### `crates/haetty-gui/tests/mcp_stdio.rs`
 
