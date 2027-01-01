@@ -1,5 +1,14 @@
 # Changelog
 
+## After 0.13.0, on `windows/2027-01-01-close-ends-what-stayed`, not on `main`: programs that stayed after a closed tab
+
+No protocol change, no screen. Windows only. Record `docs/history/2027-01-01-close-ends-what-stayed.md`.
+- **Fixed: a program that was just starting when its tab was closed stayed for good, without a window.** It is now ended
+  once 6 s have gone by in which nothing on that tab finished. Windows still gives each program its own time to finish.
+- **What a program starts while it finishes (a clean-up, a hook at the end of a session) has those 6 s too.** Such a
+  program missed the close as well; before, it ran to its own end. One with a window of its own, or without a console, is
+  left alone.
+
 ## After 0.13.0, not on `main` yet: the long Windows runs write to `C:\haetty-night`
 
 Scripts only. `tools\overnight-soak.ps1` and `tools\windows-catchup.ps1` keep their output in
