@@ -41,7 +41,7 @@ X11Forwarding no
 SetEnv HOME=$W/rhome ZDOTDIR=$W/rhome BASH_ENV=$W/rhome/.bashenv SHELL=/bin/sh ENV=$W/rhome/.profile PATH=$W/rbin:/usr/bin:/bin $REMOTE_ENV
 EOF
 sshd_up() {
-  $SSHD -D -e -f $W/sshd_config >> $W/sshd.log 2>&1 & SP=$!
+  $SSHD -D -e -f $W/sshd_config >> $W/sshd.log 2>&1 & SP=$!; own_hold $SP
   for _ in $(seq 50); do [ "$(grep -c "Server listening" $W/sshd.log)" -ge "$1" ] && return 0; sleep 0.1; done; return 1
 }
 sshd_up 1 && ok "isolated sshd on 127.0.0.1:$PORT (pid $SP)" || { bad "sshd" "$(tail -3 $W/sshd.log)"; echo "TOTAL remoterun: $P passed, $F failed"; exit 1; }
@@ -133,9 +133,9 @@ shot r3-e2e-remote-sidebar
 
 typ "while :; do date +%s%N > $W/tick; sleep 0.2; done & echo \$! > $W/tick.pid"; key Return; sleep 1
 RPID=$(rfield "$RS" pid)
-CH=$(pgrep -P $SP)
-kill $SP; haetty_reap 10 $SP
-[ -n "$CH" ] && kill $CH
+CH=$(pgrep -P $SP); own_hold -x $CH
+own_kill $SP; haetty_reap 10 $SP
+own_kill $CH
 waitlog "remote test-r: connection lost" && ok "the drop is seen: connection lost" || bad "lost" "$(grep remote $W/gui.log | tail -3)"
 sleep 1; t1=$(cat $W/tick); sleep 1.5; t2=$(cat $W/tick)
 [ "$t2" != "$t1" ] && kill -0 "$RPID" 2>/dev/null && ok "the remote session (pid $RPID) and its program keep running during the drop" || bad "running" "$RPID $t1 $t2"
@@ -216,6 +216,6 @@ haetty_stop_daemon "$BIN"
 ( export ${REMOTE_ENV?} HOME=$W/rhome; haetty_stop_daemon "$BIN" )
 TP=$(cat $W/tick.pid 2>/dev/null); [ -n "$TP" ] && kill "$TP" 2>/dev/null && haetty_reap 5 "$TP"
 sleep 0.5; t3=$(cat $W/tick 2>/dev/null); sleep 0.6; [ -n "$TP" ] && [ "$(cat $W/tick 2>/dev/null)" = "$t3" ] && ok "the remote tab's background loop is stopped by its pid" || bad "loop" "$TP"
-CH=$(pgrep -P $SP); kill $SP $CH 2>/dev/null; haetty_reap 10 $SP
+CH=$(pgrep -P $SP); own_hold -x $CH; own_kill $SP $CH; haetty_reap 10 $SP
 echo "TOTAL remoterun: $P passed, $F failed"
 exit $((F > 0))

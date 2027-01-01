@@ -40,7 +40,7 @@ X11Forwarding no
 SetEnv HOME=$W/rhome ZDOTDIR=$W/rhome BASH_ENV=$W/rhome/.bashenv SHELL=/bin/sh ENV=$W/rhome/.profile PATH=$W/rbin:/usr/bin:/bin $REMOTE_ENV
 EOT
 sshd_up() {
-  $SSHD -D -e -f $W/sshd_config >> $W/sshd.log 2>&1 & SP=$!
+  $SSHD -D -e -f $W/sshd_config >> $W/sshd.log 2>&1 & SP=$!; own_hold $SP
   for _ in $(seq 50); do [ "$(grep -c "Server listening" $W/sshd.log)" -ge "$1" ] && return 0; sleep 0.1; done; return 1
 }
 sshd_up 1 && ok "isolated sshd on 127.0.0.1:$PORT (pid $SP)" || { bad "sshd" "$(tail -3 $W/sshd.log)"; echo "TOTAL fleetrun: $P passed, $F failed"; exit 1; }
@@ -144,9 +144,9 @@ AK=$(asks); sleep 4
 pal "Fleet"
 waitlog "fleet: opened" 3 || bad "open 3" "$(grep fleet: $W/gui.log)"
 B1=$(grep -c "fleet: $R row(s), 1 waiting" $W/gui.log)
-CH=$(pgrep -P $SP)
-kill $SP; haetty_reap 10 $SP
-[ -n "$CH" ] && kill $CH
+CH=$(pgrep -P $SP); own_hold -x $CH
+own_kill $SP; haetty_reap 10 $SP
+own_kill $CH
 waitlog "remote test-r: connection lost" && ok "the drop is seen" || bad "lost" "$(grep remote $W/gui.log | tail -3)"
 untilfq '[h["state"] for h in d["hosts"]]' "['local', 'as_of']" 80 && ok "fleet --json after the drop: the host from its last list" || bad "as_of" "$(fj | head -c 600)"
 [ "$(fq 'd["hosts"][1]["as_of"] > 0')" = True ] && [ "$(fq 'len(d["waiting"])')" = 1 ] && ok "as_of is set and the stale host does not make the person wait" || bad "as_of 2" "$(fj | head -c 600)"

@@ -7,7 +7,7 @@ export HAETTY_DUMP_FRAME=$W/f.ppm HAETTY_LOG_FILE=$W/gui.log HAETTY_TITLE_BUTTON
 P=0 F=0; ok() { P=$((P+1)); echo "PASS $1"; }; bad() { F=$((F+1)); echo "FAIL $1: $2"; }
 logged() { grep -c "$1" $W/gui.log; }
 sizes() { HAETTY_LOG=warn $BIN status --json | python3 -I "$E2E/sizes.py"; }
-setsid $BIN --cols 60 --rows 10 --restore-tabs false --start-folder launch --decorations integrated sh -c 'printf "$ ls\nCargo.toml  docs\n$ "; exec sleep 600' > /dev/null 2>&1 < /dev/null & GP=$!
+setsid $BIN --cols 60 --rows 10 --restore-tabs false --start-folder launch --decorations integrated sh -c 'printf "$ ls\nCargo.toml  docs\n$ "; exec sleep 600' > /dev/null 2>&1 < /dev/null & GP=$!; own_hold $GP
 GW=$(timeout 10 xdotool search --sync --onlyvisible --pid $GP | head -1); sleep 2
 eval "$(xdotool getwindowgeometry --shell $GW)"
 grep -q "decorations: Integrated on X11 -> Integrated" $W/gui.log && ok "integrated on request (X11)" || bad "decorations" "$(grep decorations: $W/gui.log)"
@@ -57,12 +57,12 @@ s=$(sizes); [ "$s" = "sh=60x10 sh=60x10" ] && ok "second tab: same 60x10, no res
 xdotool mousemove --window $GW "$(btn 2)" "$ty" click 1
 for i in $(seq 1 20); do kill -0 $GP 2>/dev/null || break; sleep 0.2; done
 kill -0 $GP 2>/dev/null && bad "close button" "window still there" || ok "close button: the window closed ($(logged 'title bar: close') close)"
-kill $GP 2>/dev/null; haetty_reap 20 $GP
-python3 -I "$E2E/fake-wm.py" > $W/wm.log 2>&1 & WMP=$!
+own_kill $GP; haetty_reap 20 $GP
+python3 -I "$E2E/fake-wm.py" > $W/wm.log 2>&1 & WMP=$!; own_hold $WMP
 for _ in $(seq 50); do grep -q listening $W/wm.log && break; sleep 0.1; done
 for ov in settings:ctrl+comma sessions:ctrl+shift+o palette:ctrl+shift+p; do
   name=${ov%%:*}
-  setsid $BIN --cols 60 --rows 10 --restore-tabs false --start-folder launch --decorations integrated sh -c 'exec sleep 600' > /dev/null 2>&1 < /dev/null & GP=$!
+  setsid $BIN --cols 60 --rows 10 --restore-tabs false --start-folder launch --decorations integrated sh -c 'exec sleep 600' > /dev/null 2>&1 < /dev/null & GP=$!; own_hold $GP
   GW=$(timeout 10 xdotool search --sync --onlyvisible --pid $GP | head -1); sleep 1.5
   xdotool windowfocus --sync $GW; sleep 0.3; xdotool key --clearmodifiers ${ov#*:}; sleep 0.8
   [ -n "$OUT" ] && pnmtopng $W/f.ppm > "$OUT/linux-x11-integrated-$name-open.png"
@@ -78,14 +78,14 @@ for ov in settings:ctrl+comma sessions:ctrl+shift+o palette:ctrl+shift+p; do
   xdotool mousemove --window $GW "$(btn 2)" "$ty" click 1
   for i in $(seq 1 25); do kill -0 $GP 2>/dev/null || break; sleep 0.2; done
   kill -0 $GP 2>/dev/null && bad "$name close" "window still there" || ok "$name open: close button -> the window closed"
-  kill $GP 2>/dev/null; haetty_reap 20 $GP
+  own_kill $GP; haetty_reap 20 $GP
 done
-kill $WMP; haetty_reap 10 $WMP
+own_kill $WMP; haetty_reap 10 $WMP
 haetty_stop_daemon "$BIN"
 echo "TOTAL titlerun: $P passed, $F failed"
-HAETTY_TITLE_BUTTONS="close,minimize,maximize:" setsid $BIN --cols 60 --rows 6 --restore-tabs false --start-folder launch --decorations integrated sh -c 'exec sleep 600' > /dev/null 2>&1 < /dev/null & GP=$!
+HAETTY_TITLE_BUTTONS="close,minimize,maximize:" setsid $BIN --cols 60 --rows 6 --restore-tabs false --start-folder launch --decorations integrated sh -c 'exec sleep 600' > /dev/null 2>&1 < /dev/null & GP=$!; own_hold $GP
 timeout 10 xdotool search --sync --onlyvisible --pid $GP > /dev/null; sleep 2
 grep "title buttons from" $W/gui.log | tail -1 | sed 's/^/  /'
 [ -n "$OUT" ] && pnmtopng $W/f.ppm > "$OUT/linux-x11-integrated-buttons-left.png"
-kill $GP 2>/dev/null; haetty_reap 20 $GP; haetty_stop_daemon "$BIN"
+own_kill $GP; haetty_reap 20 $GP; haetty_stop_daemon "$BIN"
 exit $((F > 0))

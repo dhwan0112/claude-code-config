@@ -21,6 +21,7 @@ cd $R || exit 2
 out=$($BIN task new --title "login check" 2>&1); echo "task new: $out"
 SID=$(echo "$out" | sed -n 's/.*session \([^,]*\),.*/\1/p')
 PIDS=$($BIN status --json | python3 -Ic "import json,sys; print([s['pid'] for s in json.load(sys.stdin)['sessions'] if s['id']=='$SID'][0])")
+own_hold "$PIDS"
 echo "worker session $SID, program pid $PIDS, HOME $HOME, CLAUDE_CONFIG_DIR $CLAUDE_CONFIG_DIR"
 sleep "$SECS"
 echo "--- screen after $SECS s (never answered) ---"
@@ -31,7 +32,7 @@ echo "--- workers ---"
 $BIN workers 2>&1
 echo "--- files claude made in the isolated config dir ---"
 find $W/claude $W/home -maxdepth 2 -not -path '*/proj*' 2>/dev/null | sed "s|$W/||" | head -20
-kill "$PIDS" 2>/dev/null; haetty_reap 10 "$PIDS"
+own_kill "$PIDS"; haetty_reap 10 "$PIDS"
 haetty_stop_daemon "$BIN"
 haetty_reap 10 $DP
 echo "HOME_REAL untouched: $HOME_REAL"
