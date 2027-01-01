@@ -57,4 +57,9 @@ expected a view with a mistake to be gone, or a built-in one to keep its content
 guards that Claude Code never runs in the panel: it now asks `Content::program()`, the only way the window gets a
 command to run, also when a good command stands before or after the wrong one.
 
+Those unit tests passed without comparing a stored picture: with IBM Plex installed for the user, `reference_frames` on
+that PC ends as passed after "skipped, the references were made with other fonts", in the pre-push hook too. Compared
+on 2027-01-01 at `5b305479`, in the test environment of `tools/windows-env.ps1` (`Enter-HaettyTestEnv`, Cascadia Mono):
+163 pictures identical, none different, and no stored file for the three of `panel-view-error`.
+
 Not run: Linux, `panel.sh`, and the line in a real window.
