@@ -156,16 +156,18 @@ away. Functions stay; what changes is when they are visible.
   starts the program and opens the tab. With `mcp-task-start = at-once` the person's window starts such a worker
   itself, but only for the plain `claude` without permission options; otherwise the hint reads `held · by NAME ·
   at-once ignored · click to start`. The layout does not change when a worker is held or started. Nothing else changes. Reference frame `workers-held`.
-- The work queue in Workers (stage OQ6, DESIGN §2 change, approved 2027-01-01 by the person, item 216; design/27):
-  only with `orch = on`. An item that needs the person and has no worker yet is one line after the tasks: `◇ q5
-  approve? · Cut the release notes`. The id is in the normal grey, the words (`approve?`, `can't start`, `stuck`,
-  `start refused`, `lost`, `gave up`) in the dim grey, and the title, which may come from outside, last, as in a held
-  worker's line, so that a long title is the part that is cut and cannot pass for the words. An item that only waits
-  for its turn has no line. A click, or Enter on the selected row, shows the command to use on the hint line; nothing
-  is approved or started from here. The section's title counts the tasks and not these lines; with no task it reads
-  `Workers  N queued`. A task's own line shows ◇ and the queue's word in place of the state only when its tab cannot
-  know it (`start refused`, `lost`, `gave up`, `no turn yet`). No colour or glyph is added. With `orch = off` nothing
-  of the queue is read and the section is unchanged. Reference frames `workers-queue` and `workers-queue-only`.
+- The work queue in Workers (stage OQ6, DESIGN §2 change, approved 2027-01-01 by the person, items 216, 221 and 222;
+  design/27): only with `orch = on`. An item that needs the person and has no worker yet is one line after the tasks:
+  `◇ q5 approve? · Cut the release notes`. The id is in the normal grey, the words (`approve?`, `can't start`,
+  `stuck`, `start refused`, `lost`, `gave up`) in the dim grey, and the title, which may come from outside, last, as
+  in a held worker's line, so that a long title is the part that is cut and cannot pass for the words. An item that
+  only waits for its turn has no line. A queue that the person or a tool paused, or that anyone stopped, is one line
+  of the same form, `◇ queue paused`; a pause by a plan's own session has none. A click, or Enter on the selected row,
+  shows the command to use on the hint line, and for a pause who made it and why; nothing is approved, started or
+  resumed from here. The section's title counts the tasks and not these lines; with no task it reads `Workers  N
+  queued`. A task's own line shows ◇ and the queue's word in place of the state only when its tab cannot know it
+  (`start refused`, `lost`, `gave up`, `no turn yet`). No colour or glyph is added. With `orch = off` nothing of the
+  queue is read and the section is unchanged. Reference frames `workers-queue` and `workers-queue-only`.
 - Lessons (stage PL, approved): a Claude Code tab with a correction candidate (§13.11) that no note followed gets one
   dim `✎` at the right end of its sidebar Lead's first line; a click (or Enter with the keyboard) opens the note line.
   It goes when a note is written or three turns later; nothing is recorded by itself. The note line is the palette
@@ -294,16 +296,19 @@ away. Functions stay; what changes is when they are visible.
   heading line, grey, with no rows, ending in `not allowed · on NAME: haetty tailnet allow THIS`, `haetty X (protocol
   N) · update haetty on NAME` or `no haetty answered on the tailnet` (stage TV1, the person 2026-12-24, item 33 (a);
   frame `fleet-tailnet`).
-- The work queue in Fleet (stage OQ3, DESIGN §2 change, approved 2027-01-01 by the person, item 216; design/27): only
-  with `orch = on`, and only in the block of this machine. What `haetty orch decisions` lists counts in `Waiting for
-  you · N`, one for each item. An item with a worker is that worker's row: its glyph is ◇ while it counts, its state
-  word stays (`◇ blocked      q3: Update the docs`), and a word that the state does not say follows the title (`◇
-  ended        q4: Split the module · gave up`). An item without a worker is a row of its own, `◇ queue        q5: Cut
-  the release notes · waits for approval`; a paused queue and full slots are a row `◇ queue work queue · the queue is
-  paused`. A tab that asks keeps its `?`. The counted rows come first and are bold, as before. A word of the queue
-  that the tab contradicts does not count. Enter on a row without a tab, and `s` on any of them, show the command to
-  use. `haetty fleet` and the other machines are unchanged. No colour or glyph is added. Reference frame
-  `fleet-queue`.
+- The work queue in Fleet (stage OQ3, DESIGN §2 change, approved 2027-01-01 by the person, items 216 and 221;
+  design/27): only with `orch = on`, and only in the block of this machine. What `haetty orch decisions` lists counts
+  in `Waiting for you · N`, one for each item. In a row, haetty's own words come before a title, which may come from
+  outside. An item without a worker is a row of its own, `◇ queue        q5 approve? · Cut the release notes`; an item
+  that a tool proposed names it, `◇ queue        q5 approve? mcp-NAME · Cut the release notes`. An item with a worker
+  is that worker's row: its glyph is ◇ while it counts, its state word stays (`◇ blocked      q3: Update the docs`),
+  and a word that the state does not say comes before the title (`◇ ended        gave up · q4: Split the module`). A
+  queue paused or stopped in one of those ways is a row `◇ queue        paused by NAME: reason`, and full slots are a
+  row of the same form. The waiting line names a row without a worker by that row's words and adds none in brackets; a
+  row with a worker stands there as before, `q4: Split the module (gave up)`. A tab that asks keeps its `?`. The
+  counted rows come first and are bold, as before. A word of the queue that the tab contradicts does not count. Enter
+  on a row without a tab, and `s` on any of them, show the command to use. `haetty fleet` and the other machines are
+  unchanged. No colour or glyph is added. Reference frame `fleet-queue`.
 - Choosing a machine (stage AD, DESIGN §2 change, approved AD-1 by the person 2026-12-14; design/16 §16.4): three small
   additions and nothing else. (1) The sidebar's Log section gets one line when `haetty task new` or `haetty handoff`
   with `--host any:A,B` started something from that tab: `chose pauli: 1 worker, load 0.2`, grey like the other Log
