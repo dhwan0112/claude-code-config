@@ -268,6 +268,21 @@ Git Bash) moved for stage PW to [history/2026-11-19-pm.md](history/2026-11-19-pm
     - If you log in with a security key: the `< NUL` line with a key that only wants a touch (expected: it works after
       the touch) and with one that wants a PIN (expected: refused with that text). Note down what happens.
 
+52. [new, 2027-01-01: not run] **Hangul and the paste key over a screen** (Windows window; record
+    `history/2027-01-01-ime-over-overlay.md`). Use a haetty built from `windows/2027-01-01-ime-over-overlay`, started by
+    its whole path with `HAETTY_INSTANCE=dev`, so that the installed one is not touched. PowerShell:
+    `$env:HAETTY_INSTANCE = 'dev'; & '<folder of the build>\haetty.exe'`.
+    Needs: one tab with a shell in a git folder that has a change. Its prompt line shows whether text arrived behind.
+    For the paste, copy two lines of harmless text first, `one` and `two`.
+    (a) With nothing open, the Korean input method on: type a word in Hangul. It stands in the shell once and whole.
+    Clear the line without Enter.
+    (b) Fleet (Ctrl+Shift+F): type Hangul, then paste (Ctrl+Shift+V). Close with Esc: the prompt line is still empty.
+    (c) Sessions (Ctrl+Shift+O), `/`: type Hangul, then paste. Both stand in the filter, the two lines as one; a syllable
+    shows only once it is complete. Esc clears the filter, Esc again closes: the prompt line is empty.
+    (d) Diff (Ctrl+Shift+D): type Hangul, then paste, Esc: the prompt line is empty. If the window is so wide that the
+    diff stands beside the tab, it must have the keys for this (Ctrl+Shift+G); without them the text belongs in the tab.
+    If anything differs, note down the step, the screen and where the text went.
+
 # Messages between machines (R8)
 
   - With a real Claude Code started with `--dangerously-skip-permissions` on a machine whose config lists the other

@@ -70,6 +70,6 @@ Left as it is: with the keyboard in an empty pane the paste key does nothing, so
 - With today's order in the function (no line for the screens) the first test fails: the text goes to the tab.
 - `cargo test -p haetty-gui --bin haetty`: 1494 passed, 0 failed, 21 ignored.
 - The paste key: with today's order the new test fails, the paste goes to the tab. With the repair `haetty-gui` units: 1497 passed, 0 failed, 21 ignored.
-- Not tried: a real input method in a real window. That the window hands every screen's state to the function is
+- Not tried: a real input method in a real window. It is number 52 of `docs/person-checks.md`. That the window hands every screen's state to the function is
   checked by a test that reads the source.
 - Nothing was run on Linux or macOS.
