@@ -635,7 +635,6 @@ struct Win {
     saving_mode: bool,
     context_window: u64,
     sidebar_shown: bool,
-    side_seen: bool,
     strip: crate::gitstrip::StripState,
     panel: app_panel::PanelState,
     fold: crate::sidebar::Fold,
@@ -940,7 +939,6 @@ impl App {
             notifications: self.opts.config.notifications,
             observe_new_tabs: self.opts.config.observe_new_tabs,
             sidebar_shown: self.opts.config.sidebar_auto && ui_state.shown,
-            side_seen: self.opts.config.sidebar_auto && ui_state.shown,
             strip: crate::gitstrip::StripState::new(ui_state.strip_shown, ui_state.strip),
             panel: app_panel::PanelState::new(&ui_state.panel),
             fold: Default::default(),
@@ -1206,7 +1204,7 @@ impl Win {
         if i == self.active || self.panes.is_split() {
             return self.panel_cols();
         }
-        self.panel_cols_if(self.tabs[i].side.shown(self.sidebar_shown, false))
+        self.panel_cols_if(self.tabs[i].side.hidden_shown(self.sidebar_shown, self.cfg.sidebar_fold_empty))
     }
 
     fn side_off(&self, t: &Tab) -> bool {
@@ -1216,12 +1214,8 @@ impl Win {
     fn settle_fold(&mut self) -> bool {
         let Some(t) = self.tabs.get(self.active) else { return false };
         let (uid, empty, off) = (t.uid, t.folds_when_empty(), self.side_off(t));
-        if self.fold.is_new(uid) {
-            self.tabs[self.active].side.off = off;
-        }
-        self.fold.settle(self.cfg.sidebar_fold_empty, uid, || empty);
-        let shown = self.side_shown();
-        std::mem::replace(&mut self.side_seen, shown) != shown
+        let on = self.cfg.sidebar_fold_empty;
+        self.tabs[self.active].side.arrive(&mut self.fold, on, uid, off, empty)
     }
 
     pub(super) fn side_kinds_changed(&mut self) {

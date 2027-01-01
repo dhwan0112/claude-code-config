@@ -1603,14 +1603,15 @@ mod tests {
 
     #[test]
     fn an_older_reader_by_position_sees_the_same_twelve_columns() {
-        let tabs = vec![SavedTab { width: Some(30), ..t("two", true) }];
+        let tabs = vec![SavedTab { width: Some(30), side: Some(false), ..t("two", true) }];
         let text = format("last", &tabs);
         let line = text.lines().nth(1).unwrap();
         let f: Vec<&str> = line.split('\t').collect();
-        let auto = format("last", &[SavedTab { width: None, ..tabs[0].clone() }]);
+        let auto = format("last", &[SavedTab { width: None, side: None, ..tabs[0].clone() }]);
         let g: Vec<&str> = auto.lines().nth(1).unwrap().split('\t').collect();
-        assert_eq!(f[..12], g[..12], "the first twelve columns do not depend on the width");
+        assert_eq!(f[..12], g[..12], "the first twelve columns do not depend on the width or the sidebar");
         assert_eq!((f[11], f[12], f[13], g.len()), ("1", "", "30", 12));
+        assert_eq!(f[14..], ["", "hide"], "the sidebar choice comes after all that an older reader takes");
         let w = SavedWindow { row: wrow("w1", 0), tabs: tabs.clone(), sessions: vec!["s-9".into()], layout: None };
         let text = format_window("last", &w);
         let f: Vec<&str> = text.lines().nth(1).unwrap().split('\t').collect();

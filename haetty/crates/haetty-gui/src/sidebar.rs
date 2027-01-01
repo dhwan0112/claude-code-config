@@ -225,6 +225,7 @@ pub fn tab_kind(program: Option<crate::programcolour::ProgramId>) -> usize {
 pub struct TabSide {
     pub person: Option<bool>,
     pub off: bool,
+    pub folded: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -236,6 +237,19 @@ pub enum Press {
 impl TabSide {
     pub fn shown(self, window: bool, folded: bool) -> bool {
         self.person.unwrap_or(window && !self.off && !folded)
+    }
+
+    pub fn hidden_shown(self, window: bool, fold_on: bool) -> bool {
+        self.shown(window, fold_on && self.folded)
+    }
+
+    pub fn arrive(&mut self, fold: &mut Fold, on: bool, tab: crate::panes::TabId, off: bool, empty: bool) -> bool {
+        let new = fold.is_new(tab);
+        if new {
+            self.off = off;
+        }
+        let before = std::mem::replace(&mut self.folded, fold.settle(on, tab, || empty));
+        new || before != self.folded
     }
 
     pub fn press(self, this_tab: bool, window: bool, folded: bool) -> Press {
@@ -1242,7 +1256,7 @@ mod tests {
         assert!(plain.shown(true, false) && !plain.shown(false, false) && !plain.shown(true, true));
         assert_eq!(plain.press(false, true, false), Press::Window(false));
         assert_eq!(plain.press(false, false, false), Press::Window(true));
-        let set = TabSide { person: Some(false), off: false };
+        let set = TabSide { person: Some(false), ..plain };
         assert_eq!(set.press(false, true, false), Press::Window(true), "what this tab shows is what the key changes");
         assert_eq!(plain.press(true, true, false), Press::Tab(Some(false)));
         assert_eq!(set.press(true, true, false), Press::Tab(None), "back to what every tab does");
@@ -1250,10 +1264,10 @@ mod tests {
 
     #[test]
     fn a_tab_whose_program_has_no_sidebar_shows_it_on_request_alone() {
-        let off = TabSide { person: None, off: true };
+        let off = TabSide { off: true, ..TabSide::default() };
         assert!(!off.shown(true, false));
         assert_eq!(off.press(false, true, false), Press::Tab(Some(true)), "the other tabs keep theirs");
-        let on = TabSide { person: Some(true), off: true };
+        let on = TabSide { person: Some(true), off: true, ..TabSide::default() };
         assert!(on.shown(false, true));
         assert_eq!(on.press(false, true, false), Press::Tab(None));
         assert_eq!(TabSide::default().press(false, true, true), Press::Tab(Some(true)), "an empty program tab too");
@@ -1382,5 +1396,63 @@ mod tests {
         let (rows2, _) = draw(&Model { workers: &[imitation], ..model(None, 62_000) }, 90, 30, g);
         let line = text(&rows2).lines().find(|l| l.contains("t5")).unwrap().to_string();
         assert!(line.starts_with("  – t5 held · by bot") || line.contains("– t5 held · by bot"), "{line}");
+    }
+
+    struct Strip {
+        fold: Fold,
+        on: bool,
+        active: usize,
+        tabs: Vec<(TabSide, bool, bool, u16)>,
+        resizes: usize,
+    }
+
+    impl Strip {
+        fn new(on: bool, tabs: &[(bool, bool)]) -> Strip {
+            let tabs = tabs.iter().map(|&(off, empty)| (TabSide::default(), off, empty, 151)).collect();
+            let mut s = Strip { fold: Fold::default(), on, active: 0, tabs, resizes: 0 };
+            s.go(0);
+            s
+        }
+
+        fn docked(&self, i: usize) -> u16 {
+            let side = self.tabs[i].0;
+            let shown =
+                if i == self.active { side.shown(true, self.fold.folded()) } else { side.hidden_shown(true, self.on) };
+            docked_cols(151, 121, 42, shown)
+        }
+
+        fn go(&mut self, i: usize) -> u16 {
+            self.active = i;
+            let (side, off, empty, _) = &mut self.tabs[i];
+            self.resizes = 0;
+            if side.arrive(&mut self.fold, self.on, i as crate::panes::TabId, *off, *empty) {
+                for k in 0..self.tabs.len() {
+                    let w = 151 - self.docked(k);
+                    self.resizes += usize::from(std::mem::replace(&mut self.tabs[k].3, w) != w);
+                }
+            }
+            assert_eq!(self.tabs[i].3 + self.docked(i), 151, "the terminal ends where the sidebar begins");
+            self.tabs[i].3
+        }
+    }
+
+    #[test]
+    fn going_between_folded_tabs_leaves_each_terminal_its_whole_width() {
+        let mut s = Strip::new(true, &[(false, true), (false, true), (false, false)]);
+        assert_eq!([s.go(1), s.go(0), s.go(2)], [151, 151, 109]);
+        for (i, want) in [(0, 151), (1, 151), (2, 109), (1, 151)] {
+            assert_eq!((s.go(i), s.resizes), (want, 0), "each tab was looked at before");
+        }
+        s.tabs[0].2 = false;
+        assert_eq!((s.go(0), s.resizes), (109, 1), "it has something to show now");
+    }
+
+    #[test]
+    fn a_program_that_ended_in_a_hidden_tab_does_not_leave_the_sidebar_over_it() {
+        let mut s = Strip::new(false, &[(false, false), (true, false)]);
+        assert_eq!([s.go(1), s.go(0)], [151, 109]);
+        s.tabs[1].1 = false;
+        assert_eq!((s.go(1), s.resizes), (109, 1));
+        assert_eq!((s.go(0), s.resizes), (109, 0));
     }
 }
