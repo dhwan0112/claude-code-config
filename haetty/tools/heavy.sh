@@ -16,10 +16,17 @@ done
 label=$(printf '%s' "$label" | tr '\t\n' '  ' | cut -c1-120)
 mkdir -p "$dir" || exit 2
 log() { printf '%s\t%s\tslot %s\t%s\tpid %s\t%s\n' "$(date +%FT%T)" "$1" "$2" "$3" "$$" "$label" >> "$dir/heavy.log"; }
+locker=
+if command -v flock > /dev/null 2>&1; then locker=flock
+elif command -v lockf > /dev/null 2>&1; then
+  ( exec 8>> "$dir/probe.lock"; lockf -s -t 0 8 2> /dev/null )
+  case $? in 0 | 75) locker=lockf ;; esac
+fi
+take() { if [ "$locker" = flock ]; then flock -n "$1"; else lockf -s -t 0 "$1"; fi; }
 holders() {
   local i busy=0 who=
   for i in $(seq 1 "$slots"); do
-    if ( exec 8>> "$dir/slot$i.lock"; flock -n 8 ); then who="$who slot$i:free"
+    if ( exec 8>> "$dir/slot$i.lock"; take 8 ); then who="$who slot$i:free"
     else busy=$((busy + 1)); who="$who slot$i:[$(cut -c1-80 "$dir/slot$i.who" 2>/dev/null)]"; fi
   done
   echo "$busy$who"
@@ -31,11 +38,11 @@ winslot() {
   case "$(uname -s)" in
     MINGW* | MSYS*) [ -f "$ps1" ] && [ -n "$pw" ] && [ -n "${BASH:-}" ] && exec "$pw" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$(cygpath -w "$ps1")" "$@" ;;
   esac
-  echo "heavy: no flock here and no tools/heavy.ps1 to take a slot through: nothing run: $label" >&2
+  echo "heavy: no flock or lockf that locks here and no tools/heavy.ps1 to take a slot through: nothing run: $label" >&2
   exit 2
 }
 if [ $mode = status ]; then
-  command -v flock > /dev/null 2>&1 || winslot -Status
+  [ -n "$locker" ] || winslot -Status
   h=$(holders); busy=${h%% *}
   echo "heavy slots ($slots, $dir):${h#"$busy"}"
   exit "$busy"
@@ -46,15 +53,15 @@ if [ $mode = run ]; then
   claim=$(dirname "$0")/worktree-claim.sh
   if [ -f "$claim" ]; then bash "$claim" check; [ $? != 1 ] || exit 3; fi
 fi
-if ! command -v flock > /dev/null 2>&1; then
-  [ $mode = run ] || { echo "heavy: --hold needs flock: nothing held: $label" >&2; exit 2; }
-  winslot -Label "$label" -- "$(cygpath -w "$BASH")" "$0" --label "$label" -- "$@"
+if [ -z "$locker" ]; then
+  [ $mode = run ] || { echo "heavy: --hold needs flock or lockf: nothing held: $label" >&2; exit 2; }
+  winslot -Label "$label" -- "$(cygpath -w "$BASH" 2> /dev/null)" "$0" --label "$label" -- "$@"
 fi
 t0=$(date +%s) said=0 got=
 while :; do
   for i in $(seq 1 "$slots"); do
     exec 9>> "$dir/slot$i.lock"
-    if flock -n 9; then got=$i; break 2; fi
+    if take 9; then got=$i; break 2; fi
     exec 9>&-
   done
   if [ $said = 0 ]; then

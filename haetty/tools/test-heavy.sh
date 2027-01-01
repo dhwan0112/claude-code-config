@@ -7,7 +7,7 @@ unset HAETTY_HEAVY_SLOT
 pass=0 fail=0
 ok() { if [ "$1" = 1 ]; then pass=$((pass + 1)); echo "PASS $2"; else fail=$((fail + 1)); echo "FAIL $2"; fi; }
 t() { [ "$@" ] && echo 1 || echo 0; }
-waited() { grep -P "\tstart\t.*\t$1\$" "$HAETTY_HEAVY_DIR/heavy.log" | tail -1 | grep -oE 'waited [0-9]+' | grep -oE '[0-9]+'; }
+waited() { grep $'\tstart\t.*\t'"$1\$" "$HAETTY_HEAVY_DIR/heavy.log" | tail -1 | grep -oE 'waited [0-9]+' | grep -oE '[0-9]+'; }
 
 "$H" --label one -- sleep 12 & A=$!
 "$H" --label two -- sleep 12 & B=$!
@@ -44,5 +44,11 @@ exec 7> >("$H" --hold holder > "$HAETTY_RUN/hold.out")
 sleep 1; "$H" --status > /dev/null; ok "$(t $? = 1)" "hold: slot in use ($(cat "$HAETTY_RUN/hold.out"))"
 exec 7>&-; sleep 1
 "$H" --status > /dev/null; ok "$(t $? = 0)" "hold: slot free once stdin closed"
+
+b=$HAETTY_RUN/nolock; mkdir -p "$b"
+for c in bash cut date dirname git mkdir seq tr uname; do ln -s "$(command -v $c)" "$b/$c"; done
+printf '#!/bin/sh\nexit 64\n' > "$b/lockf"; chmod +x "$b/lockf"
+PATH=$b "$b/bash" "$H" --label nolock -- "$(command -v touch)" "$HAETTY_RUN/ran" 2> "$HAETTY_RUN/nolock.err"; rc=$?
+ok "$(t $rc = 2 -a ! -e "$HAETTY_RUN/ran" -a "$(grep -c '' "$HAETTY_RUN/nolock.err")" = 1)" "no flock, and a lockf that cannot lock a descriptor: one line, exit $rc, nothing run"
 echo "TOTAL heavy: $pass passed, $fail failed"
 [ $fail = 0 ]

@@ -21,7 +21,7 @@ night run and `tools/ghostty-ref/build.sh` source it.
 | ImageMagick (`import`, `compare`), xclip, xprop | `scripts/e2e/` | PATH | `sudo apt install imagemagick xclip x11-utils` |
 | dbus-launch, ibus, ibus-hangul | the IME case of `scripts/e2e/regression.sh` | PATH | `sudo apt install dbus-x11 ibus-hangul` |
 | python3 | tests (core), scripts | PATH | system |
-| flock, unshare, setsid, timeout (util-linux, coreutils) | `tools/heavy.sh` (the slots), the e2e scripts | PATH | system |
+| flock, unshare, setsid, timeout (util-linux, coreutils) | `tools/heavy.sh` (the slots; on macOS its own `lockf`), the e2e scripts | PATH | system |
 | git, rsync | the stage scripts, the Dropbox mirror (`$HAETTY_DROPBOX`, default `~/Dropbox/claude-code-config`) | PATH | system |
 | Zig **0.17.0** | `tools/ghostty-ref` only (the vtdiff reference) | `$HAETTY_ZIG_REF` = `~/.local/zig-0.17.0/zig` | ziglang.org tarball (sha256 in `tools/ghostty-ref/README.md`) |
 | Ghostty source at the pin | `tools/ghostty-ref` only | `$HAETTY_WORK/ghostty-ref/ghostty` = `~/m4/ghostty-ref/ghostty` | `git fetch --depth 1 origin <pin>` |

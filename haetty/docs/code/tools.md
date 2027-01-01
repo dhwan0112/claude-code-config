@@ -330,7 +330,7 @@ Other contracts:
 
 ### `tools/heavy.sh`
 
-Heavy jobs (builds, the gate, check-range, end-to-end and soak runs, fuzzing, installer self-tests, WSL builds for Windows) run in at most `$HAETTY_HEAVY_SLOTS` (default 2) slots at a time, Linux and Windows together (this machine's memory: two at once, never three). A slot is a lock file held with `flock(1)`.
+Heavy jobs (builds, the gate, check-range, end-to-end and soak runs, fuzzing, installer self-tests, WSL builds for Windows) run in at most `$HAETTY_HEAVY_SLOTS` (default 2) slots at a time, Linux and Windows together (this machine's memory: two at once, never three). A slot is a lock file held with `flock(1)`, or with `lockf(1)` where there is no `flock` (macOS, which ships it); both take the same `flock(2)` lock.
 
 ```text
 tools/heavy.sh [--label TEXT] [--] CMD [ARGS]   run CMD in a slot; waits while all slots are taken
@@ -343,7 +343,8 @@ tools/heavy.sh --status                         the slots and who holds them; ex
 - Every start and end goes to `$HAETTY_HEAVY_DIR/heavy.log` (default `/tmp/haetty-heavy`): time, slot, seconds waited for it, label. A job that has to wait says so on stderr.
 - The command does not inherit the lock: a daemon it leaves behind cannot keep a slot. If `heavy.sh` itself is killed, its slot is free again at once.
 - In a worktree someone claimed (`tools/worktree-claim.sh`) a job runs only under the holder's name, `HAETTY_CLAIM=NAME`: under another name or none it is refused (exit 3) before it takes or waits for a slot. A nested job was asked at its outer one; `--hold` and `--status` are not asked. A worktree without a claim: nothing changes.
-- Without `flock(1)` (Git Bash on Windows): in Git Bash or MSYS, with `tools/heavy.ps1` beside it and `pwsh` (or `powershell.exe`) on `PATH`, a run takes its slot through `heavy.ps1` (the Windows slots, `%PUBLIC%\haetty-heavy`) and runs the command in a nested `heavy.sh` inside it, whose exit status it returns (a command that cannot start: 127). `--status` shows `heavy.ps1 -Status`. Anywhere else, and for `--hold`, it prints one line and exits 2 without running anything: never a run without a slot.
+- `lockf` is tried once on `probe.lock` first: one that cannot lock an open descriptor counts as none, so nobody waits for a slot it can never give.
+- Without either (Git Bash on Windows): in Git Bash or MSYS, with `tools/heavy.ps1` beside it and `pwsh` (or `powershell.exe`) on `PATH`, a run takes its slot through `heavy.ps1` (the Windows slots, `%PUBLIC%\haetty-heavy`) and runs the command in a nested `heavy.sh` inside it, whose exit status it returns (a command that cannot start: 127). `--status` shows `heavy.ps1 -Status`. Anywhere else, and for `--hold`, it prints one line and exits 2 without running anything: never a run without a slot.
 
 ### `tools/hooks/pre-commit`, `tools/hooks/commit-msg`, `tools/hooks/pre-push`
 
@@ -877,7 +878,8 @@ Self-test of `tools/heavy.sh` (slots in a private directory of the test run, not
 - a child left running by a job keeps no slot;
 - a killed `heavy.sh` (SIGKILL) frees its slot at once;
 - `--hold` (`heavy.ps1`'s way) holds the slot until stdin closes;
-- `--status` counts.
+- `--status` counts;
+- without `flock`, and with a `lockf` that cannot lock a descriptor: one line, exit 2, nothing run.
 
 ```text
 HAETTY_TEST_TMP=/tmp/haetty-test tools/test-heavy.sh
