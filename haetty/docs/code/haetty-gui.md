@@ -1066,7 +1066,7 @@ Help texts and shell completions, from one table of subcommands and the settings
 Work sent to another machine from the command line (stage R7, design/14 §14.10): `haetty task new --host`, `haetty handoff --host` and `haetty wait worker --host` run the remote's own `haetty` over the person's own ssh (`hosts::config_args`, no `-o`, no forwarding).
 
 - The brief and the summary go on standard input, never as a path; every value a remote shell reads is quoted here (`quote`, `path_word`: `~` and `~/rest` mean the remote's home; `host_ok`: never an option, never anything a shell reads).
-- Only on a host with `ssh-host.NAME.daemon = yes` (`allowed`; also refused when its ssh config sets a `RemoteCommand`), only when its haetty is this one's version and commit (`version_refusal` names both and the way out, design/14 §14.8), and only when its repository has the base commit: otherwise nothing is made and the line says what is missing (`missing_text`).
+- Only on a host with `ssh-host.NAME.daemon = yes` (`allowed`; also refused when its ssh config sets a `RemoteCommand`), only on one whose `shell` is `posix` (`posix_shell`: every command here is in POSIX words, so a host set to `cmd` or `powershell` is refused before any ssh, `ssh -G` included), only when its haetty is this one's version and commit (`version_refusal` names both and the way out, design/14 §14.8), and only when its repository has the base commit: otherwise nothing is made and the line says what is missing (`missing_text`).
 - haetty never pushes, copies a repository or changes a remote's branches; the fetch command it prints (`fetch_command`, `ssh HOST 'git -C PATH fetch origin'`) is the person's to run (decision 12). Titles, briefs and command lines are never logged.
 - `preflight_command` prints the remote `--version` (first line) and then whether `repo` is a repository with `base`'s commit: `OK`, `NOGIT`, `NOREPO` or `NOCOMMIT`. `read_preflight` reads that output.
 - `remote_haetty`: the haetty a remote install links, else the one on `PATH`, without a display (as the bridge's command; `remote::remote_bridge`). `task_words` passes the brief as `-`.
@@ -2357,6 +2357,10 @@ The observe-only interface (DESIGN.md §6.1) against a real daemon:
 - following the event log delivers only allowed events, also through `haetty events --follow --json --since CURSOR`;
 - a cursor continues where it stopped, also across a daemon restart (what was allowed in the old run is not shown by the new one);
 - `bridged`: a connection as `haetty bridge` makes it, `Hello` with `via: Bridge` and the bridge's environment.
+
+### `crates/haetty-gui/tests/host_shell.rs`
+
+`task new`, `handoff`, `wait worker` and the choice of a host (`any:`) against a stand-in `ssh` on `PATH` that notes its arguments and answers nothing: for a host with `shell = cmd` or `powershell` it is never started and one line names the setting; for `posix` and for a host without the setting it gets the same POSIX words as before. No connection is made.
 
 ### `crates/haetty-gui/tests/orch_queue.rs`
 

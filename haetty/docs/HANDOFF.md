@@ -84,7 +84,7 @@ Stages:
   - G1–G5: `git.ps1` ([record](history/2026-12-27-windows-git-e2e.md)), `git-remote.ps1` (the fetch in a tab of a posix host is unverified on Windows).
   - MV1: `panes.ps1`; left: pane chords with a Korean IME.
   - TABW: checked on Windows ([record](history/2026-12-27-windows-tabwidth.md)).
-  - Open: R7 to a Windows remote; J1–J3 by `ssh.exe`.
+  - Open: R7 to a Windows remote (refused with its reason, [record](history/2027-01-01-host-shell-refusal.md)); J1–J3 by `ssh.exe`.
   - AR4: the Hosts screen's `f` with `ssh.exe`.
 
 **On hold** (no point moves): the differences to the newest Ghostty (F2), the default engine, H2, slow memory growth;

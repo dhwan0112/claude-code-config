@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use crate::config::SshHost;
+use crate::config::{RemoteShell, SshHost};
 use crate::coord::{NewTask, WorkerWait};
 use crate::remote_install::{Answer, FIRST_LIMIT};
 
@@ -174,8 +174,24 @@ pub fn allowed_with(host: &str, set: &SshHost, remote_command: &dyn Fn(&str) -> 
     if !host_ok(host) {
         return Err(format!("{host}: not a host name"));
     }
+    if set.daemon {
+        posix_shell(host, set.shell)?;
+    }
     let rc = set.daemon && remote_command(host);
     crate::remote::bridge_command(host, set, false, rc).map(|_| ())
+}
+
+fn posix_shell(host: &str, shell: RemoteShell) -> Result<(), String> {
+    let name = match shell {
+        RemoteShell::Posix => return Ok(()),
+        RemoteShell::Cmd => "cmd",
+        RemoteShell::PowerShell => "powershell",
+    };
+    let host = crate::tasks::plain(host);
+    Err(format!(
+        "{host}: set as a Windows host (ssh-host.{host}.shell = {name}); haetty cannot start tasks, hand over or wait for \
+         workers on one yet, and nothing was sent"
+    ))
 }
 
 const NEW_KEY: &str = "Host key verification failed";
@@ -605,6 +621,26 @@ mod tests {
         let e = allowed("hpc", &SshHost::default()).unwrap_err();
         assert!(e.contains("ssh-host.hpc.daemon = yes"), "{e}");
         assert!(allowed("-x", &SshHost { daemon: true, ..SshHost::default() }).is_err());
+    }
+
+    #[test]
+    fn a_windows_host_is_refused_before_even_its_ssh_config_is_read() {
+        let set = |daemon, shell| SshHost { daemon, shell, ..SshHost::default() };
+        for (shell, name) in [(RemoteShell::Cmd, "cmd"), (RemoteShell::PowerShell, "powershell")] {
+            let e = allowed_with("w", &set(true, shell), &|_| panic!("ssh -G was asked")).unwrap_err();
+            assert_eq!(
+                e,
+                format!(
+                    "w: set as a Windows host (ssh-host.w.shell = {name}); haetty cannot start tasks, hand over or wait \
+                     for workers on one yet, and nothing was sent"
+                )
+            );
+            let closed = allowed_with("w", &set(false, shell), &|_| false).unwrap_err();
+            assert!(closed.contains("ssh-host.w.daemon = yes"), "{closed}");
+        }
+        assert_eq!(allowed_with("p", &set(true, RemoteShell::Posix), &|_| false), Ok(()));
+        let own = allowed_with("p", &set(true, RemoteShell::Posix), &|_| true).unwrap_err();
+        assert!(own.contains("RemoteCommand"), "{own}");
     }
 
     #[test]

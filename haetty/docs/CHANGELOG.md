@@ -1,5 +1,15 @@
 # Changelog
 
+## After 0.13.0, on `windows/2027-01-01-host-shell-refusal`, not released: work for a Windows host is refused with its reason
+
+No protocol change, no screen. Record `docs/history/2027-01-01-host-shell-refusal.md`.
+- **`haetty task new --host`, `handoff --host` and `wait worker --host` say at once that a Windows host is not served
+  yet** (a host with `ssh-host.NAME.shell = cmd` or `powershell`). Before, haetty sent it a command in the words of a
+  Linux shell. Now nothing is sent, and no ssh is started.
+- `--host any:…` and `--host auto` leave such a host out of the choice with the same reason.
+- Hosts with `shell = posix` or without the setting are asked as before. Remote tabs and `haetty remote install` on a
+  Windows host are not changed.
+
 ## After 0.13.0, on `windows/2026-12-27-keychain-kc2`, not released: a password store and `haetty sudo` (stages KC1, KC2; protocol 41)
 
 **New, on the Windows branch `windows/2026-12-26-keychain-kc1` only: the password store** (design/22, stage KC1,

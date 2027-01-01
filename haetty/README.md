@@ -1502,9 +1502,10 @@ never writes it, never handles a key, password or passphrase, never turns on age
   `powershell.exe` (`/c` or `-Command` with the host's command for `c`), started in `ssh-host.NAME.dir`. On a `cmd`
   host that command reaches `cmd.exe` as one argument quoted the way Windows programs read theirs, so a double quote
   in it arrives as `\"`, which `cmd.exe` does not read as a quote: write it without double quotes there, or use
-  `powershell`. A Windows host
-  behind a POSIX sshd (MSYS, Cygwin) has no `/bin/sh` for a remote tab either: not served. `haetty remote install`
-  installs on Linux x86_64, and on a Windows host (Windows 10 1809 or later, x86_64) with Windows' own OpenSSH and
+  `powershell`. `haetty task new`, `handoff` and `wait worker` with `--host` do not work on such a host yet and say so.
+  A Windows host behind a POSIX sshd (MSYS, Cygwin) has no `/bin/sh` for a remote tab either: not served. `haetty
+  remote install` installs on Linux x86_64, and on a Windows host (Windows 10 1809 or later, x86_64) with Windows' own
+  OpenSSH and
   `ssh-host.NAME.shell = cmd` or `powershell`: it copies the release into `%LOCALAPPDATA%\Programs\haetty\<version>-
   <commit>\` and sets the `current` junction there only when there is none (or with `--activate`, which also changes
   the version that host's Start-menu haetty starts). It never elevates, and leaves `PATH`, the Start menu and the
