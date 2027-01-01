@@ -68,6 +68,7 @@ haetty_guard_base() {
   while read -r d; do
     [ -n "$d" ] && _haetty_inside "$base" "$d" && _haetty_refuse "\$$name=$base is (inside) $d; Windows Search adds a rule for every git repository there. Name a folder elsewhere, such as ${SYSTEMDRIVE:-C:}/haetty-test"
   done < <(_haetty_indexed)
+  return 0
 }
 
 haetty_guard_init() {
@@ -129,7 +130,7 @@ haetty_sweep() {
   local winpids=
   [ -d "$base" ] || return 0
   while IFS= read -r d; do
-    pid=$(cat "$d/.owner" 2>/dev/null)
+    pid=$(cat "$d/.owner" 2>/dev/null) || true
     _haetty_alive "$pid" && continue
     chmod -R u+w "$d" 2>/dev/null
     rm -rf "$d" && gone=$((gone + 1))

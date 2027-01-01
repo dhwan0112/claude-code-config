@@ -96,5 +96,18 @@ else
 fi
 out=$(start "$HAETTY_RUN/elsewhere"); rc=$?
 [ $rc = 0 ] && [ "$out" = started ] && ok "a base elsewhere is taken" || bad "a base elsewhere" "rc $rc $out"
+strict() { local base=$1; shift; world env -u HAETTY_RUN HAETTY_TEST_TMP="$base" bash -c 'set -e; . "$0"; "$@"; echo went on' "$(dirname "$0")/test-guard.sh" "$@" 2>&1; }
+out=$(strict "$HAETTY_RUN/strict" haetty_guard_init HAETTY_TEST_TMP); rc=$?
+[ $rc = 0 ] && [ "$out" = "went on" ] && ok "under set -e a script goes on after the guard took its base" || bad "set -e, start" "rc $rc $out"
+N=$HAETTY_RUN/strict-sweep; mkdir -p $N/haetty-run.nobody; touch -d '30 hours ago' $N/haetty-run.nobody
+out=$(strict $N haetty_sweep $N); rc=$?
+[ $rc = 0 ] && [[ "$out" == *"went on" ]] && [ ! -e $N/haetty-run.nobody ] && ok "under set -e the sweep passes a folder without an owner" || bad "set -e, sweep" "rc $rc $out"
+no=0; not=
+for b in "" relative/dir $W/home $W/home/tests $W/roaming/x "$D/Users/someone-else" "$W/public/tests"; do
+  case "$b" in "$D"/*|"$W/public/"*) command -v cygpath >/dev/null 2>&1 || continue ;; esac
+  out=$(strict "$b" haetty_guard_init HAETTY_TEST_TMP); rc=$?
+  [ $rc = 3 ] && grep -q refusing <<< "$out" && no=$((no+1)) || not="$not [$b: rc $rc $out]"
+done
+[ -z "$not" ] && ok "under set -e each of $no bases to refuse is refused with exit 3" || bad "set -e, refused" "$not"
 echo "TOTAL guard-selftest: $P passed, $F failed"
 [ $F = 0 ]
