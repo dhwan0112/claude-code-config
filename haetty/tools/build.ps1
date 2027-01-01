@@ -60,6 +60,15 @@ try {
             if (-not $v) { $v = "(no --version output, exit $($pr.ExitCode): $er)" }
             Write-Host ("{0}  {1,10} bytes  {2}" -f $f, (Get-Item -LiteralPath $f).Length, $v)
         }
+        if ($p -ne 'debug') {
+            $bash = @("C:\Program Files\Git\bin\bash.exe", (Get-Command bash -ErrorAction SilentlyContinue).Source) | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
+            $objdump = Get-HaettyMingwTool objdump
+            if (-not $bash -or -not $objdump) { Write-Host "build.ps1: the executables' DLL lists cannot be read (Git Bash '$bash', MinGW-w64 objdump '$objdump')"; $rc = 1; break }
+            $env:HAETTY_SHAPE_ELF = "none"; $env:HAETTY_SHAPE_OBJDUMP = $objdump
+            $env:HAETTY_SHAPE_EXE = ("haetty.exe", "haetty-headless.exe" | ForEach-Object { (Join-Path $dir $_) -replace '\\', '/' }) -join ' '
+            try { & $bash tools/check-build-shape.sh } finally { Remove-Item env:HAETTY_SHAPE_ELF, env:HAETTY_SHAPE_OBJDUMP, env:HAETTY_SHAPE_EXE }
+            if ($LASTEXITCODE -ne 0) { $rc = 1; break }
+        }
     }
 } finally { Exit-HaettyHeavy }
 exit $rc

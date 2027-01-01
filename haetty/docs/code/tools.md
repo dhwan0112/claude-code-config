@@ -14,6 +14,7 @@ pwsh -NoProfile -File tools\build.ps1 -UpdateTest           # only what scripts\
 ```
 
 - Prints each executable's path, size and `--version` line. Exit code: cargo's (0 when everything built).
+- After a `release` or `dist` build it runs `tools/check-build-shape.sh` on the two executables it has just built, and ends with 1 if they load a DLL outside the list or if that cannot be read (no Git Bash, no MinGW-w64 objdump). It finds objdump itself (`Get-HaettyMingwTool`: `HAETTY_MINGW_BIN`, else `mingw64\bin` in the tools folder) and passes it as `HAETTY_SHAPE_OBJDUMP`; run by hand, the check needs that variable. A candidate's Windows programs come from here, so the check cannot be left out of a list or run before the build: on 2027-01-01 it was, and `webauthn.dll` was seen only by the Linux gate. `-Profile debug` and `-UpdateTest` are not checked.
 - `-UpdateTest` builds, in the target folder's sibling `<target dir>-ut`, two `--features update-test` builds of `haetty.exe` that report 0.90.0 and 0.90.1 (they trust the TEST-ONLY key and CA) and the TEST-ONLY HTTPS release server. It puts `haetty-0.90.0.exe`, `haetty-0.90.1.exe` and `fake_release_server.exe` into its folder `update-test`, whose path it prints last (`update-test: <folder>`).
 
 ### `tools/candidate-check.sh`
@@ -46,7 +47,7 @@ tools/check-build-shape.sh [TARGET_DIR]       (the gate runs it after its builds
 
 - `HAETTY_SHAPE_LOCK`, `HAETTY_SHAPE_ELF`, `HAETTY_SHAPE_EXE` override the files read (the self-test's fixtures).
 - `HAETTY_SHAPE_GLIBC`: the glibc floor of the Linux binaries (default 2.35, design/16 item 29). The highest `GLIBC_` version a binary needs must not be above it. `tools/zig-cc-glibc.sh`, the Linux linker, builds for it.
-- `HAETTY_SHAPE_ELF=none`: no Linux binary is looked at (`tools\gate.ps1` in Git Bash: Windows builds none).
+- `HAETTY_SHAPE_ELF=none`: no Linux binary is looked at (`tools\gate.ps1` and `tools\build.ps1` in Git Bash: Windows builds none).
 - `HAETTY_SHAPE_OBJDUMP`: the objdump that reads the executables (default `x86_64-w64-mingw32-objdump`; on Windows MinGW-w64's `objdump.exe`). An executable it reads no DLL list from fails: nothing was checked.
 
 ### `tools/check-child-reads.ps1`
