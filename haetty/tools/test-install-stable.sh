@@ -17,9 +17,10 @@ c1=$(git -C "$REPO" rev-parse "$REF1^{commit}"); c2=$(git -C "$REPO" rev-parse "
 crate_version() { git -C "$REPO" show "$1:haetty/Cargo.toml" | sed -n '/^\[workspace.package\]/,/^\[/s/^version *= *"\([^"]*\)".*/\1/p' | head -1; }
 v1="$(crate_version "$c1")-${c1:0:12}" v2="$(crate_version "$c2")-${c2:0:12}"
 
-out=$("$INSTALL" --prefix "$HOME" "$REF1" 2>&1); rc=$?
-[ $rc -ne 0 ] && echo "$out" | grep -q "refusing" && [ "$(real_state)" = "$before" ] \
-  && ok "real prefix refused (rc=$rc), nothing written" || bad "real prefix" "rc=$rc $(echo "$out" | tail -2)"
+PRETEND=$HAETTY_RUN/false-home; haetty_guard "$PRETEND"; mkdir -p "$PRETEND"
+out=$(HAETTY_REAL_XDG_STATE_HOME=$PRETEND "$INSTALL" --prefix "$PRETEND" "$REF1" 2>&1); rc=$?
+[ $rc -ne 0 ] && echo "$out" | grep -qF "is (inside) the real" && [ -z "$(ls -A "$PRETEND")" ] && [ "$(real_state)" = "$before" ] \
+  && ok "a real prefix (a folder of this run, named as real) refused (rc=$rc), nothing written" || bad "real prefix" "rc=$rc $(echo "$out" | tail -2)"
 
 CL=$HAETTY_RUN/clone; haetty_guard "$CL"
 git clone -q "$REPO" "$CL" && git -C "$CL" checkout -q "$(git -C "$REPO" rev-parse HEAD)" 2>/dev/null

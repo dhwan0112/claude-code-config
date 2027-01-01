@@ -54,8 +54,12 @@ $i1 = Pinned $Ref1 $c1; $i2 = Pinned $Ref2 $c2
 $v1 = (Get-CrateVersion $repoRoot $c1) + "-" + $c1.Substring(0, 12); $v2 = (Get-CrateVersion $repoRoot $c2) + "-" + $c2.Substring(0, 12)
 $P = Join-Path $run "local"; $Root = Join-Path $P "Programs\haetty"; $Cur = Join-Path $Root "current"
 try {
-    $r = Inst @("-Prefix", $env:HAETTY_REAL_LOCALAPPDATA, $i1)
-    if ($r.rc -ne 0 -and $r.out -match "refusing" -and (& $realState) -eq $before) { Ok "real prefix refused, nothing written" } else { Bad "real prefix" "rc=$($r.rc) $($r.out)" }
+    $pretend = Join-Path $run "false-local"; Assert-HaettyPath $pretend; New-Item -ItemType Directory -Force $pretend | Out-Null
+    $homeVar = $env:HAETTY_REAL_HOMEVAR
+    try { $env:HAETTY_REAL_HOMEVAR = $pretend; $r = Inst @("-Prefix", $pretend, $i1) } finally { $env:HAETTY_REAL_HOMEVAR = $homeVar }
+    $made = @(Get-ChildItem -LiteralPath $pretend -Force).Count
+    $said = $r.out -replace '\x1b\[[\d;]*m', '' -replace '[\s|]+', ' '
+    if ($r.rc -ne 0 -and $said -match "is \(inside\) the real" -and -not $made -and (& $realState) -eq $before) { Ok "a real prefix (a folder of this run, named as real) refused, nothing written" } else { Bad "real prefix" "rc=$($r.rc), $made written, $($r.out)" }
 
     $clone = Join-Path $run "tagclone"
     Assert-HaettyPath $clone
