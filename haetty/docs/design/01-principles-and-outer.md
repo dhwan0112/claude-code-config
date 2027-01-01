@@ -77,8 +77,8 @@ away. Functions stay; what changes is when they are visible.
   panes `pane-min-cols` (55; 80 until 2026-12-27) columns and the docked sidebar its width, the sidebar undocks first (Ctrl+Shift+S shows it
   over the panes, with the narrow mark of §2.4); below `2 × pane-min-cols + 1` columns only the focused pane is shown,
   at full width, with its tab row and a dim `1/2` (`N/M` with more panes) at the row's right end, and the other pane's programs keep their size
-  until it is shown again. While two panes are shown the diff key opens the overlay over the focused pane, not the
-  dock. Each session whose area changes gets one resize per act of the person (a split, a close, a move, a window
+  until it is shown again. While the window is split the diff key docks the diff inside the focused pane when it has
+  room, else opens the overlay over that pane (stage MV2, below). Each session whose area changes gets one resize per act of the person (a split, a close, a move, a window
   resize, Ctrl+Shift+S), none on an event; the layout is saved in tab sets. Reference frames `panes-two`, `panes-rows`,
   `panes-narrow`, `panes-empty` (each in the three themes).
   **Up to four panes** (stage MV2, 2026-12-24; the person's Q6–Q8, design/20 §20.4): the focused pane splits in half
