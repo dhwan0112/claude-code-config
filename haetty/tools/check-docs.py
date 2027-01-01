@@ -65,6 +65,11 @@ def dangling(rel):
 
 
 def main(argv):
+    if argv[1:] == ["--rules-count"]:
+        errors = rules_count(sys.stdin.buffer.read().decode("utf-8"))
+        for e in errors:
+            print(e)
+        return 1 if errors else 0
     claude_path = ROOT / "CLAUDE.md"
     claude = claude_path.read_text(encoding="utf-8")
     always = always_read(claude)

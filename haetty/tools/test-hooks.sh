@@ -31,7 +31,7 @@ git init -q -b main "$r"
 git -C "$r" config user.name t
 git -C "$r" config user.email t@example.invalid
 mkdir -p "$r/haetty/tools/stage" "$r/haetty/src" "$r/other"
-cp -r "$here/hooks" "$here/machines" "$here/check-comments.sh" "$here/comments.awk" "$here/heavy.sh" "$here/machine.sh" "$r/haetty/tools/"
+cp -r "$here/hooks" "$here/machines" "$here/check-comments.sh" "$here/comments.awk" "$here/heavy.sh" "$here/machine.sh" "$here/check-docs.py" "$r/haetty/tools/"
 cp "$here/stage/msg-check.sh" "$r/haetty/tools/stage/"
 cp "$here/check-protected.sh" "$r/haetty/tools/"
 mkdir -p "$r/haetty/docs"
@@ -97,6 +97,26 @@ git -C "$r" checkout -q -- haetty/a.sh
 printf '# not code\n' >> "$r/other/notes.md"; git -C "$r" add -A
 commit committed "a change outside haetty/ only" "Other" FAKE_FAIL=clippy
 nolog "nothing ran for it" "cargo\|shellcheck"
+rules() {
+  printf '| # | Rule | Enforcement | Where |\n|---|---|---|---|\n| 1 | a | `none` | x |\n'
+  for n in $2; do printf '| %s | b | a test | y |\n' "$n"; done
+  printf '\nRows whose enforcement is `none` (said here): 1 of %s.\n#1\n' "$1"
+}
+counted() { if grep -q 'the count at the end of docs/RULES.md' "$HAETTY_RUN/out.txt"; then echo yes; else echo no; fi; }
+mkdir -p "$HAETTY_RUN/nopy"
+for p in python3 python; do printf '#!/usr/bin/env bash\nexit 9\n' > "$HAETTY_RUN/nopy/$p"; chmod +x "$HAETTY_RUN/nopy/$p"; done
+rules 2 2 > "$r/haetty/docs/RULES.md"; git -C "$r" add -A
+commit committed "RULES.md whose count is right" "Rules" X=1
+[ "$(counted)" = yes ] && ok "the count was checked" || bad "the count was not checked"
+rules 2 "2 3" > "$r/haetty/docs/RULES.md"; git -C "$r" add -A
+commit blocked "a new row in RULES.md without its count" "Row" X=1
+grep -q 'says 1 of 2 at its end, but its rows give 1 of 3' "$HAETTY_RUN/out.txt" && ok "it says both counts" || bad "no counts in the refusal"
+rules 2 "2 3" > "$r/haetty/docs/RULES.md"; git -C "$r" add -A
+commit committed "the same without a Python that runs" "No Python" HAETTY_PYTHON=no-such-python PATH="$HAETTY_RUN/nopy:$PATH"
+grep -q 'no Python 3 that runs: the count is not checked here' "$HAETTY_RUN/out.txt" && ok "it says that the count was not checked" || bad "no word of the missing Python"
+printf 'five\n' >> "$r/other/notes.md"; echo rules >> "$r/haetty/docs/other.md"; git -C "$r" add -A
+commit committed "another document while RULES.md's count is wrong" "Other document" X=1
+[ "$(counted)" = no ] && ok "the count is read only when RULES.md is staged" || bad "the count was read without RULES.md staged"
 hand() {
   local want=$1 desc=$2 rc
   shift 2

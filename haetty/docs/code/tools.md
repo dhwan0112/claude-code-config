@@ -357,6 +357,9 @@ They must stay mode 100755 in git, or git skips them.
 - Refuses while a tracked file under `haetty/` has unstaged changes, because the checks read the working tree.
 - Runs `tools/check-comments.sh`, then shellcheck (`-S warning -x -P SCRIPTDIR`) on the staged `*.sh`. A missing
   shellcheck refuses the commit. `HAETTY_SHELLCHECK` names another program (the self-test's missing one).
+- With `docs/RULES.md` staged, gives its staged text to `tools/check-docs.py --rules-count`: a push of documents alone
+  runs no unit test, and two of `haetty-cc`'s read that count. Python is `HAETTY_PYTHON`, `python3` or `python`, the
+  first that runs; with none a line says so and the commit goes on.
 - With a staged `*.rs`, `Cargo.toml`, `Cargo.lock`, `.cargo/*`, `rustfmt.toml` or `clippy.toml`, runs
   `tools/hooks/cargo-checks.sh commit` through `tools/heavy.sh`.
 - Last, `tools/hooks/protected.sh` with its first argument: `tools/hooks/pre-commit.sh [MSGFILE]`. Run by hand (Git
@@ -1135,6 +1138,7 @@ Keeps what a session reads small and its pointers true (stage PA; RULES #48).
 
 ```text
 python3 -I tools/check-docs.py [--list]      (the gate runs it; --list prints the reading table of PA's A1)
+python3 -I tools/check-docs.py --rules-count < RULES.md      (the count alone; pre-commit runs it)
 ```
 
 Fails when:

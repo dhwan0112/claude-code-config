@@ -13,10 +13,10 @@ if ! git diff --quiet -- .; then
   git diff --name-only -- . | head -10
   exit 1
 fi
-rust=0 shells=()
+rust=0 rules=0 shells=()
 for f in "${staged[@]}"; do
   case "$f" in *.rs | Cargo.toml | */Cargo.toml | Cargo.lock | .cargo/* | rustfmt.toml | clippy.toml) rust=1 ;; esac
-  case "$f" in *.sh) shells+=("$f") ;; esac
+  case "$f" in *.sh) shells+=("$f") ;; docs/RULES.md) rules=1 ;; esac
 done
 fail=0
 echo "== pre-commit: no comments in code"
@@ -28,6 +28,18 @@ if [ ${#shells[@]} -gt 0 ]; then
     echo "shellcheck is not installed (Ubuntu: sudo apt install shellcheck)"
     fail=1
   elif ! "$sc" -S warning -x -P SCRIPTDIR -- "${shells[@]}"; then
+    fail=1
+  fi
+fi
+if [ $rules = 1 ]; then
+  echo "== pre-commit: the count at the end of docs/RULES.md"
+  py=
+  for p in ${HAETTY_PYTHON:+"$HAETTY_PYTHON"} python3 python; do
+    "$p" -I -c 'import sys; sys.exit(sys.version_info[0] != 3)' > /dev/null 2>&1 < /dev/null && { py=$p; break; }
+  done
+  if [ -z "$py" ]; then
+    echo "no Python 3 that runs: the count is not checked here (the gate checks it)"
+  elif ! git show :./docs/RULES.md | "$py" -I tools/check-docs.py --rules-count; then
     fail=1
   fi
 fi
