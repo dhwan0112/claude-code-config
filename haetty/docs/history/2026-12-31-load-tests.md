@@ -81,3 +81,21 @@ product is not changed.
   so; one reads the text of an error. They were left as they are.
 - With `core.fsmonitor=false` taken out, both fsmonitor tests fail on their own assertion.
 - `cargo test -p haetty-cc -p haetty-daemon --tests`: 0 failed. Not run: Linux and macOS.
+
+## A test shell held up by the disk (2027-01-01)
+
+`haetty-daemon` `tests/daemon.rs` `session_survives_a_dead_client_and_reattaches_with_continuing_seq` timed out on the
+Linux machine under load ("timed out after 60s waiting for the program to go on with no client attached"). The Linux
+session found the cause: the test's shell wrote its progress with `echo $i > file`, once a line. That cuts the file to
+nothing and writes it again each time, and on ext4 the close then waits for the disk. While parallel links kept the disk
+busy the shell stood in state D (`rq_qos_wait`, `folio_wait_bit_common`). The test, not the product.
+
+- The shell adds a line to the file now (`>>`, `[IO.File]::AppendAllText` on Windows). The test reads the last line that has its line
+  end, so a line that is still being written is not taken for a smaller number. The 60 s and what is judged are the same.
+- The other tests were searched for a file that is written again and again in a loop: there is no other. The rest write
+  a file once.
+- `cargo test -p haetty-daemon --tests` on Windows: 243 passed, 0 failed.
+- The load was not made again here. The Linux session runs the test ten times under load.
+- The first version used `Add-Content` on Windows. The independent reader measured that it can fail while the file is
+  being read: 26 of 300 lines missing with a read every 3 ms, none at 5 and 20 ms. Its error text goes to the screen
+  that the test reads. `tests/daemon.rs` passed with it (18 tests).

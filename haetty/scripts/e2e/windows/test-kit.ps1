@@ -1,6 +1,7 @@
 param([string]$Refuse = "", [switch]$Hang)
 . (Join-Path $PSScriptRoot "count.ps1")
 . (Join-Path $PSScriptRoot "kit.ps1")
+. (Join-Path $PSScriptRoot "..\..\test-guard.ps1")
 if ($Refuse) {
     Add-Type -TypeDefinition @'
 using System;
@@ -85,6 +86,26 @@ try {
     Check ([HaettyStops]::Count -eq 0) "the list is empty afterwards"
 } catch { Script-Error $_ } finally {
     foreach ($child in $mine, $given, $cim) { if (-not $child.HasExited) { $child.Kill() } }
+}
+$kitBase = Join-Path (Get-HaettyTestBase) "kit-$PID"
+$before = $W; $placed = @()
+try {
+    foreach ($folder in "$kitBase\run", "$kitBase\run2") { New-Item -ItemType Directory -Force $folder | Out-Null; Copy-Item (Join-Path $env:SystemRoot "System32\cmd.exe") "$folder\own.exe" }
+    $placed = @(foreach ($program in "$kitBase\run\own.exe", "\\?\$kitBase\run\own.exe", "$kitBase\run2\own.exe") {
+            $info = New-Object Diagnostics.ProcessStartInfo $program, "/d /q /k"
+            $info.UseShellExecute = $false; $info.CreateNoWindow = $true; $info.RedirectStandardInput = $true; $info.RedirectStandardOutput = $true
+            [Diagnostics.Process]::Start($info)
+        })
+    $W = "$kitBase\run"
+    $given = @(Stop-All)
+    Check (-not $given.Count -and -not (Get-Command Stop-All).Parameters.Count) "Stop-All takes nothing and gives nothing back"
+    Check ($placed[0].WaitForExit(5000) -and $placed[1].WaitForExit(5000)) "Stop-All ends the programs of the run folder, also one started by its \\?\ path"
+    Check (-not $placed[2].WaitForExit(1000)) "a program of the folder beside it, whose name begins the same, still runs"
+} catch { Script-Error $_ } finally {
+    $W = $before
+    Stop-Held $placed
+    foreach ($one in $placed) { [void]$one.WaitForExit(5000) }
+    if (Test-Path -LiteralPath $kitBase) { Remove-Item -LiteralPath $kitBase -Recurse -Force -ErrorAction SilentlyContinue }
 }
 $daemon = New-Child
 $kept = $env:HAETTY_INSTANCE, $env:HAETTY_SOCKET

@@ -17,6 +17,7 @@ $e2e = Join-Path $root "scripts\e2e\windows"
 . (Join-Path $PSScriptRoot "heavy.ps1")
 . (Join-Path $root "scripts\test-guard.ps1")
 . (Join-Path $e2e "idle.ps1")
+try { $env:HAETTY_TEST_TMP = Get-HaettyTestBase } catch { Write-Host "overnight-soak.ps1: $_"; exit 1 }
 New-Item -ItemType Directory -Force $OutDir | Out-Null
 $OutDir = (Resolve-Path -LiteralPath $OutDir).ProviderPath
 $stamp = Get-Date -Format "yyyyMMdd-HHmm"
@@ -106,7 +107,6 @@ $run = {
     }
     if ($bad.Count) { Stop-Run "NOT-RUN (a script does not parse)" $bad; return }
 
-    if (-not $env:HAETTY_TEST_TMP) { $env:HAETTY_TEST_TMP = Join-Path $env:PUBLIC "haetty-test" }
     $env:HAETTY_E2E_ENGINE = $Engine
     if ($DryRun) {
         $script:win = $dry; if ($GuiE2E) { $gui.tabs = $dry; $gui.orchestrator = $dry }

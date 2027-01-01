@@ -19,6 +19,7 @@ A daemon client. `RemoteSession` has the shape of `haetty_core::Session` (the sa
 
 - Frames arrive on a reader thread and are applied to a mirror of the screen; the first frame after the last `snapshot()` becomes a `Wakeup`. `snapshot()` returns the mirror and asks the daemon for the next frame (`NextFrame`), which is the backpressure.
 - `Client::connect` returns `NotRunning` when nobody listens; `connect_with` takes a dial timeout (hooks use a short one); `connect_or_spawn` starts a detached daemon (`<exe> daemon`) when none runs; `over` says hello over a connection made elsewhere; `connect_command` speaks through a command's standard input and output (`ssh … HOST haetty bridge`, design/14 §14.4) and ends the child by its PID when the client goes.
+- `Client::query` only sends and never waits for a call that waits for its answer (those hold the lock `request`); all numbers come from one atomic counter.
 - `is_lost` is set before the sessions' `Exited` events are sent. `heard` is when the daemon last sent anything.
 - `ping` asks for the session list without waiting: its answer only shows the link is alive (design/14 §14.8, decision 4). Answers nobody waited for are dropped first.
 - `query` (stage R3) sends without waiting; the answer comes to the callback set with `on_answer`, which runs on the reader thread. Before `on_answer` is set, answers wait among the replies. `ask` waits for the answer (tests and the command line).
@@ -36,6 +37,7 @@ A daemon client. `RemoteSession` has the shape of `haetty_core::Session` (the sa
   - Linux: a new session with stdio on `/dev/null`.
   - Windows: no console, out of the caller's job object when the job allows it, and without the caller's own standard handles. Windows hands a new process every inheritable handle of its parent, so a daemon would otherwise hold the pipe a caller reads this process's output from, and the caller would wait for it to end. The inherit flag is taken off this process's own three standard handles; a child given `Stdio::inherit()` still gets them.
   - If the caller's job forbids breakaway, the daemon is started inside the job and ends with it (a warning is logged).
+  - The test `a_daemon_leaves_a_job_that_allows_it_and_outlives_that_job` starts a stand-in both ways and closes the job: it lives on where leaving is allowed (the limits Win32-OpenSSH gives a login's job) and ends where it is refused.
   - A thread reaps the daemon when it ends.
 - `Spawned::start_with` and the Windows start of the daemon start their program through `haetty_core::SpawnSerial::spawn_serial` (the PTY layer's start lock): a program started at the same instant as a remote tab's `ssh.exe` does not inherit that ssh's pipe ends.
 - `Spawned` is a started bridge command and the tail (last 4096 bytes) of its standard error. `Spawned::over` takes a command somebody else started (Windows: the PTY layer, on a console of its own, where ssh asks its questions). `Spawned::why` gives a failed `Hello` in the remote's words: its refusal, or, when the command ended before answering, its last standard-error line (ssh's own message).
@@ -132,7 +134,7 @@ Local transport (DESIGN.md §3.5): a Unix socket on Linux, a per-user named pipe
 - `Stream::shutdown` (or the last clone's drop) closes both directions of a TCP stream, and for `child` and `program` ends the program (`child`: by its PID; `program`: closes the input, then runs `end` once).
 - `Stream::tcp_shared` reads and writes one shared socket instead of clones: on Windows a read time limit belongs to the socket's handle, so a limit set on one clone does not hold for another.
 - `end_tcp` ends a socket: it shuts down both directions and, on Windows, cancels the socket's pending I/O (`CancelIoEx`), because `shutdown` there does not wake a blocked `recv`. A `tcp_shared` stream ends through it; `Stream::tcp` (the window's side) only shuts down.
-- `Stream::set_write_timeout` sets the write time limit of a `tcp_shared` stream's socket; any other stream answers `Unsupported`.
+- `Stream::set_read_timeout` and `Stream::set_write_timeout` set the time limits of a `tcp_shared` stream's socket; any other stream answers `Unsupported`. A read that waits already keeps the limit it began with, so `Client::over` lifts the read limit of the handshake after the welcome and before its reader thread starts.
 - `Stream::program` is for a program somebody else started (the PTY layer, on a console of its own).
 
 ### `crates/haetty-proto/src/wire.rs`

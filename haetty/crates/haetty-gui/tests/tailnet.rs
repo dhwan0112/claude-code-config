@@ -730,6 +730,7 @@ fn ticking() -> haetty_proto::wire::CreateSpec {
 }
 
 fn frames_within(s: &mut TcpStream, session: &str, wait: Duration) -> (usize, Vec<DaemonMsg>) {
+    let limit = s.read_timeout().unwrap();
     let end = Instant::now() + wait;
     let (mut frames, mut other) = (0, vec![]);
     while let Some(left) = end.checked_duration_since(Instant::now()).filter(|d| !d.is_zero()) {
@@ -743,6 +744,7 @@ fn frames_within(s: &mut TcpStream, session: &str, wait: Duration) -> (usize, Ve
             Err(_) => break,
         }
     }
+    s.set_read_timeout(limit).unwrap();
     (frames, other)
 }
 
@@ -1582,6 +1584,7 @@ fn wait_attached(local: &Client, id: &str, n: u32) {
 }
 
 fn take_frames(s: &mut TcpStream, session: &str, want: usize) {
+    let limit = s.read_timeout().unwrap();
     let end = Instant::now() + Duration::from_secs(20);
     let mut got = 0;
     while got < want {
@@ -1595,6 +1598,7 @@ fn take_frames(s: &mut TcpStream, session: &str, want: usize) {
             }
         }
     }
+    s.set_read_timeout(limit).unwrap();
 }
 
 fn shows(session: &haetty_proto::client::RemoteSession, needle: &str) -> bool {

@@ -140,33 +140,22 @@ mod tests {
         assert!(n == 0 && !crate::remote_install::is_enter(&line, n));
     }
 
+    use haetty_testkit::source::{product, product_of};
+
     fn sources(dir: &Path, out: &mut Vec<(String, String)>) {
         for e in std::fs::read_dir(dir).unwrap().map(Result::unwrap) {
             let p = e.path();
             if p.is_dir() {
                 sources(&p, out);
             } else if p.extension().is_some_and(|x| x == "rs") {
-                let src = std::fs::read_to_string(&p).unwrap().replace("\r\n", "\n");
-                out.push((p.file_name().unwrap().to_string_lossy().into_owned(), without_tests(&src)));
+                out.push((p.file_name().unwrap().to_string_lossy().into_owned(), product_of(&p)));
             }
         }
     }
 
-    fn without_tests(src: &str) -> String {
-        let (mut code, mut rest) = (String::new(), src);
-        while let Some(at) = rest.find("\n#[cfg(test)]\nmod tests {") {
-            code.push_str(&rest[..at]);
-            let tests = &rest[at..];
-            rest = &tests[tests.find("\n}\n").map_or(tests.len(), |i| i + 2)..];
-        }
-        code + rest
-    }
-
     #[test]
     fn code_after_the_tests_of_a_file_is_read_too() {
-        let src = "a\n#[cfg(test)]\nmod tests {\n    b\n}\n\nc\n#[cfg(test)]\nmod tests {\n    d\n}\n";
-        assert_eq!(without_tests(src), "a\n\nc\n");
-        assert!(without_tests(&include_str!("cli.rs").replace("\r\n", "\n")).contains("\npub fn tokens("));
+        assert!(product(include_str!("cli.rs")).contains("\npub fn tokens("));
     }
 
     #[test]

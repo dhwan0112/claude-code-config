@@ -1858,11 +1858,7 @@ mod tests {
     }
 
     fn production(file: &str) -> String {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("src").join(file);
-        let text = std::fs::read_to_string(path).unwrap().replace("\r\n", "\n");
-        let tests = text.find("\n#[cfg(test)]\nmod tests {").or_else(|| text.find("\n#[cfg(test)]\nmod "));
-        let end = tests.unwrap_or(text.len());
-        text[..end].to_string()
+        haetty_testkit::source::product_of(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src").join(file))
     }
 
     fn callers(text: &str, call: &str) -> Vec<String> {

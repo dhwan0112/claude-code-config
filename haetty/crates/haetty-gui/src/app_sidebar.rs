@@ -1,13 +1,16 @@
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crate::agentview::{self, AgentView};
 use crate::keymap::Chord;
 use haetty_proto::query::{GitScope, Query};
-use haetty_proto::wire::{Attention, MessageState};
+use haetty_proto::wire::{Attention, LogEvent, MessageState};
+use haetty_proto::Client;
 
 use crate::sidebar::{self, Hit, Section, WorkerRow};
 use crate::ui::Greys;
 
+use super::app_tabat::tab_of;
 use super::{now_ms, SidebarEvent, UserEvent, Win};
 
 const GIT_EVERY: Duration = Duration::from_secs(10);
@@ -181,6 +184,47 @@ impl Win {
                 let _ = c.query(Query::ListTasks);
             }
             self.ask_host_sessions(&h);
+        }
+    }
+
+    fn ask_log(&mut self, i: usize, at: LogOf) -> bool {
+        let from = match &at.0 {
+            None => LogFrom::Here(&self.client),
+            Some(h) => match self.link_of(h).and_then(|l| l.shared()) {
+                Some(c) => LogFrom::Host(c),
+                None => return false,
+            },
+        };
+        let (proxy, of) = (self.proxy.clone(), at.clone());
+        match read_log(from, &at.1, move |l| drop(proxy.send_event(UserEvent::SessionLog(of, l)))) {
+            LogRead::Now(Some(mut l)) => {
+                l.extend(crate::dispatchstate::load().log_events(&at.1));
+                l.sort_by_key(|e| e.ms);
+                self.new_log(i, l)
+            }
+            LogRead::Later => {
+                self.log_reading.insert(at);
+                false
+            }
+            LogRead::Now(None) => false,
+        }
+    }
+
+    fn new_log(&mut self, i: usize, l: Vec<LogEvent>) -> bool {
+        let new = l != self.tabs[i].log;
+        if new {
+            self.tabs[i].log = l;
+        }
+        new
+    }
+
+    pub(super) fn log_got(&mut self, at: LogOf, log: Option<Vec<LogEvent>>) {
+        self.log_reading.remove(&at);
+        let tab = tab_of(&self.tabs, &at.0, &at.1).map(|t| t.index());
+        if let (Some(i), Some(l)) = (tab, log) {
+            if self.new_log(i, l) && i == self.active {
+                self.recompose();
+            }
         }
     }
 
@@ -649,21 +693,16 @@ impl Win {
                 next = min(next, self.tabs[i].fg_at.map(|t| t + FG_EVERY));
             }
         }
-        if self.cfg.sidebar_log && self.tabs[i].log_at.is_none_or(|t| now.duration_since(t) >= LOG_EVERY) {
-            self.tabs[i].log_at = Some(now);
-            if let Some(Ok(mut l)) = self.client_of(i).map(|c| c.session_log(&self.tabs[i].session.id)) {
-                if self.tabs[i].remote.is_none() {
-                    l.extend(crate::dispatchstate::load().log_events(&self.tabs[i].session.id));
-                    l.sort_by_key(|e| e.ms);
-                }
-                if l != self.tabs[i].log {
-                    self.tabs[i].log = l;
-                    redraw = true;
-                }
-            }
-        }
         if self.cfg.sidebar_log {
-            next = min(next, self.tabs[i].log_at.map(|t| t + LOG_EVERY));
+            let at = (self.tabs[i].remote.as_ref().map(|r| r.host.clone()), self.tabs[i].session.id.clone());
+            let due = self.tabs[i].log_at.is_none_or(|t| now.duration_since(t) >= LOG_EVERY);
+            if due && !self.log_reading.contains(&at) {
+                self.tabs[i].log_at = Some(now);
+                redraw |= self.ask_log(i, at.clone());
+            }
+            if !self.log_reading.contains(&at) {
+                next = min(next, self.tabs[i].log_at.map(|t| t + LOG_EVERY));
+            }
         }
         let running = self.tabs[i].claude.as_ref().is_some_and(|c| c.workers.iter().any(|a| a.ended_ms.is_none()));
         if running && self.cfg.sidebar_agents {
@@ -680,6 +719,32 @@ impl Win {
             self.recompose();
         }
         next
+    }
+}
+
+pub(super) type LogOf = (Option<String>, String);
+
+enum LogFrom<'a> {
+    Here(&'a Client),
+    Host(Arc<Client>),
+}
+
+#[derive(Debug, PartialEq)]
+enum LogRead {
+    Now(Option<Vec<LogEvent>>),
+    Later,
+}
+
+fn read_log(from: LogFrom, session: &str, tell: impl FnOnce(Option<Vec<LogEvent>>) + Send + 'static) -> LogRead {
+    let c = match from {
+        LogFrom::Here(c) => return LogRead::Now(c.session_log(session).ok()),
+        LogFrom::Host(c) => c,
+    };
+    let session = session.to_string();
+    let ask = move || tell(c.session_log(&session).ok());
+    match std::thread::Builder::new().name("haetty-log-read".into()).spawn(ask) {
+        Ok(_) => LogRead::Later,
+        Err(_) => LogRead::Now(None),
     }
 }
 
@@ -761,6 +826,65 @@ fn host_task_word(live: &[haetty_proto::SessionInfo], t: &crate::tasks::Task) ->
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+    use haetty_proto::wire::{read_msg, write_msg, ClientMsg, DaemonMsg, VERSION};
+
+    fn host(answers: bool) -> Client {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let to = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            let (mut s, _) = listener.accept().unwrap();
+            assert!(matches!(read_msg::<ClientMsg>(&mut s), Ok(ClientMsg::Hello { .. })));
+            write_msg(&mut s, &DaemonMsg::Welcome { version: VERSION, daemon_pid: 1 }).unwrap();
+            while let Ok(m) = read_msg::<ClientMsg>(&mut s) {
+                if let (ClientMsg::GetSessionLog { session }, true) = (m, answers) {
+                    write_msg(&mut s, &DaemonMsg::SessionLog { session, events: vec![] }).unwrap();
+                }
+            }
+        });
+        let s = std::net::TcpStream::connect(to).unwrap();
+        let s = haetty_proto::transport::Stream::pipes(s.try_clone().unwrap(), s);
+        Client::over(s, haetty_proto::Role::Control, "test").unwrap()
+    }
+
+    #[test]
+    fn the_log_of_a_host_that_does_not_answer_does_not_hold_the_window() {
+        let (tell, told) = std::sync::mpsc::channel();
+        let start = Instant::now();
+        let r = read_log(LogFrom::Host(Arc::new(host(false))), "s1", move |l| tell.send(l).unwrap());
+        assert!(start.elapsed() < Duration::from_secs(2), "the window waited {:?}", start.elapsed());
+        assert_eq!(r, LogRead::Later);
+        assert_eq!(told.recv_timeout(Duration::from_secs(30)), Ok(None), "no answer: the log that is shown stays");
+    }
+
+    #[test]
+    fn only_read_log_asks_for_a_log_and_only_this_computer_is_asked_at_once() {
+        let source = include_str!("app_sidebar.rs").split("#[cfg(test)]\nmod tests").next().unwrap();
+        let (before, rest) = source.split_once("\nfn read_log(").expect("read_log");
+        let (_, after) = rest.split_once("\n}\n").expect("its end");
+        for part in [before, after] {
+            let direct: Vec<&str> = part.lines().filter(|l| l.contains("session_log(")).collect();
+            assert!(direct.is_empty(), "the window's thread would wait for the host: {direct:?}");
+        }
+        let at_once: Vec<&str> = source.lines().filter(|l| l.contains("LogFrom::Here(")).map(str::trim).collect();
+        assert_eq!(
+            at_once,
+            [
+                "None => LogFrom::Here(&self.client),",
+                "LogFrom::Here(c) => return LogRead::Now(c.session_log(session).ok()),"
+            ]
+        );
+    }
+
+    #[test]
+    fn the_log_of_a_host_comes_later_and_the_one_of_this_computer_at_once() {
+        let (tell, told) = std::sync::mpsc::channel();
+        assert_eq!(read_log(LogFrom::Host(Arc::new(host(true))), "s1", move |l| tell.send(l).unwrap()), LogRead::Later);
+        assert_eq!(told.recv_timeout(Duration::from_secs(30)), Ok(Some(vec![])));
+        let here = read_log(LogFrom::Here(&host(true)), "s1", |_| panic!("said twice"));
+        assert_eq!(here, LogRead::Now(Some(vec![])));
+    }
+
     #[test]
     fn the_proxy_is_missing_only_when_the_daemon_made_no_claude_in_its_folder() {
         let run = haetty_testkit::run_dir("sidebar-proxy-missing");

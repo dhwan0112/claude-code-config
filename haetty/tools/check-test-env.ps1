@@ -230,6 +230,12 @@ foreach ($file in $files) {
         }
     }
 }
+$textRoots = @("scripts", "tools", "crates", "docs\code", "docs\dev-commands.md") | ForEach-Object { Join-Path $Root $_ } | Where-Object { Test-Path -LiteralPath $_ }
+$texts = @(Get-ChildItem -LiteralPath $textRoots -Recurse -File -Include *.ps1, *.sh, *.rs, *.md | Where-Object { $skip -notcontains (Show-Path $_.FullName) })
+foreach ($hit in @($texts | Select-String -Pattern '\bPUBLIC\b.{0,60}haetty-test')) {
+    Write-Host "$(Show-Path $hit.Path):$($hit.LineNumber): a test folder under the public folder, where Windows Search adds a rule for every git repository; the default is in Get-HaettyTestBase (scripts\test-guard.ps1) and haetty-testkit :: $($hit.Line.Trim())"
+    $found++
+}
 if (-not $NoExempt) {
     foreach ($ex in $Exempt) {
         if ((Test-Path -LiteralPath (Join-Path $Root $ex.File)) -and -not $used.ContainsKey("$($ex.File)|$($ex.Unit)|$($ex.Name)")) { Write-Host "$($ex.File): the exemption for $($ex.Unit) ($($ex.Name)) matches nothing: remove it"; $found++ }

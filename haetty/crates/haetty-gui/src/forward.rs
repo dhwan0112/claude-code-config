@@ -91,8 +91,7 @@ mod tests {
 
     #[test]
     fn hosts_rs_adds_no_forwarding_of_its_own() {
-        let src = include_str!("hosts.rs");
-        let code = &src[..src.find("#[cfg(test)]").unwrap_or(src.len())];
+        let code = haetty_testkit::source::product(include_str!("hosts.rs"));
         assert!(!code.contains("\"-L\"") && !code.contains("-L "), "only forward.rs builds an ssh -L");
     }
 }

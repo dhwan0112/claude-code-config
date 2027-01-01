@@ -61,6 +61,7 @@ The dev machine (the Windows and WSL ones: [history/2026-11-19-pm.md](history/20
 - A haetty window started from a build's `target-*\...\dist\deps` copy has no `haetty-headless.exe` beside it and may start in `System32`: read the window's image path (`Get-Process -Id PID`) before judging an install.
 - `cmd.exe` sends no OSC 7: a `cmd` tab's place is the folder it started in, not where its `claude` ran (2026-12-20: a restored tab missed its transcript). And a build under `target-*\` was not "a cargo build" to `layout::detect`: the stray window updated itself as a single-file install (fixed, history/2026-12-20-windows-restore.md).
 - Windows Search indexes every build and test copy of `haetty*.exe` under `C:\Users` (`deps` too); a shell start of one runs it as the stable instance with the real state (2026-12-17: four such starts). `UserAssist` also records starts by scripts, so it shows that the shell started a program, not that the person clicked it.
+- Windows Search adds a rule for every git repository it meets under `C:\Users`, the public folder included, and keeps it after the repository is gone: on 2027-01-01 5,305 of 5,578 rules named test repositories below the old test folder in `%PUBLIC%`. Test folders are outside `C:\Users` since then (`%SystemDrive%\haetty-test`), and `scripts/test-guard.ps1` and `haetty-testkit` refuse one inside it.
 - A Windows test fake made from a copy of `powershell.exe` with `-File script` refuses a leading `--settings`: use a compiled launcher (`haetty_testkit::fake::named`).
 - In a tab of a daemon older than PI, `haetty` and `claude` are not the proxy's when `.zshrc` puts `~/.local/bin` first; call `$HAETTY_PROXY_DIR/haetty` there (P2b; the shell integration fixes it from PI on).
 - `script -c CMD` runs `$SHELL -c CMD`: dash drops `BASH_FUNC_…%%` variables (haetty's bash hook) and a zsh `$SHELL` reads haetty's `.zshenv` first in a non-interactive shell; test shells as the tab's own program (PI).
@@ -81,7 +82,8 @@ The dev machine (the Windows and WSL ones: [history/2026-11-19-pm.md](history/20
   a process is PID plus start time, a child started after its parent (PW3, `tests/common/mod.rs`).
 - Windows: a `std::process::Command` started while `Console::start` starts its program inherits that program's
   pipe ends and keeps its output open after it ended (PW5 F1, 12 % of rounds in `examples/console_inherit.rs`):
-  haetty-pty's console tests and the testkit start programs through `haetty_testkit::platform::starting`; tests
+  a plain `Command::spawn` in a test goes through `haetty_testkit::platform::starting`; `Console::start` and
+  `spawn_serial` hold that same lock themselves (haetty-startlock) and never go inside it, or they wait for ever; tests
   that reach it through product code (haetty-gui's bridges) are open. The product's own starts take `haetty_pty::starting()` since 2026-12-19 (`Console::start` and `SpawnSerial::spawn_serial`; their tests pass on Windows, 2026-12-29): a new `std::process::Command` spawn in the window process takes it too.
 - Windows names the search path `Path` unless Git Bash started the process: compare the name without case; and a
   script's `SendKeys` `{DOWN}` is the keypad's Down (PW4: a run from PowerShell found what runs from Git Bash hid).

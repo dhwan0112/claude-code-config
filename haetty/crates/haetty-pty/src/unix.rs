@@ -16,7 +16,7 @@ fn err(e: impl std::fmt::Display) -> io::Error {
 
 pub(crate) fn spawn(spec: &CommandSpec, size: PtySize) -> io::Result<Spawned> {
     #[cfg(target_os = "macos")]
-    let alone = crate::serial::starting();
+    let alone = crate::starting();
     let pair = native_pty_system().openpty(to_pp(size)).map_err(err)?;
 
     let mut cmd = CommandBuilder::new(&spec.program);

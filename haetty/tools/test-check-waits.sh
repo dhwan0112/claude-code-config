@@ -39,5 +39,9 @@ judge 0 'Wait-Process -Id $p.Id -Timeout 30' ps1
 judge 0 'Wait-Job $job -Timeout 30 | Out-Null' ps1
 judge 0 '$code = Wait-HaettyProcess -Seconds 30 $p' ps1
 judge 0 '$p = Start-Process pwsh -ArgumentList "-NoProfile", "-File", $script -PassThru' ps1
+mkdir -p "$HAETTY_RUN/plain/tools" && cp "$here/check-waits.sh" "$HAETTY_RUN/plain/tools/"
+GIT_CEILING_DIRECTORIES=$HAETTY_RUN bash "$HAETTY_RUN/plain/tools/check-waits.sh" < /dev/null > "$HAETTY_RUN/out" 2>&1
+rc=$?
+ok "$([ $rc = 2 ] && echo 1 || echo 0)" "exit 2 outside a git repository"
 echo "TOTAL check-waits: $pass passed, $fail failed"
 [ $fail = 0 ]
