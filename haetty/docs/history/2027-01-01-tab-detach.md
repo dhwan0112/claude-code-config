@@ -35,7 +35,9 @@ screen: "still open in another window".
   way of any other tab, so a running program is never ended by one press. Ending it at once would also fit the words of
   the answer; the coordinator chose the careful reading. The window's own close keeps ending such a session, since
   there the person closes everything.
-- `attached` counts every client that may type, so a window on another machine counts, as in the window's close.
+- `attached` counts every client that may type: a window on this PC, a window on another machine joined over ssh, and
+  `haetty attach`. A tailnet viewer that only looks is not counted: when nothing else shows the session, closing the tab
+  asks and ends it, as before.
 - A session whose program has ended but which another window still shows is detached too.
 
 ## Checks
@@ -49,6 +51,12 @@ Windows, on `main` `0af678ca`'s code:
   here still asks. Two runs before it stopped at 25 passed, 1 failed: the last key of the case closes the window, and
   the key helper counted that as an error; the case now looks whether the window is gone.
 - Text grids: no scene shows the new sentence, and no reference frame was written or changed.
+
+Known, and left as it is:
+
+- Who presses Ctrl+Shift+W twice by habit closes the shared tab with the first press; the second goes to the next tab,
+  which then shows its "again closes" question.
+- While the daemon does not answer, a press waits up to 5 s for the session list, and then the tab asks as before.
 
 Not run:
 
