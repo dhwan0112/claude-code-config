@@ -34,8 +34,19 @@ Mine:
 ## For the person
 
 - DESIGN §2.1 needs a paragraph for the line; the file is protected and was not touched.
-- The scene `panel-view-error`, in three themes, has no stored picture, so `reference_frames` fails on Linux by that name
-  until the person approves one.
+- The scene `panel-view-error`, in three themes, has no stored picture, so two tests fail on Linux by its names:
+  `reference_frames`, until the person approves the pictures, and `every_scene_has_a_windows_frame_or_a_line_in_pw`,
+  which passes once the three names are in HANDOFF's PW list (they are, since the commit after `4a57d425`). The second
+  test is for Unix only, so the run on Windows below could not show it.
+- Lines that `main` only logged now hide the view and end a program that runs in the panel: a wrong `fps`, `hidden` or
+  `title` or an unknown key beside a good `command`; a relative `file`; a wrong line for a built-in view; a key on two
+  lines of which one is good. A view that uses a key of a newer version shows the error after a return to an older one.
+  Whether such a mistake hides the view or only adds the dim line above its content is the person's choice.
+
+## Known
+
+- In a low window the palette's list of mistakes is cut without a mark such as `+N`. Found by reading.
+- A wrong `fps` in a view that has no `fps` is named as a wrong number first, not as a key that is not for that view.
 
 ## Checks
 
