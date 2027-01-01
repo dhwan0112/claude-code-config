@@ -552,7 +552,7 @@ try {
 
     Remove-Item -Recurse -Force "$W\state\tabs" -ErrorAction SilentlyContinue
     New-Item -ItemType Directory -Force "$W\state\tabs" | Out-Null
-    Write-Lf "$W\cfg\config" "restore-tabs = true`nsidebar = hide`nobserve-new-tabs = true`nnew-tab-program = cmd.exe`npane-min-cols = 80`n"
+    Write-Lf "$W\cfg\config" "restore-tabs = true`nsidebar = hide`nobserve-new-tabs = true`nnew-tab-program = cmd.exe`npane-min-cols = 80`ndiff-dock = auto`n"
     Write-Lf $last ("# panes.ps1`n#layout cols=0,1 rows=0,0.5,1 cells=0,0,1,1;0,1,1,2 focus=0`n" + (Pane-Row "r0" 0 $true) + "`n" + (Pane-Row "r1" 1 $true) + "`n")
     $lE = (Log-Lines).Count
     Start-PaneGui @("--cols", "200", "--rows", "30", "--start-folder", "launch")
@@ -567,13 +567,16 @@ try {
     if ($rzE -eq 0) { Ok "(E) no resize line on the rows-split restore" } else { Bad "(E) resizes" "$rzE lines" }
     if (@($tailE | Where-Object { $_.Contains("panes: restoring 2 panes, focus 1") }).Count -ge 1) { Ok "(E) the GUI restored the rows split with the focus on pane 1" } else { Bad "(E) log" (($tailE | Where-Object { $_.Contains("panes:") } | Select-Object -Last 2) -join " | ") }
     $r0 = if ($sR0) { [string]$sR0.id } else { "" }; $r1 = if ($sR1) { [string]$sR1.id } else { "" }
+    Remove-Item -LiteralPath "$W\ask" -Force -ErrorAction SilentlyContinue
+    Typ "claude"; K "enter" 2000
+    if (Wait-For 10 { (Field-Of $r0 "claude_session") -eq $SID }) { Ok "(G) setup: a fake Claude Code tab in the focused pane" } else { Bad "(G) claude tab" "'$(Field-Of $r0 'claude_session')'" }
     K "ctrl+shift+d" 1000
     $docked = Wait-For 10 { $n = [int](Field-Of $r0 "cols"); $n -ge 80 -and $n -le ($cc - 100) }
     $alive = -not $script:Gui.HasExited
     if ($docked -and $alive) { Ok "(G) the diff docked in the focused pane of a split: the program beside it has $(Field-Of $r0 'cols') of $cc columns, the window answers" } else { Bad "(G) docked" "$(Grid-Of $r0), window alive: $alive" }
     if ([int](Field-Of $r1 "cols") -eq $cc) { Ok "(G) the other pane keeps its $cc columns" } else { Bad "(G) other pane" (Grid-Of $r1) }
     K "ctrl+shift+d" 1000
-    if (Wait-For 10 { [int](Field-Of $r0 "cols") -eq $cc }) { Ok "(G) the diff closed: the pane's program has $cc columns again" } else { Bad "(G) closed" (Grid-Of $r0) }
+    if ($docked -and (Wait-For 10 { [int](Field-Of $r0 "cols") -eq $cc })) { Ok "(G) the diff closed: the pane's program has $cc columns again" } else { Bad "(G) closed" (Grid-Of $r0) }
     Stop-Both
 
     Remove-Item -Recurse -Force "$W\state\tabs" -ErrorAction SilentlyContinue
