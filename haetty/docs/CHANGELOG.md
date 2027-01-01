@@ -1,6 +1,6 @@
 # Changelog
 
-## After 0.13.0, not on `main` yet: the old window after Restart now
+## After 0.13.0, on `main`, not released: the old window after Restart now
 
 **Fixed: after "Restart now" the old window stayed on the screen, frozen, until its process ended**: about 10 seconds
 alone and then about 20 seconds beside the new window. It now goes at once. The new window comes as late as before,
@@ -9,13 +9,13 @@ the window at once too. On Windows haetty also lets the new window come to the f
 in the meantime. Seen in a real window before the fix; the fix itself is not yet seen in one. Record
 `docs/history/2027-01-01-close-hides-window.md`.
 
-## After 0.13.0, on `local/2026-12-31-link-end`, not on `main`: a remote connection's ssh is ended by its process, not its number
+## After 0.13.0, on `main`, not released: a remote connection's ssh is ended by its process, not its number
 
 **Fixed (Linux, macOS):** when a remote connection failed or was lost, haetty sent an end signal to the number of its ssh
 after that ssh had ended and been waited for. Another program could have that number by then. haetty now ends the
 process it holds, and does nothing when it has ended. Found by reading; no case of it is known.
 
-## After 0.13.0, on `local/2026-12-31-add-server-paste`, not on `main`: "Add a server" waits for the shell's prompt (Linux)
+## After 0.13.0, on `main`, not released: "Add a server" waits for the shell's prompt (Linux)
 
 **Fixed (Linux):** "Add a server…" typed its command as soon as the tab was open. When zsh then showed its first-run
 screen (a home without a `.zshrc`, and `claude-integration` or `shell-integration` off, or a shell with arguments), that
@@ -26,7 +26,7 @@ within the 5 seconds and the command is typed. Other shells, and Windows, are as
 **Known:** in a bash with `set enable-bracketed-paste off` in `.inputrc`, the command is typed 5 seconds later than
 before, since that bash never tells its prompt.
 
-## After 0.13.0, not on `main` yet: a long copy in a remote tab, and tabs of two hosts
+## After 0.13.0, on `main`, not released: a long copy in a remote tab, and tabs of two hosts
 
 **Fixed: in a remote tab a selection longer than the screen was not copied** (found by reading): the rows beyond the
 screen were asked of this computer's daemon, which does not have that session. They now come from the tab's own host.
@@ -40,7 +40,7 @@ computer is open under two host names): a selection in the second tab was treate
 for one tab went to the other, and a click on a worker in the sidebar opened the first. The Connections screen also took
 an answer from another host when only the folder had the same name. Record `docs/history/2026-12-31-tab-by-host.md`.
 
-## After 0.13.0, on `windows/2026-12-31-git-autocrlf`, not on `main`: the Git screen with `core.autocrlf=true`
+## After 0.13.0, on `main`, not released: the Git screen with `core.autocrlf=true`
 
 Git for Windows sets `core.autocrlf=true` unless you choose otherwise when you install it. With it:
 
@@ -51,7 +51,7 @@ Git for Windows sets `core.autocrlf=true` unless you choose otherwise when you i
 - **Fixed:** a merge, a rebase or another git command that is refused shows git's reason. If git first warned about line
   ends ("LF will be replaced by CRLF"), only that warning was shown.
 
-## After 0.13.0, on `local/2026-12-31-no-viewer-box`, not on `main`: a command that nobody can see ends without a message box (Windows)
+## After 0.13.0, on `main`, not released: a command that nobody can see ends without a message box (Windows)
 
 **Fixed, Windows release builds:** a haetty command without a console and with no output redirected shows what it has to
 say in a message box. In a scheduled task that runs whether you are logged on or not, or in a service, nobody can see or
@@ -59,7 +59,7 @@ close that box, and the command never ended, not even after a success. It now en
 file says so if `HAETTY_LOG_FILE` names one. A task that runs only when you are logged on still shows the box; redirect
 its output to a file to avoid it. Tested on a hidden window station, not with a real task or service.
 
-## After 0.13.0, on `windows/2026-12-31-ssh-no-terminal`, not on `main`: an ssh that cannot ask ends with the reason (Windows)
+## After 0.13.0, on `main`, not released: an ssh that cannot ask ends with the reason (Windows)
 
 **Fixed, Windows:** `haetty task new`, `handoff` and `wait worker` with `--host`, started where no terminal is (a hook,
 an MCP server, Claude Code's tools, a brief through a pipe), waited for ever when `ssh` wanted a password, a passphrase
@@ -76,7 +76,7 @@ waited for ever before. A remote link that stops at the host key says "the host 
 host key is not the known one, or not known yet" (also on Linux; nothing else changes there). A changed key was named
 like an unknown one before.
 
-## After 0.13.0, on `windows/2026-12-31-startup-tabset`, not released: a start that stops midway keeps the tab set
+## After 0.13.0, on `main`, not released: a start that stops midway keeps the tab set
 
 **Fixed: a window whose start ended after some of its tabs came back with only those tabs, and the start after that
 had no copy of the others** (record `docs/history/2026-12-31-startup-tabset.md`). In 0.11.0, 0.12.2 and 0.13.0 too.
@@ -120,7 +120,7 @@ No protocol change; the files of a tab set are as they were.
   screen; the reason is in the log. The next start has the whole set.
 - Not checked: Linux (the code is shared; no Linux run), a remote row, a saved window that does not start.
 
-## After 0.13.0, on `windows/2026-12-31-start-by-word`, not released: a word that is no program does not roll an update back
+## After 0.13.0, on `main`, not released: a word that is no program does not roll an update back
 
 **Fixed: a call like `haetty list --help` in the first 20 seconds after an update made the next start go back to the
 version before** (record `docs/history/2026-12-31-start-by-word.md`). No protocol change. The command line changes
@@ -187,7 +187,7 @@ in three places, the first three points:
   of this change.
 - A new version that cannot start a program which does exist is rolled back as before, however it is started.
 
-## After 0.13.0, on `windows/2026-12-31-late-created`, not released: no session left behind by a late answer
+## After 0.13.0, on `main`, not released: no session left behind by a late answer
 
 **Fixed: a tab that could not be opened in 10 s could leave its session running with no tab** (record
 `docs/history/2026-12-31-late-created.md`). No protocol change.
@@ -233,7 +233,7 @@ No protocol change, no screen, no new crate in the binary. Records `docs/history
 - Known problems: tested with a fake tailscaled and a fake `schtasks` only; the real ones are the person's checks, listed
   in the second record. A dev instance's task starts through `cmd.exe`, which may flash a console.
 
-## After 0.13.0, not on `main` yet: a remote tab whose program ended
+## After 0.13.0, on `main`, not released: a remote tab whose program ended
 
 **Fixed: when a remote tab's program ended with exit code 255, Enter opened a shell on this computer in its place, so
 what you typed next ran here.** 255 is now an end like any other code: the tab stays with `[exited 255]`, or, when it is
@@ -252,7 +252,7 @@ now says `HOST: no answer to the session list · Enter to retry`.
 is gone from the host's list before the connection is back (haetty opened a window on that host, or its daemon or the
 machine started again). Record `docs/history/2026-12-31-reconnect-host.md`.
 
-## After 0.13.0, on `local/2026-12-31-console-prompts`, not on `main`: commands that ask are answered on Windows
+## After 0.13.0, on `main`, not released: commands that ask are answered on Windows
 
 **Fixed, Windows release builds:** `haetty remote install`, `haetty tailnet allow` and `deny` show their plan and take
 the Enter in the shell of a haetty tab; there they were always cancelled. Started from a PowerShell or cmd outside
@@ -299,7 +299,7 @@ an editor, was not touched, and neither was Git Bash, which switches it off for 
 - Known: haetty has no key that sends Ctrl+Break to a tab.
 - Record `docs/history/2026-12-31-tab-ctrl-c.md`.
 
-## After 0.13.0, on `windows/2026-12-31-update-layout`, not on `main` yet: old versions are removed only when nothing runs them
+## After 0.13.0, on `main`, not released: old versions are removed only when nothing runs them
 
 **Fixed: three gaps in how an update switches and removes version folders** (item 139, found by reading; in 0.13.0 and
 before). Installs with version folders only. Record `docs/history/2026-12-31-update-layout.md`.
