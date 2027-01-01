@@ -1196,7 +1196,9 @@ the YubiKey's PIN and touch. Nothing is filled yet: KC2 and KC4 do that.
 - `auth.rs`: the `Authenticator` trait (make a credential, derive the 32-byte value for a salt) and `Cancel`.
   `platform()` gives the Windows backend, or `Unavailable` elsewhere, which the panel shows as "not on this system
   yet". The `Fake` exists only in tests.
-- `webauthn.rs` (Windows): `webauthn.dll` through `windows-sys`.
+- `webauthn.rs` (Windows): `webauthn.dll`, loaded at run time from System32 only (`LoadLibraryExW`, its eight
+  entries by name; the types come from `windows-sys`). `haetty.exe` does not import the library, so it starts on a
+  Windows without it, and `available()` is then false.
   - MakeCredential: non-discoverable, user verification required, the `hmac-secret` extension.
   - GetAssertion: options version 6, because version 5 drops the salt (KC0). The salt goes in
     `pHmacSecretSaltValues.pGlobalHmacSalt` and Windows hashes it as a PRF input, as in KC0's proven runs. The

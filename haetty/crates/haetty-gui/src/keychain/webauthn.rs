@@ -1,10 +1,12 @@
 use std::ffi::c_void;
 use std::ptr::{null, null_mut};
+use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
-use windows_sys::core::GUID;
-use windows_sys::Win32::Foundation::HWND;
+use windows_sys::core::{GUID, HRESULT, PCWSTR};
+use windows_sys::Win32::Foundation::{HMODULE, HWND};
 use windows_sys::Win32::Networking::WindowsWebServices::*;
+use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryExW, LOAD_LIBRARY_SEARCH_SYSTEM32};
 
 use super::auth::{AuthError, Authenticator, Cancel};
 use super::Secret;
@@ -20,8 +22,68 @@ const BUSY: i32 = 0x800706FFu32 as i32;
 const CANCELLED: i32 = 0x800704C7u32 as i32;
 const USER_CANCELLED: i32 = 0x80090036u32 as i32;
 const BUSY_WAIT: Duration = Duration::from_secs(3);
+const LIBRARY: &str = "webauthn.dll";
+const ABSENT: &str = "this Windows has no WebAuthn";
 
 pub struct WebAuthn;
+
+struct Api {
+    version: unsafe extern "system" fn() -> u32,
+    cancellation_id: unsafe extern "system" fn(*mut GUID) -> HRESULT,
+    cancel: unsafe extern "system" fn(*const GUID) -> HRESULT,
+    error_name: unsafe extern "system" fn(HRESULT) -> PCWSTR,
+    make: unsafe extern "system" fn(
+        HWND,
+        *const WEBAUTHN_RP_ENTITY_INFORMATION,
+        *const WEBAUTHN_USER_ENTITY_INFORMATION,
+        *const WEBAUTHN_COSE_CREDENTIAL_PARAMETERS,
+        *const WEBAUTHN_CLIENT_DATA,
+        *const WEBAUTHN_AUTHENTICATOR_MAKE_CREDENTIAL_OPTIONS,
+        *mut *mut WEBAUTHN_CREDENTIAL_ATTESTATION,
+    ) -> HRESULT,
+    free_attestation: unsafe extern "system" fn(*const WEBAUTHN_CREDENTIAL_ATTESTATION),
+    assertion: unsafe extern "system" fn(
+        HWND,
+        PCWSTR,
+        *const WEBAUTHN_CLIENT_DATA,
+        *const WEBAUTHN_AUTHENTICATOR_GET_ASSERTION_OPTIONS,
+        *mut *mut WEBAUTHN_ASSERTION,
+    ) -> HRESULT,
+    free_assertion: unsafe extern "system" fn(*const WEBAUTHN_ASSERTION),
+}
+
+unsafe fn entry<F: Copy>(module: HMODULE, name: &[u8]) -> Option<F> {
+    assert!(name.ends_with(&[0]) && std::mem::size_of::<F>() == std::mem::size_of::<usize>());
+    let found = GetProcAddress(module, name.as_ptr())?;
+    Some(std::mem::transmute_copy(&found))
+}
+
+impl Api {
+    fn load(library: &str) -> Option<Api> {
+        let name = wide(library);
+        let module = unsafe { LoadLibraryExW(name.as_ptr(), null_mut(), LOAD_LIBRARY_SEARCH_SYSTEM32) };
+        if module.is_null() {
+            return None;
+        }
+        unsafe {
+            Some(Api {
+                version: entry(module, b"WebAuthNGetApiVersionNumber\0")?,
+                cancellation_id: entry(module, b"WebAuthNGetCancellationId\0")?,
+                cancel: entry(module, b"WebAuthNCancelCurrentOperation\0")?,
+                error_name: entry(module, b"WebAuthNGetErrorName\0")?,
+                make: entry(module, b"WebAuthNAuthenticatorMakeCredential\0")?,
+                free_attestation: entry(module, b"WebAuthNFreeCredentialAttestation\0")?,
+                assertion: entry(module, b"WebAuthNAuthenticatorGetAssertion\0")?,
+                free_assertion: entry(module, b"WebAuthNFreeAssertion\0")?,
+            })
+        }
+    }
+}
+
+fn api() -> Option<&'static Api> {
+    static API: OnceLock<Option<Api>> = OnceLock::new();
+    API.get_or_init(|| Api::load(LIBRARY)).as_ref()
+}
 
 fn guid(b: &[u8; 16]) -> GUID {
     GUID {
@@ -43,8 +105,10 @@ fn guid_bytes(g: &GUID) -> [u8; 16] {
 
 pub(super) fn cancel_operation(id: &[u8; 16]) {
     let g = guid(id);
-    unsafe {
-        WebAuthNCancelCurrentOperation(&g);
+    if let Some(api) = api() {
+        unsafe {
+            (api.cancel)(&g);
+        }
     }
 }
 
@@ -53,7 +117,10 @@ fn wide(s: &str) -> Vec<u16> {
 }
 
 fn error_name(hr: i32) -> String {
-    let p = unsafe { WebAuthNGetErrorName(hr) };
+    let Some(api) = api() else {
+        return String::new();
+    };
+    let p = unsafe { (api.error_name)(hr) };
     if p.is_null() {
         return String::new();
     }
@@ -74,19 +141,21 @@ fn error(hr: i32) -> AuthError {
 }
 
 struct Call<'a> {
+    api: &'static Api,
     cancel: &'a Cancel,
     id: GUID,
 }
 
 impl<'a> Call<'a> {
     fn begin(cancel: &'a Cancel) -> Result<Call<'a>, AuthError> {
+        let api = api().ok_or_else(|| AuthError::Failed(ABSENT.into()))?;
         let mut id = GUID { data1: 0, data2: 0, data3: 0, data4: [0; 8] };
-        let hr = unsafe { WebAuthNGetCancellationId(&mut id) };
+        let hr = unsafe { (api.cancellation_id)(&mut id) };
         if hr != 0 {
             return Err(error(hr));
         }
         *cancel.id.lock().unwrap_or_else(|e| e.into_inner()) = Some(guid_bytes(&id));
-        let call = Call { cancel, id };
+        let call = Call { api, cancel, id };
         if cancel.is_cancelled() {
             return Err(AuthError::Refused);
         }
@@ -125,11 +194,12 @@ fn client_data(kind: &str) -> Vec<u8> {
 
 impl Authenticator for WebAuthn {
     fn available(&self) -> bool {
-        unsafe { WebAuthNGetApiVersionNumber() >= 4 }
+        api().is_some_and(|api| unsafe { (api.version)() } >= 4)
     }
 
     fn make(&mut self, hwnd: isize, cancel: &Cancel) -> Result<Vec<u8>, AuthError> {
         let call = Call::begin(cancel)?;
+        let api = call.api;
         let mut cancel_id = call.id;
         let rp_id = wide(RP_ID);
         let rp_name = wide(RP_NAME);
@@ -179,12 +249,10 @@ impl Authenticator for WebAuthn {
         opts.dwAttestationConveyancePreference = WEBAUTHN_ATTESTATION_CONVEYANCE_PREFERENCE_NONE;
         opts.pCancellationId = &mut cancel_id;
         let mut att: *mut WEBAUTHN_CREDENTIAL_ATTESTATION = null_mut();
-        let hr = call.run(|| unsafe {
-            WebAuthNAuthenticatorMakeCredential(hwnd as HWND, &rp, &user, &params, &client, &opts, &mut att)
-        });
+        let hr = call.run(|| unsafe { (api.make)(hwnd as HWND, &rp, &user, &params, &client, &opts, &mut att) });
         if hr != 0 {
             if !att.is_null() {
-                unsafe { WebAuthNFreeCredentialAttestation(att) };
+                unsafe { (api.free_attestation)(att) };
             }
             return Err(error(hr));
         }
@@ -216,7 +284,7 @@ impl Authenticator for WebAuthn {
                     hmac = *(e.pvExtension as *const i32) != 0;
                 }
             }
-            WebAuthNFreeCredentialAttestation(att);
+            (api.free_attestation)(att);
             (id, hmac)
         };
         if !hmac {
@@ -230,6 +298,7 @@ impl Authenticator for WebAuthn {
 
     fn derive(&mut self, cred: &[u8], salt: &[u8; 32], hwnd: isize, cancel: &Cancel) -> Result<Secret, AuthError> {
         let call = Call::begin(cancel)?;
+        let api = call.api;
         let mut cancel_id = call.id;
         let rp_id = wide(RP_ID);
         let mut cred_id = cred.to_vec();
@@ -267,12 +336,10 @@ impl Authenticator for WebAuthn {
         opts.pHmacSecretSaltValues = &mut values;
         opts.pCancellationId = &mut cancel_id;
         let mut out: *mut WEBAUTHN_ASSERTION = null_mut();
-        let hr = call.run(|| unsafe {
-            WebAuthNAuthenticatorGetAssertion(hwnd as HWND, rp_id.as_ptr(), &client, &opts, &mut out)
-        });
+        let hr = call.run(|| unsafe { (api.assertion)(hwnd as HWND, rp_id.as_ptr(), &client, &opts, &mut out) });
         if hr != 0 {
             if !out.is_null() {
-                unsafe { WebAuthNFreeAssertion(out) };
+                unsafe { (api.free_assertion)(out) };
             }
             return Err(error(hr));
         }
@@ -292,7 +359,7 @@ impl Authenticator for WebAuthn {
                     std::ptr::write_bytes(h.pbSecond, 0, h.cbSecond as usize);
                 }
             }
-            WebAuthNFreeAssertion(out);
+            (api.free_assertion)(out);
             value
         };
         value.ok_or(AuthError::NoHmacSecret)
@@ -308,5 +375,11 @@ mod tests {
         let g = GUID { data1: 0x0123_4567, data2: 0x89ab, data3: 0xcdef, data4: [1, 2, 3, 4, 5, 6, 7, 8] };
         let back = guid(&guid_bytes(&g));
         assert_eq!((back.data1, back.data2, back.data3, back.data4), (g.data1, g.data2, g.data3, g.data4));
+    }
+
+    #[test]
+    fn a_windows_without_the_library_has_no_webauthn_and_this_one_has_every_entry() {
+        assert!(Api::load("haetty-no-such-library.dll").is_none());
+        assert!(Api::load(LIBRARY).is_some());
     }
 }

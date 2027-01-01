@@ -116,6 +116,9 @@ the person 2026-12-26).
   security window.
 - Nothing is filled into sudo or ssh yet; that comes in KC2 and KC4.
 - On Linux and the Mac the row says "not on this system yet".
+- The store needs Windows' WebAuthn (`webauthn.dll`, loaded at run time from System32 only). Where it is missing,
+  the store says that it is not available on this system, and everything else works. Not run on Windows 10 1809.
+  Record `docs/history/2027-01-01-webauthn-late-load.md`.
 
 **New, Windows only: `haetty sudo`, which asks and does not run yet**
 (design/22, stage KC2, the person 2026-12-27; protocol 41).
