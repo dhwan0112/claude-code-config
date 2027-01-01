@@ -123,6 +123,7 @@ pub fn state_of(s: Option<&SessionInfo>, asked: bool) -> State {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Row {
+    pub id: String,
     pub session: String,
     pub task: String,
     pub title: String,
@@ -133,11 +134,27 @@ pub struct Row {
     pub summary: String,
     pub observable: bool,
     pub program: String,
+    pub queue: String,
+    pub hint: String,
 }
 
 impl Row {
+    pub fn waiting(&self) -> bool {
+        self.state.waiting() || !self.queue.is_empty()
+    }
+
+    fn word(&self) -> &str {
+        if self.id.is_empty() {
+            self.state.word()
+        } else {
+            "queue"
+        }
+    }
+
     pub fn id(&self) -> String {
-        if self.task.is_empty() {
+        if !self.id.is_empty() {
+            self.id.clone()
+        } else if self.task.is_empty() {
             self.session.clone()
         } else {
             format!("task:{}", self.task)
@@ -146,6 +163,7 @@ impl Row {
 
     pub fn tab(session: &str, title: &str, state: State, cwd: &str) -> Row {
         Row {
+            id: String::new(),
             session: session.into(),
             task: String::new(),
             title: title.into(),
@@ -156,6 +174,8 @@ impl Row {
             summary: String::new(),
             observable: true,
             program: String::new(),
+            queue: String::new(),
+            hint: String::new(),
         }
     }
 }
@@ -209,6 +229,7 @@ fn make(s: Option<&SessionInfo>, t: Option<&Task>, asks: &HashMap<String, String
         _ => String::new(),
     };
     Row {
+        id: String::new(),
         session: s.map(|s| s.id.clone()).unwrap_or_default(),
         task: t.map(|t| t.id.clone()).unwrap_or_default(),
         title,
@@ -223,6 +244,8 @@ fn make(s: Option<&SessionInfo>, t: Option<&Task>, asks: &HashMap<String, String
             .and_then(|s| s.program_mark)
             .map(|m| m.program.name().to_string())
             .unwrap_or_default(),
+        queue: String::new(),
+        hint: String::new(),
     }
 }
 
@@ -239,8 +262,12 @@ pub fn rows(sessions: &[SessionInfo], tasks: &[Task], asks: &HashMap<String, Str
     for s in sessions.iter().filter(|s| !used.contains(&s.id) && s.state == SessionState::Running && is_claude(s)) {
         out.push(make(Some(s), None, asks));
     }
-    out.sort_by(|a, b| a.state.cmp(&b.state).then_with(|| a.title.cmp(&b.title)).then_with(|| a.id().cmp(&b.id())));
+    sort(&mut out);
     out
+}
+
+pub fn sort(rows: &mut [Row]) {
+    rows.sort_by(|a, b| (!a.waiting(), a.state, &a.title, a.id()).cmp(&(!b.waiting(), b.state, &b.title, b.id())));
 }
 
 pub fn observable_only(mut rows: Vec<Row>) -> Vec<Row> {
@@ -362,7 +389,7 @@ fn opt_json(v: Option<&str>) -> String {
 pub fn waiting(machines: &[Machine]) -> Vec<(usize, usize)> {
     let mut out = vec![];
     for (mi, m) in machines.iter().enumerate().filter(|(_, m)| m.link.live()) {
-        for (ri, _) in m.rows.iter().enumerate().filter(|(_, r)| r.state.waiting()) {
+        for (ri, _) in m.rows.iter().enumerate().filter(|(_, r)| r.waiting()) {
             out.push((mi, ri));
         }
     }
@@ -437,6 +464,7 @@ pub fn from_file(text: &str, now: Option<u64>) -> Option<Machine> {
         .iter()
         .filter_map(|r| {
             Some(Row {
+                id: String::new(),
                 session: text(r, "session"),
                 task: text(r, "task"),
                 title: text(r, "title"),
@@ -447,6 +475,8 @@ pub fn from_file(text: &str, now: Option<u64>) -> Option<Machine> {
                 summary: String::new(),
                 observable: true,
                 program: text(r, "program"),
+                queue: String::new(),
+                hint: String::new(),
             })
         })
         .collect();
@@ -463,6 +493,7 @@ pub struct Target {
     pub host: Option<String>,
     pub session: String,
     pub task: String,
+    pub hint: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -641,7 +672,9 @@ impl FleetView {
                 let (mi, ri) = *w.get(self.wait_at)?;
                 self.target_at(mi, ri)
             }
-            Sel::Head(h) => Some(Target { host: h.clone(), session: String::new(), task: String::new() }),
+            Sel::Head(h) => {
+                Some(Target { host: h.clone(), session: String::new(), task: String::new(), hint: String::new() })
+            }
             Sel::Row(h, id) => {
                 let m = self.machines.iter().find(|m| m.host == *h)?;
                 let ri = m.rows.iter().position(|r| r.id() == *id)?;
@@ -653,7 +686,7 @@ impl FleetView {
     fn target_at(&self, mi: usize, ri: usize) -> Option<Target> {
         let m = self.machines.get(mi)?;
         let r = m.rows.get(ri)?;
-        Some(Target { host: m.host.clone(), session: r.session.clone(), task: r.task.clone() })
+        Some(Target { host: m.host.clone(), session: r.session.clone(), task: r.task.clone(), hint: r.hint.clone() })
     }
 
     pub fn key(&mut self, key: &str, rows: usize) -> Key {
@@ -712,6 +745,7 @@ impl FleetView {
         match row {
             Some(r) if !r.summary.is_empty() => r.summary.clone(),
             Some(r) if !r.question.is_empty() => format!("asks: {}", r.question),
+            Some(r) if !r.hint.is_empty() => r.hint.clone(),
             Some(_) => "no summary is kept for this row".into(),
             None => "select a session or worker first".into(),
         }
@@ -827,7 +861,13 @@ impl FleetView {
         let Some((mi, ri)) = w.get(self.wait_at).copied() else { return "Waiting for you · nothing".into() };
         let (m, r) = (&self.machines[mi], &self.machines[mi].rows[ri]);
         let more = if w.len() > 1 { format!(" · w: next ({}/{})", self.wait_at + 1, w.len()) } else { String::new() };
-        format!("Waiting for you · {} · {}: {} ({}){more}", w.len(), m.name, r.title, r.state.word())
+        format!(
+            "Waiting for you · {} · {}: {} ({}){more}",
+            w.len(),
+            m.name,
+            r.title,
+            if r.queue.is_empty() { r.state.word() } else { &r.queue }
+        )
     }
 
     fn head_parts(&self, mi: usize) -> (String, Option<String>) {
@@ -836,7 +876,10 @@ impl FleetView {
     }
 
     fn row_text(&self, m: &Machine, r: &Row) -> String {
-        let mut t = format!("  {} {:<WORD_W$} {}", r.state.glyph(), r.state.word(), r.title);
+        let mut t = format!("  {} {:<WORD_W$} {}", r.state.glyph(), r.word(), r.title);
+        if !r.queue.is_empty() && r.queue != r.state.word() {
+            t.push_str(&format!(" · {}", r.queue));
+        }
         if !r.program.is_empty() {
             t.push_str(&format!(" · {}", r.program));
         }
@@ -930,9 +973,9 @@ impl FleetView {
             let (fg, bold) = match l {
                 Line::Head(_) => (g.strong, true),
                 Line::Waiting => (if waiting(&self.machines).is_empty() { g.dim } else { g.strong }, true),
+                Line::Row(mi, ri) if self.machines[*mi].rows[*ri].waiting() => (g.strong, sel),
                 Line::Row(mi, ri) => match self.machines[*mi].rows[*ri].state {
                     State::Ended => (g.dim, sel),
-                    s if s.waiting() => (g.strong, sel),
                     _ => (if sel { g.strong } else { g.normal }, sel),
                 },
                 _ => (g.dim, false),
@@ -1213,12 +1256,20 @@ mod tests {
         let line = &v.list()[0];
         assert!(line.starts_with("Waiting for you · 2 · this machine: tab a1 (asks you)"), "{line}");
         assert_eq!(v.selected(), &Sel::Waiting);
-        assert_eq!(v.key("enter", 20), Key::Go(Target { host: None, session: "a1".into(), task: String::new() }));
+        assert_eq!(
+            v.key("enter", 20),
+            Key::Go(Target { host: None, session: "a1".into(), task: String::new(), hint: String::new() })
+        );
         v.key("w", 20);
         assert!(v.list()[0].contains("pauli: tab b2 (needs review) · w: next (2/2)"), "{}", v.list()[0]);
         assert_eq!(
             v.key("enter", 20),
-            Key::Go(Target { host: Some("kim@pauli".into()), session: "b2".into(), task: String::new() })
+            Key::Go(Target {
+                host: Some("kim@pauli".into()),
+                session: "b2".into(),
+                task: String::new(),
+                hint: String::new()
+            })
         );
         v.key("w", 20);
         assert!(v.list()[0].contains("this machine: tab a1"));
@@ -1283,7 +1334,12 @@ mod tests {
         assert!(v.list().iter().any(|l| l.contains("nothing listed; it is not connected")));
         assert_eq!(
             v.key("enter", 20),
-            Key::Go(Target { host: Some("kim@pauli".into()), session: String::new(), task: String::new() })
+            Key::Go(Target {
+                host: Some("kim@pauli".into()),
+                session: String::new(),
+                task: String::new(),
+                hint: String::new()
+            })
         );
         assert_eq!(v.key("escape", 20), Key::Close);
     }

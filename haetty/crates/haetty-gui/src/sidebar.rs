@@ -74,6 +74,7 @@ pub enum Hit {
     Processes,
     Panel,
     Step(String),
+    Queue(String),
 }
 
 #[derive(Clone, Debug, Default)]
@@ -89,6 +90,7 @@ pub struct WorkerRow {
     pub host: Option<String>,
     pub at: Option<String>,
     pub held: Option<(String, String)>,
+    pub queue: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -336,7 +338,7 @@ pub fn draw_with(
     }
     if on(Section::Workers) && !m.workers.is_empty() {
         o.gap_for_title();
-        section_title(&mut o, Section::Workers, &format!("{} task(s)", m.workers.len()), folded(Section::Workers));
+        section_title(&mut o, Section::Workers, &workers_count(m.workers), folded(Section::Workers));
         if !folded(Section::Workers) {
             for wr in m.workers {
                 let n = match (&wr.host, wr.agents) {
@@ -356,7 +358,10 @@ pub fn draw_with(
                     0,
                     &left,
                     Some((&n, g.dim)),
-                    Some(Hit::Worker(WorkerAt::new(wr.at.clone(), wr.session.clone()))),
+                    Some(match &wr.queue {
+                        Some(hint) => Hit::Queue(hint.clone()),
+                        None => Hit::Worker(WorkerAt::new(wr.at.clone(), wr.session.clone())),
+                    }),
                 );
                 if let Some(q) = &wr.question {
                     let hit = Some(Hit::Answer(wr.session.clone()));
@@ -682,6 +687,16 @@ fn shell_lead(o: &mut Out, m: &Model) {
     if m.proxy_missing {
         o.gap();
         o.line(0, &[("claude: haetty-headless.exe is missing", g.dim, false)], None, None);
+    }
+}
+
+fn workers_count(rows: &[WorkerRow]) -> String {
+    let queued = rows.iter().filter(|r| r.queue.is_some()).count();
+    let tasks = format!("{} task(s)", rows.len() - queued);
+    match (rows.len() - queued, queued) {
+        (_, 0) => tasks,
+        (0, q) => format!("{q} in the queue"),
+        (_, q) => format!("{tasks} +{q}"),
     }
 }
 
@@ -1288,6 +1303,26 @@ mod tests {
         };
         assert_eq!(log_text(&chose, 61_000), Some(("chose pauli: 1 worker, load 0.2".into(), "1m00".into())));
         assert_eq!(log_text(&LogEvent { kind: "correction".into(), ..e }, 61_000), None, "a candidate is a mark only");
+    }
+
+    #[test]
+    fn a_queue_line_is_no_task_and_a_click_on_it_gives_its_hint() {
+        let g = greys();
+        let task = WorkerRow { text: "… t6 Port · running".into(), session: "s6".into(), ..Default::default() };
+        let item = WorkerRow {
+            text: "◇ q5 ".into(),
+            held: Some(("waits for approval".into(), "Fix the parser".into())),
+            queue: Some("q5: approve it".into()),
+            ..Default::default()
+        };
+        let shown = |rows: &[WorkerRow]| draw(&Model { workers: rows, ..model(None, 62_000) }, 60, 30, g);
+        assert!(text(&shown(std::slice::from_ref(&task)).0).contains("Workers  1 task(s)"));
+        assert!(text(&shown(std::slice::from_ref(&item)).0).contains("Workers  1 in the queue"));
+        let (cells, hits) = shown(&[task, item]);
+        let all = text(&cells);
+        assert!(all.contains("Workers  1 task(s) +1"), "{all}");
+        assert!(all.contains("◇ q5 waits for approval · Fix the parser"), "{all}");
+        assert!(hits.iter().any(|(_, h)| *h == Hit::Queue("q5: approve it".into())));
     }
 
     #[test]

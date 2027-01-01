@@ -1263,6 +1263,29 @@ First start under the new name (haetty, formerly ccterm): when the old config fi
 - The answer is JSON: `id`, `branch`, `worktree`, `session`, `state` (always `held`), `by` and `start`, which says whether the person's window starts the worker at once (`mcp-task-start = at-once`) or why that is ignored (the worker command is not the plain `claude` or has a permission option: `tasks::at_once_allowed`).
 - A test checks that the source names no `ClientMsg`, `Role`, `Origin` or `StartHeld`.
 
+### `crates/haetty-gui/src/mcporch.rs`
+
+`haetty mcp --orch NAME` (stage OQ5, design/27 §27.4.5): `orch_list`, `orch_decisions` and `orch_wait`, present only after
+`enable(NAME)`. They read with `haetty_orch::peek`; with `orch = off` each answers `orchcli::OFF` before any file is
+opened.
+
+- `SHOWN` names the fields of an item that `orch_list` gives: those of `haetty orch list --json` without `brief`,
+  `brief_text` and `host`.
+- `orch_wait` uses `orchcli::wait_check`, as `haetty orch wait` does; its time is at most `mcp::MAX_WAIT`.
+- A test checks that the source names no writer of the queue and no client of the daemon.
+
+### `crates/haetty-gui/src/queueview.rs`
+
+What the window shows of the work queue (stages OQ3 and OQ6), read by `refresh` in the Workers refresh and, while it is
+open, by Fleet's. It opens the files only when `peek::mark` or the limits changed, and not at all with `orch = off`.
+
+- `worker_rows(tasks)`: a line for each item in `decide::list` that has no task in the list. `WorkerRow::queue` is the
+  text a click shows (`Hit::Queue`).
+- `word_of(task)`: the queue's word for a task's line, only for states a tab cannot know. An item and a task belong
+  together by the item's `task` and the title's `qN:`, since a task number can come again.
+- `fleet_rows(rows, tasks)`: marks the row of an item's task, or adds a row (`Row::id` `queue:qN`, or `queue:paused`);
+  `still_so` leaves out a word that the row's own state contradicts. `Row::waiting` is what Fleet counts and sorts by.
+
 ### `crates/haetty-gui/src/mouse_route.rs`
 
 Where a mouse button's release goes. The title bar's buttons come first, as their press does (`title_press` is the first check of a press after a tab grip, and a grip and a button are never armed together): an overlay open over the terminal (settings, diff, session browser, Hosts, Connections, Lessons, agent records, the palette) never keeps a title-bar button from acting.

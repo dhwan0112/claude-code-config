@@ -78,6 +78,7 @@ mod procview;
 mod profiles;
 mod programcolour;
 mod ps;
+mod queueview;
 #[cfg(test)]
 mod reftest;
 mod relay;

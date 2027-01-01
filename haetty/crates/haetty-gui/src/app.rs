@@ -658,6 +658,7 @@ struct Win {
     procs_last: std::collections::HashMap<String, (usize, u64)>,
     fleet_view: Option<crate::fleetview::FleetView>,
     fleet_local: Vec<SessionInfo>,
+    queue_view: crate::queueview::QueueView,
     fleet_last: std::collections::HashMap<String, app_fleet::Kept>,
     host_view: Option<crate::hostview::HostView>,
     devices: app_devices::Devices,
@@ -960,6 +961,7 @@ impl App {
             procs_last: std::collections::HashMap::new(),
             fleet_view: None,
             fleet_local: Vec::new(),
+            queue_view: Default::default(),
             fleet_last: std::collections::HashMap::new(),
             host_view: None,
             devices: app_devices::Devices::load(),
@@ -2016,6 +2018,9 @@ impl Win {
                     || detached.is_some_and(|s| s.attention == Attention::Ask);
                 let (glyph, name) = match (asks, detached) {
                     (true, _) => ("?", "asks"),
+                    (false, _) if self.queue_view.word_of(t).is_some() => {
+                        ("◇", self.queue_view.word_of(t).unwrap_or_default())
+                    }
                     (false, Some(_)) => (st.glyph(), "detached"),
                     (false, None) => (st.glyph(), st.name()),
                 };

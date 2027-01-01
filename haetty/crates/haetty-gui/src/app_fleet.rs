@@ -201,7 +201,8 @@ impl Win {
 
     fn fleet_machines(&mut self) -> Vec<Machine> {
         let asks: HashMap<String, String> = self.open_asks.iter().map(|(k, (_, q))| (k.clone(), q.clone())).collect();
-        let rows = fleetview::rows(&self.fleet_local, &self.tasks, &asks);
+        let mut rows = fleetview::rows(&self.fleet_local, &self.tasks, &asks);
+        self.queue_view.fleet_rows(&mut rows, &self.tasks);
         let marks = crate::dispatchstate::load();
         let mut out = vec![Machine::new(None, Link::Local, VERSION, rows)];
         let mut hosts: Vec<String> =
@@ -511,6 +512,7 @@ impl Win {
                     }
                     Err(e) => self.fleet_note(format!("not attached: {e}")),
                 },
+                None if !t.hint.is_empty() => self.fleet_note(t.hint),
                 None if t.session.is_empty() && t.task.is_empty() => {}
                 None if t.session.is_empty() => self.fleet_note("this task has no session yet".into()),
                 None => self.fleet_note("no tab and no running session to go to".into()),

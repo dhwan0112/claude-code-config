@@ -1,0 +1,48 @@
+# 2027-01-01: the work queue in the window and over MCP (reading)
+
+Branch `windows/2027-01-01-queue-views`, on `main` `0af678ca`. Design/27 stages OQ3, OQ5 and OQ6, the parts of waiting
+items 122, 124 and 127. No protocol change, no protected path, no reference frame.
+
+## Approved
+
+Starting the three items as recommended: the coordinator's item 206, and what the screens show: its item 212. The
+questions and answers are in the record `2027-01-01-north-star-sync.md` (branch `windows/2027-01-01-north-star-sync`).
+Not approved here: the merge, the DESIGN §2 text, the reference frames. The pictures are candidates.
+
+For the tools that write (not built yet) the coordinator took three choices on the narrower side: only a repository in
+`mcp-task-repos`, the brief as text and never as a path, at most 3 proposals of one NAME waiting. This is the
+coordinator's provisional choice, the narrower side, reported to the person; it is not the person's answer.
+
+## Reading without the lock
+
+`Cell::read` was made for a command: it makes the folder, waits up to 15 s for the lock, and the store under it moves a
+damaged snapshot aside. A window that looks every 2 s, or a tool from outside, must do none of that. `haetty_orch::peek`
+reads the two files as they are. A compaction replaces the snapshot and then empties the journal, so a reader between
+the two could miss ops; it compares time and size of both files before and after and takes the result only when they are
+equal. A test lets a reader run beside a writer that compacts after every write.
+
+## MCP: `haetty mcp --orch NAME`
+
+`orch_list`, `orch_decisions` and `orch_wait`. Choices the recommendation left open, as the plan proposed and the
+coordinator agreed: a brief's text and its file's path are not shown (the list names the fields it gives, so a new field
+of the command line does not appear by itself); the ssh rule of `--tasks` holds; with `orch = off` each tool refuses. One
+server takes `--tasks` or `--orch`, not both: the design does not say, and two servers can be registered.
+
+## The window
+
+- Workers: an item without a task gets a line only when it needs the person. The words come before the title, as in a
+  held worker's line, so that a title from outside cannot pass for them. A click shows the command to use.
+- A task's line takes a word of the queue only when the tab cannot know it (`start refused`, `lost`, `gave up`, `no turn
+  yet`). The plan said to take the queue's word always. Not done: the queue's state moves only while `haetty orch run`
+  runs, so an old `running` would hide what the tab says now.
+- Fleet: such an item, a paused queue and full slots are rows of this machine and count in "Waiting for you". An item
+  whose task has a row is that row and counts once. A word from the queue that the tab contradicts does not count: an
+  item `blocked` in the queue whose worker works again.
+- `haetty fleet`, its JSON and the MCP tool `fleet` are unchanged.
+- With `orch = off` no file of the queue is opened and both screens are as before.
+
+## Known
+
+- `orch = off` hides the queue in the window and over MCP although `haetty orch add` works then.
+- At the sidebar's narrow width the title of a queue line is cut whole.
+- The window learns of a change at its next look (2 s), not by an event.

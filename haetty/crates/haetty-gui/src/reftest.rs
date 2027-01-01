@@ -2149,6 +2149,96 @@ fn programs_parts(
 
 #[test]
 #[ignore]
+fn update_queue_dumps() {
+    use crate::fleetview::{FleetView, Link, Machine, Row, State};
+    use haetty_orch::model::Limits;
+    let Some(dir) = haetty_proto::product::env_os("LOOK_DIR").map(PathBuf::from) else { return };
+    let Ok(fonts) = Fonts::load(None) else { return };
+    let mut painter = Painter::new(fonts, PX);
+    let (queue, tasks) = crate::queueview::tests::sample();
+    let mut on = crate::queueview::QueueView::default();
+    on.take(&queue, &Limits::default());
+    let off = crate::queueview::QueueView::default();
+    let (cols, rows_n) = (100u16, 16u16);
+    for (theme_name, slug) in [("haetty classic", "haetty-classic"), ("IBM 5153 CGA", "ibm-5153-cga")] {
+        let t = Theme::builtin(theme_name).expect("built in");
+        let g = Greys::new(t.foreground, t.background, &t.palette);
+        painter.set_look(Look::of(&t));
+        for (name, view) in [("off", &off), ("on", &on)] {
+            let mut workers: Vec<crate::sidebar::WorkerRow> = tasks
+                .iter()
+                .map(|(k, state)| {
+                    let (glyph, word) = view.word_of(k).map_or((state.glyph(), state.key()), |w| ("◇", w));
+                    crate::sidebar::WorkerRow {
+                        text: format!("{glyph} {} {} · {word}", k.id, k.title),
+                        session: k.id.clone(),
+                        ..Default::default()
+                    }
+                })
+                .collect();
+            let records: Vec<crate::tasks::Task> = tasks.iter().map(|(k, _)| k.clone()).collect();
+            workers.extend(view.worker_rows(&records));
+            let m = crate::sidebar::Model {
+                claude: None,
+                folder: "~/src/app".into(),
+                root: "/home/u/src/app".into(),
+                branch: Some("main".into()),
+                git: None,
+                workers: &workers,
+                log: &[],
+                unintegrated: None,
+                bare: None,
+                proxy_missing: false,
+                folded: &[],
+                hidden: &[],
+                tokens: None,
+                lessons: None,
+                tools: None,
+                mark: false,
+                now_ms: NOW_MS,
+                selected: None,
+                keys: false,
+                host: None,
+                bridged: false,
+                status_only: false,
+                program: None,
+                processes: None,
+            };
+            let panel = crate::sidebar::draw(&m, PANEL_COLS, rows_n as usize, g).0;
+            let s = screen_in(&t, cols - PANEL_COLS as u16, rows_n, &["$ ", ""], Some((0, 2)));
+            let mut rows: Vec<Row> = tasks
+                .iter()
+                .map(|(k, state)| Row { task: k.id.clone(), ..Row::tab(&k.id, &k.title, *state, "~/src/app") })
+                .collect();
+            rows.push(Row::tab("s1", "fix the parser", State::Running, "~/src/app"));
+            view.fleet_rows(&mut rows, &records);
+            let fleet = FleetView::new(vec![Machine::new(None, Link::Local, 40, rows)]);
+            let wide = screen_in(&t, cols, rows_n, &["$ ", ""], Some((0, 2)));
+            let shots = [
+                ("workers", Compose { cols, rows: rows_n, panel: Some(panel), ..compose(&s, &t.palette) }),
+                (
+                    "fleet",
+                    Compose {
+                        cols,
+                        rows: rows_n,
+                        settings: Some((fleet.draw(cols as usize, rows_n as usize, g), None)),
+                        ..compose(&wide, &t.palette)
+                    },
+                ),
+            ];
+            for (what, c) in shots {
+                let cv = render(&mut painter, &c.build(), None, None);
+                write(
+                    &dir.join(format!("queue-{what}-{name}-{slug}.png")),
+                    &png_wh(cv.width, cv.height, &rgba(&cv.pixels)),
+                );
+            }
+        }
+    }
+}
+
+#[test]
+#[ignore]
 fn update_programs_dumps() {
     use haetty_proto::wire::{ProgramKind, ProgramState};
     let Some(dir) = haetty_proto::product::env_os("LOOK_DIR").map(PathBuf::from) else { return };
@@ -2978,6 +3068,7 @@ fn remote_sidebar_parts(t: &Theme, g: Greys, cols: u16, rows: u16) -> (Vec<Cell>
         host: None,
         at: None,
         held: None,
+        queue: None,
     }];
     let tools = haetty_cc::toolset::Toolset {
         root: "/home/kim/src/parser".into(),

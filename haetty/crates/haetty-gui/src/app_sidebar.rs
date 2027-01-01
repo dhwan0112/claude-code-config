@@ -165,6 +165,7 @@ impl Win {
                     host: named.then(|| crate::hosts::short(host).to_string()),
                     at: Some(host.to_string()),
                     held: None,
+                    queue: None,
                 }
             })
             .collect()
@@ -299,8 +300,10 @@ impl Win {
                     host: None,
                     at: tab.and_then(|x| x.remote.as_ref()).map(|r| r.host.clone()),
                     held: l.held,
+                    queue: None,
                 }
             })
+            .chain(self.queue_view.worker_rows(&self.tasks))
             .collect()
     }
 
@@ -413,6 +416,7 @@ impl Win {
                     self.recompose();
                 }
             }
+            Hit::Queue(hint) => self.show_hint(hint),
             Hit::Worker(at) => {
                 if let Some(s) = at.without_a_tab(&self.detached_workers).cloned() {
                     if s.state == haetty_proto::SessionState::Held {
@@ -617,7 +621,9 @@ impl Win {
         self.detached_workers = detached;
         self.open_asks = asks;
         let lessons = self.sync_lessons(&live);
-        changed || lessons
+        let limits = crate::config::limits_from_config(&self.cfg);
+        let queue = self.queue_view.refresh(&crate::orchcli::store_dir(), self.cfg.orch.on, &limits);
+        changed || lessons || queue
     }
 
     fn start_held_at_once(&mut self, tasks: &[crate::tasks::Task], detached: &[haetty_proto::SessionInfo]) {
