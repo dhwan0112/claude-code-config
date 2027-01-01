@@ -46,6 +46,10 @@ the last lines; it now comes back maximized.
 **Fixed, macOS:** with a Korean input source the letter shortcuts did nothing, and a Ctrl+letter could reach the program
 as the Hangul on the key.
 
+**Fixed, macOS:** an update would have taken the Linux file, failed its check and left that version in the list, where
+"Roll back to" could choose it, after which haetty would not start. No release has a file for macOS: an update now says so and downloads
+nothing.
+
 **Fixed, macOS:** ⌘Q ended haetty without closing its tabs; it now does what the window's close button does.
 
 ## After 0.13.0, on `main`, not released: a slow first answer over the tailnet

@@ -31,6 +31,10 @@ pub struct Manifest {
 pub fn this_target() -> &'static str {
     if cfg!(windows) {
         "x86_64-windows"
+    } else if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+        "aarch64-macos"
+    } else if cfg!(target_os = "macos") {
+        "x86_64-macos"
     } else {
         "x86_64-linux"
     }
@@ -177,6 +181,17 @@ pub(crate) fn sample() -> Manifest {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_build_takes_the_asset_of_its_own_system_alone() {
+        let system = this_target().split_once('-').unwrap().1;
+        assert_eq!(system, std::env::consts::OS);
+        let mut m = sample();
+        m.assets[0].target = "x86_64-linux".into();
+        m.assets.push(Asset { target: "x86_64-windows".into(), ..m.assets[0].clone() });
+        let found = m.asset().map(|a| a.target.as_str());
+        assert_eq!(found, (!cfg!(target_os = "macos")).then(this_target), "no release has a file for macOS");
+    }
 
     #[test]
     fn round_trips_and_refuses_what_is_wrong() {

@@ -90,7 +90,7 @@ The installed layout (`docs/DESIGN.md` §3.15, §3.17), in Rust so that `tools/i
 
 - `FORMAT` (1): a manifest of another format is refused.
 - `NOTES_MAX` (8000): longest CHANGELOG section kept, in characters. `ASSET_MAX` (256 MiB): largest asset accepted. `FILES_MAX` (16): most files in an asset.
-- Asset `target` is `x86_64-linux` or `x86_64-windows` (`this_target` is this build's). `sha256` is lower-case hex. `files` are the plain file names the archive must hold; only these are taken out (`plain_name`: no folder, no `..`, nothing a file system could read as a path or a device).
+- Asset `target` is `x86_64-linux` or `x86_64-windows`. `this_target` is this build's; on macOS it is `x86_64-macos` or `aarch64-macos`, which no release has, so an update there ends with "no asset" before anything is downloaded. `sha256` is lower-case hex. `files` are the plain file names the archive must hold; only these are taken out (`plain_name`: no folder, no `..`, nothing a file system could read as a path or a device).
 - `next_keys`: key rotation, design only (`docs/DESIGN.md` §3.17): public keys the next releases may be signed with.
 - `asset` returns the asset of this build's target. The parser takes any bytes without panic, and what parses round-trips (tested).
 
