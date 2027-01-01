@@ -24,8 +24,8 @@ shell tab in which you started `claude` yourself; a tab whose program is `claude
   them ended, the other gets messages again only once it is started anew. A claude that another claude starts does
   not count. The window does not say so; `haetty events` has a `message_waits` line with `process_unknown`.
 - **A claude in a window of its own gets no messages.** When `claude` is started from a tab into another terminal (a
-  window of its own on Windows, a terminal emulator started from the tab's shell on Linux), its messages wait. The
-  cost: a claude inside a program that makes a terminal of its own in the tab (`script`, `expect`, an editor's
+  window of its own on Windows, a terminal emulator started from the tab's shell on Linux and macOS), its messages wait.
+  The cost: a claude inside a program that makes a terminal of its own in the tab (`script`, `expect`, an editor's
   terminal) waits too, where it got its messages before. `haetty events`: `message_waits` with `other_terminal`.
   Windows: a claude started through a script or a second shell whose starter has ended (Git Bash does this) is still
   taken for one in the tab when Windows names the tab's console host as its own; one on a console of its own waits,
@@ -35,7 +35,8 @@ shell tab in which you started `claude` yourself; a tab whose program is `claude
   like `claude -p`: as they are, without haetty's hooks and status line, so the window shows no claude for them.
 - Limits: a `claude` inside a tmux that was started outside the tab and only attached there gets no messages (they
   wait); if the daemon was too busy to hear a claude start, that claude gets none until it is started again. macOS: a
-  `claude` started in a shell tab gets no messages yet (they wait); a tab whose program is `claude` is as before.
+  `claude` inside a tmux gets no messages (they wait), also in a tmux that was started in the tab,
+  and neither does one whose starter has ended.
 
 ## After 0.13.0, on `main`, not released: which tabs have the sidebar, and a ⚙ that stays
 

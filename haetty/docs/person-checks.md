@@ -290,7 +290,7 @@ or higher.
       it goes away with the first key. Without such a line, one Backspace in a syllable takes one jamo and nothing
       before it.
 
-50. [new, 2026-12-31: not run] **A message is not pasted into a shell after its claude ended** (Windows and Linux; a
+50. [new, 2026-12-31: not run] **A message is not pasted into a shell after its claude ended** (Windows, Linux and macOS; a
     `HAETTY_INSTANCE=dev` build that has the change; record `history/2026-12-31-deliver-check.md`). The tests use a
     stand-in that is proxy and claude in one process, so this checks the real proxy and the real Claude Code. In a
     shell tab, start `claude`. Answer every permission question yourself, in the window.
@@ -304,7 +304,7 @@ or higher.
     (c) Start `claude` again in the same tab: the queued message is pasted after its first finished turn.
     (d) `/clear`, then one turn, then a message: it is pasted. The same after `/resume`. (What Claude Code sends
     there was read in its documentation, not measured.)
-    (e) Linux: a claude that job control stopped gets no message while it is stopped; after it is continued and one
+    (e) Linux and macOS: a claude that job control stopped gets no message while it is stopped; after it is continued and one
     turn has finished, the message is pasted.
     (f) Windows: end only the proxy (the parent of `claude`) and leave the claude: the message waits. Write down
     whether the sidebar loses the claude.

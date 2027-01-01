@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 const PATH_ALIGN: usize = 8;
+const NO_TERMINAL: u32 = u32::MAX;
 const SHELLS: [&str; 7] = ["sh", "bash", "dash", "zsh", "ksh", "csh", "tcsh"];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -14,6 +15,10 @@ pub struct Info {
     pub ppid: u32,
     pub uid: u32,
     pub start: u64,
+    pub group: i32,
+    pub front: i32,
+    pub terminal: i32,
+    pub stopped: bool,
     pub program: String,
 }
 
@@ -85,6 +90,10 @@ pub fn info(pid: u32) -> Option<Info> {
         ppid: b.pbi_ppid,
         uid: b.pbi_uid,
         start: b.pbi_start_tvsec.saturating_mul(1_000_000).saturating_add(b.pbi_start_tvusec),
+        group: b.pbi_pgid as i32,
+        front: b.e_tpgid as i32,
+        terminal: if b.e_tdev == NO_TERMINAL { 0 } else { b.e_tdev as i32 },
+        stopped: b.pbi_status == libc::SSTOP,
         program: String::from_utf8_lossy(&name).into_owned(),
     })
 }

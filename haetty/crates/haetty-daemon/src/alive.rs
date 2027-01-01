@@ -298,7 +298,7 @@ mod tests {
         }
     }
 
-    #[cfg(any(target_os = "linux", windows))]
+    #[cfg(any(target_os = "linux", target_os = "macos", windows))]
     #[test]
     fn a_process_is_surely_gone_only_when_it_is_not_there_has_ended_or_has_another_start_time() {
         use std::process::{Command, Stdio};

@@ -262,7 +262,9 @@ impl Stand {
                 script.display()
             )
         } else {
-            format!("setsid -w sh -c \"{words}\" & ")
+            let alone =
+                if cfg!(target_os = "macos") { "perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV'" } else { "setsid -w" };
+            format!("{alone} sh -c \"{words}\" & ")
         }
     }
 

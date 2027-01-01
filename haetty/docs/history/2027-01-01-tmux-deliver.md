@@ -112,10 +112,8 @@ shortcuts, and a popup with a shell ran the third line of a message while the pa
   says nothing), so a claude whose report was lost is not counted while its hooks still reach the tab's record; a
   second claude is then kept as if alone. Telling whose hook it is belongs to the hook path, a protected area, and
   was not touched.
-- macOS: a start report carries no process id there, and the looks this branch adds answer "not known". Once this branch is on `main`, a
-  `claude` typed into a shell tab gets no message at all on macOS (a tab opened with claude as its program is as
-  before), until a branch brings the peer's process id, a process reader and the reading of a gone process for macOS.
-  Nothing of this change was compiled or run there.
+- macOS: a `claude` inside a tmux gets no message, also in a tmux that was started in the tab: `tmux.rs` is for Linux.
+  The rest of this branch works there since "The macOS part" (the last section).
 - Windows: the process that is watched is haetty's proxy in front of the real claude. When only the proxy is ended by
   force, the claude counts as ended while it still lives.
 - A claude in another terminal program inside the pane (an editor's terminal) was kept at this point, and the text
@@ -496,3 +494,21 @@ needs a Mac to build and run it, and a start report with the process's id there.
 
 Not compiled and not run: macOS. The tests of `deliver_check.rs` that expect a message to arrive have no answer for
 macOS yet.
+
+## The macOS part
+
+Branch `haetty/macos-deliver-rules`, on `ecd405bb`. The four functions and the peer's process id have real answers on
+macOS now, so "Merge of main" above describes the state before it.
+
+- The peer: `LOCAL_PEERPID` on the connection. The kernel gives it only while the other end is connected (`ENOTCONN`
+  after it ended); the daemon reads it before the first message, and the proxy waits for the daemon's answer.
+- A process: `proc_pidinfo` through `haetty_pty::macproc::info`, which now also tells the process group, the group in
+  front of the terminal, the controlling terminal and whether the process is stopped. No new dependency.
+- No controlling terminal is `0xffffffff` there and handed on as 0, so the rule and its table are the ones of Linux.
+- `surely_gone`: only when the kernel says there is no such process (one not waited for yet included) or the start
+  time differs. Another user's process cannot be read and counts as not known.
+- `set_aside` came in the same commit as the process id: without it a stopped claude would count as one in front.
+
+Measured on macOS 15, x86_64, with the stand-in claude of `deliver_check.rs`. Before this part 4 of its 18 tests
+passed, with it 17. The one left is the claude whose starter has ended: its parent is then the system's first process,
+so it is not in the tab's tree and its messages wait (`process_unknown`). Not run: a real claude, arm64.

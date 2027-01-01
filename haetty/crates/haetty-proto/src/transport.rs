@@ -47,7 +47,24 @@ mod unix {
             };
             u32::try_from(cred.pid).ok().filter(|pid| rc == 0 && *pid != 0)
         }
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(target_os = "macos")]
+        pub fn peer_pid(&self) -> Option<u32> {
+            use std::os::fd::AsRawFd;
+            let mut pid: libc::pid_t = 0;
+            let mut len = std::mem::size_of::<libc::pid_t>() as libc::socklen_t;
+            // SAFETY: the descriptor is ours and open, and the buffer and its length describe one pid_t.
+            let rc = unsafe {
+                libc::getsockopt(
+                    self.0.as_raw_fd(),
+                    libc::SOL_LOCAL,
+                    libc::LOCAL_PEERPID,
+                    (&raw mut pid).cast(),
+                    &raw mut len,
+                )
+            };
+            u32::try_from(pid).ok().filter(|pid| rc == 0 && *pid != 0)
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
         pub fn peer_pid(&self) -> Option<u32> {
             None
         }
@@ -737,7 +754,7 @@ mod peer {
         let listener = Listener::bind(&ep).unwrap();
         let Dial::Connected(client) = dial(&ep, Duration::from_secs(5)) else { panic!("no connection") };
         let server = listener.accept().unwrap();
-        let known = cfg!(any(target_os = "linux", windows)).then(std::process::id);
+        let known = cfg!(any(target_os = "linux", target_os = "macos", windows)).then(std::process::id);
         assert_eq!(server.peer_pid(), known, "the taking end");
         let program = Stream::pipes(io::empty(), io::sink());
         assert_eq!(program.peer_pid(), None, "a program's pipes are no connection of another process");

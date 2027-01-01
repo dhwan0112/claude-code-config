@@ -40,7 +40,7 @@ pub fn set_aside(pid: u32, start: u64) -> bool {
     sys::set_aside(pid, start)
 }
 
-#[cfg(any(target_os = "linux", all(windows, test)))]
+#[cfg(any(target_os = "linux", all(any(windows, target_os = "macos"), test)))]
 pub fn own_start(pid: u32) -> Option<u64> {
     sys::own_start(pid)
 }
@@ -62,10 +62,10 @@ pub fn on_terminal_below(server: u32, pid: u32, start: u64) -> bool {
     sys::on_terminal(server, pid, start, true)
 }
 
-#[cfg(any(target_os = "linux", windows, test))]
+#[cfg(any(target_os = "linux", target_os = "macos", windows, test))]
 const MAX_CHAIN: usize = 256;
 
-#[cfg(any(target_os = "linux", test))]
+#[cfg(any(target_os = "linux", target_os = "macos", test))]
 fn same_terminal(stat: impl Fn(u32) -> Option<(u32, i32)>, root: u32, pid: u32, below: bool) -> bool {
     let Some((mut up, tty)) = stat(pid).filter(|s| s.1 != 0) else { return false };
     if !below {
@@ -125,7 +125,7 @@ fn a_console(told: usize) -> Option<Option<u64>> {
     }
 }
 
-#[cfg(any(target_os = "linux", test))]
+#[cfg(any(target_os = "linux", target_os = "macos", test))]
 fn stopped_or_behind(state: char, pgrp: i32, tpgid: i32) -> bool {
     matches!(state, 'T' | 't') || (tpgid > 0 && pgrp != tpgid)
 }
@@ -764,6 +764,23 @@ mod sys {
         macproc::info(pid).filter(|i| i.uid == unsafe { libc::geteuid() })
     }
 
+    fn under(root: u32, found: &Info) -> bool {
+        let mut parent = found.ppid;
+        for _ in 0..MAX_DEPTH {
+            if parent == root {
+                return true;
+            }
+            if parent <= 1 {
+                return false;
+            }
+            match mine(parent) {
+                Some(up) => parent = up.ppid,
+                None => return false,
+            }
+        }
+        false
+    }
+
     fn marked(pid: u32, session: &str) -> bool {
         let want = format!("{}={session}", haetty_proto::product::SESSION_ENV);
         macproc::args(pid).is_some_and(|a| a.env.iter().any(|e| e == want.as_bytes()))
@@ -784,20 +801,28 @@ mod sys {
         (!words.is_empty() && same()).then_some(words)
     }
 
-    pub fn surely_gone(_: u32, _: Option<u64>) -> bool {
-        false
+    pub fn own_start(pid: u32) -> Option<u64> {
+        mine(pid).map(|i| i.start)
     }
 
-    pub fn on_terminal(_: u32, _: u32, _: u64, _: bool) -> bool {
-        false
+    pub fn surely_gone(pid: u32, start: Option<u64>) -> bool {
+        macproc::ended(pid) || start.is_some_and(|kept| macproc::info(pid).is_some_and(|i| i.start != kept))
     }
 
-    pub fn set_aside(_: u32, _: u64) -> bool {
-        false
+    pub fn on_terminal(root: u32, pid: u32, start: u64, below: bool) -> bool {
+        let stat = |p: u32| mine(p).map(|i| (i.ppid, i.terminal));
+        own_start(pid) == Some(start) && super::same_terminal(stat, root, pid, below) && own_start(pid) == Some(start)
     }
 
-    pub fn in_tree(_: u32, _: u32, _: u64) -> bool {
-        false
+    pub fn set_aside(pid: u32, start: u64) -> bool {
+        mine(pid).is_some_and(|i| {
+            i.start == start && super::stopped_or_behind(if i.stopped { 'T' } else { 'S' }, i.group, i.front)
+        })
+    }
+
+    pub fn in_tree(root: u32, pid: u32, start: u64) -> bool {
+        let Some(found) = mine(pid).filter(|i| i.start == start) else { return false };
+        pid == root || (under(root, &found) && mine(root).is_some())
     }
 
     pub fn list(root: u32, session: &str, commands: bool, daemon: u32) -> Vec<Proc> {
@@ -852,20 +877,7 @@ mod sys {
         if found.start != start {
             return Err("that process id belongs to another process now".into());
         }
-        let mut parent = found.ppid;
-        for _ in 0..MAX_DEPTH {
-            if parent == root {
-                return Ok(());
-            }
-            if parent <= 1 {
-                break;
-            }
-            match mine(parent) {
-                Some(up) => parent = up.ppid,
-                None => break,
-            }
-        }
-        if marked(pid, session) {
+        if under(root, &found) || marked(pid, session) {
             Ok(())
         } else {
             Err("not a process of this session".into())
@@ -1192,6 +1204,72 @@ mod tests {
         assert_eq!(argv(row.pid, row.start), Some(vec!["sleep".to_string(), "60".to_string()]));
         assert_eq!(argv(row.pid, row.start + 1), None);
         assert_eq!(argv(0, row.start), None);
+        reap(child);
+    }
+
+    #[cfg(target_os = "macos")]
+    const ALONE: &str = "POSIX::setsid(); exec @ARGV";
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_process_of_a_tab_is_told_by_its_terminal_and_by_whether_it_is_in_front_there() {
+        let session = format!("s-unit-front-{}", std::process::id());
+        let words = format!("set -m; sleep 71 & perl -MPOSIX -e 'fork and exit; {ALONE}' sleep 72; sleep 73");
+        let spec = haetty_pty::CommandSpec::new("/bin/sh")
+            .args(["-c", &words])
+            .env(haetty_proto::product::SESSION_ENV, &session);
+        let size = haetty_pty::PtySize::cells(80, 24);
+        let mut tab = haetty_pty::spawn(&spec, size, &haetty_pty::PtyOptions::default()).unwrap();
+        let mut out = tab.reader;
+        let drained = std::thread::spawn(move || std::io::copy(&mut out, &mut std::io::sink()));
+        let root = tab.child.pid().expect("the tab's own process");
+        let limit = Duration::from_secs(30);
+        let find = |line: &str| {
+            haetty_testkit::wait_for(line, limit, || {
+                let rows = list(root, &session, true);
+                rows.into_iter().find(|r| r.command.as_deref() == Some(line)).map(|r| (r.pid, r.start))
+            })
+        };
+        let (front, behind, apart) = (find("sleep 73"), find("sleep 71"), find("sleep 72"));
+        haetty_testkit::wait_until("the last program to be in front", limit, || !set_aside(front.0, front.1));
+        assert!(on_terminal_of(root, front.0, front.1));
+        assert!(on_terminal_of(root, behind.0, behind.1), "a program behind another has the tab's terminal too");
+        assert!(!on_terminal_of(root, front.0, front.1 + 1), "another start time");
+        assert!(!on_terminal_of(root, apart.0, apart.1), "a session of its own has no terminal");
+        assert!(!on_terminal_of(apart.0, apart.0, apart.1), "two looks at no terminal are not the same terminal");
+        assert!(set_aside(behind.0, behind.1), "behind another program of the tab");
+        assert!(!set_aside(behind.0, behind.1 + 1), "another start time");
+        assert!(in_tree(root, front.0, front.1));
+        assert!(in_tree(root, root, own_start(root).unwrap()), "the tab's own program");
+        assert!(!in_tree(root, apart.0, apart.1), "its starter ended");
+        for (pid, start) in [behind, apart, front] {
+            assert_eq!(signal(pid, start, Sig::Kill), Ok(Sig::Kill));
+        }
+        let _ = tab.child.kill();
+        let _ = tab.child.wait();
+        drop((tab.writer, tab.control));
+        let _ = drained.join();
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_stopped_process_without_a_terminal_is_set_aside_until_it_goes_on() {
+        let child = Command::new("perl").args(["-MPOSIX", "-e", ALONE, "sleep", "74"]).spawn().unwrap();
+        let pid = child.id();
+        let limit = Duration::from_secs(30);
+        let start = haetty_testkit::wait_for("the sleep to run", limit, || {
+            tree(std::process::id()).into_iter().find(|r| r.pid == pid && r.name == "sleep").map(|r| r.start)
+        });
+        let tell = |sig| {
+            // SAFETY: a plain signal to a child of this test that it has not waited for yet.
+            assert_eq!(unsafe { libc::kill(pid as libc::pid_t, sig) }, 0);
+        };
+        assert!(!set_aside(pid, start));
+        tell(libc::SIGSTOP);
+        haetty_testkit::wait_until("the stopped program to be set aside", limit, || set_aside(pid, start));
+        assert!(!surely_gone(pid, Some(start)), "a stopped program is not gone");
+        tell(libc::SIGCONT);
+        haetty_testkit::wait_until("the program to go on", limit, || !set_aside(pid, start));
         reap(child);
     }
 
