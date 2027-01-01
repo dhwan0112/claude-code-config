@@ -55,6 +55,15 @@ pub fn words(what: &str) -> &'static str {
     }
 }
 
+fn short(what: &str) -> &'static str {
+    match what {
+        decide::APPROVE => "approve?",
+        decide::STUCK_DEP => "stuck",
+        decide::CANNOT_START => "can't start",
+        w => words(w),
+    }
+}
+
 fn only_the_queue_knows(status: Status) -> Option<&'static str> {
     match status {
         Status::Waiting(Wait::NoTurnYet) | Status::Stopped(_) => Some(words(status.word())),
@@ -156,7 +165,7 @@ impl QueueView {
             .filter(|d| !d.item.is_empty() && !tasks.iter().any(|t| same_job(&d.item, &d.task, t)))
             .map(|d| WorkerRow {
                 text: format!("◇ {} ", d.item),
-                held: Some((words(d.what).into(), d.title.clone())),
+                held: Some((short(d.what).into(), d.title.clone())),
                 queue: Some(d.hint()),
                 ..Default::default()
             })
@@ -211,18 +220,21 @@ pub mod tests {
     use std::path::PathBuf;
 
     pub fn sample() -> (State, Vec<(Task, S)>) {
-        let (d, mut state) = queue(
-            "sample",
-            &[
-                "Fix the parser",
-                "Port the tests",
-                "Update the docs",
-                "Split the module",
-                "Cut the release notes",
-                "Measure start-up",
-            ],
-        );
-        haetty_testkit::remove_dir_all(&d);
+        let titles = [
+            "Fix the parser",
+            "Port the tests",
+            "Update the docs",
+            "Split the module",
+            "Cut the release notes",
+            "Measure start-up",
+        ];
+        let adds: Vec<Op> = titles
+            .iter()
+            .zip(1..)
+            .map(|(t, n)| Op::Add { id: ItemId(n), spec: Spec::new(t), by: "llm".into(), grade: Grade::Plan, at_ms: 5 })
+            .collect();
+        let mut state = State::default();
+        haetty_orch::queue::replay(&mut state, &adds);
         running(&mut state, 0, "t1", Status::Running);
         running(&mut state, 1, "t2", Status::Waiting(Wait::NeedsReview));
         running(&mut state, 2, "t3", Status::Waiting(Wait::Blocked));
@@ -336,7 +348,7 @@ pub mod tests {
         let rows = v.worker_rows(&[task("t6", "q3: runs")]);
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].text, "◇ q1 ");
-        assert_eq!(rows[0].held, Some(("waits for approval".into(), "new".into())), "the title is last and may be cut");
+        assert_eq!(rows[0].held, Some(("approve?".into(), "new".into())), "the title is last and may be cut");
         assert!(rows[0].queue.as_deref().unwrap().contains("haetty orch approve q1"));
         assert_eq!(v.worker_rows(&[]).len(), 2, "its task's record is gone, so the item itself is shown");
         haetty_testkit::remove_dir_all(&d);
@@ -368,6 +380,8 @@ pub mod tests {
         assert_eq!(rows.len(), 6, "only the item without a task and the pause are new");
         let waits: Vec<&str> = rows.iter().filter(|r| r.waiting()).map(|r| r.queue.as_str()).collect();
         assert_eq!(waits.len(), 5, "{waits:?}");
+        let glyphs: Vec<&str> = rows.iter().map(Row::glyph).collect();
+        assert_eq!(glyphs, ["?", "◇", "◇", "◇", "◇", "…"], "every counted row that does not ask has one mark");
         assert_eq!(rows.iter().find(|r| r.task == "t3").unwrap().queue, "blocked");
         assert!(!rows.iter().find(|r| r.task == "t4").unwrap().waiting(), "it runs again");
         assert!(rows.iter().take(5).all(Row::waiting), "waiting rows come first");

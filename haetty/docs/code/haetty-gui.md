@@ -1294,11 +1294,12 @@ open, by Fleet's. It opens the files only when `peek::mark` or the limits change
 A file that could not be opened (`Fault::NotRead`) leaves the lines and the mark as they were, so the next look tries again.
 
 - `worker_rows(tasks)`: a line for each item in `decide::list` that has no task in the list. `WorkerRow::queue` is the
-  text a click shows (`Hit::Queue`).
+  text a click shows (`Hit::Queue`); its words are the short ones of `short`.
 - `word_of(task)`: the queue's word for a task's line, only for states a tab cannot know. An item and a task belong
   together by the item's `task` and the title's `qN:`, since a task number can come again.
 - `fleet_rows(rows, tasks)`: marks the row of an item's task, or adds a row (`Row::id` `queue:qN`, or `queue:paused`);
-  `still_so` leaves out a word that the row's own state contradicts. `Row::waiting` is what Fleet counts and sorts by.
+  `still_so` leaves out a word that the row's own state contradicts. `Row::waiting` is what Fleet counts and sorts by, and
+  `Row::glyph` gives a counted row ◇ unless its tab asks.
 
 ### `crates/haetty-gui/src/mouse_route.rs`
 

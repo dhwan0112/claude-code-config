@@ -6,9 +6,8 @@ No protocol change. Record `docs/history/2027-01-01-queue-views.md`. All of it o
 - **Workers and Fleet show what in the work queue needs you:** an item that waits for approval or cannot start is a line
   in Workers and a row in Fleet, and Fleet's "Waiting for you" counts it, with full slots and a pause of yours.
 - **`haetty mcp --orch NAME`:** another tool can read the queue (`orch_list`, `orch_decisions`, `orch_wait`) without the
-  briefs, propose an item (`orch_add`) and stop new starts (`orch_pause`; only `haetty orch
-  status` shows such a pause). A proposed item never starts before you
-  approve it. New setting `mcp-orch.NAME`.
+  briefs, propose an item (`orch_add`) and stop new starts (`orch_pause`; only `haetty orch status` shows such a pause).
+  A proposed item never starts before you approve it. New setting `mcp-orch.NAME`.
 
 ## After 0.13.0, on `main`, not released: a slow first answer over the tailnet
 

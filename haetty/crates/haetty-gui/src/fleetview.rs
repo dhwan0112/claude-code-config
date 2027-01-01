@@ -143,6 +143,14 @@ impl Row {
         self.state.waiting() || !self.queue.is_empty()
     }
 
+    pub fn glyph(&self) -> &'static str {
+        if self.queue.is_empty() || self.state == State::Asks {
+            self.state.glyph()
+        } else {
+            State::NeedsReview.glyph()
+        }
+    }
+
     fn word(&self) -> &str {
         if self.id.is_empty() {
             self.state.word()
@@ -876,7 +884,7 @@ impl FleetView {
     }
 
     fn row_text(&self, m: &Machine, r: &Row) -> String {
-        let mut t = format!("  {} {:<WORD_W$} {}", r.state.glyph(), r.word(), r.title);
+        let mut t = format!("  {} {:<WORD_W$} {}", r.glyph(), r.word(), r.title);
         if !r.queue.is_empty() && r.queue != r.state.word() {
             t.push_str(&format!(" · {}", r.queue));
         }

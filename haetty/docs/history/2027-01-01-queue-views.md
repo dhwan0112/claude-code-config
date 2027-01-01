@@ -1,13 +1,28 @@
 # 2027-01-01: the work queue in the window and over MCP
 
 Branch `windows/2027-01-01-queue-views`, on `main` `0af678ca`. Design/27 stages OQ3, OQ5 and OQ6, the parts of waiting
-items 122, 124 and 127. No protocol change, no protected path, no reference frame.
+items 122, 124 and 127. No protocol change. One protected path: DESIGN §2, in a commit of its own, and three new
+reference frames.
 
 ## Approved
 
 Starting the three items as recommended: the coordinator's item 206, and what the screens show: its item 212. The
 questions and answers are in the record `2027-01-01-north-star-sync.md` (branch `windows/2027-01-01-north-star-sync`).
-Not approved here: the merge, the DESIGN §2 text, the reference frames. The pictures are candidates.
+
+The looks, the DESIGN §2 text and three reference frames: the coordinator's item 216, 2027-01-01, in its window. The
+question as it was put: "216: 큐 화면을 권고대로(항목 줄은 안 1, Fleet 셈은 ㉡, `+1`은 뺌) 하고, 초안의 DESIGN §2 문장과 새 기준 화면
+셋을 큐 가지에 넣어도 될까요? 다른 안을 고르시면 번호로 알려 주세요." The person's word: "승인". So:
+
+- a line in Workers reads `◇ q5 approve? · TITLE`, with the short words (`approve?`, `can't start`, `stuck`);
+- every row that Fleet counts for the queue has ◇, unless its tab asks;
+- the title of Workers counts the tasks only, and reads `N queued` when there is none;
+- the frames are `workers-queue`, `workers-queue-only` and `fleet-queue`. Their scenes are in `reftest.rs`; their files
+  are to be recorded on Linux, and until then `reference_frames` fails there for these three.
+  `fleet-queue` shows the keys line of Fleet, which `windows/2027-01-01-fleet-new-tab` changes (item 219): whichever
+  branch reaches `main` later has that frame recorded again.
+
+Not approved here: the merge. Put to the person apart, and not built: a tool's pause in the window, the words before the
+title in Fleet, and who proposed an item.
 
 For the tools that write the coordinator took three choices on the narrower side: only a repository in
 `mcp-task-repos`, the brief as text and never as a path, at most 3 proposals of one NAME waiting. This is the
@@ -47,16 +62,16 @@ server takes `--tasks` or `--orch`, not both: the design does not say, and two s
 - A task's line takes a word of the queue only when the tab cannot know it (`start refused`, `lost`, `gave up`, `no turn
   yet`). The plan said to take the queue's word always. Not done: the queue's state moves only while `haetty orch run`
   runs, so an old `running` would hide what the tab says now.
-- Fleet: such an item, a pause of the person's, a stop and full slots are rows of this machine and count in "Waiting for you". An item
-  whose task has a row is that row and counts once. A word from the queue that the tab contradicts does not count: an
-  item `blocked` in the queue whose worker works again.
+- Fleet: such an item, a pause of the person's, a stop and full slots are rows of this machine and count in "Waiting for
+  you". An item whose task has a row is that row and counts once. A word from the queue that the tab contradicts does
+  not count: an item `blocked` in the queue whose worker works again.
 - `haetty fleet`, its JSON and the MCP tool `fleet` are unchanged.
 - With `orch = off` no file of the queue is opened and both screens are as before.
 
 ## Narrower than design/27
 
-Three points, put to the person by the coordinator (its item 216) together with the pictures; not answered when this was
-written: two tools write where the read-only test was to get one new exception; `priority` is refused; with grade plan an
+Three points, reported to the person by the coordinator with the pictures. They are not in the question of item 216 as it
+was put, so its answer does not cover them: two tools write where the read-only test was to get one new exception; `priority` is refused; with grade plan an
 item is still held and for review unless asked otherwise, and the approval is needed in every grade.
 
 RULES 181 is the rule for `--orch`. Its number may change at the merge: `windows/2026-12-27-keychain-kc2` uses 181 too.
@@ -74,7 +89,7 @@ Not run: Linux (clippy, tests, `tests/orch_queue.rs` there, the reference frames
 
 - `orch = off` hides the queue in the window and over MCP although `haetty orch add` works then.
 - A pause by `orch_pause` is not shown in the window: `decide::paused` lists a pause of the person and a stop (design/27).
-  Whether it should is asked with the pictures.
+  Whether it should is put to the person apart.
 - NAME comes from the command that starts the server, so who can change that command gets another NAME's grade, as with
   `--tasks`. `orch_list` shows a registered tool the titles and folders of all items.
 - At the sidebar's narrow width the title of a queue line is cut whole.

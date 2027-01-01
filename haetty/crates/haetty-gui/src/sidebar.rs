@@ -692,11 +692,9 @@ fn shell_lead(o: &mut Out, m: &Model) {
 
 fn workers_count(rows: &[WorkerRow]) -> String {
     let queued = rows.iter().filter(|r| r.queue.is_some()).count();
-    let tasks = format!("{} task(s)", rows.len() - queued);
-    match (rows.len() - queued, queued) {
-        (_, 0) => tasks,
-        (0, q) => format!("{q} in the queue"),
-        (_, q) => format!("{tasks} +{q}"),
+    match rows.len() - queued {
+        0 if queued > 0 => format!("{queued} queued"),
+        tasks => format!("{tasks} task(s)"),
     }
 }
 
@@ -1311,17 +1309,17 @@ mod tests {
         let task = WorkerRow { text: "… t6 Port · running".into(), session: "s6".into(), ..Default::default() };
         let item = WorkerRow {
             text: "◇ q5 ".into(),
-            held: Some(("waits for approval".into(), "Fix the parser".into())),
+            held: Some(("approve?".into(), "Fix the parser".into())),
             queue: Some("q5: approve it".into()),
             ..Default::default()
         };
         let shown = |rows: &[WorkerRow]| draw(&Model { workers: rows, ..model(None, 62_000) }, 60, 30, g);
         assert!(text(&shown(std::slice::from_ref(&task)).0).contains("Workers  1 task(s)"));
-        assert!(text(&shown(std::slice::from_ref(&item)).0).contains("Workers  1 in the queue"));
+        assert!(text(&shown(std::slice::from_ref(&item)).0).contains("Workers  1 queued"));
         let (cells, hits) = shown(&[task, item]);
         let all = text(&cells);
-        assert!(all.contains("Workers  1 task(s) +1"), "{all}");
-        assert!(all.contains("◇ q5 waits for approval · Fix the parser"), "{all}");
+        assert!(all.contains("Workers  1 task(s)") && !all.contains("queued"), "{all}");
+        assert!(all.contains("◇ q5 approve? · Fix the parser"), "{all}");
         assert!(hits.iter().any(|(_, h)| *h == Hit::Queue("q5: approve it".into())));
     }
 

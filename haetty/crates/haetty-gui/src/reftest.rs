@@ -602,6 +602,21 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
         None,
     ));
 
+    let (view, mut tasks) = queue_sample();
+    let (fix, split) = (tasks.remove(0), tasks.remove(2));
+    let mut rows = queue_worker_rows(&view, &[fix, split]);
+    rows.retain(|r| r.queue.is_none() || r.text.contains("q5"));
+    let only: Vec<_> = rows.iter().filter(|r| r.queue.is_some()).cloned().collect();
+    for (name, rows) in [("workers-queue", &rows), ("workers-queue-only", &only)] {
+        let panel = side(Some(&info), rows, area, None);
+        out.push((
+            name,
+            Compose { tab_bar: Some(bar.clone()), panel: Some(panel), gear: Some(gear(false)), ..compose(&s) }.build(),
+            None,
+            None,
+        ));
+    }
+
     let lessons = crate::sidebar::LessonsModel {
         summary: "3 open · rules 137, 86 none".into(),
         waiting: vec!["names".into()],
@@ -996,6 +1011,15 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
     out.push(("fleet-folded", fleet(&fleet_sample(false, false, true)), None, None));
     out.push(("fleet-not-now", fleet(&fleet_not_now_sample()), None, None));
     out.push(("fleet-tailnet", fleet(&fleet_tailnet_sample()), None, None));
+    let queue_screen = screen(100, 14, &["$ ", "", ""], Some((0, 2)));
+    let (view, tasks) = queue_sample();
+    let rows = fleet_queue_sample(&view, &tasks).draw(100, 14, g);
+    out.push((
+        "fleet-queue",
+        Compose { cols: 100, rows: 14, settings: Some((rows, None)), ..compose(&queue_screen) }.build(),
+        None,
+        None,
+    ));
 
     let chose = [
         haetty_proto::wire::LogEvent {
@@ -2150,14 +2174,10 @@ fn programs_parts(
 #[test]
 #[ignore]
 fn update_queue_dumps() {
-    use crate::fleetview::{FleetView, Link, Machine, Row, State};
-    use haetty_orch::model::Limits;
     let Some(dir) = haetty_proto::product::env_os("LOOK_DIR").map(PathBuf::from) else { return };
     let Ok(fonts) = Fonts::load(None) else { return };
     let mut painter = Painter::new(fonts, PX);
-    let (queue, tasks) = crate::queueview::tests::sample();
-    let mut on = crate::queueview::QueueView::default();
-    on.take(&queue, &Limits::default());
+    let (on, tasks) = queue_sample();
     let off = crate::queueview::QueueView::default();
     let (cols, rows_n) = (100u16, 16u16);
     for (theme_name, slug) in [("haetty classic", "haetty-classic"), ("IBM 5153 CGA", "ibm-5153-cga")] {
@@ -2165,19 +2185,7 @@ fn update_queue_dumps() {
         let g = Greys::new(t.foreground, t.background, &t.palette);
         painter.set_look(Look::of(&t));
         for (name, view) in [("off", &off), ("on", &on)] {
-            let mut workers: Vec<crate::sidebar::WorkerRow> = tasks
-                .iter()
-                .map(|(k, state)| {
-                    let (glyph, word) = view.word_of(k).map_or((state.glyph(), state.key()), |w| ("◇", w));
-                    crate::sidebar::WorkerRow {
-                        text: format!("{glyph} {} {} · {word}", k.id, k.title),
-                        session: k.id.clone(),
-                        ..Default::default()
-                    }
-                })
-                .collect();
-            let records: Vec<crate::tasks::Task> = tasks.iter().map(|(k, _)| k.clone()).collect();
-            workers.extend(view.worker_rows(&records));
+            let workers = queue_worker_rows(view, &tasks);
             let m = crate::sidebar::Model {
                 claude: None,
                 folder: "~/src/app".into(),
@@ -2206,13 +2214,7 @@ fn update_queue_dumps() {
             };
             let panel = crate::sidebar::draw(&m, PANEL_COLS, rows_n as usize, g).0;
             let s = screen_in(&t, cols - PANEL_COLS as u16, rows_n, &["$ ", ""], Some((0, 2)));
-            let mut rows: Vec<Row> = tasks
-                .iter()
-                .map(|(k, state)| Row { task: k.id.clone(), ..Row::tab(&k.id, &k.title, *state, "~/src/app") })
-                .collect();
-            rows.push(Row::tab("s1", "fix the parser", State::Running, "~/src/app"));
-            view.fleet_rows(&mut rows, &records);
-            let fleet = FleetView::new(vec![Machine::new(None, Link::Local, 40, rows)]);
+            let fleet = fleet_queue_sample(view, &tasks);
             let wide = screen_in(&t, cols, rows_n, &["$ ", ""], Some((0, 2)));
             let shots = [
                 ("workers", Compose { cols, rows: rows_n, panel: Some(panel), ..compose(&s, &t.palette) }),
@@ -2751,6 +2753,40 @@ fn fleet_sample(waiting: bool, as_of: bool, folded: bool) -> crate::fleetview::F
         v.key("z", 8);
     }
     v
+}
+
+type QueueTask = (crate::tasks::Task, crate::fleetview::State);
+
+fn queue_sample() -> (crate::queueview::QueueView, Vec<QueueTask>) {
+    let (state, tasks) = crate::queueview::tests::sample();
+    let mut view = crate::queueview::QueueView::default();
+    view.take(&state, &haetty_orch::model::Limits::default());
+    (view, tasks)
+}
+
+fn queue_worker_rows(view: &crate::queueview::QueueView, tasks: &[QueueTask]) -> Vec<crate::sidebar::WorkerRow> {
+    let lines = tasks.iter().map(|(k, state)| {
+        let (glyph, word) = view.word_of(k).map_or((state.glyph(), state.key()), |w| ("◇", w));
+        crate::sidebar::WorkerRow {
+            text: format!("{glyph} {} {} · {word}", k.id, k.title),
+            session: k.id.clone(),
+            ..Default::default()
+        }
+    });
+    let records: Vec<crate::tasks::Task> = tasks.iter().map(|(k, _)| k.clone()).collect();
+    lines.chain(view.worker_rows(&records)).collect()
+}
+
+fn fleet_queue_sample(view: &crate::queueview::QueueView, tasks: &[QueueTask]) -> crate::fleetview::FleetView {
+    use crate::fleetview::{FleetView, Link, Machine, Row, State};
+    let mut rows: Vec<Row> = tasks
+        .iter()
+        .map(|(k, state)| Row { task: k.id.clone(), ..Row::tab(&k.id, &k.title, *state, "~/src/app") })
+        .collect();
+    rows.push(Row::tab("s1", "fix the parser", State::Running, "~/src/app"));
+    let records: Vec<crate::tasks::Task> = tasks.iter().map(|(k, _)| k.clone()).collect();
+    view.fleet_rows(&mut rows, &records);
+    FleetView::new(vec![Machine::new(None, Link::Local, 40, rows)])
 }
 
 fn fleet_not_now_sample() -> crate::fleetview::FleetView {
