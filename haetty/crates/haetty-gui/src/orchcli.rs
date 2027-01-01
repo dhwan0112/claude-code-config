@@ -886,7 +886,7 @@ pub fn list_text(s: &State, width: Option<usize>) -> String {
     let w = items.iter().map(|i| i.id.to_string().len()).max().unwrap_or(2);
     let mut lines: Vec<String> = items
         .iter()
-        .map(|i| format!("{:<w$}  {:<13}  {}{}", i.id.to_string(), i.status.word(), i.spec.title, marks(i)))
+        .map(|i| format!("{:<w$}  {:<13}{}  · {}", i.id.to_string(), i.status.word(), marks(i), i.spec.title))
         .collect();
     if let Some(b) = &s.brake {
         lines.push(brake_text(b));
@@ -1671,6 +1671,19 @@ mod tests {
         assert_eq!((item.approved, item.version, item.spec.priority), (true, 2, 4));
         let by_llm = edit_ops(&st, ItemId(1), &f, &Resolved::default(), false, 3).unwrap();
         assert_eq!(by_llm.len(), 1, "the llm's edit carries no approve");
+    }
+
+    #[test]
+    fn a_title_in_the_list_cannot_pass_for_a_mark() {
+        let d = haetty_testkit::run_dir("orchcli-marks");
+        let person = ctx(&d, Actor::person());
+        exec(&person, &p(&["add", "--title", "x  (held by person)  - done"]).unwrap());
+        let mut s = read(&person).unwrap();
+        assert_eq!(list_text(&s, None), "q1  ready          · x  (held by person)  - done");
+        s.items[0].approved = false;
+        s.items[0].why = "after q2".into();
+        assert_eq!(list_text(&s, None), "q1  ready          (not approved)  - after q2  · x  (held by person)  - done");
+        haetty_testkit::remove_dir_all(&d);
     }
 
     #[test]

@@ -1418,8 +1418,8 @@ help of `help::sub_help("orch")`, exit 0. `USAGE_LINE` is the usage line, shared
   the person's (`CLOSE_IS_PERSONS`, `orch stop --close is the person's`, under `CLAUDECODE`: exit 1, nothing
   written) and closes those sessions as closing their tabs does: worktree, branch, task record and conversation
   stay. A close that fails prints the live workers and exits 1.
-- `list` (`list_text`: one line per item, `id  status  title` and its marks `after`, `needs`, `(not approved)`,
-  `(held by G)`, `task tN`, `- why`; then the brake), `show qN` (`show_text`: one row per field, `version` after
+- `list` (`list_text`: one line per item, `id  status`, its marks `after`, `needs`, `(not approved)`, `(held by G)`,
+  `task tN`, `- why`, and last, after `·`, the title; then the brake), `show qN` (`show_text`: one row per field, `version` after
   `approved`, then the stored brief text between `--- brief ---` lines), `decisions` (`decide::list`; `action_text` puts the item's id in place
   of `qN`; `nothing waits for the person` when empty) and `status` (`status_text`: on or off, the limits, counts by
   status word in `Status::ALL` order, the brake, the runner from `runner_pid`: `Cell::runner`, a probe of the OS lock
