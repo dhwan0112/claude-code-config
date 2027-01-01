@@ -59,6 +59,35 @@ fn an_id_without_a_program_gives_nothing_to_end() {
     assert!(!Held::of(pid, seen).is_some_and(|held| held.runs() || held.end()), "ended and let go");
 }
 
+fn start_of(ping: &Ping, mut before: SystemTime) -> SystemTime {
+    let mut after = SystemTime::now();
+    while after.duration_since(before).unwrap() > Duration::from_micros(10) {
+        let middle = before + after.duration_since(before).unwrap() / 2;
+        match Held::of(ping.0.id(), middle) {
+            Some(_) => after = middle,
+            None => before = middle,
+        }
+    }
+    after
+}
+
+#[test]
+fn a_file_s_time_may_lag_a_clock_tick_behind_the_program_s_start() {
+    let dir = haetty_testkit::run_dir("held-lag");
+    let note = dir.join("pid.txt");
+    let before = SystemTime::now();
+    let ping = Ping::running();
+    std::fs::write(&note, ping.0.id().to_string()).unwrap();
+    let start = start_of(&ping, before);
+    let file = std::fs::File::options().write(true).open(&note).unwrap();
+    for (lag, ours) in [(0, true), (16, true), (40, false)] {
+        file.set_modified(start - Duration::from_millis(lag)).unwrap();
+        assert_eq!(Held::told_in(&note).is_some(), ours, "written {lag} ms before the start");
+    }
+    drop(file);
+    haetty_testkit::remove_dir_all(&dir);
+}
+
 #[test]
 fn an_id_told_in_a_file_is_taken_as_of_when_the_file_was_written() {
     let dir = haetty_testkit::run_dir("held-told");

@@ -26,7 +26,7 @@ Functions:
 Asks about and ends a program that a test knows by its process id only. Windows gives the id of an ended program to a later one, so an id read earlier can name a stranger's program: `taskkill /PID` can end it, and a check by id can call an ended program alive.
 
 - `Held::of(pid, seen)`: `seen` is a moment at which the test's own program ran under that id. It opens the process, which keeps the id from being given away, and takes it only when it started no later than `seen`. `None` when nothing has the id or a later program does; nothing is done to that one. For an id that is looked up, take `seen` **before** the lookup: a program that started during it gives `None`, so ask again.
-- `Held::told_in(file)`: the same for an id that stands first in a file; `seen` is the file's time. Take it right after the file was read, while the program runs.
+- `Held::told_in(file)`: the same for an id that stands first in a file; `seen` is the file's time and 20 ms more: a file is stamped by a clock that moves in ticks of up to 15.6 ms, a program's start by a precise one, so an id written at once can look older than its program. Take it right after the file was read, while the program runs.
 - `Held::started_at(pid, filetime)` (Windows only): for an id that came with its start time, as in a `ProcessRow`; the two must be equal.
 - `runs`: whether that program still runs. An ended program can still be opened while anyone holds a handle to it, so this is judged by the handle's signal and never by whether the id opens.
 - `ended_within`, `end` (Windows only): wait for its end; end it, and say whether it still ran. Dropping a `Held` closes the handle only.

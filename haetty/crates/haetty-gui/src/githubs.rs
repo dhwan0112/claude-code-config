@@ -1323,10 +1323,8 @@ mod tests {
                 Duration::from_secs(20),
                 || std::fs::read_to_string(pid).ok().and_then(|t| t.trim().parse().ok()),
             );
-            let Some(held) = haetty_testkit::held::Held::told_in(pid) else { return (n, true) };
-            let ended = held.ended_within(Duration::from_secs(3));
-            held.end();
-            (n, ended)
+            let held = haetty_testkit::held::Held::told_in(pid);
+            (n, held.is_none_or(|held| held.ended_within(Duration::from_secs(3))))
         }
 
         #[test]

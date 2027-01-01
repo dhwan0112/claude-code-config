@@ -1,12 +1,14 @@
 use std::path::Path;
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
+
+const A_FILE_S_TIME_LAGS_AT_MOST: Duration = Duration::from_millis(20);
 
 pub use system::{runs, Held};
 
 impl Held {
     pub fn told_in(file: &Path) -> Option<Held> {
         let pid = std::fs::read_to_string(file).ok()?.split_whitespace().next()?.parse().ok()?;
-        Held::of(pid, std::fs::metadata(file).ok()?.modified().ok()?)
+        Held::of(pid, std::fs::metadata(file).ok()?.modified().ok()? + A_FILE_S_TIME_LAGS_AT_MOST)
     }
 }
 

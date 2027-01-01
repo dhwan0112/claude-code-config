@@ -25,6 +25,13 @@ ids had been given to others is a guess; it was not seen.
 program runs and ends it. The start time decides whose the id is, not the name: most of these programs are `ping.exe` or
 `powershell.exe`.
 
+An id from a file is compared with the file's time and 20 ms more, because that time comes from a clock that lags by up
+to a tick (15.6 ms) behind the one that stamps a program's start. Without it a test's own running program could be
+refused; found by reading, not seen. What the 20 ms give away: a stranger's program that got the id within 20 ms after
+the file was written. For that the test's own program must have ended within those 20 ms, and the ones that are ended
+through a file's id live for 30 s or more. In `githubs.rs` a tool's program can be ended as soon as it has written its
+id, so the two tests that wait for that only ask and end nothing; the program sleeps for 30 s at most.
+
 - Ending: all nine places above.
 - Asking: `close_sessions`, `daemoncrash.rs`, `daemonkill.rs`, `procs_windows.rs` and the Windows tests in `githubs.rs`
   hold the program from where its id was obtained. `common::alive` stays for the rest and no longer starts `tasklist`.
