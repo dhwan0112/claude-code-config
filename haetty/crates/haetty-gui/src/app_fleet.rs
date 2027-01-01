@@ -469,7 +469,10 @@ impl Win {
             Key::Stay => {}
             Key::Close => self.close_fleet(),
             Key::Go(t) => self.fleet_go(t),
-            Key::New(host) => self.fleet_new(&host),
+            Key::New(host) => match crate::bridges::not_up(self.link_of(&host), &host) {
+                Some(why) => self.fleet_note(why),
+                None => self.fleet_new(&host),
+            },
         }
         if again {
             self.found_scan();

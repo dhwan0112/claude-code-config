@@ -12,7 +12,11 @@ The person's answer to the start: "206 권고가 "예"인 새 일 여섯(대기 
 Today Enter on a heading does this only when no tab to that machine is open; otherwise it goes to the open one.
 
 - On this machine: `n opens a tab on another machine: select one first`, on the reserved line.
-- On a machine that is not connected: `NAME is not connected`. Fleet opens no connection with this key.
+- On a machine that is not connected: `NAME is not connected`. Fleet opens no connection with this key. The list on the
+  screen can be two seconds old, so the link itself is asked once more when the key comes; without that, a tab asked
+  for just after a loss would have started a new connection and its login questions (found in the independent read).
+- On a machine with open tabs only: `NAME has no daemon`.
+- On the heading of a folded machine it does the same as on an open one.
 - The tab starts as every other new tab on that machine (`open_remote`).
 
 ## The keys line
@@ -42,5 +46,11 @@ It was taken back before any commit. What stays is small and older: the mouse go
 - `cargo test -p haetty-gui --bin haetty` with an earlier text of the line: 1487 passed, 21 ignored, and the frame test
   failed, as it has to. With (b): the tests named `fleet` and the frame test, in which all six frames are identical.
 - `cargo test --workspace --lib --bins`: 2360 passed, 0 failed, 22 ignored.
+- After the follow-up (the link asked again): `haetty-gui` units 1489 passed, 0 failed, 21 ignored; without the question the new test fails.
 - Not tried: a real tab opened with the key on another machine. Tested are the choice of the machine and the refusals.
 - Nothing was run on Linux or macOS.
+
+## To do
+
+- At the merge with `windows/2027-01-01-tv4-a` the two meet in `fleet_new`. The right form there:
+  `let os = self.os_there(h);` and then `match self.open_remote(h, &os, false)`.

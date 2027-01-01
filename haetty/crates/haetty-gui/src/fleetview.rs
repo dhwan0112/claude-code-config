@@ -713,6 +713,7 @@ impl FleetView {
         let m = self.machines.iter().find(|m| m.host.as_ref() == Some(&host));
         match m {
             Some(m) if m.link == Link::Connected && m.unreached.is_none() => Ok(host),
+            Some(m) if m.link == Link::Tabs => Err(format!("{} has no daemon", crate::hosts::short(&host))),
             _ => Err(format!("{} is not connected", crate::hosts::short(&host))),
         }
     }
@@ -1260,9 +1261,13 @@ mod tests {
             let why = "n opens a tab on another machine: select one first";
             assert_eq!(on(&mut v, sel), (Key::Stay, Some(why.into())));
         }
-        for link in [Link::AsOf(0), Link::Unknown, Link::Tabs] {
+        for (link, why) in [
+            (Link::AsOf(0), "pauli is not connected"),
+            (Link::Unknown, "pauli is not connected"),
+            (Link::Tabs, "pauli has no daemon"),
+        ] {
             let mut v = FleetView::new(vec![here(), there(link)]);
-            assert_eq!(on(&mut v, Sel::Head(host())), (Key::Stay, Some("pauli is not connected".into())), "{link:?}");
+            assert_eq!(on(&mut v, Sel::Head(host())), (Key::Stay, Some(why.into())), "{link:?}");
         }
         let asks = pauli(Link::Connected, rows(&[info("b1", Attention::Ask, false)], &[], &HashMap::new()));
         let mut v = FleetView::new(vec![here(), asks]);
