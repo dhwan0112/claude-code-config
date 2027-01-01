@@ -1,9 +1,9 @@
 # 30. Devices in the sidebar, and moving files (stage DV: DV1 devices, DV2 transfers)
 
-**Status: proposal and build, 2026-12-27, branch `haetty/devices` from `main` `ee808c5`, not on `main`.** Record:
+**Status: on `main` (DV1 to DV3, branch `haetty/devices`; the person's yes of 2026-12-29, items 86 and 87).** Record:
 [history/2026-12-27-dv.md](../history/2026-12-27-dv.md). Points 1 and 2 of [NORTH-STAR](../NORTH-STAR.md) move.
 Every new screen element below is a DESIGN §2 change (§30.7): the sentences are proposed here, not written into
-`design/01`, and no reference frame is added or changed; the person decides from the pictures (§30.5).
+`design/01`. The twelve reference frames were added on 2026-12-29, after the person's answer.
 
 The person's text, 2026-12-27 (Korean, summarised): (A) under Log in the right sidebar, the other devices and how they
 are connected (connected now, on, off) at a glance, with what haetty already knows such as the number of open tabs;
@@ -136,7 +136,7 @@ questions and answers):
   `x` on a running one cancels it (`x` again within 3 s is not needed: it ends at once, §30.3.3). `t` on a failed
   one opens a plain tab that runs `haetty transfer … --ask` for it, where ssh can ask the person (§30.3.4); a failure a
   second try cannot change (a source that is not there) offers no `t`. Esc closes the overlay; transfers go on and show
-  in the Devices row (until DV1 is merged: an end shows on the hint line while the overlay is closed).
+  in the Devices row.
 
 ### 30.3.1 Which tool
 

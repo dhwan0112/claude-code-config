@@ -928,7 +928,7 @@ changes the shape of its blocks in a new version, the original shape shows until
 turns that block back to Claude Code's shape; a click on the file's name in the header opens the diff overlay on
 that file; a selection over the block copies the side the drag is on, whole lines without numbers. A new file and a
 whole deleted file stay as they are. `inline-diff = unified` or the palette's "Toggle inline diff layout" turns it
-off. Not on Windows yet (built, not checked).
+off. It works on Windows too (checked there with a stand-in for Claude Code).
 
 **haetty as Claude Code's editor (`ide-integration = true`, off by default; Linux and Windows).** Claude Code can show its Edit
 and Write proposals in an editor (as VS Code's extension does) over a local connection. With this setting haetty is
@@ -1474,7 +1474,7 @@ never writes it, never handles a key, password or passphrase, never turns on age
   (`ssh-host.NAME.command`); `/` filters.
 - **`haetty ssh [--claude] HOST`**: a window whose tab is that connection; `haetty ssh --list [--json]` prints the
   Hosts screen's rows.
-- **Moving files** (stage DV2, design/30 §30.3; a proposal, not on `main`): `s` on a Hosts row sends files or folders
+- **Moving files** (stage DV2, design/30 §30.3): `s` on a Hosts row sends files or folders
   to that host and `g` gets them from it (palette `Files: send to a device…`, `Files: get from a device…`,
   `Transfers` for the list). The form has two fields, `from` and `to` (several paths separated by spaces, `"quoted"`
   when one has a space; ↑/↓ in an empty field goes through the recent folders, kept in the state file `transfers`).
