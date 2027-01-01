@@ -44,7 +44,7 @@ X11Forwarding no
 SetEnv HOME=$W/rhome ZDOTDIR=$W/rhome BASH_ENV=$W/rhome/.bashenv SHELL=/bin/sh ENV=$W/rhome/.profile PATH=$W/rbin:/usr/bin:/bin $REMOTE_ENV
 EOT
 sshd_up() {
-  $SSHD -D -e -f $W/sshd_config >> $W/sshd.log 2>&1 & SP=$!
+  $SSHD -D -e -f $W/sshd_config >> $W/sshd.log 2>&1 & SP=$!; own_hold $SP
   for _ in $(seq 50); do [ "$(grep -c "Server listening" $W/sshd.log)" -ge "$1" ] && return 0; sleep 0.1; done; return 1
 }
 sshd_up 1 && ok "isolated sshd on 127.0.0.1:$PORT (pid $SP)" || { bad "sshd" "$(tail -3 $W/sshd.log)"; echo "TOTAL gitremote: $P passed, $F failed"; exit 1; }
@@ -144,9 +144,9 @@ shot g5-e2e-5-fetch-tab
 pal "Git repositories"
 waitlog "git screen: remote, 1 host(s), 2 repositories" 2 && waitlog "git screen: remote read, 0 refused" 2 && ok "opened again: the host read again" || bad "reopen" "$(grep 'git screen:' $W/gui.log | tail -4)"
 G0=$(gq); RR0=$(count "git screen: remote read"); LD0=$(count "git screen: remote link down")
-CH=$(pgrep -P $SP)
-kill $SP; haetty_reap 10 $SP
-[ -n "$CH" ] && kill $CH
+CH=$(pgrep -P $SP); own_hold -x $CH
+own_kill $SP; haetty_reap 10 $SP
+own_kill $CH
 waitlog "remote test-r: connection lost" && ok "the link dropped: connection lost" || bad "lost" "$(grep remote $W/gui.log | tail -3)"
 key r
 waitlog "git screen: remote link down, 1 host(s)" $((LD0+1)) && ok "r with the link down: the screen says the link is down" || bad "down line" "$(grep 'git screen:' $W/gui.log | tail -3)"
@@ -171,6 +171,6 @@ grep -q -E "$RREPO|$RWT|$RBRANCH" $W/rdaemon.log && bad "daemon log names" "$(gr
 kill $GP; haetty_reap 20 $GP
 haetty_stop_daemon "$BIN"
 ( export ${REMOTE_ENV?} HOME=$W/rhome; haetty_stop_daemon "$BIN" )
-CH=$(pgrep -P $SP); kill $SP $CH 2>/dev/null; haetty_reap 10 $SP
+CH=$(pgrep -P $SP); own_hold -x $CH; own_kill $SP $CH; haetty_reap 10 $SP
 echo "TOTAL gitremote: $P passed, $F failed"
 exit $((F > 0))

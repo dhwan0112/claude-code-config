@@ -130,7 +130,11 @@ haetty_reap() {
   shift
   for p in "$@"; do
     for ((i = 0; i < secs * 5; i++)); do kill -0 "$p" 2>/dev/null || break; sleep 0.2; done
-    if kill -0 "$p" 2>/dev/null; then
+    if ! kill -0 "$p" 2>/dev/null; then
+      :
+    elif [ -n "${_OWN_START[$p]:-}" ] && [ "$(_own_start "$p")" != "${_OWN_START[$p]}" ]; then
+      echo "test-guard: $p is no longer the process started here: nothing sent" >&2
+    else
       echo "test-guard: $p still running after $secs s: killed" >&2
       kill -KILL "$p" 2>/dev/null
     fi
