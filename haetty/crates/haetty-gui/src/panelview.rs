@@ -478,7 +478,7 @@ struct Draft {
     title: Option<String>,
     hidden: Option<bool>,
     refused: Vec<Field>,
-    faults: Vec<PanelViewError>,
+    faults: Vec<(Option<Field>, PanelViewError)>,
 }
 
 impl Draft {
@@ -581,11 +581,12 @@ impl Builder {
         let (name, field) = rest.rsplit_once('.').filter(|(n, _)| !n.is_empty()).ok_or_else(unknown)?;
         let name = view_name(key, name)?;
         let d = self.draft(name);
-        let got = match Field::parse(field) {
+        let known = Field::parse(field);
+        let got = match known {
             Some(f) => d.set(f, value.trim()).inspect_err(|_| d.refused.push(f)),
             None => Err(PanelViewError::UnknownField { name: d.name.clone(), field: field.to_string() }),
         };
-        got.inspect_err(|e| d.faults.push(e.clone()))
+        got.inspect_err(|e| d.faults.push((known, e.clone())))
     }
 
     fn draft(&mut self, name: String) -> &mut Draft {
@@ -598,13 +599,21 @@ impl Builder {
 
     fn finish(self, mut bad: Vec<PanelViewError>) -> Registry {
         let mut views = built_in();
-        for d in self.drafts {
+        for mut d in self.drafts {
             let base = views.iter().position(|v| v.name == d.name);
             let base_view = base.map(|i| &views[i]);
             let built_in = base_view.and_then(|v| v.content.kind());
             let (kind, found) = check(&d, built_in);
+            if let Some(kind) = kind {
+                for (field, e) in &mut d.faults {
+                    let Some(field) = field.filter(|f| !accepts(kind, *f)) else { continue };
+                    let unfit = PanelViewError::NotForKind { name: d.name.clone(), field, kind };
+                    bad.iter_mut().filter(|b| *b == e).for_each(|b| *b = unfit.clone());
+                    *e = unfit;
+                }
+            }
             bad.extend(found.iter().cloned());
-            let mut faults = d.faults.iter().chain(&found);
+            let mut faults = d.faults.iter().map(|(_, e)| e).chain(&found);
             let content = match (faults.next(), kind) {
                 (Some(first), _) => Content::Faulty { kind, first: first.clone(), more: faults.count() },
                 (None, Some(kind)) => content_of(&d, kind),
@@ -668,7 +677,7 @@ fn check(d: &Draft, built_in: Option<Kind>) -> (Option<Kind>, Vec<PanelViewError
     let written = |f: Field| d.has(f) || d.refused.contains(&f);
     let extra = Field::ALL
         .into_iter()
-        .filter(|f| d.has(*f) && !accepts(kind, *f))
+        .filter(|f| d.has(*f) && !d.refused.contains(f) && !accepts(kind, *f))
         .map(|field| PanelViewError::NotForKind { name: name(), field, kind });
     let missing = keys_of(kind)
         .iter()
@@ -1449,6 +1458,23 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_wrong_value_for_a_key_of_another_kind_is_named_as_not_for_this_kind() {
+        let unfit = |name: &str, field, kind| PanelViewError::NotForKind { name: name.into(), field, kind };
+        let fps = ("panel-view.workflow.fps", "x");
+        let (r, bad) = reg(&[fps, ("panel-view.workflow.hidden", "maybe")]);
+        assert_eq!(bad.len(), 2, "{bad:?}");
+        assert_eq!(bad[0], unfit("workflow", Field::Fps, Kind::Workflow));
+        let content = &r.get("workflow").unwrap().content;
+        assert!(matches!(content, Content::Faulty { first, more: 1, .. } if *first == bad[0]), "{content:?}");
+        assert_eq!(reg(&[fps, ("panel-view.workflow.fps", "5")]).1, [unfit("workflow", Field::Fps, Kind::Workflow)]);
+        let todo = [("panel-view.t.command", "claude"), ("panel-view.t.kind", "todo")];
+        assert_eq!(reg(&todo).1, [unfit("t", Field::Command, Kind::Todo)]);
+        let program =
+            [("panel-view.t.fps", "x"), ("panel-view.t.command", "pattern"), ("panel-view.t.kind", "program")];
+        assert!(matches!(reg(&program).1[..], [PanelViewError::BadNumber { .. }]));
     }
 
     #[test]

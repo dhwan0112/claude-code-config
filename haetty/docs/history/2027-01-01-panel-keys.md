@@ -29,7 +29,8 @@ Mine:
 
 - A key that was written but refused is not also called missing: an empty `command` in a program view is one mistake,
   not two.
-- All keys that do not fit a view's kind are named, not only the first.
+- All keys that do not fit a view's kind are named, not only the first. A wrong value for such a key is named as not for
+  that kind, not as a wrong value: `fps = x` in the workflow view does not ask for a number from 1 to 30.
 
 ## For the person
 
@@ -46,7 +47,6 @@ Mine:
 ## Known
 
 - In a low window the palette's list of mistakes is cut without a mark such as `+N`. Found by reading.
-- A wrong `fps` in a view that has no `fps` is named as a wrong number first, not as a key that is not for that view.
 
 ## Checks
 
