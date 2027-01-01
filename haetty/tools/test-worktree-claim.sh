@@ -52,7 +52,7 @@ unnamed lane-a
 printf 'gitdir: ../repo/.git/worktrees/%s\n' "$adm" > "$W/.git"
 run 0 "claimed by 'lane-a'" "a linked worktree whose .git file names a relative path is found too" bash "$L" status
 
-touch -d '3 hours ago' "$R/.git/haetty-claim"
+touch -d '3 hours ago' "$R/.git/haetty-claim" 2> /dev/null || touch -t "$(date -v-3H +%Y%m%d%H%M.%S)" "$R/.git/haetty-claim"
 run 0 "last seen 18[0-9] min ago (stale: over 120 min" "a claim not seen for three hours is reported as stale" bash "$C" status
 run 1 "(stale: over 120 min" "age lets nobody in: another name is still refused, and told the claim is stale" env HAETTY_CLAIM=two bash "$C" check
 unnamed one
@@ -75,7 +75,7 @@ run 1 "used by an earlier start" "a name an earlier start used here is refused f
 run 1 "used by an earlier start" "... and for a take-over" bash "$C" take-over two again
 run 2 "^usage: " "a name with a space or a slash is refused" bash "$C" claim "a/b"
 run 0 "'three' holds " "a new name claims the free worktree" bash "$C" claim three
-ok "$(cut -f2 "$log" | sort | uniq -c | tr -s ' ' | paste -sd, | grep -qx " 2 claim, [0-9]* refused, 1 release, 1 take-over" && echo 1 || echo 0)" "the log: two claims, the refusals, one release, one take-over"
+ok "$(cut -f2 "$log" | sort | uniq -c | tr -s ' ' | paste -sd, - | grep -qx " 2 claim, [0-9]* refused, 1 release, 1 take-over" && echo 1 || echo 0)" "the log: two claims, the refusals, one release, one take-over"
 outside=1
 bash "$P/worktree-claim.sh" status 2>&1 | grep -q "no git directory above " || {
   outside=0

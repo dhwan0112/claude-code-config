@@ -15,11 +15,18 @@ done
 [ -n "$label" ] || label="${*:-?}"
 label=$(printf '%s' "$label" | tr '\t\n' '  ' | cut -c1-120)
 mkdir -p "$dir" || exit 2
+locker=
+if command -v flock > /dev/null 2>&1; then locker=flock
+elif [ "$(uname -s)" = Darwin ] && command -v perl > /dev/null 2>&1; then locker=perl; fi
+trylock() {
+  if [ "$locker" = flock ]; then flock -n "$1"
+  else perl -MFcntl=:flock -e 'open(my $f, ">&=", $ARGV[0]) or exit 2; flock($f, LOCK_EX | LOCK_NB) or exit 1' "$1"; fi
+}
 log() { printf '%s\t%s\tslot %s\t%s\tpid %s\t%s\n' "$(date +%FT%T)" "$1" "$2" "$3" "$$" "$label" >> "$dir/heavy.log"; }
 holders() {
   local i busy=0 who=
   for i in $(seq 1 "$slots"); do
-    if ( exec 8>> "$dir/slot$i.lock"; flock -n 8 ); then who="$who slot$i:free"
+    if ( exec 8>> "$dir/slot$i.lock"; trylock 8 ); then who="$who slot$i:free"
     else busy=$((busy + 1)); who="$who slot$i:[$(cut -c1-80 "$dir/slot$i.who" 2>/dev/null)]"; fi
   done
   echo "$busy$who"
@@ -35,7 +42,7 @@ winslot() {
   exit 2
 }
 if [ $mode = status ]; then
-  command -v flock > /dev/null 2>&1 || winslot -Status
+  [ -n "$locker" ] || winslot -Status
   h=$(holders); busy=${h%% *}
   echo "heavy slots ($slots, $dir):${h#"$busy"}"
   exit "$busy"
@@ -46,7 +53,7 @@ if [ $mode = run ]; then
   claim=$(dirname "$0")/worktree-claim.sh
   if [ -f "$claim" ]; then bash "$claim" check; [ $? != 1 ] || exit 3; fi
 fi
-if ! command -v flock > /dev/null 2>&1; then
+if [ -z "$locker" ]; then
   [ $mode = run ] || { echo "heavy: --hold needs flock: nothing held: $label" >&2; exit 2; }
   winslot -Label "$label" -- "$(cygpath -w "$BASH")" "$0" --label "$label" -- "$@"
 fi
@@ -54,7 +61,7 @@ t0=$(date +%s) said=0 got=
 while :; do
   for i in $(seq 1 "$slots"); do
     exec 9>> "$dir/slot$i.lock"
-    if flock -n 9; then got=$i; break 2; fi
+    if trylock 9; then got=$i; break 2; fi
     exec 9>&-
   done
   if [ $said = 0 ]; then

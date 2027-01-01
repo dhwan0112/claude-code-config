@@ -1,6 +1,6 @@
 ## tools
 
-Development and release tools. Machine-specific values live in `tools/machine.sh` and `tools/machines/<hostname>.env`. Heavy jobs take a slot through `tools/heavy.sh` (Linux) or `tools\heavy.ps1` (Windows).
+Development and release tools. Machine-specific values live in `tools/machine.sh` and `tools/machines/<hostname>.env`. Heavy jobs take a slot through `tools/heavy.sh` (Linux, macOS) or `tools\heavy.ps1` (Windows).
 
 ### `tools/build.ps1`
 
@@ -330,7 +330,7 @@ Other contracts:
 
 ### `tools/heavy.sh`
 
-Heavy jobs (builds, the gate, check-range, end-to-end and soak runs, fuzzing, installer self-tests, WSL builds for Windows) run in at most `$HAETTY_HEAVY_SLOTS` (default 2) slots at a time, Linux and Windows together (this machine's memory: two at once, never three). A slot is a lock file held with `flock(1)`.
+Heavy jobs (builds, the gate, check-range, end-to-end and soak runs, fuzzing, installer self-tests, WSL builds for Windows) run in at most `$HAETTY_HEAVY_SLOTS` (default 2) slots at a time, Linux and Windows together (this machine's memory: two at once, never three). A slot is a lock file held with `flock(1)`, or on macOS, which has none, with Perl's `flock` on the same open file (`/usr/bin/perl`; the lock lives on the shell's file descriptor, so it is released exactly as `flock(1)`'s is).
 
 ```text
 tools/heavy.sh [--label TEXT] [--] CMD [ARGS]   run CMD in a slot; waits while all slots are taken
@@ -343,7 +343,7 @@ tools/heavy.sh --status                         the slots and who holds them; ex
 - Every start and end goes to `$HAETTY_HEAVY_DIR/heavy.log` (default `/tmp/haetty-heavy`): time, slot, seconds waited for it, label. A job that has to wait says so on stderr.
 - The command does not inherit the lock: a daemon it leaves behind cannot keep a slot. If `heavy.sh` itself is killed, its slot is free again at once.
 - In a worktree someone claimed (`tools/worktree-claim.sh`) a job runs only under the holder's name, `HAETTY_CLAIM=NAME`: under another name or none it is refused (exit 3) before it takes or waits for a slot. A nested job was asked at its outer one; `--hold` and `--status` are not asked. A worktree without a claim: nothing changes.
-- Without `flock(1)` (Git Bash on Windows): in Git Bash or MSYS, with `tools/heavy.ps1` beside it and `pwsh` (or `powershell.exe`) on `PATH`, a run takes its slot through `heavy.ps1` (the Windows slots, `%PUBLIC%\haetty-heavy`) and runs the command in a nested `heavy.sh` inside it, whose exit status it returns (a command that cannot start: 127). `--status` shows `heavy.ps1 -Status`. Anywhere else, and for `--hold`, it prints one line and exits 2 without running anything: never a run without a slot.
+- Without `flock(1)` (Git Bash on Windows; macOS without Perl): in Git Bash or MSYS, with `tools/heavy.ps1` beside it and `pwsh` (or `powershell.exe`) on `PATH`, a run takes its slot through `heavy.ps1` (the Windows slots, `%PUBLIC%\haetty-heavy`) and runs the command in a nested `heavy.sh` inside it, whose exit status it returns (a command that cannot start: 127). `--status` shows `heavy.ps1 -Status`. Anywhere else, and for `--hold`, it prints one line and exits 2 without running anything: never a run without a slot.
 
 ### `tools/hooks/pre-commit`, `tools/hooks/commit-msg`, `tools/hooks/pre-push`
 

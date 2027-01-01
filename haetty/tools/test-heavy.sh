@@ -7,7 +7,7 @@ unset HAETTY_HEAVY_SLOT
 pass=0 fail=0
 ok() { if [ "$1" = 1 ]; then pass=$((pass + 1)); echo "PASS $2"; else fail=$((fail + 1)); echo "FAIL $2"; fi; }
 t() { [ "$@" ] && echo 1 || echo 0; }
-waited() { grep -P "\tstart\t.*\t$1\$" "$HAETTY_HEAVY_DIR/heavy.log" | tail -1 | grep -oE 'waited [0-9]+' | grep -oE '[0-9]+'; }
+waited() { awk -F '\t' -v l="$1" '$2 == "start" && $NF == l' "$HAETTY_HEAVY_DIR/heavy.log" | tail -1 | grep -oE 'waited [0-9]+' | grep -oE '[0-9]+'; }
 
 "$H" --label one -- sleep 12 & A=$!
 "$H" --label two -- sleep 12 & B=$!
