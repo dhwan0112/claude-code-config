@@ -36,6 +36,16 @@ window on the desktop of the person at the PC.
 `git.ps1` builds `opener.exe` by itself from the same source with `-OutputType WindowsApplication`, as `links.ps1`
 builds its own opener. `gh.exe` and `glab.exe` stay console programs.
 
+## After the change
+
+One run of the changed `git.ps1` (commit `d0cfa899`), the same release build and the same script tree otherwise, on a
+hidden desktop with no test or hook of another worktree beside it: its five parts passed, the link step among them,
+`terminal-starts.ps1` exit 0, no entry of the Windows Terminal package in the event log, no window seen.
+
+After the change 0 starts in 1 run; before it 1 in 1. Two runs are no demonstration. A log of process starts that
+looked every 0.1 s caught the fake `gh.exe` twice and the opener never: the opener lives shorter than a look, so its
+time is not known for either run.
+
 ## The same form elsewhere, by reading
 
 Places where the program starts another program on Windows with no creation flag and outside a tab's pseudo console:
