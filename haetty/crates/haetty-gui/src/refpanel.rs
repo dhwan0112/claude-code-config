@@ -5,6 +5,7 @@ use crate::outer_layout::panel_rows;
 use crate::paneldraw::{self, Spec};
 use crate::paneltail::{Tail, READ_CAP};
 use crate::paneltext;
+use crate::panelusage::Rings;
 use crate::panelview::{PersonAction, TabFold, UserFile};
 use crate::workflowgraph;
 use haetty_proto::wire::LogEvent;
@@ -118,6 +119,8 @@ const PROGRAM_CONFIG: &[(&str, &str)] = &[
 const FAULTY_CONFIG: &[(&str, &str)] =
     &[("panel-view.workflow.fps", "x"), ("panel-view.workflow.hidden", "maybe"), ("panel-view.workflow.size", "3")];
 
+const USAGE_CONFIG: &[(&str, &str)] = &[("panel-view.usage.kind", "usage"), ("panel-view.usage.title", "Usage")];
+
 const DIAGRAM_FILE: &str = "┌──────────┐   ┌──────────┐\n│  parse   ├───┤  layout  │\n└────┬─────┘   └────┬─────┘\n     │              │\n┌────┴─────┐   ┌────┴─────┐\n│  strip   │   │  panel   │\n└──────────┘   └──────────┘\n\nwide lines are cut at the panel's edge, never wrapped\n";
 const TODO_FILE: &str = "# Plan for the week\n- [x] Read the design\n- [x] Write the reader\n- [ ] Check the frames\n- [ ] Ask about the colours\n\nNotes stay as they are\n- [x] Run fmt\n- [ ] Run clippy\n";
 
@@ -136,6 +139,30 @@ struct Shot {
     file: Option<&'static str>,
     selected: Option<usize>,
     prog: Option<ProgShot>,
+    usage: Option<(ClaudeInfo, Rings)>,
+}
+
+fn usage_shot(now: Option<[f32; 2]>) -> Shot {
+    let limit = |name: &str, used_pct, resets_at| Limit { name: name.into(), used_pct, resets_at: Some(resets_at) };
+    let info = |five, seven, context, cost| ClaudeInfo {
+        limits: vec![limit("five_hour", five, 1_793_890_800), limit("seven_day", seven, 1_794_290_800)],
+        context_pct: Some(context),
+        cost_usd: Some(cost),
+        ..claude_info()
+    };
+    let mut rings = Rings::default();
+    let none = ClaudeInfo { limits: vec![], context_pct: None, cost_usd: None, ..claude_info() };
+    let shown = now.map_or(none, |[five, context]| {
+        for i in 0..=40u8 {
+            let k = f32::from(i) / 40.0;
+            let compacted = if i < 24 { k / 0.6 * 0.94 } else { 0.2 + (k - 0.6) / 0.4 * 0.8 };
+            let past = info(five * (0.3 + 0.7 * k), 31.0 * (0.85 + 0.15 * k), context * compacted, 4.2 * f64::from(k));
+            rings.offer(&past, true);
+        }
+        info(five, 31.0, context, 4.2)
+    });
+    let base = shot(30, "usage", PersonAction::Unfold, String::new());
+    Shot { config: USAGE_CONFIG, usage: Some((shown, rings)), ..base }
 }
 
 fn side(t: &Theme, shot: &Shot, info: &ClaudeInfo) -> Option<Vec<Vec<Cell>>> {
@@ -204,21 +231,21 @@ fn side(t: &Theme, shot: &Shot, info: &ClaudeInfo) -> Option<Vec<Vec<Cell>>> {
         file: file.as_ref(),
         scroll: 0,
         prog,
-        usage: None,
+        usage: shot.usage.as_ref().map(|(_, rings)| (info, Some(rings))),
     };
     let rows = paneldraw::rows(&spec, w, n, g);
     Some(paneldraw::assemble(top, hits, Some(rows), w, g).0)
 }
 
 fn build(t: &Theme, shot: &Shot) -> Option<Snapshot> {
-    let info = claude_info();
+    let info = shot.usage.as_ref().map_or_else(claude_info, |(info, _)| info.clone());
     let rows = side(t, shot, &info)?;
     let chat = WINDOW - SIDEBAR;
     let screen = screen_in(t, chat, shot.rows, &LINES, Some((2, 4)));
     Some(Compose { cols: WINDOW, rows: shot.rows, panel: Some(rows), ..compose(&screen, &t.palette) }.build())
 }
 
-const NAMES: [[&str; 3]; 9] = [
+const NAMES: [[&str; 3]; 12] = [
     ["layout-panel-workflow", "layout-panel-workflow-haetty-classic", "layout-panel-workflow-ibm-5153-cga-black"],
     ["layout-panel-todo", "layout-panel-todo-haetty-classic", "layout-panel-todo-ibm-5153-cga-black"],
     ["layout-panel-folded", "layout-panel-folded-haetty-classic", "layout-panel-folded-ibm-5153-cga-black"],
@@ -232,6 +259,9 @@ const NAMES: [[&str; 3]; 9] = [
         "layout-panel-program-confirm-ibm-5153-cga-black",
     ],
     ["panel-view-error", "panel-view-error-haetty-classic", "panel-view-error-ibm-5153-cga-black"],
+    ["panel-usage", "panel-usage-haetty-classic", "panel-usage-ibm-5153-cga-black"],
+    ["panel-usage-80", "panel-usage-80-haetty-classic", "panel-usage-80-ibm-5153-cga-black"],
+    ["panel-usage-none", "panel-usage-none-haetty-classic", "panel-usage-none-ibm-5153-cga-black"],
 ];
 const GRAPH_NAMES: [&str; 3] = ["layout-graph", "layout-graph-haetty-classic", "layout-graph-ibm-5153-cga-black"];
 
@@ -261,7 +291,7 @@ fn graph(t: &Theme) -> Option<Snapshot> {
 }
 
 fn shot(rows: u16, view: &'static str, fold: PersonAction, transcript: String) -> Shot {
-    Shot { rows, view, fold, transcript, config: &[], file: None, selected: None, prog: None }
+    Shot { rows, view, fold, transcript, config: &[], file: None, selected: None, prog: None, usage: None }
 }
 
 pub fn scenes() -> Vec<(&'static str, Snapshot)> {
@@ -291,6 +321,9 @@ pub fn scenes() -> Vec<(&'static str, Snapshot)> {
             ..shot(30, "video", PersonAction::Unfold, String::new())
         },
         Shot { config: FAULTY_CONFIG, ..shot(30, "workflow", PersonAction::Unfold, workflow_transcript()) },
+        usage_shot(Some([46.0, 62.0])),
+        usage_shot(Some([83.0, 96.0])),
+        usage_shot(None),
     ];
     let default = theme();
     let mut out = vec![];

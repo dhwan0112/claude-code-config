@@ -104,11 +104,16 @@ away. Functions stay; what changes is when they are visible.
   shows its title with a dim count, never an empty title. With the sidebar focused, a step and its agent mark each
   other in the strong grey; the selected line keeps the only `›`. Reference frames `layout-*`.
   A mistake in what a view is to show (`kind`, `command`, `file`) puts one dim line in place of its content: the key
-  and what it takes; nothing is started or read. A mistake in how it shows (`fps`, `hidden`, `title`, an unknown key,
-  a key that is not for this kind) leaves that key at its default and the view at work, with the dim line as the first
-  line of the content. At the right stands `+N` when there are more mistakes. The line changes neither the panel's
-  height nor its fold, has no colour, and appears only when you choose that view. The palette's "Panel: choose a view"
-  lists every mistake as text. Claude Code never starts in the panel, in either form.
+  and what it takes; nothing is started or read. A mistake in how it shows (`fps`, `series`, `samples`, `hidden`,
+  `title`, an unknown key, a key that is not for this kind) leaves that key at its default and the view at work, with
+  the dim line as the first line of the content. At the right stands `+N` when there are more mistakes. The line
+  changes neither the panel's height nor its fold, has no colour, and appears only when you choose that view. The
+  palette's "Panel: choose a view" lists every mistake as text. Claude Code never starts in the panel, in either form.
+  A `usage` view, only when your config file names one, shows one line each for the five-hour limit, the seven-day
+  limit, the context and the cost of the active tab: its name, a curve in the normal grey, the value now and, dim, when
+  the limit resets (UTC). The curve has seven heights, so that two lines never touch. It holds what Claude Code reported
+  in this tab's conversation since the window opened, and is kept in memory only. Without a value the view says
+  `no usage yet`. It never folds by itself. Reference frames `panel-usage`, `panel-usage-80`, `panel-usage-none`.
 - Events never change the layout. An edit, a finished worker or a pending
   permission shows an indicator in the status line or on the tab
   ("3 files changed · Ctrl+Shift+D"; plain Ctrl+D belongs to Claude Code, §3.10); only the user opens panes. Reason: every
@@ -443,7 +448,8 @@ away. Functions stay; what changes is when they are visible.
   separators, hints) use neutral greys mixed from the theme's background
   and foreground (background, separator, dim, normal, strong), plus one
   accent family used only for state, taken from the theme: waiting = colour
-  3, permission/question = colour 9 (also usage ≥ 80 % / ≥ 95 %); the diff
+  3, permission/question = colour 9 (also usage ≥ 80 % / ≥ 95 %
+  (the status line, the sidebar and the value in a `usage` view; its curve stays grey)); the diff
   view tints added/removed lines with colours 2/1, and with `diff-syntax = on` colours the text of a
   known language with colours 3, 2 and 6 and the dim and strong greys (§2.1). Another theme changes
   all of them. Idle screen shows no accent colour: syntax colours show only while a diff is on screen.
