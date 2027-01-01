@@ -109,7 +109,7 @@ cargo build -p haetty-gui --target x86_64-pc-windows-gnu
 ```
 
 ```powershell
-$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; $env:HAETTY_TEST_BIN = "C:\path\to\haetty.exe"
+$env:HAETTY_TEST_TMP = "$env:SystemDrive\haetty-test"; $env:HAETTY_TEST_BIN = "C:\path\to\haetty.exe"
 .\orchestrator.exe; .\daemoncrash.exe; .\threads.exe
 ```
 
@@ -124,7 +124,7 @@ no longer reaches back that far). It only reads, without administrator rights. C
 `scripts/test-guard.ps1` and `scripts/e2e/windows/` keeping that layout, then run with pwsh (they are UTF-8):
 
 ```powershell
-$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File scripts\e2e\windows\tabs.ps1 -Exe C:\path\to\haetty.exe
+$env:HAETTY_TEST_TMP = "$env:SystemDrive\haetty-test"; pwsh -File scripts\e2e\windows\tabs.ps1 -Exe C:\path\to\haetty.exe
 ```
 
 SendInput types into whatever window is in front, so those only run on a desktop nobody is using: they

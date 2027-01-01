@@ -8,9 +8,9 @@ if ($Light) {
 }
 . (Join-Path $PSScriptRoot "windows-env.ps1")
 . (Join-Path $PSScriptRoot "heavy.ps1")
-if (-not $env:HAETTY_TEST_TMP) { $env:HAETTY_TEST_TMP = Join-Path $env:PUBLIC "haetty-test" }
+$env:HAETTY_TEST_TMP = Get-HaettyTestBase
 $logs = Join-Path $env:HAETTY_TEST_TMP "gate-win"
-New-Item -ItemType Directory -Force $logs | Out-Null
+New-HaettyTestFolder $logs
 $failed = [System.Collections.Generic.List[string]]::new()
 
 function Step([string]$Name) { Write-Host "== $Name" }

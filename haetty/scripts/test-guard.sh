@@ -16,6 +16,7 @@ fi
 _haetty_norm() {
   local p=$1 lead=
   if command -v cygpath >/dev/null 2>&1; then
+    [[ $p =~ ^[/\\]{2}[?.][/\\]([A-Za-z]:[/\\].*)$ ]] && p=${BASH_REMATCH[1]}
     p=$(cygpath -m -a "$p" 2>/dev/null) || p=$1
     p=${p,,}
     lead=${p%%/*}; p=${p#*/}
@@ -36,6 +37,15 @@ _haetty_protected() {
   done
 }
 
+_haetty_indexed() {
+  command -v cygpath >/dev/null 2>&1 || return 0
+  local d
+  for d in "${SYSTEMDRIVE:+$SYSTEMDRIVE/Users}" "${PUBLIC:-}"; do
+    [ -n "$d" ] && _haetty_norm "$d" && echo
+  done
+  return 0
+}
+
 _haetty_inside() {
   local p d; p=$(_haetty_norm "$1"); d=$(_haetty_norm "$2")
   [ "$p" = "$d" ] || case "$p" in "$d"/*) true ;; *) false ;; esac
@@ -43,9 +53,8 @@ _haetty_inside() {
 
 _haetty_refuse() { echo "test-guard: refusing: $*" >&2; exit 3; }
 
-haetty_guard_init() {
-  local name=$1 base
-  base=${!name:-}
+haetty_guard_base() {
+  local name=$1 base=$2
   [ -n "$base" ] || _haetty_refuse "\$$name is unset or empty"
   case "$base" in
     /*) ;;
@@ -56,6 +65,15 @@ haetty_guard_init() {
   while read -r d; do
     [ -n "$d" ] && _haetty_inside "$base" "$d" && _haetty_refuse "\$$name=$base is (inside) the real $d"
   done < <(_haetty_protected)
+  while read -r d; do
+    [ -n "$d" ] && _haetty_inside "$base" "$d" && _haetty_refuse "\$$name=$base is (inside) $d; Windows Search adds a rule for every git repository there. Name a folder elsewhere, such as ${SYSTEMDRIVE:-C:}/haetty-test"
+  done < <(_haetty_indexed)
+}
+
+haetty_guard_init() {
+  local name=$1 base
+  base=${!name:-}
+  haetty_guard_base "$name" "$base"
   if [ -n "${HAETTY_RUN:-}" ] && [ -d "$HAETTY_RUN" ] && _haetty_inside "$HAETTY_RUN" "$base" \
      && [ "$(_haetty_norm "$HAETTY_RUN")" != "$(_haetty_norm "$base")" ]; then
     export HAETTY_RUN; return 0

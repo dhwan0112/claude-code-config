@@ -7,14 +7,15 @@ Test isolation. A dev-dependency only; never in the binary.
 - Every path a test writes or removes must lie inside this run's own temporary directory.
 - That directory must not be, or lie inside, the user's real home or configuration: `HOME` (Windows `USERPROFILE`), `~/.config`, `~/.local`, `~/.claude`, `XDG_{CONFIG,DATA,STATE}_HOME`, `%APPDATA%`, `%LOCALAPPDATA%`, and the real ones a test guard script kept in `HAETTY_REAL_*` before it moved those variables into its run folder.
 - Anything else panics before a byte is written.
-- The run directory is `<base>/haetty-test-<pid>-<time>/`. `<base>` is `HAETTY_TEST_TMP` when set; empty or not absolute is refused, because a relative base would land wherever the test happens to run, e.g. the repository. Otherwise it is the system temporary directory on Unix and `%PUBLIC%\haetty-test` on Windows (the Windows temp directory is under `%LOCALAPPDATA%`).
+- The run directory is `<base>/haetty-test-<pid>-<time>/`. `<base>` is `HAETTY_TEST_TMP` when set; empty or not absolute is refused, because a relative base would land wherever the test happens to run, e.g. the repository. Otherwise it is the system temporary directory on Unix and `%SystemDrive%\haetty-test` on Windows (the Windows temp directory is under `%LOCALAPPDATA%`).
 - The real home and configuration directories are taken from the environment at the first call, before a test points `HOME` or `XDG_*` elsewhere, so call `run_dir` first.
 - git settings given to the test process from outside (`GIT_CONFIG_PARAMETERS`, which `git -c NAME=VALUE push` hands to its hook, and `GIT_CONFIG_COUNT` with its `KEY_n` and `VALUE_n`) are taken out of its environment at the first call, because git puts them before a repository's own settings. The system's and the user's git files are not covered. Only tests do this: the product's git keeps what the person set.
 - The same rules for scripts: `scripts/test-guard.sh` (Linux, Git Bash) and `scripts/test-guard.ps1` (PowerShell).
 
 Functions:
-- `norm`: lexically absolute and normalised (`.`/`..` resolved, no symlink lookups, so paths that do not exist yet work); on Windows lower-cased with `\` separators.
+- `norm`: lexically absolute and normalised (`.`/`..` resolved, no symlink lookups, so paths that do not exist yet work); on Windows lower-cased with `\` separators, and without a `\\?\` or `\\.\` in front of a drive or `UNC`, so that such a path is compared like the plain one.
 - `base_refusal`: `C:foo` and `\foo` are not absolute on Windows either.
+- `indexed_refusal`: on Windows a base in `%SystemDrive%\Users` or in `%PUBLIC%` is refused, because Windows Search adds a rule for every git repository there (`docs/pitfalls.md`). A base that cannot be made is an error; no other folder is tried.
 - `root`: this run's directory (created). `run_dir(name)`: a fresh `<run dir>/<name>` for one test, emptied if it exists.
 - `check`: panics unless the path may be written or removed by a test. `remove_dir_all` is `std::fs::remove_dir_all` after `check`; a missing directory is fine.
 - `isolated`: makes a `Command` start its shell with nothing of the person's: `HOME` (and `ZDOTDIR`, `XDG_CONFIG_HOME`, `USERPROFILE`) in `dir`, `SHELL` the plain `/bin/sh`, `CLAUDE_CONFIG_DIR` in `dir`, and no `ENV` or `BASH_ENV`. A shell started by `script`, `bash` or `zsh` reads its start files from `HOME` (`.zshenv` always); the person's can put the folder of the installed claude first on `PATH`, and a test would then start the real Claude Code (seen on pauli, 2026-12-12).

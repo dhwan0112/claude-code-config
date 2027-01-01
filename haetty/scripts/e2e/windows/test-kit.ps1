@@ -1,6 +1,7 @@
 param([string]$Refuse = "", [switch]$Hang)
 . (Join-Path $PSScriptRoot "count.ps1")
 . (Join-Path $PSScriptRoot "kit.ps1")
+. (Join-Path $PSScriptRoot "..\..\test-guard.ps1")
 if ($Refuse) {
     Add-Type -TypeDefinition @'
 using System;
@@ -86,7 +87,7 @@ try {
 } catch { Script-Error $_ } finally {
     foreach ($child in $mine, $given, $cim) { if (-not $child.HasExited) { $child.Kill() } }
 }
-$kitBase = Join-Path $(if ($env:HAETTY_TEST_TMP) { $env:HAETTY_TEST_TMP } else { Join-Path $env:PUBLIC "haetty-test" }) "kit-$PID"
+$kitBase = Join-Path (Get-HaettyTestBase) "kit-$PID"
 $before = $W; $placed = @()
 try {
     foreach ($folder in "$kitBase\run", "$kitBase\run2") { New-Item -ItemType Directory -Force $folder | Out-Null; Copy-Item (Join-Path $env:SystemRoot "System32\cmd.exe") "$folder\own.exe" }
