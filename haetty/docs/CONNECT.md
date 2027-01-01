@@ -282,6 +282,22 @@ The forced command decides it, not the tool. `haetty mcp --tasks NAME` (NAME: le
   from one the client sent, and it does not look at other variables (`HOME`, `PATH`): the forced command's account and
   its login files are the person's to keep clean.
 
+### Reading the work queue: `haetty mcp --orch NAME`
+
+The same server plus three tools that read haetty's work queue (`haetty orch`) on this machine. NAME follows the rule of
+`--tasks`; one server takes one of the two flags. Without the flag the tools are not listed and not callable.
+
+| tool | arguments | gives |
+|---|---|---|
+| `orch_list` | none | the items as `haetty orch list --json` prints them, without `brief`, `brief_text` and `host` |
+| `orch_decisions` | none | `haetty orch decisions --json`: what waits for the person |
+| `orch_wait` | `item` (`qN` or `any`), `until` (statuses, comma-separated), `timeout` (default 60 s, at most 600) | `{"met","line"}` |
+
+- With `orch = off` each of them answers `orch is off (config: orch = on)` and reads nothing.
+- They read the queue's files without its lock and change none of them, so a tool that reads cannot hold up the queue.
+- A title, a repository's path and the reason an item stopped are shown; the text of a brief and its file's path are not.
+- The ssh rule of `--tasks` holds here too: it refuses to serve an ssh login that moved the settings or the daemon.
+
 ## The event log
 
 `events.log` in the instance's state folder, one JSON object per line; `haetty events --json` and the MCP `events`

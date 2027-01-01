@@ -58,6 +58,7 @@ mod lessoncli;
 mod lessonview;
 mod links;
 mod mcp;
+mod mcporch;
 mod mcptask;
 mod mergecli;
 mod migrate;
@@ -261,7 +262,7 @@ pub enum Command {
     Ps { json: bool, session: Option<String> },
     Fleet { json: bool, own: bool },
     Hosts(Vec<String>),
-    Mcp(Option<String>),
+    Mcp(mcp::Extra),
     McpAdmin(mcp::Admin),
     Transfer(transfer::Cli),
     Orch(Box<orchcli::Cmd>),
@@ -468,9 +469,12 @@ fn parse_command(args: Vec<String>) -> Result<Command, String> {
                 .into()),
         },
         Some("transfer") => transfer::parse_cli(&args[1..]).map(Command::Transfer),
-        Some("mcp") if args.len() == 1 => Ok(Command::Mcp(None)),
+        Some("mcp") if args.len() == 1 => Ok(Command::Mcp(mcp::Extra::None)),
         Some("mcp") if args.len() == 3 && args[1] == "--tasks" && mcptask::name_ok(&args[2]) => {
-            Ok(Command::Mcp(Some(args[2].clone())))
+            Ok(Command::Mcp(mcp::Extra::Tasks(args[2].clone())))
+        }
+        Some("mcp") if args.len() == 3 && args[1] == "--orch" && mcptask::name_ok(&args[2]) => {
+            Ok(Command::Mcp(mcp::Extra::Orch(args[2].clone())))
         }
         Some("mcp") => mcp::parse_admin(&args[1..]).map(Command::McpAdmin),
         Some("task") => coord::parse_task(&args[1..]).map(|n| Command::TaskNew(Box::new(n))),
@@ -1215,9 +1219,9 @@ fn main() {
             let (text, code) = dispatchstate::cli(&a);
             exit_with(&text, code)
         }
-        Command::Mcp(tasks) => {
+        Command::Mcp(extra) => {
             init_log(None);
-            std::process::exit(mcp::main(tasks))
+            std::process::exit(mcp::main(extra))
         }
         Command::McpAdmin(a) => {
             init_log(None);

@@ -113,6 +113,59 @@ fn marked(marker: &str, input: &std::path::Path) -> haetty_proto::wire::CreateSp
     }
 }
 
+fn orch(dir: &std::path::Path, args: &[&str]) {
+    let out = Command::new(bin())
+        .arg("orch")
+        .args(args)
+        .env_remove("CLAUDECODE")
+        .env("HOME", dir.join("home"))
+        .env("HAETTY_INSTANCE", "dev")
+        .env("HAETTY_STATE_DIR", dir.join("state"))
+        .env("HAETTY_CONFIG_DIR", dir.join("config"))
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{args:?}: {}", String::from_utf8_lossy(&out.stdout));
+}
+
+#[test]
+fn the_queue_tools_come_only_with_the_flag_and_read_only_while_the_queue_is_on() {
+    let dir = haetty_testkit::run_dir("mcp-orch");
+    let ep = endpoint(&dir, "mcp-orch");
+    std::fs::create_dir_all(dir.join("config")).unwrap();
+    let names = |s: &mut Server| -> Vec<String> {
+        s.ask(1, "initialize", r#"{"protocolVersion":"2025-06-18"}"#);
+        let list = s.ask(2, "tools/list", "{}");
+        let tools = list.at(&["result", "tools"]).and_then(Json::arr).unwrap();
+        for t in tools.iter().filter(|t| t.to_string().contains("orch_")) {
+            assert_eq!(t.at(&["annotations", "readOnlyHint"]).and_then(Json::bool), Some(true), "{t}");
+        }
+        tools.iter().filter_map(|t| t.get("name").and_then(Json::str)).map(String::from).collect()
+    };
+    let mut plain = Server::start(&dir, &ep);
+    assert!(names(&mut plain).iter().all(|n| !n.starts_with("orch_")));
+    let j = plain.ask(3, "tools/call", r#"{"name":"orch_list","arguments":{}}"#);
+    assert_eq!(Server::error_code(&j), Some(-32602.0), "{j}");
+    drop(plain);
+
+    let mut s = Server::start_with(&dir, &ep, &["--orch", "bot"]);
+    let with = names(&mut s);
+    assert_eq!(with.iter().filter(|n| n.starts_with("orch_")).count(), 3, "{with:?}");
+    assert!(!with.iter().any(|n| n == "task_new"), "{with:?}");
+    let (text, failed) = s.tool(4, "orch_decisions", "{}");
+    assert!(failed && text.contains("orch is off"), "{text}");
+    assert!(!dir.join("state/orch").exists(), "nothing was made");
+
+    std::fs::write(dir.join("config/config"), "orch = on\n").unwrap();
+    assert_eq!(s.tool(5, "orch_list", "{}"), ("[]".to_string(), false));
+    orch(&dir, &["pause", "--reason", "lunch"]);
+    let (text, failed) = s.tool(6, "orch_decisions", "{}");
+    assert!(!failed && text.contains("paused") && text.contains("lunch"), "{text}");
+    let (text, failed) = s.tool(7, "orch_wait", r#"{"timeout":1}"#);
+    assert!(!failed && text.contains(r#""met":false"#), "{text}");
+    drop(s);
+    haetty_testkit::remove_dir_all(&dir);
+}
+
 #[test]
 fn every_tool_reads_only_observable_sessions() {
     let dir = haetty_testkit::run_dir("mcp");

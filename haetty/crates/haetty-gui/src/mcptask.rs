@@ -66,14 +66,14 @@ pub const SSH_MARKERS: [&str; 3] = ["SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY"];
 pub const MOVING: [&str; 5] =
     ["HAETTY_CONFIG_DIR", "HAETTY_STATE_DIR", "HAETTY_SOCKET", "XDG_CONFIG_HOME", "XDG_STATE_HOME"];
 
-pub fn environment_refusal(has: impl Fn(&str) -> bool) -> Option<String> {
+pub fn environment_refusal(flag: &str, has: impl Fn(&str) -> bool) -> Option<String> {
     if !SSH_MARKERS.iter().any(|m| has(m)) {
         return None;
     }
     let moved: Vec<&str> = MOVING.iter().copied().filter(|m| has(m)).collect();
     (!moved.is_empty()).then(|| {
         format!(
-            "haetty mcp --tasks: not served: {} came in with an ssh login and would move the settings or the daemon; \
+            "haetty mcp {flag}: not served: {} came in with an ssh login and would move the settings or the daemon; \
              use a forced command with `restrict` and no AcceptEnv for them",
             moved.join(", ")
         )
@@ -177,10 +177,13 @@ mod tests {
     #[test]
     fn an_ssh_login_may_not_move_the_settings_or_the_daemon() {
         let set = |names: &'static [&'static str]| move |n: &str| names.contains(&n);
-        assert!(environment_refusal(set(&["SSH_CONNECTION", "HOME"])).is_none());
-        assert!(environment_refusal(set(&["HAETTY_CONFIG_DIR"])).is_none(), "not an ssh login: the person's own shell");
+        assert!(environment_refusal("--tasks", set(&["SSH_CONNECTION", "HOME"])).is_none());
+        assert!(
+            environment_refusal("--tasks", set(&["HAETTY_CONFIG_DIR"])).is_none(),
+            "not an ssh login: the person's own shell"
+        );
         for moved in MOVING {
-            let line = environment_refusal(move |n| n == "SSH_CLIENT" || n == moved).expect(moved);
+            let line = environment_refusal("--tasks", move |n| n == "SSH_CLIENT" || n == moved).expect(moved);
             assert!(line.contains(moved) && line.contains("restrict"), "{line}");
         }
     }

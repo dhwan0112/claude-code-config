@@ -77,14 +77,35 @@ pub const TOOLS: &[Tool] = &[
 
 pub type Out = Arc<Mutex<Box<dyn Write + Send>>>;
 
-pub fn main(tasks: Option<String>) -> i32 {
-    if let Some(name) = tasks {
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Extra {
+    None,
+    Tasks(String),
+    Orch(String),
+}
+
+impl Extra {
+    fn flag(&self) -> Option<&'static str> {
+        match self {
+            Extra::None => None,
+            Extra::Tasks(_) => Some("--tasks"),
+            Extra::Orch(_) => Some("--orch"),
+        }
+    }
+}
+
+pub fn main(extra: Extra) -> i32 {
+    if let Some(flag) = extra.flag() {
         let has = |n: &str| std::env::var_os(n).is_some();
-        if let Some(line) = crate::mcptask::environment_refusal(has) {
+        if let Some(line) = crate::mcptask::environment_refusal(flag, has) {
             eprintln!("{line}");
             return 1;
         }
-        crate::mcptask::enable(name);
+    }
+    match extra {
+        Extra::None => {}
+        Extra::Tasks(name) => crate::mcptask::enable(name),
+        Extra::Orch(name) => crate::mcporch::enable(name),
     }
     let out: Out = Arc::new(Mutex::new(Box::new(std::io::stdout())));
     serve(&mut std::io::stdin().lock(), &out);
@@ -243,14 +264,15 @@ fn handle(text: &str, out: &Out, calls: &Arc<Calls>) {
     let answer = match method {
         "initialize" => response(id, initialize(&params)),
         "ping" => response(id, Json::Obj(vec![])),
-        "tools/list" => response(
-            id,
-            obj([("tools", Json::Arr(TOOLS.iter().chain(crate::mcptask::tool()).map(tool_json).collect()))]),
-        ),
+        "tools/list" => response(id, obj([("tools", Json::Arr(served().map(tool_json).collect()))])),
         "tools/call" => return call(id, &params, out, calls),
         _ => error(id, -32601, &format!("method not found: {method}")),
     };
     send(out, &answer);
+}
+
+fn served() -> impl Iterator<Item = &'static Tool> {
+    TOOLS.iter().chain(crate::mcptask::tool()).chain(crate::mcporch::tools())
 }
 
 fn initialize(params: &Json) -> Json {
@@ -263,8 +285,9 @@ fn initialize(params: &Json) -> Json {
         (
             "instructions",
             s(format!(
-                "Read-only view of the haetty terminal: only tabs the person allows observing. Nothing here types into a tab or answers a permission question.{}",
-                if crate::mcptask::enabled().is_some() { crate::mcptask::instructions() } else { "" }
+                "Read-only view of the haetty terminal: only tabs the person allows observing. Nothing here types into a tab or answers a permission question.{}{}",
+                if crate::mcptask::enabled().is_some() { crate::mcptask::instructions() } else { "" },
+                if crate::mcporch::enabled().is_some() { crate::mcporch::instructions() } else { "" }
             )),
         ),
     ])
@@ -286,7 +309,7 @@ fn call(id: Json, params: &Json, out: &Out, calls: &Arc<Calls>) {
     let Some(name) = params.get("name").and_then(Json::str) else {
         return send(out, &error(id, -32602, "tools/call needs a tool name"));
     };
-    let Some(tool) = TOOLS.iter().chain(crate::mcptask::tool()).find(|t| t.name == name) else {
+    let Some(tool) = served().find(|t| t.name == name) else {
         return send(out, &error(id, -32602, &format!("unknown tool: {name}")));
     };
     let args = match params.get("arguments") {
@@ -339,11 +362,12 @@ pub fn run(name: &str, a: &Json) -> Result<String, String> {
         "fleet" => fleet(),
         "run_log" => run_log(a),
         "task_new" => crate::mcptask::task_new(a),
+        n if n.starts_with("orch_") => crate::mcporch::run(n, a, MAX_WAIT),
         _ => Err(format!("unknown tool: {name}")),
     }
 }
 
-fn opt_str(a: &Json, k: &str) -> Result<Option<String>, String> {
+pub fn opt_str(a: &Json, k: &str) -> Result<Option<String>, String> {
     match a.get(k) {
         None | Some(Json::Null) => Ok(None),
         Some(Json::Str(v)) => Ok(Some(v.clone())),
@@ -355,7 +379,7 @@ fn want_str(a: &Json, k: &str) -> Result<String, String> {
     opt_str(a, k)?.filter(|v| !v.is_empty()).ok_or(format!("{k} is needed"))
 }
 
-fn num(a: &Json, k: &str) -> Result<Option<u64>, String> {
+pub fn num(a: &Json, k: &str) -> Result<Option<u64>, String> {
     match a.get(k) {
         None | Some(Json::Null) => Ok(None),
         Some(Json::Num(n)) if *n >= 0.0 && n.fract() == 0.0 && *n < 9.0e15 => Ok(Some(*n as u64)),
@@ -701,7 +725,7 @@ mod tests {
     fn the_tools_only_read_and_their_schemas_parse() {
         let mut names = HashSet::new();
         let mut excepted = 0;
-        for t in TOOLS.iter().chain([&crate::mcptask::TASK_TOOL]) {
+        for t in TOOLS.iter().chain([&crate::mcptask::TASK_TOOL]).chain(crate::mcporch::TOOLS) {
             assert!(names.insert(t.name), "{} twice", t.name);
             let schema = Json::parse(t.schema).unwrap_or_else(|e| panic!("{}: {e}", t.name));
             assert_eq!(schema.get("type").and_then(Json::str), Some("object"), "{}", t.name);

@@ -155,13 +155,15 @@ pub const SUBS: &[Sub] = &[
     },
     Sub {
         name: "mcp",
-        usage: "haetty mcp [install | uninstall] [--scope user|local|project] [--print]",
+        usage: "haetty mcp [install | uninstall] [--scope user|local|project] [--print] | haetty mcp --tasks NAME | haetty mcp --orch NAME",
         about: "an MCP server on standard input and output for Claude Code and other tools: read-only tools over the tabs that allow observing (sessions, screen, events, wait, workers, agents, run_log); install and uninstall show Claude Code's own registration command and run it after Enter",
         options: &[
             ("install", "register haetty in Claude Code (claude mcp add)"),
             ("uninstall", "remove it (claude mcp remove)"),
             ("--scope SCOPE", "user (default: every project), local (this folder, private) or project (.mcp.json)"),
             ("--print", "only show the command"),
+            ("--tasks NAME", "serve task_new too, as NAME (docs/CONNECT.md)"),
+            ("--orch NAME", "serve the work queue's read tools too, as NAME (docs/CONNECT.md)"),
         ],
     },
     Sub {
