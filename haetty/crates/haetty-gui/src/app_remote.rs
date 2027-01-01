@@ -116,6 +116,15 @@ fn start_there_with(
     Ok(TabSpec { program: program.into(), args, cwd: dir.map(str::to_string), ..TabSpec::default() })
 }
 
+fn the_way(up_over_tailnet: Option<bool>, tailnet: bool, ssh: bool) -> Option<bool> {
+    match (up_over_tailnet, tailnet, ssh) {
+        (Some(up), ..) => Some(up),
+        (None, true, true) => None,
+        (None, true, false) => Some(true),
+        (None, false, _) => Some(false),
+    }
+}
+
 fn by_the_way(
     set: &SshHost,
     os: &str,
@@ -490,11 +499,9 @@ impl Win {
     }
 
     fn over_tailnet(&self, host: &str) -> Option<bool> {
-        match self.link_of(host) {
-            Some(l) if l.up().is_some() => Some(l.by_ts()),
-            Some(l) if l.ts.is_some() => None,
-            _ => Some(false),
-        }
+        let link = self.link_of(host);
+        let up = link.filter(|l| l.up().is_some()).map(Link::by_ts);
+        the_way(up, link.is_some_and(|l| l.ts.is_some()), self.cfg.ssh_host(host).daemon)
     }
 
     pub(super) fn open_remote(&mut self, host: &str, os: &str, claude: bool) -> Result<(), String> {
@@ -550,8 +557,8 @@ impl Win {
         how: TsStart,
     ) -> Result<(), String> {
         let set = self.cfg.ssh_host(host);
-        let up = matches!(how, TsStart::Up(..)).then_some(true);
-        let spec = by_the_way(&set, os, up, |os| remote_spec(&set, os, host, claude))?;
+        let way = the_way(matches!(how, TsStart::Up(..)).then_some(true), true, set.daemon);
+        let spec = by_the_way(&set, os, way, |os| remote_spec(&set, os, host, claude))?;
         log::info!(
             "remote {}: a new tab ({}) after the tailnet way",
             crate::hosts::short(host),
@@ -1177,6 +1184,21 @@ mod windows_device_tests {
         let make = |os: &str| remote_spec(&SshHost::default(), os, "pauli", true);
         for way in [None, Some(true), Some(false)] {
             assert!(by_the_way(&SshHost::default(), "linux", way, make).unwrap().over_tailnet.is_none());
+        }
+    }
+
+    #[test]
+    fn a_tab_of_a_device_with_no_way_but_the_tailnet_is_saved_with_its_windows_start_before_any_connection() {
+        let set = SshHost::default();
+        let make = |os: &str| remote_spec(&set, os, "gem", false);
+        let tab = by_the_way(&set, "windows", the_way(None, true, set.daemon), make).unwrap();
+        assert_eq!((tab.program.as_str(), tab.over_tailnet.is_none()), ("powershell.exe", true));
+        assert_eq!(the_way(None, true, true), None, "ssh may still take over");
+        assert_eq!(the_way(None, false, true), Some(false));
+        for up in [true, false] {
+            assert!([(true, true), (true, false), (false, true)]
+                .iter()
+                .all(|&(t, s)| the_way(Some(up), t, s) == Some(up)));
         }
     }
 
