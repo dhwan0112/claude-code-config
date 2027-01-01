@@ -1,5 +1,19 @@
 # Changelog
 
+## After 0.13.0, on `haetty/macos-gui-2`, not on `main`: which tabs have the sidebar, and a ⚙ that stays
+
+**Changed: with `sidebar = hide`, Ctrl+Shift+S (⇧⌘S) shows the sidebar beside the terminal**, which takes the smaller
+width, and no longer over it. `hide` now means that a window starts without the sidebar. A window narrower than
+`sidebar-min-cols` has it over the terminal as before. With `sidebar-fold-empty = on` the key does the same in a folded tab.
+
+**New: choose the tabs that have the sidebar** (settings, Sidebar; all on by default): by program with
+`sidebar-on-claude`, `-agy`, `-opencode`, `-codex`, `-grok`, `-shell`, and one by one with `sidebar-key = tab`. A tab's
+program is looked at when you switch to the tab, not when it starts. In a split window all tabs have the width of the
+active one.
+
+**Changed: `settings-button = always` shows the ⚙ all the time**, on a row of its own at the bottom of tabs without a
+status row. Before, it showed only while the pointer was in the window. The default, `auto`, is as before.
+
 ## After 0.13.0, on `haetty/inline-bash`, not released: a Bash command's edits side by side
 
 **Edit blocks of files that a Bash command changed are now side by side too.** Claude Code draws them like its own

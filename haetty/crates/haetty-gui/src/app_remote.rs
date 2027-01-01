@@ -653,7 +653,7 @@ impl Win {
         let before = self.tabs.len();
         match self.placeholder(&t.host, spec, id) {
             Ok(()) => {
-                self.restore_width(before, t.width);
+                self.restore_look(before, t);
                 if target.is_some() {
                     let k = self.link_at(&t.host);
                     self.links[k].ts = target;

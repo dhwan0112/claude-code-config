@@ -36,11 +36,17 @@ away. Functions stay; what changes is when they are visible.
 - Default view: the terminal and, from `sidebar-min-cols` (121) window columns on, the **sidebar** on the right
   (§13.3; stage PH, approved): `sidebar-width` (42) columns with its line, the same for every tab and shown from the
   moment a tab opens, so switching tabs or any event never resizes a terminal; only the person's window resize or
-  Ctrl+Shift+S (hide/show, kept per user) does. Narrower (or `sidebar = hide`): no sidebar; Ctrl+Shift+S shows it over
-  the terminal, which keeps its size. Tab bar only with two or more tabs. While the sidebar is docked a Claude Code tab
+  Ctrl+Shift+S (hide/show, kept per user) does. With `sidebar = hide` a window starts without it, and Ctrl+Shift+S
+  shows it beside the terminal in the same way. Narrower: no sidebar; Ctrl+Shift+S shows it over
+  the terminal, which keeps its size. The person can choose the tabs (2027-01-01; the defaults are as above):
+  `sidebar-on-claude`, `-agy`, `-opencode`, `-codex`, `-grok` and `-shell` by the tab's program, decided when the
+  person switches to the tab and never when a program starts, and with `sidebar-key = tab` Ctrl+Shift+S acts on the
+  one tab, kept with it. Each tab's terminal has the width of its own choice. Tab bar only with two or more
+  tabs. While the sidebar is docked a Claude Code tab
   has no status line (the sidebar shows all of it); without it, the status line exists only in Claude Code tabs and
   shows only when it has something to show (a reserved row stays blank until then, §3.10); a shell tab has no status
-  line and gets the whole height. A `claude` started in a shell tab (the proxy, §13) never adds a status line. The
+  line and gets the whole height (but one row with `settings-button = always`, §2.4). A `claude` started in
+  a shell tab (the proxy, §13) never adds a status line. The
   diff overlay and an agent's record are hidden by default and opened by key, palette or click; folded sections and
   sizes persist per user. The diff overlay (stage PM, §13.4) covers the terminal area beside the docked sidebar, side by
   side from `diff-split-cols` (100) columns else top and bottom, and closes back to the exact screen it covered; its
@@ -529,7 +535,8 @@ away. Functions stay; what changes is when they are visible.
     near the bottom-right corner (the last 6 columns of the bottom 2 rows) and goes when the pointer leaves or a key
     is typed. Never while the program has asked for mouse reports, nor over the palette, the diff view or the panel.
     Drawing it changes nothing else: the session's size, the bytes the program gets and its screen stay as they are.
-  - `settings-button = auto | always | never`: `always` shows it in other tabs whenever the pointer is in the window;
+  - `settings-button = auto | always | never`: `always` keeps one blank row at the bottom of the window in other
+    tabs, with the button at its right end, always shown (not beside a docked sidebar, which has the button);
     `never` removes it (Ctrl+, and the palette's "Settings" stay).
 - **The panel** opens only from the person: a click on the button, Ctrl+, or the palette's "Settings" — never from
   an event. It covers the screen area like the diff view (the tab bar, the status row and the status panel stay),

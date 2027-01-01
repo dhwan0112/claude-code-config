@@ -89,6 +89,8 @@ fn live_changed(old: &Config, c: &Config) -> bool {
         || old.context_window != c.context_window
         || old.notifications != c.notifications
         || old.tab_max_width != c.tab_max_width
+        || old.sidebar_on != c.sidebar_on
+        || old.sidebar_key_tab != c.sidebar_key_tab
 }
 
 fn reset_key(c: &mut Config, key: &str) {
@@ -394,6 +396,12 @@ impl Win {
         if c.settings_button == SettingsButton::Never {
             self.gear_near = false;
         }
+        if old.sidebar_on != c.sidebar_on {
+            self.side_kinds_changed();
+        }
+        if (old.settings_button == SettingsButton::Always) != (c.settings_button == SettingsButton::Always) {
+            self.relayout();
+        }
         if old.git_strip != c.git_strip {
             log::info!("settings: git-strip {}", if c.git_strip { "auto" } else { "off" });
             self.relayout();
@@ -425,7 +433,7 @@ impl Win {
             return None;
         }
         let at = Some((rows - 1, cols - 1));
-        if self.tab().integrated || self.panel_cols() > 0 {
+        if self.tab().integrated || self.panel_cols() > 0 || self.gear_row() {
             return at;
         }
         let tracking = self.tab().snap.as_ref().is_some_and(|s| s.modes.mouse_tracking);
@@ -434,12 +442,16 @@ impl Win {
             .flatten()
     }
 
+    pub(super) fn gear_row(&self) -> bool {
+        self.cfg.settings_button == SettingsButton::Always
+    }
+
     pub(super) fn gear_pointer(&mut self) {
         let (col, row) = self.layout.cell_at(self.origin(), self.mouse.x, self.mouse.y, self.grid);
         let (cols, rows) = (self.grid.cols, self.grid.rows);
         let near = match self.cfg.settings_button {
             SettingsButton::Never => false,
-            SettingsButton::Always => true,
+            SettingsButton::Always => false,
             SettingsButton::Auto => col + 6 >= cols && row + 2 >= rows,
         };
         let hover = (col + 1, row + 1) == (cols, rows);

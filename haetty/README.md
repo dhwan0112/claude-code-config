@@ -339,8 +339,8 @@ symbolic link stays a link. Before the first change of a run the file is copied 
 kept: the new one gets the date, `config.bak.2026-11-16`). If the file changed elsewhere while the panel was open, the
 other lines are kept as they are now.
 
-`settings-button = auto | always | never`: `always` also shows the button in other tabs whenever the pointer is in
-the window; `never` removes it (Ctrl+, and the palette stay). Ctrl+, used to reach the program (as `,`, or as a
+`settings-button = auto | always | never`: `always` shows the button all the time, in other tabs on a row kept for it
+at the bottom of the window (the terminal has one row less); `never` removes it (Ctrl+, and the palette stay). Ctrl+, used to reach the program (as `,`, or as a
 Ctrl+comma key report for programs using the kitty keyboard protocol); Claude Code binds nothing to it. A program
 that needs it: `keybind = ctrl+,=unbind`. Not in the panel, file only: `keybind`, `palette`, `saving-mode`,
 `worker-command` (what changes how Claude Code itself works is not offered in the panel).
@@ -447,7 +447,7 @@ keybind = ctrl+shift+n=new_tab
 | `window-padding-balance` | `true` / `false` — spread leftover space evenly on all sides | `true` |
 | `window-padding-color` | `background` / `extend` / `extend-always` (as in Ghostty) | `extend` |
 | `decorations` | `auto` / `native` / `integrated` / `none` — auto: the system's title bar where it takes the theme's colour (Windows 11, X11), haetty's own (integrated) on Wayland; integrated is Linux only (Windows: native) | `auto` |
-| `settings-button` | `auto` / `always` / `never` — the dim ⚙ that opens the settings: auto: always in a Claude Code tab's status row, in other tabs only while the pointer is near the bottom-right corner; always: in other tabs whenever the pointer is in the window; never: no button (Ctrl+, and the palette's "Settings" stay) | `auto` |
+| `settings-button` | `auto` / `always` / `never` — the dim ⚙ that opens the settings: auto: always in a Claude Code tab's status row, in other tabs only while the pointer is near the bottom-right corner; always: in every tab, the other tabs then keep a row for it at the bottom; never: no button (Ctrl+, and the palette's "Settings" stay) | `auto` |
 | `pane-min-cols` | columns (40–400): the narrowest pane beside another; two panes side by side need twice this plus one column (the docked sidebar undocks first), else only the focused pane is shown | `80` |
 | `tab-max-width` | columns (12–120): the widest a tab grows to show its whole name; tabs are as wide as their names need up to this, and the widest give way first when the row is short | `60` |
 | `git-strip` | `off` / `auto` — auto: a narrow strip of the git graph on the left of the window (Ctrl+Shift+B shows or hides it, Ctrl+Shift+[ narrow, Ctrl+Shift+] wide with the subjects, a drag of its line sets the width), only while the chat keeps 80 columns and the sidebar is docked or hidden by you; a click on a commit opens the Git screen; off: nothing changes | `off` |
@@ -465,9 +465,16 @@ keybind = ctrl+shift+n=new_tab
 | `start-folder` | `auto` / `home` / `launch` — the folder of a window's first tab, and of a new tab when the active tab has none: `home` is your home folder (`%USERPROFILE%` on Windows, `$HOME` elsewhere); `launch` the folder haetty was started in (on Windows a start in the Windows folder or System32 means home); `auto` is `launch` when haetty was started from a terminal (`cd repo` then `haetty`) and `home` otherwise (Start menu, taskbar, desktop, a file manager). A written value wins over `auto`'s guess. Later new tabs follow `new-tab-folder`; tabs reopened from a saved tab set keep theirs | `auto` |
 | `new-tab-folder` | `active` / `home` — the folder of a new tab (Ctrl+Shift+T, a profile's Ctrl+Shift+1 … 9, the palette): `active` the active tab's folder (when it has none, the window's start folder, `start-folder`); `home` always your home folder. Tabs with a folder of their own keep it: reopened from a tab set, workers in their worktree, tabs of a remote host, a window's first tab (`start-folder`) | `active` |
 | `restore-tabs` | `true` / `false` — reopen the previous run's tabs at start | `true` |
-| `sidebar` | `auto` / `hide` — auto: the sidebar on the right from `sidebar-min-cols` columns on, for every tab (Ctrl+Shift+S hides or shows it; a narrower window shows it over the terminal); hide: only over the terminal, on Ctrl+Shift+S | `auto` |
+| `sidebar` | `auto` / `hide` — auto: the sidebar on the right from `sidebar-min-cols` columns on, for every tab (Ctrl+Shift+S hides or shows it; a narrower window shows it over the terminal); hide: a window starts without it, and Ctrl+Shift+S shows it the same way | `auto` |
 | `sidebar-width` | columns, the line included (24–80); the palette's "Sidebar wider" / "Sidebar narrower" change it for the window | `42` |
 | `sidebar-min-cols` | the window's width in columns from which the sidebar stays on the right (narrower: over the terminal, on Ctrl+Shift+S) | `121` |
+| `sidebar-key` | `all` / `tab` — what Ctrl+Shift+S changes in a window wide enough for the sidebar: all: every tab; tab: only the tab you are in, kept with the tab when it comes back | `all` |
+| `sidebar-on-claude` | `true` / `false` — the sidebar in a Claude Code tab (decided when you switch to the tab, not when the program starts; Ctrl+Shift+S still shows it in such a tab alone) | `true` |
+| `sidebar-on-agy` | `true` / `false` — the sidebar in a tab running agy | `true` |
+| `sidebar-on-opencode` | `true` / `false` — the sidebar in a tab running OpenCode | `true` |
+| `sidebar-on-codex` | `true` / `false` — the sidebar in a tab running Codex | `true` |
+| `sidebar-on-grok` | `true` / `false` — the sidebar in a tab running Grok | `true` |
+| `sidebar-on-shell` | `true` / `false` — the sidebar in every other tab | `true` |
 | `sidebar-agents` | `true` / `false` — the Agents section (subagents of the tab's Claude Code) | `true` |
 | `sidebar-files` | `true` / `false` — the Files section (files changed in the conversation; a shell tab: git changes) | `true` |
 | `sidebar-workers` | `true` / `false` — the Workers section (orchestrator tasks) | `true` |
@@ -782,7 +789,11 @@ nothing of it is logged.
 
 **The sidebar (Ctrl+Shift+S).** From `sidebar-min-cols` (121) window columns on, a column of `sidebar-width` (42) on
 the right, for every tab, from the moment a tab opens: switching tabs or anything Claude Code does never resizes a
-terminal; only resizing the window or Ctrl+Shift+S (hide/show) does. A narrower window: Ctrl+Shift+S shows it over the
+terminal; only resizing the window or Ctrl+Shift+S (hide/show) does. `sidebar = hide` starts a window without it. You
+can choose the tabs that have it: by program with `sidebar-on-claude`, `-agy`, `-opencode`, `-codex`, `-grok` and
+`-shell` (looked at when you switch to the tab, not when a program starts in it), and one by one with
+`sidebar-key = tab`, where Ctrl+Shift+S changes only the tab you are in, also after a restart. In a tab whose program
+you turned off, Ctrl+Shift+S shows it for that tab. A narrower window: Ctrl+Shift+S shows it over the
 terminal (↑/↓ choose a row, Enter opens it, ←/→ fold a section, Esc closes); the terminal keeps its size. Docked, the
 same keys work after Ctrl+Shift+E: a `›` marks the chosen row, Enter does what a click does (a file's diff, an agent's
 record, a worker's tab), and Esc, Ctrl+Shift+E again or a click in the terminal gives the keyboard back; until then
