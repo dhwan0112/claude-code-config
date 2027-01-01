@@ -42,6 +42,20 @@ the refusals is unchanged; an accepted line is now also given back by the progra
 On the tree of this commit, once: `cargo test -p haetty-daemon --tests` 249 passed, 0 failed; `cargo test
 --workspace --lib --bins` 2257 passed, 0 failed.
 
+## The marker renamed
+
+The marker `robot-after` began like the refused texts. A screen read while the program's second copy of that line
+was half drawn would show `robot-af`, which is not the marker, and would be counted as a leak: a false alarm, not
+a miss. It was only thought of, not seen. The marker is now `turn-after`, and the look for `robot-` has no
+exception any more, so nothing is taken out of a row. The four rows of the table were run again with it: the same
+tests fail (4, 4, 2, 2), and with nothing let through all 15 pass.
+
+On the tree of this commit, once: `cargo test -p haetty-daemon --tests` 249 passed, 0 failed. `cargo test --workspace
+--lib --bins --no-fail-fast` 2256 passed, 1 failed: `haetty-pty`'s
+`win::console::tests::a_program_started_at_the_same_time_does_not_keep_the_link_open` (`console.rs:431`), a crate
+this change does not touch, while another session's load test
+(8 busy processes, in rounds) was under way on the same machine. It was not run again.
+
 The module is built and run on Linux too, and was not run there. Its stand-in there is `cat` on a terminal whose
 mode the test does not change; a terminal in its usual mode turns `\r` into `\n` (ICRNL). In raw mode it would
 not.

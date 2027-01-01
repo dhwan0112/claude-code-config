@@ -26,6 +26,10 @@ process, and shown text must not reach a log.
 
 ## Looked at beside it: is a line typed right after a resize lost?
 
+The first version of the probe ended its lines with `\n` and said that 20 of 105 lines were not shown, always the
+same ones. A look at the screen showed that this was the probe's fault: `\n` is not Enter on Windows, the texts
+went on in one row, and the probe did not find a text that was split at the end of a row.
+
 A local probe (not committed) resized a session and typed a line 0, 10, 50 or 200 ms later, 105 lines for each
 gap. With Enter (`\r`) every line was shown and given back by the program: 420 of 420 with the embedded ConPTY,
 420 of 420 with it and 8 busy threads beside, 420 of 420 with the system's console host (no load). So no loss was

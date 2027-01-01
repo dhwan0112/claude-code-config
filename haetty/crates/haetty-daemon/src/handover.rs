@@ -638,10 +638,7 @@ mod tests {
         fn nothing_refused_came_before(&self, marker: &str) {
             self.wait_shows(marker);
             let rows = self.rows();
-            let reached = rows
-                .iter()
-                .filter(|row| row.replace(marker, "").contains("robot-") || row.trim_start().starts_with('x'))
-                .count();
+            let reached = rows.iter().filter(|row| row.contains("robot-") || row.trim_start().starts_with('x')).count();
             assert_eq!(reached, 0, "rows of {} that show a refused write, paste or key", rows.len());
         }
 
@@ -1015,8 +1012,8 @@ mod tests {
 
         report(&hooks, &id, "Stop", "{}", 30);
         at_r.wait_state("the turn's end", |i| i.attention == Attention::Wait && !i.asking);
-        at_r.view.handle.write(Origin::Program, "robot-after\r");
-        at_r.nothing_refused_came_before("robot-after");
+        at_r.view.handle.write(Origin::Program, "turn-after\r");
+        at_r.nothing_refused_came_before("turn-after");
 
         report(&reporter(&g.ep), &id, "PermissionRequest", r#"{"tool_name":"Bash"}"#, 99);
         assert_eq!(has(&g.ep, &id), Some(false));
@@ -1043,8 +1040,8 @@ mod tests {
         at_r.program_write_is_denied("robot-held\r");
         report(&reporter(&r.ep), &id, "Stop", "{}", 30);
         at_r.wait_state("the turn's end", |i| i.attention == Attention::Wait && !i.asking);
-        at_r.view.handle.write(Origin::Program, "robot-after\r");
-        at_r.nothing_refused_came_before("robot-after");
+        at_r.view.handle.write(Origin::Program, "turn-after\r");
+        at_r.nothing_refused_came_before("turn-after");
         clean(&[&g, &r]);
     }
 
