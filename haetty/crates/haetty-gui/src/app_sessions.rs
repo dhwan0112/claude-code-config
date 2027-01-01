@@ -357,6 +357,7 @@ impl Win {
             custom: false,
             once: vec![],
             plain: false,
+            over_tailnet: None,
         };
         match self.open_spec(spec) {
             Ok(()) => self.session_view = None,

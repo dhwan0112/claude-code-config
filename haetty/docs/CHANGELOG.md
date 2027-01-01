@@ -4,7 +4,8 @@
 
 No protocol change. Not merged before a check with a real Tailscale. Record `docs/history/2027-01-01-tv4-a.md`.
 - **A new tab on a Windows device needs no setting any more:** without `ssh-host.NAME.shell`, a device that `tailscale`
-  reports as Windows gets PowerShell, and `claude` there starts under `cmd.exe`. Every other device gets what it got.
+  reports as Windows gets PowerShell, and `claude` there starts under `cmd.exe`. A tab that
+  goes over ssh, and every other device, gets what it got.
 - **Fixed: a conversation continued or forked on a Windows host was started with `/bin/sh`**, which is not there, also
   with `ssh-host.NAME.shell = cmd` or `powershell`.
 

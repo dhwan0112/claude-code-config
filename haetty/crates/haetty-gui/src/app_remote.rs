@@ -116,6 +116,21 @@ fn start_there_with(
     Ok(TabSpec { program: program.into(), args, cwd: dir.map(str::to_string), ..TabSpec::default() })
 }
 
+fn by_the_way(
+    set: &SshHost,
+    os: &str,
+    over_tailnet: Option<bool>,
+    make: impl Fn(&str) -> Result<TabSpec, String>,
+) -> Result<TabSpec, String> {
+    if set.shell.is_some() || !is_windows(os) || over_tailnet == Some(false) {
+        return make("");
+    }
+    if over_tailnet == Some(true) {
+        return make(os);
+    }
+    Ok(TabSpec { over_tailnet: Some(Box::new(make(os))), ..make("")? })
+}
+
 fn claude_of(set: &SshHost) -> &str {
     if set.command.is_empty() {
         "claude"
@@ -167,7 +182,8 @@ fn saved_spec(t: &SavedTab, set: &SshHost) -> TabSpec {
     let on_windows = set
         .shell
         .map_or(["cmd.exe", "powershell.exe"].contains(&t.program.as_str()), |shell| shell != RemoteShell::Posix);
-    let resumed = t.program != "/bin/sh" && t.args.last().is_some_and(|a| a.contains(RESUME));
+    let line = t.args.last().map_or("", |a| a.strip_prefix(NOT_FROM_THE_FOLDER).unwrap_or(a));
+    let resumed = t.program != "/bin/sh" && line.contains(RESUME) && line != claude_of(set);
     let dir = if resumed { &t.cwd } else { &set.dir };
     TabSpec {
         program: t.program.clone(),
@@ -473,8 +489,17 @@ impl Win {
         found.or_else(listed).unwrap_or_default().to_string()
     }
 
+    fn over_tailnet(&self, host: &str) -> Option<bool> {
+        match self.link_of(host) {
+            Some(l) if l.up().is_some() => Some(l.by_ts()),
+            Some(l) if l.ts.is_some() => None,
+            _ => Some(false),
+        }
+    }
+
     pub(super) fn open_remote(&mut self, host: &str, os: &str, claude: bool) -> Result<(), String> {
-        let spec = remote_spec(&self.cfg.ssh_host(host), os, host, claude)?;
+        let set = self.cfg.ssh_host(host);
+        let spec = by_the_way(&set, os, self.over_tailnet(host), |os| remote_spec(&set, os, host, claude))?;
         log::info!("remote {}: a new tab ({})", crate::hosts::short(host), if claude { "claude" } else { "shell" });
         self.placeholder(host, spec, None)?;
         self.realize_or_connect(host);
@@ -486,7 +511,9 @@ impl Win {
         if !set.daemon && !self.fleet_shown(host) {
             return Err(format!("{} has no ssh-host.NAME.daemon = yes", crate::hosts::short(host)));
         }
-        let spec = resumed_spec(&set, &self.os_there(host), host, cwd, id, fork)?;
+        let spec = by_the_way(&set, &self.os_there(host), self.over_tailnet(host), |os| {
+            resumed_spec(&set, os, host, cwd, id, fork)
+        })?;
         log::info!("remote {}: a conversation continued in a new tab", crate::hosts::short(host));
         self.placeholder(host, spec, None)?;
         self.realize_or_connect(host);
@@ -495,7 +522,10 @@ impl Win {
 
     pub(super) fn open_remote_in(&mut self, host: &str, cwd: &str, command: Option<&str>) -> Result<(), String> {
         let up = self.link_of(host).and_then(Link::up).is_some();
-        let spec = remote_tab_spec(&self.cfg.ssh_host(host), &self.os_there(host), up, host, cwd, command)?;
+        let set = self.cfg.ssh_host(host);
+        let spec = by_the_way(&set, &self.os_there(host), self.over_tailnet(host), |os| {
+            remote_tab_spec(&set, os, up, host, cwd, command)
+        })?;
         log::info!("remote {}: a new tab in a folder", crate::hosts::short(host));
         self.placeholder(host, spec, None)?;
         self.realize_or_connect(host);
@@ -520,7 +550,8 @@ impl Win {
         how: TsStart,
     ) -> Result<(), String> {
         let set = self.cfg.ssh_host(host);
-        let spec = remote_spec(&set, os, host, claude)?;
+        let up = matches!(how, TsStart::Up(..)).then_some(true);
+        let spec = by_the_way(&set, os, up, |os| remote_spec(&set, os, host, claude))?;
         log::info!(
             "remote {}: a new tab ({}) after the tailnet way",
             crate::hosts::short(host),
@@ -689,8 +720,14 @@ impl Win {
 
     fn realize(&mut self, host: &str, there: Option<Vec<SessionInfo>>) {
         let mut wanted = vec![];
+        let by_ts = self.link_of(host).is_some_and(Link::by_ts);
         for i in 0..self.tabs.len() {
             if self.tabs[i].waits_to_open(host) {
+                if let Err(e) = self.tabs[i].spec.take_the_way(by_ts) {
+                    log::warn!("remote {}: tab {}: {e}", crate::hosts::short(host), i + 1);
+                    let _ = self.tabs[i].settle(Err(e), by_ts, false);
+                    continue;
+                }
                 let create = self.create_spec(&self.tabs[i].spec, self.grid_for_tab(i));
                 self.remote_seq += 1;
                 wanted.push(self.tabs[i].wanted(self.remote_seq, create));
@@ -1103,6 +1140,58 @@ mod windows_device_tests {
                 assert_eq!(s.args.last().unwrap(), &format!("{first}claude --resume {ID}"));
             }
         }
+    }
+
+    #[test]
+    fn the_system_of_the_device_counts_only_for_a_tab_that_goes_over_the_tailnet() {
+        let signs = SshHost { command: "claude | tee x".into(), ..SshHost::default() };
+        for set in [SshHost::default(), signs] {
+            for claude in [false, true] {
+                let make = |os: &str| remote_spec(&set, os, "gem", claude);
+                let ssh = words(make("").unwrap());
+                assert_eq!(ssh.0, "/bin/sh");
+                let known = by_the_way(&set, "windows", Some(false), make).unwrap();
+                assert!(known.over_tailnet.is_none(), "ssh is known");
+                assert_eq!(words(known), ssh);
+
+                let not_known_yet = by_the_way(&set, "windows", None, make).unwrap();
+                let mut fell_to_ssh = not_known_yet.clone();
+                fell_to_ssh.take_the_way(false).unwrap();
+                assert_eq!(words(fell_to_ssh.clone()), ssh, "a Linux behind the Windows device's name");
+
+                let mut over_tailnet = not_known_yet;
+                match make("windows") {
+                    Ok(there) => {
+                        over_tailnet.take_the_way(true).unwrap();
+                        assert_eq!(words(over_tailnet), words(there.clone()));
+                        assert_eq!(words(by_the_way(&set, "windows", Some(true), make).unwrap()), words(there));
+                    }
+                    Err(why) => {
+                        assert_eq!(over_tailnet.take_the_way(true).unwrap_err(), why);
+                        assert_eq!(over_tailnet.take_the_way(true).unwrap_err(), why, "and again on Enter");
+                        assert_eq!(by_the_way(&set, "windows", Some(true), make).unwrap_err(), why);
+                    }
+                }
+            }
+        }
+        let make = |os: &str| remote_spec(&SshHost::default(), os, "pauli", true);
+        for way in [None, Some(true), Some(false)] {
+            assert!(by_the_way(&SshHost::default(), "linux", way, make).unwrap().over_tailnet.is_none());
+        }
+    }
+
+    #[test]
+    fn a_command_of_the_person_that_resumes_is_not_taken_for_a_continued_conversation() {
+        let set = SshHost { dir: r"C:\w".into(), command: format!("claude --resume {ID}"), ..SshHost::default() };
+        let made = remote_spec(&set, "windows", "gem", true).unwrap();
+        let saved = SavedTab {
+            program: made.program.clone(),
+            args: made.args.clone(),
+            cwd: "C:/elsewhere".into(),
+            host: "gem".into(),
+            ..SavedTab::default()
+        };
+        assert_eq!(words(saved_spec(&saved, &set)), words(made));
     }
 
     #[test]

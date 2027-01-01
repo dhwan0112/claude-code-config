@@ -268,12 +268,16 @@ Git Bash) moved for stage PW to [history/2026-11-19-pm.md](history/2026-11-19-pm
     - If you log in with a security key: the `< NUL` line with a key that only wants a touch (expected: it works after
       the touch) and with one that wants a PIN (expected: refused with that text). Note down what happens.
 
-48. [new, 2027-01-01: not run] **Tabs on a Windows device without a setting** (a Linux window, a Windows device of the
+51. [new, 2027-01-01: not run] **Tabs on a Windows device without a setting** (a Linux window, a Windows device of the
     same tailnet, both of the same protocol; record `history/2027-01-01-tv4-a.md`; the condition for its merge). With no
     `ssh-host.NAME.shell` line: a new tab on the device is PowerShell; `c` starts Claude Code there; a conversation
     of the device goes on in its folder; a tab on a Linux device is as before. With `ssh-host.NAME.shell = cmd`
     written, `cmd.exe` takes a `claude.cmd` of the folder before the installed one: leave the line out, or write
     `powershell`.
+    Two cases that are known and not repaired: a tab opened over the tailnet whose session is gone and which starts again
+    over ssh, on a Linux behind the same name, still asks for the Windows program; a tab that never got a connection
+    before haetty was closed fails on the Windows device the next time. In both, close the tab and open a new one, or
+    write `ssh-host.NAME.shell`.
 
 # Messages between machines (R8)
 

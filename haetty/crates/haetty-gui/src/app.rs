@@ -186,9 +186,17 @@ struct TabSpec {
     custom: bool,
     once: Vec<String>,
     plain: bool,
+    over_tailnet: Option<Box<Result<TabSpec, String>>>,
 }
 
 impl TabSpec {
+    fn take_the_way(&mut self, tailnet: bool) -> Result<(), String> {
+        let Some(other) = self.over_tailnet.as_deref().filter(|_| tailnet).cloned() else { return Ok(()) };
+        let TabSpec { program, args, cwd, .. } = other?;
+        (self.program, self.args, self.cwd, self.over_tailnet) = (program, args, cwd, None);
+        Ok(())
+    }
+
     fn integrates(&self, setting: bool) -> bool {
         setting && !self.plain
     }
@@ -1440,6 +1448,7 @@ impl Win {
             custom: false,
             once: vec![],
             plain: false,
+            over_tailnet: None,
         };
         self.open_spec(spec)?;
         if let Some(n) = note {
@@ -1495,6 +1504,7 @@ impl Win {
             name: own,
             once: vec![],
             plain: false,
+            over_tailnet: None,
         };
         let integrated = self.is_integrated(&s.program);
         let size = self.grid_for_new(integrated);
@@ -1649,6 +1659,7 @@ impl Win {
                 custom: t.custom && !t.name.is_empty(),
                 once: vec![],
                 plain: false,
+                over_tailnet: None,
             };
             match self.open_spec(spec) {
                 Ok(()) => {
@@ -2083,6 +2094,7 @@ impl Win {
             custom: false,
             once: vec![tasks::prompt(&t)],
             plain: false,
+            over_tailnet: None,
         };
         let note = crate::config::worker_words_note(&self.worker_command);
         match self.open_spec(spec) {
