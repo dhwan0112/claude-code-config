@@ -52,6 +52,18 @@ after the last of the four had ended. All 48 test programs ended with 0.
 - At `357dc378`, none failed: unit tests of the workspace 2258 passed and 22 ignored, `haetty-gui --tests` 1583 and 23,
   `haetty-daemon --tests` 249, `haetty-testkit --tests` 9. Below the run's folder nothing was left after each.
 - The three tests that start their own program again, which then starts one that must outlive it (`daemon_start` in
-  `haetty-proto`, the new window in `coord.rs`, the rollback in `updater.rs`), pass: the second process does not call the
-  test kit.
+  `haetty-proto`, the new window in `coord.rs`, the rollback in `updater.rs`), pass: the first test process, whose job
+  holds all of them, is alive until it has looked, and the second process does not call the test kit, which would put
+  what it starts into a job that ends with it.
+- Leaving a job (`CREATE_BREAKAWAY_FROM_JOB`), asked with `ping.exe`: from a shell of Claude Code on this PC, which is in
+  a job that allows it, it succeeds; after that shell joined a job like the test kit's it is refused with error 5.
+- By the reviewing session, with this `job.rs` in a folder of its own: the limit structures are 64 and 144 bytes. A
+  program in a session's job is refused with error 5 whether the test kit's job is around it or not. With `BREAKAWAY_OK`
+  on the session's job it leaves that one and stays in the outer one, and it lives on when the "daemon" ends. So the last
+  assertion of the test in `daemonkill.rs` (it ends with the killed daemon) would still see such a mistake. This was a
+  small trial, not seen with the repository's tests.
 - No Cargo file changes. Not run: Linux and macOS, where the new file is not compiled.
+
+## Open
+
+- What now checks that a daemon started outside its starter's job outlives the starter is not known: not looked up here.
