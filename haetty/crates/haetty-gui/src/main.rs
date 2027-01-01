@@ -101,6 +101,7 @@ mod tailnetcli;
 #[cfg(windows)]
 mod taskbar;
 mod tasks;
+mod text_route;
 mod titlebar;
 mod tokens;
 mod transfer;

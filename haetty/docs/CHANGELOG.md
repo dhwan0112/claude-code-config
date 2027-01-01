@@ -1,5 +1,13 @@
 # Changelog
 
+## After 0.13.0, on `windows/2027-01-01-ime-over-overlay`, not on `main`: Hangul typed over a screen
+
+No protocol change, no screen. Record `docs/history/2027-01-01-ime-over-overlay.md`.
+- **Fixed: text from an input method (Hangul, kana, Chinese) typed while Fleet, Sessions, Hosts, Connections, Processes,
+  Lessons, Agents, Git or the graph was open went into the program of the tab behind it.** It no longer does.
+- **Fixed: the filters of Sessions, Hosts and Connections, and the forward field of Hosts, take such text.** It went to
+  the tab behind them before.
+
 ## After 0.13.0, on `main`, not released: a slow first answer over the tailnet
 
 No protocol change, no screen. Record `docs/history/2027-01-01-tsway-read-limit.md`.

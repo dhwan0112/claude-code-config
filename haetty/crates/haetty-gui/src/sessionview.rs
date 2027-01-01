@@ -666,6 +666,14 @@ mod tests {
     }
 
     #[test]
+    fn the_filter_takes_text_that_comes_without_a_key() {
+        let mut v = view();
+        v.key("/", false, Some("/"), 20);
+        v.key("", false, Some("한글"), 20);
+        assert_eq!(v.filter, "한글");
+    }
+
+    #[test]
     fn keys_filter_mark_and_act() {
         let mut v = view();
         assert_eq!(v.key("down", false, None, 20), Key::Stay);

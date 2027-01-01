@@ -434,6 +434,14 @@ mod tests {
     }
 
     #[test]
+    fn the_filter_takes_text_that_comes_without_a_key() {
+        let mut v = view();
+        v.key("/", Some("/"), 20);
+        v.key("", Some("한글"), 20);
+        assert_eq!(v.filter, "한글");
+    }
+
+    #[test]
     fn a_registered_haetty_offers_its_removal_and_the_filter_narrows_servers() {
         let mut v = view();
         let mut t = tools();

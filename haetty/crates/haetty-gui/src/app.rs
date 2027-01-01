@@ -36,6 +36,7 @@ use crate::render::soft::SoftRenderer;
 use crate::render::{PaddingStyle, Preedit, Renderer, Scene};
 use crate::tabsets::{self, SavedTab};
 use crate::tasks::{self, Task};
+use crate::text_route::{self, To};
 use crate::titlebar;
 use crate::ui::{self, Compose, Palette, Pick, TabView};
 use crate::Options;
@@ -3634,30 +3635,69 @@ impl Win {
                     self.clear_selection();
                 }
                 self.preedit = None;
-                if self.settings_panel.is_some() {
-                    self.settings_text(&text);
-                } else if let Some(p) = self.palette.as_mut() {
-                    p.query.push_str(&text);
-                    p.selected = 0;
-                    self.recompose();
-                } else if self.transfer_text(&text)
-                    || self.git_text(&text)
-                    || self.diff_keys()
-                    || self.sidebar_keys()
-                    || self.desk_commit(&text)
-                {
-                } else if !text.is_empty()
-                    && self.tab().exited.is_none()
-                    && !self.focused_empty()
-                    && !self.view_blocks(true)
-                {
-                    self.handle().key(Origin::Human, KeyInput::press(Key::Unidentified).with_text(text));
+                match text_route::committed(self.text_over()) {
+                    To::Settings => self.settings_text(&text),
+                    To::Palette => {
+                        if let Some(p) = self.palette.as_mut() {
+                            p.query.push_str(&text);
+                            p.selected = 0;
+                        }
+                        self.recompose();
+                    }
+                    To::Transfers => {
+                        self.transfer_text(&text);
+                    }
+                    To::GitField => {
+                        self.git_text(&text);
+                    }
+                    To::Screen => self.screen_text(&text),
+                    To::Nobody => {}
+                    To::Tab => {
+                        if !self.desk_commit(&text)
+                            && !text.is_empty()
+                            && self.tab().exited.is_none()
+                            && !self.focused_empty()
+                            && !self.view_blocks(true)
+                        {
+                            self.handle().key(Origin::Human, KeyInput::press(Key::Unidentified).with_text(text));
+                        }
+                    }
                 }
             }
             Ime::Disabled => self.preedit = None,
         }
         self.mark_cursor_row();
         self.redraw();
+    }
+
+    fn text_over(&mut self) -> text_route::Open {
+        let screen = self.over_terminal();
+        let covered = screen || self.settings_panel.is_some() || self.palette.is_some();
+        text_route::Open {
+            settings: self.settings_panel.is_some(),
+            palette: self.palette.is_some(),
+            transfers: self.transfers.view.is_some(),
+            git_field: self.git_view.as_ref().is_some_and(|v| v.typing_open()),
+            screen,
+            diff: !covered && self.diff_keys(),
+            sidebar: self.sidebar_keys(),
+        }
+    }
+
+    fn screen_text(&mut self, text: &str) {
+        let chord = Chord { ctrl: false, shift: false, alt: false, sup: false, key: String::new() };
+        if self.fleet_view.is_some() || self.proc_view.is_some() {
+        } else if let Some(v) = self.conn_view.as_ref() {
+            if v.typing {
+                self.conn_key(&chord, Some(text));
+            }
+        } else if let Some(v) = self.host_view.as_ref() {
+            if v.takes_text() {
+                self.host_key(&chord, Some(text));
+            }
+        } else if self.session_view.as_ref().is_some_and(|v| v.typing) {
+            self.session_key(&chord, Some(text));
+        }
     }
 
     fn mark_cursor_row(&mut self) {

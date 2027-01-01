@@ -320,6 +320,10 @@ impl HostView {
         self.selected = p[(at + d).clamp(0, p.len() as isize - 1) as usize];
     }
 
+    pub fn takes_text(&self) -> bool {
+        self.typing || self.forwarding.is_some()
+    }
+
     pub fn key(&mut self, key: &str, text: Option<&str>, height: usize) -> Key {
         if let Some((host, spec)) = self.forwarding.as_mut() {
             let k = match key {
@@ -585,6 +589,21 @@ mod tests {
         let mut none = HostView::new("~/.ssh/config".into(), false);
         none.set_hosts(vec![], false);
         assert_eq!(&texts(&none)[3..], ["  no host in ~/.ssh/config", "  tailscale is not installed"]);
+    }
+
+    #[test]
+    fn the_filter_and_the_forward_field_take_text_that_comes_without_a_key() {
+        let mut v = view();
+        assert!(!v.takes_text());
+        v.key("/", Some("/"), 20);
+        assert!(v.takes_text());
+        v.key("", Some("한글"), 20);
+        assert_eq!(v.filter, "한글");
+        let mut v = view();
+        v.forwarding = Some(("pauli".into(), String::new()));
+        assert!(v.takes_text());
+        v.key("", Some("한"), 20);
+        assert_eq!(v.forwarding, Some(("pauli".into(), "한".into())));
     }
 
     #[test]
