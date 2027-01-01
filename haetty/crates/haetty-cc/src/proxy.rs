@@ -86,7 +86,8 @@ pub fn decide(args: &[String], have_settings: bool, proxied: bool, stdout_tty: b
         if a == "--" {
             break;
         }
-        if PASS_FLAGS.contains(&a.as_str()) || a.starts_with("--print=") {
+        let together = crate::launch::print(std::slice::from_ref(a)) == crate::launch::Print::Yes;
+        if PASS_FLAGS.contains(&a.as_str()) || a.starts_with("--print=") || together {
             return Err(Pass::NonInteractive(a.clone()));
         }
     }
@@ -300,6 +301,22 @@ mod tests {
         assert_eq!(decide(&v(&["update"]), true, false, true), Err(Pass::Subcommand("update".into())));
         assert_eq!(decide(&v(&["--model", "x", "update the docs"]), true, false, true), Ok(()));
         assert_eq!(decide(&v(&["--", "-p"]), true, false, true), Ok(()));
+    }
+
+    #[test]
+    fn a_print_run_is_also_told_from_short_options_written_together() {
+        assert_eq!(decide(&v(&["-cp", "hi"]), true, false, true), Err(Pass::NonInteractive("-cp".into())));
+        assert_eq!(decide(&v(&["-pc", "hi"]), true, false, true), Err(Pass::NonInteractive("-pc".into())));
+        assert_eq!(decide(&v(&["-c", "-p", "hi"]), true, false, true), Err(Pass::NonInteractive("-p".into())));
+        assert_eq!(decide(&v(&["--model", "x", "-cp"]), true, false, true), Err(Pass::NonInteractive("-cp".into())));
+        assert_eq!(decide(&v(&["-rp", "x"]), true, false, true), Ok(()));
+        assert_eq!(decide(&v(&["-np"]), true, false, true), Ok(()));
+        assert_eq!(decide(&v(&["-dp"]), true, false, true), Ok(()), "the p is the value of -d");
+        assert_eq!(decide(&v(&["--", "-cp"]), true, false, true), Ok(()));
+        assert_eq!(decide(&v(&["-c"]), true, false, true), Ok(()));
+        assert_eq!(decide(&v(&["-xp"]), true, false, true), Ok(()), "a letter nobody knows: left as it was");
+        assert_eq!(decide(&v(&["-pr", "id"]), true, false, true), Ok(()), "not only letters without a value");
+        assert_eq!(decide(&v(&["--append-system-prompt", "-please"]), true, false, true), Ok(()));
     }
 
     #[test]
