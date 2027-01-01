@@ -605,8 +605,8 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
     let (view, mut tasks) = queue_sample();
     let (fix, split) = (tasks.remove(0), tasks.remove(2));
     let mut rows = queue_worker_rows(&view, &[fix, split]);
-    rows.retain(|r| r.queue.is_none() || r.text.contains("q5"));
-    let only: Vec<_> = rows.iter().filter(|r| r.queue.is_some()).cloned().collect();
+    rows.retain(|r| r.queue.is_none() || r.text.contains("q5") || r.text.contains("paused"));
+    let only: Vec<_> = rows.iter().filter(|r| r.text.contains("q5")).cloned().collect();
     for (name, rows) in [("workers-queue", &rows), ("workers-queue-only", &only)] {
         let panel = side(Some(&info), rows, area, None);
         out.push((

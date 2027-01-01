@@ -1293,13 +1293,15 @@ What the window shows of the work queue (stages OQ3 and OQ6), read by `refresh` 
 open, by Fleet's. It opens the files only when `peek::mark` or the limits changed, and not at all with `orch = off`.
 A file that could not be opened (`Fault::NotRead`) leaves the lines and the mark as they were, so the next look tries again.
 
-- `worker_rows(tasks)`: a line for each item in `decide::list` that has no task in the list. `WorkerRow::queue` is the
+- `worker_rows(tasks)`: a line for each item in `decide::list` that has no task in the list, and one for a pause
+  or a stop (`Due::in_workers`). `WorkerRow::queue` is the
   text a click shows (`Hit::Queue`); its words are the short ones of `short`.
 - `word_of(task)`: the queue's word for a task's line, only for states a tab cannot know. An item and a task belong
   together by the item's `task` and the title's `qN:`, since a task number can come again.
 - `fleet_rows(rows, tasks)`: marks the row of an item's task, or adds a row (`Row::id` `queue:qN`, or `queue:paused`);
   `still_so` leaves out a word that the row's own state contradicts. `Row::waiting` is what Fleet counts and sorts by, and
-  `Row::glyph` gives a counted row ◇ unless its tab asks.
+  `Row::glyph` gives a counted row ◇ unless its tab asks. `Due::name` puts the words before the title, and
+  `mcp-NAME` between them for an item a tool proposed.
 
 ### `crates/haetty-gui/src/mouse_route.rs`
 

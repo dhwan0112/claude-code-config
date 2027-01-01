@@ -869,6 +869,9 @@ impl FleetView {
         let Some((mi, ri)) = w.get(self.wait_at).copied() else { return "Waiting for you · nothing".into() };
         let (m, r) = (&self.machines[mi], &self.machines[mi].rows[ri]);
         let more = if w.len() > 1 { format!(" · w: next ({}/{})", self.wait_at + 1, w.len()) } else { String::new() };
+        if !r.id.is_empty() {
+            return format!("Waiting for you · {} · {}: {}{more}", w.len(), m.name, r.title);
+        }
         format!(
             "Waiting for you · {} · {}: {} ({}){more}",
             w.len(),
@@ -884,10 +887,9 @@ impl FleetView {
     }
 
     fn row_text(&self, m: &Machine, r: &Row) -> String {
-        let mut t = format!("  {} {:<WORD_W$} {}", r.glyph(), r.word(), r.title);
-        if !r.queue.is_empty() && r.queue != r.state.word() {
-            t.push_str(&format!(" · {}", r.queue));
-        }
+        let known = r.queue.is_empty() || !r.id.is_empty() || r.queue == r.state.word();
+        let first = if known { String::new() } else { format!("{} · ", r.queue) };
+        let mut t = format!("  {} {:<WORD_W$} {first}{}", r.glyph(), r.word(), r.title);
         if !r.program.is_empty() {
             t.push_str(&format!(" · {}", r.program));
         }

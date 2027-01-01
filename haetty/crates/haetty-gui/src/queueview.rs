@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use haetty_orch::model::{Limits, State, Status, Stop, Wait};
+use haetty_orch::model::{Brake, Limits, State, Status, Stop, Wait};
 use haetty_orch::{decide, peek};
 
 use crate::fleetview::{self, Row};
@@ -16,6 +16,7 @@ pub struct Due {
     pub what: &'static str,
     pub title: String,
     pub action: String,
+    pub by: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -84,10 +85,24 @@ fn due_of(state: &State, limits: &Limits) -> Vec<Due> {
             what: d.what,
             title: item.map(|i| tasks::plain(&i.spec.title).chars().take(TITLE_MAX).collect()).unwrap_or_default(),
             action: crate::orchcli::action_text(&d),
+            by: match item {
+                Some(i) if i.by.starts_with(decide::OUTSIDE) => tasks::plain(&i.by),
+                None if d.what == decide::PAUSED => state.brake.as_ref().map(paused_by).unwrap_or_default(),
+                _ => String::new(),
+            },
             item: id,
         });
     }
     out
+}
+
+fn paused_by(b: &Brake) -> String {
+    let (by, why) = (tasks::plain(&b.by), tasks::plain(&b.reason));
+    if why.trim().is_empty() || why == crate::orchcli::PAUSE_REASON {
+        by
+    } else {
+        format!("{by}: {why}")
+    }
 }
 
 fn known_of(state: &State) -> Vec<Known> {
@@ -162,10 +177,11 @@ impl QueueView {
     pub fn worker_rows(&self, tasks: &[Task]) -> Vec<WorkerRow> {
         self.due
             .iter()
-            .filter(|d| !d.item.is_empty() && !tasks.iter().any(|t| same_job(&d.item, &d.task, t)))
+            .filter(|d| d.in_workers())
+            .filter(|d| !tasks.iter().any(|t| same_job(&d.item, &d.task, t)))
             .map(|d| WorkerRow {
-                text: format!("◇ {} ", d.item),
-                held: Some((short(d.what).into(), d.title.clone())),
+                text: if d.item.is_empty() { "◇ queue paused".into() } else { format!("◇ {} ", d.item) },
+                held: (!d.item.is_empty()).then(|| (short(d.what).into(), d.title.clone())),
                 queue: Some(d.hint()),
                 ..Default::default()
             })
@@ -194,16 +210,23 @@ impl QueueView {
 }
 
 impl Due {
+    fn in_workers(&self) -> bool {
+        !self.item.is_empty() || self.what == decide::PAUSED
+    }
+
     fn name(&self) -> String {
-        if self.item.is_empty() {
-            "work queue".into()
-        } else {
-            format!("{}: {}", self.item, self.title)
+        match (self.item.is_empty(), self.what) {
+            (true, decide::PAUSED) => format!("paused by {}", self.by),
+            (true, what) => words(what).into(),
+            (false, what) if self.by.is_empty() => format!("{} {} · {}", self.item, short(what), self.title),
+            (false, what) => format!("{} {} {} · {}", self.item, short(what), self.by, self.title),
         }
     }
 
     fn hint(&self) -> String {
-        if self.item.is_empty() {
+        if self.what == decide::PAUSED {
+            format!("work queue: {} · paused by {}", self.action, self.by)
+        } else if self.item.is_empty() {
             format!("work queue: {}", self.action)
         } else {
             format!("{}: {}", self.item, self.action)
@@ -216,7 +239,7 @@ pub mod tests {
     use super::*;
     use fleetview::State as S;
     use haetty_orch::cell::Cell;
-    use haetty_orch::model::{Actor, Brake, Grade, ItemId, Op, Spec};
+    use haetty_orch::model::{Actor, Grade, ItemId, Op, Spec};
     use std::path::PathBuf;
 
     pub fn sample() -> (State, Vec<(Task, S)>) {
@@ -239,8 +262,10 @@ pub mod tests {
         running(&mut state, 1, "t2", Status::Waiting(Wait::NeedsReview));
         running(&mut state, 2, "t3", Status::Waiting(Wait::Blocked));
         running(&mut state, 3, "t4", Status::Stopped(Stop::GaveUp));
+        state.items[4].by = "mcp-review".into();
         state.items[5].approved = true;
-        state.brake = Some(Brake { grade: Grade::Person, by: "person".into(), reason: "lunch".into(), at_ms: 9 });
+        let (by, reason) = ("mcp-review".into(), "main is red".into());
+        state.brake = Some(Brake { grade: Grade::Propose, by, reason, at_ms: 9 });
         let tasks = vec![
             (task("t1", "q1: Fix the parser"), S::Running),
             (task("t2", "q2: Port the tests"), S::NeedsReview),
@@ -351,6 +376,42 @@ pub mod tests {
         assert_eq!(rows[0].held, Some(("approve?".into(), "new".into())), "the title is last and may be cut");
         assert!(rows[0].queue.as_deref().unwrap().contains("haetty orch approve q1"));
         assert_eq!(v.worker_rows(&[]).len(), 2, "its task's record is gone, so the item itself is shown");
+        haetty_testkit::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_pause_is_one_line_in_workers_and_says_who_and_why_in_fleet_and_when_asked() {
+        let (d, mut state) = queue("pause", &["Cut · approved", "stopped"]);
+        state.items[0].by = "mcp-review".into();
+        state.items[1].approved = true;
+        let pause =
+            |grade, by: &str, reason: &str| Some(Brake { grade, by: by.into(), reason: reason.into(), at_ms: 9 });
+        let titles = |v: &QueueView| {
+            let mut rows = Vec::new();
+            v.fleet_rows(&mut rows, &[]);
+            rows.into_iter().map(|r| r.title).collect::<Vec<_>>()
+        };
+        state.brake = pause(Grade::Propose, "mcp-review", "main\u{1b}[H is red");
+        let v = view(&state);
+        let line = v.worker_rows(&[]).into_iter().find(|r| r.text == "◇ queue paused").expect("the pause");
+        assert_eq!(line.held, None);
+        let hint = line.queue.unwrap();
+        assert!(hint.starts_with("work queue: resume · paused by mcp-review: main"), "{hint}");
+        let shown = titles(&v);
+        assert!(shown.iter().any(|t| t == "q1 approve? mcp-review · Cut · approved"), "{shown:?}");
+        assert!(
+            shown.iter().any(|t| t.starts_with("paused by mcp-review: main") && !t.contains('\u{1b}')),
+            "{shown:?}"
+        );
+        state.brake = pause(Grade::Person, "person", crate::orchcli::PAUSE_REASON);
+        assert!(titles(&view(&state)).contains(&"paused by person".to_string()));
+        let paused = |s: &State| view(s).worker_rows(&[]).iter().filter(|r| r.text == "◇ queue paused").count();
+        assert_eq!(paused(&state), 1, "the person's own pause");
+        state.brake = pause(Grade::Plan, "llm", haetty_orch::model::STOP_REASON);
+        assert_eq!(paused(&state), 1, "a stop, whoever made it");
+        state.brake = pause(Grade::Plan, "llm", "main is red");
+        assert_eq!(view(&state).worker_rows(&[]).len(), 1, "a plan's own pause is not for the person");
+        assert_eq!(titles(&view(&state)).len(), 1);
         haetty_testkit::remove_dir_all(&d);
     }
 

@@ -368,7 +368,7 @@ event.
 | `stuck_dep` | edit its after list or cancel (`detail`: `after q3 (cancelled)`) |
 | `cannot_start` | edit its needs or base, or cancel (`detail`: an unknown resource, a need above capacity, or a base item that ended without a branch) |
 | `approve` | approve it: `haetty orch show qN, then haetty orch approve qN --seen VERSION` (OQ1; an item added below grade person; `VERSION` is a word to fill from `show`) |
-| `paused` | resume (a brake the person set, or any stop; `detail`: `by: reason`, the reason `stop` after `orch stop`) |
+| `paused` | resume (a brake the person or a tool over MCP (`mcp-NAME`) set, or any stop; `detail`: `by: reason`, the reason `stop` after `orch stop`) |
 | `open_full` | act on a waiting item to free a slot (`detail`: `6 of 6 open slots wait for you; 2 ready`) |
 
 Not listed: Running, Background, Starting, Ready items waiting for an active slot, a resource or the budget, items

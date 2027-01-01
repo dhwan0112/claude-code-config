@@ -21,8 +21,20 @@ question as it was put: "216: 큐 화면을 권고대로(항목 줄은 안 1, Fl
   `fleet-queue` shows the keys line of Fleet, which `windows/2027-01-01-fleet-new-tab` changes (item 219): whichever
   branch reaches `main` later has that frame recorded again.
 
-Not approved here: the merge. Put to the person apart, and not built: a tool's pause in the window, the words before the
-title in Fleet, and who proposed an item.
+Three more: item 221, the same day and window. The question as it was put: "221: 큐 화면에 셋(도구의 멈춤 보이기, Fleet에서 상태를
+제목 앞에, Fleet에 제안한 도구 이름)을 권고대로 더하고, 그에 맞는 DESIGN §2·설계 27의 문장과 기준 화면을 큐 가지에서 바꿔도 될까요? 일부만
+고르시려면 번호로 알려 주세요." The person's word: "전체 승인". So:
+
+- a pause by a tool over MCP is listed for the person like the person's own: in Fleet `◇ queue  paused by mcp-NAME:
+  REASON`, counted; in Workers `◇ queue paused`, and who and why on the hint line after a click.
+  Item 222, asked apart the same day: "222: Workers의 `queue paused` 줄을 직접 건 멈춤과 stop에도 보이게 할까요? 권고는 예입니다." The
+  person's word: "승인". So the line is there for a pause of the person and for a stop too;
+- in Fleet the words come before the title, which may come from outside: `q5 approve? · TITLE`, `gave up · q4: TITLE`.
+  The waiting line names a row without a task in the same words and adds none in brackets; a row with a task stands
+  there as before, `q4: TITLE (gave up)`;
+- in Fleet an item that a tool proposed says which: `q5 approve? mcp-NAME · TITLE`. Workers has no room for it.
+
+Not approved here: the merge.
 
 For the tools that write the coordinator took three choices on the narrower side: only a repository in
 `mcp-task-repos`, the brief as text and never as a path, at most 3 proposals of one NAME waiting. This is the
@@ -78,7 +90,7 @@ honest lines. Now `| ` stands before every line of a brief, and a line without i
 - A task's line takes a word of the queue only when the tab cannot know it (`start refused`, `lost`, `gave up`, `no turn
   yet`). The plan said to take the queue's word always. Not done: the queue's state moves only while `haetty orch run`
   runs, so an old `running` would hide what the tab says now.
-- Fleet: such an item, a pause of the person's, a stop and full slots are rows of this machine and count in "Waiting for
+- Fleet: such an item, a pause, a stop and full slots are rows of this machine and count in "Waiting for
   you". An item whose task has a row is that row and counts once. A word from the queue that the tab contradicts does
   not count: an item `blocked` in the queue whose worker works again.
 - `haetty fleet`, its JSON and the MCP tool `fleet` are unchanged.
@@ -104,8 +116,6 @@ Not run: Linux (clippy, tests, `tests/orch_queue.rs` there, the reference frames
 ## Known
 
 - `orch = off` hides the queue in the window and over MCP although `haetty orch add` works then.
-- A pause by `orch_pause` is not shown in the window: `decide::paused` lists a pause of the person and a stop (design/27).
-  Whether it should is put to the person apart.
 - NAME comes from the command that starts the server, so who can change that command gets another NAME's grade, as with
   `--tasks`. `orch_list` shows a registered tool the titles and folders of all items.
 - At the sidebar's narrow width the title of a queue line is cut whole.

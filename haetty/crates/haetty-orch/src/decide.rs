@@ -1,8 +1,9 @@
-use crate::model::{Grade, Item, ItemId, Limits, Ms, State, Status, Stop, Wait};
+use crate::model::{Brake, Grade, Item, ItemId, Limits, Ms, State, Status, Stop, Wait};
 use crate::pick::{self, Why};
 
 pub const STUCK_DEP: &str = "stuck_dep";
 pub const PAUSED: &str = "paused";
+pub const OUTSIDE: &str = "mcp-";
 pub const OPEN_FULL: &str = "open_full";
 pub const CANNOT_START: &str = "cannot_start";
 pub const APPROVE: &str = "approve";
@@ -110,7 +111,8 @@ fn stuck(state: &State, item: &Item) -> Option<Decision> {
 }
 
 fn paused(state: &State) -> Option<Decision> {
-    let brake = state.brake.as_ref().filter(|b| b.grade == Grade::Person || b.is_stop())?;
+    let listed = |b: &&Brake| b.grade == Grade::Person || b.is_stop() || b.by.starts_with(OUTSIDE);
+    let brake = state.brake.as_ref().filter(listed)?;
     let detail = if brake.reason.is_empty() { brake.by.clone() } else { format!("{}: {}", brake.by, brake.reason) };
     Some(Decision { item: None, what: PAUSED, since_ms: brake.at_ms, action: PAUSED_ACTION, detail })
 }
@@ -136,7 +138,7 @@ fn open_full(state: &State, limits: &Limits) -> Option<Decision> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{Brake, Spec};
+    use crate::model::Spec;
 
     fn item(n: u32, status: Status, since_ms: Ms) -> Item {
         Item {
@@ -317,6 +319,17 @@ mod tests {
             } else {
                 assert!(ds.is_empty(), "{}", grade.word());
             }
+        }
+    }
+
+    #[test]
+    fn a_brake_of_an_outside_tool_is_listed_in_each_of_its_grades() {
+        for grade in [Grade::Propose, Grade::Plan] {
+            let mut s = state(Vec::new());
+            s.brake = Some(Brake { by: format!("{OUTSIDE}review"), ..brake(grade, "main is red") });
+            let ds = list(&s, &limits(6), 1000);
+            assert_eq!(whats(&ds), vec![PAUSED]);
+            assert_eq!(ds[0].detail, "mcp-review: main is red");
         }
     }
 

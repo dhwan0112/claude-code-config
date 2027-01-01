@@ -323,8 +323,9 @@ What waits for the person, as a list. Only what the person can move is listed.
     `since_ms` is the later of the item's `since_ms` and the earliest `since_ms` of those deps;
   - `cannot_start`: a ready item for which `pick::never_starts` is `Some`. Detail is `Why::text`, or
     `base @qN: qN ended without a branch`. `since_ms` is the item's. Action: `edit its needs or base, or cancel`;
-  - `paused`: when the brake has grade person, or is a stop (only the person lifts a stop, whoever set it). No item.
-    Detail `by: reason`, or `by` when the reason is empty. Any other plan or propose brake is not listed;
+  - `paused`: when the brake has grade person, is a stop (only the person lifts a stop, whoever set it), or was set by a
+    tool over MCP (`by` begins with `OUTSIDE`, `mcp-`; item 221). No item.
+    Detail `by: reason`, or `by` when the reason is empty. A plan brake of the command line is not listed;
   - `open_full`: ready items exist, `open >= limits.open`, and every open item is waiting. No item. Detail
     `N of M open slots wait for you; K ready`. Action: `act on a waiting item to free a slot`.
 - `action_for(status).is_some()` holds exactly when `status.for_person()`.

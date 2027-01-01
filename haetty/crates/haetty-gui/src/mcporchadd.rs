@@ -26,7 +26,7 @@ pub const ADD: Tool = Tool {
 pub const PAUSE: Tool = Tool {
     name: "orch_pause",
     about: "Stop new starts from haetty's work queue. Running workers go on. No tool here lifts the pause.",
-    schema: r#"{"type":"object","properties":{"reason":{"type":"string","description":"kept with the pause, where haetty orch status shows it; at most 200 characters"}}}"#,
+    schema: r#"{"type":"object","properties":{"reason":{"type":"string","description":"shown to the person, at most 200 characters"}}}"#,
 };
 
 fn actor(name: &str, cfg: &Config) -> Actor {

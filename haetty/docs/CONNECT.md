@@ -96,7 +96,7 @@ daemon's roles, not a security boundary: a program that drops the variable is th
 | `haetty orch cancel qN`, `skip qN`, `accept qN`, `requeue qN` | cancelled; skipped (dependents go on as if it were done); done (from blocked, needs_review, no_report or a stopped status); ready again (from a stopped status only) |
 | `haetty orch pause [qN] [--reason T]`, `resume [qN]` | with an item: a hold of a pending or ready item, which does not start until resumed. Without: the brake, no new starts, running workers go on |
 | `haetty orch stop [--close]` | stop-all (below) |
-| `haetty orch decisions [--json]` | what waits for the person: approvals, questions, held starts, blocked, needs_review, no_report, lost, refused and given-up items, stuck dependencies, items that can never start, the person's brake or a stop, all open slots waiting |
+| `haetty orch decisions [--json]` | what waits for the person: approvals, questions, held starts, blocked, needs_review, no_report, lost, refused and given-up items, stuck dependencies, items that can never start, a brake of the person or of a tool over MCP, a stop, all open slots waiting |
 | `haetty orch status [--json]` | on or off, the limits, counts by status, the brake, the runner's pid or `none` |
 | `haetty orch run [--once]` | the runner (below) |
 | `haetty orch wait qN\|any [--until WORDS] [--timeout S]` | one line when the item is in one of WORDS, or changes; for `any`, when an item enters WORDS (or changes) after the first look; default 110 s |
@@ -303,8 +303,8 @@ The same server plus five tools for haetty's work queue (`haetty orch`) on this 
   At most 3 items of one NAME wait for approval. The queue shows who added an item: `mcp-NAME`.
 - An item is added with `start: held` and `accept: review`. `start: run` and `accept: auto` are refused unless the config
   has `mcp-orch.NAME = plan`.
-- `orch_pause` stops new starts. The window does not show such a pause, and `orch_decisions` does not list it; `haetty orch
-  status` does, with the reason. When the queue is paused already, it changes nothing and says who paused it. No tool
+- `orch_pause` stops new starts. Workers and Fleet show the pause, Fleet with NAME and the reason, and `orch_decisions`
+  lists it. When the queue is paused already, it changes nothing and says who paused it. No tool
   lifts a pause, approves, accepts, edits or cancels.
 - No tool changes the order: `orch_add` refuses `priority`, since an item with a higher one would start before yours once
   you approve it. `haetty orch edit qN --priority N` is yours.
