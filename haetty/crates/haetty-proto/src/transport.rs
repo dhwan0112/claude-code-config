@@ -30,6 +30,27 @@ mod unix {
         pub fn shutdown(&self) {
             let _ = self.0.shutdown(std::net::Shutdown::Both);
         }
+        #[cfg(target_os = "linux")]
+        pub fn peer_pid(&self) -> Option<u32> {
+            use std::os::fd::AsRawFd;
+            let mut cred = libc::ucred { pid: 0, uid: 0, gid: 0 };
+            let mut len = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
+            // SAFETY: the descriptor is ours and open, and the buffer and its length describe one ucred.
+            let rc = unsafe {
+                libc::getsockopt(
+                    self.0.as_raw_fd(),
+                    libc::SOL_SOCKET,
+                    libc::SO_PEERCRED,
+                    (&raw mut cred).cast(),
+                    &raw mut len,
+                )
+            };
+            u32::try_from(cred.pid).ok().filter(|pid| rc == 0 && *pid != 0)
+        }
+        #[cfg(not(target_os = "linux"))]
+        pub fn peer_pid(&self) -> Option<u32> {
+            None
+        }
     }
 
     impl io::Read for Local {
@@ -129,6 +150,12 @@ mod win {
     impl Local {
         fn new(h: Handle) -> Local {
             Local(Arc::new(h), Arc::new(AtomicBool::new(false)))
+        }
+        pub fn peer_pid(&self) -> Option<u32> {
+            let mut pid = 0u32;
+            // SAFETY: the handle is ours and open, and the pointer is to one u32.
+            let ok = unsafe { GetNamedPipeClientProcessId(self.0 .0, &mut pid) };
+            (ok != 0 && pid != 0).then_some(pid)
         }
     }
 
@@ -565,6 +592,13 @@ impl Stream {
         }
     }
 
+    pub fn peer_pid(&self) -> Option<u32> {
+        match &self.0 {
+            Inner::Local(l) => l.peer_pid(),
+            Inner::Pipes(_) => None,
+        }
+    }
+
     pub fn try_clone(&self) -> io::Result<Stream> {
         Ok(Stream(match &self.0 {
             Inner::Local(l) => Inner::Local(l.try_clone()?),
@@ -689,6 +723,27 @@ mod programs {
         assert!(seen.lock().unwrap().is_empty(), "a clone is left");
         drop(clone);
         assert_eq!(*seen.lock().unwrap(), ["input closed", "ended"]);
+    }
+}
+
+#[cfg(test)]
+mod peer {
+    use super::*;
+
+    #[test]
+    fn the_end_that_took_a_connection_knows_the_process_that_made_it() {
+        let dir = haetty_testkit::run_dir("peer-pid");
+        let ep = Endpoint(haetty_testkit::platform::endpoint_path(&dir));
+        let listener = Listener::bind(&ep).unwrap();
+        let Dial::Connected(client) = dial(&ep, Duration::from_secs(5)) else { panic!("no connection") };
+        let server = listener.accept().unwrap();
+        let known = cfg!(any(target_os = "linux", windows)).then(std::process::id);
+        assert_eq!(server.peer_pid(), known, "the taking end");
+        let program = Stream::pipes(io::empty(), io::sink());
+        assert_eq!(program.peer_pid(), None, "a program's pipes are no connection of another process");
+        drop(client);
+        drop(listener);
+        haetty_testkit::remove_dir_all(&dir);
     }
 }
 

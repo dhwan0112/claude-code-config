@@ -130,6 +130,8 @@ impl WorkerState {
     }
 }
 
+pub const NOT_RUNNING: &str = "claude is not running in that tab";
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Hold {
     Unknown,
@@ -141,7 +143,7 @@ pub enum Hold {
 impl Hold {
     pub fn reason(self) -> &'static str {
         match self {
-            Hold::Unknown => "the worker has not reported to haetty yet",
+            Hold::Unknown => "claude is not running in that tab, or has not reported to haetty yet",
             Hold::NoTurnYet => "the worker has not finished a turn yet (a start-up dialog may be open)",
             Hold::Busy => "the worker is busy; send when it stops",
             Hold::Asking => "the worker is in a permission dialog or has answered one; send after its turn ends, or after the person's next prompt in its tab (Esc gives no event)",
@@ -324,6 +326,11 @@ mod tests {
     fn readiness() {
         let mut i = ClaudeInfo::default();
         assert_eq!(ready(None), Err(Hold::Unknown));
+        let unknown = Hold::Unknown.reason();
+        assert!(
+            unknown.starts_with(NOT_RUNNING) && unknown.ends_with("or has not reported to haetty yet"),
+            "a tab without a known claude has one that ended or one that has not reported, and the text says both: {unknown}"
+        );
         assert_eq!(ready(Some(&i)), Err(Hold::NoTurnYet));
         i.turns = 1;
         assert_eq!(ready(Some(&i)), Ok(()));

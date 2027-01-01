@@ -145,6 +145,7 @@ pub enum UserEvent {
     Link(String, u64, crate::bridges::Connected),
     LinkSaid(String, u64, haetty_proto::wire::Secret<String>, bool),
     Answer(Option<String>, Box<haetty_proto::query::Answer>),
+    Refused(String),
     HostSessions(String, Option<Vec<SessionInfo>>),
     TabOpened,
     SessionLog(app_sidebar::LogOf, Option<Vec<haetty_proto::wire::LogEvent>>),
@@ -4089,6 +4090,12 @@ impl ApplicationHandler<UserEvent> for App {
             }
             UserEvent::Answer(host, a) => {
                 win.answered(host, *a);
+                return;
+            }
+            UserEvent::Refused(what) => {
+                if let Some(hint) = app_query::refusal_hint(&what) {
+                    win.show_hint(hint);
+                }
                 return;
             }
             UserEvent::TabOpened => {

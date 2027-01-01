@@ -8,6 +8,7 @@ ROOT = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.pat
 PATHY = re.compile(r"\.(to_str|display|to_string_lossy)\(\)")
 FN = re.compile(r"^\s*(pub(\([^)]*\))?\s+)?fn\s+(\w+)")
 SHELL = re.compile(r'sleeping\(\)|spec\("sleep|platform::shell\(|shell\(|"(/bin/|/usr/bin/)?(sh|bash|zsh)"|powershell\(\)|"cmd(\.exe)?"')
+BESIDE = "beside::ran_beside_console("
 CLAUDE_PROGRAM = re.compile(r"(program\s*[:=]|spec\()\s*&?(fake|claude|exe)\b|fake::named|haetty-headless\.exe|proxy_layout")
 
 
@@ -37,6 +38,59 @@ def unix_only(lines, start):
             return True
         j -= 1
     return False
+
+
+def is_test(lines, start):
+    j = start - 1
+    while j >= 0 and lines[j].strip().startswith("#["):
+        if lines[j].strip() == "#[test]":
+            return True
+        j -= 1
+    return False
+
+
+def on_windows(lines, a, b):
+    kept, j = [], a
+    while j <= b:
+        if lines[j].strip() in ("#[cfg(unix)]", "#[cfg(not(windows))]") and j < b:
+            end = fn_end(lines, j + 1) if "{" in lines[j + 1] else j + 1
+            j = min(end, b) + 1
+            continue
+        kept.append(lines[j])
+        j += 1
+    return "\n".join(kept)
+
+
+def names_one(text, names):
+    return any(re.search(rf"\b{re.escape(n)}\b", text) for n in names)
+
+
+def begins_in_a_copy(lines, name, a, b, helpers):
+    text = "\n".join(lines[a : b + 1])
+    body = text[text.index("{") + 1 :] if "{" in text else ""
+    called = "|".join(re.escape(h) for h in sorted(helpers | {"ran_beside_console"}))
+    form = rf'\s*if\s+(?:\w+::)*(?:{called})\(\s*"{re.escape(name)}"\s*(?:,(?:[^(){{}}]|\([^(){{}}]*\))*)?\)\s*\{{\s*return;\s*\}}'
+    return re.match(form, body) is not None
+
+
+def outside_a_copy(lines, start):
+    fns = [(FN.match(l).group(3), j, fn_end(lines, j)) for j, l in enumerate(lines) if FN.match(l)]
+    copies = {name for name, a, b in fns if BESIDE in "\n".join(lines[a : b + 1])}
+    if not copies:
+        return None
+    helpers = {name for name, a, b in fns if name in copies and not is_test(lines, a)}
+    reach = {FN.match(lines[start]).group(3)}
+    grown = True
+    while grown:
+        grown = False
+        for name, a, b in fns:
+            if name not in reach and names_one(on_windows(lines, a + 1, b), reach):
+                reach.add(name)
+                grown = True
+    tests = [(name, a, b) for name, a, b in fns if name in reach and is_test(lines, a) and not unix_only(lines, a)]
+    if not tests:
+        return None
+    return sorted(name for name, a, b in tests if not begins_in_a_copy(lines, name, a, b, helpers))
 
 
 def macro_text(lines, i):
@@ -130,7 +184,12 @@ def shell_claude(path, lines, file_unix):
         if CLAUDE_PROGRAM.search(body) and not re.search(r"spec\(\"sleep", body):
             continue
         if SHELL.search(body) or re.search(r"spec\(\"", body):
-            found.append(f"{path}:{i + 1}: shell-claude: claude_integration on a shell session ({FN.match(lines[start]).group(3) if FN.match(lines[start]) else '?'})")
+            name = FN.match(lines[start]).group(3) if FN.match(lines[start]) else "?"
+            outside = outside_a_copy(lines, start) if FN.match(lines[start]) else None
+            if outside == []:
+                continue
+            rest = f"; not run beside a console: {', '.join(outside)}" if outside else ""
+            found.append(f"{path}:{i + 1}: shell-claude: claude_integration on a shell session ({name}){rest}")
     return found
 
 

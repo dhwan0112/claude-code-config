@@ -155,6 +155,50 @@ pub fn kept(args: &[String]) -> Vec<String> {
     out
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Print {
+    No,
+    Maybe,
+    Yes,
+}
+
+pub fn print(args: &[String]) -> Print {
+    let mut found = Print::No;
+    let mut value = false;
+    for a in args.iter().take_while(|a| *a != "--") {
+        if std::mem::take(&mut value) {
+            continue;
+        }
+        match print_word(a) {
+            Print::Yes => return Print::Yes,
+            Print::Maybe => found = Print::Maybe,
+            Print::No => {}
+        }
+        value = takes(OPTIONS, a).or(takes(DROPPED, a)) == Some(Takes::One);
+    }
+    found
+}
+
+fn print_word(a: &str) -> Print {
+    if a == "-p" || a == "--print" || a.starts_with("--print=") {
+        return Print::Yes;
+    }
+    let letters = a.strip_prefix('-').filter(|l| l.len() >= 2 && l.chars().all(|c| c.is_ascii_alphabetic()));
+    let Some((before, _)) = letters.and_then(|l| l.split_once('p')) else { return Print::No };
+    let taken = |c: char| {
+        let name = format!("-{c}");
+        takes(OPTIONS, &name).or(takes(DROPPED, &name))
+    };
+    if before.chars().any(|c| taken(c).is_some_and(|t| t != Takes::None)) {
+        return Print::No;
+    }
+    if a.chars().skip(1).all(|c| taken(c) == Some(Takes::None)) {
+        Print::Yes
+    } else {
+        Print::Maybe
+    }
+}
+
 pub fn bypasses(args: &[String]) -> bool {
     args.iter().enumerate().any(|(k, a)| {
         a == "--dangerously-skip-permissions"
@@ -250,6 +294,46 @@ mod tests {
 
     fn v(a: &[&str]) -> Vec<String> {
         a.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn a_print_run_is_told_from_the_words_before_the_double_dash() {
+        for (words, want) in [
+            (v(&["-p", "hi"]), Print::Yes),
+            (v(&["x", "--print"]), Print::Yes),
+            (v(&["--print=json"]), Print::Yes),
+            (v(&["-cp", "hi"]), Print::Yes),
+            (v(&["-pc", "hi"]), Print::Yes),
+            (v(&["-c", "-p"]), Print::Yes),
+            (v(&["-xp", "-cp"]), Print::Yes),
+            (v(&["-rp", "x"]), Print::No),
+            (v(&["-np"]), Print::No),
+            (v(&["-dp"]), Print::No),
+            (v(&["-wp"]), Print::No),
+            (v(&["--", "-p"]), Print::No),
+            (v(&["--", "-cp"]), Print::No),
+            (v(&["-c"]), Print::No),
+            (v(&["-cc"]), Print::No),
+            (v(&[]), Print::No),
+            (v(&["--model", "opus", "fix -p"]), Print::No),
+            (v(&["--permission-mode", "plan"]), Print::No),
+            (v(&["--print-x"]), Print::No),
+            (v(&["-p2"]), Print::No),
+            (v(&["-xp"]), Print::Maybe),
+            (v(&["-hp"]), Print::Maybe),
+            (v(&["-vp"]), Print::Maybe),
+            (v(&["-pr", "id"]), Print::Maybe),
+            (v(&["-please"]), Print::Maybe),
+            (v(&["--debug", "-xp"]), Print::Maybe),
+            (v(&["--append-system-prompt", "-please"]), Print::No),
+            (v(&["--model", "-cp"]), Print::No),
+            (v(&["-n", "-xp"]), Print::No),
+            (v(&["--model", "x", "-cp"]), Print::Yes),
+            (v(&["--model", "--model", "-cp"]), Print::Yes),
+            (v(&["-xp", "--", "-p"]), Print::Maybe),
+        ] {
+            assert_eq!(print(&words), want, "{words:?}");
+        }
     }
 
     #[test]

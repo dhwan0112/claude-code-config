@@ -854,6 +854,7 @@ mod tests {
             ("haetty-cc/proxy.rs", "main", "the real claude, on the console of the tab that called it"),
             ("haetty-daemon/desktop/testx.rs", "start", "Xvfb, Linux only, for tests"),
             ("haetty-daemon/desktop/testx.rs", "drop", "kill, Linux only, for tests"),
+            ("haetty-daemon/tmux.rs", "run", "tmux, Linux only: no tab has a pane elsewhere"),
             ("haetty-headless/shim.rs", "main", "a console program: its child gets the same console"),
             ("haetty-proto/client.rs", "daemon_command", "start_daemon gives it DETACHED_PROCESS: no console at all"),
             ("haetty-vtdiff/refs.rs", "new", "the reference helper of a development tool"),

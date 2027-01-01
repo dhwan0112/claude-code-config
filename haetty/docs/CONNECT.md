@@ -294,8 +294,13 @@ tool give the same objects:
 `seq` grows by one per line and continues across daemon restarts; the cursor of `--since` and of the MCP tool is a
 `seq`. `fields` are strings. Kinds of a tab's lines include `observe` (`on` 1 or 0), `session_created`, `session_exited`,
 `session_closed`, `claude_started`, `claude_ended`, `attention` (the mark and the hook event that set it),
-`correction`, `lesson_caught`, `ide_proposal`, `ide_answer`, `message_sent`, `message_queued`, `message_delivered`,
-`message_answered`, `message_cancelled`, `messages_receive`, `slow_input`, `latency`, `error`. Daemon-wide lines
+`correction`, `lesson_caught`, `ide_proposal`, `ide_answer`, `message_sent`, `message_queued`, `message_delivered`
+(for a claude inside tmux with `via` `tmux`; with `sure` `no`, how the tmux call ended in `end` and the length of
+its answer in `answer` when the daemon could not learn whether the text went in: it is not sent again),
+`message_answered`, `message_cancelled`, `message_waits` (the message's `id` and `why` it cannot go in yet:
+`process_unknown`, `other_terminal`, `print_mode`, `not_running`, `no_turn_since_start`, `mode_unknown`,
+`pane_not_ready` or `tmux_failed`; once for a message and a reason), `tmux_buffer_unsure` (the message's `id`: a tmux buffer with its text may be left),
+`messages_receive`, `slow_input`, `latency`, `error`. A reader skips a kind it does not know. Daemon-wide lines
 (start, stop, health) are not shown to observers, and nothing from before a tab's consent or after it was withdrawn.
 
 ## Tools that only take HTTPS: what a bridge needs

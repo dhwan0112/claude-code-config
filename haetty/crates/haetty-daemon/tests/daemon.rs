@@ -189,6 +189,47 @@ fn session_survives_a_dead_client_and_reattaches_with_continuing_seq() {
 }
 
 #[test]
+fn a_refusal_reaches_the_callback_a_client_set_and_the_reply_as_before() {
+    let dir = tmp("refusal-callback");
+    let (ep, _daemon) = start(&dir, Duration::from_secs(60));
+    let rep = Client::connect(&ep, Role::Report, "hook").unwrap();
+    let (tx, rx) = std::sync::mpsc::channel();
+    rep.on_denied(move |what| {
+        let _ = tx.send(what.to_string());
+        false
+    });
+    rep.send(&ClientMsg::Create { req: 1, spec: spec(os("true", "exit 0")) }).unwrap();
+    let told = rx.recv_timeout(Duration::from_secs(5)).expect("the callback was not called");
+    assert!(told.starts_with("Create"), "{told}");
+    match rep.next_reply(Duration::from_secs(5)) {
+        Some(DaemonMsg::Denied { what }) => assert_eq!(what, told, "a refusal the callback did not take"),
+        other => panic!("expected the Denied reply as before, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_refusal_a_client_took_is_not_the_answer_to_its_next_requests() {
+    let dir = tmp("refusal-taken");
+    let (ep, _daemon) = start(&dir, Duration::from_secs(60));
+    let ctl = Client::connect(&ep, Role::Control, "gui").unwrap();
+    let id = ctl.create_held(spec(os("sleep 30", "Start-Sleep 30")), "bot").unwrap();
+    let (tx, rx) = std::sync::mpsc::channel();
+    ctl.on_denied(move |what| {
+        let _ = tx.send(what.to_string());
+        true
+    });
+    ctl.send(&ClientMsg::Paste { session: id.clone(), origin: Origin::Program, text: Secret("x".into()) }).unwrap();
+    ctl.send(&ClientMsg::Write { session: id.clone(), origin: Origin::Program, bytes: Secret(b"\r".to_vec()) })
+        .unwrap();
+    for what in ["Paste", "Write"] {
+        let told = rx.recv_timeout(Duration::from_secs(5)).expect("the callback was not called");
+        assert!(told.starts_with(what), "{told}");
+    }
+    assert_eq!(ctl.list_sessions().expect("the list after two refusals").len(), 1);
+    ctl.create(spec(os("true", "exit 0"))).expect("a new tab after two refusals");
+}
+
+#[test]
 fn observe_and_report_clients_cannot_send_input_or_create() {
     let dir = tmp("roles");
     let (ep, _daemon) = start(&dir, Duration::from_secs(60));

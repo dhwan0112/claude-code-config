@@ -59,10 +59,12 @@ pub(crate) struct Shared {
     awaited: Mutex<Vec<u32>>,
     given_up: Mutex<Vec<u32>>,
     outgoing: Mutex<Option<OutgoingFn>>,
+    denied: Mutex<Option<DeniedFn>>,
     view: bool,
 }
 
 type AnswerFn = Box<dyn Fn(u32, crate::query::Answer) + Send>;
+type DeniedFn = Box<dyn Fn(&str) -> bool + Send>;
 type OutgoingFn = Box<dyn Fn(WireMessage) + Send>;
 
 pub const CREATE_LIMIT: Duration = Duration::from_secs(10);
@@ -152,6 +154,7 @@ impl Client {
             awaited: Mutex::new(Vec::new()),
             given_up: Mutex::new(Vec::new()),
             outgoing: Mutex::new(None),
+            denied: Mutex::new(None),
             view: role == Role::View,
             desks: crate::deskclient::Desks::default(),
         });
@@ -472,6 +475,10 @@ impl Client {
         })
     }
 
+    pub fn on_denied(&self, f: impl Fn(&str) -> bool + Send + 'static) {
+        *self.shared.denied.lock().unwrap_or_else(|p| p.into_inner()) = Some(Box::new(f));
+    }
+
     pub fn on_outgoing(&self, f: impl Fn(WireMessage) + Send + 'static) {
         *self.shared.outgoing.lock().unwrap_or_else(|p| p.into_inner()) = Some(Box::new(f));
     }
@@ -729,10 +736,16 @@ fn reader_loop(mut r: Stream, sh: Arc<Shared>, replies: Sender<DaemonMsg>) {
                 }
             }
             other => {
-                if let DaemonMsg::Denied { what } = &other {
-                    log::warn!("daemon denied: {what}");
+                let taken = match &other {
+                    DaemonMsg::Denied { what } => {
+                        log::warn!("daemon denied: {what}");
+                        sh.denied.lock().unwrap_or_else(|p| p.into_inner()).as_ref().is_some_and(|f| f(what))
+                    }
+                    _ => false,
+                };
+                if !taken {
+                    let _ = replies.send(other);
                 }
-                let _ = replies.send(other);
             }
         }
     }
@@ -770,6 +783,7 @@ impl RemoteSession {
             awaited: Mutex::new(Vec::new()),
             given_up: Mutex::new(Vec::new()),
             outgoing: Mutex::new(None),
+            denied: Mutex::new(None),
             view: false,
             desks: crate::deskclient::Desks::default(),
         });

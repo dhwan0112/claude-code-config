@@ -1,5 +1,41 @@
 # Changelog
 
+## After 0.13.0, on `windows/2026-12-31-deliver-check`, not on `main` yet: a message waits when its claude is gone
+
+**Fixed: a message for a tab is no longer pasted into the shell after the `claude` in that tab ended.** It concerns a
+shell tab in which you started `claude` yourself; a tab whose program is `claude` closes with it, as before.
+- A waiting message is pasted only while that claude is seen running, and only after it finished a turn. When the claude
+  ended, even without telling haetty, the message stays queued and nothing is typed into the shell. After about four
+  seconds the window shows no claude in that tab.
+- "Message the worker" and "Paste" from the palette in those seconds: the window says "not sent: claude is not running
+  in that tab". The paste key works as before. After those seconds "Message the worker" says "not now: claude is not
+  running in that tab, or has not reported to haetty yet" (it said only "the worker has not reported to haetty yet").
+- A `claude` started again in the same tab gets the queued messages after its first finished turn. It is not judged by
+  the permission mode of the one before, and `/clear` and `/resume` do not interrupt delivery.
+- Linux: while the claude is stopped with Ctrl+Z, or not in front of its terminal, its messages wait.
+- `haetty events` has a new line kind, `message_waits`, with the reason a message cannot go in yet.
+- Linux: a `claude` inside a tmux that you started in the tab gets its messages too. haetty gives the text to that
+  pane through tmux itself, so it arrives whichever pane or window tmux shows and while tmux's own prompt or a menu is
+  open; it waits while the pane is in copy mode or `synchronize-panes` is on. When tmux does not answer within 0.2
+  seconds the message counts as delivered and is not sent a second time (`haetty events`: `via=tmux sure=no`).
+- **A tab with two claudes gets no messages.** When a second `claude` is started in a tab while the first still lives
+  (in another pane of its tmux, after Ctrl+Z, or in a window of its own from the tab's shell; Linux and Windows),
+  messages for that tab wait and nothing is typed: haetty cannot tell which of the two ended its turn. After one of
+  them ended, the other gets messages again only once it is started anew. A claude that another claude starts does
+  not count. The window does not say so; `haetty events` has a `message_waits` line with `process_unknown`.
+- **A claude in a window of its own gets no messages.** When `claude` is started from a tab into another terminal (a
+  window of its own on Windows, a terminal emulator started from the tab's shell on Linux), its messages wait. The
+  cost: a claude inside a program that makes a terminal of its own in the tab (`script`, `expect`, an editor's
+  terminal) waits too, where it got its messages before. `haetty events`: `message_waits` with `other_terminal`.
+  Windows: a claude started through a script or a second shell whose starter has ended (Git Bash does this) is still
+  taken for one in the tab when Windows names the tab's console host as its own; one on a console of its own waits,
+  also when its starter has ended, and so does one that Windows says has no console.
+- **A claude started for one printed answer gets no messages**, also when its short options are written together:
+  they wait. `haetty events`: `message_waits` with `print_mode`. And `claude -cp` and `claude -pc` are now started
+  like `claude -p`: as they are, without haetty's hooks and status line, so the window shows no claude for them.
+- Limits: a `claude` inside a tmux that was started outside the tab and only attached there gets no messages (they
+  wait); if the daemon was too busy to hear a claude start, that claude gets none until it is started again.
+
 ## After 0.13.0, on `main`, not released: a slow first answer over the tailnet
 
 No protocol change, no screen. Record `docs/history/2027-01-01-tsway-read-limit.md`.

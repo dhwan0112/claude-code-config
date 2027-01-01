@@ -12,9 +12,21 @@ pub(super) const TOKENS_EVERY: Duration = Duration::from_secs(2);
 
 pub(super) fn answers_to(client: &Client, proxy: &EventLoopProxy<UserEvent>, host: Option<String>) {
     let proxy = proxy.clone();
+    let refusals = proxy.clone();
     client.on_answer(move |_, a| {
         let _ = proxy.send_event(UserEvent::Answer(host.clone(), Box::new(a)));
     });
+    client.on_denied(move |what| {
+        let taken = refusal_hint(what).is_some();
+        if taken {
+            let _ = refusals.send_event(UserEvent::Refused(what.to_string()));
+        }
+        taken
+    });
+}
+
+pub(super) fn refusal_hint(what: &str) -> Option<String> {
+    (what == haetty_cc::orch::NOT_RUNNING).then(|| format!("not sent: {what}"))
 }
 
 impl Win {
@@ -202,5 +214,17 @@ fn answer_name(a: &Answer) -> &'static str {
         Answer::Processes { .. } => "Processes",
         Answer::Refused { .. } => "Refused",
         Answer::Git { .. } => "Git",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn only_the_refusal_for_a_claude_that_is_not_running_becomes_a_hint() {
+        assert_eq!(
+            super::refusal_hint(haetty_cc::orch::NOT_RUNNING).as_deref(),
+            Some("not sent: claude is not running in that tab")
+        );
+        assert_eq!(super::refusal_hint("Write while the turn runs"), None);
     }
 }

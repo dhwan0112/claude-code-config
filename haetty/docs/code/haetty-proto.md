@@ -22,6 +22,7 @@ A daemon client. `RemoteSession` has the shape of `haetty_core::Session` (the sa
 - `Client::query` only sends and never waits for a call that waits for its answer (those hold the lock `request`); all numbers come from one atomic counter.
 - `is_lost` is set before the sessions' `Exited` events are sent. `heard` is when the daemon last sent anything.
 - `ping` asks for the session list without waiting: its answer only shows the link is alive (design/14 §14.8, decision 4). Answers nobody waited for are dropped first.
+- `on_denied` sets a callback that sees every `Denied` the daemon sends on this connection (the refusal's text) and runs on the reader thread. It returns whether it took the refusal: one it took is not put among the replies, so it cannot end the next request of that client (`wait_reply` ends at the first `Denied` it finds); one it did not take reaches the waiting request or `next_reply` as before. For refusals of input sent without waiting (`RemoteHandle::paste`, `write`).
 - `query` (stage R3) sends without waiting; the answer comes to the callback set with `on_answer`, which runs on the reader thread. Before `on_answer` is set, answers wait among the replies. `ask` waits for the answer (tests and the command line).
 - `end_process` (stage TM): returns the signal the daemon sent, or why it sent none; a role or origin the daemon refuses is `PermissionDenied`.
 - `reporter` gives a `Reporter` that can send friction reports from anywhere (a panic hook) and never blocks on a busy connection.
@@ -126,6 +127,8 @@ The connection of a tool that makes tasks (stage D1, `haetty mcp --tasks`): `Tas
 ### `crates/haetty-proto/src/transport.rs`
 
 Local transport (DESIGN.md §3.5): a Unix socket on Linux, a per-user named pipe on Windows. Both give a `Stream` (`Read + Write`, clonable so one thread reads while another writes) and a `Listener`. A `Stream` can also be a child's standard input and output (`ssh HOST haetty bridge`, design/14 §14.4), a TCP connection or any pair of pipes (tests).
+
+`Stream::peer_pid` (`Local::peer_pid`) is the process at the other end of a local connection: `SO_PEERCRED` on Linux, `GetNamedPipeClientProcessId` on Windows, `None` for a stream of pipes and where the system does not tell. The daemon keeps it per client (`Cli::pid`, not for a remote one) and uses it only to know which process sent a report.
 
 - `NotRunning`: nobody listens (no socket/pipe, or a stale socket).
 - Unix `bind`: a stale socket file (nobody answers) is removed; a live one means another daemon runs: `AddrInUse`.

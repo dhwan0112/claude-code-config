@@ -802,6 +802,12 @@ Self-test of `tools/check-test-portability.py` on sources written into the test 
 
 - a path between quotes in a `format!` string holding JSON, in a `#[cfg(test)]` module and in a `tests/` file (the two `tests/` cases are the ones a Windows path's backslashes hid from the check itself);
 - `claude_integration` on a shell session in a `tests/` file;
+- the same in a file whose tests run beside a console (`haetty_testkit::beside`): passed when every test that
+  reaches the shell tab begins with the file's helper for it and its own name, also through another helper, with
+  a use in a `#[cfg(unix)]` block, and in the direct form; found, with the test's name, when one test reaches it
+  without the call, when the integration is set in a test's own body without the call, when the answer is not
+  used, when another test's name is handed over, when the call stands in a comment or is not first, when the
+  function is handed on as a value, and (without a name) when no test is seen to reach it;
 - a shell started from a test without `haetty_testkit::isolated` (RULES #151).
 
 ```text
@@ -1172,7 +1178,22 @@ tools/check-test-portability.py [ROOT]   (ROOT: the haetty folder; default this 
 - `shell-claude`: `claude_integration` on a session whose program is a shell, with a daemon that is not
   `common::proxy_layout`'s (`haetty-headless.exe` beside it). A Windows daemon gives such a tab Claude Code's state only
   with that file beside its executable. Use a program named claude (a fake), the daemon of `proxy_layout`, or
-  `#[cfg(unix)]`.
+  `#[cfg(unix)]`. A fourth way passes since 2027-01-01: the test runs in a copy of its own program with that file
+  beside it (`haetty_testkit::beside::ran_beside_console`). The check follows it by name inside the file: the
+  functions that are no tests and call `beside::ran_beside_console(` are the file's helpers for it; every `#[test]`
+  function that reaches the flagged function, itself or through functions that name it (the bare name counts, so
+  a function handed on as a value is followed; a `#[cfg(unix)]` block or function is left out, as it does not run
+  on Windows), must **begin** with `if HELPER("its own name") { return; }`, or with the direct form `if
+  haetty_testkit::beside::ran_beside_console("its own name", LIMIT) { return; }`. A test whose first statement is
+  anything else is named in the finding (`; not run beside a console: NAME`): no call, the answer not used,
+  another test's name (the copy would run that other test and this one never), the call later in the body or in
+  a comment, or a condition joined to the call. A flagged function no test is seen to reach stays a finding. Not
+  seen: a helper or a test in another file and tests made by a macro. Functions are told apart by name alone: two
+  of one name make the reach wider, and a second function named like the console helper counts as a helper too.
+  A test inside a `mod` cannot use this way: the copy is asked for the bare name with `--exact` and finds no
+  test, so that test fails on Windows; the check does not see that. This way holds only for
+  a daemon that runs inside the test process: the copy puts the file beside the test program, which does nothing
+  for a test that starts a daemon executable of its own; such a test needs `proxy_layout`.
 - `shell-home`: a test that starts `script`, bash, zsh or fish without `haetty_testkit::isolated` in the same function.
   That shell reads the person's start files from the real `HOME` (`.zshenv` always; `script` runs `$SHELL`), which can
   put the installed claude first on `PATH`, so the test starts the real Claude Code (pauli, 2026-12-12).

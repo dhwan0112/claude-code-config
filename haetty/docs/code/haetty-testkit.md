@@ -43,6 +43,23 @@ What a test that runs on Linux and Windows writes once: the script of this platf
 - `endpoint_path(dir)`: on Unix the socket `<dir>/rt/daemon.sock` (nothing is created here); on Windows a pipe named after `dir`'s last component and this process, so no two tests and no two test runs share one.
 - The Windows-only helpers list the running children of a process (one `Win32_Process` query through PowerShell, about a second; a process created before the parent was is none of them, since its parent was an earlier process with the same id) and count a process's threads (0 when it does not run; one PowerShell call).
 
+### `crates/haetty-testkit/src/beside.rs`
+
+Windows only. A daemon makes its claude proxy folder only when `haetty-headless.exe` stands beside its own program, and
+an integration test's daemon runs inside the test program in the build's `deps` folder, where it does not. Without that
+folder no shell tab is a proxy tab.
+
+- `ran_beside_console(test, limit)`, the first line of such a test: `if ran_beside_console("the_test's_name", limit) { return; }`.
+  It links (or copies) the test program into a run folder of its own as `test.exe` and as `haetty-headless.exe`, runs that
+  copy with `--exact` for this one test, waits for it by its process and returns `true`. In the copy (`MARK_ENV` names
+  the test) it returns `false`, and the test's body runs there.
+- The name is the one `cargo test` prints, with the module path if there is one. A name that no test has, a failing copy
+  and a copy past `limit` (only that process is ended) fail the test, with the copy's output.
+- Everything stays in that run folder, which is also the copy's `HAETTY_TEST_TMP`; nothing is written beside the build.
+- `haetty-headless.exe` is the test program there, not the real one: a test that runs `claude` through the proxy folder
+  belongs in `crates/haetty-gui/tests` (`common::proxy_layout`) or `scripts/e2e/windows`.
+- `tests/beside_console.rs` checks each of these.
+
 ### `crates/haetty-testkit/src/fake.rs`
 
 Fake programs for tests on Windows, where the Unix tests write `#!/bin/sh` scripts. All are small C# console programs compiled once per test run with Windows PowerShell 5.1's `Add-Type` (the .NET Framework's C# compiler; both are part of every Windows 10 and 11), inside this run's directory only (`<run dir>\fake-<name>\<name>.exe`).

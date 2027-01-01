@@ -268,6 +268,50 @@ Git Bash) moved for stage PW to [history/2026-11-19-pm.md](history/2026-11-19-pm
     - If you log in with a security key: the `< NUL` line with a key that only wants a touch (expected: it works after
       the touch) and with one that wants a PIN (expected: refused with that text). Note down what happens.
 
+50. [new, 2026-12-31: not run] **A message is not pasted into a shell after its claude ended** (Windows and Linux; a
+    `HAETTY_INSTANCE=dev` build that has the change; record `history/2026-12-31-deliver-check.md`). The tests use a
+    stand-in that is proxy and claude in one process, so this checks the real proxy and the real Claude Code. In a
+    shell tab, start `claude`. Answer every permission question yourself, in the window.
+    (a) After one finished turn, send that tab a message from another tab: it is pasted when the next turn ends, and
+    the sidebar keeps showing the claude for a minute.
+    (b) A claude that ended without its end hook: within four seconds "Message the worker" for that tab says "not
+    sent: claude is not running in that tab" (the hint stays about three seconds). After about four seconds the
+    sidebar shows no claude there, and "Message the worker" then says "not now: claude is not running in that tab, or
+    has not reported to haetty yet"; a message sent to the tab stays queued, and `haetty events` has a
+    `message_waits` line with `not_running`.
+    (c) Start `claude` again in the same tab: the queued message is pasted after its first finished turn.
+    (d) `/clear`, then one turn, then a message: it is pasted. The same after `/resume`. (What Claude Code sends
+    there was read in its documentation, not measured.)
+    (e) Linux: a claude that job control stopped gets no message while it is stopped; after it is continued and one
+    turn has finished, the message is pasted.
+    (f) Windows: end only the proxy (the parent of `claude`) and leave the claude: the message waits. Write down
+    whether the sidebar loses the claude.
+    (g) A claude started with `--dangerously-skip-permissions`, ended, and a plain `claude` started in the same tab:
+    a message from another machine is delivered after the new claude's first finished turn and is not refused for the
+    mode of the one before.
+    (h) Linux: start tmux in the tab and `claude` inside it; after one finished turn send the tab a message: it is
+    pasted into claude's pane with its Enter, and `haetty events` has `message_delivered` with `via` `tmux`. Send
+    another while the pane is in copy mode (prefix, `[`): it waits (`message_waits`, `pane_not_ready`). It does not
+    go in the moment you leave copy mode, but at that claude's next hook or when another message comes. With tmux's
+    command prompt open (prefix, `:`) a message goes into the pane and not into the prompt. A tmux that was started
+    outside haetty and only attached in the tab: the message waits (`process_unknown`). A second `claude` in another
+    pane of the same tmux: messages for the tab wait (`process_unknown`) and neither pane gets anything.
+    (i) A second claude in a tab while the first lives (Linux: beside one that job control stopped; Windows: in a
+    window of its own beside the first): after a finished turn, a message sent to the tab waits (`message_waits`,
+    `process_unknown`) and nothing is typed. After both have ended and one claude is started anew, the message goes
+    in after its first finished turn.
+    (j) A claude started from a tab into a window or a terminal of its own (Windows; Linux, there also from a tmux
+    pane of the tab), also by a starter that ends at once: after a finished turn in it, a message sent to the tab
+    waits (`message_waits`, `other_terminal`). Not measured on Windows: a window of Windows Terminal that took the
+    console over; the rule was measured with consoles without a window.
+    (k) A claude started in a shell tab for one printed answer, with the short options for continue and print written
+    together: it answers and ends as outside haetty, the window shows no claude for the tab while it runs, and a
+    message sent to the tab at that time is not typed into the shell. Started with the option for continue alone, it
+    still becomes a claude of the tab.
+    (l) Windows, Git Bash as the tab's shell, a claude started by a script or by a second shell of the tab: a message
+    sent to the tab after a finished turn arrives. Not measured with Git Bash itself (the stand-in's starter was
+    PowerShell).
+
 # Messages between machines (R8)
 
   - With a real Claude Code started with `--dangerously-skip-permissions` on a machine whose config lists the other

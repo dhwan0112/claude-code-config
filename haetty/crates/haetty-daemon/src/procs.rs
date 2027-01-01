@@ -32,6 +32,104 @@ pub fn tree(root: u32) -> Vec<Proc> {
     list(root, "", false)
 }
 
+pub fn in_tree(root: u32, pid: u32, start: u64) -> bool {
+    sys::in_tree(root, pid, start)
+}
+
+pub fn set_aside(pid: u32, start: u64) -> bool {
+    sys::set_aside(pid, start)
+}
+
+#[cfg(any(target_os = "linux", all(windows, test)))]
+pub fn own_start(pid: u32) -> Option<u64> {
+    sys::own_start(pid)
+}
+
+#[cfg(target_os = "linux")]
+pub fn own_environ(pid: u32) -> Option<Vec<u8>> {
+    sys::own_environ(pid)
+}
+
+pub fn surely_gone(pid: u32, start: Option<u64>) -> bool {
+    sys::surely_gone(pid, start)
+}
+
+pub fn on_terminal_of(root: u32, pid: u32, start: u64) -> bool {
+    sys::on_terminal(root, pid, start, false)
+}
+
+pub fn on_terminal_below(server: u32, pid: u32, start: u64) -> bool {
+    sys::on_terminal(server, pid, start, true)
+}
+
+#[cfg(any(target_os = "linux", windows, test))]
+const MAX_CHAIN: usize = 256;
+
+#[cfg(any(target_os = "linux", test))]
+fn same_terminal(stat: impl Fn(u32) -> Option<(u32, i32)>, root: u32, pid: u32, below: bool) -> bool {
+    let Some((mut up, tty)) = stat(pid) else { return false };
+    if !below {
+        return stat(root).is_some_and(|r| r.1 == tty);
+    }
+    let mut top = tty;
+    for _ in 0..MAX_CHAIN {
+        if up == root {
+            return top == tty;
+        }
+        let Some((next, above)) = stat(up) else { return false };
+        (up, top) = (next, above);
+    }
+    false
+}
+
+#[cfg(any(windows, test))]
+fn same_console(
+    all: &[(u32, u32, String)],
+    begun: impl Fn(u32) -> Option<u64>,
+    console: impl Fn(u32) -> Option<Option<u64>>,
+    root: u32,
+    pid: u32,
+    start: u64,
+    job: Option<&[u32]>,
+) -> bool {
+    let host = |name: &str| ["conhost.exe", "OpenConsole.exe"].iter().any(|h| name.eq_ignore_ascii_case(h));
+    let same = || match (console(pid), console(root)) {
+        (Some(Some(own)), Some(Some(tabs))) => Some(own == tabs),
+        (Some(None), Some(Some(_))) => Some(false),
+        _ => None,
+    };
+    let mut at = (pid, start);
+    for _ in 0..MAX_CHAIN {
+        if at.0 == root {
+            return same() != Some(false);
+        }
+        let own_host = all
+            .iter()
+            .any(|(child, parent, name)| *parent == at.0 && host(name) && begun(*child).is_none_or(|t| t >= at.1));
+        let above = all.iter().find(|e| e.0 == at.0).and_then(|e| begun(e.1).filter(|t| *t <= at.1).map(|t| (e.1, t)));
+        match (own_host, above) {
+            (false, Some(above)) => at = above,
+            (false, None) => return job.is_some_and(|ids| ids.contains(&pid)) && same() == Some(true),
+            (true, _) => return false,
+        }
+    }
+    false
+}
+
+#[cfg(any(windows, test))]
+fn a_console(told: usize) -> Option<Option<u64>> {
+    match (told & 1 == 1, told > 3) {
+        (true, true) => Some(Some(told as u64)),
+        (true, false) => None,
+        (false, _) => Some(None),
+    }
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn stopped_or_behind(state: char, pgrp: i32, tpgid: i32) -> bool {
+    matches!(state, 'T' | 't') || (tpgid > 0 && pgrp != tpgid)
+}
+
 pub fn argv(pid: u32, start: u64) -> Option<Vec<String>> {
     if pid == 0 || pid > i32::MAX as u32 {
         return None;
@@ -104,9 +202,12 @@ mod sys {
     pub struct Stat {
         pub state: char,
         pub ppid: u32,
+        pub pgrp: i32,
+        pub tpgid: i32,
         pub cpu_ticks: u64,
         pub start: u64,
         pub rss_pages: u64,
+        pub tty: i32,
         pub name: String,
     }
 
@@ -119,6 +220,9 @@ mod sys {
         Some(Stat {
             state: field(3)?.chars().next()?,
             ppid: field(4)?.parse().ok()?,
+            pgrp: field(5)?.parse().ok()?,
+            tty: field(7)?.parse().ok()?,
+            tpgid: field(8)?.parse().ok()?,
             cpu_ticks: field(14)?.parse::<u64>().ok()?.saturating_add(field(15)?.parse().ok()?),
             start: field(22)?.parse().ok()?,
             rss_pages: field(24)?.parse::<i64>().ok()?.max(0) as u64,
@@ -133,6 +237,60 @@ mod sys {
 
     fn read_stat(pid: u32) -> Option<Stat> {
         parse_stat(&fs::read_to_string(format!("/proc/{pid}/stat")).ok()?)
+    }
+
+    pub fn set_aside(pid: u32, start: u64) -> bool {
+        read_stat(pid).is_some_and(|s| s.start == start && super::stopped_or_behind(s.state, s.pgrp, s.tpgid))
+    }
+
+    pub fn in_tree(root: u32, pid: u32, start: u64) -> bool {
+        let Some(uid) = own_uid() else { return false };
+        let own = |p: u32| read_stat(p).filter(|_| owned(p, uid));
+        let Some(mut at) = own(pid).filter(|s| s.start == start && !matches!(s.state, 'Z' | 'X')) else { return false };
+        if pid == root {
+            return true;
+        }
+        for _ in 0..MAX_DEPTH {
+            if at.ppid == root {
+                return owned(root, uid);
+            }
+            if at.ppid <= 1 {
+                return false;
+            }
+            match own(at.ppid) {
+                Some(up) => at = up,
+                None => return false,
+            }
+        }
+        false
+    }
+
+    pub fn own_start(pid: u32) -> Option<u64> {
+        let uid = own_uid()?;
+        read_stat(pid).filter(|s| owned(pid, uid) && !matches!(s.state, 'Z' | 'X')).map(|s| s.start)
+    }
+
+    pub fn on_terminal(root: u32, pid: u32, start: u64, below: bool) -> bool {
+        let Some(uid) = own_uid() else { return false };
+        let stat = |p: u32| read_stat(p).filter(|_| owned(p, uid)).map(|s| (s.ppid, s.tty));
+        own_start(pid) == Some(start) && super::same_terminal(stat, root, pid, below) && own_start(pid) == Some(start)
+    }
+
+    pub fn surely_gone(pid: u32, start: Option<u64>) -> bool {
+        match fs::read_to_string(format!("/proc/{pid}/stat")) {
+            Err(e) => e.kind() == std::io::ErrorKind::NotFound,
+            Ok(text) => parse_stat(&text)
+                .is_some_and(|s| matches!(s.state, 'Z' | 'X') || start.is_some_and(|kept| kept != s.start)),
+        }
+    }
+
+    pub fn own_environ(pid: u32) -> Option<Vec<u8>> {
+        if !owned(pid, own_uid()?) {
+            return None;
+        }
+        let mut buf = Vec::new();
+        fs::File::open(format!("/proc/{pid}/environ")).ok()?.take(MAX_ENVIRON + 1).read_to_end(&mut buf).ok()?;
+        (buf.len() as u64 <= MAX_ENVIRON).then_some(buf)
     }
 
     fn marked(pid: u32, session: &str) -> bool {
@@ -305,7 +463,17 @@ mod sys {
             let s = parse_stat(line).unwrap();
             assert_eq!(
                 s,
-                Stat { state: 'S', ppid: 77, cpu_ticks: 12, start: 98765, rss_pages: 25, name: "a b) c)".into() }
+                Stat {
+                    state: 'S',
+                    ppid: 77,
+                    pgrp: 123,
+                    tty: 0,
+                    tpgid: -1,
+                    cpu_ticks: 12,
+                    start: 98765,
+                    rss_pages: 25,
+                    name: "a b) c)".into()
+                }
             );
         }
 
@@ -331,19 +499,24 @@ mod sys {
 mod sys {
     use std::mem::{size_of, zeroed};
 
-    use windows_sys::Win32::Foundation::{CloseHandle, FILETIME, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::Foundation::{
+        CloseHandle, GetLastError, ERROR_INVALID_PARAMETER, FILETIME, INVALID_HANDLE_VALUE,
+    };
     use windows_sys::Win32::System::Diagnostics::ToolHelp::{
         CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
     };
     use windows_sys::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
     use windows_sys::Win32::System::Threading::{
-        GetProcessTimes, OpenProcess, TerminateProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE,
+        GetExitCodeProcess, GetProcessTimes, OpenProcess, TerminateProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+        PROCESS_TERMINATE,
     };
 
     use super::{Proc, Sig};
 
     const MAX_COMMAND: usize = 4096;
     const PROCESS_COMMAND_LINE_INFORMATION: u32 = 60;
+    const PROCESS_CONSOLE_HOST_PROCESS: u32 = 49;
+    const STILL_RUNS: u32 = 259;
 
     #[link(name = "ntdll")]
     extern "system" {
@@ -414,6 +587,53 @@ mod sys {
         }
     }
 
+    pub fn surely_gone(pid: u32, start: Option<u64>) -> bool {
+        unsafe {
+            let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+            if h.is_null() {
+                return GetLastError() == ERROR_INVALID_PARAMETER;
+            }
+            let (mut c, mut e, mut k, mut u): (FILETIME, FILETIME, FILETIME, FILETIME) = zeroed();
+            let timed = GetProcessTimes(h, &mut c, &mut e, &mut k, &mut u) != 0;
+            let mut code = STILL_RUNS;
+            let ended = GetExitCodeProcess(h, &mut code) != 0 && code != STILL_RUNS;
+            CloseHandle(h);
+            ended || (timed && start.is_some_and(|kept| kept != ticks(c)))
+        }
+    }
+
+    pub fn own_start(pid: u32) -> Option<u64> {
+        let (t, h) = times_of(pid, 0)?;
+        unsafe { CloseHandle(h) };
+        Some(t.start)
+    }
+
+    fn console_of(pid: u32) -> Option<Option<u64>> {
+        unsafe {
+            let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+            if h.is_null() {
+                return None;
+            }
+            let mut told = 0usize;
+            let status = NtQueryInformationProcess(
+                h,
+                PROCESS_CONSOLE_HOST_PROCESS,
+                std::ptr::addr_of_mut!(told).cast(),
+                size_of::<usize>() as u32,
+                std::ptr::null_mut(),
+            );
+            CloseHandle(h);
+            (status >= 0).then_some(told).and_then(super::a_console)
+        }
+    }
+
+    pub fn on_terminal(root: u32, pid: u32, start: u64, below: bool) -> bool {
+        let job = haetty_pty::job_processes(root);
+        !below
+            && own_start(pid) == Some(start)
+            && super::same_console(&entries(), own_start, console_of, root, pid, start, job.as_deref())
+    }
+
     fn working_set_kb(h: windows_sys::Win32::Foundation::HANDLE) -> u64 {
         unsafe {
             let mut m: PROCESS_MEMORY_COUNTERS = zeroed();
@@ -476,6 +696,18 @@ mod sys {
         (!words.is_empty()).then_some(words)
     }
 
+    pub fn set_aside(_: u32, _: u64) -> bool {
+        false
+    }
+
+    pub fn in_tree(root: u32, pid: u32, start: u64) -> bool {
+        haetty_pty::job_processes(root).is_some_and(|ids| ids.contains(&pid))
+            && times_of(pid, 0).is_some_and(|(t, h)| {
+                unsafe { CloseHandle(h) };
+                t.start == start
+            })
+    }
+
     pub fn check(root: u32, _session: &str, pid: u32, start: u64) -> Result<(), String> {
         if !haetty_pty::job_processes(root).is_some_and(|ids| ids.contains(&pid)) {
             return Err("not a process of this session".into());
@@ -515,8 +747,24 @@ mod sys {
         Vec::new()
     }
 
+    pub fn surely_gone(_: u32, _: Option<u64>) -> bool {
+        false
+    }
+
+    pub fn on_terminal(_: u32, _: u32, _: u64, _: bool) -> bool {
+        false
+    }
+
     pub fn argv(_: u32, _: u64) -> Option<Vec<String>> {
         None
+    }
+
+    pub fn set_aside(_: u32, _: u64) -> bool {
+        false
+    }
+
+    pub fn in_tree(_: u32, _: u32, _: u64) -> bool {
+        false
     }
 
     pub fn check(_: u32, _: &str, _: u32, _: u64) -> Result<(), String> {
@@ -531,6 +779,197 @@ mod sys {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_process_is_on_the_tabs_terminal_only_with_the_terminal_of_the_tabs_root() {
+        let stats = [(10, 1, 5), (20, 10, 5), (30, 10, 5), (31, 30, 9), (40, 10, 0), (50, 10, 5), (51, 50, 0)];
+        let stat = |p: u32| stats.iter().find(|s| s.0 == p).map(|s| (s.1, s.2));
+        for (pid, same, why) in [
+            (10, true, "the tab's own program"),
+            (20, true, "started in the tab's shell"),
+            (30, true, "a terminal program itself runs on the tab's terminal"),
+            (31, false, "inside a terminal program that the tab's shell started"),
+            (40, false, "no terminal at all"),
+            (51, false, "its terminal was taken away below a process of the tab"),
+            (99, false, "a process that cannot be read"),
+        ] {
+            assert_eq!(same_terminal(stat, 10, pid, false), same, "{why}");
+        }
+        assert!(!same_terminal(stat, 99, 20, false), "a root that cannot be read");
+    }
+
+    #[test]
+    fn a_process_below_a_server_is_on_a_panes_terminal_only_with_the_terminal_of_the_panes_first_process() {
+        let stats = [(60, 50, 7), (70, 60, 7), (65, 60, 7), (71, 65, 8), (61, 50, 3), (80, 79, 7), (90, 1, 7)];
+        let stat = |p: u32| stats.iter().find(|s| s.0 == p).map(|s| (s.1, s.2));
+        for (pid, same, why) in [
+            (60, true, "the pane's own program"),
+            (70, true, "started in the pane's shell"),
+            (65, true, "a terminal program itself runs on the pane's terminal"),
+            (71, false, "inside a terminal program that the pane's shell started"),
+            (61, true, "another pane, with its own terminal"),
+            (80, false, "its parent cannot be read"),
+            (90, false, "not below the server"),
+            (99, false, "a process that cannot be read"),
+        ] {
+            assert_eq!(same_terminal(stat, 50, pid, true), same, "{why}");
+        }
+    }
+
+    #[test]
+    fn a_process_shares_the_tabs_console_only_when_no_process_between_it_and_the_tabs_root_has_its_own() {
+        let row = |pid: u32, parent: u32, name: &str| (pid, parent, name.to_string());
+        let all = [
+            row(5, 1, "OpenConsole.exe"),
+            row(10, 1, "pwsh.exe"),
+            row(6, 10, "conhost.exe"),
+            row(20, 10, "claude.exe"),
+            row(30, 10, "cmd.exe"),
+            row(21, 30, "claude.exe"),
+            row(22, 10, "claude.exe"),
+            row(40, 22, "conhost.exe"),
+            row(31, 10, "powershell.exe"),
+            row(41, 31, "CONHOST.EXE"),
+            row(23, 31, "claude.exe"),
+            row(24, 10, "claude.exe"),
+            row(42, 24, "conhost.exe"),
+            row(25, 10, "claude.exe"),
+            row(43, 25, "OpenConsole.exe"),
+            row(26, 77, "claude.exe"),
+            row(32, 10, "cmd.exe"),
+            row(27, 32, "claude.exe"),
+            row(33, 10, "cmd.exe"),
+            row(28, 33, "claude.exe"),
+        ];
+        let times = [
+            (5, 90),
+            (10, 100),
+            (6, 101),
+            (20, 200),
+            (30, 150),
+            (21, 210),
+            (22, 220),
+            (40, 221),
+            (31, 160),
+            (41, 161),
+            (23, 230),
+            (24, 240),
+            (42, 50),
+            (25, 250),
+            (26, 260),
+            (32, 300),
+            (27, 270),
+            (28, 280),
+        ];
+        let begun = |p: u32| times.iter().find(|t| t.0 == p).map(|t| t.1);
+        for (pid, shares, why) in [
+            (10, true, "the tab's own program, whatever hangs below it"),
+            (20, true, "started in the tab's shell"),
+            (21, true, "started through another shell that shares the console"),
+            (22, false, "it has a console host of its own"),
+            (23, false, "a shell between it and the tab has a console host of its own"),
+            (24, true, "a console host older than the process: the pid of its dead parent was given again"),
+            (25, false, "a console host whose start time cannot be read counts as its own"),
+            (26, false, "its parent is not in the list"),
+            (27, false, "its parent is younger than the process: the pid was given again"),
+            (28, false, "the start time of its parent cannot be read"),
+            (99, false, "a process that is not in the list"),
+        ] {
+            assert_eq!(same_console(&all, begun, |_| None, 10, pid, begun(pid).unwrap_or(1), None), shares, "{why}");
+        }
+        let tabs = [(10, 5), (26, 5), (27, 5), (28, 5), (20, 40), (22, 5), (99, 5)];
+        let another = [(10, 5), (26, 43)];
+        for (pid, job, consoles, shares, why) in [
+            (26, Some(&[10, 20, 26][..]), &tabs[..], true, "its parent is gone, and its console is the tab's"),
+            (
+                27,
+                Some(&[10, 27][..]),
+                &tabs[..],
+                true,
+                "its parent's pid was given again, and its console is the tab's",
+            ),
+            (
+                28,
+                Some(&[10, 28][..]),
+                &tabs[..],
+                true,
+                "its parent's start cannot be read, and its console is the tab's",
+            ),
+            (
+                26,
+                Some(&[10, 22, 40, 26][..]),
+                &tabs[..],
+                true,
+                "its parent is gone, its console is the tab's, and another program of the tab has one of its own",
+            ),
+            (26, Some(&[10, 26, 43][..]), &another[..], false, "its parent is gone, and it is on another console"),
+            (26, Some(&[10, 26][..]), &[(10, 5)][..], false, "its parent is gone, and its console cannot be read"),
+            (26, Some(&[10, 26][..]), &[(26, 5)][..], false, "the console of the tab's program cannot be read"),
+            (26, Some(&[10, 26][..]), &[][..], false, "its parent is gone, and neither console can be read"),
+            (26, Some(&[10, 20][..]), &tabs[..], false, "its parent is gone, and it is not a program of the tab"),
+            (26, None, &tabs[..], false, "its parent is gone, and the tab's programs cannot be listed"),
+            (22, Some(&[10, 22][..]), &tabs[..], false, "a console host of its own on a whole way decides"),
+            (20, Some(&[10, 20][..]), &tabs[..], false, "a whole way, and Windows names another console for it"),
+            (20, Some(&[10, 20][..]), &[(10, 5)][..], true, "a whole way, and its console cannot be read"),
+            (20, Some(&[10, 20][..]), &[(20, 5)][..], true, "a whole way, and the tab's console cannot be read"),
+            (20, Some(&[10, 20][..]), &[(10, 5), (20, 5)][..], true, "a whole way, and the console of the tab"),
+            (21, Some(&[10, 21][..]), &[(10, 5), (21, 9)][..], false, "through a shell, and on another console"),
+            (10, Some(&[10][..]), &tabs[..], true, "the tab's own program"),
+            (
+                20,
+                Some(&[10, 20][..]),
+                &[(10, 5), (20, 0)][..],
+                false,
+                "a whole way, and Windows says it has no console",
+            ),
+            (20, Some(&[10, 20][..]), &[(10, 0), (20, 0)][..], true, "a whole way, and neither is told a console"),
+            (
+                20,
+                Some(&[10, 20][..]),
+                &[(10, 0), (20, 5)][..],
+                true,
+                "a whole way, the tab's program without a console",
+            ),
+            (20, Some(&[10, 20][..]), &[(20, 0)][..], true, "a whole way, no console, the tab's value not read"),
+            (26, Some(&[10, 26][..]), &[(10, 5), (26, 0)][..], false, "its parent is gone, and it has no console"),
+            (26, Some(&[10, 26][..]), &[(10, 0), (26, 0)][..], false, "its parent is gone, and neither has a console"),
+            (10, Some(&[10][..]), &[(10, 0)][..], true, "the tab's own program without a console"),
+            (99, Some(&[10, 99][..]), &tabs[..], true, "not in the list of all, a program of the tab, on its console"),
+        ] {
+            let console = |p: u32| consoles.iter().find(|c| c.0 == p).map(|c| (c.1 != 0).then_some(c.1));
+            let start = begun(pid).unwrap_or(1);
+            assert_eq!(same_console(&all, begun, console, 10, pid, start, job), shares, "{why}");
+        }
+    }
+
+    #[test]
+    fn what_windows_tells_of_a_process_names_a_console_only_with_its_console_bit_and_a_host() {
+        for (told, console, why) in [
+            (63657, Some(Some(63657)), "a console host's id with the console bit"),
+            (15884, Some(None), "an id without the console bit: a program without a console"),
+            (0, Some(None), "nothing: a program without a console"),
+            (1, None, "the console bit without a host: not read"),
+            (3, None, "only bits: not read"),
+        ] {
+            assert_eq!(a_console(told), console, "{why}");
+        }
+    }
+
+    #[test]
+    fn a_process_is_set_aside_when_it_is_stopped_or_not_in_front_of_its_terminal() {
+        for (state, pgrp, tpgid, aside, why) in [
+            ('S', 100, 100, false, "sleeping in front"),
+            ('R', 100, 100, false, "running in front"),
+            ('T', 100, 100, true, "stopped, the terminal not yet handed back"),
+            ('T', 100, 50, true, "stopped by Ctrl+Z, the shell in front"),
+            ('t', 100, 100, true, "stopped by a tracer"),
+            ('S', 100, 50, true, "in the background"),
+            ('S', 100, -1, false, "no terminal: the state alone decides"),
+            ('S', 100, 0, false, "no terminal known"),
+        ] {
+            assert_eq!(stopped_or_behind(state, pgrp, tpgid), aside, "{why}");
+        }
+    }
     #[cfg(target_os = "linux")]
     use std::process::{Child, Command};
 
@@ -582,6 +1021,9 @@ mod tests {
         assert!(check(me, "s-unit-a", 1, 1, 0).is_err());
         let without_cmds = tree(me);
         assert!(without_cmds.iter().all(|r| r.command.is_none()));
+        assert!(in_tree(me, row.pid, row.start), "the one-process look finds what the tree lists");
+        assert!(!in_tree(me, row.pid, row.start + 1));
+        assert!(!in_tree(me, 1, 1));
         assert_eq!(argv(row.pid, row.start), Some(vec!["sleep".to_string(), "60".to_string()]));
         assert_eq!(argv(row.pid, row.start + 1), None);
         assert_eq!(argv(0, row.start), None);
@@ -825,6 +1267,35 @@ mod tests {
             .contains("not a process of this"));
         assert!(list(u32::MAX - 1, "s-win-a", false).is_empty());
         close_job_session(s);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_the_look_for_one_process_says_what_the_tree_says_of_it() {
+        let (root, s) = spawn_job_session("ping -n 60 127.0.0.1 > nul");
+        let row = haetty_testkit::wait_for("ping.exe in the session job", Duration::from_secs(30), || {
+            tree(root).into_iter().find(|r| r.name.eq_ignore_ascii_case("ping.exe"))
+        });
+        assert!(in_tree(root, row.pid, row.start));
+        assert!(in_tree(root, root, tree(root).iter().find(|r| r.pid == root).expect("the root is listed").start));
+        assert!(!in_tree(root, row.pid, row.start.wrapping_add(1)), "another start is another process");
+        assert!(!in_tree(root, std::process::id(), row.start), "a process outside the session");
+        assert!(!in_tree(u32::MAX - 1, row.pid, row.start), "a root that is no session");
+        let timed = |f: &dyn Fn()| {
+            let at = Instant::now();
+            (0..20).for_each(|_| f());
+            at.elapsed() / 20
+        };
+        eprintln!(
+            "one look: the tree {:?}, the one process {:?}",
+            timed(&|| drop(tree(root))),
+            timed(&|| assert!(in_tree(root, row.pid, row.start)))
+        );
+        close_job_session(s);
+        haetty_testkit::wait_for("the process to be gone from the tree", Duration::from_secs(30), || {
+            tree(root).iter().all(|r| r.pid != row.pid).then_some(())
+        });
+        assert!(!in_tree(root, row.pid, row.start), "gone for the tree is gone for the one-process look");
     }
 
     #[cfg(windows)]

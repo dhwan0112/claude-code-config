@@ -1,3 +1,4 @@
+mod alive;
 mod corrections;
 mod desktop;
 mod gitq;
@@ -15,6 +16,7 @@ mod roles;
 #[cfg(test)]
 mod roles_view;
 pub mod tailnet;
+mod tmux;
 
 pub use messages::{HostPolicy, Policy};
 
@@ -83,7 +85,7 @@ struct Outgoing {
 }
 
 enum Ev {
-    Hello(ClientId, Role, String, Via, Sender<DaemonMsg>),
+    Hello(ClientId, Role, String, Via, Sender<DaemonMsg>, Option<u32>),
     Msg(ClientId, ClientMsg),
     Gone(ClientId),
     Session(SessionId, SessionEvent),
@@ -145,6 +147,15 @@ struct Sess {
     arriving: u8,
     hook_mode: Option<String>,
     claude_mode: Option<String>,
+    claude_proc: Option<(u32, u64)>,
+    claude_tmux: Option<tmux::Pane>,
+    claude_reporters: alive::Reporters,
+    claude_apart: Option<&'static str>,
+    claude_misses: u8,
+    turns_before: u32,
+    hook_ms: Option<u64>,
+    reported_ms: u64,
+    wait_told: Option<(u64, &'static str)>,
     opencode_session: Option<String>,
     program_misses: u8,
     spawn_args: Vec<String>,
@@ -299,6 +310,7 @@ struct Cli {
     subs: HashMap<SessionId, Sub>,
     follows: bool,
     via: Via,
+    pid: Option<u32>,
 }
 
 pub fn run(cfg: Config) -> io::Result<()> {
@@ -524,7 +536,8 @@ fn client_reader(id: ClientId, mut s: Stream, tx: Sender<Ev>, mut door: Option<t
     if let Some(d) = &door {
         d.register(role, wtx.clone());
     }
-    if tx.send(Ev::Hello(id, role, name, via, wtx)).is_err() {
+    let pid = if via.is_remote() { None } else { s.peer_pid() };
+    if tx.send(Ev::Hello(id, role, name, via, wtx, pid)).is_err() {
         return;
     }
     loop {
@@ -610,7 +623,7 @@ impl Daemon {
         loop {
             let busy = self.occupied();
             let mut wait = self.next_health.saturating_duration_since(Instant::now());
-            let watching = self.watching_programs();
+            let watching = self.watching_programs() || self.watching_claudes();
             if watching {
                 wait = wait.min(self.next_watch.saturating_duration_since(Instant::now()));
             } else {
@@ -631,6 +644,7 @@ impl Daemon {
             }
             if watching && Instant::now() >= self.next_watch {
                 self.watch_programs();
+                self.watch_claudes();
                 self.next_watch = Instant::now() + programs::WATCH_EVERY;
             }
             if Instant::now() >= self.next_health {
@@ -779,7 +793,7 @@ impl Daemon {
 
     fn handle(&mut self, ev: Ev) {
         match ev {
-            Ev::Hello(id, role, name, via, tx) => {
+            Ev::Hello(id, role, name, via, tx, pid) => {
                 match &via {
                     Via::Direct => log::info!("client {id} ({name}) connected as {role:?}"),
                     Via::Bridge { .. } => log::info!("client {id} ({name}) connected as {role:?} through a bridge"),
@@ -787,7 +801,7 @@ impl Daemon {
                         log::info!("client {id} ({name}) connected as {role:?} through the tailnet ({node})")
                     }
                 }
-                self.clients.insert(id, Cli { role, name, tx, subs: HashMap::new(), follows: false, via });
+                self.clients.insert(id, Cli { role, name, tx, subs: HashMap::new(), follows: false, via, pid });
             }
             Ev::Gone(id) => {
                 if let Some(c) = self.clients.remove(&id) {
@@ -1110,6 +1124,9 @@ impl Daemon {
             self.program_report(&sid, what, json, now_ms());
             return;
         }
+        if self.hook_of_a_claude_before(&sid) {
+            return;
+        }
         if let Some(s) = self.sessions.get_mut(&sid) {
             s.claude_mode = s.hook_mode.clone();
         }
@@ -1136,6 +1153,7 @@ impl Daemon {
         let line = log_line(what, &j, &cl.info);
         let changed = apply(cl, &j);
         let ended = what == "SessionEnd" && cl.info.via_proxy;
+        let goes_on = matches!(j.get("reason").and_then(Json::str), Some("clear" | "resume"));
         if ended {
             cl.info.ended = true;
         } else if !changed {
@@ -1154,6 +1172,13 @@ impl Daemon {
             if let Some(s) = self.sessions.get_mut(&sid) {
                 s.claude = None;
                 s.info.claude_session.clear();
+                if !goes_on {
+                    s.claude_proc = None;
+                    s.claude_tmux = None;
+                    s.reported_ms = s.hook_ms.unwrap_or(0);
+                }
+                s.claude_misses = 0;
+                s.turns_before = 0;
             }
             self.event("claude_ended", &sid, &[("via", "proxy")]);
         }
@@ -1179,6 +1204,9 @@ impl Daemon {
             if turns > was_turns {
                 s.delivering = false;
             }
+        }
+        if let Some(s) = self.sessions.get_mut(sid) {
+            s.hook_ms = None;
         }
         self.deliver(sid);
     }
@@ -1369,6 +1397,9 @@ impl Daemon {
             return;
         }
         let Some(mode) = haetty_cc::msg::permission_mode(json) else { return };
+        if self.hook_of_a_claude_before(sid) {
+            return;
+        }
         if let Some(s) = self.sessions.get_mut(sid).filter(|s| s.hook_mode.as_deref() != Some(mode.as_str())) {
             s.hook_mode = Some(mode);
         }
@@ -1530,12 +1561,23 @@ impl Daemon {
             }
             let Some(m) = self.book.next_for(sid) else { return };
             if let Some(host) = m.remote.as_ref().filter(|r| !r.out).map(|r| r.host.clone()) {
+                if s.hook_mode.is_none() {
+                    let id = m.id;
+                    self.tell_wait(sid, id, "mode_unknown");
+                    return;
+                }
                 if let Err((key, _)) = self.remote_refusal(&host, sid) {
                     let id = m.id;
                     let _ = self.cancel_message(id, key);
                     continue;
                 }
             }
+            let id = m.id;
+            if let Some(why) = self.why_it_waits(sid) {
+                self.tell_wait(sid, id, why);
+                return;
+            }
+            let Some(s) = self.sessions.get(sid) else { return };
             let Some(m) = self.book.next_for(sid) else { return };
             let to_self = m.from.as_deref() == Some(sid);
             if haetty_cc::msg::deliverable(s.claude.as_ref().map(|c| &c.info), s.delivering, s.typed, to_self).is_err()
@@ -1549,21 +1591,30 @@ impl Daemon {
                     haetty_cc::msg::size_label(haetty_cc::msg::clean(m.text.0.trim_end()).len()),
                 )
             });
+            let ids = id.to_string();
+            let through = s.claude_tmux.as_ref().map(|pane| tmux::paste(pane, id, &text));
+            if through.is_some_and(|t| t.buffer_unsure) {
+                self.event("tmux_buffer_unsure", sid, &[("id", &ids)]);
+            }
+            let sent = through.map(|t| t.sent);
+            if let Some(why) = sent.and_then(tmux::Sent::waits) {
+                return self.tell_wait(sid, id, why);
+            }
             let Some(s) = self.sessions.get_mut(sid) else { return };
             s.arriving = depth;
-            s.session.handle.paste(text);
-            s.session.handle.write(b"\r".to_vec());
+            if sent.is_none() {
+                s.session.handle.paste(text);
+                s.session.handle.write(b"\r".to_vec());
+            }
             s.delivering = true;
             self.book.delivered(id);
-            let ids = id.to_string();
-            match remote {
-                Some((from, size)) => self.event(
-                    "message_delivered",
-                    sid,
-                    &[("id", &ids), ("from", &from), ("size", &size), ("depth", &depth.to_string())],
-                ),
-                None => self.event("message_delivered", sid, &[("id", &ids)]),
+            let mut fields = vec![("id", ids)];
+            if let Some((from, size)) = remote {
+                fields.extend([("from", from), ("size", size), ("depth", depth.to_string())]);
             }
+            fields.extend(sent.map(tmux::Sent::fields).unwrap_or_default());
+            let refs: Vec<(&str, &str)> = fields.iter().map(|(k, v)| (*k, v.as_str())).collect();
+            self.event("message_delivered", sid, &refs);
             self.marks_changed(sid);
             return;
         }
@@ -1777,6 +1828,15 @@ impl Daemon {
             arriving: 0,
             hook_mode: None,
             claude_mode: None,
+            claude_proc: None,
+            claude_tmux: None,
+            claude_reporters: alive::Reporters::default(),
+            claude_apart: None,
+            claude_misses: 0,
+            turns_before: 0,
+            hook_ms: None,
+            reported_ms: 0,
+            wait_told: None,
             opencode_session: None,
             program_misses: 0,
             codex_turn: haetty_cc::programs::codex::CodexTurn::default(),
