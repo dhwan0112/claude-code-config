@@ -921,8 +921,9 @@ verbatim in the normal grey (`Lines::verbatim`: cut at the panel's edge without 
 art stays whole), a To-do view with a file draws `- [ ] text` normal, `- [x] text` dim and every other line as it is
 (count `2 of 6` from the checkbox lines); both start at `Spec.scroll` (clamped), and say `reading the file`, the file's
 problem (`paneltext::Problem::line`) or `the file is empty` in one dim line. A Diagram view without a file says
-`panel-view.diagram.file = PATH names a file`. `count` is the title's count (`2 of 6`, `5 steps`
-while folded, `none`, `remote`). `is_empty` is what the first-frame decision asks. `link_of` / `agent_of_step` give a
+`panel-view.diagram.file = PATH names a file`. A view with a mistake, also in a remote tab, is one dim line
+(`Lines::mistake`: `PanelViewError::short`, and `+N` at the right). `count` is the title's count (`2 of 6`, `5 steps`
+while folded, `none`, `remote`, `error`). `is_empty` is what the first-frame decision asks. `link_of` / `agent_of_step` give a
 step's agent: an exact link always, an inferred one (equal titles) only while no step of the workflow has an exact one. A
 selected line gets the `›` mark and the normal grey like the sidebar's rows. `assemble` appends the split row (`├` and `─`
 in the sidebar's bar grey) and the panel's rows to the top's rows and moves the panel's hits down.
@@ -2542,7 +2543,7 @@ window does not use (`Registry::views`, `Panel::standing`, `Panel::placed_rows`,
   tab, or the person's file when `panel-view.todo.file` is set) and `diagram` (Diagram: the file of
   `panel-view.diagram.file`; without one the view is empty and shows one dim line, `no file: set
   panel-view.diagram.file`). A line for a built-in name may retitle, hide, move or give it a file; its kind stays: a
-  different written `kind` gives `BuiltInKind` and the built-in keeps its own form (the same kind written again is
+  different written `kind` gives `BuiltInKind` and the view shows that mistake (the same kind written again is
   accepted). Order: the built-ins, then written views in file order, then `panel-view-order` moves the named ones
   first. A hidden view is skipped by Next/Prev (`Registry::shown_views`); `Select(name)` still opens it.
 - Reading: `UserFile::read(path)` reads the file only when `path` is exactly `config::file_path()` (else
@@ -2552,10 +2553,19 @@ window does not use (`Registry::views`, `Panel::standing`, `Panel::placed_rows`,
   constructor. `parse` walks the text with `haetty_core::theme::lines`, skips comments, lines without `=` and keys
   that are not panel keys (`config.rs` reports those), and reads every `panel-view.NAME.command` value from the line
   as written (the same rule as `config.rs`'s `words_as_written`), because `lines` strips a value's outer quotes and
-  `"/a b/x" "--c d"` would lose its word boundaries. It returns the `Registry` and the typed `PanelViewError`s (a bad
-  line is skipped; a view-level error drops that view: a program view without a command, a written diagram without a
-  file, a view without a kind, a field that does not fit the kind). Every error has a one-line `Display`; nothing
-  panics. `Registry::default()` is the built-ins alone.
+  `"/a b/x" "--c d"` would lose its word boundaries. It returns the `Registry`, which also holds every
+  `PanelViewError` (`mistakes()`); nothing panics. `Registry::default()` is the built-ins alone.
+- The table (stage LY8, design/26 §26.2.2): `KEYS` has one row per `Kind` with the keys it takes and whether each is
+  required; `COMMON` (`kind`, `title`, `hidden`) goes with every kind, and `Field::takes` gives a key's type and range.
+  `check` derives `NotForKind` and `MissingKey` from it, and the lists of kinds and keys in the full texts come from
+  `Kind::ALL` and `Field::ALL`, so a new kind is a row and a `content_of` arm. A key that was written but refused does
+  not count as missing too. A built-in view needs no required key.
+- A view with a mistake stays in the list as `Content::Faulty { kind, first, more }`. The window gets a command to run
+  only from `Content::program()` and a file to read only from `Content::file()`, and both are empty for it, a program that was running under that name ends as for a changed kind,
+  and it never folds for being empty. A mistake without a view (`BadName`, `UnknownKey`, `UnknownView` of the order
+  line) is only in `mistakes()`. Each error has three texts: `Display` (full, with the value: the palette), `short(room)`
+  (the panel's line, without the view's name; the value only when it fits whole) and `logged()` (view, key and kind of
+  mistake; never a value).
 - Other sources: `not_from_file(key)` gives `NotFromUser` for every panel key (`panel-view.*`, `panel-view-order`),
   for `config.rs` to answer a flag, an IPC or settings-panel set; `is_panel_key` lets `apply_file` hand those lines
   to this module instead of its own table.
@@ -2618,8 +2628,9 @@ window does not use (`Registry::views`, `Panel::standing`, `Panel::placed_rows`,
   drops anything that is not a lowercase 64-digit hash. A changed command has another hash, so after a restart it
   asks again.
 - Tests: built-ins (three) and default, the built-in diagram with a file, file order and fields, quotes kept as
-  written in a command and skipped lines, a line before its kind line, every error kind, built-in overrides with
-  order and a refused kind change, the fallback default down to every view hidden, refused sources, `UserFile::read`
+  written in a command and skipped lines, a line before its kind line, every error kind, every pair of
+  kind and key against the table, every key refused outside the file, the short lines at 36 cells, no value in the log
+  text, built-in overrides with order and a refused kind change, the fallback default down to every view hidden, refused sources, `UserFile::read`
   refusing other paths without reading, Claude Code refused also behind `env` and assignments, file paths, every
   person action, a fold or unfold holding in every tab and a tab switch giving the same program, an unfold staying
   open in new empty tabs, the first-frame rule, saved state round trip for every standing, placed rows, the gate with a fake

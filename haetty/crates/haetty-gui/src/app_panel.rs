@@ -75,9 +75,9 @@ pub struct PanelState {
 pub fn load_registry() -> Registry {
     match UserFile::read(&crate::config::file_path()) {
         Ok(user) => {
-            let (registry, bad) = panelview::parse(&user);
-            for e in bad {
-                log::warn!("panel views: {e}");
+            let registry = panelview::parse(&user);
+            for e in registry.mistakes() {
+                log::warn!("{}", e.logged());
             }
             registry
         }
@@ -160,10 +160,7 @@ impl PanelState {
 
     pub fn file_view(&self) -> Option<(String, ViewFile)> {
         let v = self.current()?;
-        match &v.content {
-            Content::Todo { file: Some(f) } | Content::Diagram { file: Some(f) } => Some((v.name.clone(), f.clone())),
-            _ => None,
-        }
+        v.content.file().map(|f| (v.name.clone(), f.clone()))
     }
 
     fn current_file(&self) -> Option<&FileText> {
@@ -363,11 +360,12 @@ impl Win {
             .shown_views()
             .map(|v| {
                 let now = if v.name == self.panel.view.view() { "current" } else { "" };
-                (v.title.clone(), format!("{} {now}", v.content.kind().name()).trim().to_string())
+                (v.title.clone(), format!("{} {now}", v.content.word()).trim().to_string())
             })
             .collect();
         self.panel.pick = self.panel.registry.shown_views().map(|v| v.name.clone()).collect();
-        self.palette = Some(Palette::views(shown));
+        self.palette =
+            Some(Palette::views(shown, self.panel.registry.mistakes().iter().map(|e| e.to_string()).collect()));
         self.recompose();
     }
 
@@ -498,7 +496,7 @@ impl Win {
     }
 
     pub(super) fn panel_wheel(&mut self, n: i32) -> bool {
-        let program = self.panel.current().is_some_and(|v| matches!(v.content, Content::Program { .. }));
+        let program = self.panel.current().is_some_and(|v| v.content.program().is_some());
         let text = self.panel.file_view().is_some() && self.panel_text_room().is_some();
         if !self.panel_on() || !(program || text) {
             return false;
@@ -663,10 +661,8 @@ impl Win {
 impl Win {
     fn panel_prog_wanted(&self) -> Option<(String, u32, ProgramCommand)> {
         let v = self.panel.current()?;
-        match &v.content {
-            Content::Program { command, fps } => Some((v.name.clone(), *fps, command.clone())),
-            _ => None,
-        }
+        let (command, fps) = v.content.program()?;
+        Some((v.name.clone(), fps, command.clone()))
     }
 
     fn panel_prog_size(&self) -> Option<(u16, u16)> {
@@ -681,10 +677,10 @@ impl Win {
             None => Chosen::Same,
             Some(r) => match (self.panel.registry.get(&r.view), self.panel.current()) {
                 (None, _) => Chosen::Removed,
-                (Some(v), _) if !matches!(v.content, Content::Program { .. }) => Chosen::NotAProgram,
+                (Some(v), _) if v.content.program().is_none() => Chosen::NotAProgram,
                 (Some(_), cur) if cur.is_none_or(|c| c.name != r.view) => Chosen::OtherView,
-                (Some(v), _) => match &v.content {
-                    Content::Program { command, .. } if *command != r.command => Chosen::NewCommand,
+                (Some(v), _) => match v.content.program() {
+                    Some((command, _)) if *command != r.command => Chosen::NewCommand,
                     _ => Chosen::Same,
                 },
             },
@@ -874,7 +870,7 @@ impl Win {
     }
 
     fn panel_prog_draw<'a>(&'a self, view: &'a View) -> Option<paneldraw::ProgDraw<'a>> {
-        let Content::Program { command, .. } = &view.content else { return None };
+        let (command, _) = view.content.program()?;
         let st = &self.panel.prog;
         let notice = match (&st.run, st.ended, st.held, st.failed) {
             (None, _, _, true) => panelprog::FAILED_LINE.to_string(),

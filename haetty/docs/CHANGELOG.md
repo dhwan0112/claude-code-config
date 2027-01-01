@@ -1,5 +1,14 @@
 # Changelog
 
+## On the branch `windows/2027-01-01-panel-keys`: a mistake in a panel view's settings shows in the panel
+
+Record `docs/history/2027-01-01-panel-keys.md`. The new dim line waits for the person's look at its pictures.
+- **A view whose `panel-view.NAME.*` lines have a mistake says so in the panel**, in one dim line in place of its
+  content, with `+N` when there are more, and `error` in its title row. Before, a view of your own disappeared from
+  the list, and a built-in one left the line out; only the log said why.
+- **"Panel: choose a view" lists every mistake in full** under the views.
+- **The log no longer holds the value of a wrong panel setting**, only the view, the key and the kind of mistake.
+
 ## After 0.13.0, on `main`, not released: a slow first answer over the tailnet
 
 No protocol change, no screen. Record `docs/history/2027-01-01-tsway-read-limit.md`.

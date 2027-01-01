@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 pub const ORDER_KEY: &str = "panel-view-order";
 pub const VIEW_PREFIX: &str = "panel-view.";
 pub const RECOMMENDED_DEFAULT: &str = "workflow";
+pub const FAULTY_WORD: &str = "error";
 
 pub const MIN_ROWS: u16 = 5;
 pub const MAX_ROWS: u16 = 60;
@@ -163,10 +164,6 @@ impl Kind {
     fn parse(v: &str) -> Option<Kind> {
         Kind::ALL.into_iter().find(|k| k.name() == v.trim().to_ascii_lowercase())
     }
-
-    pub fn folds_when_empty(self) -> bool {
-        self != Kind::Program
-    }
 }
 
 impl fmt::Display for Kind {
@@ -181,17 +178,144 @@ pub enum Content {
     Todo { file: Option<ViewFile> },
     Diagram { file: Option<ViewFile> },
     Program { command: ProgramCommand, fps: u32 },
+    Faulty { kind: Option<Kind>, first: PanelViewError, more: usize },
 }
 
 impl Content {
-    pub fn kind(&self) -> Kind {
+    pub fn kind(&self) -> Option<Kind> {
         match self {
-            Content::Workflow => Kind::Workflow,
-            Content::Todo { .. } => Kind::Todo,
-            Content::Diagram { .. } => Kind::Diagram,
-            Content::Program { .. } => Kind::Program,
+            Content::Workflow => Some(Kind::Workflow),
+            Content::Todo { .. } => Some(Kind::Todo),
+            Content::Diagram { .. } => Some(Kind::Diagram),
+            Content::Program { .. } => Some(Kind::Program),
+            Content::Faulty { kind, .. } => *kind,
         }
     }
+
+    pub fn word(&self) -> &'static str {
+        match self {
+            Content::Faulty { .. } => FAULTY_WORD,
+            _ => self.kind().map_or("", Kind::name),
+        }
+    }
+
+    pub fn program(&self) -> Option<(&ProgramCommand, u32)> {
+        match self {
+            Content::Program { command, fps } => Some((command, *fps)),
+            _ => None,
+        }
+    }
+
+    pub fn file(&self) -> Option<&ViewFile> {
+        match self {
+            Content::Todo { file } | Content::Diagram { file } => file.as_ref(),
+            _ => None,
+        }
+    }
+
+    fn folds_when_empty(&self) -> bool {
+        !matches!(self, Content::Program { .. } | Content::Faulty { .. })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Field {
+    Kind,
+    Command,
+    File,
+    Fps,
+    Title,
+    Hidden,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Takes {
+    Kind,
+    Command,
+    Path,
+    Number { min: u32, max: u32 },
+    Text,
+    Bool,
+}
+
+impl Field {
+    const ALL: [Field; 6] = [Field::Kind, Field::Command, Field::File, Field::Fps, Field::Title, Field::Hidden];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Field::Kind => "kind",
+            Field::Command => "command",
+            Field::File => "file",
+            Field::Fps => "fps",
+            Field::Title => "title",
+            Field::Hidden => "hidden",
+        }
+    }
+
+    fn takes(self) -> Takes {
+        match self {
+            Field::Kind => Takes::Kind,
+            Field::Command => Takes::Command,
+            Field::File => Takes::Path,
+            Field::Fps => Takes::Number { min: 1, max: MAX_FPS },
+            Field::Title => Takes::Text,
+            Field::Hidden => Takes::Bool,
+        }
+    }
+
+    fn parse(name: &str) -> Option<Field> {
+        Field::ALL.into_iter().find(|f| f.name() == name)
+    }
+
+    fn key(self, view: &str) -> String {
+        format!("{VIEW_PREFIX}{view}.{}", self.name())
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Key {
+    field: Field,
+    required: bool,
+}
+
+const fn needs(field: Field) -> Key {
+    Key { field, required: true }
+}
+
+const fn may(field: Field) -> Key {
+    Key { field, required: false }
+}
+
+const COMMON: [Field; 3] = [Field::Kind, Field::Title, Field::Hidden];
+const KEYS: [(Kind, &[Key]); 4] = [
+    (Kind::Workflow, &[]),
+    (Kind::Todo, &[may(Field::File)]),
+    (Kind::Diagram, &[needs(Field::File)]),
+    (Kind::Program, &[needs(Field::Command), may(Field::Fps)]),
+];
+
+fn keys_of(kind: Kind) -> &'static [Key] {
+    KEYS.iter().find(|(k, _)| *k == kind).map_or(&[], |(_, keys)| keys)
+}
+
+fn accepts(kind: Kind, field: Field) -> bool {
+    COMMON.contains(&field) || keys_of(kind).iter().any(|k| k.field == field)
+}
+
+fn listed(words: &[String]) -> String {
+    match words.split_last() {
+        Some((last, rest)) if !rest.is_empty() => format!("{} or {last}", rest.join(", ")),
+        _ => words.concat(),
+    }
+}
+
+fn kinds_listed() -> String {
+    listed(&Kind::ALL.map(|k| k.name().to_string()))
+}
+
+fn keys_listed() -> String {
+    let words: Vec<String> = Field::ALL.iter().map(|f| format!(".{}", f.name())).collect();
+    format!("{VIEW_PREFIX}NAME{}", listed(&words))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -206,19 +330,19 @@ pub struct View {
 pub enum PanelViewError {
     NotFromUser { key: String },
     UnknownKey { key: String },
+    UnknownField { name: String, field: String },
     BadName { key: String, name: String },
     UnknownKind { name: String, value: String },
     MissingKind { name: String },
     BuiltInKind { name: String, kind: Kind },
-    ProgramWithoutCommand { name: String },
-    DiagramWithoutFile { name: String },
-    NotForKind { name: String, field: &'static str, kind: Kind },
+    MissingKey { name: String, field: Field, kind: Kind },
+    NotForKind { name: String, field: Field, kind: Kind },
     EmptyCommand { name: String },
     ClaudeCommand { name: String },
     BadFile { name: String },
-    BadFps { name: String, value: String },
-    BadBool { key: String, value: String },
-    ControlCharacter { key: String },
+    BadNumber { name: String, field: Field, min: u32, max: u32, value: String },
+    BadBool { name: String, field: Field, value: String },
+    ControlCharacter { name: String, field: Field },
     UnknownView { key: &'static str, name: String },
 }
 
@@ -228,30 +352,34 @@ impl fmt::Display for PanelViewError {
             PanelViewError::NotFromUser { key } => {
                 write!(f, "{key}: panel views are read only from your own config file")
             }
-            PanelViewError::UnknownKey { key } => write!(
-                f,
-                "unknown setting {key:?} (panel-view.NAME.kind, .command, .file, .fps, .title or .hidden; {ORDER_KEY})"
-            ),
+            PanelViewError::UnknownKey { key } => {
+                write!(f, "unknown setting {key:?} ({}; {ORDER_KEY})", keys_listed())
+            }
+            PanelViewError::UnknownField { name, field } => {
+                write!(
+                    f,
+                    "unknown setting {:?} ({}; {ORDER_KEY})",
+                    format!("{VIEW_PREFIX}{name}.{field}"),
+                    keys_listed()
+                )
+            }
             PanelViewError::BadName { key, name } => {
                 write!(f, "{key}: {name:?} is not a view name (letters, digits, \".\", \"_\" and \"-\" only)")
             }
             PanelViewError::UnknownKind { name, value } => {
-                write!(f, "panel-view.{name}.kind is workflow, todo, diagram or program, not {value:?}")
+                write!(f, "{} is {}, not {value:?}", Field::Kind.key(name), kinds_listed())
             }
             PanelViewError::MissingKind { name } => {
-                write!(f, "panel-view.{name}: no panel-view.{name}.kind line (workflow, todo, diagram or program)")
+                write!(f, "panel-view.{name}: no {} line ({})", Field::Kind.key(name), kinds_listed())
             }
             PanelViewError::BuiltInKind { name, kind } => {
                 write!(f, "panel-view.{name} is the built-in {kind} view: its kind cannot change (use another name)")
             }
-            PanelViewError::ProgramWithoutCommand { name } => {
-                write!(f, "panel-view.{name} is a program view without panel-view.{name}.command")
-            }
-            PanelViewError::DiagramWithoutFile { name } => {
-                write!(f, "panel-view.{name} is a diagram view without panel-view.{name}.file")
+            PanelViewError::MissingKey { name, field, kind } => {
+                write!(f, "panel-view.{name} is a {kind} view without {}", field.key(name))
             }
             PanelViewError::NotForKind { name, field, kind } => {
-                write!(f, "panel-view.{name}.{field} does not apply to a {kind} view")
+                write!(f, "{} does not apply to a {kind} view", field.key(name))
             }
             PanelViewError::EmptyCommand { name } => {
                 write!(f, "panel-view.{name}.command is empty: write a program, or leave the line out")
@@ -262,12 +390,80 @@ impl fmt::Display for PanelViewError {
             PanelViewError::BadFile { name } => {
                 write!(f, "panel-view.{name}.file is an absolute path or one starting with ~/")
             }
-            PanelViewError::BadFps { name, value } => {
-                write!(f, "panel-view.{name}.fps is a number from 1 to {MAX_FPS}, not {value:?}")
+            PanelViewError::BadNumber { name, field, min, max, value } => {
+                write!(f, "{} is a number from {min} to {max}, not {value:?}", field.key(name))
             }
-            PanelViewError::BadBool { key, value } => write!(f, "{key} is true or false, not {value:?}"),
-            PanelViewError::ControlCharacter { key } => write!(f, "{key} has a control character"),
+            PanelViewError::BadBool { name, field, value } => {
+                write!(f, "{} is true or false, not {value:?}", field.key(name))
+            }
+            PanelViewError::ControlCharacter { name, field } => {
+                write!(f, "{} has a control character", field.key(name))
+            }
             PanelViewError::UnknownView { key, name } => write!(f, "{key}: no panel view named {name:?}"),
+        }
+    }
+}
+
+impl PanelViewError {
+    pub fn short(&self, room: usize) -> String {
+        let with = |text: String, value: &str| {
+            let full = format!("{text}, not {value:?}");
+            if crate::ui::width(&full) <= room {
+                full
+            } else {
+                text
+            }
+        };
+        let word = |w: &str, rest: &str| {
+            let left = room.saturating_sub(crate::ui::width(rest));
+            format!("{}{rest}", crate::ui::fit(w, left))
+        };
+        match self {
+            PanelViewError::NotFromUser { .. } => "only your own config file sets this".into(),
+            PanelViewError::UnknownKey { key } => word(key, " is not a setting"),
+            PanelViewError::UnknownField { field, .. } => word(field, " is not a setting of a view"),
+            PanelViewError::BadName { name, .. } => word(name, " is not a view name"),
+            PanelViewError::UnknownKind { value, .. } => {
+                let full = format!("kind: {value:?} is not known");
+                if crate::ui::width(&full) <= room {
+                    full
+                } else {
+                    "kind is not known".into()
+                }
+            }
+            PanelViewError::MissingKind { .. } => "no kind line".into(),
+            PanelViewError::BuiltInKind { .. } => "kind cannot change: it is built in".into(),
+            PanelViewError::MissingKey { field, kind, .. } => format!("a {kind} view needs a {} line", field.name()),
+            PanelViewError::NotForKind { field, kind, .. } => format!("{} is not for a {kind} view", field.name()),
+            PanelViewError::EmptyCommand { .. } => "command is empty".into(),
+            PanelViewError::ClaudeCommand { .. } => "command runs Claude Code: use a tab".into(),
+            PanelViewError::BadFile { .. } => "file needs a full path or ~/".into(),
+            PanelViewError::BadNumber { field, min, max, value, .. } => {
+                with(format!("{} is a number from {min} to {max}", field.name()), value)
+            }
+            PanelViewError::BadBool { field, value, .. } => with(format!("{} is true or false", field.name()), value),
+            PanelViewError::ControlCharacter { field, .. } => format!("{} has a control character", field.name()),
+            PanelViewError::UnknownView { name, .. } => word(name, " is not a view"),
+        }
+    }
+
+    pub fn logged(&self) -> String {
+        let of = |name: &str, what: &str| format!("panel view {name}: refused ({what})");
+        match self {
+            PanelViewError::NotFromUser { .. } => "a panel setting from outside the config file: refused".into(),
+            PanelViewError::UnknownKey { .. } => "a panel setting: refused (unknown)".into(),
+            PanelViewError::BadName { .. } => "a panel setting: refused (view name)".into(),
+            PanelViewError::UnknownView { key, .. } => format!("{key}: refused (no such view)"),
+            PanelViewError::UnknownField { name, .. } => of(name, "unknown setting"),
+            PanelViewError::UnknownKind { name, .. } | PanelViewError::BuiltInKind { name, .. } => of(name, "kind"),
+            PanelViewError::MissingKind { name } => of(name, "no kind"),
+            PanelViewError::MissingKey { name, field, .. } => of(name, &format!("no {}", field.name())),
+            PanelViewError::EmptyCommand { name } | PanelViewError::ClaudeCommand { name } => of(name, "command"),
+            PanelViewError::BadFile { name } => of(name, "file"),
+            PanelViewError::NotForKind { name, field, .. }
+            | PanelViewError::BadNumber { name, field, .. }
+            | PanelViewError::BadBool { name, field, .. }
+            | PanelViewError::ControlCharacter { name, field } => of(name, field.name()),
         }
     }
 }
@@ -281,6 +477,55 @@ struct Draft {
     fps: Option<u32>,
     title: Option<String>,
     hidden: Option<bool>,
+    refused: Vec<Field>,
+    faults: Vec<PanelViewError>,
+}
+
+impl Draft {
+    fn has(&self, field: Field) -> bool {
+        match field {
+            Field::Kind => self.kind.is_some(),
+            Field::Command => self.command.is_some(),
+            Field::File => self.file.is_some(),
+            Field::Fps => self.fps.is_some(),
+            Field::Title => self.title.is_some(),
+            Field::Hidden => self.hidden.is_some(),
+        }
+    }
+
+    fn set(&mut self, field: Field, v: &str) -> Result<(), PanelViewError> {
+        let name = || self.name.clone();
+        match field.takes() {
+            Takes::Kind => {
+                let kind = Kind::parse(v);
+                self.kind =
+                    Some(kind.ok_or_else(|| PanelViewError::UnknownKind { name: name(), value: v.to_string() })?);
+            }
+            Takes::Command => {
+                self.command = Some(ProgramCommand::from_file(v).map_err(|p| match p {
+                    CommandProblem::Empty => PanelViewError::EmptyCommand { name: name() },
+                    CommandProblem::Claude => PanelViewError::ClaudeCommand { name: name() },
+                })?);
+            }
+            Takes::Path => {
+                self.file = Some(ViewFile::parse(v).ok_or_else(|| PanelViewError::BadFile { name: name() })?);
+            }
+            Takes::Number { min, max } => {
+                let n = v.parse::<u32>().ok().filter(|n| (min..=max).contains(n));
+                let bad = || PanelViewError::BadNumber { name: name(), field, min, max, value: v.to_string() };
+                self.fps = Some(n.ok_or_else(bad)?);
+            }
+            Takes::Text if v.chars().any(char::is_control) => {
+                return Err(PanelViewError::ControlCharacter { name: name(), field });
+            }
+            Takes::Text => self.title = Some(v.to_string()),
+            Takes::Bool => {
+                let bad = || PanelViewError::BadBool { name: name(), field, value: v.to_string() };
+                self.hidden = Some(parse_bool(v).ok_or_else(bad)?);
+            }
+        }
+        Ok(())
+    }
 }
 
 #[derive(Debug, Default)]
@@ -335,77 +580,45 @@ impl Builder {
         let unknown = || PanelViewError::UnknownKey { key: key.to_string() };
         let (name, field) = rest.rsplit_once('.').filter(|(n, _)| !n.is_empty()).ok_or_else(unknown)?;
         let name = view_name(key, name)?;
-        let v = value.trim();
-        let mut d = Draft::default();
-        match field {
-            "kind" => {
-                d.kind = Some(
-                    Kind::parse(v)
-                        .ok_or_else(|| PanelViewError::UnknownKind { name: name.clone(), value: v.to_string() })?,
-                )
-            }
-            "command" => {
-                d.command = Some(ProgramCommand::from_file(v).map_err(|p| match p {
-                    CommandProblem::Empty => PanelViewError::EmptyCommand { name: name.clone() },
-                    CommandProblem::Claude => PanelViewError::ClaudeCommand { name: name.clone() },
-                })?)
-            }
-            "file" => d.file = Some(ViewFile::parse(v).ok_or_else(|| PanelViewError::BadFile { name: name.clone() })?),
-            "fps" => {
-                let fps = v.parse::<u32>().ok().filter(|n| (1..=MAX_FPS).contains(n));
-                d.fps = Some(fps.ok_or_else(|| PanelViewError::BadFps { name: name.clone(), value: v.to_string() })?)
-            }
-            "title" => {
-                if v.chars().any(char::is_control) {
-                    return Err(PanelViewError::ControlCharacter { key: key.to_string() });
-                }
-                d.title = Some(v.to_string())
-            }
-            "hidden" => {
-                d.hidden = Some(
-                    parse_bool(v)
-                        .ok_or_else(|| PanelViewError::BadBool { key: key.to_string(), value: v.to_string() })?,
-                )
-            }
-            _ => return Err(unknown()),
-        }
-        let i = match self.drafts.iter().position(|x| x.name == name) {
-            Some(i) => i,
-            None => {
-                self.drafts.push(Draft { name, ..Default::default() });
-                self.drafts.len() - 1
-            }
+        let d = self.draft(name);
+        let got = match Field::parse(field) {
+            Some(f) => d.set(f, value.trim()).inspect_err(|_| d.refused.push(f)),
+            None => Err(PanelViewError::UnknownField { name: d.name.clone(), field: field.to_string() }),
         };
-        let t = &mut self.drafts[i];
-        t.kind = d.kind.or(t.kind);
-        t.command = d.command.or(t.command.take());
-        t.file = d.file.or(t.file.take());
-        t.fps = d.fps.or(t.fps);
-        t.title = d.title.or(t.title.take());
-        t.hidden = d.hidden.or(t.hidden);
-        Ok(())
+        got.inspect_err(|e| d.faults.push(e.clone()))
     }
 
-    fn finish(self) -> (Registry, Vec<PanelViewError>) {
-        let mut bad = vec![];
+    fn draft(&mut self, name: String) -> &mut Draft {
+        let i = self.drafts.iter().position(|x| x.name == name).unwrap_or_else(|| {
+            self.drafts.push(Draft { name, ..Default::default() });
+            self.drafts.len() - 1
+        });
+        &mut self.drafts[i]
+    }
+
+    fn finish(self, mut bad: Vec<PanelViewError>) -> Registry {
         let mut views = built_in();
         for d in self.drafts {
             let base = views.iter().position(|v| v.name == d.name);
-            match build(&d, base.map(|i| views[i].content.kind())) {
-                Ok(content) => {
-                    let base_view = base.map(|i| &views[i]);
-                    let view = View {
-                        title: d.title.clone().or_else(|| base_view.map(|v| v.title.clone())).unwrap_or(d.name.clone()),
-                        hidden: d.hidden.unwrap_or(false),
-                        name: d.name,
-                        content,
-                    };
-                    match base {
-                        Some(i) => views[i] = view,
-                        None => views.push(view),
-                    }
-                }
-                Err(e) => bad.push(e),
+            let base_view = base.map(|i| &views[i]);
+            let built_in = base_view.and_then(|v| v.content.kind());
+            let (kind, found) = check(&d, built_in);
+            bad.extend(found.iter().cloned());
+            let mut faults = d.faults.iter().chain(&found);
+            let content = match (faults.next(), kind) {
+                (Some(first), _) => Content::Faulty { kind, first: first.clone(), more: faults.count() },
+                (None, Some(kind)) => content_of(&d, kind),
+                (None, None) => continue,
+            };
+            let view = View {
+                title: d.title.clone().or_else(|| base_view.map(|v| v.title.clone())).unwrap_or(d.name.clone()),
+                hidden: d.hidden.unwrap_or(false),
+                name: d.name,
+                content,
+            };
+            match base {
+                Some(i) => views[i] = view,
+                None => views.push(view),
             }
         }
         let mut ordered = vec![];
@@ -423,7 +636,7 @@ impl Builder {
             .or_else(|| ordered.iter().find(|v| !v.hidden))
             .or_else(|| ordered.first())
             .map_or_else(|| RECOMMENDED_DEFAULT.to_string(), |v| v.name.clone());
-        (Registry { views: ordered, default }, bad)
+        Registry { views: ordered, default, mistakes: bad }
     }
 }
 
@@ -440,39 +653,44 @@ fn built_in() -> Vec<View> {
     ]
 }
 
-fn build(d: &Draft, built_in: Option<Kind>) -> Result<Content, PanelViewError> {
+fn check(d: &Draft, built_in: Option<Kind>) -> (Option<Kind>, Vec<PanelViewError>) {
     let name = || d.name.clone();
     let kind = match (d.kind, built_in) {
         (Some(written), Some(own)) if written != own => {
-            return Err(PanelViewError::BuiltInKind { name: name(), kind: own });
+            return (Some(own), vec![PanelViewError::BuiltInKind { name: name(), kind: own }]);
         }
-        (written, own) => own.or(written).ok_or_else(|| PanelViewError::MissingKind { name: name() })?,
+        (written, own) => own.or(written),
     };
-    let not_for = |field| PanelViewError::NotForKind { name: name(), field, kind };
-    if d.command.is_some() && kind != Kind::Program {
-        return Err(not_for("command"));
-    }
-    if d.fps.is_some() && kind != Kind::Program {
-        return Err(not_for("fps"));
-    }
-    if d.file.is_some() && !matches!(kind, Kind::Todo | Kind::Diagram) {
-        return Err(not_for("file"));
-    }
-    Ok(match kind {
-        Kind::Workflow => Content::Workflow,
-        Kind::Todo => Content::Todo { file: d.file.clone() },
-        Kind::Diagram if d.file.is_none() && built_in.is_none() => {
-            return Err(PanelViewError::DiagramWithoutFile { name: name() });
-        }
-        Kind::Diagram => Content::Diagram { file: d.file.clone() },
-        Kind::Program => Content::Program {
-            command: d.command.clone().ok_or_else(|| PanelViewError::ProgramWithoutCommand { name: name() })?,
-            fps: d.fps.unwrap_or(PROGRAM_FPS_DEFAULT),
-        },
-    })
+    let Some(kind) = kind else {
+        let missing = (!d.refused.contains(&Field::Kind)).then(|| PanelViewError::MissingKind { name: name() });
+        return (None, missing.into_iter().collect());
+    };
+    let written = |f: Field| d.has(f) || d.refused.contains(&f);
+    let extra = Field::ALL
+        .into_iter()
+        .filter(|f| d.has(*f) && !accepts(kind, *f))
+        .map(|field| PanelViewError::NotForKind { name: name(), field, kind });
+    let missing = keys_of(kind)
+        .iter()
+        .filter(|k| k.required && built_in.is_none() && !written(k.field))
+        .map(|k| PanelViewError::MissingKey { name: name(), field: k.field, kind });
+    (Some(kind), extra.chain(missing).collect())
 }
 
-pub fn parse(user: &UserFile) -> (Registry, Vec<PanelViewError>) {
+fn content_of(d: &Draft, kind: Kind) -> Content {
+    let missing = |field| PanelViewError::MissingKey { name: d.name.clone(), field, kind };
+    match (kind, &d.command) {
+        (Kind::Workflow, _) => Content::Workflow,
+        (Kind::Todo, _) => Content::Todo { file: d.file.clone() },
+        (Kind::Diagram, _) => Content::Diagram { file: d.file.clone() },
+        (Kind::Program, Some(command)) => {
+            Content::Program { command: command.clone(), fps: d.fps.unwrap_or(PROGRAM_FPS_DEFAULT) }
+        }
+        (Kind::Program, None) => Content::Faulty { kind: Some(kind), first: missing(Field::Command), more: 0 },
+    }
+}
+
+pub fn parse(user: &UserFile) -> Registry {
     let mut b = Builder::default();
     let mut bad = vec![];
     for (n, kv) in haetty_core::theme::lines(&user.text) {
@@ -485,26 +703,29 @@ pub fn parse(user: &UserFile) -> (Registry, Vec<PanelViewError>) {
             bad.push(e);
         }
     }
-    let (registry, mut more) = b.finish();
-    bad.append(&mut more);
-    (registry, bad)
+    b.finish(bad)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Registry {
     views: Vec<View>,
     default: String,
+    mistakes: Vec<PanelViewError>,
 }
 
 impl Default for Registry {
     fn default() -> Registry {
-        Builder::default().finish().0
+        Builder::default().finish(vec![])
     }
 }
 
 impl Registry {
     pub fn get(&self, name: &str) -> Option<&View> {
         self.views.iter().find(|v| v.name == name)
+    }
+
+    pub fn mistakes(&self) -> &[PanelViewError] {
+        &self.mistakes
     }
 
     pub fn default_view(&self) -> &str {
@@ -641,7 +862,7 @@ impl Panel {
     }
 
     pub fn folded(&self, tab: &TabFold, registry: &Registry) -> Option<bool> {
-        let folds = self.current(registry).is_some_and(|v| v.content.kind().folds_when_empty());
+        let folds = self.current(registry).is_some_and(|v| v.content.folds_when_empty());
         match self.standing {
             Standing::Folded => Some(true),
             Standing::Open => Some(false),
@@ -697,7 +918,7 @@ impl Panel {
 impl TabFold {
     pub fn first_frame(&mut self, panel: &Panel, registry: &Registry, empty: bool) -> bool {
         if self.auto.is_none() {
-            let folds = panel.current(registry).is_some_and(|v| v.content.kind().folds_when_empty());
+            let folds = panel.current(registry).is_some_and(|v| v.content.folds_when_empty());
             self.auto = Some(empty && folds);
         }
         panel.folded(self, registry) != Some(false)
@@ -948,7 +1169,9 @@ mod tests {
     }
 
     fn reg(lines: &[(&str, &str)]) -> (Registry, Vec<PanelViewError>) {
-        parse(&file(lines))
+        let r = parse(&file(lines));
+        let bad = r.mistakes().to_vec();
+        (r, bad)
     }
 
     fn names(r: &Registry) -> Vec<&str> {
@@ -994,7 +1217,7 @@ mod tests {
         let Content::Diagram { file: Some(file) } = &r.get("map").unwrap().content else { panic!() };
         assert_eq!(file.resolve(Path::new("/home/u")), Path::new("/home/u").join("notes/map.txt"));
         assert_eq!(r.get("map").unwrap().title, "map");
-        assert_eq!(r.get("mine").unwrap().content.kind(), Kind::Todo);
+        assert_eq!(r.get("mine").unwrap().content.kind(), Some(Kind::Todo));
     }
 
     #[test]
@@ -1002,7 +1225,8 @@ mod tests {
         let text = "# panel-view.x.kind = program\nnot a pair\npanel-view.v.kind = program\n\
                     panel-view.v.command = \"/a b/x\" \"--c d\"\npanel-view.w.kind = program\n\
                     panel-view.w.command = \"\"/a b/y\"\"\npanel-view.t.kind = todo\npanel-view.t.title = \"Mine\"\n";
-        let (r, bad) = parse(&UserFile { text: text.into() });
+        let r = parse(&UserFile { text: text.into() });
+        let bad = r.mistakes();
         assert!(bad.is_empty(), "{bad:?}");
         assert!(r.get("x").is_none());
         let words = |n: &str| match &r.get(n).unwrap().content {
@@ -1018,11 +1242,11 @@ mod tests {
     fn a_line_before_its_kind_line_still_counts_and_names_ignore_case() {
         let (r, bad) = reg(&[("panel-view.Clock.command", "watch date"), ("panel-view.clock.kind", "Program")]);
         assert!(bad.is_empty(), "{bad:?}");
-        assert_eq!(r.get("clock").unwrap().content.kind(), Kind::Program);
+        assert_eq!(r.get("clock").unwrap().content.kind(), Some(Kind::Program));
     }
 
     #[test]
-    fn mistakes_give_typed_errors_and_drop_only_that_view() {
+    fn mistakes_give_typed_errors_and_keep_that_view_as_an_error() {
         let (r, bad) = reg(&[
             ("panel-view.a.kind", "movie"),
             ("panel-view.b.kind", "program"),
@@ -1047,33 +1271,218 @@ mod tests {
             ("panel-view.m.kind", "todo"),
             ("panel-view.m.command", "ls"),
         ]);
+        let number = |v: &str| PanelViewError::BadNumber {
+            name: "i".into(),
+            field: Field::Fps,
+            min: 1,
+            max: MAX_FPS,
+            value: v.into(),
+        };
+        let missing = |name: &str, field, kind| PanelViewError::MissingKey { name: name.into(), field, kind };
+        let not_for = |name: &str, field, kind| PanelViewError::NotForKind { name: name.into(), field, kind };
         let want = [
             PanelViewError::UnknownKind { name: "a".into(), value: "movie".into() },
             PanelViewError::EmptyCommand { name: "f".into() },
             PanelViewError::ClaudeCommand { name: "g".into() },
             PanelViewError::BadFile { name: "h".into() },
-            PanelViewError::BadFps { name: "i".into(), value: "0".into() },
-            PanelViewError::BadFps { name: "i".into(), value: "31".into() },
-            PanelViewError::BadBool { key: "panel-view.j.hidden".into(), value: "maybe".into() },
-            PanelViewError::UnknownKey { key: "panel-view.k.size".into() },
+            number("0"),
+            number("31"),
+            PanelViewError::BadBool { name: "j".into(), field: Field::Hidden, value: "maybe".into() },
+            PanelViewError::UnknownField { name: "k".into(), field: "size".into() },
             PanelViewError::BadName { key: "panel-view.bad name.kind".into(), name: "bad name".into() },
             PanelViewError::UnknownKey { key: "panel-view.kind".into() },
-            PanelViewError::ControlCharacter { key: "panel-view.l.title".into() },
-            PanelViewError::ProgramWithoutCommand { name: "b".into() },
-            PanelViewError::DiagramWithoutFile { name: "c".into() },
+            PanelViewError::ControlCharacter { name: "l".into(), field: Field::Title },
+            missing("b", Field::Command, Kind::Program),
+            missing("c", Field::File, Kind::Diagram),
             PanelViewError::MissingKind { name: "d".into() },
-            PanelViewError::NotForKind { name: "e".into(), field: "fps", kind: Kind::Workflow },
-            PanelViewError::ProgramWithoutCommand { name: "f".into() },
-            PanelViewError::ProgramWithoutCommand { name: "g".into() },
-            PanelViewError::DiagramWithoutFile { name: "h".into() },
-            PanelViewError::ProgramWithoutCommand { name: "i".into() },
-            PanelViewError::NotForKind { name: "m".into(), field: "command", kind: Kind::Todo },
+            not_for("e", Field::Fps, Kind::Workflow),
+            missing("i", Field::Command, Kind::Program),
+            PanelViewError::MissingKind { name: "j".into() },
+            PanelViewError::MissingKind { name: "k".into() },
+            PanelViewError::MissingKind { name: "l".into() },
+            not_for("m", Field::Command, Kind::Todo),
         ];
         assert_eq!(bad, want);
-        assert_eq!(names(&r), ["workflow", "todo", "diagram"]);
-        for e in &bad {
-            assert!(!e.to_string().is_empty());
+        let all = ["workflow", "todo", "diagram", "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m"];
+        assert_eq!(names(&r), all);
+        for name in &all[3..] {
+            let v = r.get(name).unwrap();
+            assert!(matches!(v.content, Content::Faulty { .. }), "{v:?}");
+            assert_eq!(v.content.word(), FAULTY_WORD);
         }
+        for name in &all[..3] {
+            assert!(!matches!(r.get(name).unwrap().content, Content::Faulty { .. }), "{name}");
+        }
+        let Content::Faulty { first, more, .. } = &r.get("i").unwrap().content else { panic!() };
+        assert_eq!((first, *more), (&number("0"), 2));
+    }
+
+    fn good(field: Field, kind: Kind) -> &'static str {
+        match field {
+            Field::Kind => kind.name(),
+            Field::Command => "pattern",
+            Field::File => "~/a.txt",
+            Field::Fps => "5",
+            Field::Title => "T",
+            Field::Hidden => "false",
+        }
+    }
+
+    fn lines_of(name: &str, kind: Kind, fields: &[Field]) -> Vec<(String, String)> {
+        fields.iter().map(|f| (f.key(name), good(*f, kind).to_string())).collect()
+    }
+
+    fn reg_of(lines: &[(String, String)]) -> (Registry, Vec<PanelViewError>) {
+        reg(&lines.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect::<Vec<_>>())
+    }
+
+    #[test]
+    fn every_kind_takes_exactly_the_keys_of_its_row() {
+        assert_eq!(KEYS.map(|(k, _)| k), Kind::ALL);
+        for (kind, keys) in KEYS {
+            let mut own = vec![Field::Kind];
+            own.extend(keys.iter().filter(|k| k.required).map(|k| k.field));
+            for field in Field::ALL {
+                let mut fields = own.clone();
+                if !fields.contains(&field) {
+                    fields.push(field);
+                }
+                let (r, bad) = reg_of(&lines_of("x", kind, &fields));
+                if accepts(kind, field) {
+                    assert!(bad.is_empty(), "{kind} {field:?}: {bad:?}");
+                    assert_eq!(r.get("x").unwrap().content.kind(), Some(kind));
+                } else {
+                    assert_eq!(bad, [PanelViewError::NotForKind { name: "x".into(), field, kind }]);
+                    assert!(bad[0].to_string().contains(kind.name()));
+                }
+            }
+            for key in keys.iter().filter(|k| k.required) {
+                let (_, bad) = reg_of(&lines_of("x", kind, &[Field::Kind]));
+                assert_eq!(bad, [PanelViewError::MissingKey { name: "x".into(), field: key.field, kind }]);
+            }
+        }
+    }
+
+    #[test]
+    fn every_key_is_refused_from_outside_the_config_file() {
+        for key in Field::ALL.map(|f| f.key("x")).iter().map(String::as_str).chain([ORDER_KEY]) {
+            assert_eq!(not_from_file(key), Some(PanelViewError::NotFromUser { key: key.into() }));
+            let mut c = crate::config::Config::default();
+            assert!(c.set(key, "1").unwrap_err().contains("own config file"), "{key}");
+        }
+    }
+
+    fn all_errors() -> Vec<PanelViewError> {
+        let secret = || "SECRET".to_string();
+        let name = || "v".to_string();
+        let mut out = vec![
+            PanelViewError::NotFromUser { key: Field::Fps.key("v") },
+            PanelViewError::UnknownKey { key: "panel-view.kind".into() },
+            PanelViewError::UnknownField { name: name(), field: "size".into() },
+            PanelViewError::BadName { key: ORDER_KEY.into(), name: secret() },
+            PanelViewError::UnknownKind { name: name(), value: secret() },
+            PanelViewError::MissingKind { name: name() },
+            PanelViewError::BuiltInKind { name: name(), kind: Kind::Workflow },
+            PanelViewError::EmptyCommand { name: name() },
+            PanelViewError::ClaudeCommand { name: name() },
+            PanelViewError::BadFile { name: name() },
+            PanelViewError::BadNumber { name: name(), field: Field::Fps, min: 1, max: MAX_FPS, value: secret() },
+            PanelViewError::BadBool { name: name(), field: Field::Hidden, value: secret() },
+            PanelViewError::ControlCharacter { name: name(), field: Field::Title },
+            PanelViewError::UnknownView { key: ORDER_KEY, name: secret() },
+        ];
+        for (kind, keys) in KEYS {
+            for field in Field::ALL.into_iter().filter(|f| !accepts(kind, *f)) {
+                out.push(PanelViewError::NotForKind { name: name(), field, kind });
+            }
+            for key in keys.iter().filter(|k| k.required) {
+                out.push(PanelViewError::MissingKey { name: name(), field: key.field, kind });
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn the_short_line_fits_beside_the_count_and_the_log_has_no_value() {
+        for e in all_errors() {
+            let short = e.short(36);
+            assert!(crate::ui::width(&short) <= 36 && !short.contains('…'), "{short}");
+            assert!(!e.to_string().is_empty());
+            assert!(!e.logged().contains("SECRET"), "{}", e.logged());
+        }
+        let fps = |v: &str| PanelViewError::BadNumber {
+            name: "v".into(),
+            field: Field::Fps,
+            min: 1,
+            max: MAX_FPS,
+            value: v.into(),
+        };
+        assert_eq!(fps("x").short(39), "fps is a number from 1 to 30, not \"x\"");
+        assert_eq!(fps("x").short(36), "fps is a number from 1 to 30");
+        let kind = |v: &str| PanelViewError::UnknownKind { name: "v".into(), value: v.into() };
+        assert_eq!(kind("movie").short(36), "kind: \"movie\" is not known");
+        assert_eq!(kind("a moving picture of a cat").short(36), "kind is not known");
+    }
+
+    #[test]
+    fn a_view_with_a_mistake_gives_no_program_and_no_file() {
+        let program = [("panel-view.t.kind", "program"), ("panel-view.t.command", "pattern")];
+        let file = [("panel-view.t.kind", "todo"), ("panel-view.t.file", "~/a.txt")];
+        assert!(reg(&program).0.get("t").unwrap().content.program().is_some());
+        assert!(reg(&file).0.get("t").unwrap().content.file().is_some());
+        let wrong = [
+            ("panel-view.t.command", " "),
+            ("panel-view.t.fps", "0"),
+            ("panel-view.t.file", "a.txt"),
+            ("panel-view.t.hidden", "maybe"),
+            ("panel-view.t.title", "a\u{7}b"),
+            ("panel-view.t.size", "3"),
+            ("panel-view.t.kind", "movie"),
+        ];
+        for good in [program, file] {
+            for bad in wrong {
+                for lines in [[good[0], good[1], bad], [bad, good[0], good[1]]] {
+                    let (r, found) = reg(&lines);
+                    let content = &r.get("t").unwrap().content;
+                    assert!(!found.is_empty(), "{lines:?}");
+                    assert!(content.program().is_none() && content.file().is_none(), "{lines:?}: {content:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_full_lines_read_as_before() {
+        let text = |lines: &[(&str, &str)]| reg(lines).1[0].to_string();
+        assert_eq!(
+            text(&[("panel-view.a.kind", "movie")]),
+            "panel-view.a.kind is workflow, todo, diagram or program, not \"movie\""
+        );
+        assert_eq!(
+            text(&[("panel-view.a.title", "A")]),
+            "panel-view.a: no panel-view.a.kind line (workflow, todo, diagram or program)"
+        );
+        assert_eq!(
+            text(&[("panel-view.todo.size", "3")]),
+            "unknown setting \"panel-view.todo.size\" (panel-view.NAME.kind, .command, .file, .fps, .title or .hidden; panel-view-order)"
+        );
+        assert_eq!(
+            text(&[("panel-view.a.kind", "program")]),
+            "panel-view.a is a program view without panel-view.a.command"
+        );
+        assert_eq!(text(&[("panel-view.todo.fps", "3")]), "panel-view.todo.fps does not apply to a todo view");
+        assert_eq!(text(&[("panel-view.a.fps", "99")]), "panel-view.a.fps is a number from 1 to 30, not \"99\"");
+    }
+
+    #[test]
+    fn a_view_with_a_mistake_stays_unfolded_and_keeps_the_persons_fold() {
+        let (r, _) = reg(&[("panel-view.workflow.fps", "5")]);
+        let mut p = Panel::new(&r);
+        let mut tab = TabFold::default();
+        tab.first_frame(&p, &r, true);
+        assert_eq!(p.folded(&tab, &r), Some(false));
+        p.act(&tab, &r, PersonAction::Fold).unwrap();
+        assert_eq!(p.folded(&tab, &r), Some(true));
     }
 
     #[test]
@@ -1098,12 +1507,15 @@ mod tests {
         assert_eq!(names(&r), ["video", "workflow", "todo", "diagram"]);
         assert_eq!(r.get("workflow").unwrap().title, "Plan");
         assert_eq!(r.get("workflow").unwrap().content, Content::Workflow);
-        assert_eq!(r.get("diagram").unwrap().content, Content::Diagram { file: None });
+        assert!(matches!(
+            r.get("diagram").unwrap().content,
+            Content::Faulty { kind: Some(Kind::Diagram), more: 0, .. }
+        ));
         assert_eq!(r.shown_views().map(|v| v.name.as_str()).collect::<Vec<_>>(), ["video", "workflow", "diagram"]);
         assert_eq!(r.default_view(), "workflow");
         let (r, bad) = reg(&[("panel-view.workflow.kind", "program"), ("panel-view.workflow.command", "pattern")]);
         assert_eq!(bad, [PanelViewError::BuiltInKind { name: "workflow".into(), kind: Kind::Workflow }]);
-        assert_eq!(r.get("workflow").unwrap().content, Content::Workflow);
+        assert!(matches!(r.get("workflow").unwrap().content, Content::Faulty { kind: Some(Kind::Workflow), .. }));
         assert_eq!(r.default_view(), "workflow");
     }
 

@@ -1,6 +1,7 @@
 # 26. More views for the free panel, a scheme for configuring them, and input-latency and memory work (design only)
 
-**Status: proposed, not approved.** Nothing here is built; no setting, protocol, reference frame or protected file
+**Status: proposed; stage LY8 is built on a branch (`docs/history/2027-01-01-panel-keys.md`), its screen line waits
+for the person.** When this was written nothing here was built; no setting, protocol, reference frame or protected file
 changes. First written read-only against `haetty/layout` at `7d49a4c` (stage LY1), brought up to date on 2026-12-26
 after LY2 to LY5 landed on the branch: the panel region, the Workflow, To-do and Diagram views, the graph overlay
 and the program view exist; LY6 (remote tabs) is not built. Facts about the code were read in the files and
@@ -130,14 +131,14 @@ Errors are values (`PanelViewError`, `Display`), collected as a list; how the sc
    that is not a regular file at read time (checked on the reader thread with `metadata`, not at parse time), a file
    over its cap is cut and says so, a missing file is `file not found`, not an error of the config.
 5. **What is refused, and where it shows.** Refusals at parse time (the `PanelViewError` list: unknown key,
-   wrong-kind key, bad number, relative path, `claude` command) drop that view from the registry and leave every other
-   view working. Read-time problems (`file not found`, `not a regular file`, `cut at 1 MiB`) belong to the view.
+   wrong-kind key, bad number, relative path, `claude` command) keep that view in the registry as an error that shows
+   its line and does nothing else, and leave every other view working. Read-time problems (`file not found`, `not a regular file`, `cut at 1 MiB`) belong to the view.
 6. **How an error shows: one dim line.** When the chosen view has a parse error, the panel's body is that one dim
-   line, cut to the width: `panel-view.NAME.lines is a number from 1 to 200, not "x"`, and, if more exist, a dim
-   `+2 more · palette: Panel views` at its right; a read problem is one dim line in place of the content. Nothing
+   line, short enough for the width, without the view's name (the title row has it): `lines is a number from 1 to 200`,
+   the value (`, not "x"`) only when it fits whole, and, if more exist, a dim `+2` at its right; a read problem is one dim line in place of the content. Nothing
    pops up, nothing blinks, nothing is coloured, the error never changes the fold or the height, and the line is not
-   written to the log beyond `panel view NAME: refused (key)`. The palette entry "Panel views" lists every parse
-   error as text rows (the person's act, like the other palette lists). A view that is not chosen shows nothing:
+   written to the log beyond `panel view NAME: refused (key)`. The palette entry "Panel: choose a view" lists every parse
+   error in full as text rows (the person's act, like the other palette lists). A view that is not chosen shows nothing:
    its error appears when the person switches to it or opens the palette entry.
 7. **No new source.** No IPC, MCP, OSC, message, environment variable or repository file adds, changes or reorders a
    view; `panel-view-order` and every new key are `panel: false, cli: false` like `profile.NAME.command`. The reloads
@@ -206,7 +207,7 @@ constrain the order. Sizes are estimated lines of Rust with tests.
 | Stage | Scope | Size | Depends on | Reference frames (candidates) |
 |---|---|---|---|---|
 | **LY7** measure first | M1's split of LY5's key-to-present (echo `Wakeup`, `refresh`, `recompose`, `draw`), M4 counters, the `measure.sh` cases; the quiet-machine rerun of `measure-panel.sh`; no behaviour change | ~200 plus script | LY5 (done) | none |
-| **LY8** the configuration table | `KEYS` table in `panelview.rs`, derived errors, the error line text, the every-key-every-source test, the palette "Panel views" text rows | ~350 | none (screen-independent) | `panel-view-error` (one dim line, 42 wide) |
+| **LY8** the configuration table | `KEYS` table in `panelview.rs`, derived errors, the error line text, the every-key-every-source test, the text rows in the palette's "Panel: choose a view" | ~350 | none (screen-independent) | `panel-view-error` (one dim line, 42 wide) |
 | **LY9** `notes` and `tail` | reader extension (`paneltext.rs`: tail from the end, regular-file check, markdown subset, wrap), the two kinds, turn-end trigger | ~500 | LY2, LY4, LY8 | `panel-notes`, `panel-notes-wrapped`, `panel-tail`, `panel-tail-empty`, `panel-file-missing` |
 | **LY10** `usage` | sample ring in `Win::refresh`, sparkline draw, the 80 % accent, `series`/`samples` | ~350 | LY2, LY8 | `panel-usage`, `panel-usage-80` (accent, the only coloured frame), `panel-usage-none` |
 | **LY11** chosen improvements | only those of C1 to C6 that M1, M2 and M4 show to matter; each its own commit with before and after | ~100 to 400 | LY7 numbers; LY5 for C4 | none: all existing frames pixel-identical |

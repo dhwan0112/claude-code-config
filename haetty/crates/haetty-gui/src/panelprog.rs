@@ -426,7 +426,7 @@ mod tests {
 
     fn command(text: &str) -> ProgramCommand {
         let file = UserFile::of(&[("panel-view.t.kind", "program"), ("panel-view.t.command", text)]);
-        match parse(&file).0.get("t").map(|v| v.content.clone()) {
+        match parse(&file).get("t").map(|v| v.content.clone()) {
             Some(Content::Program { command, .. }) => command,
             other => panic!("{other:?}"),
         }
@@ -480,14 +480,22 @@ mod tests {
 
     #[test]
     fn a_claude_command_never_reaches_a_spawn_spec() {
+        let read = |commands: &[&str]| {
+            let mut lines = vec![("panel-view.t.kind", "program")];
+            lines.extend(commands.iter().map(|c| ("panel-view.t.command", *c)));
+            parse(&UserFile::of(&lines))
+        };
+        assert!(read(&["pattern"]).get("t").unwrap().content.program().is_some());
         for text in ["claude", "/usr/bin/claude --resume", "env FOO=1 claude", "env -u X claude"] {
-            let file = UserFile::of(&[("panel-view.t.kind", "program"), ("panel-view.t.command", text)]);
-            let (registry, bad) = parse(&file);
-            assert!(registry.get("t").is_none(), "{text}");
-            assert!(
-                bad.iter().any(|e| matches!(e, crate::panelview::PanelViewError::ClaudeCommand { .. })),
-                "{text}: {bad:?}"
-            );
+            for commands in [&[text][..], &["pattern", text], &[text, "pattern"]] {
+                let registry = read(commands);
+                let bad = registry.mistakes();
+                assert!(registry.get("t").unwrap().content.program().is_none(), "{commands:?}");
+                assert!(
+                    bad.iter().any(|e| matches!(e, crate::panelview::PanelViewError::ClaudeCommand { .. })),
+                    "{commands:?}: {bad:?}"
+                );
+            }
         }
     }
 

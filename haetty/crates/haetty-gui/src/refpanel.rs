@@ -115,6 +115,9 @@ const PROGRAM_CONFIG: &[(&str, &str)] = &[
     ("panel-view.video.title", "Video"),
 ];
 
+const FAULTY_CONFIG: &[(&str, &str)] =
+    &[("panel-view.workflow.fps", "x"), ("panel-view.workflow.hidden", "maybe"), ("panel-view.workflow.size", "3")];
+
 const DIAGRAM_FILE: &str = "┌──────────┐   ┌──────────┐\n│  parse   ├───┤  layout  │\n└────┬─────┘   └────┬─────┘\n     │              │\n┌────┴─────┐   ┌────┴─────┐\n│  strip   │   │  panel   │\n└──────────┘   └──────────┘\n\nwide lines are cut at the panel's edge, never wrapped\n";
 const TODO_FILE: &str = "# Plan for the week\n- [x] Read the design\n- [x] Write the reader\n- [ ] Check the frames\n- [ ] Ask about the colours\n\nNotes stay as they are\n- [x] Run fmt\n- [ ] Run clippy\n";
 
@@ -137,7 +140,7 @@ struct Shot {
 
 fn side(t: &Theme, shot: &Shot, info: &ClaudeInfo) -> Option<Vec<Vec<Cell>>> {
     let g = Greys::new(t.foreground, t.background, &t.palette);
-    let registry = crate::panelview::parse(&UserFile::of(shot.config)).0;
+    let registry = crate::panelview::parse(&UserFile::of(shot.config));
     let mut panel = crate::panelview::Panel::new(&registry);
     let tab = TabFold::default();
     panel.act(&tab, &registry, PersonAction::Select(shot.view.into())).ok()?;
@@ -214,7 +217,7 @@ fn build(t: &Theme, shot: &Shot) -> Option<Snapshot> {
     Some(Compose { cols: WINDOW, rows: shot.rows, panel: Some(rows), ..compose(&screen, &t.palette) }.build())
 }
 
-const NAMES: [[&str; 3]; 8] = [
+const NAMES: [[&str; 3]; 9] = [
     ["layout-panel-workflow", "layout-panel-workflow-haetty-classic", "layout-panel-workflow-ibm-5153-cga-black"],
     ["layout-panel-todo", "layout-panel-todo-haetty-classic", "layout-panel-todo-ibm-5153-cga-black"],
     ["layout-panel-folded", "layout-panel-folded-haetty-classic", "layout-panel-folded-ibm-5153-cga-black"],
@@ -227,6 +230,7 @@ const NAMES: [[&str; 3]; 8] = [
         "layout-panel-program-confirm-haetty-classic",
         "layout-panel-program-confirm-ibm-5153-cga-black",
     ],
+    ["panel-view-error", "panel-view-error-haetty-classic", "panel-view-error-ibm-5153-cga-black"],
 ];
 const GRAPH_NAMES: [&str; 3] = ["layout-graph", "layout-graph-haetty-classic", "layout-graph-ibm-5153-cga-black"];
 
@@ -285,6 +289,7 @@ pub fn scenes() -> Vec<(&'static str, Snapshot)> {
             prog: Some(ProgShot { step: None, notice: Some("run: testpicture 30 · Enter"), dimmed: false }),
             ..shot(30, "video", PersonAction::Unfold, String::new())
         },
+        Shot { config: FAULTY_CONFIG, ..shot(30, "workflow", PersonAction::Unfold, workflow_transcript()) },
     ];
     let default = theme();
     let mut out = vec![];

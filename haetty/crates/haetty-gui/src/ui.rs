@@ -389,7 +389,7 @@ pub enum PaletteMode {
     },
     Tasks(Vec<(String, String)>),
     Agents(Vec<(String, String)>),
-    Views(Vec<(String, String)>),
+    Views(Vec<(String, String)>, Vec<String>),
     MessageHosts(Vec<(String, String)>, bool),
     Dispatch(Vec<(String, String)>),
     Note {
@@ -492,8 +492,8 @@ impl Palette {
         Palette { query: String::new(), selected: 0, mode: PaletteMode::Answer { session, question } }
     }
 
-    pub fn views(items: Vec<(String, String)>) -> Palette {
-        Palette { query: String::new(), selected: 0, mode: PaletteMode::Views(items) }
+    pub fn views(items: Vec<(String, String)>, notes: Vec<String>) -> Palette {
+        Palette { query: String::new(), selected: 0, mode: PaletteMode::Views(items, notes) }
     }
 
     pub fn agents(items: Vec<(String, String)>) -> Palette {
@@ -577,7 +577,7 @@ impl Palette {
         let (PaletteMode::Closed(items)
         | PaletteMode::Tasks(items)
         | PaletteMode::Agents(items)
-        | PaletteMode::Views(items)
+        | PaletteMode::Views(items, _)
         | PaletteMode::MessageHosts(items, _)
         | PaletteMode::Dispatch(items)) = &self.mode
         else {
@@ -594,7 +594,7 @@ impl Palette {
             PaletteMode::Closed(_) => self.closed_matches().get(self.selected).copied().map(Pick::Closed),
             PaletteMode::Tasks(_) => self.closed_matches().get(self.selected).copied().map(Pick::Task),
             PaletteMode::Agents(_) => self.closed_matches().get(self.selected).copied().map(Pick::Agent),
-            PaletteMode::Views(_) => self.closed_matches().get(self.selected).copied().map(Pick::View),
+            PaletteMode::Views(..) => self.closed_matches().get(self.selected).copied().map(Pick::View),
             PaletteMode::MessageHosts(_, stop) => {
                 self.closed_matches().get(self.selected).copied().map(|i| Pick::MessageHost(i, *stop))
             }
@@ -629,7 +629,7 @@ impl Palette {
             PaletteMode::Closed(_)
             | PaletteMode::Tasks(_)
             | PaletteMode::Agents(_)
-            | PaletteMode::Views(_)
+            | PaletteMode::Views(..)
             | PaletteMode::MessageHosts(..)
             | PaletteMode::Dispatch(_) => self.closed_matches().len(),
             PaletteMode::HostTask { host: None, .. } => self.host_matches().len(),
@@ -643,6 +643,11 @@ impl Palette {
         self.selected = (self.selected as isize + d).rem_euclid(n as isize) as usize;
     }
 
+    fn note_rows(&self, w: usize) -> Vec<(String, String, bool)> {
+        let PaletteMode::Views(_, notes) = &self.mode else { return vec![] };
+        notes.iter().flat_map(|n| wrapped(n, w)).map(|line| (line, String::new(), false)).collect()
+    }
+
     pub fn draw(&self, grid: &mut [Vec<Cell>], top: usize, keys: &Keymap, g: Greys) -> Option<(u16, u16)> {
         let cols = grid.first().map_or(0, |r| r.len());
         let rows = grid.len().saturating_sub(top);
@@ -651,7 +656,7 @@ impl Palette {
         }
         let w = (cols - 4).min(64);
         let x0 = (cols - w) / 2;
-        let items: Vec<(String, String, bool)> = match &self.mode {
+        let mut items: Vec<(String, String, bool)> = match &self.mode {
             PaletteMode::Actions => self
                 .matches()
                 .into_iter()
@@ -668,7 +673,7 @@ impl Palette {
             PaletteMode::Closed(list)
             | PaletteMode::Tasks(list)
             | PaletteMode::Agents(list)
-            | PaletteMode::Views(list)
+            | PaletteMode::Views(list, _)
             | PaletteMode::MessageHosts(list, _)
             | PaletteMode::Dispatch(list) => {
                 let m = self.closed_matches();
@@ -676,7 +681,7 @@ impl Palette {
                     let none = match self.mode {
                         PaletteMode::Closed(_) => "No closed tabs.",
                         PaletteMode::Agents(_) => "No agents in any tab.",
-                        PaletteMode::Views(_) => "No panel view is shown.",
+                        PaletteMode::Views(..) => "No panel view is shown.",
                         PaletteMode::MessageHosts(..) => "No machine has messages switched on (ssh-host.NAME.messages).",
                         PaletteMode::Dispatch(_) => "No host has a \"not now\" mark.",
                         _ => "No tasks.",
@@ -735,6 +740,7 @@ impl Palette {
             }
             PaletteMode::Group { groups, .. } => group_rows(&self.group_items(), groups),
         };
+        items.extend(self.note_rows(w.saturating_sub(5)));
         let prompt = match self.mode {
             PaletteMode::Actions => "> ",
             PaletteMode::Rename { .. } => "Rename tab: ",
@@ -742,7 +748,7 @@ impl Palette {
             PaletteMode::Closed(_) => "Reopen: ",
             PaletteMode::Tasks(_) => "Remove worktree: ",
             PaletteMode::Agents(_) => "Go to agent: ",
-            PaletteMode::Views(_) => "Panel view: ",
+            PaletteMode::Views(..) => "Panel view: ",
             PaletteMode::MessageHosts(_, true) => "Stop messages from: ",
             PaletteMode::MessageHosts(_, false) => "Receive messages from: ",
             PaletteMode::Dispatch(_) => "Dispatch again to: ",
@@ -796,6 +802,21 @@ impl Palette {
         }
         Some((cursor_x as u16, top as u16))
     }
+}
+
+fn wrapped(text: &str, w: usize) -> Vec<String> {
+    let mut out = vec![String::new()];
+    for word in text.split(' ') {
+        let line = out.len() - 1;
+        if out[line].is_empty() {
+            out[line] = word.to_string();
+        } else if width(&out[line]) + 1 + width(word) <= w {
+            out[line] = format!("{} {word}", out[line]);
+        } else {
+            out.push(format!("  {word}"));
+        }
+    }
+    out
 }
 
 pub(crate) fn pct(v: f32) -> String {
@@ -1867,6 +1888,29 @@ mod tests {
         let mut grid = vec![vec![Cell::default(); 80]; 4];
         none.draw(&mut grid, 0, &Keymap::default(), g);
         assert!(line(&grid[1]).contains("No host has a \"not now\" mark."), "{}", line(&grid[1]));
+    }
+
+    #[test]
+    fn the_panel_views_list_ends_with_every_mistake_in_full() {
+        let g = Greys::from(FG, BG);
+        let line = |r: &Vec<Cell>| r.iter().map(|c| c.text.clone()).collect::<String>();
+        let long = "unknown setting \"panel-view.todo.size\" (panel-view.NAME.kind, .command, .file, .fps, .title or .hidden; panel-view-order)";
+        let shown = vec![("Workflow".into(), "workflow current".into()), ("To-do".into(), "error".into())];
+        let mut p =
+            Palette::views(shown, vec!["panel-view.a.fps is a number from 1 to 30, not \"x\"".into(), long.into()]);
+        let mut grid = vec![vec![Cell::default(); 80]; 12];
+        p.draw(&mut grid, 0, &Keymap::default(), g);
+        let text: Vec<String> = grid.iter().map(|r| line(r).trim().to_string()).collect();
+        assert!(text[1].starts_with("Workflow") && text[2].starts_with("To-do"), "{text:?}");
+        assert_eq!(text[3], "panel-view.a.fps is a number from 1 to 30, not \"x\"");
+        assert!(!text.iter().any(|t| t.contains('…')), "{text:?}");
+        assert_eq!(text[4..].join(" ").trim(), long);
+        p.move_by(-1);
+        assert_eq!(p.current(), Some(Pick::View(1)), "a mistake is never the chosen row");
+        let none = Palette::views(vec![], vec!["x y".into()]);
+        none.draw(&mut grid, 0, &Keymap::default(), g);
+        assert!(line(&grid[1]).contains("No panel view is shown."));
+        assert!(line(&grid[2]).contains("x y"));
     }
 
     #[test]

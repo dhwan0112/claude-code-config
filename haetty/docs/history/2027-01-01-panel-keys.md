@@ -1,0 +1,49 @@
+# Stage LY8: one table for the settings of the panel's views (2027-01-01)
+
+Branch `windows/2027-01-01-panel-keys`, on `main` `0af678ca`. Waiting item 54, started under the person's item 206 ("all
+as recommended"); design/26 §26.2.2 and Q8 name LY8 as one of the first two stages. No protocol change, no new setting.
+
+## What changed
+
+- `panelview.rs`: `KEYS` says for each kind of view which keys it takes and which it needs. The checks and their errors
+  come from it; before, they were conditions in the code.
+- A view with a mistake stays in the list and shows one dim line in place of its content. It starts no program and reads
+  no file. Before, a view of the person's own was dropped, and a built-in one ignored the line; only the log said so.
+- The palette's "Panel: choose a view" lists every mistake in full under the views; those rows cannot be chosen.
+- The log has the view, the key and the kind of mistake. On `main` it also has the value as written in the file.
+
+## Choices made
+
+The coordinator's provisional choices, to be shown to the person with the pictures:
+
+- The line in the panel is shorter than design/26 had it: 39 cells fit in a sidebar of 42, 36 beside `+2`. The view's
+  name is left out, since the title row has it; the value is there only when it fits whole.
+- No new palette entry "Panel views": "Panel: choose a view" is the same list.
+- A mistake in a built-in view's lines replaces its content too, as design/26 says. One typing mistake therefore hides
+  the to-do list or the workflow until it is corrected. The other form, the content with the dim line above it, is drawn
+  for the person to choose from, not built.
+- The title row says `error` where the count stands.
+- A view with a mistake does not count as empty, or it would fold by itself and hide the line.
+
+Mine:
+
+- A key that was written but refused is not also called missing: an empty `command` in a program view is one mistake,
+  not two.
+- All keys that do not fit a view's kind are named, not only the first.
+
+## For the person
+
+- DESIGN §2.1 needs a paragraph for the line; the file is protected and was not touched.
+- The scene `panel-view-error`, in three themes, has no stored picture, so `reference_frames` fails on Linux by that name
+  until the person approves one.
+
+## Checks
+
+Windows, `haetty-gui` only: `cargo clippy --all-targets -- -D warnings` without a warning; unit tests 1495 passed,
+0 failed, 21 ignored (`cargo test --bins`). New ones walk every pair of kind and key against the table and every key
+from outside the file, measure every short line at 36 cells, and look for a value in the log text. Three old tests that
+expected a view with a mistake to be gone, or a built-in one to keep its content, now expect an error. One of them
+guards that Claude Code never runs in the panel: it now asks `Content::program()`, the only way the window gets a
+command to run, also when a good command stands before or after the wrong one.
+
+Not run: Linux, `panel.sh`, and the line in a real window.

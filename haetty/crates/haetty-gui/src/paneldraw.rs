@@ -3,7 +3,7 @@ use haetty_core::{Cell, Rgb, Snapshot, Width};
 
 use crate::paneltail::Snap;
 use crate::paneltext::{self, FileText, Mark};
-use crate::panelview::{Content, View};
+use crate::panelview::{Content, PanelViewError, View};
 use crate::sidebar::Hit;
 use crate::ui::{blank, fit, put, width, Greys};
 
@@ -40,7 +40,8 @@ pub fn is_empty(view: &View, data: Option<&Snap>) -> bool {
     match (&view.content, data) {
         (Content::Workflow, Some(d)) => d.workflow.steps.is_empty(),
         (Content::Todo { file: None }, Some(d)) => d.todos.is_empty(),
-        (Content::Program { .. } | Content::Todo { file: Some(_) } | Content::Diagram { file: Some(_) }, _) => false,
+        (Content::Program { .. } | Content::Faulty { .. }, _) => false,
+        (Content::Todo { file: Some(_) } | Content::Diagram { file: Some(_) }, _) => false,
         _ => true,
     }
 }
@@ -50,6 +51,9 @@ fn done_of(statuses: impl Iterator<Item = Status>) -> (usize, usize) {
 }
 
 pub fn count(s: &Spec) -> String {
+    if matches!(s.view.content, Content::Faulty { .. }) {
+        return s.view.content.word().into();
+    }
     if s.remote {
         return "remote".into();
     }
@@ -148,6 +152,14 @@ impl Lines {
         let (fg, bg) = (self.g.normal, self.g.bg);
         put(&mut self.rows[self.y][..end], 2, text, fg, bg, false);
         self.y += 1;
+    }
+
+    fn mistake(&mut self, first: &PanelViewError, more: usize) {
+        let c = self.g.dim;
+        let more = if more > 0 { format!("+{more}") } else { String::new() };
+        let right = (!more.is_empty()).then_some((more.as_str(), c));
+        let room = self.w.saturating_sub(3 + right.map_or(0, |(t, _)| width(t) + 1));
+        self.line(&[(&first.short(room), c, false)], right, None);
     }
 
     fn dim(&mut self, text: &str) {
@@ -411,6 +423,7 @@ pub fn rows(s: &Spec, w: usize, n: usize, g: Greys) -> Drawn {
     title(&mut l, s);
     if !s.folded {
         match (&s.view.content, s.data, s.remote) {
+            (Content::Faulty { first, more, .. }, _, _) => l.mistake(first, *more),
             (Content::Program { .. }, _, _) => program(&mut l, s),
             (_, _, true) => l.dim(REMOTE_LINE),
             (Content::Workflow, Some(d), _) => workflow(&mut l, s, d),
@@ -580,6 +593,33 @@ mod tests {
     }
 
     #[test]
+    fn a_view_with_a_mistake_shows_one_dim_line_instead_of_its_content() {
+        let d = snap(vec![step("1", "a", Status::Active, &[], None, false)]);
+        let read = |lines: &[(&str, &str)]| {
+            crate::panelview::parse(&crate::panelview::UserFile::of(lines)).get("workflow").cloned().unwrap()
+        };
+        let one = read(&[("panel-view.workflow.hidden", "maybe")]);
+        let (drawn, hits) = rows_of(&spec(&one, Some(&d), false), 42, 5);
+        let t = text(&drawn);
+        assert!(t[0].starts_with("│ Workflow  error ─"), "{}", t[0]);
+        assert_eq!(&t[1..], ["│ hidden is true or false, not \"maybe\"", "│", "│", "│"]);
+        assert_eq!(hits, [(0, Hit::Panel)]);
+        let g = greys();
+        assert!(drawn[1][2..].iter().filter(|c| !c.text.trim().is_empty()).all(|c| c.fg == Some(g.dim)));
+        let three = read(&[
+            ("panel-view.workflow.hidden", "perhaps"),
+            ("panel-view.workflow.size", "3"),
+            ("panel-view.workflow.file", "~/a"),
+        ]);
+        let t = text(&rows_of(&spec(&three, Some(&d), false), 42, 5).0);
+        assert_eq!(t[1], format!("│ {:<36} +2", "hidden is true or false"));
+        let mut remote = spec(&one, Some(&d), false);
+        remote.remote = true;
+        assert_eq!(text(&rows_of(&remote, 42, 5).0)[1], "│ hidden is true or false, not \"maybe\"");
+        assert!(!is_empty(&one, Some(&d)) && !is_empty(&one, None));
+    }
+
+    #[test]
     fn exact_links_win_over_inferred_ones() {
         let exact = snap(vec![
             step("1", "a", Status::Active, &[], Some("ag1"), false),
@@ -648,7 +688,7 @@ mod tests {
             ("panel-view.video.command", "testpicture 30"),
             ("panel-view.video.fps", "30"),
         ]);
-        crate::panelview::parse(&file).0.get("video").cloned().unwrap()
+        crate::panelview::parse(&file).get("video").cloned().unwrap()
     }
 
     fn screen(lines: &[&str]) -> Snapshot {
