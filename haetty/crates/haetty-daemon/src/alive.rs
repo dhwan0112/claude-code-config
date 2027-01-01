@@ -96,7 +96,6 @@ pub(crate) fn after_look(misses: u8, seen: Seen, asking: bool) -> (u8, bool) {
 }
 
 impl Daemon {
-    #[allow(dead_code)]
     pub(crate) fn claude_reported(&mut self, c: ClientId, sid: &str) {
         let pid = self.clients.get(&c).and_then(|c| c.pid);
         self.claude_started(sid, pid);
@@ -126,7 +125,6 @@ impl Daemon {
         s.turns_before = s.claude.as_ref().map_or(0, |c| c.info.turns);
     }
 
-    #[allow(dead_code)]
     pub(crate) fn hook_time(&mut self, sid: &str, ts_ms: u64) {
         if let Some(s) = self.sessions.get_mut(sid) {
             s.hook_ms = Some(ts_ms);
@@ -139,7 +137,6 @@ impl Daemon {
             .is_some_and(|s| s.proxy && older_than_the_report(s.hook_ms, s.reported_ms, crate::now_ms()))
     }
 
-    #[allow(dead_code)]
     pub(crate) fn program_input_refused(&self, sid: &str) -> bool {
         let Some(s) = self.sessions.get(sid).filter(|s| s.proxy) else { return false };
         let known = s.claude_proc.is_some() && s.claude_tmux.is_none();
