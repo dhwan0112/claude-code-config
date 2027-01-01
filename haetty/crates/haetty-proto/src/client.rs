@@ -933,19 +933,19 @@ mod daemon_and_the_starters_job {
     use std::ffi::c_void;
     use std::io::Write as _;
     use std::os::windows::io::AsRawHandle;
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
     use std::process::{Child, Command, Stdio};
     use std::time::Duration;
     use windows_sys::Win32::Foundation::{CloseHandle, WAIT_OBJECT_0};
     use windows_sys::Win32::System::Threading::{
-        OpenProcess, TerminateProcess, WaitForSingleObject, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
-        PROCESS_TERMINATE,
+        OpenProcess, QueryFullProcessImageNameW, TerminateProcess, WaitForSingleObject,
+        PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE,
     };
 
     type Handle = *mut c_void;
 
     const STAND_IN: &str = "HAETTY_TEST_DAEMON_FROM_A_JOB";
-    const STAYS_MS: &str = "90000";
+    const STAYS_MS: &str = "180000";
     const EXTENDED_LIMITS: i32 = 9;
     const BREAKAWAY_OK: u32 = 0x0800;
     const KILL_ON_JOB_CLOSE: u32 = 0x2000;
@@ -993,10 +993,10 @@ mod daemon_and_the_starters_job {
             assert_ne!(taken, 0, "AssignProcessToJobObject: {}", std::io::Error::last_os_error());
         }
 
-        fn holds(&self, process: &Process) -> bool {
+        fn holds(&self, process: &StandIn) -> bool {
             let mut inside = 0;
             // SAFETY: both handles are open and `inside` outlives the call.
-            let asked = unsafe { IsProcessInJob(process.0, self.0, &mut inside) };
+            let asked = unsafe { IsProcessInJob(process.0 .0, self.0, &mut inside) };
             assert_ne!(asked, 0, "IsProcessInJob: {}", std::io::Error::last_os_error());
             inside != 0
         }
@@ -1009,30 +1009,54 @@ mod daemon_and_the_starters_job {
         }
     }
 
-    struct Process(Handle);
+    struct Opened(Handle);
 
-    impl Process {
-        fn of(pid: u32) -> Process {
+    impl Opened {
+        fn of(pid: u32) -> Opened {
             let rights = PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE | PROCESS_TERMINATE;
             // SAFETY: a plain Win32 call; the handle it returns is checked below.
             let process = unsafe { OpenProcess(rights, 0, pid) };
             assert!(!process.is_null(), "OpenProcess {pid}: {}", std::io::Error::last_os_error());
-            Process(process)
+            Opened(process)
+        }
+
+        fn program(&self) -> PathBuf {
+            let mut name = vec![0u16; 32768];
+            let mut len = name.len() as u32;
+            // SAFETY: the handle is open; `name` and its length `len` outlive the call.
+            let asked = unsafe { QueryFullProcessImageNameW(self.0, 0, name.as_mut_ptr(), &mut len) };
+            assert_ne!(asked, 0, "QueryFullProcessImageNameW: {}", std::io::Error::last_os_error());
+            PathBuf::from(String::from_utf16_lossy(&name[..len as usize]))
+        }
+    }
+
+    impl Drop for Opened {
+        fn drop(&mut self) {
+            // SAFETY: the handle is this value's own and is closed once.
+            unsafe { CloseHandle(self.0) };
+        }
+    }
+
+    struct StandIn(Opened);
+
+    impl StandIn {
+        fn found(exe: &Path, pid: u32) -> StandIn {
+            let process = Opened::of(pid);
+            let (program, ours) = (std::fs::canonicalize(process.program()).ok(), std::fs::canonicalize(exe).unwrap());
+            assert_eq!(program, Some(ours), "process {pid} is the stand-in, not another program");
+            StandIn(process)
         }
 
         fn ended_within(&self, limit: Duration) -> bool {
             // SAFETY: the handle is open.
-            unsafe { WaitForSingleObject(self.0, limit.as_millis() as u32) == WAIT_OBJECT_0 }
+            unsafe { WaitForSingleObject(self.0 .0, limit.as_millis() as u32) == WAIT_OBJECT_0 }
         }
     }
 
-    impl Drop for Process {
+    impl Drop for StandIn {
         fn drop(&mut self) {
-            // SAFETY: the handle is this value's own and is closed once.
-            unsafe {
-                TerminateProcess(self.0, 9);
-                CloseHandle(self.0);
-            }
+            // SAFETY: the handle is open; it was checked to be the stand-in's before this value was made.
+            unsafe { TerminateProcess(self.0 .0, 9) };
         }
     }
 
@@ -1083,7 +1107,7 @@ mod daemon_and_the_starters_job {
         starter.goes_on();
         let daemon = haetty_testkit::wait_for("the stand-in for a daemon", Duration::from_secs(60), || {
             let started = haetty_testkit::platform::started_by(starter.0.id());
-            started.iter().find(|(_, name)| name == "haetty.exe").map(|(pid, _)| Process::of(*pid))
+            started.iter().find(|(_, name)| name == "haetty.exe").map(|(pid, _)| StandIn::found(&exe, *pid))
         });
         let in_the_job = job.holds(&daemon);
         starter.goes_on();

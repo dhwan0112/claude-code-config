@@ -25,8 +25,12 @@ closed.
 | kill on close, leaving allowed | no | still runs 3 s later |
 | kill on close, leaving refused | yes | has ended |
 
-The test ends the stand-in by its handle, also when an assertion fails. The starter does not call the test kit, whose own
-job would end the stand-in with the starter.
+The test looks for the stand-in only among the direct children of its own starter while that one runs, and ends it by a
+handle whose program it has checked to be the stand-in's file, so a reused process id cannot make it end another program.
+Once it is found it is ended also when an assertion fails. A stand-in that is never found ends by itself after 180 s, which is longer than
+the limits of all waits of one case together.
+
+The starter does not call the test kit, whose own job would end the stand-in with the starter.
 
 ## Checks (Windows, debug build)
 
