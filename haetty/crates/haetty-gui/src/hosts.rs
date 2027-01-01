@@ -200,6 +200,12 @@ pub(crate) fn without_console_window(c: &mut Command) -> bool {
     false
 }
 
+pub(crate) fn on_the_callers_console(c: &mut Command) {
+    #[cfg(windows)]
+    crate::attach_parent_console_for_a_child();
+    without_console_window(c);
+}
+
 pub(crate) fn output_within(c: Command, limit: Duration) -> Option<String> {
     let (ok, text, _) = run_within(c, limit, false)?;
     ok.then_some(text)
@@ -842,9 +848,7 @@ mod tests {
             ("githubs.rs", "end", "kill, Unix only: the process group of a gh or glab past its time limit"),
             ("links.rs", "open", "the program the tests name in HAETTY_LINK_OPENER"),
             ("links.rs", "open_default", "xdg-open, not on Windows"),
-            ("mcp.rs", "admin", "the real claude, started on the person's answer to a question on the command line"),
             ("refstrip.rs", "git", "a test fixture of the reference frames, never in a build"),
-            ("orchcli.rs", "slot_run", "the command given to haetty orch slot run, on that command line's own console"),
             ("remote.rs", "bridge_command", "remote::check hides it; the window starts it on a console of its own"),
             ("tailnet_setup.rs", "run_systemctl", "systemctl, Linux only: the command returns before it on Windows"),
             ("titlebar.rs", "run", "Linux only"),
@@ -889,6 +893,7 @@ mod tests {
                 let end = (i + 1..lines.len()).find(|&j| fn_name(lines[j]).is_some()).unwrap_or(lines.len());
                 let body = lines[start..end].join("\n");
                 if body.contains("without_console_window(")
+                    || body.contains("on_the_callers_console(")
                     || body.contains("output_within(")
                     || body.contains("run_within(")
                     || body.contains("creation_flags(CREATE_NO_WINDOW)")

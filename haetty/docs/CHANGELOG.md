@@ -1,5 +1,13 @@
 # Changelog
 
+## After 0.13.0, not on `main` yet: no console window from `orch slot run` and `mcp install`
+
+**Fixed (Windows): in a tab, `haetty orch slot run R -- COMMAND` started COMMAND in a new console window**, also when
+Claude Code ran it. `haetty mcp install` and `uninstall` did the same for `claude` when Enter came from a pipe or a file.
+In a tab the program now runs on the tab's console; where there is no console with a window to share, it gets no window.
+In a tab Ctrl+C now reaches haetty and the program at once; what they leave running is ended by the job as before.
+Found by reading the code, not measured before the fix. Record `docs/history/2027-01-01-no-console-children.md`.
+
 ## After 0.13.0, on `windows/2027-01-01-close-ends-what-stayed`, not on `main`: programs that stayed after a closed tab
 
 No protocol change, no screen. Windows only. Record `docs/history/2027-01-01-close-ends-what-stayed.md`.
