@@ -38,11 +38,8 @@ Mine:
 
 ## For the person
 
-- DESIGN §2.1 needs a paragraph for the line; the file is protected and was not touched.
-- The scene `panel-view-error`, in three themes, has no stored picture, so two tests fail on Linux by its names:
-  `reference_frames`, until the person approves the pictures, and `every_scene_has_a_windows_frame_or_a_line_in_pw`,
-  which passes once the three names are in HANDOFF's PW list (they are, since the commit after `4a57d425`). The second
-  test is for Unix only, so the run on Windows below could not show it.
+- Approved (item 224): the paragraph in DESIGN §2.1 and the three Windows pictures of `panel-view-error`, in a commit of
+  their own. The Linux pictures are not made yet, so `reference_frames` fails there by these three names until then.
 - Lines that `main` only logged now show, and a few of them hide the view and end a program that runs in it: a wrong
   `command` or `kind` beside a good one, a relative `file`, a changed `kind` of a built-in view.
 
@@ -52,16 +49,17 @@ Mine:
 
 ## Checks
 
-Windows, `haetty-gui` only: `cargo clippy --all-targets -- -D warnings` without a warning; unit tests 1495 passed,
+Windows, `haetty-gui` only: `cargo clippy --all-targets -- -D warnings` without a warning; unit tests 1498 passed,
 0 failed, 21 ignored (`cargo test --bins`). New ones walk every pair of kind and key against the table and every key
 from outside the file, measure every short line at 36 cells, and look for a value in the log text. Three old tests that
-expected a view with a mistake to be gone, or a built-in one to keep its content, now expect an error. One of them
+expected a view with a mistake to be gone now expect it in the list with its mistake. One of them
 guards that Claude Code never runs in the panel: it now asks `Content::program()`, the only way the window gets a
 command to run, also when a good command stands before or after the wrong one.
 
 Those unit tests passed without comparing a stored picture: with IBM Plex installed for the user, `reference_frames` on
 that PC ends as passed after "skipped, the references were made with other fonts", in the pre-push hook too. Compared
 on 2027-01-01 at `5b305479`, in the test environment of `tools/windows-env.ps1` (`Enter-HaettyTestEnv`, Cascadia Mono):
-163 pictures identical, none different, and no stored file for the three of `panel-view-error`.
+163 pictures identical, none different, and no stored file for the three of `panel-view-error`. With those three added:
+166 identical, none different.
 
 Not run: Linux, `panel.sh`, and the line in a real window.
