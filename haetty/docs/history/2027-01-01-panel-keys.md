@@ -25,12 +25,14 @@ The coordinator's provisional choices, to be shown to the person with the pictur
 - The first build (`4a57d425`) hid the content for every mistake. The person was shown both forms and chose the two steps
   (item 224, 2027-01-01, "권고대로").
 - The title row says `error` where the count stands, when the content is hidden.
-- A view with a mistake does not count as empty, or it would fold by itself and hide the line.
+- A view hidden by a mistake does not count as empty, or it would fold by itself and hide the line. Any other mistake
+  leaves the fold as it would be without it (DESIGN §2.1): an empty view folds, and its line shows once it is unfolded.
 
 Mine:
 
 - When a view has mistakes of both steps, the line names the first one that hides the view.
 - A key written twice, once wrong, is at its default, also when the other line is good.
+- A wrong value for `hidden` leaves the view shown, its default: a view meant to be hidden appears, with the line.
 - A key that was written but refused is not also called missing: an empty `command` in a program view is one mistake,
   not two.
 - All keys that do not fit a view's kind are named, not only the first. A wrong value for such a key is named as not for
@@ -49,7 +51,7 @@ Mine:
 
 ## Checks
 
-Windows, `haetty-gui` only: `cargo clippy --all-targets -- -D warnings` without a warning; unit tests 1498 passed,
+Windows, `haetty-gui` only: `cargo clippy --all-targets -- -D warnings` without a warning; unit tests 1499 passed,
 0 failed, 21 ignored (`cargo test --bins`). New ones walk every pair of kind and key against the table and every key
 from outside the file, measure every short line at 36 cells, and look for a value in the log text. Three old tests that
 expected a view with a mistake to be gone now expect it in the list with its mistake. One of them

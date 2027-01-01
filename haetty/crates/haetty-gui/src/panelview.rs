@@ -333,7 +333,7 @@ impl View {
     }
 
     fn folds_when_empty(&self) -> bool {
-        self.mistake.is_none() && !matches!(self.content, Content::Program { .. } | Content::Faulty { .. })
+        !matches!(self.content, Content::Program { .. } | Content::Faulty { .. })
     }
 }
 
@@ -1576,8 +1576,22 @@ mod tests {
     }
 
     #[test]
-    fn a_view_with_a_mistake_stays_unfolded_and_keeps_the_persons_fold() {
-        let (r, _) = reg(&[("panel-view.workflow.fps", "5")]);
+    fn a_mistake_in_how_it_shows_folds_an_empty_view_as_without_it() {
+        let folded = |lines: &[(&str, &str)], empty| {
+            let (r, bad) = reg(lines);
+            let p = Panel::new(&r);
+            let mut tab = TabFold::default();
+            tab.first_frame(&p, &r, empty);
+            (bad.len(), p.folded(&tab, &r))
+        };
+        let wrong = [("panel-view.workflow.fps", "x")];
+        assert_eq!((folded(&[], true), folded(&wrong, true)), ((0, Some(true)), (1, Some(true))));
+        assert_eq!((folded(&[], false), folded(&wrong, false)), ((0, Some(false)), (1, Some(false))));
+    }
+
+    #[test]
+    fn a_view_hidden_by_a_mistake_stays_unfolded_and_keeps_the_persons_fold() {
+        let (r, _) = reg(&[("panel-view.workflow.kind", "program")]);
         let mut p = Panel::new(&r);
         let mut tab = TabFold::default();
         tab.first_frame(&p, &r, true);

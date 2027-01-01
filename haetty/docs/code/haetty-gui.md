@@ -2567,7 +2567,7 @@ window does not use (`Registry::views`, `Panel::standing`, `Panel::placed_rows`,
   content at work one row lower (`View::mistake_rows`, `Win::panel_body_top`: the program gets one row less).
   A `Faulty` view stays in the list. The window gets a command to run
   only from `Content::program()` and a file to read only from `Content::file()`, and both are empty for it, a program that was running under that name ends as for a changed kind,
-  and a view with any mistake never folds for being empty. A mistake without a view (`BadName`, `UnknownKey`, `UnknownView` of the order
+  and it never folds for being empty; `View::mistake` changes nothing about the fold. A mistake without a view (`BadName`, `UnknownKey`, `UnknownView` of the order
   line) is only in `mistakes()`. Each error has three texts: `Display` (full, with the value: the palette), `short(room)`
   (the panel's line, without the view's name; the value only when it fits whole) and `logged()` (view, key and kind of
   mistake; never a value).

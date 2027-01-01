@@ -37,9 +37,6 @@ pub struct Spec<'a> {
 }
 
 pub fn is_empty(view: &View, data: Option<&Snap>) -> bool {
-    if view.mistake.is_some() {
-        return false;
-    }
     match (&view.content, data) {
         (Content::Workflow, Some(d)) => d.workflow.steps.is_empty(),
         (Content::Todo { file: None }, Some(d)) => d.todos.is_empty(),
@@ -633,9 +630,8 @@ mod tests {
         remote.remote = true;
         let t = text(&rows_of(&remote, 42, 5).0);
         assert_eq!(t[1..3], ["│ hidden is true or false, not \"maybe\"", "│ remote: not shown"]);
-        for v in [&soft, &three] {
-            assert!(!is_empty(v, Some(&d)) && !is_empty(v, None));
-        }
+        assert!(!is_empty(&three, Some(&d)) && !is_empty(&three, None));
+        assert!(!is_empty(&soft, Some(&d)) && is_empty(&soft, None));
     }
 
     #[test]
