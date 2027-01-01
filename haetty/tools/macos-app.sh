@@ -11,16 +11,7 @@ if [ -e "$app" ]; then
 fi
 version=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version *= *"\([^"]*\)".*/\1/p' "$here/Cargo.toml" | head -1)
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-cp "$here/assets/icon/macos/haetty.icns" "$app/Contents/Resources/haetty.icns"
-cat > "$app/Contents/MacOS/haetty" <<'SH'
-#!/bin/sh
-cd "$HOME" || exit 1
-[ ! -x /usr/libexec/path_helper ] || eval "$(/usr/libexec/path_helper -s)"
-export LANG="${LANG:-en_US.UTF-8}" PATH="$HOME/.local/bin:$PATH"
-exec "$HOME/.local/bin/haetty" "$@"
-SH
-chmod 755 "$app/Contents/MacOS/haetty"
-cat > "$app/Contents/Info.plist" <<PLIST
+cat > "$app/Contents/Info.plist.new" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
@@ -35,5 +26,15 @@ cat > "$app/Contents/Info.plist" <<PLIST
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 PLIST
+mv "$app/Contents/Info.plist.new" "$app/Contents/Info.plist"
+cp "$here/assets/icon/macos/haetty.icns" "$app/Contents/Resources/haetty.icns"
+cat > "$app/Contents/MacOS/haetty" <<'SH'
+#!/bin/sh
+cd "$HOME" || exit 1
+[ ! -x /usr/libexec/path_helper ] || eval "$(/usr/libexec/path_helper -s)"
+export LANG="${LANG:-en_US.UTF-8}" PATH="$HOME/.local/bin:$PATH"
+exec "$HOME/.local/bin/haetty" "$@"
+SH
+chmod 755 "$app/Contents/MacOS/haetty"
 codesign --force -s - "$app"
 echo "written: $app (runs ~/.local/bin/haetty)"
