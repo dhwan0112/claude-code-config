@@ -49,6 +49,19 @@ tools/check-build-shape.sh [TARGET_DIR]       (the gate runs it after its builds
 - `HAETTY_SHAPE_ELF=none`: no Linux binary is looked at (`tools\gate.ps1` in Git Bash: Windows builds none).
 - `HAETTY_SHAPE_OBJDUMP`: the objdump that reads the executables (default `x86_64-w64-mingw32-objdump`; on Windows MinGW-w64's `objdump.exe`). An executable it reads no DLL list from fails: nothing was checked.
 
+### `tools/check-child-reads.ps1`
+
+No `.ps1` under `scripts\` or `tools\` reads a child's redirected stream with the synchronous `ReadToEnd` (`StandardOutput` or `StandardError`), in PowerShell or in C# inside a string (RULES #139). Such a read returns only when the child ends, so a limit written after it is never reached for a child that hangs; two streams read one after the other can also block each other on a full pipe. Reading a file to its end is not meant and passes.
+
+It also refuses a task's `.Result` when no `if` on the same line or the three before it asks that task with `.Wait(MS)`, `.IsCompleted` or `.Status`: `.Result` of a read that is not over waits without a limit, and a read is not over while a child's own child holds the pipe. `[void]$t.Wait(MS)` before it does not help: its answer is dropped. `.Result` taken straight from a call, `.GetResult()`, `.Wait()` without a time and `WaitAll` or `WaitAny` with one argument are always refused.
+
+```text
+pwsh -NoProfile -File tools\check-child-reads.ps1 [-Root <a haetty folder>]
+```
+
+- It does not see a stream kept in a variable first, `ReadLine`, `WaitAll(a, b)` with two tasks and no time, or a program run with `&` or through `cmd /c`; and it does not check what the `if` does with the answer. Refused although they are right: `.Result` after a loop that asks (`while (-not $t.Wait(100))`), C#'s `t.Wait(ms) ? t.Result : ...`, and a property named `Result` that is no task; write an `if`.
+- Prints one line per finding (`file:line: what`). Exit code: 0 clean, 1 findings, 2 no script found.
+
 ### `tools/check-e2e-counters.ps1`
 
 The Windows end-to-end scripts count their checks in `scripts\e2e\windows\count.ps1` (a static class: `Ok` and `Bad` raise it, `Get-HaettyPassed` and `Get-HaettyFailed` read it). Until PW5 `lib.ps1` kept the counts in `$script:P` and `$script:F`, which any script statement could set: PowerShell names are case-insensitive and `lib.ps1` is dot-sourced, so `$P = "$W\p\proj"` in `connections.ps1` broke its count.
@@ -60,7 +73,9 @@ The check reads every `.ps1` in `scripts\e2e\windows` and every `.ps1` under `sc
 - `Set-Variable` and the other variable commands, or `-OutVariable` / `-PipelineVariable` and the like, naming one;
 - in a file that shares `lib.ps1`'s scope (it dot-sources `lib.ps1` or `count.ps1`, or one of them dot-sources it): a function or alias with the name of a function `count.ps1` defines, and `Ok` with more than one argument or `Bad` with more than two (`Ok ($cond) "what"`, a Check of a script's own written as `Ok`, would count a pass whatever `$cond` says);
 - an accessor of `count.ps1` passed as a bare word (`exit Get-HaettyFailed` runs it, `Complete-HaettyRun Get-HaettyFailed` passes its name);
-- `count.ps1` keeping anything in a `$script:` or `$global:` variable.
+- `count.ps1` keeping anything in a `$script:` or `$global:` variable;
+- a script whose last statement does not end it on its failure count. PowerShell gives 0 to a script that runs off its end, so `start-folder.ps1` and `daemon-crash.ps1` ended with 0 after a failed check until 2026-12-27. What passes: `exit` of `Get-HaettyFailed` or of a variable that the script raises or sets to something other than 0, an `if` on such a value whose body ends with an `exit` other than 0, and a call of the script's own function that ends in one of these. `$NoEnding` lists the files that need none, each with its reason: the dot-sourced helpers, and `soak.ps1` as a known gap. A listed file that ends on its count is a finding, and so is a listed file that is gone (without `-Root` only). The rule looks at the last statement only: it does not see an `exit 0` further up, a check that an error skipped, or a last `exit $x` whose `$x` has nothing to do with the count;
+- a `try` without a `catch` (or with an empty one) that is at the script's top level or has `Ok`, `Bad` or `Check` in it, unless it is in a function or inside another `try`, or `$ErrorActionPreference = "Stop"` holds there: the last setting before the `try` decides, `Stop` counts only when it is set at the script's top level, and loading `lib.ps1` sets it back to `Continue`. With `Continue`, an error of a .NET method in such a `try` runs the `finally` and the script goes on after it: the other checks are skipped and the total still says `0 failed`. An error outside any `try` is not seen by this rule: it skips one statement, and a check in that statement is then missing from the total.
 
 ```text
 pwsh -NoProfile -File tools\check-e2e-counters.ps1 [-Root <a haetty folder>] [-Extra <more .ps1 files>]
@@ -68,6 +83,24 @@ pwsh -NoProfile -File tools\check-e2e-counters.ps1 [-Root <a haetty folder>] [-E
 
 - `-Root` checks another tree (an old revision's export); its own `count.ps1` gives the function names.
 - Prints one line per finding (`file:line: what :: the statement`). Exit code: 0 clean, 1 findings, 2 a file does not parse.
+
+### `tools/check-e2e-exit.sh`
+
+A Linux e2e script that counts a failure exits non-zero (RULES #180), so test-guard keeps its run folder: run-all.sh reads the FAIL lines either way, but test-guard removes the folder of a run that exits 0. On Windows the scripts end on the failure count itself (`exit (Get-HaettyFailed)`; `tools/check-e2e-counters.ps1` checks the counters); on Linux on 0 or 1.
+
+The check reads every `.sh` in the folder (no `.sh` at all is a finding) and fails on:
+
+- a script whose `echo "TOTAL name: $P passed, $F failed"` line counts through a variable but whose last non-blank line is none of `exit $((F > 0))`, `[ $F = 0 ]`, exactly `echo "TOTAL name: $P passed, $F failed"; exit $((F > 0))`, or the bare name of a function defined once, on one line, as exactly `NAME() { echo "TOTAL name: $P passed, $F failed"; exit $((F > 0)); }` (always with the TOTAL line's own variable; a condition, a second exit, a definition over several lines or a second definition of the name is not accepted);
+- a TOTAL line with literal counts not followed on its line by `exit 0` (for 0 failed) or a non-zero `exit`;
+- a TOTAL line printed in another form (`${F}`, a digit in the name, `printf`, single quotes, text after `failed`), so a form the check would not read cannot pass unseen; run-all.sh's lines that only read TOTAL lines are not printed ones;
+- in a script with a counted TOTAL line, a FAIL line printed without the counting function (no `$((` on its line) and without a non-zero `exit` on its line, such as an `echo "FAIL …"` in a subshell.
+
+```text
+tools/check-e2e-exit.sh [FOLDER]       (the gate runs it on scripts/e2e; self-test tools/test-check-e2e-exit.sh)
+```
+
+- Prints one line per finding (`file:line: what`) and exits 1; clean, it prints nothing and exits 0.
+- Not seen: an `exit 0` or a `return` earlier in the file after a counted FAIL; a TOTAL line printed by a helper of another file; an unquoted `echo FAIL …` or `echo TOTAL …` (run-all reads both); `bad` called in a subshell; an `exit 1` inside a subshell; the Windows scripts.
 
 ### `tools/check-exec.sh`
 
@@ -130,7 +163,7 @@ For each commit of the range (oldest first) that changes `haetty/`, a temporary 
 
 Behaviour:
 
-- A commit whose code is the same as the last one checked (it changes only Markdown or other docs under `haetty/`) gets that commit's result (`same code as …`) instead of a second run. `code_of` defines the code: `haetty/` without Markdown and `docs/`.
+- A commit whose code is the same as the last one checked (it changes only Markdown or other docs under `haetty/`) gets that commit's result (`same code as …`) instead of a second run. `code_of` defines the code: `haetty/` without Markdown and `docs/`, but with `haetty/README.md`, whose settings table a test compares with `config::SETTINGS` (until 2026-12-26 it was left out, and a commit that only regenerated the table took the failing result of the commit before it: TV2's `9e04663`). `tools/stage/gatemark.sh`'s `gm_code` is the same.
 - Prints one line per commit (PASS, KNOWN or FAIL) and a summary; exits with the number of FAIL commits (at most 125).
 - KNOWN: a pushed commit listed in `tools/known-gate-failures` whose failing steps are all steps listed there; a step `test=NAME` covers only that one test's failure (`tools/known-gate-judge.sh`; history is not rewritten). Any other failure is FAIL. Every entry is a full hash, then steps from the five names; a malformed line is an error, never ignored.
 - The list is read from the file beside the script, or with `--known-at COMMIT` from that commit's own `tools/known-gate-failures` (an unknown commit, or one without the file, exits 2; a note says which list is used). A change of it inside the range is reported (a new entry needs the user's approval, `CLAUDE.md`). Tag conditions: "0 failing".
@@ -153,6 +186,8 @@ Behaviour:
 Windows refills one environment variable from another: a new 64-bit process takes `ProgramFiles` from `ProgramW6432` and `CommonProgramFiles` from `CommonProgramW6432` when those are there, whatever it was given; Git takes the profile from `HOME`, haetty and Windows' programs from `USERPROFILE`. A test that moves one of such a pair and not the other still reaches the real one (PW5: `ssh.ps1` set `ProgramFiles` alone, and `haetty ssh --list` ran the real `tailscale.exe`). `Set-HaettyClaudeGuard` (`scripts\test-guard.ps1`) moves every pair at once.
 
 The pairs: `ProgramFiles` and `ProgramW6432`, `CommonProgramFiles` and `CommonProgramW6432`, `USERPROFILE` and `HOME`.
+
+It also fails for a line in a script, a crate, `docs\code` or `docs\dev-commands.md` that puts the test folder under the public folder again (`docs\history\2027-01-01-test-root.md`).
 
 The check reads every `.ps1` under `scripts\` and `tools\` with PowerShell's parser and fails where a script names one member of a pair without the other:
 
@@ -220,7 +255,7 @@ Steps:
 - fmt; the release build; the native-only build without Zig on PATH;
 - clippy for `x86_64-pc-windows-gnu` (all targets, 0 warnings);
 - clippy for `x86_64-unknown-linux-gnu` as a type check of the Linux code (tests and examples of every crate but `haetty-vtdiff`, then `haetty` and `haetty-headless` as shipped, without `test-support`; both without the Ghostty engine; `tools\windows-env.ps1`, `Enter-HaettyLinuxCheckEnv`);
-- the native tests in an isolated environment (`HAETTY_TEST_TMP`, default `%PUBLIC%\haetty-test`; `LOCALAPPDATA` and `APPDATA` in the run directory; no claude outside it on PATH). They run in `Enter-HaettyTestEnv`, whose `Set-HaettyClaudeGuard` (`scripts\test-guard.ps1`) puts the profile, the ProgramFiles family, the ssh and git configurations and PATH in the run folder and refuses what a child would still see outside it; the test guard's self-test shows a half one refused;
+- the native tests in an isolated environment (`HAETTY_TEST_TMP`, default `%SystemDrive%\haetty-test`; `LOCALAPPDATA` and `APPDATA` in the run directory; no claude outside it on PATH). They run in `Enter-HaettyTestEnv`, whose `Set-HaettyClaudeGuard` (`scripts\test-guard.ps1`) puts the profile, the ProgramFiles family, the ssh and git configurations and PATH in the run folder and refuses what a child would still see outside it; the test guard's self-test shows a half one refused;
 - the comment check on added lines;
 - `tools/check-waits.sh` (no wait without a time limit in a `.sh` or `.ps1`; Git Bash);
 - `tools/check-build-shape.sh` (Git Bash: `Cargo.lock` holds no web view, GPU renderer or UI framework, and `haetty.exe` and `haetty-headless.exe` import only Windows' own DLLs, read with MinGW-w64's objdump; both lists live in that script, the Linux gate's too);
@@ -232,6 +267,7 @@ Steps:
 - the test guard's self-test;
 - `tools\test-worktree-claim.ps1` (the worktree claim's door in `heavy.ps1`, RULES #21, under Windows PowerShell 5.1 and PowerShell 7);
 - the e2e scripts' counts (`tools\check-e2e-counters.ps1`; its self-test `tools\test-check-e2e-counters.ps1`);
+- children's streams read with a limit (`tools\check-child-reads.ps1`, RULES #139; its self-test `tools\test-check-child-reads.ps1`);
 - the test environments (`tools\check-test-env.ps1`, RULES #150; its self-test `tools\test-check-test-env.ps1`);
 - stripped sizes;
 - the DLLs `haetty.exe` and `haetty-headless.exe` import (each must be in System32).
@@ -288,6 +324,7 @@ Other contracts:
 
 - In a worktree someone claimed (`tools\worktree-claim.ps1`, `tools/worktree-claim.sh`) `Enter-HaettyHeavy` lets a job in only under the holder's name, `$env:HAETTY_CLAIM`: under another name or none it throws before it takes or waits for a slot, without naming the holder. It reads the claim file itself (no git, no Git Bash); a nested job was asked at its outer one. A worktree without a claim, or a copy of this file outside any checkout: nothing changes.
 - No `param()` block: the command's own switches (`-NoProfile`, …) must not be bound as this script's parameters.
+- A run that breaks inside this script, before the command's exit code is read (the command cannot be started, the console is gone), exits 1. The hooks read this exit code, so 0 means that the command itself ended with 0.
 - Arguments reach the child as one string (Windows PowerShell 5.1 has no `ArgumentList`); quotes are taken out of the label.
 - `heavy.sh --hold` answers `SLOT n WAITED s`; reading that line blocks while every slot is in use.
 
@@ -311,7 +348,8 @@ tools/heavy.sh --status                         the slots and who holds them; ex
 ### `tools/hooks/pre-commit`, `tools/hooks/commit-msg`, `tools/hooks/pre-push`
 
 Git hook entry points (`core.hooksPath = haetty/tools/hooks`, set by `tools/install-hooks.sh`). Each one runs its
-`.sh` with bash; `commit-msg` runs `tools/stage/msg-check.sh`. They must stay mode 100755 in git, or git skips them.
+`.sh` with bash; `commit-msg` runs `tools/stage/msg-check.sh`, then `tools/hooks/protected.sh` with the message file.
+They must stay mode 100755 in git, or git skips them.
 
 ### `tools/hooks/pre-commit.sh`
 
@@ -321,11 +359,29 @@ Git hook entry points (`core.hooksPath = haetty/tools/hooks`, set by `tools/inst
   shellcheck refuses the commit. `HAETTY_SHELLCHECK` names another program (the self-test's missing one).
 - With a staged `*.rs`, `Cargo.toml`, `Cargo.lock`, `.cargo/*`, `rustfmt.toml` or `clippy.toml`, runs
   `tools/hooks/cargo-checks.sh commit` through `tools/heavy.sh`.
+- Last, `tools/hooks/protected.sh` with its first argument: `tools/hooks/pre-commit.sh [MSGFILE]`. Run by hand (Git
+  Bash on Windows without `core.hooksPath`, or `tools/stage/c.sh`, which passes its message file), give the message
+  file: then a staged protected file needs the approval phrase in it.
+
+### `tools/hooks/protected.sh`
+
+- `tools/hooks/protected.sh [MSGFILE]`: `tools/check-protected.sh --message` for the commit being made (the files
+  changed under `haetty/`, the tree's `tools/protected-paths`). A relative MSGFILE is read from the caller's folder.
+  A merge in progress (`MERGE_HEAD`) passes: it is judged through its own commits.
+- Without MSGFILE: passes when no protected file changed. When one did, it passes under git's own `pre-commit` (git
+  sets `GIT_INDEX_FILE`; `commit-msg` asks the message next) and refuses when run by hand, saying to pass the message
+  file. Needs neither flock nor shellcheck.
 
 ### `tools/hooks/pre-push.sh`
 
 - Reads git's `LOCAL_REF LOCAL_SHA REMOTE_REF REMOTE_SHA` lines. A deleted ref, and a ref whose diff under `haetty/`
   against the remote's commit (or, for a new ref, against its merge base with `origin/HEAD`) is empty, needs nothing.
+- A ref that changes only `docs/`, `*.md`, `scripts/` or `tools/` needs no build either, and one line says so. Under
+  `crates/`, in a Rust or Cargo file, in a file listed in `tools/hooks/build-reads`, or anywhere else, it does.
+- `tools/hooks/build-reads` lists the files of `scripts/` and `tools/` that a crate reads. The hook takes the list from
+  the pushed commit; without a list, or with an empty one, a script needs the build, and so does a change of the list.
+  `tools/test-hooks.sh` fails when the list differs from what `crates/` names on a line with `include_str!`,
+  `include_bytes!` or `CARGO_MANIFEST_DIR`.
 - Otherwise every such ref must be `HEAD` with nothing changed under `haetty/`; then it runs
   `tools/hooks/cargo-checks.sh push` through `tools/heavy.sh` once.
 
@@ -503,7 +559,7 @@ Options and outputs:
 - `-Engine native`: every session on haetty's own engine (the GUI's `--engine`, through `scripts/e2e/windows/lib.ps1`). The default is `native` (since 2026-12-20, as the engine of the build) and the script always passes the engine on, so the label is the engine that runs; `-Engine ghostty` selects libghostty-vt.
 - `-GuiE2E`: also the Windows GUI end-to-end runs after the soak.
 - `-DryRun`: steps 1 and 2, the version lines and a parse of the scripts it would run; then it stops: no window is opened, no key is sent, and the verdicts are `NOT-RUN (dry run)`. It runs anywhere; a real run refuses to start from Claude Code.
-- Every haetty of the run is a dev instance in `HAETTY_TEST_TMP` (default `%PUBLIC%\haetty-test`; `scripts\test-guard.ps1`, `scripts\e2e\windows\lib.ps1`).
+- Every haetty of the run is a dev instance in `HAETTY_TEST_TMP` (default `%SystemDrive%\haetty-test`; `scripts\test-guard.ps1`, `scripts\e2e\windows\lib.ps1`).
 - The first lines of the result file are the verdicts: `RESULT WINDOWS PASS|FAIL|NOT-RUN …`, then GUI-TABS and GUI-ORCHESTRATOR. Progress goes to `-OutDir\progress.log`, the build's output to `-OutDir\build.log`.
 - Exit code: 0 when the Windows soak (and, with `-GuiE2E`, both GUI runs) passed, or a dry run found no problem; 1 otherwise; 2 when a real run is started from Claude Code.
 
@@ -584,11 +640,11 @@ tools/release.sh COMMIT --out DIR                                  a dry run: as
 c.sh MSGFILE
 ```
 
-- Commits only the `haetty/` tree (no push) after the checks its kind needs (RULES #27, 2026-12-24): the staged tree's code (`haetty/` without `docs/` and `*.md`, as check-range's `code_of`) equal to `HEAD`'s: the document checks (`check-docs.py`, `check-exec.sh`, `check-comments.sh`) and the tests that read those files (`tools/stage/doc-tests.tsv`: path prefix, tab, `cargo test` arguments); otherwise on a `haetty/*` branch the pre-commit checks (unless the hooks are on), `cargo test -p` for each changed crate (`--workspace` when `Cargo.toml`, `Cargo.lock` or `.cargo/` changed) and `tools/test-NAME.sh` of each changed tool; otherwise (main, the first commit of a repository, or any commit with `HAETTY_COMMIT_MODE=gate`) the gate, whose pass is recorded (`tools/stage/gatemark.sh`, `$HAETTY_GATE_MARKS` or `$HAETTY_WORK/gate-pass/`).
+- Commits only the `haetty/` tree (no push) after the checks its kind needs (RULES #27, 2026-12-24): the staged tree's code (`haetty/` without `docs/` and `*.md` but with `README.md`, as check-range's `code_of`) equal to `HEAD`'s: the document checks (`check-docs.py`, `check-exec.sh`, `check-comments.sh`) and the tests that read those files (`tools/stage/doc-tests.tsv`: path prefix, tab, `cargo test` arguments); otherwise on a `haetty/*` branch the pre-commit checks (unless the hooks are on), `cargo test -p` for each changed crate (`--workspace` when `Cargo.toml`, `Cargo.lock` or `.cargo/` changed) and `tools/test-NAME.sh` of each changed tool; otherwise (main, the first commit of a repository, or any commit with `HAETTY_COMMIT_MODE=gate`) the gate, whose pass is recorded (`tools/stage/gatemark.sh`, `$HAETTY_GATE_MARKS` or `$HAETTY_WORK/gate-pass/`).
 - `stage.sh gate` runs the gate on the clean tip of the stage worktree and records its pass; `stage.sh finish` refuses a tip without one, except that documents after a pass get the document checks; `stage.sh start` makes the worktree first, then commits the in-progress line on main (documents: no gate), fast-forwards the new branch to it and pushes. Self-test: `tools/test-stage.sh` (in the gate). The gate's whole output is kept in `$HAETTY_TEST_TMP/gate-last.log` (by `scripts/gate.sh` itself; `c.sh` writes that file only when the gate printed no `gate: …; full output:` line, i.e. the fallback `g.sh` or an older `gate.sh`).
 - It shows the last 40 lines of what the gate printed (the gate's own summary is shorter: 7 lines when it passes) and, only when the gate printed more than 40 lines, the first 12 failure lines.
 - The gate is the repository's `scripts/gate.sh` when the checkout has it (stage T2 on), else the session's `g.sh`.
-- `msg-check.sh` and `check-protected.sh --message MSGFILE` run before the gate: a commit that touches a path of `tools/protected-paths` without the approval phrase is refused before any long step.
+- `msg-check.sh` and `tools/hooks/protected.sh MSGFILE` (`check-protected.sh --message`, a merge in progress passing) run before the gate: a commit that touches a path of `tools/protected-paths` without the approval phrase is refused before any long step; a merge of `main` that brings `main`'s approved protected commits is not.
 
 ### `tools/stage/e.sh`
 
@@ -692,9 +748,19 @@ HAETTY_TEST_TMP=/tmp/haetty-test tools/test-check-docs.sh [TARGET_DIR]
 
 - `HAETTY_PYTHON`: the Python 3 to run `check-docs.py` with (default `python3`). `tools\gate.ps1` runs this in Git Bash with the Python it found, `HAETTY_SHAPE_ELF=none` and `HAETTY_SHAPE_OBJDUMP` (`tools/check-build-shape.sh`).
 
+### `tools/test-check-child-reads.ps1`
+
+Self-test of `tools\check-child-reads.ps1`: a made-up tree in the test run folder gets one script per form the check must refuse, one at a time, and the check must name that file and line and exit 1. Then the forms it must let pass, a tree without a script (exit 2), and this checkout itself (exit 0).
+
+```text
+pwsh -NoProfile -File tools\test-check-child-reads.ps1
+```
+
+- Exit code: the number of failed checks.
+
 ### `tools/test-check-e2e-counters.ps1`
 
-Self-test of `tools\check-e2e-counters.ps1`: a made-up tree in the test run folder (`count.ps1` copied from this checkout, a `lib.ps1` that dot-sources it) gets one script per form the check must refuse, one at a time, and the check must name that file and line and exit 1. Then the forms it must let pass, a file that does not parse (exit 2), and this checkout itself (exit 0).
+Self-test of `tools\check-e2e-counters.ps1`: a made-up tree in the test run folder (`count.ps1` copied from this checkout, a `lib.ps1` that dot-sources it) gets one script per form the check must refuse, one at a time, and the check must name that file and line and exit 1. Then the forms it must let pass, a file that does not parse (exit 2), and this checkout itself (exit 0). The case gets a right last line of its own (`exit (Get-HaettyFailed)`), except in the cases about the script's ending, so that the ending rule never stands in for the rule a case is about.
 
 ```text
 pwsh -NoProfile -File tools\test-check-e2e-counters.ps1
@@ -749,7 +815,8 @@ HAETTY_TEST_TMP=/tmp/haetty-test tools/test-check-test-portability.sh
 Self-test of `tools/check-waits.sh` in a throwaway repository of the test run:
 
 - a loop that waits for a process found by its name or command line fails (the waiting shell's own command line holds the pattern: 2026-12-02 and P6, 15 h); a bare `wait` fails; a wait by PID or a child lookup by parent PID passes;
-- in a `.ps1` every wait without a time limit fails (RULES #139: `.WaitForExit()` and `.WaitOne()` without a time, `Wait-Process` and `Wait-Job` without `-Timeout`, `Start-Process -Wait`, `Receive-Job -Wait`) and the same wait with its limit passes.
+- in a `.ps1` every wait without a time limit fails (RULES #139: `.WaitForExit()` and `.WaitOne()` without a time, `Wait-Process` and `Wait-Job` without `-Timeout`, `Start-Process -Wait`, `Receive-Job -Wait`) and the same wait with its limit passes;
+- outside a git repository `check-waits.sh` answers 2 (`check-comments.sh` does too): both read the file list from git, and an empty list is no pass.
 
 ```text
 HAETTY_TEST_TMP=/tmp/haetty-test tools/test-check-waits.sh
@@ -757,10 +824,10 @@ HAETTY_TEST_TMP=/tmp/haetty-test tools/test-check-waits.sh
 
 ### `tools/test-dev-run.ps1`
 
-Self-test of `tools/dev-run.ps1` (`-Check` only: no window, no build): `LOCALAPPDATA` and `APPDATA` point into the test run, so the "stable" and "dev" directories are fakes there. Needs a Windows `haetty.exe` (`-Exe`; the build of this tree), copied to the fake dev bin folder. Run with pwsh from the WSL checkout:
+Self-test of `tools/dev-run.ps1` (no window, no build): `LOCALAPPDATA` and `APPDATA` point into the test run, so the "stable" and "dev" directories are fakes there. Checks `-Check` with a Windows `haetty.exe` (`-Exe`; the build of this tree) copied to the fake dev bin folder, plus a windowless fake binary on its own test pipe under Windows PowerShell 5.1 (empty argument list and failed `Start-Process`). Run with pwsh from the WSL checkout:
 
 ```text
-$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File tools\test-dev-run.ps1 -Exe <haetty.exe>
+$env:HAETTY_TEST_TMP = "$env:SystemDrive\haetty-test"; pwsh -File tools\test-dev-run.ps1 -Exe <haetty.exe>
 ```
 
 ### `tools/test-dev-run.sh`
@@ -789,7 +856,7 @@ tools/test-gate-summary.sh
 
 ### `tools/test-heavy.ps1`
 
-Self-test of `tools/heavy.ps1`. From the WSL checkout (`\\wsl.localhost\<distro>\…\haetty\tools`): with WSL's `heavy.sh`, Windows and WSL jobs share the same two slots; slots in a private directory under the WSL `/tmp`. From any other checkout: the Windows-only lock-file slots, in a private folder under `%PUBLIC%\haetty-test`. No window is opened.
+Self-test of `tools/heavy.ps1`. From the WSL checkout (`\\wsl.localhost\<distro>\…\haetty\tools`): with WSL's `heavy.sh`, Windows and WSL jobs share the same two slots; slots in a private directory under the WSL `/tmp`. From any other checkout: the Windows-only lock-file slots, in a private folder under `%SystemDrive%\haetty-test`. No window is opened.
 
 ```text
 pwsh -File tools\test-heavy.ps1
@@ -839,8 +906,8 @@ Self-test of `install-stable.ps1` (Windows). Installs two commits under a prefix
 - that no temporary worktree is left, and that the run directory is removed after a run without failures.
 
 ```text
-$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File tools\test-install-stable.ps1 REF1 REF2
-$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File tools\test-install-stable.ps1 REF1 REF2 -TargetDir DIR
+$env:HAETTY_TEST_TMP = "$env:SystemDrive\haetty-test"; pwsh -File tools\test-install-stable.ps1 REF1 REF2
+$env:HAETTY_TEST_TMP = "$env:SystemDrive\haetty-test"; pwsh -File tools\test-install-stable.ps1 REF1 REF2 -TargetDir DIR
 ```
 
 - `-TargetDir DIR` is passed to every install: a cargo cache of the test's own. Use it while a program built in the
@@ -907,14 +974,16 @@ Self-test of the door in `tools\heavy.ps1` and of `tools\worktree-claim.ps1` und
 - in a claimed worktree a job without a name or under another name is refused and does not run, also when the claim was not seen for three hours (and is told it is stale);
 - a refusal never names the holder, not even to a replaced start after a take-over;
 - the holder's job runs and the claim counts as seen; `heavy.ps1 -Label .. -- CMD` passes the holder's exit code on;
+- a `heavy.ps1` run that breaks before the command's exit code is read exits 1 and gives its slot back itself (an `end` line in the log);
 - a job nested in a slot is not asked again;
 - a linked worktree (a `.git` file, an absolute or a relative gitdir) has a claim of its own;
-- a claim file without a name lets nobody in.
+- a claim file without a name lets nobody in;
+- `worktree-claim.ps1` exits 1 when its bash cannot be started (a copy that is given a folder in place of `bash.exe`).
 
 The claim is made, taken over and released through `worktree-claim.ps1` (Git Bash), so both sides read one file.
 
 ```text
-pwsh -NoProfile -File tools\test-worktree-claim.ps1        (HAETTY_TEST_TMP: default %PUBLIC%\haetty-test)
+pwsh -NoProfile -File tools\test-worktree-claim.ps1        (HAETTY_TEST_TMP: default %SystemDrive%\haetty-test)
 ```
 
 ### `tools/test-worktree-claim.sh`
@@ -965,6 +1034,7 @@ It:
    - `tailscale`: Tailscale on the Hosts screen with a fake `tailscale.exe` of the run (never the PC's own): the lookup and the list without a window; then the state line, u, Enter in a new tab, x, p, a refused change shown again without sudo, and OSC 7501 marks with program-status on and off
    - `remote`: remote-daemon tabs against the same kind of test sshd, its remote a second haetty of the run: the window's link without a window (a unit test of the build, the drop, a silent drop, the refusals, a passphrase), then in a window Enter on a daemon host, the remote tab's sidebar, the drop and the reconnect by itself, `c` with a fake claude on the remote, the restart reattaching, a passphrase on the tab's line, a plain ssh host (builds the unit tests: `tools\windows-env.ps1`)
    - `kill-shells`: `daemon-kill-shells.ps1`: a daemon ended by its PID leaves nothing of a cmd, a PowerShell and a Git Bash tab, also while they start programs (a window, no key sent)
+   - `tab-ctrl-c`: `tab-ctrl-c.ps1`: Ctrl+C ends a `ping` in cmd and Windows PowerShell under the daemon the window started; another tab and the daemon stay (a window on a desktop of its own)
    - `update`: the in-app update against the TEST-ONLY release server (`tools\build.ps1 -UpdateTest` builds it and the two test versions): Download and install, Restart now, Roll back, a version that ends at once, the single file replaced
    - `newtab-program`: `newtab-program.ps1`: the default tab is Windows PowerShell, `new-tab-program` changes it
    - `profiles`: `profiles.ps1`: Ctrl+Shift+1 … 9 open the shells this PC has (cmd, Windows PowerShell, pwsh, Git Bash, each WSL distribution, MSYS2, Cygwin), written, hidden and missing profiles
@@ -976,8 +1046,8 @@ It:
 4. writes `-OutDir\result-<date-time>.txt` (copied to `latest.txt`): a table with PASS / FAIL / NOT-RUN per item and the log path of each failed item, every DIAG line, then each failed item's log; the full logs are in `-OutDir\logs`.
 
 - `-Only a,b` runs those items only.
-- Isolation: every haetty of the run is a dev instance in `HAETTY_TEST_TMP` (default `$env:PUBLIC\haetty-test`; `test-guard.ps1`); `LOCALAPPDATA` and `APPDATA` of the scripts point into `-OutDir\profile`, so the real profile is never touched. The computer is kept awake and the screen on while it runs.
-- `-DryRun`: nothing is built, started or sent: the scripts are parsed, the files and tools are checked and the plan is printed.
+- Isolation: every haetty of the run is a dev instance in `HAETTY_TEST_TMP` (default `$env:SystemDrive\haetty-test`; `test-guard.ps1`); `LOCALAPPDATA` and `APPDATA` of the scripts point into `-OutDir\profile`, so the real profile is never touched. The computer is kept awake and the screen on while it runs.
+- `-DryRun`: nothing is built, started or sent: the scripts are parsed, the files and tools are checked and the plan is printed, with the test folder; a refused one is a problem.
 - Exit code: 0, or 1 when the dry run found a problem, 2 when started from Claude Code.
 
 ### `tools/windows-shortcut.ps1`

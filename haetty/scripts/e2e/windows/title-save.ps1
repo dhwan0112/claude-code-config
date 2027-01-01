@@ -1,4 +1,5 @@
 param([Parameter(Mandatory = $true)][string]$Exe)
+$env:HAETTY_E2E_QUIET = "1"
 . (Join-Path $PSScriptRoot "lib.ps1")
 . (Join-Path $PSScriptRoot "kit.ps1")
 $W = New-HaettyRun "titlesave"
@@ -42,10 +43,10 @@ function Leaks([string]$Key) {
     }
     $hit -join " "
 }
-function Window-Title { $script:Gui.Refresh(); "$($script:Gui.MainWindowTitle)" }
+function Window-Title { if ($script:Quiet) { return Quiet-Title $script:Gui.Id }; $script:Gui.Refresh(); "$($script:Gui.MainWindowTitle)" }
 function Stop-Window {
     if ($script:Gui -and -not $script:Gui.HasExited) {
-        Stop-Process -Id $script:Gui.Id -Force -ErrorAction SilentlyContinue
+        try { $script:Gui.Kill() } catch {}
         if (-not $script:Gui.WaitForExit(20000)) { throw "title-save.ps1: the window (pid $($script:Gui.Id)) did not end within 20 s" }
     }
 }

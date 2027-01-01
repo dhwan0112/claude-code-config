@@ -3,8 +3,10 @@ $ErrorActionPreference = "Continue"
 . (Join-Path $PSScriptRoot "..\..\test-guard.ps1")
 . (Join-Path $PSScriptRoot "sshd.ps1")
 $Exe = (Resolve-Path -LiteralPath $Exe).ProviderPath
+$env:HAETTY_E2E_QUIET = "1"
 . (Join-Path $PSScriptRoot "lib.ps1")
 . (Join-Path $PSScriptRoot "kit.ps1")
+. (Join-Path $PSScriptRoot "own.ps1")
 if (-not $NoKeys) { Require-Idle }
 $script:RealNames = @($env:USERNAME, $env:COMPUTERNAME)
 function Plain([string]$Text) {
@@ -89,8 +91,9 @@ public static class QuietStart {
 "@
 function Open-Quiet([string]$Cwd) {
     [IO.File]::WriteAllText("$W\state\tabs\last.tsv", "# remote-messages -NoKeys`n" + (@("test-r", "", "cmd.exe", "/d", "", "1", "", "", "test-r", "", "") -join "`t") + "`n", (New-Object Text.UTF8Encoding $false))
-    $line = (@($Exe, "--cols", "150", "--rows", "30") + (Engine-Args) + (Cmd-Tab-Args) | ForEach-Object { if ($_ -match '[\s"]') { '"' + ($_ -replace '"', '\"') + '"' } else { $_ } }) -join ' '
-    $script:Gui = Get-Process -Id ([QuietStart]::OnOwnDesktop($line, $Cwd, "haetty-e2e-rmsg-$PID"))
+    $line = (@($Exe, "--notifications", "false", "--cols", "150", "--rows", "30") + (Engine-Args) + (Cmd-Tab-Args) | ForEach-Object { if ($_ -match '[\s"]') { '"' + ($_ -replace '"', '\"') + '"' } else { $_ } }) -join ' '
+    $script:Gui = Hold-Process ([QuietStart]::OnOwnDesktop($line, $Cwd, "haetty-e2e-rmsg-$PID")) -Path $Exe
+    if (-not $script:Gui) { throw "remote-messages.ps1: the quiet window is not a running process of $(Plain $Exe)" }
     Start-Sleep 3
     $fg = [HW]::GetForegroundWindow(); $fp = 0; [void][HW]::GetWindowThreadProcessId($fg, [ref]$fp)
     Write-Host "INFO -NoKeys: the window runs on a desktop of its own (haetty-e2e-rmsg-$PID), never the input desktop; no key or pointer move is sent to any window"
@@ -127,7 +130,7 @@ try {
     $env:PATH = (@(($env:PATH -split ';') | Where-Object { $_ -ne "$W\bin" })) -join ';'
     Set-HaettyClaudeGuard
     [IO.File]::WriteAllText("$($S.Dir)\rcfg\config", "ssh-host.kramers-e2e.messages = both`nmachine-name = remote-e2e`nworker-command = $W\bin\claude.exe`n")
-    [IO.File]::WriteAllText("$W\cfg\config", "ssh-host.test-r.daemon = yes`nssh-host.test-r.messages = both`nmachine-name = kramers-e2e`nworker-command = $W\bin\claude.exe`n")
+    [IO.File]::WriteAllText("$W\cfg\config", "notifications = false`nssh-host.test-r.daemon = yes`nssh-host.test-r.messages = both`nmachine-name = kramers-e2e`nworker-command = $W\bin\claude.exe`n")
     foreach ($r in "$W\home\projects\repo", "$($S.RemoteHome)\projects\repo") {
         New-Item -ItemType Directory -Force $r | Out-Null
         [void](RepoGit $r init -q -b main); [IO.File]::WriteAllText("$r\a.txt", "one`n"); [void](RepoGit $r add .); [void](RepoGit $r commit -qm one)
@@ -178,8 +181,8 @@ try {
     }
 
     $g = $script:Gui
-    Stop-Process -Id $g.Id -ErrorAction SilentlyContinue
-    [void]$g.WaitForExit(20000)
+    if ($g -and -not $g.HasExited) { $g.Kill() }
+    if ($g) { [void]$g.WaitForExit(20000) }
     $r = Here-Cli @("send", "test-r:t1", "nobody holds the link")
     if ($r.rc -eq 1 -and $r.all.Contains("test-r: not connected (no window holds its link)")) { Ok "the window closed: the sender gets 'not connected' at once" } else { Bad "closed" (Show $r) }
     $leak = Log-Has @("hello far", "hello near", "nobody holds")

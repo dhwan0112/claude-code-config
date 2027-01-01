@@ -3,11 +3,14 @@ use std::time::{Duration, Instant};
 
 use haetty_proto::wire::{Attention, SessionState, VERSION};
 
-use super::{now_ms, Win};
+use super::{now_ms, UserEvent, Win};
+use crate::bridges::{Link as Bridge, State as LinkState};
 use crate::fleetcli;
 use crate::fleetview::{self, FleetView, Key, Link, Machine, Row, State, Target, What, EVERY_MS, HEARTBEAT_MS};
 use crate::keymap::Chord;
 use crate::tabsets::SavedTab;
+use crate::tsfind::{self, Outcome};
+use crate::tsway::Target as TsTarget;
 
 pub(super) struct Kept {
     machine: Option<Machine>,
@@ -26,6 +29,7 @@ impl Win {
     pub(super) fn open_fleet(&mut self) {
         self.conn_view = None;
         self.host_view = None;
+        self.transfers.view = None;
         self.session_view = None;
         self.lesson_view = None;
         self.agent_view = None;
@@ -36,6 +40,7 @@ impl Win {
         self.fleet_view = Some(FleetView::new(machines));
         log::info!("fleet: opened");
         self.fleet_pump();
+        self.found_scan();
         self.full = true;
         self.recompose();
     }
@@ -47,8 +52,129 @@ impl Win {
         self.full = true;
     }
 
-    fn fleet_shown(&self, host: &str) -> bool {
-        self.cfg.ssh_host(host).daemon
+    pub(super) fn fleet_shown(&self, host: &str) -> bool {
+        self.cfg.ssh_host(host).daemon || (self.cfg.tailnet_discover && self.last.found.shows(host))
+    }
+
+    pub(super) fn found_wanted(&self) -> bool {
+        tsfind::wanted(self.cfg.tailnet_discover, self.fleet_view.is_some(), self.session_view.is_some())
+    }
+
+    pub(super) fn found_scan(&mut self) {
+        if self.found_wanted() && self.last.found.start_read() {
+            log::info!("tailnet: reading the device list");
+        }
+    }
+
+    pub(super) fn found_keeps(&self) -> Vec<String> {
+        if self.found_wanted() {
+            self.last.found.keeps()
+        } else {
+            vec![]
+        }
+    }
+
+    fn found_target(&self, host: &str) -> Option<TsTarget> {
+        let addr = self.last.found.addr_text(host);
+        TsTarget::parse(&addr, self.cfg.tailnet.port)
+    }
+
+    pub(super) fn found_link(&mut self, host: &str) {
+        let Some(target) = self.found_target(host) else { return };
+        let k = match self.links.iter().position(|l| l.host == host) {
+            Some(k) => k,
+            None => {
+                self.links.push(Bridge::new(host));
+                self.links.len() - 1
+            }
+        };
+        self.links[k].ts = Some(target);
+        self.links[k].ssh = false;
+    }
+
+    fn found_dial(&mut self, name: &str, target: TsTarget) {
+        self.found_link(name);
+        let Some(k) = self.links.iter().position(|l| l.host == name) else { return };
+        let (proxy, host) = (self.proxy.clone(), name.to_string());
+        self.links[k].start_ts(target, move |gen, r| {
+            let _ = proxy.send_event(UserEvent::Link(host, gen, r));
+        });
+    }
+
+    fn found_harvest(&mut self) -> bool {
+        let mut changed = false;
+        for name in self.last.found.dialing() {
+            let seen = self
+                .links
+                .iter()
+                .find(|l| l.host == name)
+                .map(|l| (l.up().is_some(), matches!(l.state, LinkState::Connecting), l.said.clone()));
+            let outcome = match seen {
+                Some((true, _, _)) => Outcome::Answered,
+                Some((_, true, _)) => continue,
+                Some((_, _, said)) => Outcome::from_said(&said),
+                None => Outcome::NoAnswer("no connection".into()),
+            };
+            if outcome != Outcome::Answered {
+                self.links.retain(|l| l.host != name);
+            }
+            log::info!("tailnet: {name}: {}", outcome.state());
+            changed |= self.last.found.finish(&name, outcome);
+        }
+        changed
+    }
+
+    fn found_start(&mut self) -> bool {
+        let wanted = self.found_wanted();
+        let mut changed = false;
+        for peer in self.last.found.next_batch(wanted) {
+            let up = self.links.iter().find(|l| l.host == peer.name).map(|l| l.up().is_some());
+            let tab = self.tabs.iter().any(|t| t.remote.as_ref().is_some_and(|r| r.host == peer.name));
+            match up {
+                Some(true) => changed |= self.last.found.finish(&peer.name, Outcome::Answered),
+                Some(false) if tab => changed |= self.last.found.finish(&peer.name, Outcome::Busy),
+                _ => {
+                    let target = TsTarget { addr: peer.addr, port: self.cfg.tailnet.port };
+                    self.found_dial(&peer.name, target);
+                }
+            }
+        }
+        changed
+    }
+
+    pub(super) fn found_tick(&mut self, now: Instant) -> Option<Instant> {
+        let wanted = self.found_wanted();
+        let before = self.last.found.shown_hosts();
+        if let Some(text) = self.last.found.poll() {
+            if wanted {
+                let configured: Vec<String> =
+                    self.cfg.ssh_hosts.iter().filter(|(_, s)| s.daemon).map(|(h, _)| h.clone()).collect();
+                let peers = text.as_deref().map(|t| tsfind::without_configured(tsfind::own_peers(t), &configured));
+                let peers = peers.unwrap_or_default();
+                log::info!("tailnet: {} own device(s) to ask", peers.len());
+                self.last.found.me = text.as_deref().map(tsfind::self_name).unwrap_or_default();
+                self.last.found.begin(peers);
+            }
+        }
+        let mut changed = self.found_harvest();
+        changed |= self.found_start();
+        if changed {
+            if let Err(e) = tsfind::save(&self.last.found.entries(now_ms())) {
+                log::warn!("tailnet: the device list not saved: {e}");
+            }
+            let after = self.last.found.shown_hosts();
+            if self.session_view.is_some() {
+                for h in after.iter().filter(|h| !before.contains(h)) {
+                    if let Some(c) = self.link_of(h).and_then(|l| l.up()) {
+                        let _ = c.query(haetty_proto::query::Query::ListConversations { since: 0 });
+                    }
+                }
+            }
+            self.full = true;
+            self.recompose();
+        }
+        let busy = self.last.found.reading() || self.last.found.busy() > 0;
+        busy.then(|| now + Duration::from_millis(100))
     }
 
     fn fleet_up_hosts(&self) -> Vec<String> {
@@ -78,7 +204,13 @@ impl Win {
         let rows = fleetview::rows(&self.fleet_local, &self.tasks, &asks);
         let marks = crate::dispatchstate::load();
         let mut out = vec![Machine::new(None, Link::Local, VERSION, rows)];
-        let hosts: Vec<String> = self.cfg.ssh_hosts.iter().filter(|(_, s)| s.daemon).map(|(h, _)| h.clone()).collect();
+        let mut hosts: Vec<String> =
+            self.cfg.ssh_hosts.iter().filter(|(_, s)| s.daemon).map(|(h, _)| h.clone()).collect();
+        if self.cfg.tailnet_discover {
+            let found = self.last.found.shown_hosts();
+            let new: Vec<String> = found.into_iter().filter(|h| !hosts.contains(h)).collect();
+            hosts.extend(new);
+        }
         for h in &hosts {
             if let Some(m) = self.fleet_connected(h) {
                 out.push(m);
@@ -86,6 +218,11 @@ impl Win {
             }
             let kept = self.fleet_last.entry(h.clone()).or_insert_with(|| Kept::load(h));
             out.push(kept.machine.clone().unwrap_or_else(|| Machine::new(Some(h.clone()), Link::Unknown, 0, vec![])));
+        }
+        if self.cfg.tailnet_discover {
+            let shown: Vec<String> = out.iter().filter_map(|m| m.host.clone()).collect();
+            let lines = self.last.found.unreached_lines();
+            out.extend(lines.into_iter().filter(|(n, _)| !shown.contains(n)).map(|(n, t)| Machine::unreached(&n, t)));
         }
         let mut tabs: BTreeMap<String, Vec<Row>> = BTreeMap::new();
         for t in self.tabs.iter().filter(|t| t.remote.is_none()) {
@@ -271,6 +408,12 @@ impl Win {
     }
 
     pub(super) fn fleet_tick(&mut self, now: Instant) -> Option<Instant> {
+        let found = self.found_tick(now);
+        let fleet = self.fleet_tick_screen(now);
+        [found, fleet].into_iter().flatten().min()
+    }
+
+    fn fleet_tick_screen(&mut self, now: Instant) -> Option<Instant> {
         self.fleet_view.as_ref()?;
         if self.fleet_pump() {
             self.recompose();
@@ -321,10 +464,14 @@ impl Win {
         let Some(v) = self.fleet_view.as_mut() else { return false };
         let plain = !(chord.ctrl || chord.alt || chord.sup || chord.shift);
         let key = if plain { chord.key.as_str() } else { "" };
+        let again = key == "r";
         match v.key(key, area.saturating_sub(4)) {
             Key::Stay => {}
             Key::Close => self.close_fleet(),
             Key::Go(t) => self.fleet_go(t),
+        }
+        if again {
+            self.found_scan();
         }
         self.full = true;
         self.recompose();
@@ -370,7 +517,7 @@ impl Win {
             }
             return;
         };
-        if !self.cfg.ssh_host(&h).daemon {
+        if !self.fleet_shown(&h) {
             let first = self.tabs.iter().position(|x| {
                 x.remote.is_none()
                     && crate::hosts::host_of(&x.spec.program, &x.spec.args).as_deref() == Some(h.as_str())
@@ -402,10 +549,12 @@ impl Win {
                 claude_args: vec![],
                 host: h.clone(),
                 remote_id: s.id.clone(),
-                ts: String::new(),
+                ts: if self.cfg.ssh_host(&h).daemon { String::new() } else { self.last.found.addr_text(&h) },
                 pane: 0,
+                width: None,
+                agent: String::new(),
             };
-            if self.open_saved_remote(&saved) {
+            if self.open_saved_remote(&saved) == super::app_remote::Reopened::Opened {
                 self.close_fleet();
                 self.select(self.tabs.len() - 1);
             } else {
@@ -417,6 +566,9 @@ impl Win {
             self.close_fleet();
             self.select(i);
             return;
+        }
+        if !self.cfg.ssh_host(&h).daemon {
+            self.found_link(&h);
         }
         match self.open_remote(&h, false) {
             Ok(()) => {

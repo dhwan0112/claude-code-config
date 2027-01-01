@@ -165,6 +165,7 @@ if ($MyInvocation.InvocationName -ne '.') {
     if ($c.Count -eq 0) { Write-Host "usage: heavy.ps1 -Label TEXT -- CMD [ARGS] | heavy.ps1 -Status"; exit 2 }
     if (-not $HeavyLabel) { $HeavyLabel = $c -join ' ' }
     Enter-HaettyHeavy $HeavyLabel
+    $rc = 1
     try { & $c[0] @($c | Select-Object -Skip 1); $rc = $LASTEXITCODE } finally { Exit-HaettyHeavy }
     exit $rc
 }

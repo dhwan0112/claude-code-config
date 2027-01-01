@@ -1,12 +1,8 @@
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::Arc;
-#[cfg(windows)]
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use haetty_proto::client::Spawned;
-#[cfg(windows)]
 use haetty_proto::transport::Stream;
 use haetty_proto::wire::SessionInfo;
 use haetty_proto::{Client, Role};
@@ -17,6 +13,7 @@ pub const LOST_LINE: &str = "connection lost · reconnecting";
 pub const PING_EVERY: Duration = Duration::from_secs(15);
 pub const SILENT: Duration = Duration::from_secs(45);
 const STEPS: [u64; 6] = [1, 2, 4, 8, 16, 30];
+pub const STEADY: Duration = Duration::from_secs(10);
 
 pub fn backoff(tries: u32) -> Duration {
     Duration::from_secs(STEPS[(tries as usize).min(STEPS.len() - 1)])
@@ -42,8 +39,8 @@ pub enum Verdict {
 pub fn verdict(text: &str) -> Verdict {
     let t = text.trim();
     let named = [
-        ("Host key verification failed", "the host key is not the known one"),
         ("REMOTE HOST IDENTIFICATION HAS CHANGED", "the host key changed"),
+        ("Host key verification failed", "the host key is not the known one, or not known yet"),
         ("Permission denied", "the login was refused"),
         ("Too many authentication failures", "the login was refused"),
     ];
@@ -73,13 +70,15 @@ pub struct Link {
     pub client: Option<Arc<Client>>,
     pub state: State,
     pub tries: u32,
+    pub quick: u32,
+    pub up_since: Instant,
     pub prompt: String,
     pub open: bool,
     pub gen: u64,
     pub pinged: Instant,
     pub was_up: bool,
     tty: Option<Tty>,
-    pid: Arc<AtomicU32>,
+    attempt: Attempt,
     pub ts: Option<Target>,
     pub trying_ts: bool,
     pub skip_ts: bool,
@@ -98,13 +97,15 @@ impl Link {
             client: None,
             state: State::Lost { next: Instant::now() },
             tries: 0,
+            quick: 0,
+            up_since: Instant::now(),
             prompt: String::new(),
             open: false,
             gen: 0,
             pinged: Instant::now(),
             was_up: false,
             tty: None,
-            pid: Arc::new(AtomicU32::new(0)),
+            attempt: Attempt::default(),
             ts: None,
             trying_ts: false,
             skip_ts: false,
@@ -161,6 +162,10 @@ impl Link {
         self.went == Way::Ts
     }
 
+    pub fn by_view(&self) -> bool {
+        self.up().is_some_and(|c| c.role == Role::View)
+    }
+
     pub fn summary(&self) -> &'static str {
         match &self.state {
             State::Up => "connected",
@@ -182,11 +187,18 @@ impl Link {
     }
 
     pub fn lost(&mut self, now: Instant) {
+        let was_up = matches!(self.state, State::Up);
         self.relay = None;
         self.client = None;
         self.drop_attempt();
+        if was_up && now.saturating_duration_since(self.up_since) >= STEADY {
+            self.quick = 0;
+        }
         if !matches!(self.state, State::Stopped(_)) {
-            self.state = State::Lost { next: now + backoff(self.tries) };
+            self.state = State::Lost { next: now + backoff(self.tries + self.quick) };
+            if was_up {
+                self.quick += 1;
+            }
         }
     }
 
@@ -219,11 +231,13 @@ impl Link {
         self.open = false;
         self.tty = None;
         self.pinged = Instant::now();
+        self.up_since = self.pinged;
     }
 
     pub fn retry_now(&mut self) {
         self.drop_attempt();
         self.tries = 0;
+        self.quick = 0;
         self.state = State::Lost { next: Instant::now() };
     }
 
@@ -236,10 +250,15 @@ impl Link {
             tty.0.end();
         }
         self.tty = None;
-        let pid = self.pid.swap(0, Ordering::SeqCst);
-        if pid != 0 && self.client.is_none() {
-            end_pid(pid);
+        let attempt = std::mem::take(&mut self.attempt);
+        if self.client.is_none() {
+            attempt.end();
         }
+    }
+
+    pub fn lost_text(&self, now: Instant) -> String {
+        let wait = self.next().map_or(Duration::ZERO, |next| next.saturating_duration_since(now));
+        format!("connection lost, the next try in {} s", wait.as_secs())
     }
 
     pub fn due(&self, now: Instant) -> bool {
@@ -269,10 +288,9 @@ impl Link {
         #[cfg(windows)]
         let mut prepared = with_tty(cmd, gen, said, &self.console);
         self.tty = prepared.tty.take();
-        self.pid = Arc::new(AtomicU32::new(0));
-        let pid = self.pid.clone();
+        let attempt = self.attempt.clone();
         let spawned = std::thread::Builder::new().name("haetty-link".into()).spawn(move || {
-            let r = connect(prepared, &pid);
+            let r = connect(prepared, &attempt);
             done(gen, Connected(r));
         });
         if let Err(e) = spawned {
@@ -316,26 +334,31 @@ impl Drop for Link {
     }
 }
 
-fn connect(prepared: Prepared, pid: &AtomicU32) -> Result<(Client, Vec<SessionInfo>), String> {
+#[derive(Clone, Default)]
+struct Attempt(Arc<Mutex<Option<Stream>>>);
+
+impl Attempt {
+    fn held(&self) -> std::sync::MutexGuard<'_, Option<Stream>> {
+        self.0.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    fn end(self) {
+        let Some(stream) = self.held().take() else { return };
+        let ended = std::thread::Builder::new().name("haetty-link-end".into()).spawn(move || stream.shutdown());
+        if let Err(e) = ended {
+            log::warn!("remote: an attempt's ssh is left to end by itself: {e}");
+        }
+    }
+}
+
+fn connect(prepared: Prepared, attempt: &Attempt) -> Result<(Client, Vec<SessionInfo>), String> {
     let sp = prepared.start().map_err(|e| format!("ssh: {e}"))?;
-    pid.store(sp.stream.child_pid().unwrap_or(0), Ordering::SeqCst);
+    *attempt.held() = Some(sp.stream.try_clone().map_err(|e| e.to_string())?);
     let stream = sp.stream.try_clone().map_err(|e| e.to_string())?;
     let client = Client::over(stream, Role::Control, "gui").map_err(|e| sp.why(e).to_string())?;
     let live = client.list_sessions().map_err(|e| e.to_string())?;
     Ok((client, live))
 }
-
-#[cfg(unix)]
-fn end_pid(pid: u32) {
-    if let Ok(p) = i32::try_from(pid) {
-        unsafe {
-            libc::kill(p, libc::SIGTERM);
-        }
-    }
-}
-
-#[cfg(windows)]
-fn end_pid(_pid: u32) {}
 
 #[cfg(unix)]
 struct Tty(std::fs::File);
@@ -737,7 +760,15 @@ mod tests {
 
     #[test]
     fn refusals_that_will_not_change_stop_the_retries() {
-        assert_eq!(verdict("Host key verification failed."), Verdict::Stop("the host key is not the known one".into()));
+        assert_eq!(
+            verdict("@ WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED! @\r\nHost key verification failed.\r\n"),
+            Verdict::Stop("the host key changed".into()),
+            "ssh prints both lines for a changed key"
+        );
+        assert_eq!(
+            verdict("Host key verification failed."),
+            Verdict::Stop("the host key is not the known one, or not known yet".into())
+        );
         assert_eq!(verdict("user@h: Permission denied (publickey)."), Verdict::Stop("the login was refused".into()));
         let v = "remote haetty 0.7.1 (protocol 24), here 0.8.0 (protocol 25)";
         assert_eq!(verdict(v), Verdict::Stop(v.into()));
@@ -833,7 +864,10 @@ mod tests {
         l.prompt.clear();
         assert_eq!(l.line().as_deref(), Some(LOST_LINE));
         l.failed("Host key verification failed.", Instant::now());
-        assert_eq!(l.line().as_deref(), Some("pauli: the host key is not the known one · Enter to retry"));
+        assert_eq!(
+            l.line().as_deref(),
+            Some("pauli: the host key is not the known one, or not known yet · Enter to retry")
+        );
         assert!(!l.due(Instant::now() + Duration::from_secs(3600)));
         l.retry_now();
         assert!(l.due(Instant::now()));
@@ -841,6 +875,196 @@ mod tests {
         assert_eq!(l.tries, 1);
         assert!(!l.due(Instant::now()));
         assert!(l.due(Instant::now() + Duration::from_secs(2)));
+    }
+
+    fn fake_client() -> Client {
+        let mut welcome = Vec::new();
+        haetty_proto::wire::write_msg(
+            &mut welcome,
+            &haetty_proto::DaemonMsg::Welcome { version: haetty_proto::wire::VERSION, daemon_pid: 1 },
+        )
+        .unwrap();
+        let stream = haetty_proto::transport::Stream::pipes(std::io::Cursor::new(welcome), std::io::sink());
+        Client::over(stream, Role::Control, "test").unwrap()
+    }
+
+    fn up_link(host: &str) -> Link {
+        let mut l = Link::new(host);
+        l.trying_ts = true;
+        l.connected(fake_client());
+        l
+    }
+
+    fn held_by(link: &Link) -> (Stream, std::sync::mpsc::Receiver<&'static str>) {
+        let (tell, told) = std::sync::mpsc::channel();
+        let ssh = Stream::program(std::io::empty(), std::io::sink(), 4242, move || tell.send("ended").unwrap());
+        *link.attempt.held() = Some(ssh.try_clone().unwrap());
+        (ssh, told)
+    }
+
+    const HEARD: Duration = Duration::from_secs(30);
+
+    #[test]
+    fn an_attempt_given_up_ends_its_ssh_through_the_process_it_holds() {
+        let mut link = Link::new("kim@pauli");
+        let (ssh, told) = held_by(&link);
+        assert!(told.try_recv().is_err());
+        link.retry_now();
+        assert_eq!(told.recv_timeout(HEARD), Ok("ended"));
+        assert!(link.attempt.held().is_none());
+        drop(ssh);
+        assert!(told.recv_timeout(HEARD).is_err(), "once");
+    }
+
+    #[test]
+    fn an_ssh_that_was_ended_with_its_attempt_is_not_ended_again_by_the_failure() {
+        let mut link = Link::new("kim@pauli");
+        let (ssh, told) = held_by(&link);
+        ssh.shutdown();
+        assert_eq!(told.try_recv(), Ok("ended"));
+        link.failed("ssh: connect to host pauli port 22: Connection refused", Instant::now());
+        drop(ssh);
+        assert!(told.recv_timeout(HEARD).is_err(), "the ended process is let go and nothing is ended by its number");
+    }
+
+    #[test]
+    fn a_connection_s_ssh_is_ended_when_it_is_lost_and_not_when_only_the_attempt_is_dropped() {
+        let mut link = up_link("kim@pauli");
+        let (ssh, told) = held_by(&link);
+        link.drop_attempt();
+        assert!(told.recv_timeout(Duration::from_millis(200)).is_err(), "the connection goes on");
+        *link.attempt.held() = Some(ssh.try_clone().unwrap());
+        link.lost(Instant::now());
+        assert_eq!(told.recv_timeout(HEARD), Ok("ended"));
+    }
+
+    fn secs(n: u64) -> Duration {
+        Duration::from_secs(n)
+    }
+
+    #[test]
+    fn a_link_that_drops_waits_one_second_and_each_failed_try_doubles_the_wait_up_to_thirty() {
+        let t0 = Instant::now();
+        let mut l = up_link("kim@pauli.tail1.ts.net");
+        assert!(matches!(l.state, State::Up) && l.tries == 0 && l.was_up);
+        l.lost(t0);
+        assert!(l.client.is_none());
+        assert_eq!(l.next(), Some(t0 + secs(1)));
+        assert!(!l.due(t0) && !l.due(t0 + secs(1) - Duration::from_nanos(1)) && l.due(t0 + secs(1)));
+        assert_eq!(l.line().as_deref(), Some(LOST_LINE));
+        let mut clock = t0 + secs(1);
+        for wait in [2, 4, 8, 16, 30, 30, 30] {
+            l.failed("no answer from pauli on the tailnet (connection refused)", clock);
+            assert_eq!(l.next(), Some(clock + secs(wait)), "after {} failure(s)", l.tries);
+            assert!(!l.due(clock + secs(wait) - Duration::from_nanos(1)));
+            assert_eq!(l.line().as_deref(), Some(LOST_LINE), "a link that was up keeps saying it reconnects");
+            clock += secs(wait);
+            assert!(l.due(clock));
+        }
+    }
+
+    #[test]
+    fn a_daemon_that_welcomes_and_closes_at_once_is_tried_on_the_back_off_until_a_link_stays_up_ten_seconds() {
+        let mut l = up_link("kim@pauli.tail1.ts.net");
+        for wait in [1, 2, 4, 8, 16, 30, 30] {
+            let now = Instant::now();
+            l.lost(now);
+            assert_eq!(l.next(), Some(now + secs(wait)), "a drop right after the welcome waits {wait} s");
+            l.connected(fake_client());
+        }
+        let later = Instant::now() + secs(10);
+        l.lost(later);
+        assert_eq!(l.next(), Some(later + secs(1)), "a link that stayed up 10 s starts the back off over");
+        l.connected(fake_client());
+        let now = Instant::now();
+        l.lost(now);
+        assert_eq!(l.next(), Some(now + secs(2)));
+        l.retry_now();
+        l.connected(fake_client());
+        let now = Instant::now();
+        l.lost(now);
+        assert_eq!(l.next(), Some(now + secs(1)), "Enter starts the back off over");
+    }
+
+    #[test]
+    fn the_log_of_a_lost_link_names_the_wait_that_was_set() {
+        let mut l = up_link("kim@pauli.tail1.ts.net");
+        for wait in [1, 2, 4, 8, 16, 30, 30] {
+            let now = Instant::now();
+            l.lost(now);
+            assert_eq!(l.next(), Some(now + secs(wait)));
+            assert_eq!(l.lost_text(now), format!("connection lost, the next try in {wait} s"));
+            l.connected(fake_client());
+        }
+    }
+
+    #[test]
+    fn a_host_that_keeps_refusing_with_a_retryable_reason_is_tried_on_the_back_off_and_not_in_a_storm() {
+        let mut l = Link::new("kim@pauli.tail1.ts.net");
+        let t0 = Instant::now();
+        l.trying_ts = true;
+        let mut tried = vec![];
+        for s in 0..=600u64 {
+            let now = t0 + secs(s);
+            if l.due(now) {
+                tried.push(s);
+                l.failed("refused by pauli: whois failed", now);
+            }
+        }
+        let mut want = vec![0, 2, 6, 14, 30];
+        want.extend((60..=600).step_by(30));
+        assert_eq!(tried, want);
+        assert_eq!(l.line().as_deref(), Some("refused by pauli: whois failed · retrying"));
+    }
+
+    #[test]
+    fn a_host_that_denies_after_the_drop_stops_the_tries_until_enter() {
+        let t0 = Instant::now();
+        let mut l = up_link("kim@pauli.tail1.ts.net");
+        l.lost(t0);
+        assert_eq!(l.line().as_deref(), Some(LOST_LINE));
+        l.failed("refused by pauli: not allowed", t0 + secs(1));
+        assert!(matches!(l.state, State::Stopped(_)));
+        assert_eq!(l.next(), None);
+        for s in [1, 2, 60, 3600, 86_400] {
+            assert!(!l.due(t0 + secs(s)), "{s} s after the refusal");
+        }
+        assert_eq!(l.line().as_deref(), Some("refused by pauli: not allowed · Enter to retry"));
+        l.lost(t0 + secs(5));
+        assert!(matches!(l.state, State::Stopped(_)), "a late drop report does not restart the tries");
+        l.retry_now();
+        assert!(l.due(Instant::now()) && l.tries == 0);
+    }
+
+    #[test]
+    fn a_link_that_comes_back_starts_the_back_off_over_and_no_longer_says_it_reconnects() {
+        let t0 = Instant::now();
+        let mut l = up_link("kim@pauli.tail1.ts.net");
+        l.lost(t0);
+        for _ in 0..4 {
+            l.failed("no answer from pauli on the tailnet (timed out)", t0);
+        }
+        assert_eq!(l.tries, 4);
+        l.connected(fake_client());
+        assert!(matches!(l.state, State::Up) && l.tries == 0 && l.line().is_none() && l.by_ts());
+        l.lost(t0 + secs(100));
+        assert_eq!(l.next(), Some(t0 + secs(101)));
+    }
+
+    #[test]
+    fn a_link_that_hears_nothing_is_lost_after_forty_five_seconds_and_is_pinged_every_fifteen() {
+        let mut l = up_link("kim@pauli.tail1.ts.net");
+        let heard = l.client.as_ref().unwrap().heard();
+        let pinged = l.pinged;
+        assert!(!l.tick(heard + secs(1)));
+        assert_eq!(l.pinged, pinged, "no ping before fifteen seconds");
+        assert!(!l.tick(pinged + PING_EVERY));
+        assert_eq!(l.pinged, pinged + PING_EVERY);
+        assert!(!l.tick(heard + SILENT));
+        assert!(l.tick(heard + SILENT + Duration::from_nanos(1)));
+        l.lost(heard + SILENT);
+        assert!(!l.tick(heard + secs(3600)), "a lost link is not reported again");
+        assert_eq!(l.next(), Some(heard + SILENT + secs(1)));
     }
 
     #[cfg(windows)]
@@ -891,6 +1115,13 @@ mod tests {
                     std::thread::sleep(Duration::from_millis(5));
                 }
                 true
+            }
+
+            fn outcome_within(&self, seconds: u64) -> (u64, Connected) {
+                self.outcome.recv_timeout(Duration::from_secs(seconds)).unwrap_or_else(|e| {
+                    let alive = haetty_testkit::platform::started_by(std::process::id());
+                    panic!("an outcome: {e} after {seconds} s; one of these may hold the attempt's pipes: {alive:?}")
+                })
             }
 
             fn shown_on(&self, link: &mut Link) {
@@ -947,8 +1178,8 @@ mod tests {
             fn of(link: &Link) -> Program {
                 let end = Instant::now() + Duration::from_secs(20);
                 loop {
-                    let pid = link.pid.load(Ordering::SeqCst);
-                    if pid != 0 {
+                    let pid = link.attempt.held().as_ref().and_then(|stream| stream.child_pid());
+                    if let Some(pid) = pid {
                         let process = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, 0, pid) };
                         assert!(!process.is_null(), "the attempt's program {pid} runs");
                         return Program { pid, process };
@@ -1074,7 +1305,7 @@ mod tests {
                 assert!(link.asks() && link.line() == Some(format!("fake: {}", question(2))), "host {k}");
                 assert!(told.outcome.try_recv().is_err(), "host {k}: and the attempt goes on");
                 typed(&link, SECRET);
-                let (gen, connected) = told.outcome.recv_timeout(Duration::from_secs(30)).expect("an outcome");
+                let (gen, connected) = told.outcome_within(30);
                 assert_eq!(gen, link.gen);
                 let (client, sessions) = connected.0.unwrap_or_else(|e| panic!("host {k}: no login: {e}"));
                 assert!(sessions.is_empty());
@@ -1114,15 +1345,15 @@ mod tests {
                 use std::os::windows::process::CommandExt;
                 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
                 let file = Path::new(env!("CARGO_MANIFEST_DIR")).join(r"..\..\scripts\e2e\windows\link-sshd.ps1");
-                let started = Command::new("pwsh")
+                let mut starting = Command::new("pwsh");
+                starting
                     .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
                     .arg(&file)
                     .stdin(Stdio::piped())
                     .stdout(Stdio::piped())
                     .stderr(Stdio::null())
-                    .creation_flags(CREATE_NO_WINDOW)
-                    .spawn();
-                let mut script = match started {
+                    .creation_flags(CREATE_NO_WINDOW);
+                let mut script = match haetty_core::SpawnSerial::spawn_serial(&mut starting) {
                     Ok(script) => script,
                     Err(e) => {
                         println!("SKIP the real ssh.exe: no pwsh to start the test sshd with ({e})");
@@ -1260,7 +1491,7 @@ mod tests {
                 assert!(link.line().is_some_and(|l| l.contains("Enter passphrase for key")), "host {k}");
                 println!("REAL host {k}: a wrong passphrase: the question waits again");
                 typed(&link, passphrase);
-                let (_, connected) = told.outcome.recv_timeout(Duration::from_secs(60)).expect("an outcome");
+                let (_, connected) = told.outcome_within(60);
                 let (client, _) = connected.0.unwrap_or_else(|e| panic!("host {k}: no login: {e}"));
                 link.connected(client);
                 assert!(link.up().is_some_and(|c| c.list_sessions().is_ok()), "host {k}");
@@ -1280,7 +1511,7 @@ mod tests {
                     told_before = told.lines.lock().unwrap().len();
                     typed(&link, "not the passphrase");
                 }
-                let (_, connected) = told.outcome.recv_timeout(Duration::from_secs(60)).expect("an outcome");
+                let (_, connected) = told.outcome_within(60);
                 let why = connected.0.err().expect("three wrong passphrases log in nowhere");
                 assert!(why.contains("Permission denied"), "host {k}: ssh's last words are kept");
                 link.failed(&why, Instant::now());
@@ -1316,7 +1547,7 @@ mod tests {
                 let program = Program::of(&link);
                 link.answer(&key_bytes("c", Some("c"), true).unwrap());
                 assert!(program.gone_within(Duration::from_secs(10)), "host {k}: Ctrl+C ended the program");
-                let (_, connected) = told.outcome.recv_timeout(Duration::from_secs(30)).expect("an outcome");
+                let (_, connected) = told.outcome_within(30);
                 link.failed(&connected.0.err().expect("no login"), Instant::now());
                 assert!(matches!(link.state, State::Lost { .. }), "host {k}: {:?}", link.state);
                 assert_eq!(link.tries, 1, "host {k}: the next try comes by itself");
@@ -1329,7 +1560,7 @@ mod tests {
                     told.shown_on(&mut link);
                     typed(&link, "not it");
                 }
-                let (_, connected) = told.outcome.recv_timeout(Duration::from_secs(30)).expect("an outcome");
+                let (_, connected) = told.outcome_within(30);
                 let why = connected.0.err().expect("no login");
                 assert!(why.contains("Permission denied"), "host {k}: ssh's last words are kept: {why}");
                 told.shown_on(&mut link);
@@ -1357,7 +1588,7 @@ mod tests {
                 println!("host {k}: given up in {returned:?}, its program gone {:?} after that", given_up.elapsed());
                 assert!(returned < Duration::from_millis(500), "host {k}: giving up does not wait: {returned:?}");
                 assert!(matches!(link.state, State::Lost { .. }) && link.line().as_deref() == Some("fake: connecting"));
-                let (gen, connected) = told.outcome.recv_timeout(Duration::from_secs(30)).expect("an outcome");
+                let (gen, connected) = told.outcome_within(30);
                 assert!(
                     gen != link.gen && connected.0.is_err(),
                     "host {k}: the old attempt's outcome is not this one's"
@@ -1431,12 +1662,15 @@ mod tests {
             let dir = haetty_testkit::run_dir("link-hundred");
             fake::asking(&dir.join("ssh.exe"));
             let name = "bridges::tests::on_a_console::starts_and_gives_up_a_hundred_attempts";
-            let out = Command::new(std::env::current_exe().unwrap())
+            let mut alone = Command::new(std::env::current_exe().unwrap());
+            alone
                 .args(["--exact", name, "--nocapture"])
                 .env(ALONE, &dir)
                 .stdin(Stdio::null())
-                .output()
-                .unwrap();
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped());
+            let started = haetty_core::SpawnSerial::spawn_serial(&mut alone).unwrap();
+            let out = started.wait_with_output().unwrap();
             let said = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
             assert!(out.status.success(), "{said}");
             let rows: Vec<&str> = said.lines().filter(|l| l.contains("100 attempts")).collect();

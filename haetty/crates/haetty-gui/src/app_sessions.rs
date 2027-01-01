@@ -4,7 +4,7 @@ use crate::sessionview::{self, Item, Place, SessionView};
 use crate::ui::Palette;
 use haetty_cc::convo::{Index, Marks, Refresh};
 use haetty_proto::wire::{EditMeta, EditView, Secret, SnapStatus};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 impl Win {
     fn tab_looks(&self, live: &[haetty_proto::SessionInfo], host: Option<&str>) -> Vec<TabLook> {
@@ -26,11 +26,7 @@ impl Win {
                     unintegrated: t.exited.is_none()
                         && t.claude.is_none()
                         && !haetty_cc::settings::is_claude(&t.spec.program)
-                        && live
-                            .iter()
-                            .find(|s| s.id == t.session.id)
-                            .and_then(|s| s.pid)
-                            .is_some_and(crate::fgproc::claude_in_foreground),
+                        && self.tab_unintegrated(t, live),
                 }
             })
             .collect()
@@ -70,8 +66,11 @@ impl Win {
         self.proc_view = None;
         self.fleet_view = None;
         self.host_view = None;
+        self.transfers.view = None;
         self.sidebar_focus = false;
         self.read_sessions();
+        self.found_scan();
+        self.fg_scan(Instant::now());
         self.full = true;
         self.recompose();
     }
@@ -124,7 +123,7 @@ impl Win {
         }
     }
 
-    fn sessions_again(&mut self) {
+    pub(super) fn sessions_again(&mut self) {
         let items = self.session_items(&self.sessions_index.clone());
         if let Some(v) = self.session_view.as_mut() {
             v.set_items(items);
@@ -141,6 +140,12 @@ impl Win {
         let area = self.grid.rows.saturating_sub(self.top() + self.status_rows()) as usize;
         let Some(v) = self.session_view.as_mut() else { return false };
         v.note = None;
+        if chord.shift && !v.typing && chord.key == "r" && !(chord.ctrl || chord.alt || chord.sup) {
+            self.found_scan();
+            self.full = true;
+            self.recompose();
+            return true;
+        }
         let key = match text {
             Some(t @ ("/" | ".")) if !v.typing => t.to_string(),
             _ => chord.key.clone(),
@@ -202,10 +207,12 @@ impl Win {
                     claude_args: vec![],
                     host: host.to_string(),
                     remote_id: sid.clone(),
-                    ts: String::new(),
+                    ts: if self.cfg.ssh_host(host).daemon { String::new() } else { self.last.found.addr_text(host) },
                     pane: 0,
+                    width: None,
+                    agent: String::new(),
                 };
-                if self.open_saved_remote(&t) {
+                if self.open_saved_remote(&t) == super::app_remote::Reopened::Opened {
                     Ok(())
                 } else {
                     Err("not attached (log)".into())
@@ -288,6 +295,8 @@ impl Win {
             remote_id: String::new(),
             ts: String::new(),
             pane: 0,
+            width: None,
+            agent: String::new(),
         }
     }
 

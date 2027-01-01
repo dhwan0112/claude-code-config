@@ -15,7 +15,23 @@ pub fn daemon() -> i32 {
         let h = crate::config::reread(&[]).0.ssh_host(host);
         haetty_daemon::HostPolicy { mode: h.messages, bypass: h.messages_bypass }
     });
-    match haetty_daemon::run_full(cfg, Some(settings), Some(policy)) {
+    let events: haetty_daemon::opencode::Provider = Box::new(|| {
+        let c = crate::config::reread(&[]).0;
+        haetty_daemon::opencode::Settings { on: c.opencode.on && c.programs, ..c.opencode }
+    });
+    let seen = std::sync::Mutex::new(None::<(std::time::Instant, bool)>);
+    let gate: haetty_daemon::ProgramsGate = Box::new(move || {
+        let Ok(mut seen) = seen.lock() else { return false };
+        match *seen {
+            Some((at, on)) if at.elapsed() < std::time::Duration::from_secs(2) => on,
+            _ => {
+                let on = crate::config::programs_on();
+                *seen = Some((std::time::Instant::now(), on));
+                on
+            }
+        }
+    });
+    match haetty_daemon::run_gated(cfg, Some(settings), Some(policy), Some(events), Some(gate)) {
         Ok(()) => 0,
         Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => {
             log::info!("daemon: {e}; exiting");
@@ -534,6 +550,7 @@ mod tests {
             scrollback: 0,
             messages: Default::default(),
             pty: "unix-pty".into(),
+            program_mark: None,
         };
         let j = status_json(7, std::slice::from_ref(&s));
         assert!(j.starts_with(r#"{"daemon_pid":7,"sessions":[{"id":"x-1","title":"✳ Claude Code","cwd":"/tmp/p","state":"exited","exit_code":3,"#), "{j}");
@@ -596,6 +613,7 @@ mod tests {
 
             messages: Default::default(),
             pty: String::new(),
+            program_mark: None,
         };
         let j = workers_json(&[t], &[s]);
         assert!(j.starts_with(r#"[{"id":"t1","title":"Fix \"it\"","repository":"/r""#), "{j}");

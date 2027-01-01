@@ -236,13 +236,21 @@ pub fn dispatch(
     let path = dispatchstate::file();
     let mut state = dispatchstate::load_noting(&path, &mut |m| eprintln!("haetty dispatch: {m}"));
     let mut ops = vec![];
-    let out = run(&plan, &cfg, &mut state, &mut ops, &mut real_runner, start);
-    finish(&path, dry_run, &ops);
-    out
+    let (text, code) = run(&plan, &cfg, &mut state, &mut ops, &mut real_runner, start);
+    match dispatchstate::not_saved(&path, &finish(&path, dry_run, &ops)) {
+        Some(why) => {
+            eprintln!("haetty dispatch: {why}");
+            (text, code.max(1))
+        }
+        None => (text, code),
+    }
 }
 
-pub fn finish(path: &std::path::Path, dry_run: bool, ops: &[Op]) -> bool {
-    !dry_run && !ops.is_empty() && dispatchstate::commit_at(path, ops)
+pub fn finish(path: &std::path::Path, dry_run: bool, ops: &[Op]) -> dispatchstate::Saved {
+    if dry_run || ops.is_empty() {
+        return dispatchstate::Saved::Unchanged;
+    }
+    dispatchstate::apply_at(path, ops)
 }
 
 #[cfg(test)]
@@ -259,7 +267,7 @@ mod tests {
     }
 
     fn answer(code: i32, out: &str, err: &str) -> Answer {
-        Answer { code, out: out.into(), err: err.into() }
+        Answer { code, out: out.into(), err: err.into(), unasked: false }
     }
 
     const SELF: &str = r#"{"self":true,"version":"x","load1":0.5,"cpus":4,"mem_available":8589934592,"workers":[{"task":"t1","state":"running","seen":"alive"},{"task":"t0","state":"verified","seen":"alive"}]}"#;
@@ -504,10 +512,21 @@ mod tests {
         let dir = haetty_testkit::run_dir("dispatch-dry-run-writes-nothing");
         let path = dir.join("dispatch.json");
         assert!(!ops.is_empty(), "the judging is in the list");
-        assert!(!finish(&path, true, &ops));
+        assert_eq!(finish(&path, true, &ops), dispatchstate::Saved::Unchanged);
         assert!(!path.exists(), "a dry run leaves no file");
-        assert!(finish(&path, false, &[Op::Started { host: "p".into(), task: "t1".into(), now: 1 }]));
+        assert_eq!(
+            finish(&path, false, &[Op::Started { host: "p".into(), task: "t1".into(), now: 1 }]),
+            dispatchstate::Saved::Yes
+        );
         assert!(path.exists());
+        std::fs::write(path.with_extension("lock"), format!("{}\n", std::process::id())).unwrap();
+        let busy = finish(&path, false, &[Op::Started { host: "p".into(), task: "t2".into(), now: 2 }]);
+        assert_eq!(busy, dispatchstate::Saved::Busy, "a live holder keeps the lock for the whole wait");
+        let why = dispatchstate::not_saved(&path, &busy).unwrap_or_default();
+        assert!(
+            why.starts_with("the dispatch marks were not saved: ") && why.ends_with("is busy (try again)"),
+            "{why}"
+        );
         haetty_testkit::remove_dir_all(&dir);
     }
 
@@ -649,7 +668,10 @@ mod tests {
             run(&plan(&n, true, None, 100), &cfg, &mut state, &mut ops, &mut runner, &mut nothing_starts);
         assert_eq!(code, 1, "{text}");
         assert!(state.mark_text("pauli").is_some(), "this dispatch saw the mark in its own copy");
-        assert!(finish(&path, false, &ops) || ops.iter().all(|o| matches!(o, Op::Judged { .. })));
+        assert!(
+            finish(&path, false, &ops) == dispatchstate::Saved::Yes
+                || ops.iter().all(|o| matches!(o, Op::Judged { .. }))
+        );
         assert_eq!(dispatchstate::load_at(&path).mark_text("pauli"), None);
         haetty_testkit::remove_dir_all(&dir);
     }
@@ -697,8 +719,10 @@ mod tests {
     #[test]
     fn a_runner_that_hangs_is_given_up_through_the_real_limit_and_reads_as_one_reason() {
         let mut run_hang = |h: &str, _c: &str| {
-            let mut c = std::process::Command::new("sh");
-            c.arg("-c").arg("sleep 5").stdin(std::process::Stdio::null());
+            let (program, args) =
+                if cfg!(windows) { ("ping", ["-n", "6", "127.0.0.1"].as_slice()) } else { ("sleep", ["5"].as_slice()) };
+            let mut c = std::process::Command::new(program);
+            c.args(args).stdin(std::process::Stdio::null());
             c.stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
             crate::remote_install::run_limited(c, h, None, std::time::Duration::from_millis(200))
         };

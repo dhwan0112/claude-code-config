@@ -1,6 +1,7 @@
 param([Parameter(Mandatory = $true)][string]$Exe)
 $env:HAETTY_E2E_QUIET = "1"
 . (Join-Path $PSScriptRoot "lib.ps1")
+. (Join-Path $PSScriptRoot "own.ps1")
 $Exe = (Resolve-Path -LiteralPath $Exe).ProviderPath
 $W = New-HaettyRun "startfolder" -NoDesktop
 if (-not $W) { throw "start-folder.ps1: no run folder (lib.ps1 failed)" }
@@ -39,7 +40,7 @@ function First-Folder([string]$Case, [bool]$Terminal, [string]$Cwd, [string]$Con
     $script:N++
     $out = "$W\pwd-$($script:N).txt"
     [IO.File]::WriteAllText("$W\cfg\config", $Config, (New-Object Text.UTF8Encoding $false))
-    $words = @($Exe, "--cols", "90", "--rows", "20") + (Engine-Args) + $Extra
+    $words = @($Exe, "--notifications", "false", "--cols", "90", "--rows", "20") + (Engine-Args) + $Extra
     if ($Restore) {
         $tab = (@("saved", "$W\other", "cmd.exe", (@("/d", "/k", "cd", ">", $out) -join [char]0x1f), "", "1", "", "", "", "", "") | ForEach-Object { $_ -replace '\\', '\\' }) -join "`t"
         [IO.File]::WriteAllText("$W\state\tabs\last.tsv", "# start-folder.ps1`n$tab`n", (New-Object Text.UTF8Encoding $false))
@@ -49,17 +50,17 @@ function First-Folder([string]$Case, [bool]$Terminal, [string]$Cwd, [string]$Con
     }
     $pidFile = "$W\gui-$($script:N).pid"
     $flags = if ($Terminal) { 0x08000000 } else { 0x8 }
-    $launcher = [QuietDesk]::Start((Quiet-Line @("$W\bin\launch.exe", (Quiet-Desktop), $Cwd, $pidFile, (Quiet-Line $words))), $Cwd, $null, $flags)
+    $launcher = Hold-Process ([QuietDesk]::Start((Quiet-Line @("$W\bin\launch.exe", (Quiet-Desktop), $Cwd, $pidFile, (Quiet-Line $words))), $Cwd, $null, $flags)) -Path "$W\bin\launch.exe"
     $got = $null
     for ($i = 0; $i -lt 80; $i++) {
         Start-Sleep -Milliseconds 250
-        if (-not $script:Gui -and (Test-Path $pidFile)) { $script:Gui = Get-Process -Id ([int](Get-Content -Raw $pidFile)) -ErrorAction SilentlyContinue }
+        if (-not $script:Gui -and (Test-Path $pidFile)) { $script:Gui = Hold-Process ([int](Get-Content -Raw $pidFile)) -Path $Exe }
         if (Test-Path $out) { $got = (Get-Content -Raw $out -ErrorAction SilentlyContinue); if ($got) { $got = $got.Trim(); break } }
     }
     if (-not $got) { Write-Host "DIAG ${Case}: $(@(Select-String -LiteralPath "$W\gui.log" -Pattern 'tab set|restor|reopen|skip|last\.tsv|previous' -ErrorAction SilentlyContinue | Select-Object -Last 8 | ForEach-Object { $_.Line -replace [regex]::Escape($W), '<run>' }) -join ' | ')" }
     Stop-Gui
     $script:Gui = $null
-    Stop-Process -Id $launcher -ErrorAction SilentlyContinue
+    Stop-Held $launcher
     $got
 }
 function Same([string]$A, [string]$B) { $A -and $B -and ($A.TrimEnd('\') -ieq $B.TrimEnd('\')) }
@@ -74,3 +75,4 @@ Check "start-folder = home written in the file wins over a terminal start" (Firs
 Check "--start-folder launch wins over a shortcut-like start" (First-Folder "e" $false "$W\launch" "" @("--start-folder", "launch")) "$W\launch"
 Check "a restored tab reopens in its own folder, from a terminal too" (First-Folder "f" $true "$W\launch" "" -Restore) "$W\other"
 Total "start-folder (Windows)"
+exit (Get-HaettyFailed)

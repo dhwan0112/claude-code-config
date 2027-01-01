@@ -65,7 +65,8 @@ fn side(base: &Path, name: &'static str) -> Side {
     let repo = std::fs::canonicalize(&repo).unwrap();
     std::fs::create_dir_all(dir.join("claude")).unwrap();
     write(&dir.join("conf").join("config"), &format!("git-repos = {}\n", repo.display()));
-    let ep = endpoint(&dir, &format!("rg-{name}"));
+    let run = base.file_name().unwrap().to_string_lossy();
+    let ep = endpoint(&dir, &format!("{run}-{name}"));
     Side { name, dir, repo, ep }
 }
 

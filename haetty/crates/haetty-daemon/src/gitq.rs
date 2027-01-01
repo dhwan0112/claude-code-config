@@ -24,6 +24,7 @@ const MAX_DIR: usize = 4096;
 const TIME: Duration = Duration::from_secs(3);
 const GUARD: [&str; 2] = ["-c", "core.fsmonitor=false"];
 const NOT_LISTED: &str = "not a listed repository";
+const OUT_OF_TIME: &str = "time limit";
 const NEEDS_CONTROL: &str = "needs the control role";
 const KEYS: [&str; 2] = ["git-repos", "mcp-task-repos"];
 
@@ -31,7 +32,16 @@ const KEYS: [&str; 2] = ["git-repos", "mcp-task-repos"];
 pub struct Listed {
     pub tops: Vec<PathBuf>,
     pub worktree_of: HashMap<PathBuf, PathBuf>,
+    pub cut: bool,
 }
+
+#[derive(Clone, Copy)]
+struct Waits {
+    list: Duration,
+    git: Duration,
+}
+
+const WAITS: Waits = Waits { list: EXPAND_BUDGET, git: TIME };
 
 pub fn config_list(text: &str, key: &str) -> Vec<String> {
     let mut found = vec![];
@@ -105,7 +115,7 @@ fn base(state_dir: &Path, config_dir: &Path, session_folders: &[String]) -> List
     out
 }
 
-type Paths = (Instant, Vec<Option<String>>);
+type Paths = (Instant, Option<Vec<Option<String>>>);
 
 #[derive(Default)]
 pub struct Cache {
@@ -119,30 +129,30 @@ impl Cache {
         self.runs.load(Ordering::Relaxed)
     }
 
-    fn worktree_paths(&self, top: &Path) -> Vec<Option<String>> {
+    fn worktree_paths(&self, top: &Path, wait: Duration) -> Result<Vec<Option<String>>, String> {
         let now = Instant::now();
         let fresh = {
             let g = self.worktrees.lock().unwrap_or_else(|p| p.into_inner());
             g.get(top).filter(|(at, _)| now.duration_since(*at) < LISTED_FOR).map(|(_, v)| v.clone())
         };
         if let Some(v) = fresh {
-            return v;
+            return v.ok_or_else(|| OUT_OF_TIME.into());
         }
         self.runs.fetch_add(1, Ordering::Relaxed);
-        let found: Vec<Option<String>> = match run(top, &gitargs::WORKTREES) {
-            Ok(out) => out
-                .split(|&b| b == b'\n')
-                .filter_map(|l| l.strip_prefix(b"worktree "))
-                .map(|p| std::str::from_utf8(p).ok().map(str::to_string))
-                .collect(),
-            Err(_) => vec![],
+        let (at, found) = match run_for(top, &gitargs::WORKTREES, wait) {
+            Ok(out) => {
+                let paths = out.split(|&b| b == b'\n').filter_map(|l| l.strip_prefix(b"worktree "));
+                (now, Some(paths.map(|p| std::str::from_utf8(p).ok().map(str::to_string)).collect()))
+            }
+            Err(e) if e == OUT_OF_TIME => (Instant::now(), None),
+            Err(e) => return Err(e),
         };
         let mut g = self.worktrees.lock().unwrap_or_else(|p| p.into_inner());
         g.retain(|_, (at, _)| now.duration_since(*at) < LISTED_FOR);
         if g.len() < MAX_REPOS {
-            g.insert(top.to_path_buf(), (now, found.clone()));
+            g.insert(top.to_path_buf(), (at, found.clone()));
         }
-        found
+        found.ok_or_else(|| OUT_OF_TIME.into())
     }
 }
 
@@ -162,13 +172,20 @@ impl Folders {
     }
 }
 
-fn expand(cache: &Cache, mut l: Listed, budget: Duration) -> Listed {
-    let until = Instant::now() + budget;
+fn expand(cache: &Cache, mut l: Listed, waits: Waits) -> Listed {
+    let until = Instant::now() + waits.list;
     for seed in l.tops.clone() {
         if Instant::now() >= until {
+            l.cut = true;
             break;
         }
-        let paths = cache.worktree_paths(&seed);
+        let paths = match cache.worktree_paths(&seed, waits.git) {
+            Ok(paths) => paths,
+            Err(e) => {
+                l.cut |= e == OUT_OF_TIME;
+                continue;
+            }
+        };
         let main = paths.first().and_then(|m| m.as_deref()).and_then(exact_top);
         for w in paths.iter().filter_map(|p| p.as_deref()).filter_map(exact_top) {
             if !l.tops.contains(&w) {
@@ -184,7 +201,7 @@ fn expand(cache: &Cache, mut l: Listed, budget: Duration) -> Listed {
 }
 
 pub fn listed(cache: &Cache, state_dir: &Path, config_dir: &Path, session_folders: &[String]) -> Listed {
-    expand(cache, base(state_dir, config_dir, session_folders), EXPAND_BUDGET)
+    expand(cache, base(state_dir, config_dir, session_folders), WAITS)
 }
 
 pub fn resolve(dir: &str, listed: &Listed) -> Result<PathBuf, &'static str> {
@@ -210,11 +227,15 @@ fn guarded<'a>(args: &[&'a str]) -> Vec<&'a str> {
 }
 
 fn run(top: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
+    run_for(top, args, TIME)
+}
+
+fn run_for(top: &Path, args: &[&str], wait: Duration) -> Result<Vec<u8>, String> {
     if !args.first().is_some_and(|a| GATED.contains(a)) {
         return Err("not a read".into());
     }
     let full = guarded(args);
-    run_git(top, &full, Instant::now() + TIME)
+    run_git(top, &full, Instant::now() + wait)
 }
 
 fn text(top: &Path, args: &[&str]) -> Result<GitReply, String> {
@@ -273,15 +294,18 @@ pub fn answer(cache: &Cache, state_dir: &Path, config_dir: &Path, job: &Job, dir
         let l = listed(cache, state_dir, config_dir, &job.folders);
         return reply(dir, op, Ok(GitReply::Repos(repos(&l))));
     }
-    let quick = base(state_dir, config_dir, &job.folders);
-    let top = match resolve(dir, &quick) {
-        Ok(t) => Ok(t),
-        Err(_) => resolve(dir, &expand(cache, quick, EXPAND_BUDGET)),
-    };
-    match top {
+    match find(cache, base(state_dir, config_dir, &job.folders), dir, WAITS) {
         Ok(t) => reply(dir, op, read(&t, op)),
+        Err(OUT_OF_TIME) => reply(dir, op, Err(OUT_OF_TIME.into())),
         Err(why) => refused(job, why),
     }
+}
+
+fn find(cache: &Cache, quick: Listed, dir: &str, waits: Waits) -> Result<PathBuf, &'static str> {
+    resolve(dir, &quick).or_else(|_| {
+        let all = expand(cache, quick, waits);
+        resolve(dir, &all).map_err(|why| if all.cut { OUT_OF_TIME } else { why })
+    })
 }
 
 #[cfg(test)]
@@ -289,6 +313,18 @@ mod tests {
     use super::*;
     use haetty_proto::query::{format_task, Query, Task};
     use std::process::{Command, Stdio};
+
+    const PATIENT: Duration = Duration::from_secs(60);
+
+    fn answer(cache: &Cache, state_dir: &Path, config_dir: &Path, job: &Job, dir: &str, op: &GitOp) -> Answer {
+        let end = Instant::now() + PATIENT;
+        loop {
+            match super::answer(cache, state_dir, config_dir, job, dir, op) {
+                Answer::Git { result: Err(e), .. } if e == "time limit" && Instant::now() < end => {}
+                other => return other,
+            }
+        }
+    }
 
     fn sh(dir: &Path, args: &[&str]) -> bool {
         Command::new("git")
@@ -342,6 +378,24 @@ mod tests {
     fn put_config(dir: &Path, text: &str) {
         std::fs::create_dir_all(dir).unwrap();
         std::fs::write(dir.join("config"), text).unwrap();
+    }
+
+    fn link_dir(target: &Path, link: &Path) {
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(target, link).unwrap();
+        #[cfg(windows)]
+        {
+            let out =
+                std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(link).arg(target).output().unwrap();
+            assert!(out.status.success(), "mklink /J: {out:?}");
+        }
+    }
+
+    fn unlink_dir(link: &Path) {
+        #[cfg(unix)]
+        let _ = std::fs::remove_file(link);
+        #[cfg(windows)]
+        let _ = std::fs::remove_dir(link);
     }
 
     #[test]
@@ -409,14 +463,14 @@ mod tests {
         assert_eq!(resolve(&s(&base_dir.join("missing")), &l), same, "a folder that does not exist");
         assert_eq!(resolve(&s(&base_dir), &l), same, "no repository");
         assert_eq!(resolve(&"/a".repeat(3000), &l), same, "too long");
-        #[cfg(unix)]
-        {
-            std::os::unix::fs::symlink(&other, r.join("out")).unwrap();
-            assert_eq!(resolve(&s(&r.join("out")), &l), same, "a symlink out of the repository");
-            let link = base_dir.join("alias");
-            std::os::unix::fs::symlink(&r, &link).unwrap();
-            assert_eq!(resolve(&s(&link), &l), Ok(r.clone()), "a symlink to the listed repository resolves to it");
-        }
+        let out = r.join("out");
+        link_dir(&other, &out);
+        assert_eq!(resolve(&s(&out), &l), same, "a symlink out of the repository");
+        let link = base_dir.join("alias");
+        link_dir(&r, &link);
+        assert_eq!(resolve(&s(&link), &l), Ok(r.clone()), "a symlink to the listed repository resolves to it");
+        unlink_dir(&out);
+        unlink_dir(&link);
         haetty_testkit::remove_dir_all(&base_dir);
     }
 
@@ -492,7 +546,7 @@ mod tests {
             found,
             vec![RepoRef { top: s(&r), worktree_of: None }, RepoRef { top: s(&wt), worktree_of: Some(s(&r)) }]
         );
-        let by_hand = |args: &[&str]| run_git(&r, args, Instant::now() + TIME).unwrap();
+        let by_hand = |args: &[&str]| run_git(&r, args, Instant::now() + PATIENT).unwrap();
         let want = [
             (GitOp::Status, by_hand(&gitargs::STATUS)),
             (GitOp::Log, by_hand(&gitargs::log("200"))),
@@ -533,7 +587,7 @@ mod tests {
         let Some(r) = repo(&base_dir, "repo") else { return };
         let conf = base_dir.join("conf");
         put_config(&conf, &format!("git-repos = {}\n", s(&r)));
-        let id = String::from_utf8(run_git(&r, &["rev-parse", "HEAD"], Instant::now() + TIME).unwrap()).unwrap();
+        let id = String::from_utf8(run_git(&r, &["rev-parse", "HEAD"], Instant::now() + PATIENT).unwrap()).unwrap();
         let op = GitOp::Commit { rev: id.trim().into(), parent: None };
         let GitReply::Files(c) =
             ok(answer(&Cache::default(), &base_dir.join("state"), &conf, &job(true, vec![]), &s(&r), &op))
@@ -603,7 +657,7 @@ mod tests {
         put_config(&conf, &format!("git-repos = {}\n", s(&r)));
         let before = snapshot(&r);
         let j = job(true, vec![]);
-        let id = String::from_utf8(run_git(&r, &["rev-parse", "HEAD"], Instant::now() + TIME).unwrap()).unwrap();
+        let id = String::from_utf8(run_git(&r, &["rev-parse", "HEAD"], Instant::now() + PATIENT).unwrap()).unwrap();
         for op in [
             GitOp::Repos,
             GitOp::Status,
@@ -630,20 +684,34 @@ mod tests {
         assert!(e.starts_with("git status"), "the subcommand is named, not the guard: {e}");
     }
 
-    #[cfg(unix)]
     #[test]
     fn status_changes_and_tree_never_run_the_repositorys_fsmonitor_program() {
         let base_dir = haetty_testkit::run_dir("gitq-fsmonitor");
         let Some(r) = repo(&base_dir, "repo") else { return };
         let marker = base_dir.join("fsmonitor-ran");
-        let hook = base_dir.join("hook.sh");
-        haetty_testkit::executable_script(
-            &hook,
-            format!("#!/bin/sh\necho ran >> '{}'\nprintf '\\0'\n", marker.display()),
-        );
-        assert!(sh(&r, &["config", "core.fsmonitor", &s(&hook)]));
+        #[cfg(unix)]
+        let hook = {
+            let hook = base_dir.join("hook.sh");
+            haetty_testkit::executable_script(
+                &hook,
+                format!("#!/bin/sh\necho ran >> '{}'\nprintf '\\0'\n", marker.display()),
+            );
+            hook
+        };
+        #[cfg(windows)]
+        let hook = {
+            let hook = base_dir.join("hook.exe");
+            let script = format!(
+                "[IO.File]::WriteAllText('{}', 'ran')\n[Console]::OpenStandardOutput().WriteByte(0)\n",
+                marker.display()
+            );
+            haetty_testkit::fake::named(&hook, &script);
+            hook
+        };
+        let hook_cfg = s(&hook).replace('\\', "/");
+        assert!(sh(&r, &["config", "core.fsmonitor", &hook_cfg]));
         std::fs::write(r.join("a.txt"), "two\n").unwrap();
-        let _ = run_git(&r, &["status", "--porcelain=v1"], Instant::now() + TIME);
+        let _ = run_git(&r, &["status", "--porcelain=v1"], Instant::now() + 2 * PATIENT);
         assert!(marker.exists(), "the repository's own setting does start the program");
         std::fs::remove_file(&marker).unwrap();
         let conf = base_dir.join("conf");
@@ -667,7 +735,7 @@ mod tests {
         haetty_testkit::remove_dir_all(&inner);
         std::fs::create_dir_all(&inner).unwrap();
         let seed = Listed { tops: vec![a.clone()], ..Listed::default() };
-        let l = expand(&Cache::default(), seed, EXPAND_BUDGET);
+        let l = expand(&Cache::default(), seed, WAITS);
         assert_eq!(l.tops, vec![a]);
         assert!(l.worktree_of.is_empty(), "{:?}", l.worktree_of);
         haetty_testkit::remove_dir_all(&base_dir);
@@ -682,10 +750,10 @@ mod tests {
         let wt = std::fs::canonicalize(&wt).map(plain).unwrap();
         let seed = || Listed { tops: vec![a.clone()], ..Listed::default() };
         let cache = Cache::default();
-        let first = expand(&cache, seed(), EXPAND_BUDGET);
+        let first = expand(&cache, seed(), WAITS);
         assert_eq!(cache.runs(), 1);
         assert_eq!(first.tops, vec![a.clone(), wt.clone()]);
-        let second = expand(&cache, seed(), EXPAND_BUDGET);
+        let second = expand(&cache, seed(), WAITS);
         assert_eq!(cache.runs(), 1, "a second expansion ran git again");
         assert_eq!(second, first);
         let conf = base_dir.join("conf");
@@ -698,9 +766,77 @@ mod tests {
         }
         assert_eq!(cache.runs(), 1, "queries of a worktree ran git again");
         let spent = Cache::default();
-        let none = expand(&spent, seed(), Duration::ZERO);
+        let none = expand(&spent, seed(), Waits { list: Duration::ZERO, ..WAITS });
         assert_eq!(spent.runs(), 0);
         assert_eq!(none.tops, vec![a]);
+        haetty_testkit::remove_dir_all(&base_dir);
+    }
+
+    const LONG: Waits = Waits { list: Duration::from_secs(120), git: Duration::from_secs(60) };
+
+    fn with_worktree(base_dir: &Path, name: &str) -> Option<(PathBuf, PathBuf)> {
+        let a = repo(base_dir, name)?;
+        let wt = base_dir.join(format!("{name}-wt"));
+        assert!(sh(&a, &["worktree", "add", "-q", "-b", "side", &s(&wt)]));
+        Some((a, std::fs::canonicalize(&wt).map(plain).unwrap()))
+    }
+
+    #[test]
+    fn a_worktree_list_that_failed_is_asked_for_again_at_the_next_question() {
+        let base_dir = haetty_testkit::run_dir("gitq-failed");
+        let Some((a, wt)) = with_worktree(&base_dir, "a") else { return };
+        let seed = || Listed { tops: vec![a.clone()], ..Listed::default() };
+        let cache = Cache::default();
+        let head = a.join(".git").join("HEAD");
+        let kept = std::fs::read(&head).unwrap();
+        std::fs::write(&head, "broken\n").unwrap();
+        let broken = expand(&cache, seed(), LONG);
+        assert_eq!((broken.tops, broken.cut), (vec![a.clone()], false), "a git error is not a time limit");
+        assert_eq!(find(&cache, seed(), &s(&wt), LONG), Err(NOT_LISTED));
+        std::fs::write(&head, kept).unwrap();
+        let mended = expand(&cache, seed(), LONG);
+        assert_eq!((mended.tops, mended.cut), (vec![a.clone(), wt], false));
+        haetty_testkit::remove_dir_all(&base_dir);
+    }
+
+    #[test]
+    fn a_list_that_ran_out_of_time_does_not_take_the_time_of_the_next_question() {
+        let base_dir = haetty_testkit::run_dir("gitq-slow");
+        let Some((slow, slow_wt)) = with_worktree(&base_dir, "slow") else { return };
+        let Some((sound, sound_wt)) = with_worktree(&base_dir, "sound") else { return };
+        let seed =
+            |tops: &[&PathBuf]| Listed { tops: tops.iter().map(|t| (*t).clone()).collect(), ..Listed::default() };
+        let cache = Cache::default();
+        assert!(expand(&cache, seed(&[&slow]), Waits { git: Duration::ZERO, ..LONG }).cut);
+        assert_eq!(cache.runs(), 1);
+        let next = expand(&cache, seed(&[&slow, &sound]), LONG);
+        assert_eq!(cache.runs(), 2, "the slow list was asked for again at once");
+        assert_eq!(next.tops, vec![slow, sound, sound_wt.clone()]);
+        assert!(next.cut, "the list still says that it is not whole");
+        assert_eq!(resolve(&s(&sound_wt), &next), Ok(sound_wt));
+        assert_eq!(resolve(&s(&slow_wt), &next), Err(NOT_LISTED));
+        haetty_testkit::remove_dir_all(&base_dir);
+    }
+
+    #[test]
+    fn a_list_cut_by_time_says_time_limit_for_every_folder_it_does_not_hold() {
+        let base_dir = haetty_testkit::run_dir("gitq-cut");
+        let Some((a, wt)) = with_worktree(&base_dir, "a") else { return };
+        let Some(unlisted) = repo(&base_dir, "unlisted") else { return };
+        let missing = base_dir.join("missing");
+        let seed = || Listed { tops: vec![a.clone()], ..Listed::default() };
+        for waits in [Waits { list: Duration::ZERO, ..LONG }, Waits { git: Duration::ZERO, ..LONG }] {
+            let cache = Cache::default();
+            assert!(expand(&cache, seed(), waits).cut);
+            for dir in [s(&wt), s(&unlisted), s(&missing), "a".into(), format!("{}/../unlisted", s(&a))] {
+                assert_eq!(find(&cache, seed(), &dir, waits), Err(OUT_OF_TIME), "{dir}");
+            }
+            assert_eq!(find(&cache, seed(), &s(&a), waits), Ok(a.clone()), "a folder listed by itself needs no list");
+        }
+        let cache = Cache::default();
+        assert_eq!(find(&cache, seed(), &s(&wt), LONG), Ok(wt));
+        assert_eq!(find(&cache, seed(), &s(&unlisted), LONG), Err(NOT_LISTED));
+        assert_eq!(find(&cache, seed(), &s(&missing), LONG), Err(NOT_LISTED));
         haetty_testkit::remove_dir_all(&base_dir);
     }
 

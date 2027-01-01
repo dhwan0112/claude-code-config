@@ -3,6 +3,7 @@ $ErrorActionPreference = "Continue"
 . (Join-Path $PSScriptRoot "..\..\test-guard.ps1")
 . (Join-Path $PSScriptRoot "sshd.ps1")
 if ($Window) {
+    $env:HAETTY_E2E_QUIET = "1"
     . (Join-Path $PSScriptRoot "lib.ps1")
     . (Join-Path $PSScriptRoot "kit.ps1")
     Require-Idle
@@ -204,7 +205,7 @@ function Invoke-WindowHalf {
     $client = $clients[0]
     $rec = New-RecordDir "window"
     $env:HAETTY_TEST_SSH_REAL = $client.Path; $env:HAETTY_TEST_RECORD = $rec; $env:HAETTY_SSH_CONFIG = $client.Config; $env:HAETTY_DUMP_FRAME = "$W\f.ppm"
-    [IO.File]::WriteAllText("$W\cfg\config", "ssh-host.test-a.dir = `"$subDir`"`nssh-host.test-b.command = echo `"ran on b: `$TERM_PROGRAM`"; exec sh`n")
+    [IO.File]::WriteAllText("$W\cfg\config", "notifications = false`nssh-host.test-a.dir = `"$subDir`"`nssh-host.test-b.command = echo `"ran on b: `$TERM_PROGRAM`"; exec sh`n")
     $newest = { @(Sessions | Sort-Object created_ms)[-1].id }
     $screen = { (Run-Cli @("status", "--screen", (& $newest))).out }
     $shows = { param([string]$Text, [int]$Ms = 30000) Wait-For { (& $screen) -match [regex]::Escape($Text) } $Ms }
@@ -260,8 +261,8 @@ function Invoke-WindowHalf {
         Stop-Gui
         foreach ($set in @(Get-ChildItem -LiteralPath "$W\state\tabs" -File -ErrorAction SilentlyContinue)) { Remove-Item -LiteralPath $set.FullName -Force }
 
-        $script:Gui = Start-Process -FilePath $Exe -ArgumentList @("ssh", "test-a") -WorkingDirectory $W -PassThru
-        [void](Wait-For { $script:Gui.Refresh(); $script:Gui.MainWindowHandle -ne 0 } 15000)
+        $script:Gui = if ($script:Quiet) { Start-Quiet @($Exe, "ssh", "test-a") $W } else { Start-Process -FilePath $Exe -ArgumentList @("ssh", "test-a") -WorkingDirectory $W -PassThru }
+        [void](Wait-For { Has-Window $script:Gui.Id } 15000)
         Start-Sleep 2
         Focus-Diag "window up (haetty ssh test-a)"
         if (& $shows 'remote$' 40000) { Ok "window: haetty ssh test-a: a window whose tab is the connection" } else { Bad "window: haetty ssh" (& $tail) }
@@ -495,7 +496,7 @@ try {
             }
             $n = "command-$($c.Tag)"
             $program = @($c.Path, "-F", $c.Config, "-t", "--", "test-b", "$remoteShell -c 'echo `"ran on b: `$TERM_PROGRAM`"; exec sh'")
-            $t = Invoke-Session $n $program @("wait-text ran on b: haetty 40000", "type exit\n", "wait-exit 20000")
+            $t = Invoke-Session $n $program @("wait-text ran on b: haetty 40000", "wait-text remote`$ 40000", "type exit\n", "wait-exit 20000")
             if ($t.Exit -eq 0 -and -not $t.Failed) { Ok "$($c.Name): the host's command (-l -c '…' with quotes and a `$) ran on test-b with TERM_PROGRAM; ``exit`` gives the exit status 0" } else { Bad "$($c.Name) command" (Why $t) }
             $t = Invoke-Session "exit3-$($c.Tag)" @($c.Path, "-F", $c.Config, "-t", "--", "test-a", $remoteShell) @("wait-text remote`$ 40000", "type exit 3\n", "wait-exit 20000")
             if ($t.Exit -eq 3) { Ok "$($c.Name): ``exit 3`` in the remote shell is the session's exit status 3 (not a lost connection)" } else { Bad "$($c.Name) exit 3" (Why $t) }
@@ -541,7 +542,7 @@ $mine = @(foreach ($row in @(Get-CimInstance Win32_Process)) {
         if ($row.ProcessId -eq $PID -or -not ($under -or ($row.CommandLine -and $named.IsMatch($row.CommandLine)))) { continue }
         $proc = Get-Process -Id $row.ProcessId -ErrorAction SilentlyContinue
         $start = $null
-        try { $start = $proc.StartTime } catch {}
+        try { [void]$proc.Handle; if (-not $under -or $proc.Path -ieq $row.ExecutablePath) { $start = $proc.StartTime } } catch {}
         if ($start) { [pscustomobject]@{ Id = [int]$row.ProcessId; Start = $start; Name = $row.Name; Under = $under } }
     })
 if (-not $mine.Count) { Ok "no process of this run is left (none whose program lies in the run's folder, none whose command line names that folder)" } else { Bad "leftovers" (($mine | ForEach-Object { "$($_.Id) $($_.Name)$(if (-not $_.Under) { ' (its command line names the folder; not stopped here)' })" }) -join ', ') }

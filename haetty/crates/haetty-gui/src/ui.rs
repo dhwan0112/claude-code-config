@@ -1,6 +1,7 @@
 use haetty_core::{Cell, CellFlags, Cursor, Rgb, Snapshot, Width};
 use haetty_proto::wire::{Attention, ClaudeInfo};
 
+use crate::config::ProgramColour;
 use crate::keymap::{Action, Keymap};
 
 pub fn mix(a: Rgb, b: Rgb, t: u8) -> Rgb {
@@ -21,6 +22,7 @@ pub struct Greys {
     pub removed: Rgb,
     pub keyword: Rgb,
     pub number: Rgb,
+    pub colour_mark: ProgramColour,
 }
 
 impl Greys {
@@ -37,7 +39,12 @@ impl Greys {
             removed: palette[1],
             keyword: palette[3],
             number: palette[6],
+            colour_mark: ProgramColour::Off,
         }
+    }
+
+    pub fn with_colour_mark(self, colour_mark: ProgramColour) -> Greys {
+        Greys { colour_mark, ..self }
     }
 
     pub fn syntax(&self, class: crate::syntax::Class) -> Rgb {
@@ -57,19 +64,71 @@ impl Greys {
     }
 }
 
-pub fn tab_name(title: &str, program: &str) -> String {
+fn without_state_glyph(title: &str) -> &str {
     let t = title.trim();
     let mut chars = t.chars();
-    let stripped = match (chars.next(), chars.next()) {
+    match (chars.next(), chars.next()) {
         (Some(c), Some(' ')) if is_state_glyph(c) => chars.as_str().trim(),
         (Some(c), None) if is_state_glyph(c) => "",
         _ => t,
-    };
-    if !stripped.is_empty() {
+    }
+}
+
+pub fn tab_name(title: &str, program: &str) -> String {
+    let stripped = without_state_glyph(title);
+    if !stripped.is_empty() && !exe_title(stripped) {
         return stripped.to_string();
     }
     let p = program.rsplit(['/', '\\']).next().unwrap_or(program);
     p.strip_suffix(".exe").unwrap_or(p).to_string()
+}
+
+pub fn absolute(path: &str) -> bool {
+    let b = path.as_bytes();
+    path.starts_with('/')
+        || path.starts_with("\\\\")
+        || (b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && matches!(b[2], b'\\' | b'/'))
+}
+
+pub fn exe_title(title: &str) -> bool {
+    let t = title.trim();
+    let lower = t.to_ascii_lowercase();
+    let end = match lower.find(".exe - ") {
+        Some(i) if !t[i + 7..].trim().is_empty() => i + 4,
+        _ => t.len(),
+    };
+    absolute(t) && lower[..end].ends_with(".exe")
+}
+
+const SHELLS: [&str; 15] = [
+    "bash",
+    "zsh",
+    "fish",
+    "sh",
+    "dash",
+    "ksh",
+    "tcsh",
+    "csh",
+    "nu",
+    "pwsh",
+    "powershell",
+    "cmd",
+    "elvish",
+    "xonsh",
+    "wsl",
+];
+
+pub fn path_title(title: &str, program: &str) -> bool {
+    let t = without_state_glyph(title);
+    if t.is_empty() || exe_title(t) {
+        return true;
+    }
+    if !absolute(t) {
+        return false;
+    }
+    let base = t.rsplit(['/', '\\']).next().unwrap_or(t).to_ascii_lowercase();
+    let base = base.strip_suffix(".exe").unwrap_or(&base);
+    SHELLS.contains(&base) || (!program.is_empty() && t.eq_ignore_ascii_case(program))
 }
 
 fn is_state_glyph(c: char) -> bool {
@@ -96,8 +155,12 @@ fn is_state_glyph(c: char) -> bool {
         )
 }
 
+pub fn cell_width(c: char) -> usize {
+    crate::text_width(c).max(1)
+}
+
 pub fn width(s: &str) -> usize {
-    s.chars().map(crate::text_width).sum()
+    s.chars().map(cell_width).sum()
 }
 
 pub fn fit_left(s: &str, w: usize) -> String {
@@ -107,7 +170,7 @@ pub fn fit_left(s: &str, w: usize) -> String {
     let mut out: Vec<char> = vec![];
     let mut used = 0;
     for c in s.chars().rev() {
-        let cw = crate::text_width(c);
+        let cw = cell_width(c);
         if used + cw + 1 > w {
             break;
         }
@@ -125,7 +188,7 @@ pub fn fit(s: &str, w: usize) -> String {
     let mut out = String::new();
     let mut used = 0;
     for c in s.chars() {
-        let cw = crate::text_width(c);
+        let cw = cell_width(c);
         if used + cw + 1 > w {
             break;
         }
@@ -139,7 +202,7 @@ pub fn fit(s: &str, w: usize) -> String {
 pub fn put(row: &mut [Cell], x: usize, text: &str, fg: Rgb, bg: Rgb, bold: bool) -> usize {
     let mut x = x;
     for c in text.chars() {
-        let w = crate::text_width(c).max(1);
+        let w = cell_width(c);
         if x + w > row.len() {
             break;
         }
@@ -188,46 +251,72 @@ pub struct TabView<'a> {
     pub mail: bool,
     pub console_host: bool,
     pub host: Option<String>,
+    pub program: Option<&'static str>,
+    pub program_colour: Option<Rgb>,
 }
 
-pub fn tab_share(cols: usize, n: usize) -> usize {
-    (cols / n.max(1)).clamp(6, 32)
+#[derive(Clone)]
+pub struct Bar<'a> {
+    pub tabs: &'a [TabView<'a>],
+    pub widths: Vec<usize>,
+    pub active: usize,
 }
 
-pub fn tab_bar(tabs: &[TabView], active: usize, cols: usize, g: Greys) -> Vec<Cell> {
-    tab_bar_in(tabs, active, cols, g, true)
+impl<'a> Bar<'a> {
+    #[cfg(test)]
+    pub fn auto(tabs: &'a [TabView<'a>], active: usize, cols: usize) -> Bar<'a> {
+        Bar { tabs, widths: crate::tabwidth::auto(tabs, active, cols), active }
+    }
 }
 
-pub fn tab_bar_dim(tabs: &[TabView], active: usize, cols: usize, g: Greys) -> Vec<Cell> {
-    tab_bar_in(tabs, active, cols, g, false)
+pub fn tab_bar(bar: &Bar, cols: usize, g: Greys) -> Vec<Cell> {
+    tab_bar_in(bar, cols, g, true)
 }
 
-fn tab_bar_in(tabs: &[TabView], active: usize, cols: usize, g: Greys, focused: bool) -> Vec<Cell> {
+pub fn tab_bar_dim(bar: &Bar, cols: usize, g: Greys) -> Vec<Cell> {
+    tab_bar_in(bar, cols, g, false)
+}
+
+fn tab_bar_in(bar: &Bar, cols: usize, g: Greys, focused: bool) -> Vec<Cell> {
+    use crate::tabwidth::{attention_shown, cells, host_cells, HINT, MIN};
     let mut row = vec![blank(g.dim, g.bg); cols];
-    if tabs.is_empty() || cols == 0 {
+    if bar.tabs.is_empty() || cols == 0 {
         return row;
     }
-    let share = tab_share(cols, tabs.len());
     let mut x = 0;
-    for (i, t) in tabs.iter().enumerate() {
+    for (i, t) in bar.tabs.iter().enumerate() {
         if x >= cols {
             break;
         }
-        let end = (x + share).min(cols);
-        let is_active = i == active;
+        let end = (x + bar.widths.get(i).copied().unwrap_or(MIN)).min(cols);
+        let is_active = i == bar.active;
         let bg = g.bg;
         let fg = if focused && is_active && !t.exited { g.strong } else { g.dim };
         let bold = focused && is_active;
         for c in &mut row[x..end] {
             *c = blank(fg, bg);
         }
-        let mark = match (is_active, t.attention) {
-            (false, Attention::Wait) => Some(("● ", g.wait)),
-            (false, Attention::Ask) => Some(("? ", g.ask)),
+        let mark = match (attention_shown(t.attention, is_active), t.attention) {
+            (true, Attention::Wait) => Some(("● ", g.wait)),
+            (true, _) => Some(("? ", g.ask)),
             _ => None,
         };
         let num = format!("{} ", i + 1);
-        let mut cx = put(&mut row[..end], x + 1, &num, fg, bg, bold);
+        let mut first = x + 1;
+        if let Some(colour) = t.program_colour {
+            match g.colour_mark {
+                ProgramColour::Off => {}
+                ProgramColour::Dot => {
+                    put(&mut row[..end], x, "•", colour, bg, false);
+                    first = x + 2;
+                }
+                ProgramColour::Line => {
+                    row[x].flags.0 |= CellFlags::PROGRAM_BAR;
+                    row[x].underline_color = Some(colour);
+                }
+            }
+        }
+        let mut cx = put(&mut row[..end], first, &num, fg, bg, bold);
         if t.observed {
             cx = put(&mut row[..end], cx, "◦ ", g.dim, bg, false);
         }
@@ -240,16 +329,24 @@ fn tab_bar_in(tabs: &[TabView], active: usize, cols: usize, g: Greys, focused: b
         if let Some((m, color)) = mark {
             cx = put(&mut row[..end], cx, m, color, bg, true);
         }
-        let hint = if t.clear && end.saturating_sub(cx) >= 10 { " /clear" } else { "" };
-        let room = end.saturating_sub(cx + 1 + hint.len());
+        let name_w = cells(t.name);
+        let hint = if t.clear && end.saturating_sub(cx) >= cells(HINT) + 1 + name_w.clamp(1, 3) { HINT } else { "" };
+        let mut room = end.saturating_sub(cx + 1 + hint.len());
+        if let Some(lead) = t.program.map(|p| format!("{p} ")) {
+            let width = cells(&lead);
+            if room >= width + 6 {
+                cx = put(&mut row[..end], cx, &lead, g.dim, bg, false);
+                room -= width;
+            }
+        }
         let host = t.host.as_deref().map(|h| format!(" {h}")).unwrap_or_default();
-        let hw = host.chars().count().min(room.saturating_sub(4));
+        let hw = host_cells(cells(&host), room.saturating_sub(name_w.min(4)));
         cx = put(&mut row[..end], cx, &fit(t.name, room - hw), fg, bg, bold);
         if hw > 0 {
             put(&mut row[..end], cx, &fit(&host, hw), g.dim, bg, false);
         }
         if !hint.is_empty() {
-            put(&mut row[..end], end - hint.len(), hint, g.dim, bg, false);
+            put(&mut row[..end], end - hint.len() - 1, hint, g.dim, bg, false);
         }
         if is_active {
             for c in &mut row[x..end] {
@@ -292,6 +389,7 @@ pub enum PaletteMode {
     },
     Tasks(Vec<(String, String)>),
     Agents(Vec<(String, String)>),
+    Views(Vec<(String, String)>),
     MessageHosts(Vec<(String, String)>, bool),
     Dispatch(Vec<(String, String)>),
     Note {
@@ -322,6 +420,7 @@ pub enum Pick {
     Answer(String, String),
     Task(usize),
     Agent(usize),
+    View(usize),
     MessageHost(usize, bool),
     Dispatch(usize),
     Note(String, String, bool),
@@ -391,6 +490,10 @@ impl Palette {
 
     pub fn answer(session: String, question: String) -> Palette {
         Palette { query: String::new(), selected: 0, mode: PaletteMode::Answer { session, question } }
+    }
+
+    pub fn views(items: Vec<(String, String)>) -> Palette {
+        Palette { query: String::new(), selected: 0, mode: PaletteMode::Views(items) }
     }
 
     pub fn agents(items: Vec<(String, String)>) -> Palette {
@@ -474,6 +577,7 @@ impl Palette {
         let (PaletteMode::Closed(items)
         | PaletteMode::Tasks(items)
         | PaletteMode::Agents(items)
+        | PaletteMode::Views(items)
         | PaletteMode::MessageHosts(items, _)
         | PaletteMode::Dispatch(items)) = &self.mode
         else {
@@ -490,6 +594,7 @@ impl Palette {
             PaletteMode::Closed(_) => self.closed_matches().get(self.selected).copied().map(Pick::Closed),
             PaletteMode::Tasks(_) => self.closed_matches().get(self.selected).copied().map(Pick::Task),
             PaletteMode::Agents(_) => self.closed_matches().get(self.selected).copied().map(Pick::Agent),
+            PaletteMode::Views(_) => self.closed_matches().get(self.selected).copied().map(Pick::View),
             PaletteMode::MessageHosts(_, stop) => {
                 self.closed_matches().get(self.selected).copied().map(|i| Pick::MessageHost(i, *stop))
             }
@@ -524,6 +629,7 @@ impl Palette {
             PaletteMode::Closed(_)
             | PaletteMode::Tasks(_)
             | PaletteMode::Agents(_)
+            | PaletteMode::Views(_)
             | PaletteMode::MessageHosts(..)
             | PaletteMode::Dispatch(_) => self.closed_matches().len(),
             PaletteMode::HostTask { host: None, .. } => self.host_matches().len(),
@@ -562,6 +668,7 @@ impl Palette {
             PaletteMode::Closed(list)
             | PaletteMode::Tasks(list)
             | PaletteMode::Agents(list)
+            | PaletteMode::Views(list)
             | PaletteMode::MessageHosts(list, _)
             | PaletteMode::Dispatch(list) => {
                 let m = self.closed_matches();
@@ -569,6 +676,7 @@ impl Palette {
                     let none = match self.mode {
                         PaletteMode::Closed(_) => "No closed tabs.",
                         PaletteMode::Agents(_) => "No agents in any tab.",
+                        PaletteMode::Views(_) => "No panel view is shown.",
                         PaletteMode::MessageHosts(..) => "No machine has messages switched on (ssh-host.NAME.messages).",
                         PaletteMode::Dispatch(_) => "No host has a \"not now\" mark.",
                         _ => "No tasks.",
@@ -634,6 +742,7 @@ impl Palette {
             PaletteMode::Closed(_) => "Reopen: ",
             PaletteMode::Tasks(_) => "Remove worktree: ",
             PaletteMode::Agents(_) => "Go to agent: ",
+            PaletteMode::Views(_) => "Panel view: ",
             PaletteMode::MessageHosts(_, true) => "Stop messages from: ",
             PaletteMode::MessageHosts(_, false) => "Receive messages from: ",
             PaletteMode::Dispatch(_) => "Dispatch again to: ",
@@ -898,6 +1007,13 @@ pub struct Compose<'a> {
     pub panes: Vec<PaneArea<'a>>,
     pub seps: Vec<crate::panes::Sep>,
     pub outline: Option<Outline>,
+    pub strip: Option<StripDraw>,
+}
+
+pub struct StripDraw {
+    pub cols: usize,
+    pub rows: Vec<Vec<Cell>>,
+    pub outline: Option<usize>,
 }
 
 pub struct PaneArea<'a> {
@@ -1116,8 +1232,9 @@ impl Compose<'_> {
             }
         }
         let bottom = usize::from(self.status.is_some());
+        let left = self.strip.as_ref().map_or(0, |s| s.cols).min(cols);
         if let (Some(st), Some(last)) = (&self.status, grid.last_mut()) {
-            for (dst, c) in last.iter_mut().zip(st) {
+            for (dst, c) in last[left..].iter_mut().zip(st) {
                 *dst = c.clone();
             }
         }
@@ -1126,7 +1243,8 @@ impl Compose<'_> {
             if self.panes.is_empty() { rows.saturating_sub(top + bottom).min(s.rows as usize) } else { 0 };
         for y in 0..rows_to_copy {
             let src = &s.cells[y * s.cols as usize..(y + 1) * s.cols as usize];
-            for ((dst, c), p) in grid[top + y].iter_mut().zip(src).zip(program[top + y].iter_mut()) {
+            let (cells, flags) = (&mut grid[top + y][left..], &mut program[top + y][left..]);
+            for ((dst, c), p) in cells.iter_mut().zip(src).zip(flags.iter_mut()) {
                 *dst = c.clone();
                 *p = true;
             }
@@ -1141,14 +1259,32 @@ impl Compose<'_> {
                 }
             }
         }
-        let mut cursor =
-            if self.panes.is_empty() { s.cursor.map(|c| Cursor { y: c.y + top as u16, ..c }) } else { pane_cursor };
+        if let Some(sd) = &self.strip {
+            let h = rows.saturating_sub(top).min(sd.rows.len());
+            for (y, srow) in sd.rows.iter().take(h).enumerate() {
+                for (x, c) in srow.iter().take(left).enumerate() {
+                    grid[top + y][x] = c.clone();
+                    program[top + y][x] = false;
+                }
+            }
+            if let Some(x) = sd.outline.filter(|x| *x < cols) {
+                for y in top..rows {
+                    grid[y][x] = Cell { text: "┃".into(), ..blank(g.normal, g.bg) };
+                    program[y][x] = false;
+                }
+            }
+        }
+        let mut cursor = if self.panes.is_empty() {
+            s.cursor.map(|c| Cursor { x: c.x + left as u16, y: c.y + top as u16, ..c })
+        } else {
+            pane_cursor
+        };
         if let Some(o) = &self.outline {
             draw_outline(&mut grid, &mut program, o, g);
         }
         if let Some(d) = self.diff {
             let pw = self.panel.as_ref().and_then(|p| p.first()).map_or(0, |r| r.len()).min(cols);
-            let x0 = if self.dock > 0 { (cols - pw).saturating_sub(self.dock) } else { 0 };
+            let x0 = if self.dock > 0 { (cols - pw).saturating_sub(self.dock) } else { left };
             let focused = self.panes.iter().find(|p| p.focused);
             let docked = focused.filter(|p| p.dock > 0);
             let (x0, x1, y0, h) = match (docked, focused.filter(|_| self.dock == 0)) {
@@ -1173,18 +1309,22 @@ impl Compose<'_> {
                 grid[y0 + y][x0..x1].clone_from_slice(&r);
                 program[y0 + y][x0..x1].fill(false);
             }
-            if x0 == 0 || (!self.panes.is_empty() && docked.is_none()) {
+            if docked.is_none() && (self.dock == 0 || !self.panes.is_empty()) {
                 cursor = None;
             }
         }
         if let Some((rows_of, at)) = &self.settings {
             for (y, r) in rows_of.iter().take(area).enumerate() {
-                let w = r.len().min(cols);
-                grid[top + y][..w].clone_from_slice(&r[..w]);
-                program[top + y][..w].fill(false);
+                let w = r.len().min(cols - left);
+                grid[top + y][left..left + w].clone_from_slice(&r[..w]);
+                program[top + y][left..left + w].fill(false);
             }
-            cursor =
-                at.map(|(x, y)| Cursor { x, y: y + top as u16, shape: haetty_core::CursorShape::Bar, blinking: false });
+            cursor = at.map(|(x, y)| Cursor {
+                x: x + left as u16,
+                y: y + top as u16,
+                shape: haetty_core::CursorShape::Bar,
+                blinking: false,
+            });
         }
         if let Some(gr) = self.gear {
             if let (Some(row), Some(prow)) = (grid.get_mut(gr.row), program.get_mut(gr.row)) {
@@ -1231,6 +1371,7 @@ impl Compose<'_> {
                 }
             }
         }
+        let cursor = cursor.filter(|c| (c.x as usize) < cols && (c.y as usize) < rows.saturating_sub(bottom));
         Snapshot {
             cols: self.cols,
             rows: self.rows,
@@ -1252,6 +1393,11 @@ impl Compose<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn even_bar(tabs: &[TabView], active: usize, cols: usize, g: Greys) -> Vec<Cell> {
+        let share = (cols / tabs.len().max(1)).clamp(6, 32);
+        tab_bar(&Bar { tabs, widths: vec![share; tabs.len()], active }, cols, g)
+    }
 
     const FG: Rgb = Rgb { r: 220, g: 220, b: 220 };
     const BG: Rgb = Rgb { r: 30, g: 30, b: 30 };
@@ -1280,6 +1426,42 @@ mod tests {
     }
 
     #[test]
+    fn fit_counts_a_zero_width_character_as_the_cell_put_draws_it_in() {
+        let marks = "e\u{301}".repeat(6);
+        assert_eq!(width(&marks), 12);
+        assert_eq!(width(&marks), crate::tabwidth::cells(&marks));
+        let cut = fit(&marks, 8);
+        assert_eq!(cut, format!("{}e…", "e\u{301}".repeat(3)));
+        let mut row = vec![Cell::default(); 9];
+        assert_eq!(put(&mut row, 0, &cut, FG, BG, false), 8);
+        assert_eq!(width(&fit_left(&marks, 8)), 8);
+    }
+
+    #[test]
+    fn a_squeezed_tab_with_combining_marks_ends_in_an_ellipsis_before_its_pad() {
+        let g = Greys::from(FG, BG);
+        let name = "e\u{301}".repeat(6);
+        let tab = TabView {
+            name: &name,
+            exited: false,
+            attention: Attention::None,
+            observed: false,
+            clear: false,
+            mail: false,
+            console_host: false,
+            host: Some("pauli".into()),
+            program: None,
+            program_colour: None,
+        };
+        let tabs = [tab];
+        assert!(crate::tabwidth::needs(&tabs, 0)[0] > 12);
+        let row = tab_bar(&Bar { tabs: &tabs, widths: vec![12], active: 0 }, 20, g);
+        assert_eq!(row[10].text, "…", "{:?}", row.iter().map(|c| c.text.as_str()).collect::<Vec<_>>());
+        assert_eq!(row[11].text, "", "the trailing pad stays blank");
+        assert!(row[12..].iter().all(|c| c.text.is_empty()), "nothing past the tab");
+    }
+
+    #[test]
     fn observable_tab_has_one_dim_mark() {
         let g = Greys::new(
             Rgb { r: 200, g: 200, b: 200 },
@@ -1296,6 +1478,8 @@ mod tests {
                 mail: false,
                 console_host: false,
                 host: None,
+                program: None,
+                program_colour: None,
             },
             TabView {
                 name: "two",
@@ -1306,9 +1490,11 @@ mod tests {
                 mail: false,
                 console_host: false,
                 host: None,
+                program: None,
+                program_colour: None,
             },
         ];
-        let row = tab_bar(&tabs, 0, 40, g);
+        let row = tab_bar(&Bar::auto(&tabs, 0, 40), 40, g);
         let text: String = row.iter().map(|c| if c.text.is_empty() { " " } else { c.text.as_str() }).collect();
         assert!(text.starts_with(" 1 ◦ one"), "{text:?}");
         assert_eq!(text.matches('◦').count(), 1, "only the observable tab: {text:?}");
@@ -1319,7 +1505,7 @@ mod tests {
     #[test]
     fn a_tab_reached_through_the_tailnet_has_a_dim_ts_after_its_host() {
         let g = Greys::from(FG, BG);
-        let tab = |ts| TabView {
+        let tab = |ts, view| TabView {
             name: "kim@pauli: ~/src",
             exited: false,
             attention: Attention::None,
@@ -1327,19 +1513,300 @@ mod tests {
             clear: false,
             mail: false,
             console_host: false,
-            host: Some(crate::tsway::host_mark("pauli", ts)),
+            host: Some(crate::tsway::host_mark("pauli", ts, view)),
+            program: None,
+            program_colour: None,
         };
         let text = |row: &[Cell]| -> String {
             row.iter().map(|c| if c.text.is_empty() { " " } else { c.text.as_str() }).collect()
         };
-        let plain = tab_bar(&[tab(false)], 0, 50, g);
-        let marked = tab_bar(&[tab(true)], 0, 50, g);
+        let plain = tab_bar(&Bar::auto(&[tab(false, false)], 0, 50), 50, g);
+        let marked = tab_bar(&Bar::auto(&[tab(true, false)], 0, 50), 50, g);
         assert!(text(&plain).contains("kim@pauli: ~/src pauli") && !text(&plain).contains(" ts"), "{:?}", text(&plain));
         assert!(text(&marked).contains("kim@pauli: ~/src pauli ts"), "{:?}", text(&marked));
         let at = text(&marked).find("pauli ts").unwrap() + "pauli ".len();
         let ts: Vec<&Cell> = marked.iter().skip(at).take(2).collect();
         assert_eq!(ts.iter().map(|c| c.text.as_str()).collect::<String>(), "ts");
         assert!(ts.iter().all(|c| c.fg == Some(g.dim)), "dim, not an accent colour");
+    }
+
+    #[test]
+    fn a_program_tab_has_its_dim_short_name_before_the_name_and_none_without() {
+        let g = Greys::from(FG, BG);
+        let tab = |program, attention| TabView {
+            name: "build",
+            exited: false,
+            attention,
+            observed: false,
+            clear: false,
+            mail: false,
+            console_host: false,
+            host: None,
+            program,
+            program_colour: None,
+        };
+        let text = |row: &[Cell]| -> String {
+            row.iter().map(|c| if c.text.is_empty() { " " } else { c.text.as_str() }).collect()
+        };
+        let plain = even_bar(&[tab(None, Attention::None)], 0, 30, g);
+        assert!(text(&plain).starts_with(" 1 build"), "{:?}", text(&plain));
+        let row = even_bar(&[tab(Some("cx"), Attention::None), tab(Some("oc"), Attention::Ask)], 1, 40, g);
+        let t = text(&row);
+        assert!(t.starts_with(" 1 cx build"), "{t:?}");
+        assert!(t.contains("2 ? oc build") || t.contains("oc build"), "{t:?}");
+        let at = t.find("cx").unwrap();
+        assert!(row.iter().skip(at).take(2).all(|c| c.fg == Some(g.dim)), "dim, not an accent colour");
+        let narrow = even_bar(&[tab(Some("agy"), Attention::None)], 0, 8, g);
+        assert!(!text(&narrow).contains("agy"), "no room for the label: {:?}", text(&narrow));
+    }
+
+    #[test]
+    fn a_title_that_is_only_an_executable_path_falls_back_to_the_program_name() {
+        let ps = r"C:\WINDOWS\System32\WindowsPowerShell\v1.0\powershell.exe";
+        assert_eq!(tab_name(ps, "powershell.exe"), "powershell");
+        assert_eq!(tab_name(&format!("{ps} - agy"), "powershell.exe"), "powershell");
+        assert_eq!(tab_name(&format!("⠋ {ps}"), r"C:\Windows\System32\cmd.exe"), "cmd");
+        assert_eq!(tab_name(r"c:\tools\AGY.EXE - x", "cmd.exe"), "cmd");
+        assert_eq!(tab_name("", "/usr/bin/zsh"), "zsh");
+        assert_eq!(tab_name("/usr/bin/agy.exe", "agy"), "agy");
+        assert_eq!(tab_name("build agy.exe", "cmd.exe"), "build agy.exe");
+        assert_eq!(tab_name("agy.exe - x", "cmd.exe"), "agy.exe - x", "only an absolute path is taken for a path");
+        assert_eq!(tab_name("fix the bug", "powershell.exe"), "fix the bug");
+        assert_eq!(tab_name("~/src/app", "zsh"), "~/src/app");
+        assert_eq!(tab_name("日本語.exe - ü", "cmd.exe"), "日本語.exe - ü");
+    }
+
+    #[test]
+    fn path_titles_are_empty_executable_paths_shell_paths_or_the_program_s_own_path() {
+        let ps = r"C:\WINDOWS\System32\WindowsPowerShell\v1.0\powershell.exe";
+        for t in [
+            "",
+            "  ",
+            ps,
+            "C:\\x\\agy.exe - agy",
+            "/bin/zsh",
+            "/usr/bin/fish",
+            r"C:\Windows\system32\CMD.EXE",
+            "● /bin/bash",
+        ] {
+            assert!(path_title(t, "powershell.exe"), "{t:?}");
+        }
+        assert!(path_title("/home/u/.local/bin/agy", "/home/u/.local/bin/agy"), "the program's own path");
+        for t in ["agy", "zsh", "fix the bug", "~/src/app", "/home/u/src/app", "/home/u/.local/bin/agy"] {
+            assert!(!path_title(t, "powershell.exe"), "{t:?}");
+        }
+    }
+
+    fn coloured(colour: Option<Rgb>, name: &'static str, attention: Attention) -> TabView<'static> {
+        TabView {
+            name,
+            exited: false,
+            attention,
+            observed: false,
+            clear: false,
+            mail: false,
+            console_host: false,
+            host: None,
+            program: None,
+            program_colour: colour,
+        }
+    }
+
+    const ORANGE: Rgb = Rgb { r: 0xd9, g: 0x77, b: 0x57 };
+    const BLUE: Rgb = Rgb { r: 0x4e, g: 0x8f, b: 0xf8 };
+
+    fn plain_text(row: &[Cell]) -> String {
+        row.iter().map(|c| if c.text.is_empty() { " " } else { c.text.as_str() }).collect()
+    }
+
+    #[test]
+    fn the_colour_dot_comes_first_in_the_tab_then_a_space_and_never_the_wait_glyph() {
+        let g = Greys::from(FG, BG).with_colour_mark(ProgramColour::Dot);
+        let tabs = [
+            coloured(Some(ORANGE), "claude", Attention::None),
+            coloured(Some(BLUE), "agy", Attention::Wait),
+            coloured(None, "zsh", Attention::None),
+        ];
+        let row = even_bar(&tabs, 0, 60, g);
+        let t = plain_text(&row);
+        assert!(t.starts_with("• 1 claude"), "{t:?}");
+        assert_eq!((row[0].fg, row[0].bg), (Some(ORANGE), Some(g.bg)));
+        assert!(!row[0].flags.has(CellFlags::BOLD));
+        assert_eq!(row[1].text, "");
+        assert_eq!(row[20].text, "•", "the second tab starts at 20");
+        assert_eq!(row[20].fg, Some(BLUE));
+        assert_eq!(t.chars().nth(22), Some('2'));
+        let wait: Vec<usize> = (0..row.len()).filter(|i| row[*i].text == "●").collect();
+        assert_eq!(wait.len(), 1, "one wait mark: {t:?}");
+        assert_eq!(row[wait[0]].fg, Some(g.wait), "the state mark keeps its place and colour");
+        assert!(wait[0] > 22, "after the number, not before: {t:?}");
+        assert!(t.contains("● agy"), "{t:?}");
+        let shell = &row[40..];
+        assert!(plain_text(shell).starts_with(" 3 zsh"), "a tab without a colour keeps its layout: {t:?}");
+        assert!(row.iter().all(|c| !c.flags.has(CellFlags::PROGRAM_BAR)));
+    }
+
+    #[test]
+    fn the_colour_line_marks_the_left_edge_of_a_tab_without_taking_width() {
+        let g = Greys::from(FG, BG).with_colour_mark(ProgramColour::Line);
+        let tabs = [
+            coloured(Some(ORANGE), "claude", Attention::None),
+            coloured(Some(BLUE), "agy", Attention::Ask),
+            coloured(None, "zsh", Attention::None),
+        ];
+        let row = even_bar(&tabs, 0, 60, g);
+        let plain = even_bar(
+            &[
+                coloured(None, "claude", Attention::None),
+                coloured(None, "agy", Attention::Ask),
+                coloured(None, "zsh", Attention::None),
+            ],
+            0,
+            60,
+            g,
+        );
+        assert_eq!(plain_text(&row), plain_text(&plain), "no glyph and no width");
+        let bars: Vec<usize> = (0..row.len()).filter(|i| row[*i].flags.has(CellFlags::PROGRAM_BAR)).collect();
+        assert_eq!(bars, vec![0, 20]);
+        assert_eq!(row[0].underline_color, Some(ORANGE));
+        assert_eq!(row[20].underline_color, Some(BLUE));
+        assert!(row[0].flags.has(CellFlags::TAB_ACTIVE), "the active tab keeps its rule");
+        assert!(!row[20].flags.has(CellFlags::TAB_ACTIVE));
+        assert!(row.iter().any(|c| c.text == "?" && c.fg == Some(g.ask)), "the ask mark is as before");
+        for (a, b) in row.iter().zip(&plain) {
+            assert_eq!((a.fg, a.bg, &a.text), (b.fg, b.bg, &b.text));
+        }
+    }
+
+    #[test]
+    fn with_the_setting_off_or_without_a_colour_the_bar_is_what_it_was() {
+        let off = Greys::from(FG, BG);
+        let with = [coloured(Some(ORANGE), "claude", Attention::Wait), coloured(Some(BLUE), "agy", Attention::None)];
+        let without = [coloured(None, "claude", Attention::Wait), coloured(None, "agy", Attention::None)];
+        assert_eq!(even_bar(&with, 1, 50, off), even_bar(&without, 1, 50, off));
+        for style in [ProgramColour::Dot, ProgramColour::Line] {
+            assert_eq!(even_bar(&without, 1, 50, off.with_colour_mark(style)), even_bar(&without, 1, 50, off));
+        }
+    }
+
+    #[test]
+    fn a_narrow_tab_keeps_the_colour_mark_before_anything_else_is_cut() {
+        let tabs: Vec<TabView> = (0..9).map(|_| coloured(Some(ORANGE), "claude-code", Attention::Wait)).collect();
+        for style in [ProgramColour::Dot, ProgramColour::Line] {
+            let g = Greys::from(FG, BG).with_colour_mark(style);
+            let row = even_bar(&tabs, 8, 54, g);
+            for k in 0..9 {
+                let c = &row[k * 6];
+                match style {
+                    ProgramColour::Dot => assert_eq!((c.text.as_str(), c.fg), ("•", Some(ORANGE)), "tab {k}"),
+                    _ => assert_eq!(
+                        (c.flags.has(CellFlags::PROGRAM_BAR), c.underline_color),
+                        (true, Some(ORANGE)),
+                        "tab {k}"
+                    ),
+                }
+            }
+            let t = plain_text(&row[..6]);
+            if style == ProgramColour::Dot {
+                assert!(t.starts_with("• 1 "), "number stays after the dot: {t:?}");
+            }
+            let last = even_bar(&tabs[..1], 0, 3, g);
+            match style {
+                ProgramColour::Dot => assert_eq!(last[0].text, "•"),
+                _ => assert!(last[0].flags.has(CellFlags::PROGRAM_BAR)),
+            }
+        }
+    }
+
+    #[test]
+    fn a_view_only_tab_has_a_dim_view_after_ts() {
+        let g = Greys::from(FG, BG);
+        let tab = TabView {
+            name: "~/src",
+            exited: false,
+            attention: Attention::None,
+            observed: false,
+            clear: false,
+            mail: false,
+            console_host: false,
+            host: Some(crate::tsway::host_mark("pauli", true, true)),
+            program: None,
+            program_colour: None,
+        };
+        let bar = tab_bar(&Bar::auto(&[tab], 0, 60), 60, g);
+        let text: String = bar.iter().map(|c| if c.text.is_empty() { " " } else { c.text.as_str() }).collect();
+        assert!(text.contains("~/src pauli ts view"), "{text:?}");
+        let at = text.find("ts view").unwrap();
+        let word: Vec<&Cell> = bar.iter().skip(at).take(7).collect();
+        assert_eq!(word.iter().map(|c| c.text.as_str()).collect::<String>(), "ts view");
+        assert!(word.iter().all(|c| c.fg == Some(g.dim)), "dim, not an accent colour");
+    }
+
+    #[test]
+    fn a_host_that_does_not_fit_with_three_cells_gives_its_room_to_the_name() {
+        let g = Greys::from(FG, BG);
+        let tab = |host: &str| TabView {
+            name: "kim@pauli: ~/src",
+            exited: false,
+            attention: Attention::None,
+            observed: false,
+            clear: false,
+            mail: false,
+            console_host: false,
+            host: Some(host.into()),
+            program: None,
+            program_colour: None,
+        };
+        let text = |row: &[Cell]| -> String {
+            row.iter().map(|c| if c.text.is_empty() { " " } else { c.text.as_str() }).collect()
+        };
+        let drawn = |t: TabView, w: usize| text(&tab_bar(&Bar { tabs: &[t], widths: vec![w], active: 1 }, w, g));
+        assert_eq!(drawn(tab("pauli"), 10), " 1 kim@p… ", "no bare ellipsis for the host");
+        assert_eq!(drawn(tab("pauli-gpu-box"), 13), " 1 kim… pau… ", "three cells of the host and the ellipsis");
+        assert_eq!(drawn(tab("pauli-gpu-box"), 12), " 1 kim@pau… ", "one cell less: the host is left out");
+        assert_eq!(drawn(tab("pauli"), 26), " 1 kim@pauli: ~/src pauli ", "whole when it fits");
+    }
+
+    #[test]
+    fn a_tab_at_its_natural_width_draws_everything_whole_whichever_tab_is_active() {
+        let g = Greys::from(FG, BG);
+        let tv = |name| TabView {
+            name,
+            exited: false,
+            attention: Attention::None,
+            observed: false,
+            clear: false,
+            mail: false,
+            console_host: false,
+            host: None,
+            program: None,
+            program_colour: None,
+        };
+        let mut tabs = vec![tv("zsh"), tv("Claude Code"), tv("회귀 시험"), tv("vim notes.md"), tv("kim@pauli: ~/src")];
+        tabs[1].attention = Attention::Wait;
+        tabs[2].attention = Attention::Ask;
+        tabs[2].clear = true;
+        tabs[3].observed = true;
+        tabs[3].mail = true;
+        tabs[4].host = Some("pauli".into());
+        tabs[4].console_host = true;
+        let text = |row: &[Cell]| -> String {
+            row.iter().map(|c| if c.text.is_empty() { " " } else { c.text.as_str() }).collect()
+        };
+        for active in 0..tabs.len() {
+            let widths = crate::tabwidth::needs(&tabs, active);
+            let cols: usize = widths.iter().sum();
+            let row = tab_bar(&Bar { tabs: &tabs, widths: widths.clone(), active }, cols, g);
+            let t = text(&row);
+            assert!(!t.contains('…'), "active {active}: {t:?}");
+            let mut x = 0;
+            for w in &widths {
+                assert_eq!(row[x].text, "", "active {active}: a leading pad at {x}: {t:?}");
+                assert_eq!(row[x + w - 1].text, "", "active {active}: a trailing pad: {t:?}");
+                x += w;
+            }
+            assert_eq!(t.matches(['●', '?']).count(), usize::from(active != 1) + usize::from(active != 2), "{t:?}");
+        }
     }
 
     #[test]
@@ -1354,9 +1821,11 @@ mod tests {
             mail: false,
             console_host,
             host: None,
+            program: None,
+            program_colour: None,
         };
-        let plain = tab_bar(&[tab("one", false), tab("two", false)], 0, 40, g);
-        let marked = tab_bar(&[tab("one", false), tab("two", true)], 0, 40, g);
+        let plain = tab_bar(&Bar::auto(&[tab("one", false), tab("two", false)], 0, 40), 40, g);
+        let marked = tab_bar(&Bar::auto(&[tab("one", false), tab("two", true)], 0, 40), 40, g);
         let text = |row: &[Cell]| -> String {
             row.iter().map(|c| if c.text.is_empty() { " " } else { c.text.as_str() }).collect()
         };
@@ -1365,7 +1834,7 @@ mod tests {
         assert!(text(&marked).contains(" 2 † two"), "after the tab's number: {:?}", text(&marked));
         let mark = marked.iter().find(|c| c.text == "†").unwrap();
         assert_eq!(mark.fg, Some(g.dim), "dim, not an accent colour");
-        assert_eq!(plain[..20], marked[..20], "the other tab's share is the same cells");
+        assert_eq!(plain[..7], marked[..7], "the other tab keeps its cells");
         assert_eq!(plain.len(), marked.len());
     }
 
@@ -1382,6 +1851,8 @@ mod tests {
                 mail: false,
                 console_host: false,
                 host: None,
+                program: None,
+                program_colour: None,
             },
             TabView {
                 name: "two",
@@ -1392,9 +1863,11 @@ mod tests {
                 mail: false,
                 console_host: false,
                 host: None,
+                program: None,
+                program_colour: None,
             },
         ];
-        let row = tab_bar(&tabs, 0, 40, g);
+        let row = tab_bar(&Bar::auto(&tabs, 0, 40), 40, g);
         let text: String = row.iter().map(|c| if c.text.is_empty() { " ".into() } else { c.text.clone() }).collect();
         assert!(text.starts_with(" 1 one") && text.contains("2 two"), "{text}");
         assert_eq!(row[1].bg, Some(BG));
@@ -1536,6 +2009,7 @@ mod tests {
                 panes: vec![],
                 seps: vec![],
                 outline: None,
+                strip: None,
             }
             .build()
         };
@@ -1549,6 +2023,148 @@ mod tests {
         assert_eq!(after.cells, before.cells);
         assert_eq!(after.cursor, before.cursor);
         assert_eq!((s.cols, s.rows), (6, 4));
+    }
+
+    fn shown(session: (u16, u16), window: (u16, u16), cursor: (u16, u16)) -> Snapshot {
+        let mut s = Snapshot { cols: session.0, rows: session.1, default_fg: FG, default_bg: BG, ..Default::default() };
+        s.cells = (0..usize::from(session.0) * usize::from(session.1))
+            .map(|i| Cell { text: char::from(b'a' + (i % 26) as u8).to_string(), ..Default::default() })
+            .collect();
+        s.cursor = Some(Cursor { x: cursor.0, y: cursor.1, shape: haetty_core::CursorShape::Block, blinking: false });
+        Compose {
+            dock: 0,
+            screen: &s,
+            accents: &haetty_core::theme::Theme::base().palette,
+            cols: window.0,
+            rows: window.1,
+            tab_bar: None,
+            strip: None,
+            status: None,
+            panel: None,
+            diff: None,
+            palette: None,
+            hint: None,
+            link: None,
+            settings: None,
+            gear: None,
+            panes: vec![],
+            seps: vec![],
+            outline: None,
+        }
+        .build()
+    }
+
+    #[test]
+    fn a_session_larger_than_the_window_is_clipped_at_the_right_and_bottom() {
+        let out = shown((12, 6), (8, 4), (3, 2));
+        assert_eq!((out.cols, out.rows, out.cells.len()), (8, 4, 32));
+        for y in 0..4usize {
+            for x in 0..8usize {
+                let want = char::from(b'a' + ((y * 12 + x) % 26) as u8).to_string();
+                assert_eq!(out.cells[y * 8 + x].text, want, "{x},{y}");
+                assert!(out.cells[y * 8 + x].flags.0 & CellFlags::HAETTY_UI == 0, "program cell {x},{y}");
+            }
+        }
+        assert_eq!(out.cursor.map(|c| (c.x, c.y)), Some((3, 2)), "a cursor inside the window stays");
+    }
+
+    #[test]
+    fn a_cursor_outside_the_clipped_window_is_not_drawn() {
+        assert!(shown((12, 6), (8, 4), (9, 1)).cursor.is_none(), "right of the window");
+        assert!(shown((12, 6), (8, 4), (2, 5)).cursor.is_none(), "below the window");
+        assert!(shown((12, 6), (8, 4), (8, 3)).cursor.is_none(), "the first column outside");
+        assert!(shown((12, 6), (8, 4), (7, 3)).cursor.is_some(), "the last cell inside");
+    }
+
+    #[test]
+    fn a_session_smaller_than_the_window_is_padded_with_blank_cells_at_the_right_and_bottom() {
+        let out = shown((6, 3), (10, 6), (5, 2));
+        assert_eq!((out.cols, out.rows, out.cells.len()), (10, 6, 60));
+        for y in 0..6usize {
+            for x in 0..10usize {
+                let cell = &out.cells[y * 10 + x];
+                if x < 6 && y < 3 {
+                    assert_eq!(cell.text, char::from(b'a' + ((y * 6 + x) % 26) as u8).to_string(), "{x},{y}");
+                } else {
+                    assert!(cell.text.is_empty(), "padding {x},{y} is blank");
+                    assert!(cell.flags.0 & CellFlags::HAETTY_UI != 0, "padding {x},{y} is not the program's");
+                }
+            }
+        }
+        assert_eq!(out.cursor.map(|c| (c.x, c.y)), Some((5, 2)));
+    }
+
+    #[test]
+    fn a_session_of_the_windows_size_is_shown_as_it_is() {
+        let out = shown((8, 4), (8, 4), (0, 0));
+        assert_eq!((out.cols, out.rows), (8, 4));
+        assert!(out.cells.iter().all(|c| c.flags.0 & CellFlags::HAETTY_UI == 0));
+    }
+
+    #[test]
+    fn a_strip_takes_the_left_columns_and_every_overlay_starts_after_it() {
+        let mut s = Snapshot { cols: 6, rows: 3, default_fg: FG, default_bg: BG, ..Default::default() };
+        s.cells =
+            (0..18).map(|i| Cell { text: char::from(b'a' + i as u8).to_string(), ..Default::default() }).collect();
+        s.cursor = Some(Cursor { x: 2, y: 1, shape: haetty_core::CursorShape::Block, blinking: false });
+        let acc = haetty_core::theme::Theme::base().palette;
+        let g = Greys::from(FG, BG);
+        let strip = |outline| StripDraw {
+            cols: 3,
+            rows: vec![vec![Cell { text: "s".into(), ..Default::default() }; 3]; 2],
+            outline,
+        };
+        let line = |row: usize, f: &Snapshot| -> String {
+            f.cells[row * f.cols as usize..(row + 1) * f.cols as usize]
+                .iter()
+                .map(|c| if c.text.is_empty() { " " } else { c.text.as_str() })
+                .collect()
+        };
+        let base = |strip, status, settings| Compose {
+            dock: 0,
+            screen: &s,
+            accents: &acc,
+            cols: 9,
+            rows: 4,
+            tab_bar: None,
+            status,
+            panel: None,
+            diff: None,
+            palette: None,
+            hint: None,
+            link: None,
+            settings,
+            gear: None,
+            panes: vec![],
+            seps: vec![],
+            outline: None,
+            strip,
+        };
+        let plain = base(None, None, None).build();
+        assert_eq!(line(0, &plain), "abcdef   ");
+        let with = base(Some(strip(None)), None, None).build();
+        assert_eq!(line(0, &with), "sssabcdef");
+        assert_eq!(line(1, &with), "sssghijkl");
+        assert_eq!(line(2, &with), "   mnopqr", "the strip has the rows it was given and no more");
+        assert_eq!(line(3, &with), "         ");
+        assert_eq!(with.cursor.map(|c| (c.x, c.y)), Some((5, 1)), "the cursor moves with the screen");
+        let status = vec![Cell { text: "t".into(), ..Default::default() }; 6];
+        let st = base(Some(strip(None)), Some(status), None).build();
+        assert_eq!(line(3, &st), "   tttttt", "the status row is under the chat column only");
+        let rows = vec![vec![Cell { text: "o".into(), ..Default::default() }; 6]; 2];
+        let over = base(Some(strip(None)), None, Some((rows, Some((1, 0))))).build();
+        assert_eq!(line(0, &over), "sssoooooo");
+        assert_eq!(line(1, &over), "sssoooooo");
+        assert_eq!(line(2, &over), "   mnopqr");
+        assert_eq!(over.cursor.map(|c| (c.x, c.y)), Some((4, 0)));
+        let drag = base(Some(strip(Some(5))), None, None).build();
+        for y in 0..4 {
+            assert_eq!(drag.cells[y * 9 + 5].text, "┃", "row {y}");
+            assert_eq!(drag.cells[y * 9 + 5].fg, Some(g.normal));
+        }
+        assert_eq!(drag.cells[2].text, "s");
+        assert!(drag.cells[5].flags.has(CellFlags::HAETTY_UI) && drag.cells[0].flags.has(CellFlags::HAETTY_UI));
+        assert!(!with.cells[3].flags.has(CellFlags::HAETTY_UI), "the program's cells stay the program's");
     }
 
     #[test]
@@ -1566,8 +2182,10 @@ mod tests {
             mail: false,
             console_host: false,
             host: None,
+            program: None,
+            program_colour: None,
         };
-        let bar = tab_bar(&[tv("a"), tv("b")], 1, 4, g);
+        let bar = tab_bar(&Bar::auto(&[tv("a"), tv("b")], 1, 4), 4, g);
         let out = Compose {
             dock: 0,
             screen: &s,
@@ -1586,6 +2204,7 @@ mod tests {
             panes: vec![],
             seps: vec![],
             outline: None,
+            strip: None,
         }
         .build();
         assert_eq!(out.rows, 3);
@@ -1609,6 +2228,7 @@ mod tests {
             panes: vec![],
             seps: vec![],
             outline: None,
+            strip: None,
         }
         .build();
         assert_eq!(plain.cursor.unwrap().y, 1);
@@ -1632,6 +2252,7 @@ mod tests {
             panes: vec![],
             seps: vec![],
             outline: None,
+            strip: None,
         }
         .build();
         assert_eq!((with.cells[0].text.as_str(), with.cells[8].text.as_str()), ("x", "S"));
@@ -1664,12 +2285,14 @@ mod tests {
             mail: false,
             console_host: false,
             host: None,
+            program: None,
+            program_colour: None,
         };
         let tabs = [tv(label), tv("z")];
         if focused {
-            tab_bar(&tabs, 0, cols as usize, g)
+            tab_bar(&Bar::auto(&tabs, 0, cols as usize), cols as usize, g)
         } else {
-            tab_bar_dim(&tabs, 0, cols as usize, g)
+            tab_bar_dim(&Bar::auto(&tabs, 0, cols as usize), cols as usize, g)
         }
     }
 
@@ -1707,6 +2330,7 @@ mod tests {
             panes,
             seps: sep.into_iter().collect(),
             outline: None,
+            strip: None,
         }
         .build()
     }
@@ -1896,6 +2520,7 @@ mod tests {
     ) -> Compose<'a> {
         Compose {
             dock: 0,
+            strip: None,
             screen: main,
             accents,
             cols,
@@ -1993,6 +2618,7 @@ mod tests {
             panes: vec![],
             seps: vec![crate::panes::Sep::Col { x: 1, y: 0, rows: 3 }],
             outline: None,
+            strip: None,
         }
         .build();
         assert_eq!(text(&out.cells[..4]), "xxxx");
@@ -2017,11 +2643,13 @@ mod tests {
             mail: false,
             console_host: false,
             host: None,
+            program: None,
+            program_colour: None,
         };
-        let marked = text(&tab_bar(std::slice::from_ref(&tab), 0, 40, g));
+        let marked = text(&tab_bar(&Bar::auto(std::slice::from_ref(&tab), 0, 40), 40, g));
         assert!(marked.contains("/clear"), "{marked}");
         tab.clear = false;
-        assert!(!text(&tab_bar(std::slice::from_ref(&tab), 0, 40, g)).contains("/clear"));
+        assert!(!text(&tab_bar(&Bar::auto(std::slice::from_ref(&tab), 0, 40), 40, g)).contains("/clear"));
     }
 
     #[test]
@@ -2036,8 +2664,10 @@ mod tests {
             mail: false,
             console_host: false,
             host: None,
+            program: None,
+            program_colour: None,
         };
-        let row = tab_bar(&[tv("one"), tv("two"), tv("three")], 1, 60, g);
+        let row = tab_bar(&Bar::auto(&[tv("one"), tv("two"), tv("three")], 1, 60), 60, g);
         assert!(row.iter().all(|c| c.bg == Some(g.bg)), "no band: the terminal's background everywhere");
         let line = |c: &Cell| c.flags.has(CellFlags::TAB_ACTIVE);
         let t = text(&row);
@@ -2060,6 +2690,8 @@ mod tests {
                 mail: false,
                 console_host: false,
                 host: None,
+                program: None,
+                program_colour: None,
             },
             TabView {
                 name: "b",
@@ -2070,6 +2702,8 @@ mod tests {
                 mail: false,
                 console_host: false,
                 host: None,
+                program: None,
+                program_colour: None,
             },
             TabView {
                 name: "c",
@@ -2080,9 +2714,11 @@ mod tests {
                 mail: false,
                 console_host: false,
                 host: None,
+                program: None,
+                program_colour: None,
             },
         ];
-        let row = tab_bar(&tabs, 0, 60, g);
+        let row = tab_bar(&Bar::auto(&tabs, 0, 60), 60, g);
         let t = text(&row);
         assert!(t.contains("1 a") && t.contains("2 ● b") && t.contains("3 ? c"), "{t}");
         assert!(row.iter().any(|c| c.text == "●" && c.fg == Some(g.wait)));
@@ -2102,6 +2738,8 @@ mod tests {
                 mail: false,
                 console_host: false,
                 host: None,
+                program: None,
+                program_colour: None,
             },
             TabView {
                 name: "b",
@@ -2112,6 +2750,8 @@ mod tests {
                 mail: false,
                 console_host: false,
                 host: None,
+                program: None,
+                program_colour: None,
             },
             TabView {
                 name: "c",
@@ -2122,6 +2762,8 @@ mod tests {
                 mail: false,
                 console_host: false,
                 host: None,
+                program: None,
+                program_colour: None,
             },
         ];
         let mut seen = vec![];
@@ -2129,7 +2771,7 @@ mod tests {
             let t = Theme::builtin(name).unwrap();
             let g = Greys::new(t.foreground, t.background, &t.palette);
             assert_eq!((g.bg, g.strong, g.wait, g.ask), (t.background, t.foreground, t.palette[3], t.palette[9]));
-            let row = tab_bar(&tabs, 0, 60, g);
+            let row = tab_bar(&Bar::auto(&tabs, 0, 60), 60, g);
             assert!(row.iter().any(|c| c.text == "●" && c.fg == Some(t.palette[3])), "{name}");
             assert!(row.iter().any(|c| c.text == "?" && c.fg == Some(t.palette[9])), "{name}");
             let mut i = ClaudeInfo { context_pct: Some(97.0), ..Default::default() };

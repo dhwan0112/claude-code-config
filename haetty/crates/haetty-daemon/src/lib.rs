@@ -1,12 +1,19 @@
 mod corrections;
+mod desktop;
 mod gitq;
+#[cfg(test)]
+mod handover;
 mod health;
 mod ide;
 mod log_file;
 mod messages;
+pub mod opencode;
 mod procs;
+mod programs;
 mod queries;
 mod roles;
+#[cfg(test)]
+mod roles_view;
 pub mod tailnet;
 
 pub use messages::{HostPolicy, Policy};
@@ -37,6 +44,7 @@ pub struct Config {
 }
 
 pub const HEALTH_EVERY: Duration = health::EVERY;
+pub const CANNOT_START: &str = "cannot start ";
 
 impl Config {
     pub fn default_for_user() -> io::Result<Config> {
@@ -80,6 +88,10 @@ enum Ev {
     Gone(ClientId),
     Session(SessionId, SessionEvent),
     Ide(SessionId, ide::IdeEv),
+    Desktop(String, desktop::DeskEv),
+    Opencode(opencode::Msg),
+    #[cfg(test)]
+    HandOver(handover::Step),
 }
 
 const MAX_HELD: usize = 8;
@@ -132,9 +144,15 @@ struct Sess {
     depth: u8,
     arriving: u8,
     hook_mode: Option<String>,
+    claude_mode: Option<String>,
+    opencode_session: Option<String>,
+    program_misses: u8,
     spawn_args: Vec<String>,
     signals: haetty_cc::correct::Signals,
     mark_turns: u32,
+    codex_turn: haetty_cc::programs::codex::CodexTurn,
+    agy_cli: Option<haetty_cc::programs::activity::AgyCli>,
+    activity: haetty_cc::programs::activity::Tracker,
 }
 
 #[derive(Default)]
@@ -148,6 +166,8 @@ struct Latency {
 
 const LATENCY_BUDGET: Duration = Duration::from_millis(16);
 const KEY_WINDOW: Duration = Duration::from_secs(2);
+const TAILNET_WRITE_WITHIN: Duration = Duration::from_secs(60);
+const TAILNET_WRITE_VAR: &str = "HAETTY_TEST_TAILNET_WRITE_MS";
 const MAX_SAMPLES: usize = 20_000;
 const SUMMARY_EVERY: Duration = Duration::from_secs(600);
 
@@ -290,6 +310,27 @@ pub fn run_with(cfg: Config, settings: Option<tailnet::Provider>) -> io::Result<
 }
 
 pub fn run_full(cfg: Config, settings: Option<tailnet::Provider>, policy: Option<Policy>) -> io::Result<()> {
+    run_programs(cfg, settings, policy, None)
+}
+
+pub fn run_programs(
+    cfg: Config,
+    settings: Option<tailnet::Provider>,
+    policy: Option<Policy>,
+    opencode_events: Option<opencode::Provider>,
+) -> io::Result<()> {
+    run_gated(cfg, settings, policy, opencode_events, None)
+}
+
+pub type ProgramsGate = Box<dyn Fn() -> bool + Send + 'static>;
+
+pub fn run_gated(
+    cfg: Config,
+    settings: Option<tailnet::Provider>,
+    policy: Option<Policy>,
+    opencode_events: Option<opencode::Provider>,
+    programs_gate: Option<ProgramsGate>,
+) -> io::Result<()> {
     let listener = Listener::bind(&cfg.endpoint)?;
     std::fs::create_dir_all(&cfg.state_dir)?;
     let log = EventLog::open(&cfg.state_dir.join("events.log"))?;
@@ -303,9 +344,15 @@ pub fn run_full(cfg: Config, settings: Option<tailnet::Provider>, policy: Option
         }
     }
     let (tx, rx) = unbounded::<Ev>();
+    #[cfg(test)]
+    let _door = handover::Door::open(&cfg.endpoint.0, &tx);
     let atx = tx.clone();
     let ids = Arc::new(AtomicU64::new(1));
     let tailnet = settings.map(|s| tailnet::start(s, tx.clone(), ids.clone()));
+    let opencode = opencode_events.map(|p| {
+        let otx = tx.clone();
+        opencode::start(p, Arc::new(move |m| otx.send(Ev::Opencode(m)).is_ok()))
+    });
     std::thread::Builder::new().name("haetty-accept".into()).spawn(move || loop {
         match listener.accept() {
             Ok(s) => {
@@ -337,17 +384,24 @@ pub fn run_full(cfg: Config, settings: Option<tailnet::Provider>, policy: Option
         health: health::Health::new(now_ms()),
         health_every: cfg.health_every,
         next_health: Instant::now() + cfg.health_every,
+        next_watch: Instant::now() + programs::WATCH_EVERY,
         book: messages::Book::default(),
         queries: queries::Pool::new(cfg.state_dir.clone()),
         git_folders: gitq::Folders::default(),
         ending: procs::Escalation::default(),
         tailnet,
+        _opencode: opencode,
+        programs_gate,
         policy,
         relays: Vec::new(),
         stops: messages::load_stops(&cfg.state_dir.join(messages::STOPS_FILE)),
         stops_path: cfg.state_dir.join(messages::STOPS_FILE),
         hourly: messages::load_hours(&cfg.state_dir.join(messages::HOURS_FILE), now_ms()),
         hours_path: cfg.state_dir.join(messages::HOURS_FILE),
+        desktops: desktop::Desks::new(&cfg.state_dir),
+        desk_input: desktop::DeskInput::new(&cfg.state_dir),
+        #[cfg(test)]
+        routes: HashMap::new(),
     };
     d.event("daemon_start", "", &[("pid", &std::process::id().to_string())]);
     d.run(rx, cfg.idle_exit);
@@ -439,36 +493,43 @@ fn client_reader(id: ClientId, mut s: Stream, tx: Sender<Ev>, mut door: Option<t
         );
         return;
     }
-    if role != Role::Observe && door.as_ref().is_some_and(tailnet::Door::observe_only) {
+    if role == Role::View && !matches!(via, Via::Tailnet { .. }) {
+        let _ = write_msg(&mut s, &DaemonMsg::Refused { reason: "View is accepted only through the tailnet".into() });
+        return;
+    }
+    if let Some(r) = door.as_ref().and_then(|d| d.refusal(role)) {
         if let Some(d) = &door {
-            d.refused("observe only");
+            d.refused(r.label());
         }
-        let _ = write_msg(
-            &mut s,
-            &DaemonMsg::Refused {
-                reason: "this daemon carries Observe only on the tailnet (tailnet-listen = observe)".into(),
-            },
-        );
+        let _ = write_msg(&mut s, &DaemonMsg::Refused { reason: r.text().into() });
         return;
     }
     let Ok(mut w) = s.try_clone() else { return };
+    if matches!(via, Via::Tailnet { .. }) {
+        let _ = w.set_write_timeout(Some(tailnet_write_within()));
+    }
     if write_msg(&mut w, &DaemonMsg::Welcome { version: VERSION, daemon_pid: std::process::id() }).is_err() {
         return;
     }
     let (wtx, wrx) = unbounded::<DaemonMsg>();
     let _ = std::thread::Builder::new().name(format!("haetty-writer-{id}")).spawn(move || {
         for m in wrx {
-            if write_msg(&mut w, &m).is_err() {
+            let last = matches!(m, DaemonMsg::Refused { .. });
+            if write_msg(&mut w, &m).is_err() || last {
                 w.shutdown();
                 break;
             }
         }
     });
+    if let Some(d) = &door {
+        d.register(role, wtx.clone());
+    }
     if tx.send(Ev::Hello(id, role, name, via, wtx)).is_err() {
         return;
     }
     loop {
         match read_msg::<ClientMsg>(&mut s) {
+            Ok(_) if door.as_ref().is_some_and(tailnet::Door::was_refused) => {}
             Ok(m) => {
                 if tx.send(Ev::Msg(id, m)).is_err() {
                     return;
@@ -480,6 +541,13 @@ fn client_reader(id: ClientId, mut s: Stream, tx: Sender<Ev>, mut door: Option<t
             }
         }
     }
+}
+
+fn tailnet_write_within() -> Duration {
+    tailnet::test_var(TAILNET_WRITE_VAR)
+        .and_then(|v| v.trim().parse::<u64>().ok())
+        .filter(|ms| *ms > 0)
+        .map_or(TAILNET_WRITE_WITHIN, Duration::from_millis)
 }
 
 fn process_folder(pid: u32) -> Option<String> {
@@ -516,17 +584,24 @@ struct Daemon {
     health: health::Health,
     health_every: Duration,
     next_health: Instant,
+    next_watch: Instant,
     book: messages::Book,
     queries: queries::Pool,
     git_folders: gitq::Folders,
     ending: procs::Escalation,
     tailnet: Option<tailnet::Handle>,
+    _opencode: Option<opencode::Handle>,
+    programs_gate: Option<ProgramsGate>,
     policy: Option<Policy>,
     relays: Vec<(String, ClientId)>,
     stops: BTreeSet<String>,
     stops_path: PathBuf,
     hourly: messages::Hours,
     hours_path: PathBuf,
+    desktops: desktop::Desks,
+    desk_input: desktop::DeskInput,
+    #[cfg(test)]
+    routes: HashMap<SessionId, handover::Route>,
 }
 
 impl Daemon {
@@ -535,6 +610,12 @@ impl Daemon {
         loop {
             let busy = self.occupied();
             let mut wait = self.next_health.saturating_duration_since(Instant::now());
+            let watching = self.watching_programs();
+            if watching {
+                wait = wait.min(self.next_watch.saturating_duration_since(Instant::now()));
+            } else {
+                self.next_watch = Instant::now() + programs::WATCH_EVERY;
+            }
             if let (false, Some(d)) = (busy, idle_exit) {
                 wait = wait.min(d.saturating_sub(idle_since.elapsed()));
             }
@@ -547,6 +628,10 @@ impl Daemon {
                 }
                 Err(crossbeam_channel::RecvTimeoutError::Timeout) => {}
                 Err(_) => return,
+            }
+            if watching && Instant::now() >= self.next_watch {
+                self.watch_programs();
+                self.next_watch = Instant::now() + programs::WATCH_EVERY;
             }
             if Instant::now() >= self.next_health {
                 self.health_line();
@@ -681,6 +766,7 @@ impl Daemon {
             text: Secret(snap.text()),
             cursor: snap.cursor.map(|k| (k.x, k.y)),
             claude,
+            program_mark: s.info.program_mark,
         };
         self.reply(c, DaemonMsg::Screen(Box::new(view)));
     }
@@ -707,15 +793,82 @@ impl Daemon {
                 if let Some(c) = self.clients.remove(&id) {
                     log::info!("client {id} ({}) gone", c.name);
                 }
+                self.desktops.gone(id);
+                self.desktop_input_gone(id);
                 for ask in self.book.asks_of_client(id) {
                     let _ = self.cancel_message(ask, "asker_gone");
                 }
                 self.relay_gone(id);
             }
-            Ev::Msg(id, m) => self.message(id, m),
-            Ev::Session(sid, e) => self.session_event(sid, e),
+            Ev::Msg(id, m) => {
+                self.message(id, m);
+                self.desktop_hold_check();
+            }
+            Ev::Session(sid, e) => {
+                self.session_event(sid, e);
+                self.desktop_hold_check();
+            }
             Ev::Ide(sid, e) => self.ide_event(sid, e),
+            Ev::Desktop(desk, e) => self.desktop_event(&desk, e),
+            Ev::Opencode(m) => self.opencode_msg(m),
+            #[cfg(test)]
+            Ev::HandOver(step) => self.hand_over(step),
         }
+    }
+
+    fn opencode_msg(&mut self, m: opencode::Msg) {
+        match m {
+            opencode::Msg::Status(s) => {
+                match s {
+                    opencode::Status::Password => log::warn!("{}", s.text()),
+                    _ => log::info!("{}", s.text()),
+                }
+                self.event("opencode", "", &[("status", s.text())]);
+            }
+            opencode::Msg::Event(envelope) => self.opencode_event(&envelope),
+        }
+    }
+
+    fn opencode_event(&mut self, envelope: &Json) {
+        use haetty_cc::programs::{opencode as table, Step};
+        let Some(kind) = table::event_type(envelope).filter(|k| table::relevant(k)) else { return };
+        let Some(dir) = table::directory(envelope) else { return };
+        let Some(event_session) = table::session_id(envelope) else { return };
+        let owned: Vec<(SessionId, String, Vec<procs::Proc>)> = self
+            .sessions
+            .iter()
+            .filter(|(_, s)| s.claude.is_none() && opencode::same_folder(&session_folder(s), dir))
+            .filter_map(|(id, s)| Some((id.clone(), session_folder(s), procs::tree(s.info.pid?))))
+            .collect();
+        let candidates: Vec<opencode::Candidate> =
+            owned.iter().map(|(id, cwd, procs)| opencode::Candidate { id, cwd, procs }).collect();
+        let Some(sid) = opencode::pick(dir, &candidates).map(str::to_string) else { return };
+        let Some(s) = self.sessions.get(&sid) else { return };
+        let mark = s.info.program_mark.filter(|m| m.program == ProgramKind::OpenCode);
+        let step = table::step(mark.map(|m| m.state), kind, envelope);
+        let busy = mark.is_some_and(|m| matches!(m.state, ProgramState::Working | ProgramState::Asking));
+        let own = s.opencode_session.as_deref() == Some(event_session);
+        let takes_over = matches!(step, Step::Set(ProgramState::Working | ProgramState::Asking));
+        let asks = step == Step::Set(ProgramState::Asking);
+        let accept = match s.opencode_session.as_deref() {
+            None => true,
+            Some(_) if own => true,
+            Some(_) if busy => asks,
+            Some(_) => takes_over,
+        };
+        if !accept {
+            return;
+        }
+        if !own && !(busy && asks) {
+            if let Some(s) = self.sessions.get_mut(&sid) {
+                s.opencode_session = Some(event_session.to_string());
+            }
+        }
+        self.opencode_mark(&sid, step);
+    }
+
+    fn opencode_mark(&mut self, sid: &str, step: haetty_cc::programs::Step) {
+        self.apply_program(sid, ProgramKind::OpenCode, ProgramSource::Events, step, now_ms());
     }
 
     fn ide_event(&mut self, sid: SessionId, e: ide::IdeEv) {
@@ -734,6 +887,9 @@ impl Daemon {
     }
 
     fn push_ide(&self, sid: &str, to: Option<ClientId>) {
+        if to.is_some() {
+            self.push_program_activity(sid, to);
+        }
         let Some(srv) = self.sessions.get(sid).and_then(|s| s.ide.as_ref()) else { return };
         let proposal = srv.current().map(Box::new);
         for (id, c) in &self.clients {
@@ -789,7 +945,9 @@ impl Daemon {
                 }
                 let code = st.code.map(|c| c.to_string()).unwrap_or_default();
                 self.event("session_exited", &sid, &[("code", &code)]);
+                self.program_exited(&sid);
             }
+            SessionEvent::ProgramStatus(p) => self.program_osc(&sid, *p),
             SessionEvent::Title(t) => {
                 if let Some(s) = self.sessions.get_mut(&sid) {
                     s.info.title.clone_from(t);
@@ -822,6 +980,17 @@ impl Daemon {
                 }
             }
         }
+    }
+
+    fn any_session_input_held(&self) -> Option<desktop::input::Hold> {
+        let mut working = false;
+        for s in self.sessions.values() {
+            if s.input_held() {
+                return Some(desktop::input::Hold::Asking);
+            }
+            working |= s.claude.as_ref().is_some_and(|c| c.info.busy);
+        }
+        working.then_some(desktop::input::Hold::Working)
     }
 
     fn denied(&self, c: ClientId, what: &str) {
@@ -937,12 +1106,20 @@ impl Daemon {
         what: &str,
     ) {
         let Some(sid) = session else { return };
+        if what.contains(':') {
+            self.program_report(&sid, what, json, now_ms());
+            return;
+        }
+        if let Some(s) = self.sessions.get_mut(&sid) {
+            s.claude_mode = s.hook_mode.clone();
+        }
         if let Some(s) = self.sessions.get_mut(&sid).filter(|s| s.proxy && s.claude.is_none()) {
             let mut cl = Claude::default();
             cl.info.via_proxy = true;
             cl.info.launch_args = Secret(s.launch_args.clone());
             s.claude = Some(cl);
             self.event("claude_started", &sid, &[("via", "proxy")]);
+            self.program_exited(&sid);
         }
         let Some(cl) = self.sessions.get_mut(&sid).and_then(|s| s.claude.as_mut()) else {
             log::debug!("{what} for session {sid}, which has no Claude Code integration");
@@ -1410,6 +1587,10 @@ impl Daemon {
         if !spec.claude_integration || !settings::is_claude(&spec.program) {
             return None;
         }
+        if let Some(verb) = haetty_cc::proxy::subcommand(&spec.args) {
+            log::info!("session {id}: claude {verb} is not a conversation; started without haetty's settings");
+            return None;
+        }
         let (rest, user) = settings::split_user_settings(&spec.args);
         let user = user.and_then(|v| {
             settings::load_user(&v, spec.cwd.as_deref().map(std::path::Path::new))
@@ -1537,6 +1718,8 @@ impl Daemon {
             Ok(session) => {
                 let events = session.events.clone();
                 let tx = self.tx.clone();
+                #[cfg(test)]
+                let tx = self.routed(id, tx);
                 let sid = id.to_string();
                 let _ = std::thread::Builder::new().name(format!("haetty-sess-{id}")).spawn(move || {
                     for e in events {
@@ -1569,7 +1752,7 @@ impl Daemon {
                     let _ = std::fs::remove_file(p);
                 }
                 self.event("error", id, &[("what", "create failed"), ("program", &spec.program)]);
-                Err(format!("cannot start {:?}: {e}", spec.program))
+                Err(format!("{CANNOT_START}{:?}: {e}", spec.program))
             }
         }
     }
@@ -1593,6 +1776,12 @@ impl Daemon {
             depth: 0,
             arriving: 0,
             hook_mode: None,
+            claude_mode: None,
+            opencode_session: None,
+            program_misses: 0,
+            codex_turn: haetty_cc::programs::codex::CodexTurn::default(),
+            agy_cli: None,
+            activity: Default::default(),
             spawn_args: spec.args.clone(),
             signals: Default::default(),
             mark_turns: 0,
@@ -1622,6 +1811,7 @@ impl Daemon {
             scrollback: 0,
             messages: MessageMarks::default(),
             pty,
+            program_mark: None,
         }
     }
 
@@ -1691,6 +1881,8 @@ impl Daemon {
         }
         if let Some(mut s) = self.sessions.remove(session) {
             s.drop_settings_file();
+            #[cfg(test)]
+            self.routes.remove(session);
             if let Some(f) = s.lat.summary() {
                 self.log_latency(session, f);
             }
@@ -1819,6 +2011,14 @@ fn msg_name(m: &ClientMsg) -> &'static str {
         ClientMsg::RelayResult { .. } => "RelayResult",
         ClientMsg::Query { .. } => "Query",
         ClientMsg::EndProcess { .. } => "EndProcess",
+        ClientMsg::DesktopOpen { .. } => "DesktopOpen",
+        ClientMsg::DesktopNext { .. } => "DesktopNext",
+        ClientMsg::DesktopClose { .. } => "DesktopClose",
+        ClientMsg::DesktopInput(_) => "DesktopInput",
+        ClientMsg::DesktopKey(_) => "DesktopKey",
+        ClientMsg::DesktopPointer(_) => "DesktopPointer",
+        ClientMsg::DesktopButton(_) => "DesktopButton",
+        ClientMsg::DesktopWheel(_) => "DesktopWheel",
     }
 }
 

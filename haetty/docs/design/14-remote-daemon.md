@@ -159,14 +159,17 @@ its `ServerAlive*` values are the person's.
   reconnecting` (dim, one line, the P6 notice's place), the GUI retries with back-off (1 s, 2 s, 4 s … 30 s) while the
   window is open; a refusal that will not change (host key changed, authentication refused, version differs) stops
   retrying and says so; Enter retries at once. Reconnecting re-sends `Attach` for each remote tab: a full frame, so
-  the screen is right at once. *Decision 20 (2026-12-05):* a window that opens again (a restored tab set) reconnects
+  the screen is right at once. A tab whose program has ended, before or during the drop, is never started again: when
+  the daemon still lists the session as ended, the tab attaches to it and shows the last screen and the exit code;
+  when the session is gone, the tab stays as it was. *Decision 20 (2026-12-05):* a window that opens again (a restored tab set) reconnects
   its remote tabs by itself, without Enter; a host whose ssh asks for a password or OTP waits on that tab's line until
   the person answers there (haetty types nothing into ssh's prompt).
 - **An application-level ping** (decision 4): with the person's config often having no `ServerAlive`, a silent drop
   (a laptop's Wi-Fi gone) is seen only by TCP after minutes. Option: the GUI sends a no-op query every 15 s on an idle
   bridge and calls the link lost after 45 s without any frame (no protocol change: `ListSessions` serves as the ping).
 - **Install, only on the person's command:** `haetty remote install HOST` shows what it will do, and Enter does it:
-  checks `ssh HOST uname -sm` (Linux x86_64 or Windows x86_64; anything else is refused with the reason), takes the
+  checks `ssh HOST uname -sm` (Linux x86_64 or Windows x86_64; anything else is refused with the reason; Windows was
+  then left out by decision 7, and is designed again in §14.15), takes the
   release of the local haetty's version (the signed manifest and its asset, checked with PU's code locally), copies it
   with `ssh HOST 'cat > …'` into the remote's `~/.local/opt/haetty/<version>-<commit>/` and links
   `~/.local/bin/haetty` there only when no haetty is linked yet or the person passes `--activate`. Nothing runs with
@@ -912,3 +915,178 @@ unknown one. The socket path and the "tailnet addresses" list come from test-onl
     installs (a systemd user unit with `loginctl enable-linger` on Linux; a Task Scheduler entry at logon on Windows),
     shown by `haetty remote tailnet-setup` and run only by Enter. **Recommendation: (ii)** — pauli and dirac have no
     window open, so (i) would mean an ssh login to start the daemon, which TS is meant to save.
+
+## 14.15 Windows as a `remote install` target (added 2026-12-29; decision 7 reopened)
+
+Decision 7 of 2026-12-19 kept a Windows host bridge-only: `haetty remote install` refuses it, and the person installs
+haetty there by hand. On 2026-12-29 the person reopened it towards the change: "바꾸는 방향으로 설계 재고 승인"
+(record: [history/2026-12-29-remote-install-win.md](../history/2026-12-29-remote-install-win.md)). This section is the
+design thought through again. It is built on `haetty/remote-install-win` (from `279d87af`), as the person decided in
+§14.15.9.
+
+### 14.15.1 Which Windows host
+
+- Windows 10 1809 (build 17763, ConPTY's floor) or later, x86_64, running Microsoft's OpenSSH server (Win32-OpenSSH),
+  reached with the person's own key login, as a standard account or an administrator.
+- In the local config, `ssh-host.NAME.daemon = yes` (decision 17, as for every install) and `ssh-host.NAME.shell = cmd`
+  or `powershell`, which the bridge already needs for such a host.
+- Not covered: a Windows host behind a POSIX sshd (MSYS, Cygwin: decision 11, not served); a Windows device reached
+  only over the tailnet (§14.14.6: the in-app update on that PC); Windows on arm64 (no release asset).
+
+### 14.15.2 What already fits (main `f3ff0553`)
+
+- **The asset.** Every release's signed `manifest.json` lists `x86_64-windows`, `haetty-<v>-x86_64-windows.zip` with
+  `haetty.exe`, `haetty-headless.exe`, `LICENSE` and `THIRD-PARTY-NOTICES.md` (`tools/release.sh`). `exact::fetch`
+  takes the target as a parameter and `archive::extract` unpacks a zip, so the local download, signature, size and
+  sha256 checks stay as they are; only the target changes. No release, manifest or signing change (decision 6 (a)).
+- **The layout.** `install-stable.ps1` and the in-app updater use
+  `%LOCALAPPDATA%\Programs\haetty\<version>-<commit12>\` with read-only files, `INSTALLED`, and a junction `current`
+  (`haetty-update/src/layout.rs`: `put_version` writes `.<name>.partial` and renames it; `activate` makes
+  `current.new.<pid>`, removes the old junction and renames).
+- **The bridge finds it.** For `shell = cmd` and `shell = powershell` the bridge's command runs
+  `%LOCALAPPDATA%\Programs\haetty\current\haetty.exe bridge` when that file exists, else `haetty` on `PATH`
+  (`remote.rs`). An install into that layout needs no `PATH` change.
+- **The daemon outlives the login.** `spawn_daemon` starts `haetty daemon` with `DETACHED_PROCESS`,
+  `CREATE_NEW_PROCESS_GROUP` and `CREATE_BREAKAWAY_FROM_JOB`. Win32-OpenSSH puts each session's shell in a job with
+  `KILL_ON_JOB_CLOSE` and `BREAKAWAY_OK` (`w32-doexec.c`, since 7.6.0.0p1), so the daemon a bridge starts leaves that
+  job. Read from the source; not run against a real server.
+- **One pipe per user.** `\\.\pipe\haetty-<SID>`, its DACL granting only the user's SID, with
+  `PIPE_REJECT_REMOTE_CLIENTS`. Pipes have no per-session namespace, so the person's window on that PC and a daemon
+  started over ssh by the same user meet on the same pipe.
+
+### 14.15.3 What Windows' OpenSSH changes
+
+| Topic | Linux remote today | Windows' OpenSSH | Consequence for the install |
+|---|---|---|---|
+| The command's shell | `sh -c` | `cmd.exe /c "<command>"` unless `HKLM\SOFTWARE\OpenSSH\DefaultShell` names PowerShell; cmd limits a line to 8191 characters | every step is `powershell -NoProfile -NonInteractive -EncodedCommand <base64 of UTF-16LE>`: the same string works under cmd and PowerShell, and haetty quotes nothing for either |
+| The probe | `uname -sm` and glibc | no `uname` | a probe script prints the OS, its build, `PROCESSOR_ARCHITECTURE`, whether `LOCALAPPDATA` is set, what `current` is (absent, a junction and its target, a folder) and whether the token is elevated; no glibc check |
+| Copying a file | `cat > FILE` | no `cat`; without `-t` stdin is a byte pipe, nothing translated | per file, PowerShell copies `[Console]::OpenStandardInput()` into a new `FileStream`; the sha256 (`Get-FileHash`) is compared on the local side as now; never `ssh -t` |
+| Modes and the link | `chmod 555`, `ln -s`, `mv -fT` | the read-only attribute; a junction | the same steps as `layout.rs`: `.NAME.partial`, read-only files, rename; `current.new.<n>`, remove, rename |
+| Paths | `$HOME/.local/...` | `%LOCALAPPDATA%` from the session's environment block | the scripts read `$env:LOCALAPPDATA` there; the local side never builds a Windows path |
+| The login | the user's | key login is an S4U network logon in session 0: no outbound authentication as the user, no DPAPI | no effect on the copy; it shapes the daemon (§14.15.5) |
+| Administrators | as any user | `administrators_authorized_keys`; the session has the elevated token | the copy works; a daemon started over ssh would run elevated (§14.15.5) |
+| Mark of the Web | none | nothing written over ssh carries `Zone.Identifier` | no SmartScreen prompt from the copy; Defender scans as usual |
+
+When `shell` is `posix` (the default) and the probe fails the way cmd or PowerShell fails ("is not recognized",
+`CommandNotFoundException`, or Windows PowerShell 5.1's parse error on `&&`), the error names the setting: `HOST: this
+looks like Windows' OpenSSH: set ssh-host.HOST.shell = cmd (or powershell)`. Any other failure of the POSIX probe
+but ssh's own adds the same setting as a possibility, since a Windows in another language words its errors
+differently (a Korean cmd answers in CP949). ssh's own failure is told by its words (`ssh: `, `Connection refused`,
+`Permission denied`, `Host key verification failed`, `kex_`…), not by the exit code alone: cmd's `uname` failure also
+exits 255 (measured on the Windows PC, 2026-12-29). PowerShell 7's "is not recognized as a name of a cmdlet" counts as
+recognised too. Nothing else is tried. The exit code tells the two apart: a text recognised as Windows' is a refusal
+(exit 2, the setting named); any other failure is a failure (exit 1), the setting named as a possibility. A Korean
+cmd's "not recognized" is not one of the texts haetty knows, and neither is cmd's failure at `2>/dev/null` on a host
+that has a `uname` of its own (Git's), so on such hosts the install ends with exit 1; the part of the reason that cmd
+itself prints is in the console's code page and comes garbled under 949: no PowerShell script has started yet to ask
+for UTF-8. Both are known limits of a wrong `shell` setting.
+
+### 14.15.4 The steps
+
+Steps 1 and 2 are today's: refused without `ssh-host.NAME.daemon = yes` or with a `RemoteCommand` (exit 2), before
+any login. Then, for a host whose `shell` is `cmd` or `powershell`:
+
+3. **Probe** (one login). Refused (exit 2) unless the OS is Windows, the architecture `AMD64`, the build at least
+   17763 and `LOCALAPPDATA` set.
+4. **The release** of the local haetty's exact version and commit, target `x86_64-windows`, checked locally as today.
+5. **The plan**, and a bare Enter: the host, the release, the files and bytes, `into
+   %LOCALAPPDATA%\Programs\haetty\NAME\`, the rule for `current`, `No elevation; no daemon on HOST is stopped; PATH,
+   the Start menu and the registry are not touched.` For an elevated account one more line (§14.15.5).
+6. **The copy.** The folder of that name exists: left alone, as today. Else `.NAME.partial` (a leftover one removed
+   first), each file and `INSTALLED` (`source=remote-install`) through stdin, the sha256 of each compared locally,
+   the files made read-only, the folder renamed to `NAME` (tried again for 2 s on access denied or a sharing violation,
+   as the in-app update does: an antivirus scan may hold a new exe for a moment). Any failure removes `.NAME.partial`.
+7. **The link** `current`. Absent: a junction to `NAME` (`set`). Present and no `--activate`: kept, with the
+   `--activate` hint (`kept`). `--activate` and a junction: replaced by the layout's swap (`set`), its rename tried
+   again for 2 s like the copy's; when it still fails, the old junction is made again (tried again for 2 s too), the
+   leftover `current.new.<pid>` is removed (tried again for 2 s too), and the first error is shown. Between the removal
+   of the old junction and the rename there is still a moment without `current`: a connection cut there leaves none,
+   and the next install makes a new one. A `current.new.<pid>` can still remain when the connection is cut between its
+   making and its removal, or when another program holds it past the retries; the link step of every later install
+   first removes each `current.new.<pid>` whose process has ended. The harm is small: the version list and the removal
+   of old versions skip junctions. A real folder: not touched (`notfile`, an error). A daemon already running keeps running from its own version folder: the swap never
+   writes over a running exe, as with the in-app updater.
+
+One ssh login per step, as today (about 5 plus one per file). The exit codes are today's: 0, 2 for the refusals, 1
+for the rest.
+
+### 14.15.5 What keeps the daemon on a Windows host
+
+The install starts and registers nothing, as on Linux. The question is who starts the daemon there afterwards.
+
+- **(a) The bridge, as today.** The first remote tab's bridge starts it; it leaves the ssh job and lives on. It runs
+  in session 0 with the S4U token of a key login, so its tabs cannot authenticate outbound as the user (an https git
+  remote through the Credential Manager, an SMB share) and cannot read DPAPI-protected secrets. While it runs, the
+  person's own window on that PC attaches to the same daemon (one pipe), and the window's new tabs have those limits
+  too. It exits 10 s after its last session and client, as now. Cost: nothing to build.
+- **(b) The logon task of decision 33d** (Task Scheduler, the person's own user, interactive token; MS-TSCH lets a
+  standard user register a logon trigger for themselves): the daemon runs in the person's desktop session with the
+  full token while they are signed in, and the bridge finds it running. Before sign-in, (a) applies. It belongs to
+  `haetty remote tailnet-setup` (built on `windows/2026-12-18-tn`, not merged); the install would only print the
+  hint.
+- **(c) An `HKCU\...\Run` entry**: starts at the next sign-in only, and writes to the person's registry.
+- **(d) A Windows service**: needs elevation, which §14.8 rules out.
+
+An administrator's key login carries the elevated token, so in (a) the daemon and its pipe run at high integrity.
+Whether the person's medium-integrity window can then open that pipe is not documented; if it cannot, that window
+cannot start its own daemon either (the pipe name is taken) until the elevated one exits. For such an account the
+plan says: `HOST: this account is an administrator: a daemon started over ssh runs elevated, and a window on HOST may
+not reach it while it runs.`
+
+**Recommendation: (a)**, with its limits named in the plan's last line and in README; (b) stays with `tailnet-setup`
+and the install only prints where it is. Nothing is registered by the install.
+
+### 14.15.6 What stays
+
+The exact version (decision 18), the `daemon = no` refusal (decision 17), no `sudo` or elevation, no daemon stopped,
+no credential handled and the system's own `ssh` with the person's options only, Enter before anything is written, no
+write to `PATH`, the Start menu or the registry (the settings rule), no installer (one executable per platform),
+`tools/install-stable.ps1` untouched (protected), and the tab line's offer `Enter: haetty remote install HOST`
+unchanged (DESIGN §2 untouched): today it is shown for a Windows host too and then fails at the probe. No protected
+file changes.
+
+### 14.15.7 Tests
+
+- **Unit tests** (`remote_install.rs`): the probe's parsing from fixed answers; every refusal; the Windows plan text;
+  for every step, that the encoded command decodes to a script naming only `$env:LOCALAPPDATA\Programs\haetty`, that
+  no script contains `Start-Process`, `schtasks`, `Register-ScheduledTask`, `reg `, `Set-ItemProperty`, `-Verb RunAs`
+  or `Stop-Process`, that each encoded line stays under 8191 characters, that the link step without `--activate`
+  makes no swap; the parsing of the hash step's output; the hint for a cmd-style failure under `shell = posix`.
+- **e2e on Linux with a fake ssh** (`scripts/e2e/remote-install-win.sh`, no login at all): a fake `ssh` first in
+  `PATH` records its arguments, decodes `-EncodedCommand`, recognises each step by a marker line its script carries,
+  and plays that step on a fake `LOCALAPPDATA` folder (Python, `-I`). It checks the order of the steps, the Enter
+  gate, a file whose bytes are changed in transit (refused, `.NAME.partial` removed), a version folder already there
+  (left alone), `current` kept / `--activate` / a real folder, `daemon = no` and an unknown host (no ssh at all), the
+  refusals for `ARM64`, build 17134 and no `LOCALAPPDATA`, the posix-shell hint, and that no output names a command
+  line. It cannot show that the PowerShell does what the fake plays; that is the Windows PC's.
+- **The Windows PC** (the person's real check; a Windows OpenSSH server is a system install): the list in
+  [history/2026-12-29-remote-install-win.md](../history/2026-12-29-remote-install-win.md), "Checks on a real Windows
+  host".
+
+### 14.15.8 Size (estimate)
+
+About 450 lines in `remote_install.rs` (a `Remote` kind with the POSIX and the Windows command sets, the probe, the
+scripts), 250 lines of unit tests, a 200-line e2e and its fake `ssh`, README and `docs/code` text. One stage on
+kramers; the Windows PC adds the real checks.
+
+### 14.15.9 What the person decides
+
+**Decided (the person, 2026-12-29, "전부 승인"): W1 (a), W2 (i), W3 (i), W4 (i)**
+([history/2026-12-29-remote-install-win.md](../history/2026-12-29-remote-install-win.md)).
+
+W1. **What keeps the daemon on a Windows host:** (a) the bridge, as today, its limits named; (b) the logon task of
+    33d, offered by the install; (c) an `HKCU` Run entry. **Recommendation: (a)**, with (b) left to `tailnet-setup`.
+
+W2. **Where it installs:** (i) the PC's own layout, `%LOCALAPPDATA%\Programs\haetty` and `current`: the bridge finds
+    it, versions sit side by side, and the in-app update on that PC updates it; `--activate` also switches what that
+    PC's Start-menu shortcut launches, which the plan says; (ii) a folder of its own, such as
+    `%LOCALAPPDATA%\haetty-remote`: kept apart from the PC's own install, but the bridge must look there too and the
+    two drift. **Recommendation: (i).**
+
+W3. **How a Windows host is recognised:** (i) by `ssh-host.NAME.shell = cmd | powershell`, with the hint when the
+    POSIX probe fails the way cmd does; (ii) a second probe tried by itself after the POSIX one fails.
+    **Recommendation: (i)**: the bridge already needs the setting, and (ii) logs in once more on every non-Windows
+    failure.
+
+W4. **An administrator account:** (i) install, with the plan's line on the elevated daemon; (ii) refuse such an
+    account. **Recommendation: (i)**, until the real check of the elevated pipe says otherwise.

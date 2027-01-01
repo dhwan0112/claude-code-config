@@ -54,7 +54,7 @@ known_fix() { awk -F'\t' -v c="$1" '!/^#/ && $1 == c { print substr($4, 1, 7) }'
 [ -n "$commits" ] || { echo "no commit in $range changes haetty/"; exit 0; }
 mapfile -t clist <<< "$commits"
 total=${#clist[@]}
-code_of() { git -C "$top" ls-tree -r "$1" -- haetty | grep -vE $'\t''haetty/(docs/|.*\.md$)' | sha1sum | cut -c1-12; }
+code_of() { git -C "$top" ls-tree -r "$1" -- haetty | awk -F'\t' '$2 == "haetty/README.md" || $2 !~ /^haetty\/(docs\/|.*\.md$)/' | sha1sum | cut -c1-12; }
 where() {
   local w; w=$(echo "$1" | grep -E '^ *--> ' | sort -u | head -3 | sed 's/^ *--> //' | paste -sd' ')
   [ -n "$w" ] && echo "$w" || echo "$1" | grep -m1 -E '^(warning|error)' | cut -c1-120

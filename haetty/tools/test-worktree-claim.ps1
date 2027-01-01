@@ -1,5 +1,5 @@
-if (-not $env:HAETTY_TEST_TMP) { $env:HAETTY_TEST_TMP = Join-Path $env:PUBLIC "haetty-test" }
 . (Join-Path $PSScriptRoot "..\scripts\test-guard.ps1")
+$env:HAETTY_TEST_TMP = Get-HaettyTestBase
 $run = Initialize-HaettyGuard -Name HAETTY_TEST_TMP
 Set-HaettyClaudeGuard
 $T = Join-Path $run "claim-$PID"; Assert-HaettyPath $T
@@ -45,12 +45,24 @@ function Claim([string]$Shell, [string]$Tools) {
     $out = (& $Shell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Tools "worktree-claim.ps1") @args 2>&1 | ForEach-Object { "$_" }) -join "`n"
     @{ rc = $LASTEXITCODE; out = $out }
 }
+$noBash = Join-Path $T "worktree-claim-no-bash.ps1"
+$text = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot "worktree-claim.ps1"))
+$aimed = $text.Replace('"C:\Program Files\Git\bin\bash.exe"', "`"$T`"")
+[System.IO.File]::WriteAllText($noBash, $aimed)
 function Direct([string]$Shell, [string]$Name) {
     if ($Name) { $env:HAETTY_CLAIM = $Name }
     & $Shell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $rt "heavy.ps1") -Label door -- cmd /c exit 7 2>&1 | Out-Null
     $rc = $LASTEXITCODE
     Remove-Item env:HAETTY_CLAIM -ErrorAction SilentlyContinue
     $rc
+}
+
+function Broken([string]$Shell) {
+    & $Shell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $rt "heavy.ps1") -Label broken -- "haetty-no-such-program-$PID" 2>&1 | Out-Null
+    $LASTEXITCODE
+}
+function Logged([string]$What, [string]$Label) {
+    @(Get-Content -LiteralPath (Join-Path $env:HAETTY_HEAVY_WINDIR "heavy.log") | Where-Object { ($_ -split "`t")[1] -eq $What -and ($_ -split "`t")[5] -eq $Label }).Count
 }
 
 $claim = Join-Path $repo ".git\haetty-claim"
@@ -68,7 +80,15 @@ foreach ($s in @(@("powershell.exe", "51"), @("pwsh.exe", "7"))) {
     $r = Job $shell $rt ""
     Ok ($r.rc -eq 0 -and $r.ran) "$shell no claim: a job without a name runs as before (exit $($r.rc))"
     Ok ((Direct $shell "") -eq 7) "$shell no claim: heavy.ps1 -Label .. -- CMD passes the exit code on"
+    $started = Logged start broken; $ended = Logged end broken
+    $rc = Broken $shell
+    $started = (Logged start broken) - $started; $ended = (Logged end broken) - $ended
+    Ok ($rc -eq 1) "$shell a run that breaks before its exit code is read is a failure (exit $rc)"
+    Ok ($started -eq 1 -and $ended -eq 1) "$shell ... and it gives its slot back itself ($started start and $ended end in the log)"
 
+    & $shell -NoProfile -ExecutionPolicy Bypass -File $noBash claim $one self-test 2>&1 | Out-Null
+    $rc = $LASTEXITCODE
+    Ok ($aimed -ne $text -and $rc -eq 1 -and -not (Test-Path -LiteralPath $claim)) "$shell worktree-claim.ps1 whose bash cannot be started says so and claims nothing (exit $rc)"
     $c = Claim $shell $rt claim $one self-test
     Ok ($c.rc -eq 0 -and $c.out -match "'$one' holds ") "$shell worktree-claim.ps1 claim $one (exit $($c.rc))"
     $r = Job $shell $rt ""

@@ -98,3 +98,28 @@ fn a_systemctl_that_fails_is_reported_and_the_old_unit_is_kept_as_a_backup() {
     assert_eq!(std::fs::read_to_string(unit(&dir).with_extension("service.bak")).unwrap(), "old unit\n");
     haetty_testkit::remove_dir_all(&dir);
 }
+
+#[test]
+fn uninstall_is_refused_with_2_without_an_input_and_runs_nothing() {
+    let dir = haetty_testkit::run_dir("tsetup-uninstall");
+    fake(&dir, "systemctl", 0);
+    fake(&dir, "loginctl", 0);
+    std::fs::create_dir_all(unit(&dir).parent().unwrap()).unwrap();
+    std::fs::write(unit(&dir), "old unit\n").unwrap();
+    let mut c = Command::new(common::bin());
+    c.args(["remote", "tailnet-setup", "--uninstall"])
+        .env("HAETTY_INSTANCE", "dev")
+        .env("HAETTY_CONFIG_DIR", dir.join("config"))
+        .env("PATH", format!("{}:/usr/bin:/bin", dir.join("fakebin").display()))
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    haetty_testkit::isolated(&mut c, &dir);
+    let o = haetty_testkit::output_within(c.spawn().unwrap(), Duration::from_secs(30), "haetty remote tailnet-setup");
+    let out = String::from_utf8_lossy(&o.stdout);
+    assert_eq!(o.status.code(), Some(2), "{out}");
+    assert!(out.contains("only on Windows"), "{out}");
+    assert!(asked(&dir, "systemctl").is_empty() && asked(&dir, "loginctl").is_empty(), "{out}");
+    assert_eq!(std::fs::read_to_string(unit(&dir)).unwrap(), "old unit\n");
+    haetty_testkit::remove_dir_all(&dir);
+}

@@ -41,6 +41,7 @@ haetty screen [--json] SESSION                       (observable tabs only)
 haetty install-desktop
 haetty completions bash|zsh|fish|powershell
 haetty hook EVENT        (run by Claude Code)
+haetty program-hook PROGRAM [EVENT]   (run by agy or Codex, when `programs = on`)
 haetty statusline        (run by Claude Code)
 ```
 
@@ -48,7 +49,7 @@ haetty statusline        (run by Claude Code)
   `powershell.exe -NoLogo`, else `%COMSPEC%`, else `cmd.exe`; `new-tab-program` changes it); `haetty claude` runs a program directly. `haetty gui ...`
   is the same as `haetty ...`.
 - Subcommands must be the first word. The names `gui`, `daemon`, `status`,
-  `events`, `screen`, `install-desktop`, `completions`, `hook`, `statusline` are subcommands, and `run` and
+  `events`, `screen`, `install-desktop`, `completions`, `help`, `version`, `hook`, `program-hook`, `statusline` are subcommands, and `run` and
   `headless` are reserved (they end with "not implemented yet", exit code 2).
   To run a program with one of these names, put it after `--`:
   `haetty -- status`.
@@ -102,10 +103,14 @@ haetty statusline        (run by Claude Code)
   scrollback.
 - IME: composition is drawn underlined at the cursor; the candidate window
   follows the cursor.
-- Fonts: `--font FAMILY` (default Cascadia Mono / Consolas on Windows,
-  DejaVu Sans Mono / Noto Sans Mono on Linux), fallback for Hangul/CJK
+- Fonts: IBM Plex Mono by default, with IBM Plex Sans KR first among the
+  fallback fonts (Hangul, and the symbols Plex Mono lacks). Where Plex is not
+  installed, the earlier defaults apply: Cascadia Mono / Consolas on Windows,
+  DejaVu Sans Mono / Noto Sans Mono on Linux, with fallback for Hangul/CJK
   (Malgun Gothic, Noto Sans CJK, Nanum) and symbols, then any installed
-  font. Box drawing and block characters are drawn, not taken from fonts.
+  font. A family written with `--font FAMILY` or `font-family` is used as
+  written (exact name). Box drawing and block characters are drawn, not
+  taken from fonts.
 - Window chrome: on Windows 11 the title bar and border take the terminal
   background and the title text its foreground; Windows 10 and Linux get
   the dark theme request (light if the background is light).
@@ -131,8 +136,8 @@ the program gets. The behaviour follows Ghostty's.
   background; more than 16 MiB is cut there, and a line says so.
 - `copy-on-select`: `true` (default) puts a finished selection into the primary selection, `clipboard` into the
   primary selection and the clipboard, `false` into neither until Ctrl+Shift+C. Windows has no primary selection:
-  there `true` copies nothing (the default does not write every mouse selection over the clipboard), `clipboard`
-  copies to the clipboard, and a middle click pastes nothing.
+  there `true` and `clipboard` both copy to the clipboard (each finished mouse selection replaces what the clipboard
+  holds; `false` stops that) and a middle click pastes nothing.
 - New output does not move a selection off its text. It goes with a click outside it, Esc (by default not sent to
   the program; `selection-esc = clear-and-send` sends it as well, so the first Esc also reaches Claude Code),
   typing (`selection-clear-on-typing = false` keeps it), the program rewriting a selected row, a size change, or the
@@ -157,7 +162,10 @@ everywhere.
 
 Each tab is a daemon session. The tab bar (one row, on the terminal's own
 background; the active tab in the text colour with a thin line under it,
-the others dim) appears from two tabs on; click a tab to select it. A new tab runs the program `new-tab-program` names (empty: your login shell,
+the others dim) appears from two tabs on; click a tab to select it. Drag a tab's right edge (the pointer turns
+into a column-resize arrow there) to give it a width of its own, live while you drag; double-click that edge to make
+the width automatic again (the palette's "Tab wider", "Tab narrower" and "Tab width: automatic" do the same for the
+active tab, 4 columns a step). A new tab runs the program `new-tab-program` names (empty: your login shell,
 `$SHELL`; on Windows Windows PowerShell (`powershell.exe -NoLogo`; `new-tab-program = cmd.exe` gives cmd back); a window started as `haetty -- PROGRAM` keeps opening PROGRAM),
 in the active tab's folder (`new-tab-folder = home`: always in your home folder); a window's first tab starts in your home folder, or in the terminal's folder when a terminal started haetty (`start-folder`). The setting applies to the next new tab; tabs that are open or come back from a
 tab set keep the program they had. A program that is not found opens the default shell and the status line
@@ -230,11 +238,23 @@ Ctrl+Shift+digit goes to haetty and not to the program in the tab (with the kitt
 | Sidebar: keyboard (↑/↓, ←/→, Enter, Esc; narrow window: over the terminal) | Ctrl+Shift+E | `focus_sidebar` |
 | Docked diff: keyboard (j/k, n/p, ]/[, v, m, r; Esc gives it back; never while Claude Code asks) | Ctrl+Shift+G | `focus_diff` |
 | Sidebar wider / narrower | — (palette) | `status_panel_wider` / `status_panel_narrower` |
+| Tab wider / narrower (the active tab, 4 columns a step; dragging a tab's right edge does the same) | — (palette) | `tab_wider` / `tab_narrower` |
+| Tab width: automatic (also a double click on the tab's right edge) | — (palette) | `tab_width_auto` |
+| Git strip: show or hide (`git-strip = auto`; a hint says so while it is `off`) | Ctrl+Shift+B | `git_strip` |
+| Git strip: narrow (graph only) / wide (graph and subjects) | Ctrl+Shift+[ , Ctrl+Shift+] | `git_strip_narrow` / `git_strip_wide` |
+| Panel: next view (Workflow, To-do; `sidebar-panel = on`; a hint says so while it is `off`) | Ctrl+Shift+J | `panel_view` |
+| Panel: fold or unfold, in every tab (a click on its title does the same) | Ctrl+Shift+H | `panel_fold` |
+| Panel: previous view / choose a view by title / fold when empty (back to `auto`) | — (palette) | `panel_view_back` / `panel_views` / `panel_fold_when_empty` |
 | All agents (every tab, the longest waiting first) | Ctrl+Shift+A | `all_agents` |
 | Sessions: every Claude Code conversation (open, continue, fork) | Ctrl+Shift+O | `sessions` |
 | Processes of this tab's session (`x` ends the selected one) | Ctrl+Shift+K | `processes` |
 | Fleet: every machine's sessions and workers, and who waits for you | Ctrl+Shift+F | `fleet` |
 | Git: repositories, their state, log and diffs (read only) | — (palette) | `git` |
+| Devices: pin or unpin the active tab's device in the sidebar's Devices section (`p` on a device row, `*` on the Hosts screen) | — (palette) | `devices_pin` |
+| Files: send to a device… | — (palette) | `transfer_send` |
+| Files: get from a device… | — (palette) | `transfer_get` |
+| Transfers (every transfer of this window; `x` cancels, `t` tries a failed one in a tab) | — (palette) | `transfers` |
+| Workflow graph: this tab's steps in columns by what each waits for (`sidebar-panel = on`; Enter on a step in the panel's Workflow view opens it too) | — (palette) | `workflow_graph` |
 | Save tabs as the set "saved" | — (palette) | `save_tabs` |
 | Open saved tabs | — (palette) | `open_saved_tabs` |
 | Open the previous run's tabs | — (palette) | `open_previous_tabs` |
@@ -335,15 +355,45 @@ haetty looks for a newer release by itself and installs one when you say so (DES
   somewhere: replaced in place, the old file kept as `haetty.old` until the next start. A dev or cargo build, or a
   folder you cannot write: not updated; the panel shows how to install by hand.
 - **Restart.** Installing changes nothing that runs. **Restart now** (pressed twice; with a permission question or a
-  working worker open, the first press selects Later) saves your tabs, ends this window and its sessions — programs
-  in shell tabs end; Claude Code tabs come back with `--resume` — waits for the daemon to exit, and starts the new
-  version. **Later**: the new version starts the next time haetty starts after its daemon has exited. A new version
-  that does not stay up for 20 seconds is rolled back by itself, and the panel says so.
+  working worker open, the first press selects Later) saves your tabs, ends this window and its sessions — programs in
+  shell tabs end; Claude Code tabs come back with `--resume` — waits up to 30 seconds for the daemon to exit, and
+  starts the new version. It does not wait for the daemon when the new version speaks the same daemon protocol and
+  other sessions or `tailnet-listen` keep the daemon; it then waits only for this window's own programs to end (up to
+  15 seconds). The new window uses the running daemon, which stays the build before until it has exited: the Updates
+  group then shows a **Daemon** row with that build and what keeps it. **Later**: the new version starts the next time
+  haetty starts after its daemon has exited. A new version whose first start ends before it has stayed up for 20
+  seconds is rolled back by itself at the next start, and the panel says so. A start while the first start of the new
+  version is still running is not such a next start: the second window of a saved set, a tab moved to a new window or
+  haetty started once more roll nothing back. That holds for two minutes: a first start that has not come up by then
+  is taken for one that cannot, and the next start rolls back. A start that the daemon of another version refuses is
+  no failure either: it names that daemon and what keeps it running, ends nothing, is not counted and rolls nothing
+  back. Start haetty again once that daemon has exited.
 - **What still runs.** A new version that speaks another daemon protocol starts only once this daemon has ended, and
-  the daemon runs while any session does. So the Updates group shows a **Still running** row before you download:
-  how many sessions are open in other windows and how many run without a window (detached workers, held or ended
-  tabs). **Download and install** then takes a second press, and **Restart now**'s first press names them and selects
-  **Later**. haetty ends none of them; close them yourself, then restart.
+  the daemon runs while any session does, and for as long as `tailnet-listen` is not `off`. So the Updates group
+  shows a **Still running** row before you download: how many sessions are open in other windows, how many run
+  without a window (detached workers, held or ended tabs), and `tailnet-listen` when it is on. **Download and
+  install** then takes a second press, and **Restart now**'s first press names them and selects **Later**. haetty
+  ends none of them; close them yourself (and set `tailnet-listen = off` until the new version runs; the daemon
+  reads the change within 30 seconds), then restart.
+- **Updating from 0.11.0, 0.12.x or 0.13.0.** In those versions **Restart now** starts the new version 15 seconds
+  after the window closed, whether the daemon has exited or not, and a start that their own daemon refuses counts as
+  a failed one. With this version or a later one as the new version, that start says what keeps the old daemon and
+  is not counted; start haetty again once the daemon has exited. With 0.13.0 or older as the new version, the second
+  such start rolls back to the version before, on Windows without opening a window. If that has happened, or to
+  avoid it, go in this order:
+  1. Finish what runs in haetty's tabs. Closing a window ends the programs in its tabs.
+  2. Close every haetty window.
+  3. Wait more than 10 seconds and see that no `haetty` and no `haetty-headless` process is left. One that is still
+     there after 30 seconds is the daemon, kept by sessions without a window, `tailnet-listen` being on or another
+     connected program. Ending that process ends those sessions: that is yours to decide.
+  4. Delete the file `update/pending` in the state directory (Linux `$XDG_STATE_HOME/haetty`, default
+     `~/.local/state/haetty`; Windows `%LOCALAPPDATA%\haetty`). It is the stable install's state file that holds
+     the count of the new version's starts. Without it this start is not watched: the new version starts as usual,
+     and there is no automatic rollback for this one start.
+  5. Start haetty from its usual place (the `haetty` link; on Windows `current\haetty.exe`). The new version's
+     window opens with a daemon of its own. If it says that an old daemon is still running, step 3 was not done:
+     close the message and go on from step 3.
+  6. Check: the settings panel's version line names the new version, and there is no `update/pending`.
 - **Manual installs** stay as they were: `tools/install-stable.sh` (Linux) and `install-stable.ps1` (Windows) use
   the same layout code; releases and keys: `docs/SELF-HOSTING.md`, "Releases".
 
@@ -355,9 +405,12 @@ haetty looks for a newer release by itself and installs one when you say so (DES
 | Windows | `%APPDATA%\haetty\config` |
 
 One `key = value` per line, as in Ghostty. Lines starting with `#` are
-comments, values may be in double quotes, booleans are `true` / `yes` / `1`
-or `false` / `no` / `0`. Bad lines are skipped and logged with their line
-number. `worker-command` is the one value taken as written: its quotes belong
+comments, values may be in double quotes, booleans are `true` / `yes` / `on` /
+`1` or `false` / `no` / `off` / `0`. A bad line is skipped and logged with its
+line number, and the window names it, without its value, in the bottom row
+(`config line 12 ignored: claude-integration`): at the start, when the list of
+such lines changes, at every "Reload config" and when the settings panel opens.
+`worker-command` is the one value taken as written: its quotes belong
 to its words. The same keys work on the command line as `--KEY VALUE` or
 `--KEY=VALUE`, and the command line wins over the file.
 
@@ -378,8 +431,11 @@ keybind = ctrl+shift+n=new_tab
 | `decorations` | `auto` / `native` / `integrated` / `none` — auto: the system's title bar where it takes the theme's colour (Windows 11, X11), haetty's own (integrated) on Wayland; integrated is Linux only (Windows: native) | `auto` |
 | `settings-button` | `auto` / `always` / `never` — the dim ⚙ that opens the settings: auto: always in a Claude Code tab's status row, in other tabs only while the pointer is near the bottom-right corner; always: in other tabs whenever the pointer is in the window; never: no button (Ctrl+, and the palette's "Settings" stay) | `auto` |
 | `pane-min-cols` | columns (40–400): the narrowest pane beside another; two panes side by side need twice this plus one column (the docked sidebar undocks first), else only the focused pane is shown | `55` |
+| `tab-max-width` | columns (12–120): the widest a tab grows to show its whole name; tabs are as wide as their names need up to this, and the widest give way first when the row is short | `60` |
+| `git-strip` | `off` / `auto` — auto: a narrow strip of the git graph on the left of the window (Ctrl+Shift+B shows or hides it, Ctrl+Shift+[ narrow, Ctrl+Shift+] wide with the subjects, a drag of its line sets the width), only while the chat keeps 80 columns and the sidebar is docked or hidden by you; a click on a commit opens the Git screen; off: nothing changes | `off` |
+| `sidebar-panel` | `off` / `on` — on: the bottom of the docked sidebar becomes a free panel under a dim split row, showing the Workflow (goal and steps) or the To-do list of the active tab (Ctrl+Shift+J next view, Ctrl+Shift+H fold or unfold, `+`/`-` with the sidebar focused or a drag of the split row set its height); the views are registered with `panel-view.NAME.*` and `panel-view-order` in your own config file only; off: nothing changes | `off` |
 | `scrollback-limit` | bytes of scrollback per session, as in Ghostty (plain bytes, `_` allowed; rows of 120 columns take ~1.1 KB, the default keeps ~11 000 of them) | `12000000` |
-| `copy-on-select` | `true` / `false` / `clipboard` — what a finished mouse selection is copied to, as in Ghostty: `true` the primary selection (pasted with a middle click; Linux), `clipboard` the primary selection and the clipboard, `false` nothing until Ctrl+Shift+C ([Selecting and copying](#selecting-and-copying)); Windows has no primary selection: `true` copies nothing there | `true` |
+| `copy-on-select` | `true` / `false` / `clipboard` — what a finished mouse selection is copied to, as in Ghostty: `true` the primary selection (pasted with a middle click; Linux), `clipboard` the primary selection and the clipboard, `false` nothing until Ctrl+Shift+C ([Selecting and copying](#selecting-and-copying)); Windows has no primary selection: `true` and `clipboard` both copy to the clipboard there | `true` |
 | `selection-clear-on-typing` | `true` / `false` — a key that types something clears the selection (Esc and a click outside it always do) | `true` |
 | `selection-esc` | `clear` / `clear-and-send` — Esc while text is selected: `clear` only clears the selection (the program does not see the key); `clear-and-send` clears it and sends the Esc to the program too, so one press also stops Claude Code | `clear` |
 | `selection-word-chars` | the characters that end a word for a double click, besides spaces and tabs (always); Ghostty's default list | `'"│`|:;,()[]{}<>$` |
@@ -398,6 +454,12 @@ keybind = ctrl+shift+n=new_tab
 | `sidebar-files` | `true` / `false` — the Files section (files changed in the conversation; a shell tab: git changes) | `true` |
 | `sidebar-workers` | `true` / `false` — the Workers section (orchestrator tasks) | `true` |
 | `sidebar-log` | `true` / `false` — the Log section (the tab's recent events) | `true` |
+| `sidebar-devices` | `true` / `false` — the Devices section under Log (favourite, connected and recent devices; a click goes to the device's tab or connects) | `true` |
+| `transfer-tool` | `auto` / `rsync` / `scp` — what moves files to and from a device (the Hosts screen's `s` and `g`, `haetty transfer`): auto takes rsync when this machine has it, the host's `ssh-host.NAME.shell` is `posix` and the host has it too, else scp; a Windows host always gets scp; no option that deletes is ever passed | `auto` |
+| `sidebar-devices-recent` | `0`–`10` — how many devices connected in the last 14 days the Devices section shows besides the favourites (0: none) | `3` |
+| `sidebar-devices-colors` | `grey` / `color` — the Devices section's dots: grey (default): `●` connected, red `●` only for a question waiting for you, `✗` dropped, `·` off, so an idle screen shows no accent colour (DESIGN §2.2); color: green connected, red dropped or asking | `grey` |
+| `transfer-parallel` | 1–4: how many transfers of one window run at once; the others wait in the list | `2` |
+| `sidebar-fold-empty` | `off` / `on` — with `on`, the sidebar of a tab running agy, OpenCode, Codex or Grok folds away when it has no model, mode, command, file or Git field to show, so the terminal gets the width. It is decided only when you switch to the tab or a window opens, never by something that happens in the tab you are in: a field that arrives later does not unfold it, and the next switch decides again. Ctrl+Shift+S still opens the sidebar over the terminal | `off` |
 | `diff-view` | `auto` / `split` / `stacked` — the diff overlay's layout: auto: side by side from `diff-split-cols` columns on, else stacked; split: side by side; stacked: one column | `auto` |
 | `diff-split-cols` | columns (40–400): the width from which `diff-view = auto` shows the diff side by side | `100` |
 | `diff-dock` | `auto` / `off` — auto: the diff key docks the diff beside the program when the window leaves the program at least 80 columns and the panel at least `diff-split-cols`; the program's grid narrows by the panel's width, once on opening and once on closing, and keys stay with the program; else, and with off, the overlay as before | `off` |
@@ -409,14 +471,18 @@ keybind = ctrl+shift+n=new_tab
 | `inline-diff` | `split` / `unified` — Claude Code's edit blocks: split: haetty redraws a block side by side in place when it matches an edit the hooks reported (the program and its output do not change); unified: as Claude Code draws them | `split` |
 | `inline-diff-min-cols` | columns (40–400): the program area's width from which `inline-diff = split` redraws edit blocks | `110` |
 | `claude-integration` | `true` / `false` — hooks and status line in Claude Code tabs | `true` |
-| `shell-integration` | `auto` / `off` — a zsh or bash shell tab started without arguments keeps haetty's `claude` first on `PATH` after your own startup files ran ([Claude Code integration](#claude-code-integration)); `off`, or `claude-integration = false`, leaves the shell alone | `auto` |
+| `shell-integration` | `auto` / `off` — a zsh or bash shell tab started without arguments (on Windows, Git Bash; PowerShell and cmd have no prompt hook) keeps haetty's `claude` first on `PATH` after your own startup files ran ([Claude Code integration](#claude-code-integration)); `off`, or `claude-integration = false`, leaves the shell alone | `auto` |
 | `ide-integration` | `true` / `false` — haetty acts as Claude Code's editor in new Claude Code tabs: an Edit or Write it asks about also shows in the diff overlay, answered with `a` (accept) or `d` (reject). Unofficial protocol, may break with any Claude Code release ([Claude Code integration](#claude-code-integration)); needs `claude-integration` | `false` |
 | `program-status` | `on` / `off` — new tabs answer the Program Status Protocol (OSC 7501) that Claude Code 2.1.295 and later asks about; an SSH tab to a host without haetty's daemon then gets its `●` and `?` marks from the program's own reports. Observation only: nothing is answered, held or run because of them. Claude Code leaves its status glyph out of the title when the terminal answers | `off` |
+| `programs` | `on` / `off` — tabs running agy, OpenCode or Codex show their state (working, waits, asks, done, error) in the tab bar, the sidebar, Fleet and `haetty wait event`. agy and Codex report it through `haetty program-hook PROGRAM`, a hook line you add to the program's own config by hand ([Other agent programs](#other-agent-programs-agy-opencode-codex)); OpenCode reports it through OSC 7501 (`app=opencode`), which new tabs answer when this is on. Observation only: nothing is answered, sent, held or run because of a state, and no program's login, token or password is read | `off` |
+| `program-colour` | `off` / `dot` / `line` — a colour at the left of each tab that says which program runs there: orange Claude Code, blue agy, green Codex, violet OpenCode (candidate A, until you pick one), white Grok and Cursor (a dark grey on a light theme, where white would vanish); a plain shell tab gets none. `dot` is a small dot before the tab number, `line` a 2 px bar at the tab's left edge that takes no width. The colour names the program kind only and is kept apart from the state marks (`●`, `?`); a program is known by the tab's Claude state, by its program mark or by its file name. The colours are one table in `programcolour.rs`. Nothing is read from the program | `off` |
 | `worker-command` | the orchestrator's worker: a program and its arguments, space-separated; quote a word with spaces (DESIGN.md §8.1), never the whole value: `worker-command = claude --model opus`, `worker-command = "/opt/my tools/claude" --model opus`; `"claude --model opus"` is one program name, and starting a worker then says so in one line | `claude` |
 | `merge-gate` | the check `haetty merge TASK` runs in the task's worktree after the rebase and before the fast-forward: a program and its arguments, space-separated and quoted like `worker-command` (no shell: no `&&`, pipes or `$VARIABLES`; for those name a script), e.g. `merge-gate = cargo test --workspace`. Its exit status decides: 0 goes on to the fast-forward, any other leaves the base branch where it was and the task's branch rebased. Empty runs no gate (file only) | no gate |
 | `ssh-host.NAME.dir` | the folder a connection to the SSH host NAME (as the Hosts screen names it) opens in (file only, one line per host) | the remote login folder |
 | `ssh-host.NAME.command` | what `c` on the Hosts screen and `haetty ssh --claude NAME` run on the host NAME, through its login shell (file only, one line per host) | `claude` |
 | `ssh-host.NAME.daemon` | whether haetty may run its own daemon on the host NAME through `haetty bridge` (remote tabs, `haetty remote check NAME`); nothing of haetty is ever started on a host without `yes`, such as an HPC login node (file only, one line per host) | `no` |
+| `ssh-host.NAME.desktop` | whether the Hosts screen offers the desktop of the host NAME: one more row, `desktop`, right under its host row, and Enter on it opens the machine's screen in a tab, view only (no key and no mouse is sent to it); the host also needs `daemon = yes`, and it is the person at that machine who consents to the sharing (file only, one line per host) | `no` |
+| `ssh-host.NAME.desktop-input` | whether this window may send keys and mouse to the desktop of the host NAME once you turn input on for a desk with Ctrl+Shift+I (stage RD2); `no` hides the chord for that host. It is one of two switches: the machine shown must also have `desktop-input = on` in its own file, and a permission question or a working Claude Code session there refuses input (file only, one line per host) | `no` |
 | `ssh-host.NAME.shell` | the login shell of the SSH host NAME, which runs the command that starts `haetty bridge` there: `posix` (sh, bash, zsh: Linux, macOS), `cmd` or `powershell` (a Windows host with Windows' own OpenSSH server, whose default shell is cmd; its remote tabs then run `cmd.exe` or `powershell.exe` there instead of `/bin/sh`) (file only, one line per host) | `posix` |
 | `ssh-host.NAME.dispatch` | whether `haetty task new --host auto` and `haetty handoff --host auto` may choose the SSH host NAME (it also needs `daemon = yes`); `--host any:NAME,…` names its hosts and does not need it (file only, one line per host) | `no` |
 | `ssh-host.NAME.max-workers` | how many running workers the SSH host NAME may have before `haetty task new --host any:…` and `haetty handoff --host any:…` leave it out of the choice: a number from 1, or `none` (the choice only; a task sent to NAME by name is never refused for it) (file only, one line per host) | `none` |
@@ -424,15 +490,26 @@ keybind = ctrl+shift+n=new_tab
 | `ssh-host.NAME.messages` | which messages (`haetty send HOST:TAB`, `haetty ask`) may pass between this machine and the one the name NAME stands for: `receive` accepts them from NAME, `send` sends them to NAME, `both` does both, `off` neither. Each machine applies its own line: the receiver always checks it, whatever the sender's file says. NAME on the receiving side is the name the sending window declares (`machine-name`), which is no stronger than the ssh login that carries it; a name the file does not list counts as `off` (file only, one line per host) | `off` |
 | `ssh-host.NAME.messages-bypass` | whether messages from the machine NAME may be delivered to a session that runs without permission questions (`bypassPermissions`, `--dangerously-skip-permissions`); without `yes` such a message is refused, because nothing then stands between the pasted text and its action (file only, one line per host) | `no` |
 | `machine-name` | the name this machine gives itself when its window carries a message to another machine; the receiver finds its `ssh-host.NAME.messages` line under this name. A name the receiver does not list counts as `off` there (file only) | this machine's host name |
-| `tailnet-listen` | `off` / `on` / `observe` — on a machine that runs the daemon: accept window connections on this node's own Tailscale address (the daemon then stays running while it is on). Only nodes of your own Tailscale user that `tailnet-allow` names are accepted, never a tagged or shared node, and only while tailscaled is running with a TUN device; `observe` accepts the Observe role only. `haetty status` says whether it listens and why not (file only) | `off` |
+| `tailnet-listen` | `off` / `on` / `observe` — on a machine that runs the daemon: accept window connections on this node's own Tailscale address (the daemon then stays running while it is on). Only nodes of your own Tailscale user that `tailnet-allow` names are accepted, never a tagged or shared node, and only while tailscaled is running with a TUN device; `observe` accepts the Observe and View roles only. `haetty status` says whether it listens and why not (file only) | `off` |
 | `tailnet-port` | the TCP port of the tailnet listener (file only) | `47501` |
-| `tailnet-allow` | the node names (as Tailscale shows them, without the tailnet suffix) that may connect, separated by commas or spaces; empty accepts nobody, so a listener with no names is never used (file only) | empty: nobody |
+| `opencode-events` | `off` / `on` — on a machine that runs the daemon, and only with `programs = on` too: read OpenCode's event stream on 127.0.0.1 (`GET /api/event`, never another address) to mark the tab that runs OpenCode in the folder the event names. haetty sends no password: OpenCode's server answers 401 when it wants one, and the stream then stays off until the daemon starts again (file only) | `off` |
+| `opencode-port` | the port of OpenCode's local server on 127.0.0.1: 49374 on Linux and macOS, 28894 on Windows (file only) | `49374` (Windows: `28894`) |
+| `tailnet-allow` | the node names (as Tailscale shows them, without the tailnet suffix) that may connect, separated by commas or spaces, or `NAME=STABLEID` to accept only the device with that StableID (`haetty tailnet allow NAME` writes it); a suffix `/view` (`NAME/view`, `NAME=STABLEID/view`) lets the device only watch, no suffix or `/input` also lets it type (`haetty tailnet allow NAME --view` or `--input`); empty accepts nobody, so a listener with no names is never used; within 30 s the running daemon closes the open connections of a device that is no longer listed, and of one whose entry no longer lets it type (file only) | empty: nobody |
+| `desktop-input` | `off` / `on` — on a machine that runs the daemon: let a window that has `ssh-host.NAME.desktop-input = yes` and that you armed with Ctrl+Shift+I inject keys and mouse into this machine's desktop (stage RD2). Only this machine's owner sets it, in this file; no message, window or command changes it. `off` stops all input within seconds and releases every key. Input is also refused while any session here has a permission question open or Claude Code is working (file only) | `off` |
+| `tailnet-discover` | `off` / `on` — on: while the Fleet screen or the session browser is open (and again on `r` in Fleet, `R` in the browser), this window asks the devices of your own Tailscale user that are online and carry no tag, one connection each (at most 8 at a time, never ssh, never another user's device), whether they run haetty, and shows the ones that answer as machines with their sessions. Nothing is asked in the background or while neither screen is open. A device that refuses or does not answer is remembered with its reason and shown only by `haetty fleet --json` (file only) | `off` |
 | `mcp-task-repos` | the repositories a tool started as `haetty mcp --tasks NAME` may make tasks in, separated by commas: absolute folders, each the top folder of a git repository (file only) | empty: no repository, so `haetty mcp --tasks` makes no task |
 | `git-github-hosts` | more host names the `gh` tool serves (GitHub Enterprise), separated by commas, for the Git screen's hubs column (key H); github.com needs no entry (file only) | empty: the Git screen's hubs column knows github.com only |
 | `git-gitlab-hosts` | more host names the `glab` tool serves (self-managed GitLab), separated by commas, for the Git screen's hubs column (key H); gitlab.com needs no entry (file only) | empty: the Git screen's hubs column knows gitlab.com only |
 | `git-repos` | more folders the Git screen (palette "Git") lists, separated by commas: absolute folders inside git repositories; one that is not in a repository is counted on the screen's top line (file only); on a machine that others connect to, the same setting lists what its daemon offers the Git screen | empty: the Git screen lists the repositories of open tabs and tasks only |
 | `mcp-task-start` | `held` / `at-once` — a worker that a tool made through `haetty mcp --tasks` starts held: its session exists and the sidebar's Workers shows `held · by NAME · click to start`, but claude runs only after your click or Enter. `at-once` lets your window start it without the click; that is done only when the worker command is the plain `claude` and its arguments carry no `--dangerously-skip-permissions`, `--allow-dangerously-skip-permissions`, `--permission-mode` other than `default` or `plan`, `--settings`, `--allowedTools` or `--allowed-tools`, otherwise the worker stays held and the line says `at-once ignored`. A permission default set in Claude Code's own settings is not read by haetty and not seen: with such a default (for example bypass or auto), `at-once` runs an outside brief without questions (file only) | `held` |
-| `notifications` | `true` / `false` — desktop notification (Linux `notify-send`) when Claude Code waits and the window is unfocused | `true` |
+| `orch` | `off` / `on` — whether `haetty orch run` may start the queue's items (design/27); every other `haetty orch` command works while it is off. Only items the person added start by themselves; an item a Claude Code tab added waits for `haetty orch approve` (file only) | `off` |
+| `orch-active` | how many of the queue's workers may start or run at once (a whole number from 1 to 64) (file only) | `3` |
+| `orch-open` | how many of the queue's workers may be open at once, waiting ones included (a whole number from 1 to 256) (file only) | `6` |
+| `orch-per-hour` | how many of the queue's items may start within an hour (a whole number from 1 to 1000) (file only) | `12` |
+| `orch-max-attempts` | how often an item may start before a requeue or a recovery gives up on it (`gave_up`); haetty never retries by itself (a whole number from 1 to 20) (file only) | `3` |
+| `orch-start-grace` | seconds a started worker may go without a turn before the queue lists it as `no_turn_yet` (a whole number from 10 to 3600) (file only) | `120` |
+| `orch-resource.NAME` | how many units of the resource NAME the queue's items (`--needs NAME:N`) and `haetty orch slot run` may hold at once (a whole number from 0 to 64; `heavy` is 2 unless set; one line per resource) (file only) | `2` |
+| `notifications` | `true` / `false` — desktop notification (Linux `notify-send`; Windows a tray balloon) when Claude Code waits and the window is unfocused | `true` |
 | `observe-new-tabs` | `true` / `false` — new tabs start observable by `haetty screen` / `haetty events` ([Observing a tab](#observing-a-tab-read-only)) | `false` |
 | `observe-workers` | `true` / `false` — worker tabs ("New task", `haetty task new`) start observable, so a coordinating session can read them with `haetty screen` and `haetty wait event` | `false` |
 | `token-status` | `true` / `false` — the sidebar shows the tokens of the active tab and of each worker, read from the Claude Code transcripts ([`haetty tokens`](docs/tokens/README.md)) | `false` |
@@ -444,7 +521,7 @@ keybind = ctrl+shift+n=new_tab
 | `palette` | `N=COLOR`, N 0–15 (may repeat) — on top of the theme | the theme's |
 | `minimum-contrast` | 1–21, as in Ghostty: text whose WCAG contrast with its background is lower turns white (dark background) or black (light) | `1` (off) |
 | `background`, `foreground`, `cursor-color`, `cursor-text`, `selection-background`, `selection-foreground` | a colour (`#rrggbb`, `rrggbb`, an X11 name) — on top of the theme | the theme's |
-| `font-family` | a font family installed on the system (`--font` on the command line); a missing one falls back to the default | a monospaced font of the system (Linux: DejaVu Sans Mono, Noto Sans Mono, …; Windows: Cascadia Mono, Consolas, …) |
+| `font-family` | a font family installed on the system (`--font` on the command line); a missing one falls back to the default | IBM Plex Mono when installed, else a monospaced font of the system (Linux: DejaVu Sans Mono, Noto Sans Mono, …; Windows: Cascadia Mono, Consolas, …) |
 | `font-size` | points, 4–96 | `11` |
 | `update-check` | `true` / `false` — ask the release server for a newer version 30 s after the window opens and then once a day; nothing else is sent ([Updates](#updates)) | `true` |
 | `update-channel` | `stable` (the only channel for now) | `stable` |
@@ -529,14 +606,16 @@ selection-foreground = #141414
 A tab set is a file `tabs/<NAME>.tsv` in the state directory (Linux
 `$XDG_STATE_HOME/haetty`, default `~/.local/state/haetty`; Windows
 `%LOCALAPPDATA%\haetty`). Per tab it stores the name, folder, program,
-arguments, Claude Code session id and whether it was active; never
-environment variables.
+arguments, Claude Code session id, whether it was active, its pane and
+a width set by hand (empty: automatic); never environment variables. A
+haetty before this one reads such a file and ignores the width, but drops
+it when it saves the set again.
 
 | Set | Written | Opened |
 |---|---|---|
-| `last` | whenever the open tabs change | — |
+| `last` | whenever the open tabs, or a window's place and size, change | — |
 | `previous` | at start, from `last` | automatically at start; palette "Open the previous run's tabs" |
-| `saved` | palette "Save tabs" | palette "Open saved tabs" |
+| `saved` | palette "Save tabs" (every open window) | palette "Open saved tabs" |
 | `closed` | a tab closed on purpose (newest first, 20 at most) | palette "Reopen a closed tab" (one at a time) |
 
 - At start, haetty first takes back the daemon's running sessions that no
@@ -553,7 +632,36 @@ environment variables.
   again.
 - Palette "Detach tab" takes the active tab out of the window and leaves
   its program running; "Attach detached sessions" brings it back (also in
-  another window). Closing the window instead ends its tabs.
+  another window). Closing the window instead ends its tabs, except those
+  another window also shows: they keep running there.
+
+**Several windows.** Each window ("Move tab to new window",
+`haetty handoff --to new-window` while a window is open, or `haetty` started
+while a window is open) has an id (`w1`, `w2`, ...) and keeps its own tabs, split and place in the set:
+`tabs/last/w1.tsv`, `w2.tsv`, ... and `tabs/last/windows.tsv` (position from
+the monitor's top-left, size in cells and pixels, monitor, scale, maximized).
+`tabs/last.tsv` stays the first window's tabs plus a `#windows w1,w2` line, so
+an older haetty opens that window, and `rm tabs/last.tsv` still forgets the
+set.
+
+- The first `haetty` started while none of its windows runs brings back every
+  window of the set with its tabs; a `haetty` started while windows run opens
+  one more window with a new tab (or takes back a window of the set that
+  crashed, lost its daemon or was restarted by an update).
+- A window `haetty handoff --to new-window` opens while no window runs shows
+  only that session and stays outside the set, so the next start still brings
+  back your windows.
+- A window you close while others stay open is not brought back at the next
+  start (its tabs go to "Reopen a closed tab"); windows closed within 5 s of
+  each other (closing them all, logging out) all come back.
+- Position, monitor and maximized are restored on X11 and Windows. A missing
+  monitor puts the window on the primary one, moved and shrunk to fit; on a
+  monitor of another scale the window gets its grid in cells rather than its
+  pixels. `--cols`/`--rows` win over the saved size. On Wayland only the size
+  in cells and the maximized state come back: the compositor places the window.
+- "Save tabs" with several windows open saves all of them; opening such a set
+  opens its first window's tabs in this window and each other window as a new
+  window.
 
 ### Claude Code integration
 
@@ -619,6 +727,39 @@ ctx  42%  5h  12%  7d  30%  $  1.23  3 files changed · Ctrl+Shift+D
 Context use, 5-hour and 7-day limits, cost and files changed, in greys;
 colour 3 (brown/amber) from 80 %, colour 9 (red) from 95 %. "esc to interrupt" appears at the right
 while Claude Code works.
+
+**The git strip (`git-strip = auto`, off by default).** A strip on the left of the window shows the git log's graph of
+the active tab's repository: 12 columns of graph (`●` a commit, `○` a merge, HEAD's in the normal grey, lanes past the
+width cut with `…`), or 20 to 60 columns with the short id, the subject and the refs. Ctrl+Shift+B shows or hides it,
+Ctrl+Shift+[ selects the narrow width and Ctrl+Shift+] the wide one, a drag of its line sets the width (only an outline
+moves; one resize on release); your choice is kept. It shows only while the chat keeps 80 columns (two panes side by side:
+161) and the sidebar is docked or hidden by you, so from 134 window columns with the sidebar and 92 without; the diff
+dock has the room first. It never resizes a terminal by itself: a commit, a new branch or tab output changes what it
+shows, not its size. It reads `git log` (read only, no network) when it appears, on a tab or pane focus change, when
+the tab's folder changes, when a Claude Code turn ends, on window focus and at most once in 10 seconds, never while
+hidden. A click on a commit row opens the Git screen on that repository. Overlays (the diff, the Git screen, Fleet and
+the others) cover the chat area only: the strip stays beside them.
+
+**The sidebar panel (`sidebar-panel = on`, off by default).** The bottom of the docked sidebar becomes a panel under a
+dim `├───` split row: `sidebar-panel-rows` rows (14 by default, title row included, at least 5), the rest is the sidebar
+as before. It shows one view at a time: **Workflow** (a goal line and the steps of the active tab's task list, to-do
+list or Workflow phases, with `✓ ● ✗ ○ –`, `after 2` / `blocked by 3` notes and `└` for a step that depends on the one
+above it; a running Workflow's phases get their status from its journal while the view is open) or **To-do** (Claude
+Code's own list, flat, `[x]`, `●`, `[ ]`, with `2 of 6` in the title). Agents are never steps: they stay in the Agents
+section, and with the sidebar focused (Ctrl+Shift+E) a selected step that has an agent draws that agent's line in the
+strong grey and the other way round (an inferred link, equal titles, only when no exact link exists). Ctrl+Shift+J goes
+to the next view (the palette lists them by title; more views are registered with `panel-view.NAME.*` and
+`panel-view-order` in your own config file, never from anywhere else), Ctrl+Shift+H folds it to its title row or opens
+it again in every tab, a click on the title does the same, `+` and `-` with the sidebar focused change the height and a
+drag of the split row moves an outline and resizes once on release; ↑/↓ reach the panel's lines after the sidebar's.
+Under `auto` (the default; the palette's "fold when empty" returns to it) a tab's first frame decides once whether its
+panel is folded (nothing to show) or open; a workflow that appears later changes only the folded title row's text
+(`▸ Workflow  5 steps`), never the fold. A tab switch shows the other tab's decision; nothing else folds, opens,
+resizes or switches the panel, and it never resizes a terminal. In a window too short for the sidebar and the panel the
+panel gives up rows first (down to 5, then it folds to its title). Local tabs only: a remote tab says
+`remote: not shown`. It reads the tab's transcript on a thread (only the new bytes, when the tab's Claude Code state
+changes, on a tab switch and on window focus; never on a timer) and a Workflow's journal while the Workflow view is open;
+nothing of it is logged.
 
 **The sidebar (Ctrl+Shift+S).** From `sidebar-min-cols` (121) window columns on, a column of `sidebar-width` (42) on
 the right, for every tab, from the moment a tab opens: switching tabs or anything Claude Code does never resizes a
@@ -714,7 +855,7 @@ own files and never written: the MCP servers by scope (local, project, user) wit
 skills, commands, subagents and plugins, and the hook events by name. A server's state is "unknown" until checked.
 Every row shows Claude Code's own command on the last line and Enter runs it in a new tab of the project's folder:
 `claude mcp get NAME`, `claude mcp list` ("Check every server's state"), `claude mcp remove NAME --scope S` (`x` on a
-server first), haetty's own registration; "Add a server…" types `claude mcp add --scope local ` in a new shell tab
+server first), haetty's own registration; "Add a server…" types `claude mcp add --scope local ` in a new shell tab (on Linux, if zsh shows no prompt within 5 s, nothing is typed and the status row shows the command)
 for you to finish. The sidebar's Tools section shows the servers and opens the screen.
 
 **haetty as an MCP server.** `haetty mcp` is a read-only MCP server for Claude Code and other tools (sessions, screen,
@@ -752,7 +893,7 @@ measured). Not done: a shell command with arguments, other shells (fish …), a 
 nested shell (they inherit `PATH` but not the hook), a `.zshrc` that empties `precmd_functions`, a `.bashrc` that
 sets `PROMPT_COMMAND` without keeping the old value, and a `ZDOTDIR` set in `/etc/zsh/zshenv`. Then, as with an
 absolute path or an alias, that `claude` runs without the integration and the sidebar says "claude is running without
-haetty's integration" (Linux). A tab set keeps such a tab's conversation: when haetty starts again it opens the shell and runs
+haetty's integration", with the likely reason below it: "PATH, an absolute path or an alias", or "claude-integration is off" when that setting is off (on Linux when that `claude` is the program in front; on Windows when any `claude` runs under the tab's shell, in the foreground or not, never haetty's own proxy or what it started; it is not seen in another console window, in `wsl.exe` or over `ssh`, nor when the process between it and the shell has ended). On Linux the window also tells that case from two others by the foreground `claude`'s command line: one that starts with haetty's own `--settings` file is integrated and waits for its first report, so it gets no line; a command the proxy leaves without haetty's settings on purpose (`remote-control`, `mcp`, `update`, `-p` and the rest of the proxy's list) gets one dim note, "claude <command>: haetty's integration is left out for this command", and the tab keeps a shell tab's look. On Windows those two get no line when they went through haetty's proxy, which the window never looks into; a `claude -p` or `claude mcp` started past the proxy (by an absolute path) is outside it there and gets the reason line, where Linux shows the dim note. A tab haetty makes without the integration on purpose (the command tabs of the Connections, Git and Hosts screens) says nothing about a claude in it and keeps its shell look, on both systems; the shell that "Add a server" opens is not one of them but an ordinary shell tab. A tab set keeps an ordinary shell tab's conversation: when haetty starts again it opens the shell and runs
 `claude <its arguments> --resume <id>` in it (`restore-claude = shell`: the shell only). The arguments are the ones
 `claude` was started with (`--model`, `--permission-mode`, `--add-dir`, …) without its first prompt, its resume,
 continue and session-id requests, `--settings` (injected again and merged as always) and values that look like keys
@@ -819,10 +960,243 @@ a new conversation.
 
 **Notifications.** When the window is unfocused and a tab starts waiting or
 asking: the taskbar flashes (Windows) or the urgency hint is set (X11), and
-on Linux `notify-send` shows a notification when it is installed. The text
-names the tab and says that Claude Code is waiting or asks something; never
-session content. `notifications = false` turns off the `notify-send`
-notification; the taskbar/urgency hint stays.
+on Linux `notify-send` shows a notification when it is installed, and on Windows a balloon from a
+notification-area (tray) icon appears. The icon exists only while the balloon does: it goes after 8 s, when the
+window is focused again, and when haetty ends. The text names the tab and says that Claude Code is waiting or asks
+something; never session content. `notifications = false` turns off the `notify-send` notification and the balloon;
+the taskbar/urgency hint stays.
+
+### Other agent programs (agy, OpenCode, Codex)
+
+haetty can show what a tab running **agy** (Google's Antigravity CLI), **OpenCode** or **Codex** is doing, the way it
+shows a Claude Code tab's turn: the tab bar gets the program's short name (`agy`, `oc`, `cx`) before the tab's name and
+the usual `●` (waits for you: idle, done or error) or `?` (asks you) mark on the tabs that are not in front; the
+sidebar's top has one line such as `codex · working · 2m 10s` (program, state, time in that state; see
+[What the sidebar shows per program](#what-the-sidebar-shows-per-program)); `haetty fleet`, its
+screen and the MCP `fleet` tool list the tab like a Claude Code session (asks = asks you, working = working, waits =
+idle, done = done, error = blocked, with `program` in the JSON); and `haetty wait event SESSION --stop` or
+`--permission` work for it. The states are `working`, `waits`, `asks`, `done` and `error`.
+
+It is **off** by default. Turn it on with `programs = on` in the config file (or the settings panel; it applies to
+tabs opened after the next start). haetty only reads: it never answers a permission question of another program, never
+sends a key, a paste or a prompt to it, never relays a model, and never reads or moves a login, token or password. The
+lines in the programs' own config files are yours to add by hand; haetty never writes or injects them. A tab that runs
+Claude Code keeps Claude Code's own state, and the input hold (the held keys while Claude Code asks) is Claude Code's
+alone: a program's state never holds, sends or answers anything. Notifications (the taskbar flash, `notify-send`) are
+Claude Code's, plus one for agy: when an agy turn ends while the window is not focused, "agy is waiting for you".
+Codex and OpenCode tabs give none.
+
+#### What the sidebar shows per program
+
+A tab running one of these programs gets the same sidebar: a header line (`codex · working · 2m 10s`: the program, the
+state and how long it has been in it, drawn when the sidebar is drawn anyway, with no timer of its own), then a `model`
+line, the last `commands` and `files` (newest first, at most five of each, cut to the width) and the Git branch and
+changed files of the tab's folder. **A field with no data is not drawn**, not even its label. Where the data comes from
+is each program's own hooks or output; haetty reads nothing else.
+
+| Row | Claude | agy | Codex | OpenCode | Grok / Cursor |
+|---|---|---|---|---|---|
+| state and time | its own hooks and status line | hooks (`haetty program-hook agy`) | hooks (`haetty program-hook codex`) | OSC 7501 (and the optional event stream) | not shown: only recognised by the tab's program name (the colour mark) |
+| model | yes (model and effort, from its status line) | `modelName` of every hook, or a `model` field that is a string; without one, `--model` of the tab's `agy`. When an execution mode is shown, the effort follows the model in brackets | `model` of every hook | no | no |
+| mode | only `bypass permissions` | an execution mode from the hook (`mode`, `approvalMode`, `permissionMode`, `toolPermission`, `permission_mode`) or from `--mode` / `--dangerously-skip-permissions` of the tab's `agy` (with both on the command line, `dangerously-skip-permissions` is shown, whichever comes first); without one, the effort: the hook's `effort`, the tag at the end of `modelName` (`(High)`, `-medium`) or `--effort` of the tab's `agy` (`none`, `low`, `medium`, `high`, `xhigh`, `extra` or `max`; another word there is not shown) | `permission_mode` of every hook | no | no |
+| commands | no (its Agents and Log sections show its work) | `CommandLine` (`commandLine`, `command`, `cmd`) in `toolCall.args` (or `tool_input`) of `run_command` and the shell tools (`bash`, `shell`, `local_shell`, `exec_command`; the tool is named by `toolCall.name` or `tool_name`), on `PreToolUse` and `PostToolUse`; `toolCall.id` (or `tool_use_id`) counts the two hooks of one call once | `tool_input.command` of the shell tool | no | no |
+| files | yes (the files it edited, with their changes) | `Path`, `TargetFile`, `file_path`, `path`, `file`, `Paths[]`, `paths[]` in `toolCall.args` (or `tool_input`) of the file tools (`edit_file`, `write_file`, `read_file`, `view_file`, `multi_edit`, `replace_file_content`, `multi_replace_file_content`, `apply_patch`, `edit`, `write`, `multiedit`, `read`), and the file names in the headers of a patch body (`*** Add File:`, `*** Update File:`, `*** Delete File:`, `*** Move to:`) | paths of the edit tools and `apply_patch` | no | no |
+| git | no (its Files section lists what it edited) | branch and changed files | branch and changed files | branch and changed files | branch and changed files |
+
+OpenCode's model, mode and recent lines stay hidden because its event stream needs a password that haetty does not send.
+The Git line is what haetty already reads for any tab's folder; it is the same line a plain shell tab shows.
+
+The commands and file names are shown to you and nowhere else: they travel from haetty's background process to your
+own windows only (never to an observer, a remote viewer, the MCP server or `haetty fleet`), are kept in memory, at most
+five of each per session, and are dropped when the session ends or the state is cleared. They are never written to a
+log or a file.
+
+With `sidebar-fold-empty = on` (default `off`) the sidebar of a program tab that has none of these fields folds away, so
+the terminal gets the width. It is decided only when you switch to the tab or a window opens, never by something that
+happens in the tab you are in: a field that arrives later does not unfold it, and the next switch decides again.
+
+The `Tools … connections` section of the sidebar (MCP servers and skills) reads Claude Code's own configuration folders,
+so it is drawn only on Claude Code tabs and plain shells, not on an agy, OpenCode, Codex or Grok tab. On Windows an
+agy that runs inside a PowerShell tab is known only once its state mark has arrived (`programs = on` and the hook).
+
+A mark from hooks or from OpenCode's event stream ends when the program that set it is no longer running in that tab,
+though the tab stays open (agy has no end hook, a killed Codex sends no SessionEnd, and OpenCode's stream may drop).
+The daemon looks every two seconds, only while a tab has such a mark, at the names of the processes in that tab's own
+process tree (`agy`, `codex`, `opencode`, with `.exe` on Windows) and clears the mark after two checks in a row that
+find none. It reads no process environment, no command line and no file of the program. A mark from OSC 7501 has its
+own clear and is not checked this way.
+
+For an agy tab there is one more read: the arguments that the tab's own `agy` process was started with, once per run
+of agy (at its first hook and again at `SessionStart`), for `--model`, `--effort`, `--mode` and
+`--dangerously-skip-permissions` only. The processes of the tab are found by name first, and the arguments of that one
+`agy` process are read; no other process's command line and no environment is read. The other words, a prompt given
+on the command line included, are not kept, shown or logged.
+
+#### agy
+
+agy has hooks, and `haetty program-hook agy` is the command they run (it is an observe-only reporter: it reads the
+hook's JSON on standard input, prints `{}` on standard output as agy's hook contract expects, always exits 0, and
+reports nothing to the daemon unless `programs = on`, the command runs inside a haetty tab and no Claude Code child
+marker is set). Add this to **`<project>/.agents/hooks.json`** (one project;
+start here) or to `~/.gemini/config/hooks.json` (your global file), merging it with what the file already has:
+
+```json
+{
+  "haetty": {
+    "SessionStart": [{ "type": "command", "command": "haetty program-hook agy" }],
+    "PreInvocation": [{ "type": "command", "command": "haetty program-hook agy" }],
+    "PostInvocation": [{ "type": "command", "command": "haetty program-hook agy" }],
+    "PreToolUse": [{ "matcher": ".*", "hooks": [{ "type": "command", "command": "haetty program-hook agy" }] }],
+    "PostToolUse": [{ "matcher": ".*", "hooks": [{ "type": "command", "command": "haetty program-hook agy" }] }],
+    "Stop": [{ "type": "command", "command": "haetty program-hook agy" }]
+  }
+}
+```
+
+agy lists the hooks it loaded with `/hooks`. The command is found through `PATH`: on Windows agy runs it with
+`cmd.exe`, so `haetty.exe` must be on `PATH` or the command must carry its absolute path (a path with spaces in double
+quotes, the quotes written `\"` inside the JSON string). Without a `HAETTY_SESSION_ID` (agy started outside a haetty
+tab) the command does nothing. agy's hook commands get the tab's environment: with Antigravity CLI 1.6.4 on Windows
+(2026-12-28, hooks in a project's `.agents\hooks.json` with haetty's absolute path) the tab's `HAETTY_SESSION_ID` and
+`HAETTY_INSTANCE` reached the hook commands and the tab showed `waits`, `working` and `done` for one turn. Not
+looked at in that run: a turn with tools, a second turn, and what agy logs about a hook.
+
+What shows: `SessionStart` is `waits`; `PreInvocation`, `PreToolUse`, `PostToolUse` and `PostInvocation` are `working`;
+`Stop` is `error` when it carries a non-empty `error`, `done` when `fullyIdle` is true, and `working` otherwise (agy
+continues by itself: `continuationActive`). **agy has no asking state here:** it has no hook for a permission question
+(its status line knows one, but the status line also carries your account's email and quota, so haetty does not use
+it), so an agy tab never shows `?`, and `haetty wait event SESSION --permission` never ends on one. agy has no hook for
+its end: the state goes when the tab's program exits.
+
+What is never read: agy's transcript, conversations, settings and login files under `~/.gemini`, its status line, the
+prompt, the file contents and the tool output in the hook's JSON. What is looked at there is the event's name, `error`,
+`fullyIdle` and the fields the table under "What the sidebar shows per program" lists for agy: the model and effort
+fields, the mode keys, the tool's name and call id, the command line of the shell tools, and the paths of the file
+tools (a patch body is searched for its file headers only). Besides the hook, the arguments of the tab's own `agy`
+process are read for the four flags named there. Commands and file names stay in memory for your own windows only and
+are never written to a log or a file.
+
+Two known limits of what an agy tab shows. A mode read from the command line stays shown while agy's hooks name no
+mode: if you change the mode inside agy and its hooks do not carry one (whether they do is not known), the sidebar
+keeps the mode agy was started with. And an agy that agy itself starts inside the tab (`agy -p ...`) reports into
+the same tab: its start shows `waits`, and its arguments replace the ones read for the tab's own agy.
+
+A tab that comes back continues agy's conversation (`programs = on`). When haetty opens a saved tab again (at the
+start, after an update, "Reopen a closed tab", a tab set) and agy was running in it when it was saved, a tab whose
+program is agy starts as `agy <its arguments> --continue`, and a shell tab in which you had started agy gets
+`agy --continue` typed into the shell (`restore-claude = shell`: the shell only). The arguments are the ones the tab
+was started with, without an earlier `-c` or `--continue`, `--new-project` and its first prompt (`-i`); the line
+typed into a shell has none, so a restore never turns permission checks off. A conversation you named yourself
+(`--conversation ID`, `-r ID`, `--resume ID`, the id of letters, digits, `-` and `_`) stays as you gave it and
+nothing is added to it: that tab comes back on that conversation, also when haetty saw no agy in it. Write it
+`--conversation ID` when two such tabs share a folder: haetty reads `-r` and `--resume` as Claude Code's words
+when it pairs saved tabs with running sessions, and can take one of the two for the other after a window is
+started again. An agy started for one prompt (`-p`) is started as
+it was. haetty knows that agy ran in a tab only through agy's hooks, so without the hook lines above a tab opens as
+before, and so does a tab in which Codex or OpenCode also reported during that agy run (the hooks do not say which
+started which). Known limits: agy's help calls `--continue` "the most recent conversation" and does not say whether
+that is per folder, so two agy tabs of one folder continue the same conversation, and a tab may continue a
+conversation started elsewhere after it; a tab set saved while agy ran, opened while that agy is still open, starts
+a second agy on the same conversation; an agy that a script of yours started in a shell tab and that still runs
+when the tab is saved gets `agy --continue` typed into that shell later; a tab you started as `agy -c` yourself
+comes back as plain `agy` when haetty saw no agy in it at the save (the words that continue are haetty's to add
+with `programs = on`); and a tab on another machine is not continued.
+
+#### Codex
+
+haetty reads Codex's hooks and shows the tab's state: working, asks, waits, done or error. It is observation only. haetty never answers a Codex `PermissionRequest`, never sends input to Codex and never reads Codex's login. The hook command prints nothing and always exits 0, so it cannot block or change anything Codex does.
+
+Turn the setting `programs` on, then add this block to `~/.codex/hooks.json` yourself (haetty never writes it). On Windows the file is `%USERPROFILE%\.codex\hooks.json`:
+
+```json
+{
+  "hooks": {
+    "SessionStart": [{"hooks": [{"type": "command", "command": "haetty program-hook codex", "async": true, "timeout": 5}]}],
+    "UserPromptSubmit": [{"hooks": [{"type": "command", "command": "haetty program-hook codex", "async": true, "timeout": 5}]}],
+    "PreModelRequest": [{"hooks": [{"type": "command", "command": "haetty program-hook codex", "async": true, "timeout": 5}]}],
+    "PostModelRequest": [{"hooks": [{"type": "command", "command": "haetty program-hook codex", "async": true, "timeout": 5}]}],
+    "PreToolUse": [{"hooks": [{"type": "command", "command": "haetty program-hook codex", "async": true, "timeout": 5}]}],
+    "PermissionRequest": [{"hooks": [{"type": "command", "command": "haetty program-hook codex", "async": true, "timeout": 5}]}],
+    "PostToolUse": [{"hooks": [{"type": "command", "command": "haetty program-hook codex", "async": true, "timeout": 5}]}],
+    "PreCompact": [{"hooks": [{"type": "command", "command": "haetty program-hook codex", "async": true, "timeout": 5}]}],
+    "PostCompact": [{"hooks": [{"type": "command", "command": "haetty program-hook codex", "async": true, "timeout": 5}]}],
+    "SubagentStart": [{"hooks": [{"type": "command", "command": "haetty program-hook codex", "async": true, "timeout": 5}]}],
+    "SubagentStop": [{"hooks": [{"type": "command", "command": "haetty program-hook codex", "async": true, "timeout": 5}]}],
+    "Stop": [{"hooks": [{"type": "command", "command": "haetty program-hook codex", "async": true, "timeout": 5}]}],
+    "Interrupt": [{"hooks": [{"type": "command", "command": "haetty program-hook codex", "async": true, "timeout": 1}]}],
+    "SessionEnd": [{"hooks": [{"type": "command", "command": "haetty program-hook codex", "timeout": 1}]}]
+  }
+}
+```
+
+- `SessionEnd` has no `async`: Codex always runs it synchronously, and it allows only 1 to 3 seconds (the same limit holds for `Interrupt`).
+- Codex skips a hook it has not been told to trust. After adding or changing the block, start Codex and run `/hooks` to review and trust the new entries; until then no state shows. Hooks are on by default in Codex, so no feature flag is needed.
+- On Windows, if `haetty` is not found by that name, add `"commandWindows"` to each handler with the full path, for example `"commandWindows": "\"C:\\Program Files\\haetty\\haetty.exe\" program-hook codex"`.
+- Codex sends more than haetty uses: the prompt text, tool names and inputs, tool output, the last answer, the model and token counts. haetty takes the event name, the failed status of a model request, whether a subagent sent it, and for the sidebar the `model`, the `permission_mode`, the command of the shell tool and the paths of the edit tools. Those four go only to your own windows and are kept in memory (five commands and five files at most), never logged or written; the prompt, the tool output and the last answer are not looked at.
+- The block runs every hook with `async: true`, so two hooks of one turn can reach haetty in either order. haetty therefore treats the `Stop` of a turn as final for that turn's `turn_id`: a tool or model event that arrives after it leaves `done` as it is, and a failed model request that arrives after it turns `done` into `error`. A hook that arrives late in a turn with no `turn_id` is applied as it comes.
+- Codex has no hook for its own failures: haetty shows `error` when a model request failed during a turn and the turn then stopped. A killed Codex sends no `SessionEnd`; the mark clears when the tab's program exits.
+- Hooks do not run with Codex's cloud orchestration.
+
+#### OpenCode
+
+OpenCode builds from December 2026 (its pull requests 71420 and 71421) report their state themselves, with the OSC 7501
+line that haetty already understands (`app=opencode`), so there is nothing to add to OpenCode's config: turn
+`programs = on` on and a tab that runs OpenCode shows `oc` and its state. That those builds send the line without being
+asked, and which release carries them, is read from OpenCode's change log and not confirmed with a real OpenCode yet. The marks come from OpenCode's own record: idle is `waits`, working is `working`, a permission or a question is
+`asks`, and `clear` or the end of the program takes the state away. haetty never answers the question and sends OpenCode
+nothing. In a tab that runs Claude Code the record is ignored.
+
+##### The event stream (optional)
+
+An OpenCode build with that reporting already shows its state to haetty through OSC 7501: idle, working and "blocked" (a permission or a question) arrive with no setting on OpenCode's side. The event stream adds what that line does not carry: the end of a turn as `done` or `error` straight from the server, and an explicit "interrupted" that goes back to waiting.
+
+To turn it on, add to your haetty config file (the daemon reads it every few seconds; `haetty daemon` must be running).
+It does nothing while `programs` is off:
+
+    programs = on
+    opencode-events = on
+    opencode-port = 49374
+
+`opencode-port` is the port of OpenCode's local server (49374 on Linux and macOS, 28894 on Windows; `opencode service status` prints yours). haetty connects to `127.0.0.1` only, never to a name or to another address, sends one `GET /api/event` and reads. A tab gets the state only when exactly one tab runs a process named `opencode` in the folder the event names.
+
+Limits you should know:
+
+- OpenCode's server is password-protected, and haetty sends no password: it does not read OpenCode's files or `OPENCODE_PASSWORD`. When the server answers 401 haetty logs "OpenCode's server wants its password; haetty sends none" once and stops until the daemon starts again. Today the stream therefore works only on a server that does not ask (whether haetty may be given the password is your decision, still open).
+- `done` and `error` badges in OpenCode's own OSC 7501 output need `"experimental": { "terminal-results": true }` in OpenCode's `cli.json`. Without it OpenCode sends only idle, working and blocked, and those come through OSC 7501 without the event stream.
+- The events are volatile: those sent while haetty is not connected are lost, and the next one corrects the state.
+
+#### Tab colour and tab names for these programs
+
+`program-colour = off | dot | line` (default `off`, applied at once) puts a colour at the left of each tab that names
+the program running there: orange Claude Code, blue agy, green Codex, violet OpenCode (candidate A, until you pick one), white Grok and Cursor's CLI. A
+plain shell tab gets none. `dot` is a small dot before the tab number, `line` a 2 px bar at the tab's left edge that
+takes no width. On a light theme (background luma 128 or more) the colours come from a second column of the same
+table and Grok and Cursor are a dark grey, because white would not show. The colour names only the program, never its
+state: `●` and `?` stay as they are, and a narrow tab keeps the colour before the name is cut. A program is known by
+the tab's Claude Code state, by its program mark (`programs = on`), or by the file name of the tab's program (`agy`,
+`opencode`, `codex`, `grok`, `cursor-agent`). Nothing is read from the program. All colours are in one table, the
+`PROGRAM_COLOURS` constant in `crates/haetty-gui/src/programcolour.rs`.
+
+A tab of one of these programs whose title is empty, a shell's path or the path of an `.exe` is named by the program
+(`agy`, `opencode`, `codex`, `grok`); a title the program sets itself, a name you gave the tab and Claude Code's session
+name stay. On Windows PowerShell shows its own path as the title, so an agy tab read `C:\WINDOWS\System3…`; any tab whose
+title is the absolute path of an `.exe`, or `...\X.exe - Y`, now falls back to its program's name (`powershell`).
+Two options of your own make the title say `agy` even without `programs = on`; haetty reads neither file:
+
+- agy's own `title` setting in `~/.gemini/antigravity-cli/settings.json` runs a command whose output is the title
+  (on Windows through `cmd /c`):
+
+  ```json
+  { "title": { "type": "command", "command": "echo agy" } }
+  ```
+
+- or a wrapper in your PowerShell `$PROFILE`, which sets the window title while agy runs and puts it back after:
+
+  ```powershell
+  function agy { $o = $Host.UI.RawUI.WindowTitle; $Host.UI.RawUI.WindowTitle = 'agy'; try { agy.exe @args } finally { $Host.UI.RawUI.WindowTitle = $o } }
+  ```
+
+Neither is tried on Windows yet.
 
 ### Orchestrator: tasks and workers
 
@@ -964,6 +1338,10 @@ commands instead of the palette:
 - `haetty wait worker ID|any [--until STATE,...]`: waits until that worker's (or any worker's) state changes, or is
   one of the named states, and prints one line, e.g. `t3: running -> needs_review after 412.0 s`. Exit 124 after
   `--timeout` (600 s), 1 for an unknown task.
+- On Windows, send the output of a haetty command in a scheduled task to a file (`cmd /c "haetty ... > FILE 2>&1"`).
+  Without that, a task that runs only when you are logged on shows it in a message box and waits until you close it. Where
+  no window can be seen (a service, or a task that runs whether you are logged on or not) the command ends with its exit
+  code only; this was tested on such a hidden window station, not with a real task or service.
 
 The worker gets haetty's environment without the coordinator's Claude Code markers and without the `claude` proxy of
 the coordinator's tab. `observe-workers = true` makes worker tabs observable at their start, so the coordinator can
@@ -1059,11 +1437,11 @@ the log. Delete the `runs/` folder when you no longer need the logs.
 `haetty wait` waits for one thing and prints one line: `pid PID` (a process ends); `file PATH --contains TEXT` (the file
 has the text, counting from its start); `file PATH --changed` (the file appears, or its size or time changes);
 `screen SESSION --contains TEXT`; `event SESSION --stop` or `--permission` (an observable tab's turn ends, or it waits
-for a permission answer); and `worker ID|any [--until STATE,...]` (an orchestrator worker's state changes; above). It exits 0 when the condition holds, 124 when `--timeout` (600 seconds by default) passes first,
+for a permission answer; for a tab of agy, OpenCode or Codex with `programs = on`, its state reaches `waits`, `done` or `error` after it was `working`, or `asks`); and `worker ID|any [--until STATE,...]` (an orchestrator worker's state changes; above). It exits 0 when the condition holds, 124 when `--timeout` (600 seconds by default) passes first,
 and 3 when the tab is not observable: the same rule as `haetty screen` and `haetty events`. Waiting never answers a
 permission prompt.
 
-An event wait counts only what comes after it starts, so start it before the prompt is sent (`--permission` counts at once when the tab is asking now). `--stop` also counts a turn that ended with an error (`StopFailure`). A tab without Claude Code's integration is refused with exit 1, and a session that exits or is closed ends the wait with exit 1.
+An event wait counts only what comes after it starts, so start it before the prompt is sent (`--permission` counts at once when the tab is asking now). `--stop` also counts a turn that ended with an error (`StopFailure`). A tab with neither Claude Code's integration nor a program state is refused with exit 1; a program tab's `--permission` counts at once when it is asking now, and its `--stop` counts the next `waits`, `done` or `error` after a `working`. A session that exits or is closed ends the wait with exit 1.
 
 ### Observing a tab (read-only)
 
@@ -1103,6 +1481,21 @@ never writes it, never handles a key, password or passphrase, never turns on age
   (`ssh-host.NAME.command`); `/` filters.
 - **`haetty ssh [--claude] HOST`**: a window whose tab is that connection; `haetty ssh --list [--json]` prints the
   Hosts screen's rows.
+- **Moving files** (stage DV2, design/30 §30.3; a proposal, not on `main`): `s` on a Hosts row sends files or folders
+  to that host and `g` gets them from it (palette `Files: send to a device…`, `Files: get from a device…`,
+  `Transfers` for the list). The form has two fields, `from` and `to` (several paths separated by spaces, `"quoted"`
+  when one has a space; ↑/↓ in an empty field goes through the recent folders, kept in the state file `transfers`).
+  Before any byte moves, one `ssh -oBatchMode=yes HOST` checks whether the folder exists, which names exist there and
+  whether the host has `rsync`; a name that exists is never replaced without `y` (`n` keeps it and copies the rest),
+  a missing folder is created only on `y`. The system's `rsync` (`-a`, when both ends have it and the host's
+  `ssh-host.NAME.shell` is `posix`, setting `transfer-tool`) or `scp` (`-r -p`) runs in the background under a
+  terminal of haetty's own, at most `transfer-parallel` (default 2) at once, with no option that deletes. `x`
+  cancels one, Esc closes the form while transfers go on; a failed one (a password, an OTP or a new host key that
+  BatchMode refuses) offers `t`, which runs `haetty transfer … --ask` for it in a plain tab, where ssh can ask you and
+  the names that exist are asked about again. Files dropped on
+  the window (Windows, X11) open the send form with them filled in; Wayland has no drops in winit 0.30, so the form
+  and the palette are the way there. `haetty transfer send|get HOST FROM... TO [--tool auto|rsync|scp] [--keep |
+  --replace] [--create] [--ask]` does the same from a command line.
 - **Per host** (config file only): `ssh-host.NAME.dir = ~/work` (the remote folder a connection opens in),
   `ssh-host.NAME.command = claude --model sonnet` (what `c` runs; default `claude`).
 - **The remote daemon** (from 0.8.0, being built: stages R0–R2): `ssh HOST haetty bridge` carries haetty's daemon
@@ -1117,9 +1510,16 @@ never writes it, never handles a key, password or passphrase, never turns on age
   host that command reaches `cmd.exe` as one argument quoted the way Windows programs read theirs, so a double quote
   in it arrives as `\"`, which `cmd.exe` does not read as a quote: write it without double quotes there, or use
   `powershell`. A Windows host
-  behind a POSIX sshd (MSYS, Cygwin) has no `/bin/sh` for a remote tab either: not served. A Windows host is
-  bridge-only: `haetty remote install` installs only on Linux x86_64 and refuses any other host, so install haetty
-  on a Windows host yourself. On Windows, when haetty has no console of its own, `haetty remote check` runs ssh without a
+  behind a POSIX sshd (MSYS, Cygwin) has no `/bin/sh` for a remote tab either: not served. `haetty remote install`
+  installs on Linux x86_64, and on a Windows host (Windows 10 1809 or later, x86_64) with Windows' own OpenSSH and
+  `ssh-host.NAME.shell = cmd` or `powershell`: it copies the release into `%LOCALAPPDATA%\Programs\haetty\<version>-
+  <commit>\` and sets the `current` junction there only when there is none (or with `--activate`, which also changes
+  the version that host's Start-menu haetty starts). It never elevates, and leaves `PATH`, the Start menu and the
+  registry alone. A daemon that a remote tab starts on a Windows host over ssh runs with the key login's token: its
+  tabs have no Windows credentials (no Credential Manager for an https git remote, no network shares), and the
+  person's own window on that host joins the same daemon while it runs; on an administrator account it runs elevated,
+  and that window may not reach it (not yet checked on a real host). With `shell = posix` on such a host the install
+  stops and names the setting. On Windows, when haetty has no console of its own, `haetty remote check` runs ssh without a
   window and so cannot ask a passphrase, a password or a host key: it gives up after 30 s and says to connect once
   with `ssh HOST` in a terminal, or to use ssh-agent.
 - **The remote shell** gets `COLORTERM=truecolor` and `TERM_PROGRAM=haetty` without any server setting: haetty's
@@ -1189,7 +1589,8 @@ right daemon and tab.
   Bash is missing; haetty then passes a path without spaces (8.3 short path
   or a copy, DESIGN.md §3.13). A machine without Git Bash was not
   available for testing (`docs/person-checks.md`, check 23).
-- Windows: no toast notifications; only the taskbar flash.
+- Windows: no toast notifications (they need an app registration); the notice is a tray balloon, which Focus Assist
+  or the notification settings can hide, next to the taskbar flash.
 - The sidebar's reset times are in UTC.
 - `scrollback-limit` takes plain bytes; suffixes such as `10MB` are not
   parsed.
@@ -1222,6 +1623,7 @@ listener. Details: `docs/DESIGN.md` §3.
 
 | Crate | Role |
 |---|---|
+| `haetty-startlock` | The one lock around a program's start, so that no program inherits another's pipes on Windows |
 | `haetty-pty` | Pseudo-terminals. Unix: `portable-pty`. Windows: the ConPTY API called directly, preferring Microsoft's out-of-band `conpty.dll` + `OpenConsole.exe` (embedded, feature `embedded-conpty`) over the in-box console host. |
 | `haetty-core` | `Session`: child in a PTY, a libghostty-vt `Terminal` on its own engine thread, replies to terminal queries, key/mouse/paste/focus encoding, synchronized-output handling, OSC notification/progress events, snapshots. |
 | `haetty-proto` | Product name and instance, paths, wire types (postcard), framing, local socket / named pipe transport, the daemon client. |
@@ -1361,10 +1763,29 @@ pwsh -ExecutionPolicy Bypass -File \\wsl.localhost\Ubuntu\home\<you>\projects\cl
   active version — the one fixed path: the installer adds it to the user
   `PATH` (`-NoPath` to skip) and creates the Start menu shortcut "haetty" →
   `current\haetty.exe` (`-NoShortcut` to skip). Pin haetty from the Start
-  menu or from a running window: the pin keeps `current\haetty.exe`, so it
-  follows updates and rollbacks (the AppUserModelID is the same in every
-  version, and the shortcut carries it, so Windows ties a haetty window to
-  the shortcut).
+  menu: that pin keeps `current\haetty.exe`, so it follows updates and
+  rollbacks.
+- **A pin that opens an old version.** A pin made from a running window can
+  hold the folder of the version that was running
+  (`…\haetty\0.11.0-…\haetty.exe`); updates never change it. Two things
+  help from the version after 0.13.0 on:
+  - a haetty started from an older version's folder starts
+    `current\haetty.exe` in its place when `current` is a newer version. It
+    stays on its own version after a rollback, when it is started from a
+    terminal or by another haetty window, and while a daemon that it can use
+    runs or may run (your tabs are there; a session left without a window
+    keeps that daemon up too);
+  - a window tells Windows to start `current\haetty.exe` when it is pinned
+    (not checked with a real pin yet).
+
+  A pin of 0.13.0 or older keeps opening that version, because its program
+  does not have this. To correct such a pin by hand (not tried yet): right-click
+  the pinned icon, right-click "haetty" in the list that opens, Properties,
+  and set Target to
+  `%LOCALAPPDATA%\Programs\haetty\current\haetty.exe`. Do not unpin and
+  pin the window that this old pin opened: the new pin would hold the old
+  folder again. Do not delete the old version's folder while the pin still
+  points into it.
 - Rolling back: `-Activate <version>` re-points the junction (by hand:
   `cmd /c rmdir %LOCALAPPDATA%\Programs\haetty\current` then
   `New-Item -ItemType Junction -Path …\current -Target …\<version>`;

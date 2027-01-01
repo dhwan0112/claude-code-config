@@ -17,6 +17,7 @@ $e2e = Join-Path $root "scripts\e2e\windows"
 . (Join-Path $PSScriptRoot "heavy.ps1")
 . (Join-Path $root "scripts\test-guard.ps1")
 . (Join-Path $e2e "idle.ps1")
+try { $env:HAETTY_TEST_TMP = Get-HaettyTestBase } catch { Write-Host "overnight-soak.ps1: $_"; exit 1 }
 New-Item -ItemType Directory -Force $OutDir | Out-Null
 $OutDir = (Resolve-Path -LiteralPath $OutDir).ProviderPath
 $stamp = Get-Date -Format "yyyyMMdd-HHmm"
@@ -99,14 +100,13 @@ $run = {
     $script:ver += "harness: $((RootGit log -1 --format='%h %s') -join ' ')$(if (RootGit status --porcelain) { ' (+ uncommitted changes)' })"
     $ver | ForEach-Object { Say $_ }
     $bad = @()
-    foreach ($f in @((Join-Path $root "scripts\test-guard.ps1")) + @("lib.ps1", "count.ps1", "kit.ps1", "idle.ps1", "soak-verdict.ps1" | ForEach-Object { Join-Path $e2e $_ }) + @($ran | ForEach-Object { Join-Path $e2e $_ })) {
+    foreach ($f in @((Join-Path $root "scripts\test-guard.ps1")) + @("own.ps1", "lib.ps1", "count.ps1", "kit.ps1", "idle.ps1", "soak-verdict.ps1" | ForEach-Object { Join-Path $e2e $_ }) + @($ran | ForEach-Object { Join-Path $e2e $_ })) {
         $t = $null; $e = $null
         [void][System.Management.Automation.Language.Parser]::ParseFile($f, [ref]$t, [ref]$e)
         if ($e.Count) { $bad += "$(Split-Path -Leaf $f): line $($e[0].Extent.StartLineNumber): $($e[0].Message)" }
     }
     if ($bad.Count) { Stop-Run "NOT-RUN (a script does not parse)" $bad; return }
 
-    if (-not $env:HAETTY_TEST_TMP) { $env:HAETTY_TEST_TMP = Join-Path $env:PUBLIC "haetty-test" }
     $env:HAETTY_E2E_ENGINE = $Engine
     if ($DryRun) {
         $script:win = $dry; if ($GuiE2E) { $gui.tabs = $dry; $gui.orchestrator = $dry }

@@ -8,9 +8,9 @@ if ($Light) {
 }
 . (Join-Path $PSScriptRoot "windows-env.ps1")
 . (Join-Path $PSScriptRoot "heavy.ps1")
-if (-not $env:HAETTY_TEST_TMP) { $env:HAETTY_TEST_TMP = Join-Path $env:PUBLIC "haetty-test" }
+$env:HAETTY_TEST_TMP = Get-HaettyTestBase
 $logs = Join-Path $env:HAETTY_TEST_TMP "gate-win"
-New-Item -ItemType Directory -Force $logs | Out-Null
+New-HaettyTestFolder $logs
 $failed = [System.Collections.Generic.List[string]]::new()
 
 function Step([string]$Name) { Write-Host "== $Name" }
@@ -226,6 +226,19 @@ try {
     $r.Text -split "`r?`n" | Where-Object { $_ -cmatch '^FAIL' } | ForEach-Object { Write-Host $_ }
     Write-Host (Tail $r.Text 1)
     if ($r.Rc -ne 0) { Fail "test-check-test-env" }
+
+    Step "no script reads a child's stream to its end before a time limit (tools\check-child-reads.ps1, RULES #139)"
+    $r = Run "child-reads.log" @("pwsh", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", (Join-Path $script:HaettyRoot "tools\check-child-reads.ps1"))
+    $r.Text -split "`r?`n" | Where-Object { $_ -match '^\S+\.ps1:\d+: ' } | Select-Object -First 30 | ForEach-Object { Write-Host "  $_" }
+    Write-Host (Tail $r.Text 1)
+    if ($r.Rc -ne 0) { Fail "child reads" }
+    $savedTmp = $env:HAETTY_TEST_TMP
+    $env:HAETTY_TEST_TMP = Join-Path $logs "selftest"
+    try { $r = Run "selftest-check-child-reads.log" @("pwsh", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", (Join-Path $script:HaettyRoot "tools\test-check-child-reads.ps1")) }
+    finally { $env:HAETTY_TEST_TMP = $savedTmp }
+    $r.Text -split "`r?`n" | Where-Object { $_ -cmatch '^FAIL' } | ForEach-Object { Write-Host $_ }
+    Write-Host (Tail $r.Text 1)
+    if ($r.Rc -ne 0) { Fail "test-check-child-reads" }
 
     Step "PowerShell scripts measure idle time against GetTickCount"
     $tick = @(Get-ChildItem -LiteralPath (Join-Path $script:HaettyRoot "scripts"), (Join-Path $script:HaettyRoot "tools") -Recurse -Filter *.ps1 |

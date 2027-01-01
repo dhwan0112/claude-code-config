@@ -1,6 +1,7 @@
 [workspace]
 resolver = "2"
 members = [
+  "crates/haetty-startlock",
   "crates/haetty-pty",
   "crates/haetty-core",
   "crates/haetty-proto",
@@ -13,24 +14,29 @@ members = [
   "crates/haetty-vt",
   "crates/haetty-vtdiff",
   "crates/haetty-update",
+  "crates/haetty-desktop",
+  "crates/haetty-orch",
 ]
 
 [workspace.package]
-version = "0.12.3"
+version = "0.13.0"
 edition = "2021"
 license = "MIT"
 repository = "https://github.com/dhwan0112/claude-code-config"
 rust-version = "1.90"
 
 [workspace.dependencies]
+haetty-startlock = { path = "crates/haetty-startlock" }
 haetty-pty = { path = "crates/haetty-pty" }
 haetty-core = { path = "crates/haetty-core", default-features = false }
 haetty-proto = { path = "crates/haetty-proto", default-features = false }
 haetty-daemon = { path = "crates/haetty-daemon", default-features = false }
 haetty-cc = { path = "crates/haetty-cc", default-features = false }
 haetty-json = { path = "crates/haetty-json" }
+haetty-orch = { path = "crates/haetty-orch" }
 haetty-testkit = { path = "crates/haetty-testkit" }
 haetty-update = { path = "crates/haetty-update" }
+haetty-desktop = { path = "crates/haetty-desktop" }
 haetty-vt = { path = "crates/haetty-vt" }
 libghostty-vt = "=0.2.2"
 portable-pty = "0.9.0"

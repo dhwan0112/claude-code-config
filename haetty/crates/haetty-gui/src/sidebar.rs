@@ -1,7 +1,11 @@
 use haetty_core::{Cell, Rgb};
-use haetty_proto::wire::{ClaudeInfo, LogEvent, Worker};
+use haetty_proto::wire::{Attention, ClaudeInfo, LogEvent, Worker};
 
+use crate::app::app_tabat::WorkerAt;
 use crate::ui::{blank, fit, fit_left, put, width, Greys};
+
+#[path = "sidebar_devices.rs"]
+mod devices;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Section {
@@ -11,11 +15,19 @@ pub enum Section {
     Lessons,
     Tools,
     Log,
+    Devices,
 }
 
 impl Section {
-    pub const ALL: [Section; 6] =
-        [Section::Agents, Section::Files, Section::Workers, Section::Lessons, Section::Tools, Section::Log];
+    pub const ALL: [Section; 7] = [
+        Section::Agents,
+        Section::Files,
+        Section::Workers,
+        Section::Lessons,
+        Section::Tools,
+        Section::Log,
+        Section::Devices,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -25,6 +37,7 @@ impl Section {
             Section::Lessons => "lessons",
             Section::Tools => "tools",
             Section::Log => "log",
+            Section::Devices => "devices",
         }
     }
 
@@ -40,6 +53,7 @@ impl Section {
             Section::Lessons => "Lessons",
             Section::Tools => "Tools",
             Section::Log => "Log",
+            Section::Devices => "Devices",
         }
     }
 }
@@ -48,15 +62,18 @@ impl Section {
 pub enum Hit {
     Fold(Section),
     Agent(String),
-    Worker(String),
+    Worker(WorkerAt),
     File(String),
     Answer(String),
     Note,
     Lessons,
     Summary(String),
+    Device(String),
     Sessions,
     Connections,
     Processes,
+    Panel,
+    Step(String),
 }
 
 #[derive(Clone, Debug, Default)]
@@ -70,6 +87,7 @@ pub struct WorkerRow {
     pub question: Option<String>,
     pub summary: Option<String>,
     pub host: Option<String>,
+    pub at: Option<String>,
     pub held: Option<(String, String)>,
 }
 
@@ -82,6 +100,70 @@ pub struct LessonsModel {
 
 pub use haetty_proto::query::GitSummary;
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ProgramFields<'a> {
+    pub model: Option<&'a str>,
+    pub mode: Option<&'a str>,
+    pub commands: &'a [String],
+    pub files: &'a [String],
+}
+
+impl ProgramFields<'_> {
+    pub fn is_empty(&self) -> bool {
+        self.model.is_none() && self.mode.is_none() && self.commands.is_empty() && self.files.is_empty()
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ProgramLead<'a> {
+    pub header: &'a str,
+    pub attention: Attention,
+    pub fields: ProgramFields<'a>,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Fold {
+    tab: Option<crate::panes::TabId>,
+    folded: bool,
+}
+
+impl Fold {
+    pub fn folded(&self) -> bool {
+        self.folded
+    }
+
+    pub fn forget(&mut self) {
+        self.tab = None;
+    }
+
+    pub fn settle(&mut self, on: bool, active: crate::panes::TabId, empty: impl FnOnce() -> bool) -> bool {
+        if self.tab != Some(active) {
+            self.tab = Some(active);
+            self.folded = on && empty();
+        }
+        if !on {
+            self.folded = false;
+        }
+        self.folded
+    }
+}
+
+pub fn clock(ms: u64) -> String {
+    let s = ms / 1000;
+    match s {
+        s if s >= 3600 => format!("{}h {:02}m", s / 3600, s % 3600 / 60),
+        s if s >= 60 => format!("{}m {:02}s", s / 60, s % 60),
+        s => format!("{s}s"),
+    }
+}
+
+const PAST_THE_PROXY: &str = "PATH, an absolute path or an alias";
+const SWITCHED_OFF: &str = "claude-integration is off";
+
+pub fn why_unintegrated(outside: bool, integration: bool) -> Option<&'static str> {
+    outside.then_some(if integration { PAST_THE_PROXY } else { SWITCHED_OFF })
+}
+
 pub struct Model<'a> {
     pub claude: Option<&'a ClaudeInfo>,
     pub folder: String,
@@ -90,7 +172,8 @@ pub struct Model<'a> {
     pub git: Option<&'a GitSummary>,
     pub workers: &'a [WorkerRow],
     pub log: &'a [LogEvent],
-    pub unintegrated: bool,
+    pub unintegrated: Option<&'a str>,
+    pub bare: Option<&'a str>,
     pub proxy_missing: bool,
     pub folded: &'a [Section],
     pub hidden: &'a [Section],
@@ -104,6 +187,7 @@ pub struct Model<'a> {
     pub host: Option<&'a str>,
     pub bridged: bool,
     pub status_only: bool,
+    pub program: Option<ProgramLead<'a>>,
     pub processes: Option<(&'a str, Option<&'a str>)>,
 }
 
@@ -113,6 +197,10 @@ pub fn docked_cols(window_cols: u16, auto: bool, min_cols: u16, width: u16, show
     } else {
         0
     }
+}
+
+pub fn status_panel_docks(folded: bool, wide: bool) -> bool {
+    wide && !folded
 }
 
 pub fn narrow(window_cols: u16, auto: bool, min_cols: u16, width: u16, shown: bool) -> bool {
@@ -179,13 +267,30 @@ impl Out {
             self.y += 1;
         }
     }
+
+    fn gap_for_title(&mut self) {
+        if self.y + 1 < self.rows.len() {
+            self.gap();
+        }
+    }
 }
 
 pub fn start(hits: &[(usize, Hit)]) -> usize {
     usize::from(hits.len() > 1 && matches!(hits.first(), Some((_, Hit::Sessions))))
 }
 
+#[cfg(test)]
 pub fn draw(m: &Model, w: usize, h: usize, g: Greys) -> (Vec<Vec<Cell>>, Vec<(usize, Hit)>) {
+    draw_with(m, &[], w, h, g)
+}
+
+pub fn draw_with(
+    m: &Model,
+    devices: &[crate::devices::Device],
+    w: usize,
+    h: usize,
+    g: Greys,
+) -> (Vec<Vec<Cell>>, Vec<(usize, Hit)>) {
     let mut rows = vec![vec![blank(g.normal, g.bg); w]; h];
     for r in rows.iter_mut() {
         if let Some(c) = r.first_mut() {
@@ -210,7 +315,7 @@ pub fn draw(m: &Model, w: usize, h: usize, g: Greys) -> (Vec<Vec<Cell>>, Vec<(us
             agents(&mut o, &c.workers, folded(Section::Agents), m.now_ms);
         }
         if on(Section::Files) && !c.files.is_empty() {
-            o.gap();
+            o.gap_for_title();
             section_title(&mut o, Section::Files, &format!("{}", c.files.len()), folded(Section::Files));
             if !folded(Section::Files) {
                 for f in &c.files {
@@ -220,7 +325,7 @@ pub fn draw(m: &Model, w: usize, h: usize, g: Greys) -> (Vec<Vec<Cell>>, Vec<(us
         }
     } else if let Some(gs) = m.git.filter(|gs| !gs.files.is_empty()) {
         if on(Section::Files) {
-            o.gap();
+            o.gap_for_title();
             section_title(&mut o, Section::Files, &format!("{}", gs.files.len()), folded(Section::Files));
             if !folded(Section::Files) {
                 for (p, a, r) in &gs.files {
@@ -230,7 +335,7 @@ pub fn draw(m: &Model, w: usize, h: usize, g: Greys) -> (Vec<Vec<Cell>>, Vec<(us
         }
     }
     if on(Section::Workers) && !m.workers.is_empty() {
-        o.gap();
+        o.gap_for_title();
         section_title(&mut o, Section::Workers, &format!("{} task(s)", m.workers.len()), folded(Section::Workers));
         if !folded(Section::Workers) {
             for wr in m.workers {
@@ -247,7 +352,12 @@ pub fn draw(m: &Model, w: usize, h: usize, g: Greys) -> (Vec<Vec<Cell>>, Vec<(us
                     left.push((hint.as_str(), g.dim, false));
                     left.push((title.as_str(), g.normal, false));
                 }
-                o.line(0, &left, Some((&n, g.dim)), Some(Hit::Worker(wr.session.clone())));
+                o.line(
+                    0,
+                    &left,
+                    Some((&n, g.dim)),
+                    Some(Hit::Worker(WorkerAt::new(wr.at.clone(), wr.session.clone()))),
+                );
                 if let Some(q) = &wr.question {
                     let hit = Some(Hit::Answer(wr.session.clone()));
                     o.line(2, &[("asks", g.dim, false), (" ", g.dim, false), (q, g.normal, false)], None, hit);
@@ -266,7 +376,7 @@ pub fn draw(m: &Model, w: usize, h: usize, g: Greys) -> (Vec<Vec<Cell>>, Vec<(us
         }
     }
     if let Some(l) = m.lessons.filter(|_| on(Section::Lessons)) {
-        o.gap();
+        o.gap_for_title();
         section_title(&mut o, Section::Lessons, &l.summary, folded(Section::Lessons));
         if !folded(Section::Lessons) {
             for group in &l.waiting {
@@ -280,7 +390,7 @@ pub fn draw(m: &Model, w: usize, h: usize, g: Greys) -> (Vec<Vec<Cell>>, Vec<(us
         }
     }
     if let Some(t) = m.tools.filter(|t| on(Section::Tools) && !tools_empty(t)) {
-        o.gap();
+        o.gap_for_title();
         section_title(&mut o, Section::Tools, &tools_count(t), folded(Section::Tools));
         if !folded(Section::Tools) {
             for s in t.servers.iter().take(TOOLS_SHOWN) {
@@ -302,10 +412,18 @@ pub fn draw(m: &Model, w: usize, h: usize, g: Greys) -> (Vec<Vec<Cell>>, Vec<(us
             Some(Hit::Processes),
         );
     }
+    let shown = if on(Section::Devices) {
+        crate::devices::fit(devices, body.saturating_sub(o.y), folded(Section::Devices))
+    } else {
+        crate::devices::Fit::Nothing
+    };
+    let body = body - shown.height();
     let lines: Vec<(String, String)> = m.log.iter().filter_map(|e| log_text(e, m.now_ms)).collect();
-    if on(Section::Log) && !lines.is_empty() && o.y + 3 < body {
-        o.gap();
-        section_title(&mut o, Section::Log, "", folded(Section::Log));
+    if on(Section::Log) && !lines.is_empty() {
+        let cramped = o.y + 3 >= body;
+        o.gap_for_title();
+        let count = if cramped { lines.len().to_string() } else { String::new() };
+        section_title(&mut o, Section::Log, &count, folded(Section::Log));
         if !folded(Section::Log) {
             let room = body.saturating_sub(o.y);
             for (t, a) in lines.iter().skip(lines.len().saturating_sub(room)) {
@@ -313,10 +431,11 @@ pub fn draw(m: &Model, w: usize, h: usize, g: Greys) -> (Vec<Vec<Cell>>, Vec<(us
             }
         }
     }
+    devices::draw(&mut o, devices, &shown);
     let selected = m.selected.or(m.keys.then(|| start(&o.hits)));
-    if let Some((y, _)) = selected.and_then(|i| o.hits.get(i.min(o.hits.len().saturating_sub(1)))) {
+    if let Some((y, hit)) = selected.and_then(|i| o.hits.get(i.min(o.hits.len().saturating_sub(1)))) {
         let row = &mut o.rows[*y];
-        for c in row.iter_mut().skip(2) {
+        for c in row.iter_mut().skip(2 + usize::from(matches!(hit, Hit::Device(_)))) {
             if !c.text.is_empty() && c.text != " " {
                 c.fg = Some(g.normal);
             }
@@ -471,6 +590,52 @@ fn git_line(o: &mut Out, m: &Model) {
     }
 }
 
+fn program_head(o: &mut Out, p: &ProgramLead) {
+    let g = o.g;
+    let color = match p.attention {
+        Attention::Ask => g.ask,
+        Attention::None => g.normal,
+        Attention::Wait => g.dim,
+    };
+    o.line(0, &[(p.header, color, p.attention == Attention::Ask)], None, None);
+    let f = &p.fields;
+    let line = match (f.model, f.mode) {
+        (Some(a), Some(b)) => Some(("model", format!("{a} · {b}"))),
+        (Some(a), None) => Some(("model", a.to_string())),
+        (None, Some(b)) => Some(("mode", b.to_string())),
+        (None, None) => None,
+    };
+    if let Some((label, value)) = line {
+        o.line(0, &[(label, g.dim, false), (" ", g.dim, false), (&value, g.normal, false)], None, None);
+    }
+}
+
+fn program_recent(o: &mut Out, f: &ProgramFields, root: &str) {
+    let g = o.g;
+    if !f.commands.is_empty() {
+        o.gap();
+        o.line(0, &[("commands", g.dim, false)], None, None);
+        for c in f.commands.iter().take(PROGRAM_RECENT) {
+            o.line(2, &[(c, g.normal, false)], None, None);
+        }
+    }
+    if !f.files.is_empty() {
+        o.gap();
+        o.line(0, &[("files", g.dim, false)], None, None);
+        let root = root.trim_end_matches(['/', '\\']);
+        for p in f.files.iter().take(PROGRAM_RECENT) {
+            let shown = match p.strip_prefix(root) {
+                Some(rest) if !root.is_empty() && rest.starts_with(['/', '\\']) => &rest[1..],
+                _ => p.as_str(),
+            };
+            let cut = fit_left(shown, o.w.saturating_sub(5));
+            o.line(2, &[(&cut, g.normal, false)], None, None);
+        }
+    }
+}
+
+pub const PROGRAM_RECENT: usize = 5;
+
 fn shell_lead(o: &mut Out, m: &Model) {
     let g = o.g;
     if let (Some(h), true) = (m.host, m.bridged) {
@@ -493,15 +658,26 @@ fn shell_lead(o: &mut Out, m: &Model) {
     }
     let name = m.folder.rsplit('/').next().filter(|s| !s.is_empty()).unwrap_or(&m.folder);
     o.line(0, &[(name, g.strong, true)], None, Some(Hit::Sessions));
+    if let Some(p) = &m.program {
+        program_head(o, p);
+    }
     if let Some(b) = &m.branch {
         o.line(0, &[(b, g.dim, false)], None, None);
     }
     git_line(o, m);
-    if m.unintegrated {
+    if let Some(p) = &m.program {
+        program_recent(o, &p.fields, &m.root);
+    }
+    if let Some(why) = m.unintegrated {
         o.gap();
         o.line(0, &[("claude is running without", g.normal, false)], None, None);
         o.line(0, &[("haetty's integration", g.normal, false)], None, None);
-        o.line(0, &[("PATH, an absolute path or an alias", g.dim, false)], None, None);
+        o.line(0, &[(why, g.dim, false)], None, None);
+    } else if let Some(verb) = m.bare {
+        o.gap();
+        o.line(0, &[(&format!("claude {verb}:"), g.dim, false)], None, None);
+        o.line(0, &[("haetty's integration is left", g.dim, false)], None, None);
+        o.line(0, &[("out for this command", g.dim, false)], None, None);
     }
     if m.proxy_missing {
         o.gap();
@@ -517,7 +693,7 @@ fn agents(o: &mut Out, w: &[Worker], folded: bool, now_ms: u64) {
     if running.is_empty() && done.is_empty() {
         return;
     }
-    o.gap();
+    o.gap_for_title();
     let mut counts = format!("{} running", running.len());
     let failed = done.iter().filter(|a| a.failed).count();
     counts.push_str(&format!(" · {} done", done.len() - failed));
@@ -633,6 +809,15 @@ fn log_text(e: &LogEvent, now_ms: u64) -> Option<(String, String)> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn status_panel_flips_the_dock_only_when_a_docked_sidebar_can_show() {
+        use super::status_panel_docks;
+        assert!(status_panel_docks(false, true));
+        assert!(!status_panel_docks(true, true), "a folded tab opens the overlay and leaves the saved choice alone");
+        assert!(!status_panel_docks(false, false));
+        assert!(!status_panel_docks(true, false));
+    }
+
     use super::*;
     use haetty_proto::wire::FileStat;
 
@@ -664,7 +849,8 @@ mod tests {
             git: None,
             workers: &[],
             log: &[],
-            unintegrated: false,
+            unintegrated: None,
+            bare: None,
             proxy_missing: false,
             folded: &[],
             hidden: &[],
@@ -678,6 +864,7 @@ mod tests {
             host: None,
             bridged: false,
             status_only: false,
+            program: None,
             processes: None,
         }
     }
@@ -720,6 +907,131 @@ mod tests {
             updated_ms: 58_000,
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn a_program_tab_has_one_lead_line_with_an_accent_only_when_it_asks() {
+        let g = greys();
+        let lead = |line: &str, attention| {
+            let mut m = model(None, 0);
+            m.program = Some(ProgramLead { header: line, attention, fields: ProgramFields::default() });
+            let (rows, _) = draw(&m, 42, 20, g);
+            let at = rows.iter().position(|r| r.iter().map(|c| c.text.as_str()).collect::<String>().contains(line));
+            (
+                text(&rows),
+                at.map(|y| rows[y].iter().find(|c| c.text == line.chars().next().unwrap().to_string()).cloned()),
+            )
+        };
+        let (shown, cell) = lead("codex · asks · hooks", Attention::Ask);
+        assert!(shown.contains("codex · asks · hooks"), "{shown}");
+        assert_eq!(cell.flatten().and_then(|c| c.fg), Some(g.ask));
+        let (shown, cell) = lead("agy · waits · hooks", Attention::Wait);
+        assert!(shown.contains("agy · waits · hooks"), "{shown}");
+        assert_eq!(cell.flatten().and_then(|c| c.fg), Some(g.dim), "no accent on idle");
+        let (_, cell) = lead("oc · working · osc", Attention::None);
+        assert_eq!(cell.flatten().and_then(|c| c.fg), Some(g.normal));
+        let (plain, _) = draw(&model(None, 0), 42, 20, g);
+        assert!(!text(&plain).contains("hooks"), "{}", text(&plain));
+    }
+
+    fn strings(v: &[&str]) -> Vec<String> {
+        v.iter().map(|s| s.to_string()).collect()
+    }
+
+    fn program_text(header: &str, fields: ProgramFields, width: usize) -> String {
+        let mut m = model(None, 0);
+        m.program = Some(ProgramLead { header, attention: Attention::None, fields });
+        text(&draw(&m, width, 30, greys()).0)
+    }
+
+    #[test]
+    fn a_program_tab_draws_the_header_the_model_line_the_recent_lines_and_the_git_line_in_that_order() {
+        let commands = strings(&["cargo test -p haetty-gui", "git status"]);
+        let files = strings(&["/home/u/projects/demo/src/a.rs", "/elsewhere/b.rs"]);
+        let fields =
+            ProgramFields { model: Some("gpt-5-codex"), mode: Some("acceptEdits"), commands: &commands, files: &files };
+        let shown = program_text("codex · working · 2m 10s", fields, 42);
+        let at = |needle: &str| {
+            shown.lines().position(|l| l.contains(needle)).unwrap_or_else(|| panic!("{needle} in\n{shown}"))
+        };
+        assert!(at("demo") < at("codex · working · 2m 10s"));
+        assert!(at("codex · working") < at("model gpt-5-codex · acceptEdits"));
+        assert!(at("model gpt-5") < at("main"));
+        assert!(at("main") < at("commands"));
+        assert!(at("commands") < at("cargo test -p haetty-gui"));
+        assert!(at("cargo test") < at("git status"), "newest first, in the order given");
+        assert!(at("git status") < at("files"));
+        assert!(shown.contains("src/a.rs") && !shown.contains("/home/u/projects/demo/src/a.rs"), "{shown}");
+        assert!(shown.contains("/elsewhere/b.rs"), "a path outside the folder keeps its whole name");
+    }
+
+    #[test]
+    fn a_field_without_data_is_not_drawn_and_not_even_its_label() {
+        let shown = program_text("agy · waits · 5s", ProgramFields::default(), 42);
+        for label in ["model", "mode", "commands", "files"] {
+            assert!(!shown.contains(label), "{label} drawn without data:\n{shown}");
+        }
+        let commands = strings(&["ls"]);
+        let only_commands = ProgramFields { commands: &commands, ..ProgramFields::default() };
+        let shown = program_text("codex · waits · 5s", only_commands, 42);
+        assert!(shown.contains("commands") && !shown.contains("files") && !shown.contains("model"), "{shown}");
+        let mode_only = ProgramFields { mode: Some("default"), ..ProgramFields::default() };
+        let shown = program_text("codex · waits · 5s", mode_only, 42);
+        assert!(shown.contains("mode default") && !shown.contains("model"), "{shown}");
+    }
+
+    #[test]
+    fn at_most_five_commands_and_five_files_are_drawn_and_a_long_one_is_cut_to_the_width() {
+        let commands: Vec<String> = (0..8).map(|i| format!("command-{i} {}", "x".repeat(60))).collect();
+        let files: Vec<String> = (0..8).map(|i| format!("/home/u/projects/demo/d/{i}-{}.rs", "y".repeat(40))).collect();
+        let fields = ProgramFields { commands: &commands, files: &files, ..ProgramFields::default() };
+        let shown = program_text("codex · working · 1s", fields, 30);
+        assert_eq!(shown.matches("command-").count(), 5, "{shown}");
+        assert!(!shown.contains("command-5"));
+        assert_eq!(shown.matches(".rs").count(), 5, "{shown}");
+        assert!(shown.lines().all(|l| l.chars().count() <= 30), "{shown}");
+        assert!(shown.lines().any(|l| l.contains("command-0") && l.ends_with('…')), "{shown}");
+    }
+
+    #[test]
+    fn the_clock_reads_seconds_then_minutes_with_seconds_then_hours() {
+        assert_eq!(clock(0), "0s");
+        assert_eq!(clock(59_999), "59s");
+        assert_eq!(clock(130_000), "2m 10s");
+        assert_eq!(clock(3_900_000), "1h 05m");
+    }
+
+    #[test]
+    fn the_fold_is_decided_when_a_tab_becomes_active_and_never_by_what_happens_in_it() {
+        let mut f = Fold::default();
+        assert!(f.settle(true, 1, || true), "an empty program tab folds when it becomes active");
+        for empty in [false, true, false, false] {
+            assert!(f.settle(true, 1, || empty), "an event in the active tab never unfolds it");
+        }
+        assert!(!f.settle(true, 2, || false), "a tab with a field shows its sidebar");
+        for empty in [true, true, false] {
+            assert!(!f.settle(true, 2, || empty), "and an event in it never folds it");
+        }
+        assert!(f.settle(true, 3, || true));
+        assert!(!f.settle(true, 2, || false), "switching back decides again");
+        let mut asked = false;
+        f.settle(true, 2, || {
+            asked = true;
+            true
+        });
+        assert!(!asked, "an unchanged tab is not even asked");
+    }
+
+    #[test]
+    fn the_fold_never_happens_while_the_setting_is_off_and_a_change_of_the_setting_is_decided_afresh() {
+        let mut f = Fold::default();
+        for tab in [1, 2, 1] {
+            assert!(!f.settle(false, tab, || true), "off: nothing folds");
+        }
+        assert!(!f.settle(true, 1, || true), "the same tab stays as it was until the person acts");
+        f.forget();
+        assert!(f.settle(true, 1, || true));
+        assert!(!f.settle(false, 1, || true), "turned off, it unfolds at once");
     }
 
     #[test]
@@ -839,7 +1151,7 @@ mod tests {
         };
         let mut m = model(None, 0);
         m.git = Some(&gs);
-        m.unintegrated = true;
+        m.unintegrated = Some(PAST_THE_PROXY);
         let (rows, hits) = draw(&m, 42, 24, greys());
         let t = text(&rows);
         assert!(t.contains("demo") && t.contains("main"), "{t}");
@@ -847,6 +1159,39 @@ mod tests {
         assert!(t.contains("claude is running without") && t.contains("haetty's integration"), "{t}");
         assert!(hits.iter().any(|(_, h)| *h == Hit::File("/r/src/a.rs".into())), "the full path behind the row");
         assert!(t.contains("src/a.rs") && !t.contains("/r/src"), "shown from the repository's folder: {t}");
+    }
+
+    #[test]
+    fn a_claude_command_left_bare_gets_one_dim_note_and_no_path_cause() {
+        let mut m = model(None, 0);
+        m.bare = Some("remote-control");
+        let t = text(&draw(&m, 42, 24, greys()).0);
+        assert!(t.contains("claude remote-control:\n"), "{t}");
+        assert!(t.contains("haetty's integration is left\n") && t.contains("out for this command"), "{t}");
+        assert!(!t.contains("claude is running without") && !t.contains("PATH, an absolute path"), "{t}");
+        m.unintegrated = Some(PAST_THE_PROXY);
+        let both = text(&draw(&m, 42, 24, greys()).0);
+        assert!(both.contains("claude is running without") && !both.contains("out for this command"), "{both}");
+    }
+
+    #[test]
+    fn a_claude_outside_the_integration_names_the_setting_when_that_is_the_reason() {
+        let said = |integration, cols| {
+            let mut m = model(None, 0);
+            m.unintegrated = why_unintegrated(true, integration);
+            text(&draw(&m, cols, 24, greys()).0)
+        };
+        let (on, off) = (said(true, 42), said(false, 42));
+        assert!(on.contains("PATH, an absolute path or an alias") && !on.contains("claude-integration"), "{on}");
+        assert!(off.contains("claude-integration is off") && !off.contains("PATH"), "{off}");
+        for t in [&on, &off] {
+            assert!(t.contains("claude is running without") && t.contains("haetty's integration"), "{t}");
+        }
+        for (integration, whole) in [(true, PAST_THE_PROXY), (false, SWITCHED_OFF)] {
+            let t = said(integration, 20);
+            assert!(!t.contains(whole) && t.contains(&fit(whole, 17)), "both are cut in one way: {t}");
+        }
+        assert_eq!((why_unintegrated(false, true), why_unintegrated(false, false)), (None, None));
     }
 
     #[test]
@@ -886,6 +1231,25 @@ mod tests {
         assert!(!narrow(100, false, 121, 42, true), "sidebar = hide");
         assert!(!narrow(100, true, 121, 42, false), "hidden by the person");
         assert!(!narrow(100, false, 121, 42, false));
+    }
+
+    #[test]
+    fn a_section_with_a_title_but_no_row_keeps_the_title_with_a_count() {
+        let g = greys();
+        let rows =
+            [WorkerRow { text: "… t6 Port the tests · running".into(), session: "s6".into(), ..Default::default() }];
+        let ev =
+            |i: u64| LogEvent { seq: i, ms: 1_000 + i, kind: "turn_end".into(), session: "s".into(), fields: vec![] };
+        let log = [ev(1), ev(2), ev(3)];
+        let m = Model { workers: &rows, log: &log, ..model(None, 62_000) };
+        let cramped = text(&draw(&m, 42, 8, g).0);
+        assert!(cramped.contains("Workers  1 task(s)"), "{cramped}");
+        assert!(cramped.contains("Log  3"), "{cramped}");
+        let tight = text(&draw(&Model { workers: &rows, ..model(None, 62_000) }, 42, 3, g).0);
+        assert!(tight.contains("Workers  1 task(s)"), "{tight}");
+        let roomy = text(&draw(&m, 42, 30, g).0);
+        assert!(roomy.lines().any(|l| l.trim_end().ends_with("Log")), "{roomy}");
+        assert!(roomy.contains("turn ended"), "{roomy}");
     }
 
     #[test]
@@ -943,7 +1307,11 @@ mod tests {
         let all = text(&plain);
         assert!(all.contains("– t5 held · by bot · click to start · Fix the parser"), "{all}");
         assert!(!all.contains("running · held"), "{all}");
-        assert!(hits.iter().any(|(_, h)| matches!(h, Hit::Worker(s) if s == "s5")));
+        let worker = |at: Option<&str>, s: &str| Hit::Worker(WorkerAt::new(at.map(String::from), s.into()));
+        assert!(hits.iter().any(|(_, h)| *h == worker(None, "s5")));
+        let far = [WorkerRow { session: "s5".into(), at: Some("me@pauli".into()), ..Default::default() }];
+        let (_, hits) = draw(&Model { workers: &far, ..model(None, 62_000) }, 60, 30, g);
+        assert!(hits.iter().any(|(_, h)| *h == worker(Some("me@pauli"), "s5")), "the row's own host");
         let y =
             plain.iter().position(|r| r.iter().map(|c| c.text.as_str()).collect::<String>().contains("held")).unwrap();
         let chars: Vec<String> = plain[y].iter().map(|c| c.text.clone()).collect();

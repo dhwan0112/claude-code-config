@@ -1,3 +1,4 @@
 docs/RULES.md	-p haetty-cc lessons::
 docs/HANDOFF.md	-p haetty-gui --bin haetty reftest::every_scene_has_a_windows_frame_or_a_line_in_pw
 docs/vtdiff/	-p haetty-vtdiff
+README.md	-p haetty-gui --bin haetty config::tests::readme_config_table_is_generated

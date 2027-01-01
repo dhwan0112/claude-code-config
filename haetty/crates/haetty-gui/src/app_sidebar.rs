@@ -1,17 +1,20 @@
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crate::agentview::{self, AgentView};
 use crate::keymap::Chord;
 use haetty_proto::query::{GitScope, Query};
-use haetty_proto::wire::{Attention, MessageState};
+use haetty_proto::wire::{Attention, LogEvent, MessageState};
+use haetty_proto::Client;
 
 use crate::sidebar::{self, Hit, Section, WorkerRow};
 use crate::ui::Greys;
 
+use super::app_tabat::tab_of;
 use super::{now_ms, SidebarEvent, UserEvent, Win};
 
 const GIT_EVERY: Duration = Duration::from_secs(10);
-const FG_EVERY: Duration = Duration::from_secs(2);
+pub(super) const FG_EVERY: Duration = Duration::from_secs(2);
 const LOG_EVERY: Duration = Duration::from_secs(5);
 const WORKERS_EVERY: Duration = Duration::from_secs(3);
 const LESSONS_EVERY: Duration = Duration::from_secs(1);
@@ -40,8 +43,14 @@ impl Win {
     }
 
     pub(super) fn save_ui(&self) {
-        let st =
-            super::UiState { shown: self.sidebar_shown, width: Some(self.panel_width), folded: self.folded.clone() };
+        let st = super::UiState {
+            shown: self.sidebar_shown,
+            width: Some(self.panel_width),
+            folded: self.folded.clone(),
+            strip_shown: self.strip.shown,
+            strip: self.strip.widths,
+            panel: self.panel.saved(),
+        };
         super::save_ui_state(&st);
     }
 
@@ -59,11 +68,7 @@ impl Win {
             Some(rest) if !home.is_empty() => format!("~{rest}"),
             _ => folder,
         };
-        let branch = tab
-            .git_name
-            .as_deref()
-            .and_then(|n| n.split_once(':').map(|x| x.1.to_string()))
-            .or_else(|| tab.git_branch.clone());
+        let branch = tab.sidebar_branch();
         let workers = match &tab.remote {
             Some(r) => self.host_worker_rows(&r.host, false),
             None => {
@@ -77,6 +82,7 @@ impl Win {
             (Section::Files, self.cfg.sidebar_files),
             (Section::Workers, self.cfg.sidebar_workers),
             (Section::Log, self.cfg.sidebar_log),
+            (Section::Devices, self.cfg.sidebar_devices),
         ]
         .into_iter()
         .filter(|(_, on)| !on)
@@ -84,6 +90,8 @@ impl Win {
         .collect();
         let tokens = self.token_line_of(tab);
         let host = tab.host_label();
+        let now = now_ms();
+        let lead = tab.program_header(now);
         let lessons = self.lessons_model();
         let procs = self.procs_line();
         let m = sidebar::Model {
@@ -94,23 +102,29 @@ impl Win {
             git: tab.git_sum.as_ref().filter(|_| tab.claude.is_none()),
             workers: &workers,
             log: &tab.log,
-            unintegrated: tab.unintegrated && tab.claude.is_none(),
+            unintegrated: sidebar::why_unintegrated(tab.outside_integration(), self.claude_integration),
+            bare: tab.bare_claude(),
             proxy_missing: proxy_warning(self.cfg.claude_integration, proxy_missing, tab.claude.is_some()),
             folded: &self.folded,
             hidden: &hidden,
             tokens: tokens.as_deref(),
             lessons: lessons.as_ref(),
-            tools: tab.tools.as_deref(),
+            tools: tab.tools.as_deref().filter(|_| tab.shows_tools()),
             mark: self.open_candidate().is_some(),
-            now_ms: now_ms(),
-            selected: self.sidebar_sel.filter(|_| self.sidebar_keys()),
-            keys: self.sidebar_keys(),
+            now_ms: now,
+            selected: self.sidebar_sel.filter(|_| self.sidebar_keys() || self.graph_beside()),
+            keys: self.sidebar_keys() || self.graph_beside(),
             host: host.as_deref(),
             bridged: tab.remote.is_some(),
             status_only: tab.remote.is_none() && tab.program_status.is_some(),
+            program: lead.as_ref().map(|(t, a)| sidebar::ProgramLead {
+                header: t.as_str(),
+                attention: *a,
+                fields: tab.program_fields(),
+            }),
             processes: procs.as_ref().map(|(c, a)| (c.as_str(), a.as_deref())),
         };
-        let (mut rows, hits) = sidebar::draw(&m, w, h, g);
+        let (mut rows, hits) = self.sidebar_with_panel(m, w, h, g);
         if let Some(shown) = self.diff_shown() {
             for (y, hit) in &hits {
                 let sidebar::Hit::File(p) = hit else { continue };
@@ -149,6 +163,7 @@ impl Win {
                     question: None,
                     summary: None,
                     host: named.then(|| crate::hosts::short(host).to_string()),
+                    at: Some(host.to_string()),
                     held: None,
                 }
             })
@@ -169,6 +184,47 @@ impl Win {
                 let _ = c.query(Query::ListTasks);
             }
             self.ask_host_sessions(&h);
+        }
+    }
+
+    fn ask_log(&mut self, i: usize, at: LogOf) -> bool {
+        let from = match &at.0 {
+            None => LogFrom::Here(&self.client),
+            Some(h) => match self.link_of(h).and_then(|l| l.shared()) {
+                Some(c) => LogFrom::Host(c),
+                None => return false,
+            },
+        };
+        let (proxy, of) = (self.proxy.clone(), at.clone());
+        match read_log(from, &at.1, move |l| drop(proxy.send_event(UserEvent::SessionLog(of, l)))) {
+            LogRead::Now(Some(mut l)) => {
+                l.extend(crate::dispatchstate::load().log_events(&at.1));
+                l.sort_by_key(|e| e.ms);
+                self.new_log(i, l)
+            }
+            LogRead::Later => {
+                self.log_reading.insert(at);
+                false
+            }
+            LogRead::Now(None) => false,
+        }
+    }
+
+    fn new_log(&mut self, i: usize, l: Vec<LogEvent>) -> bool {
+        let new = l != self.tabs[i].log;
+        if new {
+            self.tabs[i].log = l;
+        }
+        new
+    }
+
+    pub(super) fn log_got(&mut self, at: LogOf, log: Option<Vec<LogEvent>>) {
+        self.log_reading.remove(&at);
+        let tab = tab_of(&self.tabs, &at.0, &at.1).map(|t| t.index());
+        if let (Some(i), Some(l)) = (tab, log) {
+            if self.new_log(i, l) && i == self.active {
+                self.recompose();
+            }
         }
     }
 
@@ -241,6 +297,7 @@ impl Win {
                         .then(|| t.briefing.clone())
                         .filter(|b| !b.is_empty()),
                     host: None,
+                    at: tab.and_then(|x| x.remote.as_ref()).map(|r| r.host.clone()),
                     held: l.held,
                 }
             })
@@ -310,7 +367,7 @@ impl Win {
         self.recompose();
     }
 
-    fn sidebar_cols(&self) -> Option<(u16, u16)> {
+    pub(super) fn sidebar_cols(&self) -> Option<(u16, u16)> {
         let w = self.panel_cols().max(self.overlay_cols());
         (w > 0).then(|| (self.grid.cols - w, self.grid.cols))
     }
@@ -356,8 +413,8 @@ impl Win {
                     self.recompose();
                 }
             }
-            Hit::Worker(sid) => {
-                if let Some(s) = self.detached_workers.iter().find(|s| s.id == sid).cloned() {
+            Hit::Worker(at) => {
+                if let Some(s) = at.without_a_tab(&self.detached_workers).cloned() {
                     if s.state == haetty_proto::SessionState::Held {
                         if let Err(e) = self.client.start_held(&s.id, haetty_proto::wire::Origin::Human) {
                             self.show_hint(format!("worker not started: {e}"));
@@ -367,12 +424,12 @@ impl Win {
                     if let Err(e) = self.reattach(&s) {
                         self.show_hint(format!("worker not opened: {e}"));
                     }
-                    self.detached_workers.retain(|x| x.id != sid);
+                    self.detached_workers.retain(|x| x.id != s.id);
                 }
-                if let Some(i) = self.tabs.iter().position(|t| t.session.id == sid) {
+                if let Some(tab) = at.tab(&self.tabs) {
                     self.sidebar_overlay = false;
                     self.sidebar_focus = false;
-                    self.select(i);
+                    self.select(tab.index());
                 }
             }
             Hit::File(path) => {
@@ -381,9 +438,12 @@ impl Win {
                 self.sidebar_focus = false;
                 self.open_file_diff(&full);
             }
+            Hit::Panel => self.panel_toggle(),
+            Hit::Step(id) => self.panel_step(id),
             Hit::Note => self.open_note(),
             Hit::Lessons => self.open_lessons(),
             Hit::Summary(path) => self.open_text_file(&path),
+            Hit::Device(key) => self.device_go(&key, self.mods.shift_key()),
         }
         self.full = true;
         self.recompose();
@@ -396,6 +456,7 @@ impl Win {
         let n = self.sidebar_hits.len();
         let sel = self.sidebar_sel.unwrap_or_else(|| sidebar::start(&self.sidebar_hits)).min(n.saturating_sub(1));
         let plain = !(chord.ctrl || chord.alt || chord.sup);
+        let at = self.sidebar_hits.get(sel).map(|(_, h)| h.clone());
         match chord.key.as_str() {
             _ if !plain => {}
             "escape" => {
@@ -406,11 +467,22 @@ impl Win {
                 }
                 self.full = true;
             }
+            "+" | "=" => self.panel_resize(1),
+            "-" | "_" => self.panel_resize(-1),
+            "down" | "j" if self.panel_scrolls_at(at.as_ref(), 1) => {}
+            "up" | "k" if self.panel_scrolls_at(at.as_ref(), -1) => {}
             "down" | "j" => self.sidebar_sel = Some((sel + 1).min(n.saturating_sub(1))),
             "up" | "k" => self.sidebar_sel = Some(sel.saturating_sub(1)),
             "enter" => {
                 if let Some((_, h)) = self.sidebar_hits.get(sel).cloned() {
-                    self.sidebar_act(h);
+                    if !(matches!(h, Hit::Panel) && self.panel_reread()) {
+                        self.sidebar_act(h);
+                    }
+                }
+            }
+            "p" | "c" | "s" | "g" => {
+                if let Some((_, Hit::Device(key))) = self.sidebar_hits.get(sel).cloned() {
+                    self.device_key(&chord.key, &key);
                 }
             }
             "left" | "right" => {
@@ -448,6 +520,7 @@ impl Win {
         self.proc_view = None;
         self.fleet_view = None;
         self.host_view = None;
+        self.transfers.view = None;
         if let Some(p) = path {
             self.read_record(id.to_string(), p);
         }
@@ -468,7 +541,7 @@ impl Win {
 
     pub(super) fn agent_key(&mut self, chord: &Chord) -> bool {
         let area = self.grid.rows.saturating_sub(self.top() + self.status_rows()) as usize;
-        let w = (self.grid.cols - self.panel_cols()) as usize;
+        let w = (self.grid.cols - self.panel_cols()).saturating_sub(self.strip_cols()) as usize;
         let Some(v) = self.agent_view.as_mut() else { return false };
         let total = v.lines(w.saturating_sub(4), now_ms()).len();
         match v.key(&chord.key, chord.shift, area, total) {
@@ -505,10 +578,12 @@ impl Win {
                     }
                 }
             }
-            SidebarEvent::Hosts(list, tailnet) => self.hosts_read(list, tailnet),
+            SidebarEvent::Hosts(list, tailnet, config) => self.hosts_read(list, tailnet, config),
             SidebarEvent::Ping(name, text) => self.host_pinged(&name, text),
             SidebarEvent::TsTried(host, claude, target, tried) => self.ts_tried(host, claude, target, tried),
             SidebarEvent::Tailnet(t) => self.tailnet_read(t),
+            SidebarEvent::Unintegrated(found) => self.fg_scanned(found),
+            SidebarEvent::Devices(epoch, resolved, hosts) => self.devices_got(epoch, resolved, hosts),
         }
         self.recompose();
     }
@@ -562,10 +637,11 @@ impl Win {
     }
 
     pub(super) fn sidebar_tick(&mut self, now: Instant) -> Option<Instant> {
+        let devices = self.devices_tick(now);
         if !self.sidebar_visible() || self.tabs.is_empty() {
             return None;
         }
-        let mut next: Option<Instant> = None;
+        let mut next: Option<Instant> = devices;
         let mut redraw = false;
         if self.cfg.sidebar_workers {
             if self.workers_at.is_none_or(|t| now.duration_since(t) >= WORKERS_EVERY) {
@@ -596,12 +672,20 @@ impl Win {
             }
             next = min(next, self.tabs[i].git_sum_at.map(|t| t + GIT_EVERY));
         }
-        if shell && self.tabs[i].remote.is_none() {
+        if cfg!(windows) {
+            next = min(next, self.fg_scan_tick(now));
+        } else if shell && self.tabs[i].remote.is_none() {
             if self.tabs[i].fg_at.is_none_or(|t| now.duration_since(t) >= FG_EVERY) {
                 self.tabs[i].fg_at = Some(now);
-                let fg = self.tabs[i].session.handle.pid().is_some_and(crate::fgproc::claude_in_foreground);
-                if fg != self.tabs[i].unintegrated {
-                    self.tabs[i].unintegrated = fg;
+                let fg =
+                    self.tabs[i].shell_pid().and_then(|p| crate::fgproc::kinds_of(&[p]).into_iter().next().flatten());
+                if fg != self.tabs[i].fg_claude {
+                    log::debug!(
+                        "tab {}: claude in front: {}",
+                        self.tabs[i].session.id,
+                        crate::fgproc::kind_word(fg.as_ref())
+                    );
+                    self.tabs[i].fg_claude = fg;
                     redraw = true;
                 }
             }
@@ -609,21 +693,16 @@ impl Win {
                 next = min(next, self.tabs[i].fg_at.map(|t| t + FG_EVERY));
             }
         }
-        if self.cfg.sidebar_log && self.tabs[i].log_at.is_none_or(|t| now.duration_since(t) >= LOG_EVERY) {
-            self.tabs[i].log_at = Some(now);
-            if let Some(Ok(mut l)) = self.client_of(i).map(|c| c.session_log(&self.tabs[i].session.id)) {
-                if self.tabs[i].remote.is_none() {
-                    l.extend(crate::dispatchstate::load().log_events(&self.tabs[i].session.id));
-                    l.sort_by_key(|e| e.ms);
-                }
-                if l != self.tabs[i].log {
-                    self.tabs[i].log = l;
-                    redraw = true;
-                }
-            }
-        }
         if self.cfg.sidebar_log {
-            next = min(next, self.tabs[i].log_at.map(|t| t + LOG_EVERY));
+            let at = (self.tabs[i].remote.as_ref().map(|r| r.host.clone()), self.tabs[i].session.id.clone());
+            let due = self.tabs[i].log_at.is_none_or(|t| now.duration_since(t) >= LOG_EVERY);
+            if due && !self.log_reading.contains(&at) {
+                self.tabs[i].log_at = Some(now);
+                redraw |= self.ask_log(i, at.clone());
+            }
+            if !self.log_reading.contains(&at) {
+                next = min(next, self.tabs[i].log_at.map(|t| t + LOG_EVERY));
+            }
         }
         let running = self.tabs[i].claude.as_ref().is_some_and(|c| c.workers.iter().any(|a| a.ended_ms.is_none()));
         if running && self.cfg.sidebar_agents {
@@ -640,6 +719,32 @@ impl Win {
             self.recompose();
         }
         next
+    }
+}
+
+pub(super) type LogOf = (Option<String>, String);
+
+enum LogFrom<'a> {
+    Here(&'a Client),
+    Host(Arc<Client>),
+}
+
+#[derive(Debug, PartialEq)]
+enum LogRead {
+    Now(Option<Vec<LogEvent>>),
+    Later,
+}
+
+fn read_log(from: LogFrom, session: &str, tell: impl FnOnce(Option<Vec<LogEvent>>) + Send + 'static) -> LogRead {
+    let c = match from {
+        LogFrom::Here(c) => return LogRead::Now(c.session_log(session).ok()),
+        LogFrom::Host(c) => c,
+    };
+    let session = session.to_string();
+    let ask = move || tell(c.session_log(&session).ok());
+    match std::thread::Builder::new().name("haetty-log-read".into()).spawn(ask) {
+        Ok(_) => LogRead::Later,
+        Err(_) => LogRead::Now(None),
     }
 }
 
@@ -721,6 +826,65 @@ fn host_task_word(live: &[haetty_proto::SessionInfo], t: &crate::tasks::Task) ->
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+    use haetty_proto::wire::{read_msg, write_msg, ClientMsg, DaemonMsg, VERSION};
+
+    fn host(answers: bool) -> Client {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let to = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            let (mut s, _) = listener.accept().unwrap();
+            assert!(matches!(read_msg::<ClientMsg>(&mut s), Ok(ClientMsg::Hello { .. })));
+            write_msg(&mut s, &DaemonMsg::Welcome { version: VERSION, daemon_pid: 1 }).unwrap();
+            while let Ok(m) = read_msg::<ClientMsg>(&mut s) {
+                if let (ClientMsg::GetSessionLog { session }, true) = (m, answers) {
+                    write_msg(&mut s, &DaemonMsg::SessionLog { session, events: vec![] }).unwrap();
+                }
+            }
+        });
+        let s = std::net::TcpStream::connect(to).unwrap();
+        let s = haetty_proto::transport::Stream::pipes(s.try_clone().unwrap(), s);
+        Client::over(s, haetty_proto::Role::Control, "test").unwrap()
+    }
+
+    #[test]
+    fn the_log_of_a_host_that_does_not_answer_does_not_hold_the_window() {
+        let (tell, told) = std::sync::mpsc::channel();
+        let start = Instant::now();
+        let r = read_log(LogFrom::Host(Arc::new(host(false))), "s1", move |l| tell.send(l).unwrap());
+        assert!(start.elapsed() < Duration::from_secs(2), "the window waited {:?}", start.elapsed());
+        assert_eq!(r, LogRead::Later);
+        assert_eq!(told.recv_timeout(Duration::from_secs(30)), Ok(None), "no answer: the log that is shown stays");
+    }
+
+    #[test]
+    fn only_read_log_asks_for_a_log_and_only_this_computer_is_asked_at_once() {
+        let source = include_str!("app_sidebar.rs").split("#[cfg(test)]\nmod tests").next().unwrap();
+        let (before, rest) = source.split_once("\nfn read_log(").expect("read_log");
+        let (_, after) = rest.split_once("\n}\n").expect("its end");
+        for part in [before, after] {
+            let direct: Vec<&str> = part.lines().filter(|l| l.contains("session_log(")).collect();
+            assert!(direct.is_empty(), "the window's thread would wait for the host: {direct:?}");
+        }
+        let at_once: Vec<&str> = source.lines().filter(|l| l.contains("LogFrom::Here(")).map(str::trim).collect();
+        assert_eq!(
+            at_once,
+            [
+                "None => LogFrom::Here(&self.client),",
+                "LogFrom::Here(c) => return LogRead::Now(c.session_log(session).ok()),"
+            ]
+        );
+    }
+
+    #[test]
+    fn the_log_of_a_host_comes_later_and_the_one_of_this_computer_at_once() {
+        let (tell, told) = std::sync::mpsc::channel();
+        assert_eq!(read_log(LogFrom::Host(Arc::new(host(true))), "s1", move |l| tell.send(l).unwrap()), LogRead::Later);
+        assert_eq!(told.recv_timeout(Duration::from_secs(30)), Ok(Some(vec![])));
+        let here = read_log(LogFrom::Here(&host(true)), "s1", |_| panic!("said twice"));
+        assert_eq!(here, LogRead::Now(Some(vec![])));
+    }
+
     #[test]
     fn the_proxy_is_missing_only_when_the_daemon_made_no_claude_in_its_folder() {
         let run = haetty_testkit::run_dir("sidebar-proxy-missing");

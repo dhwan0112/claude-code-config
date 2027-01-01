@@ -112,10 +112,7 @@ impl Win {
 
     pub(super) fn drag_motion(&mut self) -> bool {
         let (col, row) = self.pointer();
-        let Some(drag) = self.pane_state.drag.take() else {
-            self.sep_pointer(col, row);
-            return false;
-        };
+        let Some(drag) = self.pane_state.drag.take() else { return false };
         let (next, changed) = match drag {
             Drag::Sep { edge, cells, at } => {
                 let pos = match edge.axis {
@@ -143,23 +140,17 @@ impl Win {
         true
     }
 
-    fn sep_pointer(&mut self, col: u16, row: u16) {
-        if self.edge.is_some() {
+    pub(super) fn sep_cursor(&mut self) -> Option<CursorIcon> {
+        if self.edge.is_some() || !self.panes.is_split() {
             self.pane_state.icon = None;
-            return;
+        } else if self.held.is_empty() {
+            let (col, row) = self.pointer();
+            self.pane_state.icon = self.geo().shown.edge_at(col, row).map(|e| e.axis);
         }
-        if !self.held.is_empty() {
-            return;
-        }
-        let want = if self.panes.is_split() { self.geo().shown.edge_at(col, row).map(|e| e.axis) } else { None };
-        if want != self.pane_state.icon {
-            self.pane_state.icon = want;
-            self.window.set_cursor(match want {
-                Some(Axis::X) => CursorIcon::ColResize,
-                Some(Axis::Y) => CursorIcon::RowResize,
-                None => CursorIcon::Default,
-            });
-        }
+        self.pane_state.icon.map(|a| match a {
+            Axis::X => CursorIcon::ColResize,
+            Axis::Y => CursorIcon::RowResize,
+        })
     }
 
     pub(super) fn drag_release(&mut self, b: MouseButton) -> bool {

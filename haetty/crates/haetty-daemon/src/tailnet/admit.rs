@@ -1,6 +1,7 @@
 use std::net::IpAddr;
 
 use super::localapi::{ApiError, Status, Whois};
+use super::Right;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Reason {
@@ -25,6 +26,12 @@ impl Reason {
             Reason::Version => "version",
         }
     }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Admitted {
+    pub node: String,
+    pub right: Right,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -54,12 +61,18 @@ fn denied(reason: Reason, node: Option<&str>) -> Denied {
     Denied { reason, node: node.map(str::to_string) }
 }
 
+fn entry_admits(entry: &str, w: &Whois) -> Option<Right> {
+    let (name, pin) = super::split_entry(entry);
+    let named = name == w.short_name() || name == w.name;
+    (named && pin.is_none_or(|id| !w.stable_id.is_empty() && id == w.stable_id)).then(|| super::entry_right(entry))
+}
+
 pub fn admit(
     p: &Policy,
     local: IpAddr,
     peer: IpAddr,
     whois: impl FnOnce() -> Result<Whois, ApiError>,
-) -> Result<String, Denied> {
+) -> Result<Admitted, Denied> {
     if !p.bound.contains(&local) {
         return Err(denied(Reason::WhoisFailed, None));
     }
@@ -81,10 +94,10 @@ pub fn admit(
     if me == 0 || w.user != me || w.profile != me {
         return Err(denied(Reason::OtherUser, node));
     }
-    if !p.allow.iter().any(|a| a == w.short_name() || *a == w.name) {
+    let Some(right) = p.allow.iter().filter_map(|a| entry_admits(a, &w)).min() else {
         return Err(denied(Reason::NotAllowed, node));
-    }
-    Ok(w.short_name().to_string())
+    };
+    Ok(Admitted { node: w.short_name().to_string(), right })
 }
 
 #[cfg(test)]
@@ -106,7 +119,14 @@ mod tests {
     }
 
     fn whois() -> Whois {
-        Whois { name: "pauli.tail1.ts.net".into(), tagged: false, sharer: 0, user: 7, profile: 7 }
+        Whois {
+            name: "pauli.tail1.ts.net".into(),
+            stable_id: "nPauliCNTRL".into(),
+            tagged: false,
+            sharer: 0,
+            user: 7,
+            profile: 7,
+        }
     }
 
     fn run(
@@ -115,7 +135,7 @@ mod tests {
         local: &str,
         peer: &str,
         w: Result<Whois, ApiError>,
-    ) -> (Result<String, Denied>, bool) {
+    ) -> (Result<Admitted, Denied>, bool) {
         let allow: Vec<String> = allow.iter().map(|a| a.to_string()).collect();
         let bound = [ip("100.64.0.1")];
         let p = Policy { status: st, allow: &allow, bound: &bound, ranges: true };
@@ -127,7 +147,11 @@ mod tests {
         (r, asked)
     }
 
-    fn refused(r: (Result<String, Denied>, bool)) -> (Reason, Option<String>) {
+    fn input(node: &str) -> Admitted {
+        Admitted { node: node.into(), right: Right::Input }
+    }
+
+    fn refused(r: (Result<Admitted, Denied>, bool)) -> (Reason, Option<String>) {
         let d = r.0.unwrap_err();
         (d.reason, d.node)
     }
@@ -135,10 +159,10 @@ mod tests {
     #[test]
     fn the_person_s_own_allowed_node_is_accepted_by_its_short_name() {
         let (r, asked) = run(&status(), &["pauli"], "100.64.0.1", "100.64.0.2", Ok(whois()));
-        assert_eq!(r, Ok("pauli".into()));
+        assert_eq!(r, Ok(input("pauli")));
         assert!(asked);
         let (r, _) = run(&status(), &["pauli.tail1.ts.net"], "100.64.0.1", "100.64.0.2", Ok(whois()));
-        assert_eq!(r, Ok("pauli".into()), "the full name matches too");
+        assert_eq!(r, Ok(input("pauli")), "the full name matches too");
     }
 
     #[test]
@@ -220,6 +244,75 @@ mod tests {
     }
 
     #[test]
+    fn step_6_an_entry_pinned_to_a_stable_id_admits_only_the_node_that_has_it() {
+        let (r, _) = run(&status(), &["pauli=nPauliCNTRL"], "100.64.0.1", "100.64.0.2", Ok(whois()));
+        assert_eq!(r, Ok(input("pauli")));
+        let (r, _) = run(&status(), &["pauli.tail1.ts.net=nPauliCNTRL"], "100.64.0.1", "100.64.0.2", Ok(whois()));
+        assert_eq!(r, Ok(input("pauli")), "the full name matches a pinned entry too");
+    }
+
+    #[test]
+    fn step_6_a_renamed_or_re_added_node_with_the_same_name_and_another_stable_id_is_refused() {
+        let mut w = whois();
+        w.stable_id = "nOtherCNTRL".into();
+        assert_eq!(
+            refused(run(&status(), &["pauli=nPauliCNTRL"], "100.64.0.1", "100.64.0.2", Ok(w.clone()))),
+            (Reason::NotAllowed, Some("pauli".into()))
+        );
+        w.stable_id = String::new();
+        assert_eq!(
+            refused(run(&status(), &["pauli=nPauliCNTRL"], "100.64.0.1", "100.64.0.2", Ok(w))).0,
+            Reason::NotAllowed,
+            "a whois without a StableID never matches a pin"
+        );
+        assert_eq!(
+            refused(run(&status(), &["pauli=npaulicntrl"], "100.64.0.1", "100.64.0.2", Ok(whois()))).0,
+            Reason::NotAllowed,
+            "the StableID is compared exactly"
+        );
+    }
+
+    #[test]
+    fn step_6_the_pin_does_not_let_another_name_in_and_a_bare_entry_still_matches_by_name() {
+        assert_eq!(
+            refused(run(&status(), &["dirac=nPauliCNTRL"], "100.64.0.1", "100.64.0.2", Ok(whois()))).0,
+            Reason::NotAllowed
+        );
+        let mut w = whois();
+        w.stable_id = "nOtherCNTRL".into();
+        let (r, _) = run(&status(), &["pauli"], "100.64.0.1", "100.64.0.2", Ok(w));
+        assert_eq!(r, Ok(input("pauli")));
+    }
+
+    #[test]
+    fn step_6_the_right_of_the_entry_comes_with_the_admission_and_a_bare_entry_is_input() {
+        let rights = |allow: &[&str]| run(&status(), allow, "100.64.0.1", "100.64.0.2", Ok(whois())).0.map(|a| a.right);
+        assert_eq!(rights(&["pauli"]), Ok(Right::Input));
+        assert_eq!(rights(&["pauli/input"]), Ok(Right::Input));
+        assert_eq!(rights(&["pauli/view"]), Ok(Right::View));
+        assert_eq!(rights(&["pauli=nPauliCNTRL/view"]), Ok(Right::View));
+        assert_eq!(rights(&["pauli.tail1.ts.net=nPauliCNTRL/view"]), Ok(Right::View));
+        assert_eq!(rights(&["pauli=nPauliCNTRL"]), Ok(Right::Input));
+    }
+
+    #[test]
+    fn step_6_a_view_entry_with_the_wrong_pin_or_name_admits_nobody() {
+        let rights =
+            |allow: &[&str]| run(&status(), allow, "100.64.0.1", "100.64.0.2", Ok(whois())).0.map_err(|d| d.reason);
+        assert_eq!(rights(&["pauli=nOtherCNTRL/view"]), Err(Reason::NotAllowed));
+        assert_eq!(rights(&["dirac/view"]), Err(Reason::NotAllowed));
+        assert_eq!(rights(&["pauli/edit"]), Err(Reason::NotAllowed));
+    }
+
+    #[test]
+    fn step_6_when_two_entries_match_the_node_the_lesser_right_wins() {
+        let right = |allow: &[&str]| run(&status(), allow, "100.64.0.1", "100.64.0.2", Ok(whois())).0.map(|a| a.right);
+        assert_eq!(right(&["pauli", "pauli=nPauliCNTRL/view"]), Ok(Right::View));
+        assert_eq!(right(&["pauli/view", "pauli"]), Ok(Right::View));
+        assert_eq!(right(&["pauli=nOtherCNTRL/view", "pauli"]), Ok(Right::Input));
+    }
+
+    #[test]
     fn the_steps_apply_in_their_order() {
         let mut w = whois();
         (w.tagged, w.sharer, w.user) = (true, 9, 8);
@@ -236,11 +329,11 @@ mod tests {
         let allow = vec!["pauli".to_string()];
         let bound = [ip("127.0.0.2")];
         let p = Policy { status: &st, allow: &allow, bound: &bound, ranges: false };
-        assert_eq!(admit(&p, ip("127.0.0.2"), ip("127.0.0.3"), || Ok(whois())), Ok("pauli".into()));
+        assert_eq!(admit(&p, ip("127.0.0.2"), ip("127.0.0.3"), || Ok(whois())), Ok(input("pauli")));
         assert_eq!(refused_of(admit(&p, ip("127.0.0.2"), ip("127.0.0.2"), || Ok(whois()))), Reason::OwnAddress);
     }
 
-    fn refused_of(r: Result<String, Denied>) -> Reason {
+    fn refused_of(r: Result<Admitted, Denied>) -> Reason {
         r.unwrap_err().reason
     }
 

@@ -224,58 +224,112 @@ pub fn save_at(path: &Path, s: &State) -> std::io::Result<()> {
 
 struct Lock(PathBuf);
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Saved {
+    Yes,
+    Unchanged,
+    Busy,
+    Failed(String),
+}
+
 impl Drop for Lock {
     fn drop(&mut self) {
         let _ = std::fs::remove_file(&self.0);
     }
 }
 
-fn lock(path: &Path) -> Option<Lock> {
+fn held_while_deleted(e: &std::io::Error) -> bool {
+    cfg!(windows) && e.kind() == std::io::ErrorKind::PermissionDenied
+}
+
+fn holder_ended(lock_path: &Path) -> bool {
+    let pid = std::fs::read_to_string(lock_path).ok().and_then(|t| t.split_whitespace().next()?.parse::<u32>().ok());
+    pid.is_some_and(|p| p != 0 && p != std::process::id() && matches!(crate::wait::pid_ended(p), Ok(true)))
+}
+
+fn lock(path: &Path) -> Result<Lock, Saved> {
+    use std::io::Write as _;
     let lock_path = path.with_extension("lock");
     if let Some(d) = path.parent() {
-        std::fs::create_dir_all(d).ok()?;
+        std::fs::create_dir_all(d).map_err(|e| Saved::Failed(e.to_string()))?;
     }
     for _ in 0..LOCK_TRIES {
         match std::fs::OpenOptions::new().write(true).create_new(true).open(&lock_path) {
-            Ok(_) => return Some(Lock(lock_path)),
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+            Ok(mut f) => {
+                let _ = writeln!(f, "{}", std::process::id());
+                return Ok(Lock(lock_path));
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists || held_while_deleted(&e) => {
                 let age = std::fs::metadata(&lock_path)
                     .and_then(|m| m.modified())
                     .ok()
                     .and_then(|t| SystemTime::now().duration_since(t).ok());
-                if age.is_some_and(|a| a > LOCK_STALE) {
+                if age.is_some_and(|a| a > LOCK_STALE) || holder_ended(&lock_path) {
                     let _ = std::fs::remove_file(&lock_path);
                 } else {
                     std::thread::sleep(Duration::from_millis(20));
                 }
             }
-            Err(_) => return None,
+            Err(e) => return Err(Saved::Failed(e.to_string())),
         }
     }
-    None
+    Err(Saved::Busy)
 }
 
-pub fn update_at(path: &Path, f: impl FnOnce(&mut State) -> bool) -> bool {
-    let Some(_guard) = lock(path) else { return false };
+pub fn change_at(path: &Path, f: impl FnOnce(&mut State) -> bool) -> Saved {
+    let _guard = match lock(path) {
+        Ok(g) => g,
+        Err(why) => return why,
+    };
     let mut s = load_at(path);
     if !f(&mut s) {
-        return false;
+        return Saved::Unchanged;
     }
-    save_at(path, &s).is_ok()
+    match save_at(path, &s) {
+        Ok(()) => Saved::Yes,
+        Err(e) => Saved::Failed(e.to_string()),
+    }
 }
 
-pub fn update(f: impl FnOnce(&mut State) -> bool) -> bool {
-    update_at(&file(), f)
+#[cfg(test)]
+pub fn update_at(path: &Path, f: impl FnOnce(&mut State) -> bool) -> bool {
+    change_at(path, f) == Saved::Yes
 }
 
-pub fn commit_at(path: &Path, ops: &[Op]) -> bool {
-    update_at(path, |s| {
+pub fn change(f: impl FnOnce(&mut State) -> bool) -> Saved {
+    change_at(&file(), f)
+}
+
+pub fn apply_at(path: &Path, ops: &[Op]) -> Saved {
+    change_at(path, |s| {
         let before = s.clone();
         for op in ops {
             s.apply(op);
         }
         *s != before
     })
+}
+
+pub fn commit_at(path: &Path, ops: &[Op]) -> bool {
+    apply_at(path, ops) == Saved::Yes
+}
+
+pub fn not_saved(path: &Path, saved: &Saved) -> Option<String> {
+    let lock = path.with_extension("lock");
+    match saved {
+        Saved::Busy => Some(format!("the dispatch marks were not saved: {} is busy (try again)", lock.display())),
+        Saved::Failed(e) => Some(format!("the dispatch marks were not saved: {} ({e})", path.display())),
+        Saved::Yes | Saved::Unchanged => None,
+    }
+}
+
+pub fn lift_note(short: &str, saved: &Saved) -> String {
+    match saved {
+        Saved::Yes => format!("dispatch to {short} is on again"),
+        Saved::Unchanged => format!("{short}: no mark to lift"),
+        Saved::Busy => format!("{short}: the dispatch marks are busy, try again"),
+        Saved::Failed(e) => format!("{short}: the dispatch marks could not be saved ({e})"),
+    }
 }
 
 pub fn judge_hosts(hosts: &[(String, Vec<(String, Phase)>)], now: u64) {
@@ -316,8 +370,11 @@ pub fn cli_at(path: &Path, args: &[String]) -> (String, i32) {
             (text, 0)
         }
         [f, host] if f == "--dispatch-again" && crate::hostrun::host_ok(host) => {
-            if update_at(path, |s| s.lift(host)) {
+            let saved = change_at(path, |s| s.lift(host));
+            if saved == Saved::Yes {
                 (format!("{host}: dispatch is on again; the mark is gone"), 0)
+            } else if saved == Saved::Busy {
+                (format!("{host}: {} is busy: try again", path.with_extension("lock").display()), 1)
             } else if load_at(path).hosts.get(host.as_str()).is_none_or(|h| h.mark.is_none() && h.pending.is_empty()) {
                 (format!("{host}: no \"not now\" mark is set"), 0)
             } else {
@@ -501,6 +558,70 @@ mod tests {
     }
 
     #[test]
+    fn a_lock_file_being_deleted_is_busy_on_windows_and_nothing_else_is() {
+        use std::io::{Error, ErrorKind};
+        assert_eq!(held_while_deleted(&Error::from(ErrorKind::PermissionDenied)), cfg!(windows));
+        assert!(!held_while_deleted(&Error::from(ErrorKind::NotFound)));
+        assert!(!held_while_deleted(&Error::from(ErrorKind::AlreadyExists)));
+    }
+
+    fn ended_pid() -> u32 {
+        let mut gone = std::process::Command::new(std::env::current_exe().unwrap())
+            .arg("--list")
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let pid = gone.id();
+        gone.wait().unwrap();
+        pid
+    }
+
+    #[test]
+    fn a_lock_left_by_a_holder_that_ended_is_taken_at_once_and_a_live_or_unnamed_one_is_not() {
+        let dir = haetty_testkit::run_dir("dispatch-state-dead-holder");
+        let path = dir.join("dispatch.json");
+        let lock_file = path.with_extension("lock");
+        let op = |task: &str| Op::Started { host: "p".into(), task: task.into(), now: T0 };
+        std::fs::write(&lock_file, format!("{}\n", ended_pid())).unwrap();
+        let t0 = std::time::Instant::now();
+        assert_eq!(apply_at(&path, &[op("t1")]), Saved::Yes);
+        assert!(t0.elapsed() < Duration::from_secs(2), "taken at once, not after the stale age: {:?}", t0.elapsed());
+        assert!(!lock_file.exists(), "the lock is gone after the write");
+        let mine = std::process::id().to_string();
+        assert_eq!(
+            change_at(&path, |_| {
+                assert_eq!(std::fs::read_to_string(&lock_file).unwrap().trim(), mine, "the holder names itself");
+                false
+            }),
+            Saved::Unchanged
+        );
+        std::fs::write(&lock_file, format!("{mine}\n")).unwrap();
+        assert_eq!(apply_at(&path, &[op("t2")]), Saved::Busy, "a live holder keeps it");
+        std::fs::write(&lock_file, "").unwrap();
+        assert_eq!(apply_at(&path, &[op("t3")]), Saved::Busy, "an older haetty's empty lock waits for the 30 s rule");
+        assert!(!load_at(&path).hosts["p"].pending.iter().any(|e| e.task == "t2" || e.task == "t3"));
+        haetty_testkit::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_write_that_was_not_saved_is_said_and_the_window_tells_busy_from_no_mark() {
+        let path = Path::new("/s/dispatch.json");
+        assert_eq!(not_saved(path, &Saved::Yes), None);
+        assert_eq!(not_saved(path, &Saved::Unchanged), None);
+        assert_eq!(
+            not_saved(path, &Saved::Busy).as_deref(),
+            Some("the dispatch marks were not saved: /s/dispatch.lock is busy (try again)")
+        );
+        assert_eq!(
+            not_saved(path, &Saved::Failed("disk full".into())).as_deref(),
+            Some("the dispatch marks were not saved: /s/dispatch.json (disk full)")
+        );
+        assert_eq!(lift_note("pauli", &Saved::Yes), "dispatch to pauli is on again");
+        assert_eq!(lift_note("pauli", &Saved::Unchanged), "pauli: no mark to lift");
+        assert_eq!(lift_note("pauli", &Saved::Busy), "pauli: the dispatch marks are busy, try again");
+    }
+
+    #[test]
     fn two_writers_at_once_lose_nothing_and_a_stale_lock_is_broken() {
         let dir = haetty_testkit::run_dir("dispatch-state-lock");
         let path = dir.join("dispatch.json");
@@ -510,7 +631,11 @@ mod tests {
                 std::thread::spawn(move || {
                     for j in 0..5 {
                         let op = Op::Started { host: format!("h{i}"), task: format!("t{j}"), now: T0 };
-                        assert!(commit_at(&p, &[op]));
+                        let start = std::time::Instant::now();
+                        while !commit_at(&p, std::slice::from_ref(&op)) {
+                            assert!(start.elapsed() < Duration::from_secs(60), "commit_at saved nothing for 60 s");
+                        }
+                        std::thread::sleep(Duration::from_millis(2));
                     }
                 })
             })

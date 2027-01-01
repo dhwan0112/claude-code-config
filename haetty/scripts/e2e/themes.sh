@@ -45,3 +45,4 @@ grep -h "theme:" $W/gui1.log $W/gui2.log | sed 's/^/  log: /'
 kill $GP $OP 2>/dev/null; haetty_reap 20 $GP $OP
 haetty_stop_daemon "$BIN"; HAETTY_SOCKET=$W/rt2/d.sock haetty_stop_daemon "$BIN"
 echo "TOTAL themerun: $P passed, $F failed"
+exit $((F > 0))

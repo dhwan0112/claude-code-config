@@ -47,7 +47,7 @@ pub fn instructions() -> &'static str {
 }
 
 fn canonical(p: &Path) -> Option<PathBuf> {
-    std::fs::canonicalize(p).ok()
+    std::fs::canonicalize(p).ok().map(|p| haetty_cc::winpath::plain_path(&p))
 }
 
 pub fn listed(repo: &str, list: &[String]) -> Result<PathBuf, String> {
@@ -165,8 +165,7 @@ mod tests {
 
     #[test]
     fn the_task_path_builds_only_the_task_messages() {
-        let src = include_str!("mcptask.rs");
-        let code = &src[..src.find("#[cfg(test)]").unwrap()];
+        let code = haetty_testkit::source::product(include_str!("mcptask.rs"));
         for word in ["Role::", "ClientMsg", "RemoteHandle", "Origin", "StartHeld", "connect_or_spawn", "send_message"] {
             assert!(!code.contains(word), "mcptask.rs names {word}");
         }
@@ -204,5 +203,13 @@ mod tests {
         assert_eq!(title_of("\n## Fix the parser\nmore", "bot"), "Fix the parser");
         assert_eq!(title_of("  \n", "bot"), "task from bot");
         assert_eq!(title_of(&"é".repeat(100), "bot").chars().count(), MAX_TITLE);
+    }
+
+    #[test]
+    fn listed_returns_a_plain_path_without_the_windows_verbatim_prefix() {
+        let Some(r) = crate::gitview::tests::repo("mcptask-listed") else { return };
+        let got = listed(&r.to_string_lossy(), &[r.to_string_lossy().into_owned()]).unwrap();
+        assert!(!got.to_string_lossy().starts_with(r"\\?\"), "{got:?}");
+        haetty_testkit::remove_dir_all(r.parent().unwrap());
     }
 }

@@ -20,6 +20,17 @@ pub enum Action {
     StatusPanel,
     StatusPanelWider,
     StatusPanelNarrower,
+    TabWider,
+    TabNarrower,
+    TabWidthAuto,
+    GitStrip,
+    GitStripNarrow,
+    GitStripWide,
+    PanelView,
+    PanelViewBack,
+    PanelViews,
+    PanelFold,
+    PanelFoldWhenEmpty,
     AttachDetached,
     ReloadConfig,
     RenameTab,
@@ -63,9 +74,14 @@ pub enum Action {
     Sessions,
     Connections,
     Hosts,
+    DevicesPin,
+    TransferSend,
+    TransferGet,
+    Transfers,
     Processes,
     Fleet,
     Git,
+    WorkflowGraph,
     FocusSidebar,
     FocusDiff,
 }
@@ -89,6 +105,17 @@ impl Action {
             Action::StatusPanel => "status_panel".into(),
             Action::StatusPanelWider => "status_panel_wider".into(),
             Action::StatusPanelNarrower => "status_panel_narrower".into(),
+            Action::TabWider => "tab_wider".into(),
+            Action::TabNarrower => "tab_narrower".into(),
+            Action::TabWidthAuto => "tab_width_auto".into(),
+            Action::GitStrip => "git_strip".into(),
+            Action::GitStripNarrow => "git_strip_narrow".into(),
+            Action::GitStripWide => "git_strip_wide".into(),
+            Action::PanelView => "panel_view".into(),
+            Action::PanelViewBack => "panel_view_back".into(),
+            Action::PanelViews => "panel_views".into(),
+            Action::PanelFold => "panel_fold".into(),
+            Action::PanelFoldWhenEmpty => "panel_fold_when_empty".into(),
             Action::AttachDetached => "attach_detached".into(),
             Action::ReloadConfig => "reload_config".into(),
             Action::RenameTab => "rename_tab".into(),
@@ -134,9 +161,14 @@ impl Action {
             Action::Sessions => "sessions".into(),
             Action::Connections => "connections".into(),
             Action::Hosts => "hosts".into(),
+            Action::DevicesPin => "devices_pin".into(),
+            Action::TransferSend => "transfer_send".into(),
+            Action::TransferGet => "transfer_get".into(),
+            Action::Transfers => "transfers".into(),
             Action::Processes => "processes".into(),
             Action::Fleet => "fleet".into(),
             Action::Git => "git".into(),
+            Action::WorkflowGraph => "workflow_graph".into(),
             Action::FocusSidebar => "focus_sidebar".into(),
             Action::FocusDiff => "focus_diff".into(),
         }
@@ -160,6 +192,17 @@ impl Action {
             Action::StatusPanel => "Sidebar: show or hide".into(),
             Action::StatusPanelWider => "Sidebar wider".into(),
             Action::StatusPanelNarrower => "Sidebar narrower".into(),
+            Action::TabWider => "Tab wider".into(),
+            Action::TabNarrower => "Tab narrower".into(),
+            Action::TabWidthAuto => "Tab width: automatic".into(),
+            Action::GitStrip => "Git strip: show or hide".into(),
+            Action::GitStripNarrow => "Git strip: narrow (graph only)".into(),
+            Action::GitStripWide => "Git strip: wide (graph and subjects)".into(),
+            Action::PanelView => "Panel: next view".into(),
+            Action::PanelViewBack => "Panel: previous view".into(),
+            Action::PanelViews => "Panel: choose a view".into(),
+            Action::PanelFold => "Panel: fold or unfold".into(),
+            Action::PanelFoldWhenEmpty => "Panel: fold when empty".into(),
             Action::AttachDetached => "Attach detached sessions".into(),
             Action::ReloadConfig => "Reload config (theme and colours)".into(),
             Action::RenameTab => "Rename tab".into(),
@@ -203,9 +246,14 @@ impl Action {
             Action::Sessions => "Sessions (every Claude Code conversation: open, continue, fork)".into(),
             Action::Connections => "Connections (Claude Code's MCP servers, skills, hooks; haetty's own server)".into(),
             Action::Hosts => "SSH: connect (the hosts of ~/.ssh/config and Tailscale)".into(),
+            Action::DevicesPin => "Devices: pin or unpin this tab's device".into(),
+            Action::TransferSend => "Files: send to a device…".into(),
+            Action::TransferGet => "Files: get from a device…".into(),
+            Action::Transfers => "Transfers".into(),
             Action::Processes => "Processes (of this tab's session; x ends the selected one)".into(),
             Action::Fleet => "Fleet (every machine's sessions and workers; who waits for you)".into(),
             Action::Git => "Git (repositories, their log and diffs; read only)".into(),
+            Action::WorkflowGraph => "Workflow graph (this tab's steps and what each waits for)".into(),
             Action::FocusSidebar => "Sidebar: keyboard (↑/↓, Enter, Esc)".into(),
             Action::FocusDiff => "Docked diff: keyboard (j/k, n/p, ]/[, Esc)".into(),
         }
@@ -227,6 +275,17 @@ impl Action {
             "status_panel" => Action::StatusPanel,
             "status_panel_wider" => Action::StatusPanelWider,
             "status_panel_narrower" => Action::StatusPanelNarrower,
+            "tab_wider" => Action::TabWider,
+            "tab_narrower" => Action::TabNarrower,
+            "tab_width_auto" => Action::TabWidthAuto,
+            "git_strip" => Action::GitStrip,
+            "git_strip_narrow" => Action::GitStripNarrow,
+            "git_strip_wide" => Action::GitStripWide,
+            "panel_view" => Action::PanelView,
+            "panel_view_back" => Action::PanelViewBack,
+            "panel_views" => Action::PanelViews,
+            "panel_fold" => Action::PanelFold,
+            "panel_fold_when_empty" => Action::PanelFoldWhenEmpty,
             "attach_detached" => Action::AttachDetached,
             "reload_config" => Action::ReloadConfig,
             "rename_tab" => Action::RenameTab,
@@ -269,9 +328,14 @@ impl Action {
             "sessions" => Action::Sessions,
             "connections" => Action::Connections,
             "hosts" => Action::Hosts,
+            "devices_pin" => Action::DevicesPin,
+            "transfer_send" => Action::TransferSend,
+            "transfer_get" => Action::TransferGet,
+            "transfers" => Action::Transfers,
             "processes" => Action::Processes,
             "fleet" => Action::Fleet,
             "git" => Action::Git,
+            "workflow_graph" => Action::WorkflowGraph,
             "focus_sidebar" => Action::FocusSidebar,
             "focus_diff" => Action::FocusDiff,
             _ if s.contains(':') && !s.starts_with("goto_tab:") && !s.starts_with("profile:") => numbered(s)?,
@@ -331,6 +395,9 @@ impl Action {
             Action::MoveTabToPane(3),
             Action::MoveTabToPane(4),
             Action::ToggleObserve,
+            Action::TabWider,
+            Action::TabNarrower,
+            Action::TabWidthAuto,
         ];
         v.extend((1..=9).map(Action::GotoTab));
         v.extend((1..=9).map(Action::OpenProfile));
@@ -344,6 +411,14 @@ impl Action {
             Action::FocusDiff,
             Action::StatusPanelWider,
             Action::StatusPanelNarrower,
+            Action::GitStrip,
+            Action::GitStripNarrow,
+            Action::GitStripWide,
+            Action::PanelView,
+            Action::PanelViewBack,
+            Action::PanelViews,
+            Action::PanelFold,
+            Action::PanelFoldWhenEmpty,
             Action::AttachDetached,
             Action::NewTask,
             Action::NewTaskOnHost,
@@ -367,9 +442,14 @@ impl Action {
             Action::CommandPalette,
             Action::Connections,
             Action::Hosts,
+            Action::DevicesPin,
+            Action::TransferSend,
+            Action::TransferGet,
+            Action::Transfers,
             Action::Processes,
             Action::Fleet,
             Action::Git,
+            Action::WorkflowGraph,
         ]);
         v
     }
@@ -479,6 +559,11 @@ impl Default for Keymap {
         b("ctrl+,", Action::Settings);
         b("ctrl+shift+d", Action::DiffView);
         b("ctrl+shift+s", Action::StatusPanel);
+        b("ctrl+shift+b", Action::GitStrip);
+        b("ctrl+shift+[", Action::GitStripNarrow);
+        b("ctrl+shift+]", Action::GitStripWide);
+        b("ctrl+shift+j", Action::PanelView);
+        b("ctrl+shift+h", Action::PanelFold);
         b("ctrl+shift+a", Action::AllAgents);
         b("ctrl+shift+o", Action::Sessions);
         b("ctrl+shift+k", Action::Processes);
@@ -600,6 +685,65 @@ mod tests {
     }
 
     #[test]
+    fn panel_actions_have_their_own_default_chords_and_are_in_the_palette() {
+        let k = Keymap::default();
+        let ch = |s: &str| Chord::parse(s).unwrap();
+        let want = [
+            (Some("ctrl+shift+j"), Action::PanelView, "panel_view", Some("Ctrl+Shift+J")),
+            (Some("ctrl+shift+h"), Action::PanelFold, "panel_fold", Some("Ctrl+Shift+H")),
+            (None, Action::PanelViewBack, "panel_view_back", None),
+            (None, Action::PanelViews, "panel_views", None),
+            (None, Action::PanelFoldWhenEmpty, "panel_fold_when_empty", None),
+        ];
+        let all = Action::all();
+        for (chord, action, name, shown) in want {
+            if let Some(c) = chord {
+                assert_eq!(k.action(&ch(c)), Some(action), "{c}");
+                assert_eq!(k.binds.iter().filter(|(b, _)| *b == ch(c)).count(), 1, "{c} bound once");
+            }
+            assert_eq!((action.name(), Action::parse(name)), (name.to_string(), Some(action)));
+            assert!(all.contains(&action) && !action.label().is_empty(), "{name} is in the palette");
+            assert_eq!(k.chord_for(action).map(|c| c.to_string()), shown.map(str::to_string));
+        }
+        let mut k = Keymap::default();
+        k.apply("ctrl+alt+j=panel_view").unwrap();
+        assert_eq!(k.action(&ch("ctrl+alt+j")), Some(Action::PanelView));
+    }
+
+    #[test]
+    fn the_workflow_graph_is_a_palette_action_without_a_default_chord() {
+        let k = Keymap::default();
+        let a = Action::WorkflowGraph;
+        assert_eq!((a.name(), Action::parse("workflow_graph")), ("workflow_graph".to_string(), Some(a)));
+        assert!(Action::all().contains(&a) && a.label().starts_with("Workflow graph"));
+        assert_eq!(k.chord_for(a), None);
+    }
+
+    #[test]
+    fn git_strip_actions_have_their_own_default_chords_and_are_in_the_palette() {
+        let k = Keymap::default();
+        let ch = |s: &str| Chord::parse(s).unwrap();
+        let want = [
+            ("ctrl+shift+b", Action::GitStrip, "git_strip", "Ctrl+Shift+B"),
+            ("ctrl+shift+[", Action::GitStripNarrow, "git_strip_narrow", "Ctrl+Shift+["),
+            ("ctrl+shift+]", Action::GitStripWide, "git_strip_wide", "Ctrl+Shift+]"),
+        ];
+        let all = Action::all();
+        for (chord, action, name, shown) in want {
+            assert_eq!(k.action(&ch(chord)), Some(action), "{chord}");
+            assert_eq!(k.binds.iter().filter(|(c, _)| *c == ch(chord)).count(), 1, "{chord} bound once");
+            assert_eq!((action.name(), Action::parse(name)), (name.to_string(), Some(action)));
+            assert!(all.contains(&action) && !action.label().is_empty(), "{name} is in the palette");
+            assert_eq!(k.chord_for(action).map(|c| c.to_string()), Some(shown.to_string()));
+        }
+        let mut k = Keymap::default();
+        k.apply("ctrl+alt+b=git_strip").unwrap();
+        k.apply("ctrl+shift+b=unbind").unwrap();
+        assert_eq!(k.action(&ch("ctrl+alt+b")), Some(Action::GitStrip));
+        assert_eq!(k.action(&ch("ctrl+shift+b")), None);
+    }
+
+    #[test]
     fn pane_actions_have_unbound_default_chords() {
         let k = Keymap::default();
         let ch = |s: &str| Chord::parse(s).unwrap();
@@ -686,5 +830,27 @@ mod tests {
         for (c, _) in &k.binds {
             assert!(seen.insert(c.clone()), "duplicate default chord {c}");
         }
+    }
+
+    #[test]
+    fn tab_width_actions_are_palette_only_like_the_sidebar_s() {
+        let k = Keymap::default();
+        let all = Action::all();
+        let want = [
+            (Action::TabWider, "tab_wider", "Tab wider"),
+            (Action::TabNarrower, "tab_narrower", "Tab narrower"),
+            (Action::TabWidthAuto, "tab_width_auto", "Tab width: automatic"),
+            (Action::StatusPanelWider, "status_panel_wider", "Sidebar wider"),
+            (Action::StatusPanelNarrower, "status_panel_narrower", "Sidebar narrower"),
+        ];
+        for (a, name, label) in want {
+            assert_eq!((a.name(), a.label()), (name.to_string(), label.to_string()));
+            assert_eq!(Action::parse(name), Some(a));
+            assert!(all.contains(&a), "{name} is in the palette");
+            assert_eq!(k.chord_for(a), None, "{name} has no default chord");
+        }
+        let mut k = Keymap::default();
+        k.apply("ctrl+alt+right=tab_wider").unwrap();
+        assert_eq!(k.action(&Chord::parse("ctrl+alt+right").unwrap()), Some(Action::TabWider), "a keybind line");
     }
 }

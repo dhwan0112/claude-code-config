@@ -73,7 +73,7 @@ Git for tab names, a shell tab's changes and the diff view's git views (`docs/DE
 - Files are capped by count, size and total bytes (`Limits`: `files` read and diffed, more are counted not shown; `file_bytes` per side, as for Claude Code edits; `total_bytes` for both sides; `time` for every `git` call together). Credential-like paths are listed, never read.
 - `find_top`: the nearest `dir` or parent with `.git`: a folder, or a file `gitdir: …` for linked worktrees and submodules.
 - `head_blobs`: `HEAD` blobs through one `git cat-file --batch` process; `None` for paths not in `HEAD`, `Err` for blobs over the limit or not text.
-- `run_git`: a git command for the orchestrator's worktrees and the Git screen; output up to 1 MiB.
+- `run_git`: a git command for the orchestrator's worktrees and the Git screen; output up to 1 MiB. When git fails, the error is the first line of its stderr that is not a warning (`reason`; only warnings: the first of them). With `core.autocrlf=true` git writes a line-end warning for each changed file before the reason. haetty does not switch these warnings off: `core.safecrlf` is also the person's protection.
 - `commit`: a commit's changed files (`diff-tree` against its first parent, or `--root`), both sides read from the commits through `cat-file --batch`, with `tree`'s limits; credential-like paths listed, never read; a commit id that is not 4 to 64 hex digits is refused before git runs.
 - `has_head` returns `Err` when git could not tell (not found, refused, over its time).
 - `summary`: a folder's git changes against HEAD (numstat; untracked files counted) and its branch, within a few seconds.
@@ -167,6 +167,51 @@ A session's edits in the shape Claude Code draws them, for the inline diff (stag
 - `Span` is a range of characters, end excluded. `changed_words` gives the ranges of both texts, in characters, that a word diff marks as changed (the deeper tint of a changed line).
 - `WirePatch.turn` (stage DF3): the count of `Stop` and `StopFailure` events `Patches` has seen when the edit first arrived, the same count as `ClaudeInfo.turns` (a test feeds both through `state::Claude`). A turn's edits are those with `turn` equal to `turns` while Claude Code is busy, `turns - 1` once it stopped.
 
+### `crates/haetty-cc/src/programs.rs`
+
+The pure tables that turn what agy, OpenCode and Codex report into a `ProgramState` (stage programs; the shared model, `docs/code/haetty-proto.md` protocol 37). No I/O, no Claude state: the daemon feeds it events and applies the `Step`.
+
+- `Step` is `Set(ProgramState)`, `Clear` or `Keep`. `next(kind, source, prev, event, json)` dispatches: source `Osc` reads `event` as OSC 7501's state name (`json` may carry `kind`) for any program; `Hooks` goes to `agy::step` or `codex::step`; `Events` goes to `opencode::step`; any other pair is `Keep`.
+- `osc_step(ProgramStatus)`: idle is Waiting, working is Working, blocked (any kind) is Asking, done is Done, error is Error, clear is Clear. `OSC_ROWS` prints it.
+- `event_name(json)` reads `hook_event_name` (Codex) or `hookEventName` (agy); an empty or non-string value is `None`.
+- Each program file has `ROWS`, a table of (event, condition, result) rows for the docs and a completeness test (`rows(kind, source)` picks the table). All three tables are filled in (`agy::step`, `codex::step`, `opencode::step`).
+- Tests: the OSC mapping, the event name spellings, non-empty tables, `next` reaching agy's table (and not agy's for another source), `next` routing Codex hooks to the Codex table, and a source a program does not use keeping the state.
+
+### `crates/haetty-cc/src/programs/activity.rs`
+
+What an agy or Codex hook tells the sidebar beyond the state: model, mode, recent commands and recent files (stage programs, the person 2026-12-27 and 2026-12-28). Pure: no I/O, nothing logged, nothing written; the daemon keeps one `Tracker` per session in memory.
+
+- `codex_note(event, json) -> Note`: `model` and `permission_mode` of any event (the payload's own fields, flattened to one line, cut at 300 characters); on `PreToolUse` and `PostToolUse` also `tool_use_id`, and by `tool_name` (case-insensitive) either the command or the files. `SHELL_TOOLS` (`bash`, `shell`, `local_shell`, `exec_command`) give `tool_input.command` (a string, or an array joined by spaces); `FILE_TOOLS` (`apply_patch`, `edit`, `write`, `multiedit`, `read`) give `tool_input.file_path`, `path`, `file`, `paths[]` and, from a patch text in `command`, `input` or `patch`, the names after `PATCH_HEADS` (`*** Add File: `, `*** Update File: `, `*** Delete File: `, `*** Move to: `). Any other tool, and every other event, gives neither. The prompt, the tool output and the last answer are never read.
+- `agy_note(event, json, current, cli) -> Note`: reads `modelName` (or a string `model` field), splitting trailing effort tags (`(High)`, `-medium`, `AGY_EFFORTS`; `split_agy_model_effort`), `effort`, and explicit mode fields (`mode`, `approvalMode`, `permissionMode`, `toolPermission`, `permission_mode`), falling back to `AgyCli` (`agy_cli_from_args` over NUL-split Linux argv or `agy_cli_from_command` / `split_windows_command_words` using Windows double-quote rules; `AGY_VALUE_FLAGS`, the flags of agy that take one value, are skipped with their value, while `-p`, `--print` and `--prompt` take none: `--model`, `--effort`, `--mode`, `--dangerously-skip-permissions` from the tab's own `agy` process; an `--effort` value that is not in `AGY_EFFORTS` is dropped, the last `--effort` deciding; `--dangerously-skip-permissions` anywhere before a `--` makes the mode `dangerously-skip-permissions` whatever `--mode` says, so the wider permission is the one shown). When no explicit execution mode is set, the effort fills `mode` (`Gemini Carbon · high`) and clears (`clear_mode`) when a later untagged model carries no effort; within a run, a non-effort mode (`plan`, `accept-edits`, `auto`) is kept across hooks that omit `mode`, while `SessionStart` builds `mode` and `model` strictly from this run's hook and `AgyCli` (`clear_mode` / `clear_model`). On `PreToolUse` and `PostToolUse`, `toolCall.id` (`tool_use_id`) pairs Pre and Post, `AGY_SHELL_TOOLS` (`run_command` and the shell tool names) take `toolCall.args.CommandLine` (`commandLine`, `command`, `cmd`), and `AGY_FILE_TOOLS` (`edit_file`, `write_file`, `read_file`, `view_file`, `multi_edit`, `replace_file_content`, `multi_replace_file_content`, `apply_patch`, `edit`, `write`, `multiedit`, `read`) take `Path`, `TargetFile`, `file_path`, `path`, `file`, `Paths[]`, `paths[]` and `PATCH_HEADS`.
+- `Tracker::note(Note) -> bool` (true when the view changed) keeps `KEEP` (5) commands and 5 files, newest first, a repeated one moved to the front. A tool's `Pre` and `Post` carry one `tool_use_id`; the last 16 ids are remembered so the second of them adds nothing. `view()` is the `haetty_proto::wire::ProgramActivity` that is sent.
+- Tests: Codex and agy shell and file tools, patch headers, model/effort/CLI mode combinations, an `--effort` inside and outside `AGY_EFFORTS`, other tools and events, the five-newest rule with the Pre/Post pairing, the 300-character cut.
+
+### `crates/haetty-cc/src/programs/agy.rs`
+
+Antigravity CLI hooks (camelCase stdin, `hookEventName`). `ROWS`: SessionStart is Waiting; PreInvocation, PreToolUse, PostToolUse and PostInvocation are Working; Stop is Error when `error` is a non-empty value, else Done when `fullyIdle` is true, else Working (`continuationActive`). agy has no hook for a permission question, so Asking never comes from agy. No ended event: the tab's exit clears the mark.
+
+- `EVENTS` lists the six documented events; `step(prev, event, json)` is the table in code. `error` counts when it is a non-empty string, array or object, `true` or a number (an empty string, `null`, `false`, `{}` and `[]` do not); `fullyIdle` counts only as the JSON boolean `true` (the string `"true"` does not). Any other event name (`UserPromptSubmit`, `Notification`, `PermissionRequest`, `SessionEnd`) is `Keep`. `prev` is not read: every row is a plain result, so a repeated state changes nothing.
+- Continuing a conversation (the person 2026-12-31; flags from the person's `agy --help` of that day, `docs/upstream/agent-programs-2026-12.md`): `is_agy(program)` is true for a file name `agy`, `agy.exe` or `agy.cmd` in any case (the daemon's `is_agy_spawn` is this function). `resume_args(args, id)` takes an agy's arguments and returns them without `-c` and `--continue`, without a `-r`, `--resume` or `--conversation` that names no valid id (alone, with a word that fails `valid_conversation`, or so in the `=` form; the word after one of them is its id unless it starts with `-`), without `--new-project` and without `-i` or `--prompt-interactive` and the word after it unless that word starts with `-` (the first prompt is not sent again; a flag after `-i` stays, since the help does not say that `-i` takes a word and dropping `--sandbox` would widen what agy may do), then, by this order: with an `id` that passes `valid_conversation` (the one haetty knows; no caller has one today) every `-r`, `--resume` and `--conversation` of the arguments goes and `--conversation ID` is added; else a conversation the arguments name with a valid id stays where and as it was written (`-r ID`, `--conversation=ID`) and nothing is added; else `--continue` is added; the added words go before a `--`, and what follows `--` is not read. The value of a flag in `AGY_VALUE_FLAGS` is stepped over, so `--agent "-c"` keeps its `-c`. Arguments with `-p`, `--print` or `--prompt` (also `=` forms) come back unchanged: that agy runs one prompt and ends. `saved_args(args)` is what a tab whose program is agy is saved with: the arguments without `-c` and `--continue` and without a `-r`, `--resume` or `--conversation` that names no valid id; a named conversation with a valid id stays as written, and so does everything else, `--new-project` and the first prompt too (they are the person's, and only `resume_args` leaves them out); print mode unchanged; `saved_args(resume_args(a, None))` is `a` when `a` has no `-c`, `--continue`, `--new-project` or first prompt. A `--conversation ID` that `resume_args` added from an id of haetty's would stay in the file as if the person had named it: the work that brings that id has to take it out again at the save. `resume_line(id)` is `agy --continue` or `agy --conversation ID`, for typing into a shell. `valid_conversation(id)`: 1 to `CONVERSATION_MAX` (128) ASCII letters, digits, `-` and `_`, not starting with `-`; the id comes from a hook's stdin and would be typed into a shell, so anything else is treated as no id. Callers pass no id today. Tests: the name in each spelling; ids of each rejected shape; every earlier continue form and every resume form without a valid id removed and the other arguments kept in order; a named conversation kept in each spelling, with nothing added, and replaced only by an id of haetty's; a flag's value and the words after `--` left alone; `--new-project` and the first prompt dropped; print mode unchanged; a bad id falls back to `--continue` in both functions.
+- `run_program_hook(program, event, programs_on)`: shared observe-only entry point for `haetty program-hook` and `haetty-headless program-hook` (`HOOK_PROGRAMS`: `agy`, `codex`). For `agy` it writes `{}\n` to stdout and flushes it first (waiting item 105), exiting 0 at once when `programs` is off or a Claude Code child marker (`haetty_core::CHILD_MARKERS` plus `CLAUDE_CODE_ENTRYPOINT`; `inside_claude_env`) is present, and otherwise forwarding `"agy:EVENT"` or `"codex:EVENT"` to `report::main(Kind::Hook(...))`; for `codex` and other names stdout stays empty. `config_programs_on` / `programs_on_in` parse `programs = on | off` through `haetty_core::theme::lines` (skipping one leading U+FEFF).
+- Tests (fake payloads in agy's camelCase): every event in `EVENTS` has a row and a step and every row names an event in `EVENTS`; SessionStart; the four Working events from any previous state; a tool's own `error` in PostToolUse is not a program error; Stop with an error of each shape, with an empty one, `fullyIdle` true, `fullyIdle` false, absent and a string; unknown events; no payload ever gives Asking (the status line's `tool_confirmation_pending` is ignored); child-marker detection and `programs_on_in` choice matching.
+
+### `crates/haetty-cc/src/programs/codex.rs`
+
+Codex hooks (`hook_event_name`, snake_case stdin; rows from the Codex hooks documentation, `map-codex-docs.md` §3). `EVENTS` lists the 14 documented events; a test checks `ROWS` names exactly those.
+
+- `ROWS`: SessionStart is Waiting, except `source = compact` (Codex fires it after an automatic compaction: Keep, and the turn's failure is not forgotten); UserPromptSubmit, PreToolUse, PostToolUse, PreModelRequest, PreCompact and PostCompact are Working (and leave Asking); PermissionRequest is Asking (it fires only when Codex is about to ask, and the next tool event ends the asking); PostModelRequest with `status = failed` stays Working but marks the turn failed; Stop is Error after a failed request in that turn, else Done; Interrupt is Waiting; SessionEnd is Clear; SubagentStart and SubagentStop are Keep, so a subagent never ends the main turn. Any other event, and a payload with no event name, is Keep.
+- `CodexTurn { failed: bool, ended: Option<String> }` is the only memory: whether a main-thread model request failed in the current turn, and the `turn_id` of the last Stop. Hooks run `async`, so they can arrive in any order: after a Stop, a PreToolUse, PostToolUse, PreModelRequest, PostModelRequest, PreCompact, PostCompact or PermissionRequest with the same `turn_id` is Keep, except that a main-thread PostModelRequest with `status = failed` turns Done into Error. UserPromptSubmit, Interrupt, SessionStart and SessionEnd forget `ended`; a Stop with no `turn_id` sets none. `codex_step(&mut CodexTurn, prev, event, json) -> Step` is the real function. The daemon's `program_report` keeps one `CodexTurn` per session (the `codex_turn` field of the session record, `CodexTurn::default()` when the session is made, dropped with it) and calls `codex_step(&mut turn, prev_state, event, &json)` for each `codex:EVENT` report, then applies the `Step` as for any program. An empty `event` falls back to `hook_event_name` in the JSON. `failed` is set by a failed PostModelRequest without `agent_id` (a subagent's failure is not the main turn's) and cleared by UserPromptSubmit, Stop, Interrupt, SessionStart and SessionEnd.
+- `step(prev, event, json)` is the stateless form `programs::next` calls: it uses a fresh `CodexTurn`, so it never reports Error. The daemon must call `codex_step`.
+- Only the state is kept: the prompt, tool input, tool response and last assistant message in the payload are never read.
+- Tests: unit tests in the file (each event alone, sequences, failure scope, subagents, unknown event, malformed JSON, `ROWS` completeness, late events of a finished turn, a late failure, compaction's SessionStart); `crates/haetty-cc/tests/codex_hooks.rs` runs the fake payloads in `tests/data/codex-hooks/` (one per event, plus `PostModelRequest-failed.json`) through the same function.
+
+### `crates/haetty-cc/src/programs/opencode.rs`
+
+OpenCode's event stream (option d), a pure function over one parsed event envelope `{id, created, type, location:{directory}, data:{sessionID, ...}}` (`docs/code/haetty-daemon.md`, `opencode.rs`, reads the stream). `ROWS` is the table: session.status busy or retry is Working, idle is Waiting; session.idle is Waiting (both Keep while the previous state is Done or Error, so the idle OpenCode sends after a turn does not undo the end of the turn); session.execution.started is Working, succeeded Done, failed Error, interrupted Waiting; permission.asked and form.created are Asking; permission.replied, form.replied and form.cancelled are Working.
+- `event_type` and `directory` read `type` and `location.directory` (empty or not a string: none). `relevant` is true for an event name that has a row, so the daemon looks up no tab for the others (message parts and the like).
+- `session_id(envelope)` is `data.sessionID`, or `data.form.sessionID` (the shape of `form.created`), non-empty. `step(prev, event, envelope)` is `Keep` unless `session_id` finds one; an unknown event, an unknown `status.type` and any other shape also give `Keep`. Only the idle rows read `prev`. `status` may be an object with `type` or a bare string. `step_of` takes the event name from the envelope's `type`.
+- OpenCode's OSC 7501 (`app=opencode`) goes through `programs::osc_step`, not through here. A sub-session's events carry its own `sessionID` and the same directory; the daemon remembers the session that set the mark per tab and tells them apart (`docs/code/haetty-daemon.md`, `opencode.rs`).
+
 ### `crates/haetty-cc/src/proxy.rs`
 
 The `claude` proxy (stage PH, H1; `docs/DESIGN.md` §3.13): `claude` typed in a shell tab becomes a Claude Code tab.
@@ -175,7 +220,7 @@ The `claude` proxy (stage PH, H1; `docs/DESIGN.md` §3.13): `claude` typed in a 
 - Started that way, haetty removes the folder from `PATH`, finds the real `claude` and runs it with the same arguments plus the `--settings` a Claude Code tab gets (hooks and the status line: observing only), merged with a `--settings` the user gave.
 - Nothing else of Claude Code's arguments or behaviour changes, except that with `ide-integration` on the real claude also gets the tab's editor port (`CLAUDE_CODE_SSE_PORT`, `docs/DESIGN.md` §13.9).
 - Without injection the arguments pass unchanged (`decide` returns a `Pass`): `Off` (`claude-integration = false`, the daemon gave no settings file), `Recursion` (already inside a proxied claude), `NotTerminal` (standard output is not a terminal), `NonInteractive` (`-p`, `--print`, `--bg`, `--version`, `--help`; `PASS_FLAGS`), `Subcommand` (`claude mcp`, `claude update` …).
-- A subcommand is Claude Code's first word (`claude mcp list`, `NOT_CONVERSATION`, from `claude --help` 2.1.326); later words are the prompt or option values, so a prompt that starts with a subcommand's word after an option is a conversation. After `--` everything is the prompt.
+- A subcommand is Claude Code's first word (`claude mcp list`, `NOT_CONVERSATION`, from `claude --help` 2.1.326 and, in 2.1.358, the verbs `--help` does not list: `remote-control` with its aliases `rc`, `remote`, `bridge`, and `accept-program`, `daemon`, `sandbox`, `project`, each found by `claude WORD --help` printing that verb's own usage; `subcommand` is the test the daemon shares); later words are the prompt or option values, so a prompt that starts with a subcommand's word after an option is a conversation. After `--` everything is the prompt.
 - Unix: `exec`, so the exit code and signals are claude's own. Windows: the child's exit code. `main` never returns.
 - Environment: `DIR_ENV` (`HAETTY_PROXY_DIR`) is the proxy folder, set by the daemon for a shell tab. `SETTINGS_ENV` (`HAETTY_CLAUDE_SETTINGS`) is the session's settings file (hooks and status line), set by the daemon only with `claude-integration` on. `PROXIED_ENV` (`HAETTY_PROXIED`) is set for the real claude so a `claude` started inside it passes unchanged.
 - Windows: `SUBCOMMAND` is `claude-proxy`. `WINDOWS_CONSOLE_EXE` (`haetty-headless.exe`) is the console-subsystem program beside `haetty.exe` that `claude.cmd` runs: `haetty.exe` is a GUI-subsystem program in release builds, started without the tab's console, so the proxy would see no terminal and the real claude would get a console of its own (stage PW, W4). `WINDOWS_TARGET_FILE` (`haetty.path`) is the file in the proxy folder naming the `haetty.exe` that the folder's console `haetty.exe` (a link or copy of `WINDOWS_CONSOLE_EXE`) runs.
@@ -292,6 +337,96 @@ Windows spells one path in several ways (stage PW4). Text only: nothing here ask
 - `without_verbatim` drops the prefix Windows' own functions put before an absolute path (`\\?\C:\a` becomes `C:\a`, `\\?\UNC\host\share\a` becomes `\\host\share\a`). cmd cannot start a `\\?\` path and a person does not type one. Any other text stays as it is. `plain_path` is the same for a `Path`; one that is not Unicode stays as it is.
 - `windows_spelling` is `haetty_proto::paths::windows_folder_key` (`\` for `/`, no separator at the end, ASCII lower case) of the path without its `\\?\` prefix: `c:/Users/u/Proj/`, `C:\users\u\proj` and `\\?\C:\Users\u\Proj` are one folder.
 - `same_folder_with_or_without_prefix` says whether the path and the text name the same folder as spelled: the same text; on Windows also with another `windows_spelling`, so unlike `haetty_proto::paths::same_folder_spelling` with or without the `\\?\` prefix (a key Claude Code wrote into `.claude.json` against a tab's folder). The folders need not exist.
+
+### `crates/haetty-cc/src/workflow.rs`
+
+The goal and the steps of a Claude Code session, and its to-do list, for the sidebar's Workflow and To-do views
+(the layout proposal; no wire type and no screen use it yet). Pure and read-only: it is given transcript lines or hook
+inputs and keeps a small model in memory; it reads no file, writes nothing and logs nothing. Titles are Claude's or the
+person's text: a caller that sends them anywhere wraps them in `Secret`.
+
+- `Reader::push(line)` takes one transcript JSONL line (`read_str` a whole text). Only lines that can matter are
+  parsed: a `tool_use`, a `*-title` record, the first prompt, a `tool_result` whose `"tool_use_id":` value is a call
+  still waited for (one map lookup per id, not a search per waiting call); a line over 4 MiB is counted (`big_lines`) and skipped, one that does not parse is counted
+  (`bad_lines`). A subagent's own lines are in `<session>/subagents/agent-*.jsonl`, not in the main transcript: only
+  those records carry `agentId`. A caller that wants a subagent's to-do list and the agents it launched pushes those
+  files into the same `Reader`; from the main file alone every call is the main agent's.
+- `Reader::hook(input)` takes the same calls from a hook's input (`PreToolUse`, `PreToolUseAll`, `PostToolUse`,
+  `PostToolUseFailure`: `tool_input`, `tool_response`, `tool_use_id`, `agent_id`), and `SessionStart` with `source` `clear`, `resume` or `startup`, which empties it (the same
+  sources that empty the sidebar's workers in `agents.rs`; `compact` keeps it). A resumed session's earlier steps come
+  back only from its transcript. A hook's `tool_response` and a transcript's `toolUseResult` are read the same way.
+- Sources, the first one present wins (`Workflow::source`):
+  1. `Tasks`: `TaskCreate` (`subject`, `description`, `activeForm`) makes a step; its id is the result's `task.id`, else
+     the number in `Task #N` of the result text; until then the call's `tool_use_id`. A failed create is dropped.
+     `TaskUpdate` (`taskId`, `status`, `subject`, `description`, `activeForm`, `addBlockedBy`, `addBlocks`) is applied
+     when its result comes and did not fail; `status` `deleted` removes the step and every link to it; an update of an
+     id never created here makes a step titled `#id`. `depends_on` is the blocked-by list, kept to ids that exist.
+  2. `Todos`: the latest `TodoWrite` `todos[]` (`content`, `status`, `activeForm`), applied at the call. One list per
+     agent (the record's `agentId`, or the hook's `agent_id`; none for the main agent). The main agent's list is used
+     when it has items, else the latest written one; a subagent's list puts that agent in every step's `agent`.
+     Ids are `todo:1`, `todo:2`, … by position. No dependencies: the data has none.
+  3. `Phases`: `meta.phases` of the latest `Workflow` call's `tool_input.script`, ids `phase:1`, …, title and detail;
+     status from the run's journal (below), `Unknown` until a journal line was read. A phase may also be a plain string (its title): accepted,
+     but no recorded script uses that form (11 real scripts all use `{ title, detail }` objects). A call that gives no
+     inline meta (only `scriptPath`, with or without `resumeFromRunId`; the module reads no file) has no phases: when
+     its result comes and did not fail, it replaces the older phases with just a name, the result's `workflowName`,
+     else `scriptPath`'s file stem. A failed call changes nothing. An inline meta without `name` takes `workflowName`.
+  With none of the three the workflow is empty (no steps, no source), however many agents the session launched:
+  agents are the sidebar's Agents section, never steps (design/25 §25.5.2).
+- Phase status (stage LY2, from a real recorded run, `tests/data/workflow-real-*.jsonl`): the `Workflow` call's input
+  is only `{script}`; its result line carries `toolUseResult` `{status: "async_launched", taskType: "local_workflow",
+  workflowName, taskId, runId, summary, transcriptDir, scriptPath}`, and the run's progress is not in the transcript but
+  in `<transcriptDir>/journal.jsonl`: `{type: "launched"}`, `{type: "started", key, agentId, label, phase}`, `{type:
+  "result", key, agentId, result, …}`. `Reader::set_root(transcript)` names the folder of the tab's transcript file;
+  the result's `transcriptDir` is kept only when it is an absolute path without `..` that starts with that folder
+  and ends in `subagents/workflows/<runId>` (else ignored: `journal_dir()` stays `None`). `Reader::journal_line(line)`
+  takes one journal line and keeps only `type`, `key` and `phase` (a `result`'s content is never looked at; a line over
+  4 MiB is skipped). A phase is `Active` while it has a started key without a result, `Done` when it has started keys
+  and all have results, `Pending` when nothing started under it, `Unknown` before any journal line. The end arrives in
+  the transcript as a `queue-operation` line whose `content` is a `<task-notification>` with the Workflow call's
+  `<tool-use-id>` and `<status>completed|failed</status>`: `run_finished()` is then true, `completed` makes every phase that
+  ran `Done`, `failed` makes the running ones `Failed` (any other status is ignored). Agents of the journal never become
+  steps. A `SessionStart` reset keeps the root.
+- Agent links: every `Agent` (older: `Task`) call is kept as its `description` and, once its result names it, its
+  `agentId` (a failed launch is dropped). A step with no exact link (a subagent's own to-do list is exact) is linked to
+  the one launched agent whose description equals the step's title or `activeForm`; two or more matches give no link.
+  Such a link sets `inferred`, so a screen draws it only as an inferred mark.
+- Status: `pending`, `in_progress`, `completed` map to `Pending`, `Active`, `Done`; any other text is `Unknown`.
+  A `Pending` step with a dependency in the list that is not `Done` becomes `Blocked` (and back).
+- `Workflow::attach_workers(workers)` (the hook-made `ClaudeInfo.workers`): links steps that still have no agent to
+  the one worker whose `description` equals the title or `activeForm`, the same rule, `inferred` set. It never adds,
+  removes or reorders a step.
+- Goal (`Reader::goal`, and `Workflow::goal`): the best of `GoalSource`, in this order: `Task` (a haetty task title),
+  `CustomTitle` (`custom-title`), `Workflow` (`meta.description`, else `meta.name`), `SessionName` (the status line's
+  name), `AiTitle` (`ai-title`), `Prompt` (`convo::first_prompt`). `Task` and `SessionName` are not in a transcript:
+  the caller gives them with `Workflow::offer_goal`, which keeps the better source. Every text is one line, cut to
+  `TITLE_CHARS` (details `DETAIL_CHARS`), control characters removed.
+- `Reader::todos`: the To-do view's items: the task steps when there are any, else the chosen `TodoWrite` list.
+- `tree(steps)` / `Workflow::tree`: one `Row` per step (index, depth, parent row's step). The order is topological
+  (every step after the steps it depends on that are in the list) and stable: roots in list order, and a step's
+  dependents right after it when they become free, so a pure tree reads parent then children. The parent is the
+  dependency placed last; depth is the parent's plus one. Unknown ids and repeats are ignored; a cycle or a self link
+  does not stop it: the first unplaced step in list order is placed next, as if its open links were gone.
+- `Workflow::current`: the first `Active` step in tree order. `next`: the first `Pending` one; `waiting`: all of them.
+  `step(id)`, `for_agent(agent_id)` (the step indexes linked to an Agents row, for marking both sides).
+- `meta_of(script)`: the object literal assigned to `meta` (`meta = {…}` or `meta: {…}`) in JavaScript text, as `Json`:
+  quoted or bare keys, `'`, `"` and `` ` `` strings, numbers, `true`/`false`, trailing commas and comments; a bare name
+  or a call is `null` (comments inside the call are skipped), a spread is skipped; strings and comments are not
+  searched; `import.meta` is not it. At most `MAX_SCRIPT` (1 MiB) and 32 levels deep; anything else is no meta. Linear
+  in the script: a failed `meta` literal resumes the search where that attempt stopped, so a `meta` inside it is not
+  tried again (an unclosed call or literal ends the search).
+- Limits: `MAX_STEPS` (500) tasks, to-dos, phases and agent launches each; 256 calls waiting for their result, past which
+  they are forgotten.
+- Evidence: the agent ids, the hook path (`tests/data/h0-run1.jsonl`), the `Workflow` input and result keys and the
+  task-notification records were checked against recorded runs. The `TodoWrite`, `TaskCreate` and `TaskUpdate` tests
+  are synthetic: no recorded transcript here uses those tools. Confirmed from the Claude Code 2.1.358 binary only: the
+  `Task #N created successfully` result text and `TodoWrite`'s `content`, `status`, `activeForm`; the
+  `toolUseResult.task.id` shape and `TaskUpdate`'s result are assumptions until a run is recorded.
+  The Agent hook path is tested on `tests/data/h0-run1.jsonl`, whose agent ids equal those `agents.rs` makes; the
+  transcript tests build their records in the recorded shape (no fixture file of a transcript yet).
+### `crates/haetty-cc/tests/codex_hooks.rs`
+
+Runs the made-up Codex hook payloads in `tests/data/codex-hooks/` (one file per documented event, plus `PostModelRequest-failed.json`) through `codex_step`: each fixture has the common fields, the turn-scoped ones carry `turn_id` and `permission_mode` where documented, each event alone gives its row, and the sequences (prompt, tools, Stop is Done; a failed request then Stop is Error and the next turn is Done; Interrupt waits; SessionEnd clears; a subagent never makes Done; an unknown event and broken JSON keep the state) end where the table says. No real Codex runs.
 
 ### `crates/haetty-cc/tests/gitview_cases.rs`
 

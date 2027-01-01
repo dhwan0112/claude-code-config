@@ -4,8 +4,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use haetty_core::theme::Theme;
-use haetty_core::TermColors;
 use haetty_core::{GridSize, Key, KeyInput, MouseAction, MouseButton, MouseInput, SessionEvent, Snapshot};
+use haetty_core::{Rgb, TermColors};
 use haetty_proto::paths::{osc7_remote_folder, Endpoint};
 use haetty_proto::query::{GitAnswer, GitScope, Query};
 use haetty_proto::wire::{rgb, Attention, ClaudeInfo, CreateSpec, SessionInfo, SessionState};
@@ -30,6 +30,7 @@ use crate::gitview;
 use crate::input::{self, RawKey, Wheel};
 use crate::keymap::{Action, Chord, Keymap};
 use crate::links;
+use crate::programcolour::{self, ProgramId};
 use crate::render::paint::{Look, Painter};
 use crate::render::soft::SoftRenderer;
 use crate::render::{PaddingStyle, Preedit, Renderer, Scene};
@@ -42,12 +43,20 @@ use haetty_cc::orch::{self, WorkerState};
 
 #[path = "app_conn.rs"]
 mod app_conn;
+#[path = "app_desktop.rs"]
+mod app_desktop;
+#[path = "app_devices.rs"]
+mod app_devices;
 #[path = "app_drag.rs"]
 mod app_drag;
+#[path = "app_fg.rs"]
+mod app_fg;
 #[path = "app_fleet.rs"]
 mod app_fleet;
 #[path = "app_git.rs"]
 mod app_git;
+#[path = "app_graph.rs"]
+mod app_graph;
 #[path = "app_hosts.rs"]
 mod app_hosts;
 #[path = "app_inline.rs"]
@@ -56,6 +65,8 @@ mod app_inline;
 mod app_last;
 #[path = "app_lessons.rs"]
 mod app_lessons;
+#[path = "app_panel.rs"]
+mod app_panel;
 #[path = "app_panes.rs"]
 mod app_panes;
 #[path = "app_procs.rs"]
@@ -72,6 +83,16 @@ mod app_sessions;
 mod app_settings;
 #[path = "app_sidebar.rs"]
 mod app_sidebar;
+#[path = "app_strip.rs"]
+mod app_strip;
+#[path = "app_tabat.rs"]
+pub(crate) mod app_tabat;
+#[path = "app_tabs.rs"]
+mod app_tabs;
+#[path = "app_transfer.rs"]
+mod app_transfer;
+#[path = "app_windows.rs"]
+mod app_windows;
 
 const CONFIRM: Duration = Duration::from_secs(3);
 const PROFILE_WAIT: Duration = Duration::from_millis(1500);
@@ -95,6 +116,14 @@ fn close_asks_again(running: bool, remote: bool) -> bool {
     running && !remote
 }
 
+fn ends_on_host(remote: bool, view: bool) -> bool {
+    remote && !view
+}
+
+fn lays_out_after_close(shutting_down: bool) -> bool {
+    !shutting_down
+}
+
 fn detached_hint(host: &str) -> String {
     format!("detached · still runs on {host}")
 }
@@ -113,21 +142,32 @@ pub enum UserEvent {
     Session(String, SessionEvent),
     Update(crate::updater::Event),
     Sidebar(SidebarEvent),
-    Copied { to: app_select::Target, text: haetty_proto::wire::Secret<String>, cut: bool },
+    NotCopied(String),
+    Copied { to: app_select::Target, text: haetty_proto::wire::Secret<String>, hint: Option<String> },
     Link(String, u64, crate::bridges::Connected),
     LinkSaid(String, u64, haetty_proto::wire::Secret<String>, bool),
     Answer(Option<String>, Box<haetty_proto::query::Answer>),
     HostSessions(String, Option<Vec<SessionInfo>>),
+    TabOpened,
+    SessionLog(app_sidebar::LogOf, Option<Vec<haetty_proto::wire::LogEvent>>),
     Git(crate::gitscreen::Event),
+    Transfer(crate::transferrun::Event),
+    Desktop,
+    Strip(crate::gitstrip::Read),
+    Panel(app_panel::PanelRead),
+    PanelFile(app_panel::PanelFile),
+    PanelProg(u64, crate::panelprog::Event),
 }
 
 #[derive(Debug)]
 pub enum SidebarEvent {
     Record(String, Result<crate::agentview::Record, String>),
-    Hosts(Vec<crate::hosts::Host>, Option<crate::tailnet::Tailnet>),
+    Hosts(Vec<crate::hosts::Host>, Option<crate::tailnet::Tailnet>, Vec<(String, crate::hosts::Resolved)>),
     Ping(String, String),
     Tailnet(Option<crate::tailnet::Tailnet>),
     TsTried(crate::hosts::Host, bool, crate::tsway::Target, crate::tsway::Tried),
+    Unintegrated(Vec<(String, bool)>),
+    Devices(u64, Vec<(String, crate::hosts::Resolved)>, Vec<crate::hosts::Host>),
 }
 
 pub struct App {
@@ -136,7 +176,7 @@ pub struct App {
     fonts: Option<Fonts>,
     win: Option<Win>,
     pub exit_code: i32,
-    pub restart: Option<(haetty_update::layout::Form, Option<String>, u32)>,
+    pub restart: Option<crate::updater::Restart>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -148,6 +188,12 @@ struct TabSpec {
     custom: bool,
     once: Vec<String>,
     plain: bool,
+}
+
+impl TabSpec {
+    fn integrates(&self, setting: bool) -> bool {
+        setting && !self.plain
+    }
 }
 
 struct Tab {
@@ -162,6 +208,7 @@ struct Tab {
     claude: Option<Arc<ClaudeInfo>>,
     claude_folder: Option<(String, u64, Option<String>)>,
     custom_name: Option<String>,
+    width: Option<u16>,
     git_name: Option<String>,
     git_read: Option<(String, Instant)>,
     task: Option<(String, String)>,
@@ -177,12 +224,18 @@ struct Tab {
     log: Vec<haetty_proto::wire::LogEvent>,
     log_at: Option<Instant>,
     ide_seen: Option<u64>,
-    unintegrated: bool,
+    fg_claude: Option<crate::fgproc::ClaudeKind>,
     fg_at: Option<Instant>,
     waiting_since: Option<Instant>,
     patches: app_inline::TabPatches,
     remote: Option<app_remote::Remote>,
+    opening: Option<u64>,
     program_status: Option<haetty_core::ProgramStatus>,
+    desktop: Option<app_desktop::DeskTab>,
+    program_mark: Option<haetty_proto::wire::ProgramMark>,
+    agent_track: tabsets::AgentTrack,
+    activity: Option<haetty_proto::wire::ProgramActivity>,
+    pending_paste: Option<app_conn::PendingPaste>,
 }
 
 impl Tab {
@@ -207,6 +260,7 @@ impl Tab {
             claude: None,
             claude_folder: None,
             custom_name,
+            width: None,
             git_name: None,
             git_read: None,
             task: None,
@@ -222,12 +276,18 @@ impl Tab {
             log: vec![],
             log_at: None,
             ide_seen: None,
-            unintegrated: false,
+            fg_claude: None,
             fg_at: None,
             waiting_since: None,
             patches: Default::default(),
             remote,
+            opening: None,
             program_status: None,
+            desktop: None,
+            program_mark: None,
+            agent_track: Default::default(),
+            activity: None,
+            pending_paste: None,
         }
     }
 
@@ -293,7 +353,102 @@ impl Tab {
         self.claude.as_ref().map_or(Attention::None, |c| c.attention)
     }
 
+    fn program_mark(&self) -> Option<haetty_proto::wire::ProgramMark> {
+        self.program_mark.filter(|_| self.claude.is_none() && self.exited.is_none())
+    }
+
+    fn shell_pid(&self) -> Option<u32> {
+        running_only(self.exited, self.session.handle.pid())
+    }
+
+    fn fg_claude(&self) -> Option<&crate::fgproc::ClaudeKind> {
+        visible_kind(self.fg_claude.as_ref(), self.exited, self.claude.is_some(), self.spec.plain)
+    }
+
+    fn outside_integration(&self) -> bool {
+        self.fg_claude() == Some(&crate::fgproc::ClaudeKind::Outside)
+    }
+
+    fn bare_claude(&self) -> Option<&str> {
+        match self.fg_claude() {
+            Some(crate::fgproc::ClaudeKind::Bare(w)) => Some(w),
+            _ => None,
+        }
+    }
+
+    fn program_id(&self) -> Option<ProgramId> {
+        let claude_in_front = matches!(
+            self.fg_claude(),
+            Some(crate::fgproc::ClaudeKind::Outside | crate::fgproc::ClaudeKind::Integrated)
+        );
+        if self.claude.is_some() || haetty_cc::settings::is_claude(&self.spec.program) || claude_in_front {
+            return Some(ProgramId::Claude);
+        }
+        if let Some(m) = self.program_mark() {
+            return Some(ProgramId::of_kind(m.program));
+        }
+        programcolour::of_program(&self.spec.program)
+    }
+
+    fn program_colour(&self, background: Rgb) -> Option<Rgb> {
+        self.program_id().map(|id| programcolour::colour(id, background))
+    }
+
+    fn program_title(&self, title: &str) -> Option<&'static str> {
+        let id = self.program_id().filter(|id| *id != ProgramId::Claude)?;
+        ui::path_title(title, &self.spec.program).then(|| id.name())
+    }
+
+    fn program_label(&self) -> Option<&'static str> {
+        self.program_mark().map(|m| m.program.short())
+    }
+
+    fn program_header(&self, now: u64) -> Option<(String, Attention)> {
+        let m = self.program_mark()?;
+        let since = crate::sidebar::clock(now.saturating_sub(m.since_ms));
+        Some((format!("{} · {} · {}", m.program.name(), m.state.word(), since), m.state.attention()))
+    }
+
+    fn program_fields(&self) -> crate::sidebar::ProgramFields<'_> {
+        match self.activity.as_ref().filter(|_| self.program_mark().is_some()) {
+            Some(a) => crate::sidebar::ProgramFields {
+                model: a.model.as_deref(),
+                mode: a.mode.as_deref(),
+                commands: &a.commands,
+                files: &a.files,
+            },
+            None => crate::sidebar::ProgramFields::default(),
+        }
+    }
+
+    fn sidebar_branch(&self) -> Option<String> {
+        self.git_name
+            .as_deref()
+            .and_then(|n| n.split_once(':').map(|x| x.1.to_string()))
+            .or_else(|| self.git_branch.clone())
+    }
+
+    fn has_git_field(&self) -> bool {
+        self.claude.is_none()
+            && (self.sidebar_branch().is_some() || self.git_sum.as_ref().is_some_and(|g| !g.files.is_empty()))
+    }
+
+    fn is_other_program(&self) -> bool {
+        self.remote.is_none() && self.program_id().is_some_and(|id| id != ProgramId::Claude)
+    }
+
+    fn shows_tools(&self) -> bool {
+        self.program_id().is_none_or(|id| id == ProgramId::Claude)
+    }
+
+    fn folds_when_empty(&self) -> bool {
+        self.is_other_program() && self.program_fields().is_empty() && !self.has_git_field()
+    }
+
     fn mark(&self) -> Attention {
+        if let Some(m) = self.program_mark() {
+            return m.state.attention();
+        }
         if self.claude.is_some() || self.remote.is_some() || self.host_label().is_none() || self.exited.is_some() {
             return self.attention();
         }
@@ -312,12 +467,23 @@ impl Tab {
     }
 
     fn name(&self) -> String {
+        if let Some(d) = &self.desktop {
+            return d.view.title();
+        }
         self.name_from(Some(self.snap.as_ref().map_or("", |s| s.title.as_str())))
     }
 
+    fn view_only(&self) -> bool {
+        self.remote.as_ref().is_some_and(|r| r.view)
+    }
+
     fn bar_host(&self) -> Option<String> {
+        if self.desktop.is_some() {
+            return None;
+        }
         let h = self.host_label()?;
-        Some(crate::tsway::host_mark(&h, self.remote.as_ref().is_some_and(|r| r.ts)))
+        let ts = self.remote.as_ref().is_some_and(|r| r.ts);
+        Some(crate::tsway::host_mark(&h, ts, self.view_only()))
     }
 
     fn host_label(&self) -> Option<String> {
@@ -328,11 +494,7 @@ impl Tab {
     }
 
     fn dropped(&self) -> bool {
-        let code = self.exited.flatten();
-        if self.remote.is_some() {
-            return code == Some(crate::hosts::LOST);
-        }
-        crate::hosts::lost(&self.spec.program, &self.spec.args, code)
+        app_hosts::LocalSsh::dropped(self).is_some()
     }
 
     fn saved_name(&self) -> String {
@@ -357,7 +519,9 @@ impl Tab {
             _ if !session_name.is_empty() => session_name,
             _ if self.git_name.is_some() => self.git_name.clone().unwrap_or_default(),
             (Some(n), Some(t)) if t.trim().is_empty() => n.clone(),
-            (_, t) => ui::tab_name(t.unwrap_or_default(), &self.program),
+            (_, t) => t
+                .and_then(|t| self.program_title(t))
+                .map_or_else(|| ui::tab_name(t.unwrap_or_default(), &self.program), str::to_string),
         };
         match self.exited {
             Some(code) => format!("{name} [exited{}]", code.map(|c| format!(" {c}")).unwrap_or_default()),
@@ -367,8 +531,7 @@ impl Tab {
 }
 
 struct PendingStart {
-    previous: Vec<tabsets::SavedTab>,
-    layout: Option<String>,
+    window: tabsets::Start,
     explicit: bool,
     first_hint: Option<String>,
 }
@@ -376,6 +539,10 @@ struct PendingStart {
 const SCALE_WAIT: Duration = Duration::from_millis(300);
 
 struct Win {
+    #[cfg(windows)]
+    tray: Option<crate::balloon::Tray>,
+    #[cfg(windows)]
+    _pinned: Option<crate::taskbar::Pinned>,
     window: Rc<Window>,
     renderer: Box<dyn Renderer>,
     layout: Layout,
@@ -391,10 +558,13 @@ struct Win {
     active: usize,
     panes: crate::panes::Panes,
     pane_state: app_panes::PaneState,
+    tab_widths: app_tabs::TabWidths,
     composed: Option<Snapshot>,
     dirty: Vec<bool>,
     full: bool,
     asked_redraw: bool,
+    occluded: bool,
+    key_at: Option<(Instant, u64)>,
     focused: bool,
     preedit: Option<Preedit>,
     mods: ModifiersState,
@@ -410,9 +580,10 @@ struct Win {
     tasks: Vec<Task>,
     detached_workers: Vec<SessionInfo>,
     update_remains: Option<String>,
+    update_daemon: Option<String>,
+    daemon_older: Option<String>,
     at_once_started: std::collections::HashSet<String>,
     open_asks: std::collections::HashMap<String, (u64, String)>,
-    secondary: bool,
     workers_at: Option<Instant>,
     worker_command: Vec<String>,
     hint: Option<(String, Instant)>,
@@ -428,20 +599,24 @@ struct Win {
     buttons: titlebar::ButtonLayout,
     hover: Option<titlebar::Button>,
     pressed_button: Option<titlebar::Button>,
-    last_title_press: Option<(Instant, PhysicalPosition<f64>)>,
+    clicks: crate::mouse_route::Clicks,
     edge: Option<winit::window::ResizeDirection>,
+    cursor: winit::window::CursorIcon,
     link_hover: Option<Arc<str>>,
     link_press: bool,
     link_note: Option<String>,
     look: Look,
     settings: Vec<(String, String)>,
     config_mtime: Option<SystemTime>,
+    ignored: Vec<crate::config::Ignored>,
     scrollback_limit: usize,
     engine: haetty_core::vt::EngineKind,
     claude_integration: bool,
     shell_integration: bool,
     ide_integration: bool,
     program_status: bool,
+    programs: bool,
+    program_colour: crate::config::ProgramColour,
     restore_claude: bool,
     restore_claude_args: bool,
     notifications: bool,
@@ -451,6 +626,7 @@ struct Win {
     host_tasks: std::collections::HashMap<String, Vec<tasks::Task>>,
     host_sessions: std::collections::HashMap<String, Vec<SessionInfo>>,
     host_reading: std::collections::HashSet<String>,
+    log_reading: std::collections::HashSet<app_sidebar::LogOf>,
     host_seen: std::collections::HashMap<(String, String), &'static str>,
     last: app_last::Last,
     token_status: bool,
@@ -458,6 +634,9 @@ struct Win {
     saving_mode: bool,
     context_window: u64,
     sidebar_shown: bool,
+    strip: crate::gitstrip::StripState,
+    panel: app_panel::PanelState,
+    fold: crate::sidebar::Fold,
     panel_width: u16,
     sidebar_overlay: bool,
     folded: Vec<crate::sidebar::Section>,
@@ -477,15 +656,20 @@ struct Win {
     conn_view: Option<crate::connview::ConnView>,
     proc_view: Option<crate::procview::ProcView>,
     git_view: Option<crate::gitscreen::GitScreen>,
+    graph_view: Option<crate::workflowgraph::GraphView>,
     procs_last: std::collections::HashMap<String, (usize, u64)>,
     fleet_view: Option<crate::fleetview::FleetView>,
     fleet_local: Vec<SessionInfo>,
     fleet_last: std::collections::HashMap<String, app_fleet::Kept>,
     host_view: Option<crate::hostview::HostView>,
+    devices: app_devices::Devices,
+    transfers: app_transfer::Transfers,
     tailscale_change: Option<String>,
     tailscale_sudo: bool,
     sessions_index: haetty_cc::convo::Index,
     sessions_reading: bool,
+    fg_scan_at: Option<Instant>,
+    fg_scan_busy: bool,
     lessons: app_lessons::LessonsState,
     lessons_at: Option<Instant>,
     sidebar_second: Option<Instant>,
@@ -518,6 +702,7 @@ struct Win {
     inline: Option<app_inline::Inline>,
     last_click: Option<(Instant, (u16, u16), u8)>,
     sel_middle: bool,
+    windows: app_windows::WinState,
 }
 
 impl App {
@@ -534,13 +719,6 @@ impl App {
     }
 
     fn create(&mut self, el: &ActiveEventLoop) -> Result<(), String> {
-        let scale0 = el.primary_monitor().map_or(1.0, |m| m.scale_factor());
-        let fonts = self.fonts.take().ok_or("fonts already used")?;
-        let mut painter = Painter::new(fonts, self.font_px(scale0));
-        let theme = self.opts.theme.clone();
-        let look = Look { min_contrast: self.opts.config.minimum_contrast, ..Look::of(&theme) };
-        painter.set_look(look);
-        let pad0 = self.padding(scale0);
         #[cfg(windows)]
         let ws = crate::config::WindowSystem::Windows;
         #[cfg(not(windows))]
@@ -549,6 +727,28 @@ impl App {
         } else {
             crate::config::WindowSystem::X11
         };
+        let wanted = std::env::var(crate::coord::WINDOW_ENV).ok().filter(|v| !v.is_empty());
+        std::env::remove_var(crate::coord::WINDOW_ENV);
+        let owner = std::env::var(crate::coord::OWNER_ENV).ok().and_then(|v| v.trim().parse().ok());
+        std::env::remove_var(crate::coord::OWNER_ENV);
+        let ask = tabsets::Ask {
+            wanted: wanted.as_deref(),
+            owner,
+            one_session: std::env::var_os(crate::msgcli::ATTACH_ENV).is_some_and(|v| !v.is_empty()),
+            restore: self.opts.config.restore_tabs,
+        };
+        let decision = tabsets::start(&tabsets::dir(), &ask, std::process::id(), &tabsets::alive);
+        let me = app_windows::me_of(&decision).row.clone();
+        log::info!("window {:?}: {}", me.id, app_windows::role_name(&decision));
+        let mons = app_windows::monitors(el);
+        let place = crate::winplace::place(&me, &mons, ws != crate::config::WindowSystem::Wayland);
+        let scale0 = place.scale.unwrap_or_else(|| el.primary_monitor().map_or(1.0, |m| m.scale_factor()));
+        let fonts = self.fonts.take().ok_or("fonts already used")?;
+        let mut painter = Painter::new(fonts, self.font_px(scale0));
+        let theme = self.opts.theme.clone();
+        let look = Look { min_contrast: self.opts.config.minimum_contrast, ..Look::of(&theme) };
+        painter.set_look(look);
+        let pad0 = self.padding(scale0);
         let deco = self.opts.config.decorations.effective(ws);
         let integrated = deco == Decorations::Integrated;
         log::info!("decorations: {:?} on {ws:?} -> {deco:?}", self.opts.config.decorations);
@@ -562,17 +762,31 @@ impl App {
         };
         #[cfg(not(all(unix, not(target_os = "macos"))))]
         let buttons = titlebar::ButtonLayout::none();
-        let requested_grid = GridSize::new(self.opts.cols, self.opts.rows + u16::from(integrated));
-        let (w, h) = Layout { cell: painter.cell_metrics(), padding: pad0.min, balance: pad0.balance }
-            .window_size(requested_grid.cols, requested_grid.rows);
+        let first = app_windows::first_place(
+            &place,
+            &mons,
+            Layout { cell: painter.cell_metrics(), padding: pad0.min, balance: pad0.balance },
+            self.opts.size_given.then_some((self.opts.cols, self.opts.rows)),
+            (self.opts.cols, self.opts.rows),
+            integrated,
+        );
+        let requested_grid = first.grid;
+        let (w, h) = first.px;
         log::info!(
-            "window: {w}x{h} px asked for a {}x{} grid at scale {scale0}",
+            "window: {w}x{h} px asked for a {}x{} grid at scale {scale0}; at {:?}, maximized {}",
             requested_grid.cols,
-            requested_grid.rows
+            requested_grid.rows,
+            first.at,
+            place.maximized
         );
         let attrs = Window::default_attributes()
             .with_title(haetty_proto::product::display_name())
-            .with_inner_size(PhysicalSize::new(w, h));
+            .with_inner_size(PhysicalSize::new(w, h))
+            .with_maximized(place.maximized);
+        let attrs = match first.at {
+            Some((x, y)) => attrs.with_position(PhysicalPosition::new(x, y)),
+            None => attrs,
+        };
         #[cfg(not(windows))]
         let attrs = attrs.with_window_icon(crate::icon::window_icon());
         #[cfg(windows)]
@@ -590,6 +804,8 @@ impl App {
             chrome::attributes(attrs, theme.background, theme.foreground).with_decorations(deco == Decorations::Native);
         let chrome = Chrome::new(theme.background, theme.foreground);
         let window = Rc::new(el.create_window(attrs).map_err(|e| format!("window: {e}"))?);
+        #[cfg(windows)]
+        let pinned = crate::taskbar::Pinned::of(&window, &crate::updater::form());
         window.set_ime_allowed(true);
         window.set_ime_purpose(ImePurpose::Terminal);
         let scale = window.scale_factor();
@@ -607,12 +823,15 @@ impl App {
         renderer.resize(size.width, size.height);
 
         let ep = Endpoint::default_for_user().map_err(|e| format!("daemon socket: {e}"))?;
-        let client = Client::connect_or_spawn(&ep, Role::Control, "gui").map_err(|e| match &e {
-            haetty_proto::client::ConnectError::Refused(r) if r.starts_with("protocol version") => {
-                crate::updater::old_daemon_note(&crate::updater::form()).unwrap_or_else(|| e.to_string())
-            }
-            _ => e.to_string(),
-        })?;
+        let listens = self.opts.config.tailnet.mode != haetty_daemon::tailnet::Mode::Off;
+        let client = Client::connect_or_spawn(&ep, Role::Control, "gui")
+            .map_err(|e| crate::updater::connect_failure(&e, listens))?;
+        let daemon_older = crate::updater::daemon_older(client.daemon_pid);
+        if let Some(v) = &daemon_older {
+            log::warn!(
+                "start: the daemon is still the build of {v}; this version's own daemon starts once that one has exited"
+            );
+        }
         install_panic_report(client.reporter());
         let cmd = &self.opts.command;
         let command = (
@@ -622,6 +841,10 @@ impl App {
         let clipboard = Clipboard::new(&window);
         let ui_state = load_ui_state();
         let mut win = Win {
+            #[cfg(windows)]
+            tray: crate::balloon::Tray::new(&window),
+            #[cfg(windows)]
+            _pinned: pinned,
             window,
             renderer,
             layout,
@@ -635,6 +858,7 @@ impl App {
             host_tasks: std::collections::HashMap::new(),
             host_sessions: std::collections::HashMap::new(),
             host_reading: std::collections::HashSet::new(),
+            log_reading: std::collections::HashSet::new(),
             host_seen: std::collections::HashMap::new(),
             last: app_last::Last::default(),
             token_status: self.opts.config.token_status,
@@ -644,10 +868,13 @@ impl App {
             active: 0,
             panes: Default::default(),
             pane_state: Default::default(),
+            tab_widths: Default::default(),
             composed: None,
             dirty: vec![],
             full: true,
             asked_redraw: false,
+            occluded: false,
+            key_at: None,
             focused: true,
             preedit: None,
             mods: ModifiersState::empty(),
@@ -663,9 +890,10 @@ impl App {
             tasks: vec![],
             detached_workers: vec![],
             update_remains: None,
+            update_daemon: None,
+            daemon_older,
             at_once_started: Default::default(),
             open_asks: Default::default(),
-            secondary: false,
             workers_at: None,
             worker_command: self.opts.config.worker_words(),
             hint: None,
@@ -688,22 +916,29 @@ impl App {
             buttons,
             hover: None,
             pressed_button: None,
-            last_title_press: None,
+            clicks: Default::default(),
             edge: None,
+            cursor: winit::window::CursorIcon::Default,
             look,
             settings: self.opts.settings.clone(),
             config_mtime: crate::config::file_mtime(),
+            ignored: crate::config::reread(&self.opts.settings).1,
             scrollback_limit: self.opts.config.scrollback_limit,
             engine: self.opts.config.engine,
             claude_integration: self.opts.config.claude_integration,
             shell_integration: self.opts.config.shell_integration,
             ide_integration: self.opts.config.ide_integration,
             program_status: self.opts.config.program_status,
+            programs: self.opts.config.programs,
+            program_colour: self.opts.config.program_colour,
             restore_claude: self.opts.config.restore_claude,
             restore_claude_args: self.opts.config.restore_claude_args,
             notifications: self.opts.config.notifications,
             observe_new_tabs: self.opts.config.observe_new_tabs,
             sidebar_shown: ui_state.shown,
+            strip: crate::gitstrip::StripState::new(ui_state.strip_shown, ui_state.strip),
+            panel: app_panel::PanelState::new(&ui_state.panel),
+            fold: Default::default(),
             panel_width: ui_state.width.unwrap_or(self.opts.config.sidebar_width).clamp(24, 80),
             sidebar_overlay: false,
             folded: ui_state.folded,
@@ -723,15 +958,20 @@ impl App {
             conn_view: None,
             proc_view: None,
             git_view: None,
+            graph_view: None,
             procs_last: std::collections::HashMap::new(),
             fleet_view: None,
             fleet_local: Vec::new(),
             fleet_last: std::collections::HashMap::new(),
             host_view: None,
+            devices: app_devices::Devices::load(),
+            transfers: app_transfer::Transfers::default(),
             tailscale_change: None,
             tailscale_sudo: false,
             sessions_index: haetty_cc::convo::Index::default(),
             sessions_reading: false,
+            fg_scan_at: None,
+            fg_scan_busy: false,
             lessons: Default::default(),
             lessons_at: None,
             sidebar_second: None,
@@ -769,25 +1009,24 @@ impl App {
             inline: None,
             last_click: None,
             sel_middle: false,
+            windows: app_windows::WinState {
+                fit: first.at.and(place.monitor).and_then(|i| mons.get(i)).filter(|_| !place.maximized).map(|m| {
+                    (m.clone(), !self.opts.size_given && matches!(place.size, Some(crate::winplace::Size::Px(..))))
+                }),
+                ..app_windows::WinState::of(&me)
+            },
             pending_start: None,
             pending_since: None,
             requested_grid,
         };
         app_query::answers_to(&win.client, &self.proxy, None);
         win.tasks = win.local_tasks();
-        let one_session = std::env::var_os(crate::msgcli::ATTACH_ENV).is_some_and(|v| !v.is_empty());
-        let (previous, layout) = if self.opts.config.restore_tabs && !one_session {
-            tabsets::rotate_last(&tabsets::dir())
-        } else {
-            (vec![], None)
-        };
         let start = PendingStart {
-            previous,
-            layout,
+            window: decision,
             explicit: self.opts.explicit_program,
             first_hint: self.opts.first_hint.take(),
         };
-        if ws == crate::config::WindowSystem::Wayland {
+        if ws.opens_tabs_after_first_frame() {
             win.pending_start = Some(start);
             win.blank_frame();
             win.redraw();
@@ -801,41 +1040,72 @@ impl App {
 
 impl Win {
     fn start_tabs(&mut self, mut p: PendingStart) -> Result<(), String> {
-        let live = self.client.list_sessions().unwrap_or_default();
-        if let Some(sid) = std::env::var(crate::msgcli::ATTACH_ENV).ok().filter(|s| !s.is_empty()) {
-            std::env::remove_var(crate::msgcli::ATTACH_ENV);
-            if let Some(s) = live.iter().find(|s| s.id == sid && s.state == SessionState::Running) {
-                self.secondary = true;
-                self.reattach(s)?;
-                return Ok(());
+        let attach = std::env::var(crate::msgcli::ATTACH_ENV).ok().filter(|s| !s.is_empty());
+        std::env::remove_var(crate::msgcli::ATTACH_ENV);
+        let asked = app_windows::asked_twice(|| {
+            self.client.list_sessions().inspect_err(|e| log::warn!("the daemon gave no list of its sessions: {e}"))
+        });
+        let live = match asked {
+            Ok(live) => live,
+            Err(e) => {
+                self.mark_ended();
+                self.daemon_lost = true;
+                return Err(format!("no list of the daemon's sessions, the tab set stays as it was: {e}"));
             }
-            log::warn!("{}: session {sid} is not running here", crate::msgcli::ATTACH_ENV);
+        };
+        let attach = attach.and_then(|sid| {
+            let s = live.iter().find(|s| s.id == sid && s.state == SessionState::Running).cloned();
+            if s.is_none() {
+                log::warn!("{}: session {sid} is not running here", crate::msgcli::ATTACH_ENV);
+            }
+            s
+        });
+        let plan = self.start_plan(&p.window, &live);
+        if plan.closes_exited {
+            for s in live.iter().filter(|s| s.attached == 0 && matches!(s.state, SessionState::Exited { .. })) {
+                let _ = self.client.close(&s.id);
+            }
         }
-        for s in live.iter().filter(|s| s.attached == 0 && matches!(s.state, SessionState::Exited { .. })) {
-            let _ = self.client.close(&s.id);
-        }
-        let detached: Vec<SessionInfo> =
-            live.iter().filter(|s| s.attached == 0 && s.state == SessionState::Running).cloned().collect();
-        let missing = tabsets::not_live(&p.previous, &live);
-        self.plan_start(&p.previous, p.layout.as_deref(), &live, &detached);
-        if p.explicit || (detached.is_empty() && missing.is_empty()) {
-            self.open_tab(None)?;
+        let detached = plan.detached;
+        let mut missing = tabsets::not_live(&plan.tabs, &plan.live);
+        missing.extend(plan.extra);
+        self.plan_start(&plan.tabs, plan.layout.as_deref(), &plan.live, &detached);
+        let attach = attach.filter(|s| !detached.iter().any(|d| d.id == s.id));
+        if p.explicit || (detached.is_empty() && missing.is_empty() && attach.is_none()) {
+            if let Err(e) = self.open_tab(None) {
+                let sent = self.session_env(&self.command.0);
+                crate::updater::named_program_failed(p.explicit, &e, &self.command.0, &sent);
+                return Err(e);
+            }
         }
         let mut back = 0;
+        let paired = tabsets::matched(&plan.tabs, &plan.live);
+        let mut end = app_windows::StartEnd { drops: plan.drops, ..Default::default() };
         for s in &detached {
             match self.reattach(s) {
                 Ok(()) => back += 1,
-                Err(e) => log::warn!("reattach {}: {e}", s.id),
+                Err(e) => {
+                    log::warn!("reattach {}: {e}", s.id);
+                    end.refuse(&s.id, &plan.tabs, &paired);
+                }
             }
         }
-        let reopened = self.open_saved(&missing);
+        if let Some(s) = &attach {
+            if let Err(e) = self.reattach(s) {
+                log::warn!("reattach {}: {e}", s.id);
+                end.doubt = true;
+            }
+        }
+        self.restore_attached_widths(&plan.tabs, &plan.live);
+        let (reopened, unopened) = self.reopen(&missing);
+        end.unopened = unopened;
         if self.tabs.is_empty() {
             self.open_tab(None)?;
         }
-        if back + reopened > 0 {
-            if !self.planned_now() {
-                self.select(0);
-            }
+        if back + reopened > 0 && !self.planned_now() {
+            self.select(0);
+        }
+        if plan.hints && back + reopened > 0 {
             let mut parts = vec![];
             if back > 0 {
                 parts.push(format!("reattached {back} running session(s)"));
@@ -846,10 +1116,14 @@ impl Win {
             self.show_hint(parts.join(", "));
         }
         self.finish_plan();
-        if let Some(h) = p.first_hint.take() {
+        for n in plan.notes {
+            self.show_hint(n);
+        }
+        if let Some(h) = crate::config::start_hint(&self.ignored, p.first_hint.take()) {
             self.show_hint(h);
         }
-        self.save_last();
+        self.end_start(end);
+        self.geometry_changed();
         Ok(())
     }
 
@@ -910,6 +1184,9 @@ impl Win {
     }
 
     fn panel_cols(&self) -> u16 {
+        if self.fold.folded() {
+            return 0;
+        }
         self.split_docks(crate::sidebar::docked_cols(
             self.grid.cols,
             self.cfg.sidebar_auto,
@@ -917,6 +1194,12 @@ impl Win {
             self.panel_width,
             self.sidebar_shown,
         ))
+    }
+
+    fn settle_fold(&mut self) -> bool {
+        let Some(t) = self.tabs.get(self.active) else { return false };
+        let (uid, empty, before) = (t.uid, t.folds_when_empty(), self.fold.folded());
+        self.fold.settle(self.cfg.sidebar_fold_empty, uid, || empty) != before
     }
 
     fn sidebar_wide(&self) -> bool {
@@ -1109,6 +1392,24 @@ impl Win {
         &self.tab().session.handle
     }
 
+    fn view_blocks(&mut self, say: bool) -> bool {
+        if self.tab().is_desktop() {
+            if say {
+                self.desk_key();
+            }
+            return true;
+        }
+        if !self.tab().view_only() {
+            return false;
+        }
+        if say {
+            let host = self.tab().remote.as_ref().map(|r| r.host.clone()).unwrap_or_default();
+            let text = crate::tsway::view_hint(&host, &self.last.found.me);
+            self.show_hint(text);
+        }
+        true
+    }
+
     fn open_tab(&mut self, cwd: Option<String>) -> Result<(), String> {
         let platform = crate::newtab::Shell { program: self.command.0.clone(), args: self.command.1.clone() };
         let (shell, note) = if self.explicit_command {
@@ -1209,9 +1510,14 @@ impl Win {
         let added = self.add_tab(s.id.clone(), spec, size, integrated);
         self.clear_slot();
         added?;
+        let programs = self.programs;
         if let Some(t) = self.tabs.iter_mut().find(|t| t.session.id == s.id) {
             t.observable = s.observable;
             t.console_host = s.system_console_host();
+            if programs {
+                t.session.handle.seed_program_mark(s.program_mark);
+                t.program_mark = s.program_mark;
+            }
         }
         if let Some(t) = self.tabs.iter().find(|t| t.session.id == s.id) {
             t.session.handle.set_colors(TermColors::of(&self.theme));
@@ -1226,9 +1532,9 @@ impl Win {
         }
         self.config_mtime = mtime;
         let (cfg, bad) = crate::config::reread(&self.settings);
-        for b in bad {
-            log::warn!("{}: {b} (ignored)", crate::config::file_path().display());
-        }
+        crate::config::log_ignored(&bad);
+        let say = !force && crate::config::newly_ignored(&self.ignored, &bad);
+        self.ignored = bad;
         let fonts = if cfg.font_family != self.cfg.font_family {
             match crate::font::Fonts::load(cfg.font_family.as_deref()) {
                 Ok(f) if cfg.font_family.as_deref().is_none_or(|n| f.has_family(n)) => Some(f),
@@ -1249,6 +1555,12 @@ impl Win {
         if changed {
             log::info!("config reloaded: theme {theme}; {} tab(s)", self.tabs.len());
         }
+        if let Some(h) = crate::config::ignored_hint(&self.ignored).filter(|_| say) {
+            if let Some(p) = self.settings_panel.as_mut() {
+                p.note(h.clone());
+            }
+            self.show_hint(h);
+        }
         changed
     }
 
@@ -1264,16 +1576,30 @@ impl Win {
     }
 
     fn open_saved(&mut self, set: &[SavedTab]) -> usize {
-        let live = self.client.list_sessions().unwrap_or_default();
+        self.reopen(set).0
+    }
+
+    fn reopen(&mut self, set: &[SavedTab]) -> (usize, Vec<SavedTab>) {
+        let Ok(live) = app_windows::asked_twice(|| self.client.list_sessions()) else {
+            log::warn!("tab set: the daemon gave no list of its sessions; no saved tab is opened");
+            return (0, set.to_vec());
+        };
         let mut n = 0;
+        let mut unopened = vec![];
         for (j, t) in set.iter().enumerate() {
             self.slot_row(j);
             if !t.host.is_empty() {
-                n += usize::from(self.open_saved_remote(t));
+                match self.open_saved_remote(t) {
+                    app_remote::Reopened::Opened => n += 1,
+                    app_remote::Reopened::AlreadyOpen => {}
+                    app_remote::Reopened::Failed => unopened.push(t.clone()),
+                }
                 continue;
             }
+            let before = self.tabs.len();
             if !t.cwd.is_empty() && !std::path::Path::new(&t.cwd).is_dir() {
                 log::warn!("tab set: folder {:?} is gone; tab {:?} skipped", t.cwd, t.name);
+                unopened.push(t.clone());
                 continue;
             }
             let mut args = t.args.clone();
@@ -1321,6 +1647,8 @@ impl Win {
                     log::info!("tab set: no transcript for {:?}; starting a new conversation", t.name);
                 }
             }
+            let (args, resume_in_shell) =
+                tabsets::with_agent(t, self.programs, self.restore_claude, args, resume_in_shell);
             let spec = TabSpec {
                 program: t.program.clone(),
                 args,
@@ -1333,22 +1661,23 @@ impl Win {
             match self.open_spec(spec) {
                 Ok(()) => {
                     n += 1;
+                    self.restore_width(before, t.width);
                     if let Some(line) = resume_in_shell {
                         self.tab().session.handle.write(Origin::Program, format!("{line}\r"));
                     }
                 }
-                Err(e) => log::warn!("tab set: {:?}: {e}", t.name),
+                Err(e) => {
+                    log::warn!("tab set: {:?}: {e}", t.name);
+                    unopened.push(t.clone());
+                }
             }
         }
         self.clear_slot();
-        n
+        (n, unopened)
     }
 
     fn saved_tabs(&self) -> Vec<SavedTab> {
-        (0..self.tabs.len())
-            .filter(|&i| self.tabs[i].exited.is_none() && !self.tabs[i].spec.plain)
-            .map(|i| self.saved_tab(i))
-            .collect()
+        self.saved_indices().into_iter().map(|i| self.saved_tab(i)).collect()
     }
 
     fn saved_tab(&self, i: usize) -> SavedTab {
@@ -1364,7 +1693,7 @@ impl Win {
             }),
             cwd: if self.restore_claude { t.saved_folder() } else { t.place().unwrap_or_default() },
             program: t.spec.program.clone(),
-            args: haetty_cc::resume::without_resume(&t.spec.args),
+            args: tabsets::saved_args(&t.spec.program, &t.spec.args, self.programs),
             claude_session: t.claude.as_ref().map(|c| c.claude_session.clone()).unwrap_or_default(),
             active: self.pane_active(i),
             custom: t.custom_name.is_some(),
@@ -1380,16 +1709,19 @@ impl Win {
                 .map(|t| t.addr.to_string())
                 .unwrap_or_default(),
             pane: self.pane_column(i),
+            width: t.width,
+            agent: t.agent_track.column(t.program_mark()),
         }
     }
 
-    fn save_last(&self) {
-        if self.shutting_down || self.daemon_lost || self.secondary {
-            return;
+    fn save_last(&self) -> bool {
+        if app_windows::saves_now(self.windows.opened, self.shutting_down, self.daemon_lost) {
+            return self.save_window();
         }
-        if let Err(e) = self.save_set("last", &self.saved_tabs()) {
-            log::warn!("tab set last: {e}");
+        if self.windows.unended.is_some() {
+            log::warn!("tab set not saved: this window's start has not ended yet");
         }
+        false
     }
 
     fn session_env(&self, program: &str) -> Vec<(String, String)> {
@@ -1417,7 +1749,7 @@ impl Win {
             crate::config::home_folder(),
         )
         .map(|p| osc7_path(&p));
-        let integrated = !spec.plain && self.is_integrated(&spec.program);
+        let integrated = spec.integrates(self.is_integrated(&spec.program));
         let size = self.grid_for_new(integrated);
         let create = CreateSpec {
             program: spec.program.clone(),
@@ -1430,11 +1762,11 @@ impl Win {
             default_bg: rgb(self.theme.background),
             palette: self.theme.palette.iter().map(|c| rgb(*c)).collect(),
             cursor_color: self.theme.cursor_color.map(rgb),
-            claude_integration: self.claude_integration && !spec.plain,
+            claude_integration: spec.integrates(self.claude_integration),
             shell_integration: self.shell_integration,
-            ide_integration: self.ide_integration && !spec.plain,
+            ide_integration: spec.integrates(self.ide_integration),
             engine: self.engine.name().into(),
-            program_status: self.program_status,
+            program_status: self.program_status || self.programs,
         };
         let id = self.client.create(create).map_err(|e| e.to_string())?;
         let spec = TabSpec { cwd, once: vec![], ..spec };
@@ -1462,7 +1794,7 @@ impl Win {
     }
 
     fn add_tab(&mut self, id: String, spec: TabSpec, size: GridSize, integrated: bool) -> Result<(), String> {
-        let session = attach_on(&self.client, &id, id.clone(), &self.proxy)?;
+        let session = forward_events(attach_local(&self.client, &id)?, id.clone(), &self.proxy)?;
         log::info!(
             "tab {} = session {id} in daemon {}, grid {}x{}",
             self.tabs.len() + 1,
@@ -1504,6 +1836,8 @@ impl Win {
             return;
         }
         self.tab().session.handle.focus(false);
+        let left = self.tab().uid;
+        self.devices.left(left);
         self.panes.select(self.tabs[i].uid);
         self.active = i;
         self.sel = None;
@@ -1522,10 +1856,25 @@ impl Win {
         } else {
             self.recompose();
         }
+        self.strip_follow();
+        self.panel_follow(true);
         self.save_last();
     }
 
     fn close_tab(&mut self, i: usize) {
+        if self.tabs[i].is_desktop() {
+            self.desk_close(i);
+            let t = self.tabs.remove(i);
+            self.panes.remove(t.uid);
+            drop(t);
+            if self.tabs.is_empty() {
+                self.quit = Some(0);
+                self.save_last();
+                return;
+            }
+            self.after_removal(i);
+            return;
+        }
         let far = self.tabs[i].remote.as_ref().map(|r| r.host.clone());
         let end = close_ends_session(far.is_some());
         if end && !self.shutting_down && !self.daemon_lost {
@@ -1552,15 +1901,27 @@ impl Win {
             self.save_last();
             return;
         }
+        if !lays_out_after_close(self.shutting_down) {
+            return;
+        }
         self.after_removal(i);
-        if let (Some(host), false) = (far, self.shutting_down) {
+        if let Some(host) = far {
             self.show_hint(detached_hint(crate::hosts::short(&host)));
         }
     }
 
     fn end_remote_session(&mut self) {
-        if self.tab().remote.is_none() {
-            self.show_hint("this tab is on this machine; Close tab ends it".to_string());
+        if self.tab().is_desktop() {
+            self.show_hint("a desktop has no session; Close tab closes it".to_string());
+            return;
+        }
+        let remote = self.tab().remote.is_some();
+        if !ends_on_host(remote, self.tab().view_only()) {
+            if remote {
+                self.view_blocks(true);
+            } else {
+                self.show_hint("this tab is on this machine; Close tab ends it".to_string());
+            }
             return;
         }
         let i = self.active;
@@ -1599,6 +1960,8 @@ impl Win {
         self.ide_sync();
         self.update_title();
         self.relayout();
+        self.strip_follow();
+        self.panel_follow(true);
         self.save_last();
     }
 
@@ -1620,6 +1983,17 @@ impl Win {
 
     fn worker_tab(&self, task: &str) -> Option<&Tab> {
         self.tabs.iter().find(|x| x.task.as_ref().is_some_and(|(id, _)| id.as_str() == task))
+    }
+
+    fn tab_colour(&self, tab: &Tab, background: Rgb) -> Option<Rgb> {
+        match self.program_colour {
+            crate::config::ProgramColour::Off => None,
+            _ => tab.program_colour(background),
+        }
+    }
+
+    fn bar_background(&self) -> Rgb {
+        self.tab().snap.as_ref().map_or(self.theme.background, |s| s.default_bg)
     }
 
     fn clear_mark(&self, tab: &Tab) -> bool {
@@ -1733,35 +2107,6 @@ impl Win {
         }
     }
 
-    fn move_tab_to_window(&mut self) {
-        if self.tabs.len() < 2 {
-            self.show_hint("the only tab is already a window of its own".into());
-            return;
-        }
-        let i = self.active;
-        if self.tabs[i].remote.is_some() {
-            self.show_hint("a remote tab cannot move to another window yet".into());
-            return;
-        }
-        let sid = self.tabs[i].session.id.clone();
-        let t = self.tabs.remove(i);
-        self.panes.remove(t.uid);
-        if let Err(e) = self.client.detach(&t.session.id) {
-            log::warn!("detach session {}: {e}", t.session.id);
-        }
-        self.after_removal(i);
-        match crate::coord::open_window(&sid) {
-            Ok(()) => {
-                log::info!("tab {} moved to a new window: session {sid}", i + 1);
-                self.show_hint("tab moved to a new window".into());
-            }
-            Err(e) => {
-                let key = Action::AttachDetached.label();
-                self.show_hint(format!("{e}; the tab is detached: \"{key}\" shows it again"));
-            }
-        }
-    }
-
     fn detach_tab(&mut self) {
         if self.tabs.len() < 2 {
             self.show_hint("the only tab cannot be detached: open another tab first".into());
@@ -1815,7 +2160,7 @@ impl Win {
         if let Some(b) = self.split_body() {
             return b.cols as usize;
         }
-        (self.grid.cols - self.panel_cols().max(self.overlay_cols())) as usize
+        (self.grid.cols - self.panel_cols().max(self.overlay_cols()) - self.strip_cols()) as usize
     }
 
     fn diff_rows(&self) -> usize {
@@ -2021,7 +2366,8 @@ impl Win {
             return;
         }
         let id = self.tab().session.id.clone();
-        let asks = close_asks_again(self.tab().exited.is_none(), self.tab().remote.is_some());
+        let asks =
+            !self.tab().is_desktop() && close_asks_again(self.tab().exited.is_none(), self.tab().remote.is_some());
         let confirmed = close_confirmed(self.pending_close.as_ref(), &id, Instant::now());
         if !asks || confirmed {
             self.pending_close = None;
@@ -2041,6 +2387,21 @@ impl Win {
 
     fn run(&mut self, a: Action, origin: Origin) {
         log::debug!("action {}", a.name());
+        if self.tab().is_desktop()
+            && matches!(
+                a,
+                Action::DetachTab
+                    | Action::MoveTabToNewWindow
+                    | Action::StopMessages
+                    | Action::ReceiveMessages
+                    | Action::ToggleObserve
+                    | Action::DiffView
+                    | Action::MessageWorker
+            )
+        {
+            self.show_hint("a desktop tab is for looking; Close tab closes it".to_string());
+            return;
+        }
         if self.focused_empty() && app_panes::on_current_tab(a) {
             return;
         }
@@ -2063,7 +2424,11 @@ impl Win {
             Action::Copy => self.copy_selection(app_select::Target::Clipboard),
             Action::Paste => {
                 if let Some(text) = self.clipboard.get() {
-                    if self.tab().exited.is_some() || self.sidebar_keys() {
+                    if (origin == Origin::Human && self.transfer_paste(&text))
+                        || self.tab().exited.is_some()
+                        || self.sidebar_keys()
+                        || self.view_blocks(true)
+                    {
                     } else if origin == Origin::Program && self.tab().asking() {
                         self.show_hint("not sent: a permission dialog is open or was just answered — type it".into());
                     } else {
@@ -2210,7 +2575,7 @@ impl Win {
             }
             Action::StatusPanel => {
                 self.sidebar_focus = false;
-                if self.sidebar_wide() {
+                if crate::sidebar::status_panel_docks(self.fold.folded(), self.sidebar_wide()) {
                     self.sidebar_shown = !self.sidebar_shown;
                     self.save_ui();
                     self.relayout();
@@ -2221,6 +2586,13 @@ impl Win {
                     self.recompose();
                 }
             }
+            Action::TabWider | Action::TabNarrower | Action::TabWidthAuto => self.step_tab_width(a),
+            Action::GitStrip | Action::GitStripNarrow | Action::GitStripWide => self.strip_action(a),
+            Action::PanelView
+            | Action::PanelViewBack
+            | Action::PanelViews
+            | Action::PanelFold
+            | Action::PanelFoldWhenEmpty => self.panel_action(a),
             Action::StatusPanelWider | Action::StatusPanelNarrower => {
                 let d: i32 = if a == Action::StatusPanelWider { 2 } else { -2 };
                 self.panel_width = (self.panel_width as i32 + d).clamp(24, 80) as u16;
@@ -2229,20 +2601,21 @@ impl Win {
             }
             Action::ReloadConfig => {
                 let changed = self.reload_config(true);
-                self.show_hint(if changed {
-                    "config reloaded: applied".into()
-                } else {
-                    "config reloaded: no change".into()
-                });
+                self.show_hint(crate::config::reload_note("config reloaded", changed, &self.ignored));
             }
             Action::Settings => self.toggle_settings(),
             Action::Updates => self.open_updates(),
             Action::Sessions => self.open_sessions(),
             Action::Connections => self.open_connections(),
             Action::Hosts => self.open_hosts(),
+            Action::DevicesPin => self.devices_pin_active(),
+            Action::TransferSend => self.transfer_open(None, true, vec![]),
+            Action::TransferGet => self.transfer_open(None, false, vec![]),
+            Action::Transfers => self.transfer_list(),
             Action::Processes => self.open_processes(),
             Action::Fleet => self.open_fleet(),
             Action::Git => self.open_git(),
+            Action::WorkflowGraph => self.open_graph(None),
             Action::AllAgents => self.open_all_agents(),
             Action::NoteCorrection => self.open_note(),
             Action::Lessons => self.open_lessons(),
@@ -2252,20 +2625,9 @@ impl Win {
                 let n = self.attach_detached();
                 self.show_hint(if n == 0 { "no detached sessions".into() } else { format!("attached {n} session(s)") });
             }
-            Action::SaveTabs => {
-                let tabs = self.saved_tabs();
-                match self.save_set("saved", &tabs) {
-                    Ok(()) => self.show_hint(format!("{} tab(s) saved as \"saved\"", tabs.len())),
-                    Err(e) => self.show_hint(format!("saving tabs failed: {e}")),
-                }
-            }
+            Action::SaveTabs => self.save_tabs(),
             Action::OpenSavedTabs | Action::OpenPreviousTabs => {
-                let name = if a == Action::OpenSavedTabs { "saved" } else { "previous" };
-                let (set, layout) = tabsets::load_with(&tabsets::dir(), name);
-                self.plan_set(&set, layout.as_deref());
-                let n = self.open_saved(&set);
-                self.finish_plan();
-                self.show_hint(format!("{n} tab(s) of \"{name}\" opened"));
+                self.open_set(if a == Action::OpenSavedTabs { tabsets::SAVED } else { tabsets::PREVIOUS })
             }
         }
     }
@@ -2309,12 +2671,9 @@ impl Win {
             let border = (6.0 * self.window.scale_factor()).round().max(2.0);
             titlebar::edge_at(self.mouse.x, self.mouse.y, self.size.width, self.size.height, border)
         };
-        if edge != self.edge {
-            self.edge = edge;
-            self.window.set_cursor(edge.map_or(winit::window::CursorIcon::Default, |d| d.into()));
-        }
+        self.edge = edge;
         let hover = match self.title_col().filter(|_| edge.is_none()) {
-            Some(c) => match titlebar::hit(&self.title_layout(), c, self.title_tabs()) {
+            Some(c) => match titlebar::hit(&self.title_layout(), c, self.window_widths()) {
                 titlebar::Hit::Button(b) => Some(b),
                 _ => None,
             },
@@ -2335,7 +2694,7 @@ impl Win {
             }
         }
         let Some(col) = self.title_col() else { return false };
-        match titlebar::hit(&self.title_layout(), col, self.title_tabs()) {
+        match titlebar::hit(&self.title_layout(), col, self.window_widths()) {
             titlebar::Hit::Tab(i) => {
                 self.select(i);
                 if let Some(uid) = self.tabs.get(i).map(|t| t.uid) {
@@ -2344,17 +2703,13 @@ impl Win {
             }
             titlebar::Hit::Button(b) => self.pressed_button = Some(b),
             titlebar::Hit::Empty if self.integrated => {
-                let now = Instant::now();
-                let near = |p: PhysicalPosition<f64>| {
-                    let d = 4.0 * self.window.scale_factor();
-                    (p.x - self.mouse.x).abs() <= d && (p.y - self.mouse.y).abs() <= d
-                };
-                if self.last_title_press.take().is_some_and(|(t, p)| now - t < Duration::from_millis(400) && near(p)) {
+                let slop = 4.0 * self.window.scale_factor();
+                let at = (self.mouse.x, self.mouse.y);
+                if self.clicks.press(Instant::now(), at, crate::mouse_route::Spot::Empty, slop) {
                     let m = !self.window.is_maximized();
                     log::info!("title bar: double click -> maximized {m}");
                     self.window.set_maximized(m);
                 } else {
-                    self.last_title_press = Some((now, self.mouse));
                     log::info!("title bar: drag_window");
                     let _ = self.window.drag_window();
                 }
@@ -2370,6 +2725,7 @@ impl Win {
             _ if self.settings_panel.is_some() => Overlay::Settings,
             _ if self.palette.is_some() => Overlay::Palette,
             _ if self.diff.is_some() && !self.dock_open() => Overlay::Diff,
+            _ if self.transfers.view.is_some() => Overlay::Transfers,
             _ if self.fleet_view.is_some() => Overlay::Fleet,
             _ if self.proc_view.is_some() => Overlay::Processes,
             _ if self.session_view.is_some() => Overlay::Sessions,
@@ -2378,13 +2734,14 @@ impl Win {
             _ if self.lesson_view.is_some() => Overlay::Lessons,
             _ if self.agent_view.is_some() => Overlay::Agents,
             _ if self.git_view.is_some() => Overlay::Git,
+            _ if self.graph_view.is_some() => Overlay::Graph,
             _ => Overlay::None,
         }
     }
 
     fn title_release(&mut self) -> bool {
         let Some(b) = self.pressed_button.take() else { return false };
-        let still = self.title_col().map(|c| titlebar::hit(&self.title_layout(), c, self.title_tabs()));
+        let still = self.title_col().map(|c| titlebar::hit(&self.title_layout(), c, self.window_widths()));
         if still != Some(titlebar::Hit::Button(b)) {
             return false;
         }
@@ -2428,6 +2785,7 @@ impl Win {
         let Some(next) = self.tabs[i].session.handle.snapshot() else { return };
         let title_changed = self.tabs[i].snap.as_ref().is_none_or(|s| s.title != next.title);
         self.tabs[i].snap = Some(next);
+        self.paste_when_at_prompt(i, Instant::now());
         if self.tabs[i].refresh_git() && i != self.active {
             self.recompose();
         }
@@ -2442,7 +2800,12 @@ impl Win {
                 self.tabs[i].claude.as_ref().map(|c| c.claude_session.clone()).unwrap_or_default(),
             );
             let arrived = edit_arrived(self.tabs[i].claude.as_deref(), claude.as_deref());
+            let turn_ended =
+                self.tabs[i].claude.as_ref().is_some_and(|c| c.busy) && !claude.as_ref().is_some_and(|c| c.busy);
             self.tabs[i].claude = claude;
+            if turn_ended && i == self.active {
+                self.strip_event();
+            }
             self.tabs[i].learn_claude_folder();
             self.tabs[i].log_at = None;
             self.attention_changed(i, before);
@@ -2459,7 +2822,30 @@ impl Win {
                 self.save_last();
             }
         }
+        let activity = if self.programs { self.tabs[i].session.handle.program_activity() } else { None };
+        if activity != self.tabs[i].activity {
+            self.tabs[i].activity = activity;
+            self.recompose();
+        }
+        let program = if self.programs { self.tabs[i].session.handle.program_mark() } else { None };
+        if program != self.tabs[i].program_mark {
+            let before = self.tabs[i].program_mark();
+            self.tabs[i].program_mark = program;
+            log::debug!("tab {}: program mark {:?}", i + 1, program.map(|m| (m.program.name(), m.state.word())));
+            let after = self.tabs[i].program_mark();
+            if let Some(body) = program_notice(before, after) {
+                self.program_noticed(i, body);
+            }
+            self.recompose();
+            let (track, changed) = self.tabs[i].agent_track.step(before, after);
+            self.tabs[i].agent_track = track;
+            if changed {
+                self.save_last();
+            }
+        }
         if i == self.active {
+            self.strip_follow();
+            self.panel_follow(false);
             self.select_follow();
             self.ide_sync();
             if title_changed {
@@ -2510,16 +2896,59 @@ impl Win {
                 winit::window::UserAttentionType::Informational
             };
             self.window.request_user_attention(Some(kind));
-            if self.notifications {
-                let body = if now == Attention::Ask {
-                    "Claude Code asks you something"
-                } else {
-                    "Claude Code is waiting for you"
-                };
-                notify(&self.tabs[i].name(), body);
+            if let Some(n) = crate::balloon::notice(self.notifications, self.focused, now, &self.tabs[i].name()) {
+                self.notify(&n);
             }
         }
     }
+
+    fn program_noticed(&mut self, i: usize, body: &str) {
+        if self.focused {
+            return;
+        }
+        self.window.request_user_attention(Some(winit::window::UserAttentionType::Informational));
+        if self.notifications {
+            let n = crate::balloon::Notice::of(&self.tabs[i].name(), body);
+            self.notify(&n);
+        }
+    }
+
+    #[cfg(all(unix, not(target_os = "macos")))]
+    fn notify(&self, n: &crate::balloon::Notice) {
+        notify(n);
+    }
+
+    #[cfg(windows)]
+    fn notify(&mut self, n: &crate::balloon::Notice) {
+        if let Some(t) = self.tray.as_mut() {
+            t.show(n, Instant::now());
+        }
+    }
+
+    #[cfg(not(any(windows, all(unix, not(target_os = "macos")))))]
+    fn notify(&self, n: &crate::balloon::Notice) {
+        let _ = n;
+    }
+
+    #[cfg(windows)]
+    fn balloon_tick(&mut self, now: Instant) -> Option<Instant> {
+        self.tray.as_mut().and_then(|t| t.tick(now))
+    }
+
+    #[cfg(not(windows))]
+    fn balloon_tick(&mut self, _now: Instant) -> Option<Instant> {
+        None
+    }
+
+    #[cfg(windows)]
+    fn balloon_clear(&mut self) {
+        if let Some(t) = self.tray.as_mut() {
+            t.clear();
+        }
+    }
+
+    #[cfg(not(windows))]
+    fn balloon_clear(&mut self) {}
 
     fn seen(&self) {
         let t = self.tab();
@@ -2534,6 +2963,15 @@ impl Win {
         if self.tabs.is_empty() {
             return;
         }
+        if self.settle_fold() {
+            self.relayout();
+            return;
+        }
+        self.measure_tabs();
+        self.panel_decide();
+        self.panel_prog_sync();
+        self.desk_poll();
+        self.desk_snaps();
         let (pref, split, syntax) = (self.diff_pref(), self.cfg.diff_split_cols, self.cfg.diff_syntax);
         if let Some(d) = self.diff.as_mut() {
             d.set_layout(pref, split);
@@ -2550,41 +2988,38 @@ impl Win {
         let empty = Snapshot { default_fg: fg, default_bg: bg, ..Default::default() };
         self.inline_update();
         let screen = self.tab().snap.as_ref().unwrap_or(&empty);
-        let g = ui::Greys::new(screen.default_fg, screen.default_bg, &self.theme.palette);
+        let g = ui::Greys::new(screen.default_fg, screen.default_bg, &self.theme.palette)
+            .with_colour_mark(self.program_colour);
         let names: Vec<String> = self.tabs.iter().map(Tab::name).collect();
         let bar = (self.top() > 0).then(|| {
-            let views: Vec<TabView> = names
-                .iter()
-                .zip(&self.tabs)
-                .filter(|_| !self.panes.is_split())
-                .map(|(n, t)| TabView {
-                    name: n,
-                    exited: t.exited.is_some(),
-                    attention: t.mark(),
-                    observed: t.observable,
-                    clear: self.clear_mark(t),
-                    mail: t.claude.as_ref().is_some_and(|c| c.messages.queued > 0),
-                    console_host: t.console_host,
-                    host: t.bar_host(),
-                })
-                .collect();
-            if self.integrated {
-                let title = self.title_text();
-                let max = self.window.is_maximized();
-                titlebar::row(&views, self.active, self.grid.cols as usize, g, &title, &self.buttons, self.hover, max)
+            let views: Vec<TabView> = if self.panes.is_split() {
+                vec![]
             } else {
-                ui::tab_bar(&views, self.active, self.grid.cols as usize, g)
+                names.iter().enumerate().map(|(i, n)| self.tab_view(i, n)).collect()
+            };
+            let b = ui::Bar { tabs: &views, widths: self.window_widths().to_vec(), active: self.active };
+            if self.integrated {
+                let c = titlebar::Chrome {
+                    title: &self.title_text(),
+                    buttons: &self.buttons,
+                    hover: self.hover,
+                    maximized: self.window.is_maximized(),
+                };
+                titlebar::row(&b, self.grid.cols as usize, g, &c)
+            } else {
+                ui::tab_bar(&b, self.grid.cols as usize, g)
             }
         });
         let tab = self.tab();
         let diff_key = self.keys.chord_for(Action::DiffView).map(|c| c.to_string()).unwrap_or_default();
         let docked = self.panel_cols() as usize;
+        let left = self.strip_cols() as usize;
         let status = (tab.integrated && docked == 0 && !self.panes.is_split()).then(|| {
             let gear = gear_at.is_some();
             let narrow = self.sidebar_narrow();
             ui::status_row_gear(
                 tab.claude.as_deref(),
-                self.grid.cols as usize,
+                (self.grid.cols as usize).saturating_sub(left),
                 g,
                 &diff_key,
                 self.saving_mode,
@@ -2601,35 +3036,44 @@ impl Win {
             rows
         });
         let agent_rows = match (&self.lesson_view, &self.agent_view) {
+            _ if self.transfers.view.is_some() => self
+                .transfers
+                .view
+                .as_ref()
+                .map(|v| (v.draw((self.grid.cols as usize).saturating_sub(docked), area, g), None)),
             _ if self.fleet_view.is_some() => self
                 .fleet_view
                 .as_ref()
-                .map(|v| (v.draw((self.grid.cols as usize).saturating_sub(docked), area, g), None)),
+                .map(|v| (v.draw((self.grid.cols as usize).saturating_sub(docked + left), area, g), None)),
             _ if self.proc_view.is_some() => self
                 .proc_view
                 .as_ref()
-                .map(|v| (v.draw((self.grid.cols as usize).saturating_sub(docked), area, g), None)),
+                .map(|v| (v.draw((self.grid.cols as usize).saturating_sub(docked + left), area, g), None)),
             _ if self.conn_view.is_some() => self
                 .conn_view
                 .as_ref()
-                .map(|v| (v.draw((self.grid.cols as usize).saturating_sub(docked), area, g), None)),
+                .map(|v| (v.draw((self.grid.cols as usize).saturating_sub(docked + left), area, g), None)),
             _ if self.host_view.is_some() => self
                 .host_view
                 .as_ref()
-                .map(|v| (v.draw((self.grid.cols as usize).saturating_sub(docked), area, g), None)),
+                .map(|v| (v.draw((self.grid.cols as usize).saturating_sub(docked + left), area, g), None)),
             _ if self.session_view.is_some() => self
                 .session_view
                 .as_ref()
-                .map(|v| (v.draw((self.grid.cols as usize).saturating_sub(docked), area, g), None)),
-            (Some(v), _) => Some((v.draw((self.grid.cols as usize).saturating_sub(docked), area, g), None)),
+                .map(|v| (v.draw((self.grid.cols as usize).saturating_sub(docked + left), area, g), None)),
+            (Some(v), _) => Some((v.draw((self.grid.cols as usize).saturating_sub(docked + left), area, g), None)),
             (None, Some(v)) => {
-                let w = (self.grid.cols as usize).saturating_sub(docked);
+                let w = (self.grid.cols as usize).saturating_sub(docked + left);
                 Some((v.draw(w, area, g, now_ms()), None))
             }
-            (None, None) => self
-                .git_view
-                .as_ref()
-                .map(|v| (v.draw((self.grid.cols as usize).saturating_sub(docked), area, g), None)),
+            (None, None) => {
+                let w = (self.grid.cols as usize).saturating_sub(docked + left);
+                match (&self.git_view, &self.graph_view) {
+                    (Some(v), _) => Some((v.draw(w, area, g), None)),
+                    (None, Some(v)) => Some((self.graph_rows(v, w, area, g), None)),
+                    (None, None) => None,
+                }
+            }
         };
         let settings = settings.or(agent_rows);
         let remote_line = self.remote_line();
@@ -2663,6 +3107,7 @@ impl Win {
             panes: pane_areas,
             seps,
             outline,
+            strip: self.strip_draw(g),
         }
         .build();
         self.inline_paint(&mut next);
@@ -2754,17 +3199,24 @@ impl Win {
     }
 
     fn mouse_event(&self, action: MouseAction, button: Option<MouseButton>) {
+        let Some(handle) = self.tab().input_handle() else { return };
         let Some((x, y)) = self.pane_px() else { return };
         let mut m = MouseInput::at_pixel(action, button, x, y);
         m.mods = input::mods(self.mods);
         m.any_pressed = !self.held.is_empty();
-        self.handle().mouse(Origin::Human, m);
+        handle.mouse(Origin::Human, m);
     }
 
     fn keyboard(&mut self, ev: &KeyEvent) {
-        if input::ime_owns_key(self.preedit.is_some(), ev.state == ElementState::Pressed, ev.text.is_some(), self.mods)
-        {
-            log::debug!("key held back for the IME composition");
+        let taken = input::ime_took(&ev.logical_key);
+        if input::ime_owns_key(
+            self.preedit.is_some(),
+            ev.state == ElementState::Pressed,
+            ev.text.is_some(),
+            taken,
+            self.mods,
+        ) {
+            log::debug!("key held back for the IME (taken by it: {taken})");
             return;
         }
         let code = match ev.physical_key {
@@ -2815,7 +3267,9 @@ impl Win {
             }
             let action = self.keys.action(&chord);
             if action.is_none() && (self.over_terminal() || self.sidebar_keys()) {
-                let taken = if self.fleet_view.is_some() {
+                let taken = if self.transfers.view.is_some() {
+                    self.transfer_key(&chord, input::palette_text(ev.text.as_deref()))
+                } else if self.fleet_view.is_some() {
                     self.fleet_key(&chord)
                 } else if self.proc_view.is_some() {
                     self.proc_key(&chord)
@@ -2831,6 +3285,8 @@ impl Win {
                     self.agent_key(&chord)
                 } else if self.git_view.is_some() {
                     self.git_key(&chord, input::palette_text(ev.text.as_deref()))
+                } else if self.graph_view.is_some() {
+                    self.graph_key(&chord)
                 } else {
                     self.sidebar_key(&chord)
                 };
@@ -2984,6 +3440,12 @@ impl Win {
         if ev.state == ElementState::Pressed && self.cfg.selection_clear_on_typing && !input::is_modifier(code) {
             self.clear_selection();
         }
+        if self.desk_raw_key(&raw) {
+            return;
+        }
+        if self.view_blocks(ev.state == ElementState::Pressed && !input::is_modifier(code)) {
+            return;
+        }
         log_key(&k);
         self.handle().key(Origin::Human, k);
     }
@@ -3011,6 +3473,7 @@ impl Win {
                         }
                         self.recompose();
                     }
+                    Some(Pick::View(i)) => self.panel_pick(i),
                     Some(Pick::Agent(i)) => {
                         if let Some(&t) = self.agent_pick.get(i) {
                             if t < self.tabs.len() {
@@ -3021,10 +3484,10 @@ impl Win {
                     }
                     Some(Pick::Dispatch(i)) => {
                         let note = match self.dispatch_pick.get(i).cloned() {
-                            Some(h) if crate::dispatchstate::update(|s| s.lift(&h)) => {
-                                format!("dispatch to {} is on again", crate::hosts::short(&h))
+                            Some(h) => {
+                                let saved = crate::dispatchstate::change(|s| s.lift(&h));
+                                crate::dispatchstate::lift_note(crate::hosts::short(&h), &saved)
                             }
-                            Some(h) => format!("{}: no mark to lift", crate::hosts::short(&h)),
                             None => "no host chosen".to_string(),
                         };
                         self.recompose();
@@ -3083,12 +3546,9 @@ impl Win {
                     }
                     Some(Pick::HostTask(host, title)) => {
                         self.recompose();
-                        let me = std::env::current_exe()
-                            .map(|p| p.to_string_lossy().into_owned())
-                            .unwrap_or_else(|_| "haetty".into());
                         let args = ["task", "new", "--host", host.as_str(), "--title", title.as_str()];
                         let spec = TabSpec {
-                            program: me,
+                            program: crate::asks::tab_program(),
                             args: args.iter().map(|a| a.to_string()).collect(),
                             ..TabSpec::default()
                         };
@@ -3209,8 +3669,17 @@ impl Win {
                     p.query.push_str(&text);
                     p.selected = 0;
                     self.recompose();
-                } else if self.git_text(&text) || self.diff_keys() || self.sidebar_keys() {
-                } else if !text.is_empty() && self.tab().exited.is_none() && !self.focused_empty() {
+                } else if self.transfer_text(&text)
+                    || self.git_text(&text)
+                    || self.diff_keys()
+                    || self.sidebar_keys()
+                    || self.desk_commit(&text)
+                {
+                } else if !text.is_empty()
+                    && self.tab().exited.is_none()
+                    && !self.focused_empty()
+                    && !self.view_blocks(true)
+                {
                     self.handle().key(Origin::Human, KeyInput::press(Key::Unidentified).with_text(text));
                 }
             }
@@ -3241,20 +3710,47 @@ impl Win {
         if self.dirty.len() != snap.rows as usize {
             self.dirty = vec![true; snap.rows as usize];
         }
-        let scene = Scene {
-            snap,
-            dirty: &self.dirty,
-            full: self.full,
-            focused: self.focused,
-            preedit: self.preedit.as_ref(),
-            hover_link: self.link_hover.as_deref(),
-        };
+        let places = self.desk_places();
+        let placed: Vec<app_desktop::Placed> = places
+            .iter()
+            .filter_map(|(i, rect)| {
+                let d = self.tabs[*i].desktop.as_ref()?;
+                Some(app_desktop::Placed {
+                    desk: d.handle.as_ref()?,
+                    rect: *rect,
+                    dirty: d.dirty(),
+                    full: d.full() || !d.shown(),
+                })
+            })
+            .collect();
+        let drawn: Vec<usize> = places.iter().map(|(i, _)| *i).collect();
         let t0 = Instant::now();
-        if let Err(e) = self.renderer.render(&scene) {
-            log::error!("render: {e}");
-        }
+        app_desktop::nest(&placed, vec![], &mut |images| {
+            let scene = Scene {
+                snap,
+                dirty: &self.dirty,
+                full: self.full,
+                focused: self.focused,
+                preedit: self.preedit.as_ref(),
+                hover_link: self.link_hover.as_deref(),
+                images,
+            };
+            if let Err(e) = self.renderer.render(&scene) {
+                log::error!("render: {e}");
+            }
+        });
+        drop(placed);
+        let shown_seq = snap.seq;
+        self.desk_after_draw(&drawn);
         let took = t0.elapsed();
         log::trace!("frame drawn in {} us (full {})", took.as_micros(), self.full);
+        if let Some((at, _)) = self.key_at.filter(|(_, seq)| shown_seq > *seq) {
+            self.key_at = None;
+            let us = at.elapsed().as_micros();
+            if us < 1_000_000 {
+                log::trace!("key to present {us} us");
+            }
+        }
         if took > Duration::from_millis(16)
             && self.last_slow_draw.is_none_or(|t| t.elapsed() >= Duration::from_secs(10))
         {
@@ -3277,6 +3773,7 @@ impl Win {
         self.size = size;
         self.full = true;
         self.ime_at = None;
+        self.panel_prog_window();
         if size.width == 0 || size.height == 0 {
             return;
         }
@@ -3301,31 +3798,75 @@ impl Win {
         if self.pending_close.as_ref().is_some_and(|(_, t)| now.duration_since(*t) >= CONFIRM) {
             self.pending_close = None;
         }
-        if self.hint.as_ref().is_some_and(|(_, t)| now.duration_since(*t) >= CONFIRM) && !self.daemon_lost {
-            self.hint = None;
+        let ended = self.end_tick(now);
+        let unended = self.windows.unended.is_some();
+        let over = self.hint.as_ref().is_some_and(|(_, t)| now.duration_since(*t) >= CONFIRM) && !self.hint_stays();
+        if over || (unended && self.hint.is_none()) {
+            self.hint = self.windows.unended.as_ref().map(|u| (u.hint.to_string(), now));
             self.recompose();
         }
         let relayout = self.settle_relayout(now);
+        let geometry = self.geometry_tick(now);
         let update = self.update_tick(now);
         let sidebar = if self.daemon_lost { None } else { self.sidebar_tick(now) };
         let dock = if self.daemon_lost { None } else { self.dock_tick(now) };
         let procs = if self.daemon_lost { None } else { self.procs_tick(now) };
         let fleet = if self.daemon_lost { None } else { self.fleet_tick(now) };
         let beat = if self.daemon_lost { None } else { self.fleet_beat(now) };
-        let hint = self.hint.as_ref().filter(|_| !self.daemon_lost).map(|(_, t)| *t + CONFIRM);
+        let paste = if self.daemon_lost { None } else { self.paste_tick(now) };
+        let hint = self.hint.as_ref().filter(|_| !self.hint_stays()).map(|(_, t)| *t + CONFIRM);
         let select = self.select_tick(now);
         let links = self.links_tick(now);
-        [hint, relayout, update, sidebar, dock, procs, fleet, beat, select, links].into_iter().flatten().min()
+        let balloon = self.balloon_tick(now);
+        let desk = self.desk_tick(now);
+        let strip = if self.daemon_lost { None } else { self.strip_tick(now) };
+        [
+            paste, hint, ended, relayout, geometry, update, sidebar, dock, procs, fleet, beat, select, links, strip,
+            balloon, desk,
+        ]
+        .into_iter()
+        .flatten()
+        .min()
     }
 }
 
-fn attach_on(
+fn visible_kind(
+    kind: Option<&crate::fgproc::ClaudeKind>,
+    exited: Option<Option<u32>>,
+    reporting: bool,
+    plain: bool,
+) -> Option<&crate::fgproc::ClaudeKind> {
+    running_only(exited, kind).filter(|_| !reporting && !plain)
+}
+
+fn running_only<T>(exited: Option<Option<u32>>, of: Option<T>) -> Option<T> {
+    of.filter(|_| exited.is_none())
+}
+
+fn attach_remote_on(
     client: &Client,
     id: &str,
     key: String,
     proxy: &EventLoopProxy<UserEvent>,
 ) -> Result<RemoteSession, String> {
-    let session = client.attach(id, None).map_err(|e| format!("attach: {e}"))?;
+    forward_events(attach_remote(client, id)?, key, proxy)
+}
+
+fn attach_local(client: &Client, id: &str) -> Result<RemoteSession, String> {
+    let live = client.list_sessions().unwrap_or_default();
+    let pid = live.iter().find(|s| s.id == id).and_then(|s| s.pid);
+    client.attach(id, pid).map_err(|e| format!("attach: {e}"))
+}
+
+fn attach_remote(client: &Client, id: &str) -> Result<RemoteSession, String> {
+    client.attach(id, None).map_err(|e| format!("attach: {e}"))
+}
+
+fn forward_events(
+    session: RemoteSession,
+    key: String,
+    proxy: &EventLoopProxy<UserEvent>,
+) -> Result<RemoteSession, String> {
     let events = session.events.clone();
     let proxy = proxy.clone();
     std::thread::Builder::new()
@@ -3360,37 +3901,58 @@ pub(crate) fn now_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
 
-fn notify(tab: &str, body: &str) {
-    #[cfg(all(unix, not(target_os = "macos")))]
-    {
-        let r = std::process::Command::new("notify-send")
-            .args(["--app-name", &haetty_proto::product::display_name(), "--expire-time", "8000"])
-            .arg(format!("{} — {tab}", haetty_proto::product::display_name()))
-            .arg(body)
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .spawn();
-        match r {
-            Ok(mut c) => {
-                std::thread::spawn(move || c.wait());
-            }
-            Err(e) => log::debug!("notify-send: {e}"),
+fn program_notice(
+    before: Option<haetty_proto::wire::ProgramMark>,
+    after: Option<haetty_proto::wire::ProgramMark>,
+) -> Option<&'static str> {
+    use haetty_proto::wire::{ProgramKind, ProgramState};
+    let after = after.filter(|m| m.program == ProgramKind::Agy)?;
+    let was_working = before.is_some_and(|m| m.program == ProgramKind::Agy && m.state == ProgramState::Working);
+    let ended = matches!(after.state, ProgramState::Done | ProgramState::Waiting | ProgramState::Error);
+    (was_working && ended).then_some("agy is waiting for you")
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn notify(n: &crate::balloon::Notice) {
+    let r = std::process::Command::new("notify-send")
+        .args(["--app-name", &haetty_proto::product::display_name(), "--expire-time", "8000"])
+        .arg(&n.title)
+        .arg(&n.body)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn();
+    match r {
+        Ok(mut c) => {
+            std::thread::spawn(move || c.wait());
         }
+        Err(e) => log::debug!("notify-send: {e}"),
     }
-    #[cfg(not(all(unix, not(target_os = "macos"))))]
-    let _ = (tab, body);
 }
 
 pub(crate) struct UiState {
     pub shown: bool,
     pub width: Option<u16>,
     pub folded: Vec<crate::sidebar::Section>,
+    pub strip_shown: bool,
+    pub strip: crate::outer_layout::StripWidths,
+    pub panel: Vec<(String, String)>,
 }
 
 pub(crate) fn load_ui_state() -> UiState {
     let text = std::fs::read_to_string(haetty_proto::paths::state_dir().join("ui")).unwrap_or_default();
-    let mut st = UiState { shown: true, width: None, folded: vec![] };
+    parse_ui_state(&text)
+}
+
+fn parse_ui_state(text: &str) -> UiState {
+    let mut st = UiState {
+        shown: true,
+        width: None,
+        folded: vec![],
+        strip_shown: true,
+        strip: crate::outer_layout::StripWidths::default(),
+        panel: vec![],
+    };
     for line in text.lines() {
         match line.split_once('=').map(|(k, v)| (k.trim(), v.trim())) {
             Some(("sidebar", v)) => st.shown = v != "hidden",
@@ -3398,6 +3960,25 @@ pub(crate) fn load_ui_state() -> UiState {
             Some(("sidebar-folded", v)) => {
                 st.folded = v.split(',').filter_map(crate::sidebar::Section::parse).collect()
             }
+            Some(("git-strip", v)) => st.strip_shown = v != "hidden",
+            Some(("git-strip-width", v)) => {
+                if let Ok(w) = v.parse::<u16>() {
+                    st.strip.narrow = crate::outer_layout::strip_narrow_width(w);
+                }
+            }
+            Some(("git-strip-wide-width", v)) => {
+                if let Ok(w) = v.parse::<u16>() {
+                    st.strip.wide = crate::outer_layout::strip_wide_width(w);
+                }
+            }
+            Some(("git-strip-select", v)) => st.strip.wide_on = v == "wide",
+            Some((
+                k @ (crate::panelview::UI_VIEW_KEY
+                | crate::panelview::UI_ROWS_KEY
+                | crate::panelview::UI_FOLD_KEY
+                | crate::panelview::UI_CONFIRMED_KEY),
+                v,
+            )) => st.panel.push((k.to_string(), v.to_string())),
             _ => {}
         }
     }
@@ -3407,6 +3988,12 @@ pub(crate) fn load_ui_state() -> UiState {
 fn save_ui_state(st: &UiState) {
     let dir = haetty_proto::paths::state_dir();
     let _ = std::fs::create_dir_all(&dir);
+    if let Err(e) = std::fs::write(dir.join("ui"), ui_state_text(st)) {
+        log::warn!("ui state: {e}");
+    }
+}
+
+fn ui_state_text(st: &UiState) -> String {
     let folded: Vec<&str> = st.folded.iter().map(|s| s.name()).collect();
     let mut text = format!(
         "# haetty window state\nsidebar = {}\nsidebar-folded = {}\n",
@@ -3416,9 +4003,23 @@ fn save_ui_state(st: &UiState) {
     if let Some(w) = st.width {
         text.push_str(&format!("sidebar-width = {w}\n"));
     }
-    if let Err(e) = std::fs::write(dir.join("ui"), text) {
-        log::warn!("ui state: {e}");
+    let base = crate::outer_layout::StripWidths::default();
+    if !st.strip_shown {
+        text.push_str("git-strip = hidden\n");
     }
+    if st.strip.narrow != base.narrow {
+        text.push_str(&format!("git-strip-width = {}\n", st.strip.narrow));
+    }
+    if st.strip.wide != base.wide {
+        text.push_str(&format!("git-strip-wide-width = {}\n", st.strip.wide));
+    }
+    if st.strip.wide_on {
+        text.push_str("git-strip-select = wide\n");
+    }
+    for (k, v) in &st.panel {
+        text.push_str(&format!("{k} = {v}\n"));
+    }
+    text
 }
 
 pub(crate) use haetty_proto::paths::osc7_folder as osc7_path;
@@ -3461,15 +4062,29 @@ impl ApplicationHandler<UserEvent> for App {
 
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
         let Some(win) = self.win.as_mut() else { return };
+        let mut next = None;
+        if win.quit.is_none() {
+            next = win.tick();
+        }
         if let Some(code) = win.quit.take() {
+            win.end_before_close();
+            win.window_quits();
+            win.panel_prog_end(crate::panelview::Situation::Quit);
             self.exit_code = code;
+            win.transfers_end();
             el.exit();
             return;
         }
-        el.set_control_flow(match win.tick() {
+        el.set_control_flow(match next {
             Some(t) => ControlFlow::WaitUntil(t),
             None => ControlFlow::Wait,
         });
+    }
+
+    fn exiting(&mut self, _el: &ActiveEventLoop) {
+        if let Some(win) = &self.win {
+            win.window.set_visible(false);
+        }
     }
 
     fn user_event(&mut self, _el: &ActiveEventLoop, ev: UserEvent) {
@@ -3485,8 +4100,12 @@ impl ApplicationHandler<UserEvent> for App {
                 win.sidebar_event(e);
                 return;
             }
-            UserEvent::Copied { to, text, cut } => {
-                win.put(to, text.0, cut);
+            UserEvent::NotCopied(why) => {
+                win.show_hint(why);
+                return;
+            }
+            UserEvent::Copied { to, text, hint } => {
+                win.put(to, text.0, hint);
                 return;
             }
             UserEvent::Link(host, gen, r) => {
@@ -3501,12 +4120,46 @@ impl ApplicationHandler<UserEvent> for App {
                 win.answered(host, *a);
                 return;
             }
+            UserEvent::TabOpened => {
+                app_remote::OPENINGS.take().into_iter().for_each(|o| win.tab_opened(o));
+                return;
+            }
+            UserEvent::SessionLog(at, log) => {
+                win.log_got(at, log);
+                return;
+            }
             UserEvent::HostSessions(host, list) => {
                 win.host_sessions_got(host, list);
                 return;
             }
             UserEvent::Git(ev) => {
                 win.git_event(ev);
+                return;
+            }
+            UserEvent::Transfer(ev) => {
+                win.transfer_event(ev);
+                return;
+            }
+            UserEvent::Desktop => {
+                if win.desk_poll() {
+                    win.recompose();
+                }
+                return;
+            }
+            UserEvent::Strip(read) => {
+                win.strip_got(read);
+                return;
+            }
+            UserEvent::Panel(read) => {
+                win.panel_got(read);
+                return;
+            }
+            UserEvent::PanelFile(read) => {
+                win.panel_file_got(read);
+                return;
+            }
+            UserEvent::PanelProg(run, ev) => {
+                win.panel_prog_got(run, ev);
                 return;
             }
         };
@@ -3530,6 +4183,7 @@ impl ApplicationHandler<UserEvent> for App {
                             win.client.daemon_pid
                         );
                         win.save_last();
+                        win.mark_ended();
                         win.daemon_lost = true;
                     }
                     win.tabs[i].exited = Some(None);
@@ -3567,7 +4221,9 @@ impl ApplicationHandler<UserEvent> for App {
                 win.clipboard.set(text);
             }
             SessionEvent::ProgramStatus(p) => {
-                win.tabs[i].program_status = Some(p);
+                if win.program_status {
+                    win.tabs[i].program_status = Some(p);
+                }
                 log::debug!("tab {} ({sid}): program status {}, mark {:?}", i + 1, p.state.name(), win.tabs[i].mark());
                 win.recompose();
             }
@@ -3600,8 +4256,15 @@ impl ApplicationHandler<UserEvent> for App {
                 }
                 win.gear_away(true);
             }
+            WindowEvent::DroppedFile(path) => win.transfer_dropped(path),
+            WindowEvent::HoveredFile(_) => win.transfer_hovered(false),
+            WindowEvent::HoveredFileCancelled => win.transfer_hovered(true),
             WindowEvent::RedrawRequested => win.draw(),
-            WindowEvent::Resized(size) => win.resized(size),
+            WindowEvent::Resized(size) => {
+                win.resized(size);
+                win.geometry_changed();
+            }
+            WindowEvent::Moved(_) => win.geometry_changed(),
             WindowEvent::ScaleFactorChanged { scale_factor, mut inner_size_writer } => {
                 let px = (win.cfg.font_size * 96.0 / 72.0 * scale_factor) as f32;
                 win.renderer.set_font_px(px);
@@ -3623,32 +4286,56 @@ impl ApplicationHandler<UserEvent> for App {
                     win.grid = GridSize::new(0, 0);
                     win.resized(size);
                 }
+                win.geometry_changed();
             }
             WindowEvent::ModifiersChanged(m) => win.mods = m.state(),
-            WindowEvent::KeyboardInput { event, is_synthetic: false, .. } => win.keyboard(&event),
+            WindowEvent::KeyboardInput { event, is_synthetic: false, .. } => {
+                if event.state == ElementState::Pressed && event.text.is_some() {
+                    win.key_at = win.composed.as_ref().map(|s| (Instant::now(), s.seq));
+                }
+                win.keyboard(&event)
+            }
             WindowEvent::Ime(ime) => win.ime(ime),
             WindowEvent::CursorMoved { position, .. } => {
                 win.mouse = position;
                 win.title_hover();
-                if win.drag_motion() {
+                let resizing = win.tab_resize_motion();
+                if !resizing && win.drag_motion() {
+                    return;
+                }
+                win.update_cursor();
+                if resizing {
                     return;
                 }
                 win.update_link_hover();
                 win.gear_pointer();
-                if !win.select_motion() && win.mouse_tracking() {
+                win.desk_moved();
+                if !win.strip_motion() && !win.panel_motion() && !win.select_motion() && win.mouse_tracking() {
                     win.mouse_event(MouseAction::Motion, win.held.first().copied());
                 }
             }
             WindowEvent::MouseInput { state, button, .. } => {
+                if win.desk_button(button, state) {
+                    return;
+                }
                 let Some(b) = input::mouse_button(button) else { return };
                 let action = match state {
                     ElementState::Pressed => {
                         win.forget_eaten();
+                        if win.tab_resizing() || (b == MouseButton::Left && win.tab_resize_press()) {
+                            return;
+                        }
                         if b == MouseButton::Left && win.title_press() {
                             return;
                         }
                         if b == MouseButton::Left && win.gear_click() {
                             win.gear_press = true;
+                            return;
+                        }
+                        if win.strip_press(b) {
+                            return;
+                        }
+                        if win.panel_press(b) {
                             return;
                         }
                         if win.settings_panel.is_some() {
@@ -3696,16 +4383,18 @@ impl ApplicationHandler<UserEvent> for App {
                         if win.drag_release(b) {
                             return;
                         }
-                        if win.release_eaten(b) {
+                        if win.release_eaten(b) || win.strip_release() || win.panel_release() {
                             return;
                         }
                         let armed = Armed {
                             title_button: win.pressed_button.is_some(),
+                            tab_resize: win.tab_resizing(),
                             link: win.link_press,
                             gear: win.gear_press,
                             sidebar: win.sidebar_press,
                             dragging: win.sel.as_ref().is_some_and(|s| s.dragging),
                             middle_selection: win.sel_middle,
+                            program_held: win.held.contains(&b),
                         };
                         let route = release(b, armed, win.overlay());
                         if b == MouseButton::Left {
@@ -3720,6 +4409,11 @@ impl ApplicationHandler<UserEvent> for App {
                                 }
                                 return;
                             }
+                            Release::TabResize => {
+                                win.tab_resize_end();
+                                return;
+                            }
+                            Release::DuringResize => return,
                             Release::Link | Release::Gear | Release::Sidebar => return,
                             Release::Selection => {
                                 win.select_release();
@@ -3744,13 +4438,20 @@ impl ApplicationHandler<UserEvent> for App {
                 }
             }
             WindowEvent::MouseWheel { delta, .. } => {
+                if win.desk_wheel(delta) {
+                    return;
+                }
                 let n = win.wheel.notches(delta, win.layout.cell.height);
                 if n != 0 {
-                    if win.pointer().1 < win.top() {
+                    let (wheel_col, wheel_row) = win.pointer();
+                    if wheel_row < win.top() || wheel_col < win.strip_cols() {
                         return;
                     }
                     if win.settings_panel.is_some() {
                         win.settings_wheel(n);
+                        return;
+                    }
+                    if win.graph_wheel(n) || win.panel_wheel(n) {
                         return;
                     }
                     if win.wheel_to_diff() {
@@ -3772,24 +4473,38 @@ impl ApplicationHandler<UserEvent> for App {
             WindowEvent::Focused(f) => {
                 log::debug!("focused {f}");
                 win.focused = f;
+                win.panel_prog_window();
                 if !f {
                     win.forget_eaten();
                     win.drag_cancel();
+                    if win.tab_resizing() {
+                        win.tab_resize_end();
+                    }
                 }
+                win.desk_input_sync();
                 if !win.focused_empty() {
                     win.handle().focus(f);
                 }
                 if f {
+                    win.balloon_clear();
                     win.seen();
                     win.reload_config(false);
+                    win.strip_event();
+                    win.panel_follow(true);
+                    win.panel_text_trigger(crate::paneltext::Trigger::Focus);
                 }
                 win.mark_cursor_row();
                 win.full = true;
                 win.redraw();
             }
-            WindowEvent::Occluded(false) => {
-                win.full = true;
-                win.redraw();
+            WindowEvent::Occluded(hidden) => {
+                log::debug!("occluded {hidden}");
+                win.occluded = hidden;
+                win.panel_prog_window();
+                if !hidden {
+                    win.full = true;
+                    win.redraw();
+                }
             }
             _ => {}
         }
@@ -3797,8 +4512,10 @@ impl ApplicationHandler<UserEvent> for App {
             if let Some(previous) = win.restart_req.take() {
                 let form = win.updater.form.clone();
                 let daemon = win.client.daemon_pid;
+                let (wait, ending) = win.restart_plan(previous.is_some());
+                win.mark_ended();
                 close_window(win, el);
-                self.restart = Some((form, previous, daemon));
+                self.restart = Some(crate::updater::Restart { form, previous, daemon, wait, ending });
             }
         }
     }
@@ -3824,14 +4541,19 @@ fn log_ime(ime: &Ime) {
     }
 }
 
+pub fn end_openings() {
+    app_remote::OPENINGS.end(app_remote::OPENING_END);
+}
+
 fn close_window(win: &mut Win, el: &ActiveEventLoop) {
     win.log_memory();
+    win.end_before_close();
     win.save_last();
     win.fleet_exit();
+    win.transfers_end();
+    win.panel_prog_end(crate::panelview::Situation::WindowClosed);
     win.shutting_down = true;
-    while !win.tabs.is_empty() {
-        win.close_tab(win.tabs.len() - 1);
-    }
+    win.close_all_tabs();
     el.exit()
 }
 
@@ -3959,11 +4681,118 @@ fn diff_key(
 #[cfg(test)]
 mod tests {
     #[test]
+    fn a_claude_in_a_tab_made_without_integration_gets_no_note_and_no_mark() {
+        use super::visible_kind;
+        use crate::fgproc::ClaudeKind;
+        for k in [ClaudeKind::Outside, ClaudeKind::Integrated, ClaudeKind::Bare("mcp".into())] {
+            assert_eq!(visible_kind(Some(&k), None, false, false), Some(&k), "an ordinary shell tab");
+            assert_eq!(visible_kind(Some(&k), None, false, true), None, "a plain tab: the proxy was never in its PATH");
+            assert_eq!(visible_kind(Some(&k), None, true, false), None, "claude's own reports win");
+            assert_eq!(visible_kind(Some(&k), Some(Some(0)), false, false), None, "an ended tab");
+        }
+        assert_eq!(visible_kind(None, None, false, false), None);
+    }
+
+    #[test]
+    fn an_ended_tab_has_no_process_to_look_at_and_keeps_no_claude_mark() {
+        use super::running_only;
+        assert_eq!(running_only(None, Some(4242)), Some(4242), "a running shell");
+        for ended in [None, Some(0), Some(1)] {
+            assert_eq!(running_only(Some(ended), Some(4242)), None, "the id may be another program's by now");
+            assert_eq!(running_only(Some(ended), Some(true)), None, "what the last look saw ended with the tab");
+        }
+    }
+
+    #[test]
+    fn a_local_tab_knows_its_shells_process_and_a_remote_one_does_not() {
+        use haetty_proto::paths::Endpoint;
+        use haetty_proto::wire::CreateSpec;
+        use haetty_proto::{Client, Role};
+        use std::time::Duration;
+        let dir = haetty_testkit::run_dir("tabpid");
+        let endpoint = Endpoint(haetty_testkit::platform::endpoint_path(&dir));
+        drop(haetty_daemon::spawn(haetty_daemon::Config {
+            endpoint: endpoint.clone(),
+            state_dir: dir.join("state"),
+            run_dir: dir.join("rt"),
+            idle_exit: None,
+            health_every: haetty_daemon::HEALTH_EVERY,
+        }));
+        let client = haetty_testkit::wait_for("the daemon", Duration::from_secs(10), || {
+            Client::connect(&endpoint, Role::Control, "test").ok()
+        });
+        let shell = CreateSpec {
+            program: haetty_testkit::platform::os("/bin/sh", "cmd.exe").into(),
+            args: vec![],
+            cwd: None,
+            env: vec![],
+            size: haetty_core::GridSize::new(80, 24).into(),
+            scrollback_limit: 100_000,
+            default_fg: [208, 208, 208],
+            default_bg: [16, 16, 16],
+            palette: vec![],
+            cursor_color: None,
+            claude_integration: false,
+            shell_integration: false,
+            ide_integration: false,
+            engine: String::new(),
+            program_status: false,
+        };
+        let ids = [client.create(shell.clone()).unwrap(), client.create(shell).unwrap()];
+        let live = client.list_sessions().unwrap();
+        for id in &ids {
+            let known = live.iter().find(|s| s.id == *id).and_then(|s| s.pid);
+            assert!(known.is_some(), "the daemon knows the shell's process");
+            let remote = super::attach_remote(&client, id).unwrap();
+            assert_eq!(remote.handle.pid(), None, "a process id of another machine is not looked up on this one");
+            let local = super::attach_local(&client, id).unwrap();
+            assert_eq!(local.handle.pid(), known, "the sidebar looks for a claude at this process");
+        }
+        for id in &ids {
+            client.close(id).unwrap();
+        }
+    }
+
+    #[test]
+    fn only_an_agy_turn_that_ends_gives_the_agy_notice() {
+        use super::program_notice;
+        use haetty_proto::wire::{ProgramKind, ProgramMark, ProgramSource, ProgramState};
+        let mark = |program, state| Some(ProgramMark { program, state, source: ProgramSource::Hooks, since_ms: 1 });
+        let working = mark(ProgramKind::Agy, ProgramState::Working);
+        for end in [ProgramState::Done, ProgramState::Waiting, ProgramState::Error] {
+            assert_eq!(program_notice(working, mark(ProgramKind::Agy, end)), Some("agy is waiting for you"), "{end:?}");
+        }
+        assert_eq!(program_notice(None, mark(ProgramKind::Agy, ProgramState::Waiting)), None, "a start is no turn end");
+        assert_eq!(program_notice(working, mark(ProgramKind::Agy, ProgramState::Working)), None);
+        assert_eq!(program_notice(working, None), None, "a cleared mark gives no notice");
+        let codex = mark(ProgramKind::Codex, ProgramState::Working);
+        assert_eq!(program_notice(codex, mark(ProgramKind::Codex, ProgramState::Done)), None, "Codex: not approved");
+        let oc = mark(ProgramKind::OpenCode, ProgramState::Working);
+        assert_eq!(program_notice(oc, mark(ProgramKind::OpenCode, ProgramState::Done)), None, "OpenCode: not approved");
+        assert_eq!(program_notice(codex, mark(ProgramKind::Agy, ProgramState::Done)), None, "another program's turn");
+    }
+
+    #[test]
     fn closing_ends_a_local_session_and_only_detaches_a_remote_one() {
         use super::{close_ends_session, detached_hint};
         assert!(close_ends_session(false));
         assert!(!close_ends_session(true));
         assert_eq!(detached_hint("pauli"), "detached · still runs on pauli");
+    }
+
+    #[test]
+    fn end_session_on_host_leaves_a_view_tab_and_its_session_alone() {
+        use super::ends_on_host;
+        assert!(ends_on_host(true, false));
+        assert!(!ends_on_host(true, true));
+        assert!(!ends_on_host(false, false));
+    }
+
+    #[test]
+    fn a_window_close_lays_out_no_tab_between_the_detaches() {
+        use super::lays_out_after_close;
+        assert!(lays_out_after_close(false));
+        assert!(!lays_out_after_close(true));
     }
 
     #[test]
@@ -3973,6 +4802,45 @@ mod tests {
         assert!(!close_asks_again(false, false));
         assert!(!close_asks_again(true, true));
         assert!(!close_asks_again(false, true));
+    }
+
+    #[test]
+    fn the_strip_state_is_kept_in_the_ui_file_and_a_file_without_it_stays_as_it_was() {
+        use super::{parse_ui_state, ui_state_text};
+        use crate::outer_layout::StripWidths;
+        let plain = parse_ui_state("sidebar = shown\nsidebar-folded = \n");
+        assert!(plain.strip_shown && plain.strip == StripWidths::default());
+        assert_eq!(
+            ui_state_text(&plain),
+            "# haetty window state\nsidebar = shown\nsidebar-folded = \n",
+            "nothing of the strip is written while it is as the defaults say"
+        );
+        let mut st = parse_ui_state("");
+        st.strip_shown = false;
+        st.strip.drag_to(26);
+        st.strip.drag_to(15);
+        st.strip.select_wide();
+        let text = ui_state_text(&st);
+        assert!(text.contains("git-strip = hidden\n"), "{text}");
+        assert!(text.contains("git-strip-width = 15\n") && text.contains("git-strip-wide-width = 26\n"), "{text}");
+        assert!(text.contains("git-strip-select = wide\n"), "{text}");
+        let back = parse_ui_state(&text);
+        assert_eq!((back.strip_shown, back.strip), (false, st.strip));
+        let wild = parse_ui_state("git-strip-width = 2\ngit-strip-wide-width = 900\ngit-strip-select = narrow\n");
+        assert_eq!(wild.strip, StripWidths { narrow: 8, wide: 60, wide_on: false });
+        let junk = parse_ui_state("git-strip-width = x\ngit-strip-wide-width = \n");
+        assert_eq!(junk.strip, StripWidths::default());
+    }
+
+    #[test]
+    fn the_confirmed_commands_are_kept_in_the_ui_file_as_hashes_and_read_back() {
+        use super::{parse_ui_state, ui_state_text};
+        let hash = "a".repeat(64);
+        let st = parse_ui_state(&format!("sidebar-panel-confirmed = {hash}\nsidebar-panel-view = video\n"));
+        assert_eq!(st.panel.len(), 2, "{:?}", st.panel);
+        let text = ui_state_text(&st);
+        assert!(text.contains(&format!("sidebar-panel-confirmed = {hash}\n")), "{text}");
+        assert_eq!(parse_ui_state(&text).panel, st.panel);
     }
 
     #[test]
@@ -4001,8 +4869,16 @@ mod tests {
     }
 
     #[test]
+    fn the_window_is_hidden_when_its_loop_ends() {
+        let src = include_str!("app.rs").replace("\r\n", "\n");
+        let src = src.split("\n#[cfg(test)]\nmod tests {").next().unwrap();
+        let body = src.split("    fn exiting(").nth(1).and_then(|s| s.split("\n    }\n").next()).unwrap_or_default();
+        assert!(body.contains("window.set_visible(false)"), "a dropped window stays until the process ends: {body}");
+    }
+
+    #[test]
     fn the_focus_rule_only_reads_attention() {
-        let src = include_str!("app.rs");
+        let src = haetty_testkit::source::product(include_str!("app.rs"));
         let f = &src[src.find("    fn diff_keys(&mut self) -> bool {").unwrap()..];
         let f = &f[..f.find("\n    }\n").unwrap()];
         for forbidden in
@@ -4218,7 +5094,7 @@ mod tests {
     #[test]
     fn an_osc_7501_record_is_a_mark_only() {
         use haetty_core::{ProgramStatus, StatusKind, StatusState};
-        let p = |state, kind| Some(ProgramStatus { state, kind });
+        let p = |state, kind| Some(ProgramStatus { state, kind, app: None });
         assert_eq!(status_mark(None), Attention::None);
         assert_eq!(status_mark(p(StatusState::Blocked, Some(StatusKind::Permission))), Attention::Ask);
         assert_eq!(status_mark(p(StatusState::Done, None)), Attention::Wait);
@@ -4226,10 +5102,11 @@ mod tests {
         assert_eq!(status_mark(p(StatusState::Error, None)), Attention::Wait);
         assert_eq!(status_mark(p(StatusState::Working, None)), Attention::None);
         assert_eq!(status_mark(p(StatusState::Clear, None)), Attention::None);
-        let src = include_str!("app.rs");
+        let src = haetty_testkit::source::product(include_str!("app.rs"));
         let asking = &src[src.find("    fn asking(&self) -> bool {").unwrap()..];
         let asking = &asking[..asking.find("\n    }\n").unwrap()];
         assert!(!asking.contains("program_status"), "the input hold never reads a program's record");
+        assert!(!asking.contains("program_mark"), "the input hold never reads a program's state either");
         assert!(!after_edit_allowed(true, false, Attention::None, true));
     }
 
@@ -4259,7 +5136,8 @@ mod tests {
             t.snap = Some(Snapshot { pwd: pwd.into(), ..Default::default() });
             t.place()
         };
-        let far = || Some(Remote { host: "kramers".into(), live: true, known: true, ts: false });
+        let far =
+            || Some(Remote { host: "kramers".into(), live: true, known: true, ts: false, view: false, refused: None });
         assert_eq!(place(far(), "file://kramers/w/proj").as_deref(), Some("/w/proj"));
         assert_eq!(place(far(), "file://kramers/c").as_deref(), Some("/c"));
         assert_eq!(place(far(), "file://kramers/home/u/my%20dir").as_deref(), Some("/home/u/my dir"));
@@ -4268,6 +5146,32 @@ mod tests {
         for pwd in ["file://pc/c/Users/u/proj", "file://kramers/w/proj", "file://pc/C:/Users/u/proj"] {
             assert_eq!(place(None, pwd), Some(osc7_path(pwd)), "{pwd} in a tab of this machine");
         }
+    }
+
+    #[test]
+    fn a_program_that_ends_with_255_in_a_remote_tab_is_no_lost_connection_and_is_never_started_here() {
+        use super::app_remote::Remote;
+        use super::{app_hosts::LocalSsh, Tab, TabSpec};
+        use haetty_core::GridSize;
+        use haetty_proto::RemoteSession;
+        let ended = |host: Option<&str>, live: bool, program: &str, code: u32| {
+            let remote =
+                host.map(|h| Remote { host: h.into(), live, known: true, ts: false, view: false, refused: None });
+            let spec = TabSpec { program: program.into(), args: vec!["box".into()], ..TabSpec::default() };
+            let mut t = Tab::new(RemoteSession::unreachable("s1"), spec, GridSize::new(80, 24), false, remote);
+            t.exited = Some(Some(code));
+            (t.dropped(), LocalSsh::dropped(&t).map(|s| s.spec().program.clone()))
+        };
+        for live in [true, false] {
+            for program in ["cmd.exe", "/bin/sh", "ssh"] {
+                for code in [0, 1, 255] {
+                    assert_eq!(ended(Some("pauli"), live, program, code), (false, None), "{program} {code} {live}");
+                }
+            }
+        }
+        assert_eq!(ended(None, true, "ssh", 255), (true, Some("ssh".into())), "a connection of this computer's own");
+        assert_eq!(ended(None, true, "ssh", 1), (false, None));
+        assert_eq!(ended(None, true, "cmd.exe", 255), (false, None));
     }
 
     #[test]
@@ -4283,7 +5187,183 @@ mod tests {
             Tab::new(RemoteSession::unreachable("s1"), spec, GridSize::new(80, 24), false, remote)
         };
         assert_eq!(tab(None).task_in(&tasks), Some(("t1".to_string(), "fix".to_string())));
-        let far = Some(Remote { host: "pauli".into(), live: true, known: true, ts: false });
+        let far = Some(Remote { host: "pauli".into(), live: true, known: true, ts: false, view: false, refused: None });
         assert_eq!(tab(far).task_in(&tasks), None);
+    }
+
+    #[test]
+    fn a_program_mark_gives_a_tab_its_mark_label_and_lead_line_but_never_the_input_hold() {
+        use super::{Tab, TabSpec};
+        use haetty_core::GridSize;
+        use haetty_proto::wire::{ProgramKind, ProgramMark, ProgramSource, ProgramState};
+        use haetty_proto::RemoteSession;
+        let tab = |state: Option<ProgramState>, kind| {
+            let mut t =
+                Tab::new(RemoteSession::unreachable("s1"), TabSpec::default(), GridSize::new(80, 24), false, None);
+            t.program_mark =
+                state.map(|state| ProgramMark { program: kind, state, source: ProgramSource::Hooks, since_ms: 1 });
+            t
+        };
+        let cases = [
+            (ProgramState::Working, Attention::None),
+            (ProgramState::Waiting, Attention::Wait),
+            (ProgramState::Asking, Attention::Ask),
+            (ProgramState::Done, Attention::Wait),
+            (ProgramState::Error, Attention::Wait),
+        ];
+        for (state, mark) in cases {
+            let t = tab(Some(state), ProgramKind::Codex);
+            assert_eq!(t.mark(), mark, "{state:?}");
+            assert_eq!(t.program_label(), Some("cx"));
+            assert_eq!(t.attention(), Attention::None, "the Claude attention stays as it was");
+            assert!(!t.asking(), "{state:?}: the input hold is Claude's alone");
+        }
+        let t = tab(Some(ProgramState::Asking), ProgramKind::Codex);
+        assert_eq!(t.program_header(131_000), Some(("codex · asks · 2m 10s".to_string(), Attention::Ask)));
+        assert_eq!(
+            t.program_header(0),
+            Some(("codex · asks · 0s".to_string(), Attention::Ask)),
+            "a clock that went back"
+        );
+        for (kind, short) in [(ProgramKind::Agy, "agy"), (ProgramKind::OpenCode, "oc"), (ProgramKind::Codex, "cx")] {
+            assert_eq!(tab(Some(ProgramState::Done), kind).program_label(), Some(short));
+        }
+        let none = tab(None, ProgramKind::Agy);
+        assert_eq!((none.mark(), none.program_label(), none.program_header(5)), (Attention::None, None, None));
+        let mut gone = tab(Some(ProgramState::Asking), ProgramKind::Agy);
+        gone.exited = Some(Some(0));
+        assert_eq!((gone.mark(), gone.program_label()), (Attention::None, None), "an exited tab shows nothing");
+    }
+
+    #[test]
+    fn the_tools_line_is_drawn_only_on_claude_tabs_and_plain_shells() {
+        use super::{Tab, TabSpec};
+        use haetty_core::GridSize;
+        use haetty_proto::wire::{ProgramKind, ProgramMark, ProgramSource, ProgramState};
+        use haetty_proto::RemoteSession;
+        let tab = |program: &str, kind: Option<ProgramKind>| {
+            let spec = TabSpec { program: program.into(), ..TabSpec::default() };
+            let mut t = Tab::new(RemoteSession::unreachable("s1"), spec, GridSize::new(80, 24), false, None);
+            t.program_mark = kind.map(|program| ProgramMark {
+                program,
+                state: ProgramState::Working,
+                source: ProgramSource::Hooks,
+                since_ms: 1,
+            });
+            t
+        };
+        assert!(tab("bash", None).shows_tools(), "a plain shell keeps it");
+        assert!(tab("powershell.exe", None).shows_tools());
+        assert!(tab("claude", None).shows_tools());
+        assert!(tab("/usr/bin/claude.exe", None).shows_tools());
+        for (program, kind) in [
+            ("agy", None),
+            ("C:\\bin\\agy.exe", None),
+            ("opencode", None),
+            ("codex", None),
+            ("/home/u/.grok/bin/agent", None),
+            ("cursor-agent", None),
+            ("powershell.exe", Some(ProgramKind::Agy)),
+            ("bash", Some(ProgramKind::OpenCode)),
+            ("zsh", Some(ProgramKind::Codex)),
+        ] {
+            assert!(!tab(program, kind).shows_tools(), "{program} {kind:?}");
+        }
+        let mut gone = tab("powershell.exe", Some(ProgramKind::Agy));
+        gone.exited = Some(Some(0));
+        assert!(gone.shows_tools(), "an exited tab has no program mark any more");
+    }
+
+    #[test]
+    fn a_program_tab_fills_its_fields_from_the_activity_and_folds_only_with_no_field_at_all() {
+        use super::{Tab, TabSpec};
+        use haetty_core::GridSize;
+        use haetty_proto::wire::{ProgramActivity, ProgramKind, ProgramMark, ProgramSource, ProgramState};
+        use haetty_proto::RemoteSession;
+        let tab = |program: &str, kind: Option<ProgramKind>| {
+            let spec = TabSpec { program: program.into(), ..TabSpec::default() };
+            let mut t = Tab::new(RemoteSession::unreachable("s1"), spec, GridSize::new(80, 24), false, None);
+            t.program_mark = kind.map(|program| ProgramMark {
+                program,
+                state: ProgramState::Working,
+                source: ProgramSource::Hooks,
+                since_ms: 1,
+            });
+            t
+        };
+        let mut codex = tab("zsh", Some(ProgramKind::Codex));
+        assert!(codex.program_fields().is_empty());
+        assert!(codex.folds_when_empty(), "a program tab with no field folds when the setting is on");
+        codex.activity =
+            Some(ProgramActivity { model: Some("m".into()), mode: None, commands: vec!["ls".into()], files: vec![] });
+        let f = codex.program_fields();
+        assert_eq!((f.model, f.mode, f.commands, f.files.len()), (Some("m"), None, &["ls".to_string()][..], 0));
+        assert!(!codex.folds_when_empty());
+        codex.activity = None;
+        codex.git_branch = Some("main".into());
+        assert!(!codex.folds_when_empty(), "a Git branch is a field");
+        assert!(!tab("bash", None).folds_when_empty(), "a plain shell tab never folds");
+        assert!(!tab("claude", None).folds_when_empty(), "nor does a Claude tab");
+        let mut gone = tab("zsh", Some(ProgramKind::Codex));
+        gone.activity = Some(ProgramActivity { commands: vec!["ls".into()], ..Default::default() });
+        gone.exited = Some(Some(0));
+        assert!(gone.program_fields().is_empty(), "an exited tab shows no activity");
+    }
+
+    #[test]
+    fn a_program_tab_with_a_path_title_is_named_by_the_program_and_a_real_title_or_name_wins() {
+        use super::{ProgramId, Tab, TabSpec};
+        use haetty_core::GridSize;
+        use haetty_core::Rgb;
+        use haetty_proto::wire::{ProgramKind, ProgramMark, ProgramSource, ProgramState};
+        use haetty_proto::RemoteSession;
+        let ps = r"C:\WINDOWS\System32\WindowsPowerShell\v1.0\powershell.exe";
+        let tab = |program: &str, kind: Option<ProgramKind>| {
+            let spec = TabSpec { program: program.into(), ..TabSpec::default() };
+            let mut t = Tab::new(RemoteSession::unreachable("s1"), spec, GridSize::new(80, 24), false, None);
+            t.program_mark = kind.map(|program| ProgramMark {
+                program,
+                state: ProgramState::Waiting,
+                source: ProgramSource::Hooks,
+                since_ms: 1,
+            });
+            t
+        };
+        let agy = tab("powershell.exe", Some(ProgramKind::Agy));
+        assert_eq!(agy.program_id(), Some(ProgramId::Agy));
+        for title in [ps, &format!("{ps} - agy"), "", "  ", "/bin/zsh", r"c:\windows\system32\cmd.exe"] {
+            assert_eq!(agy.name_from(Some(title)), "agy", "{title:?}");
+        }
+        assert_eq!(agy.name_from(None), "powershell", "a saved name never carries the program's name");
+        assert_eq!(tab("zsh", Some(ProgramKind::Codex)).saved_name(), "zsh");
+        assert_eq!(agy.name_from(Some("fix the bug")), "fix the bug", "a title the program set stays");
+        assert_eq!(agy.name_from(Some("agy")), "agy");
+        let mut named = tab("powershell.exe", Some(ProgramKind::Agy));
+        named.custom_name = Some("mine".into());
+        assert_eq!(named.name_from(Some(ps)), "mine", "a custom name wins");
+        let mut spec_named = tab("powershell.exe", Some(ProgramKind::Codex));
+        spec_named.spec.name = Some("saved".into());
+        assert_eq!(spec_named.name_from(Some("")), "saved", "a saved name still stands in for a blank title");
+        assert_eq!(spec_named.name_from(Some(ps)), "codex");
+        let own = tab("/home/u/.local/bin/opencode", None);
+        assert_eq!(own.program_id(), Some(ProgramId::OpenCode));
+        assert_eq!(own.name_from(Some("/home/u/.local/bin/opencode")), "opencode");
+        assert_eq!(own.name_from(Some("")), "opencode");
+        let grok = tab("/home/u/.grok/bin/agent", None);
+        assert_eq!(grok.name_from(Some("")), "grok");
+        let shell = tab("powershell.exe", None);
+        assert_eq!(shell.program_id(), None);
+        assert_eq!(shell.name_from(Some(ps)), "powershell", "a plain shell tab is named by its program");
+        assert_eq!(shell.name_from(Some("~/src")), "~/src");
+        assert_eq!(shell.program_colour(Rgb { r: 20, g: 20, b: 20 }), None);
+        let claude = tab("claude", None);
+        assert_eq!(claude.program_id(), Some(ProgramId::Claude));
+        assert_eq!(claude.name_from(Some("")), "claude");
+        assert_eq!(claude.name_from(Some("fix")), "fix");
+        let dark = Rgb { r: 20, g: 20, b: 20 };
+        assert_eq!(agy.program_colour(dark), Some(crate::programcolour::colour(ProgramId::Agy, dark)));
+        let mut gone = tab("powershell.exe", Some(ProgramKind::Agy));
+        gone.exited = Some(Some(0));
+        assert_eq!(gone.name_from(Some(ps)), "powershell [exited 0]", "an exited tab has no program mark any more");
     }
 }

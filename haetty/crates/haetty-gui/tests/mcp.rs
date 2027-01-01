@@ -28,6 +28,7 @@ impl Server {
             .env_remove("SSH_TTY")
             .env("HOME", dir.join("home"))
             .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", if cfg!(windows) { "NUL" } else { "/dev/null" })
             .env("HAETTY_INSTANCE", "dev")
             .env("HAETTY_SOCKET", &ep.0)
             .env("HAETTY_STATE_DIR", dir.join("state"))
@@ -102,8 +103,13 @@ fn marked(marker: &str, input: &std::path::Path) -> haetty_proto::wire::CreateSp
     }
     #[cfg(windows)]
     {
-        let _ = input;
-        spec("cmd", &["/c", &format!("echo {marker}& ping -n 120 127.0.0.1 > nul")])
+        let f = input.display().to_string().replace('\'', "''");
+        let s = format!(
+            "[IO.File]::WriteAllText('{f}', ''); Write-Output '{marker}'; \
+             while ($true) {{ $k = [Console]::ReadKey($true); [IO.File]::AppendAllText('{f}', [string]$k.KeyChar) }}"
+        );
+        let ps = haetty_testkit::fake::powershell().to_string_lossy().into_owned();
+        spec(&ps, &["-NoProfile", "-NonInteractive", "-Command", &s])
     }
 }
 
@@ -118,6 +124,9 @@ fn every_tool_reads_only_observable_sessions() {
     let b = c.create(marked("shown-b", &b_in)).unwrap();
     c.set_observable(&b, true).unwrap();
     assert!(c.sync(Duration::from_secs(5)));
+    haetty_testkit::wait_until("both programs to open their input files", Duration::from_secs(30), || {
+        a_in.exists() && b_in.exists()
+    });
 
     std::fs::create_dir_all(dir.join("state/tasks")).unwrap();
     std::fs::write(
@@ -156,6 +165,13 @@ fn every_tool_reads_only_observable_sessions() {
     assert!(!failed && ps.contains(&format!(r#""id":"{b}""#)) && !ps.contains(&a), "{ps}");
     #[cfg(unix)]
     assert!(ps.contains(r#""name":"sh""#) && !ps.contains("printf") && !ps.contains("cat >"), "names only: {ps}");
+    #[cfg(windows)]
+    assert!(
+        ps.to_ascii_lowercase().contains(r#""name":"powershell.exe""#)
+            && !ps.contains("Write-Output")
+            && !ps.contains("ReadKey"),
+        "names only: {ps}"
+    );
     assert_eq!(
         s.tool(16, "processes", &format!(r#"{{"session":"{a}"}}"#)),
         (format!("no observable session {a}"), true)
@@ -262,11 +278,8 @@ fn every_tool_reads_only_observable_sessions() {
 
     drop(s);
     std::thread::sleep(Duration::from_millis(300));
-    #[cfg(unix)]
-    {
-        assert_eq!(std::fs::read_to_string(&a_in).unwrap_or_default(), "", "nothing reached A");
-        assert_eq!(std::fs::read_to_string(&b_in).unwrap_or_default(), "", "nothing reached B");
-    }
+    assert_eq!(std::fs::read_to_string(&a_in).unwrap(), "", "nothing reached A");
+    assert_eq!(std::fs::read_to_string(&b_in).unwrap(), "", "nothing reached B");
     close_sessions(&c);
     let _ = d.kill();
     let _ = d.wait();
@@ -437,10 +450,10 @@ fn install_shows_claude_codes_command_and_runs_it_after_enter_on_windows() {
     haetty_testkit::remove_dir_all(&dir);
 }
 
-#[cfg(unix)]
 mod tasks {
     use super::*;
-    use haetty_proto::wire::{Origin, SessionState};
+    use haetty_proto::wire::{ClientMsg, DaemonMsg, Origin, Secret, SessionState};
+    use haetty_proto::{Client, Role, TaskClient};
     use std::path::{Path, PathBuf};
 
     fn git(dir: &Path, args: &[&str]) {
@@ -449,7 +462,7 @@ mod tasks {
             .current_dir(dir)
             .env("HOME", dir)
             .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_GLOBAL", if cfg!(windows) { "NUL" } else { "/dev/null" })
             .env("GIT_AUTHOR_NAME", "t")
             .env("GIT_AUTHOR_EMAIL", "t@t")
             .env("GIT_COMMITTER_NAME", "t")
@@ -466,9 +479,10 @@ mod tasks {
         std::fs::write(r.join("a.txt"), "a\n").unwrap();
         git(&r, &["add", "a.txt"]);
         git(&r, &["commit", "-q", "-m", "first"]);
-        std::fs::canonicalize(&r).unwrap()
+        haetty_cc::winpath::plain_path(&std::fs::canonicalize(&r).unwrap())
     }
 
+    #[cfg(unix)]
     fn fake_claude(dir: &Path) -> (PathBuf, PathBuf) {
         std::fs::create_dir_all(dir.join("bin")).unwrap();
         let marker = dir.join("claude-started.txt");
@@ -476,6 +490,19 @@ mod tasks {
         haetty_testkit::executable_script(
             &fake,
             format!("#!/bin/sh\necho started > '{}'\nexec sleep 60\n", marker.display()),
+        );
+        (fake, marker)
+    }
+
+    #[cfg(windows)]
+    fn fake_claude(dir: &Path) -> (PathBuf, PathBuf) {
+        std::fs::create_dir_all(dir.join("bin")).unwrap();
+        let marker = dir.join("claude-started.txt");
+        let fake = dir.join("bin").join("claude.exe");
+        let escaped = marker.display().to_string().replace('\'', "''");
+        haetty_testkit::fake::named(
+            &fake,
+            &format!("Set-Content -LiteralPath '{escaped}' -Value 'started'\nStart-Sleep -Seconds 60\n"),
         );
         (fake, marker)
     }
@@ -493,6 +520,21 @@ mod tasks {
         repo: PathBuf,
     }
 
+    impl Rig {
+        fn close(self, s: Server) {
+            let dir = self.dir.clone();
+            drop(s);
+            drop(self);
+            haetty_testkit::remove_dir_all(&dir);
+        }
+
+        fn close_only(self) {
+            let dir = self.dir.clone();
+            drop(self);
+            haetty_testkit::remove_dir_all(&dir);
+        }
+    }
+
     fn rig(name: &str, worker_extra: &str, more: &[&str]) -> Rig {
         let dir = haetty_testkit::run_dir(name);
         let ep = endpoint(&dir, name);
@@ -501,7 +543,7 @@ mod tasks {
         let repo = repo(&dir, "repo");
         let mut lines = vec![
             format!("mcp-task-repos = {}", repo.display()),
-            format!("worker-command = {}{worker_extra}", fake.display()),
+            format!("worker-command = \"{}\"{worker_extra}", fake.display()),
         ];
         lines.extend(more.iter().map(|m| m.to_string()));
         settings(&dir, &lines);
@@ -515,7 +557,7 @@ mod tasks {
     }
 
     fn brief_args(repo: &Path, brief: &str) -> String {
-        format!(r#"{{"repo":"{}","brief":"{brief}"}}"#, repo.display())
+        format!(r#"{{"repo":{:?},"brief":"{brief}"}}"#, repo.to_string_lossy())
     }
 
     fn held(ep: &haetty_proto::paths::Endpoint) -> Vec<haetty_proto::wire::SessionInfo> {
@@ -544,7 +586,7 @@ mod tasks {
         let j = s.ask(3, "tools/call", &format!(r#"{{"name":"task_new","arguments":{}}}"#, brief_args(&r.repo, "x")));
         assert_eq!(Server::error_code(&j), Some(-32602.0), "{j}");
         assert!(held(&r.ep).is_empty() && !r.dir.join("repo-tasks").exists());
-        haetty_testkit::remove_dir_all(&r.dir);
+        r.close(s);
     }
 
     #[test]
@@ -579,7 +621,7 @@ mod tasks {
         settings(&r.dir, &[]);
         let (text, failed) = s.tool(7, "task_new", &brief_args(&r.repo, "do it"));
         assert!(failed && text.contains("not a repository listed in mcp-task-repos"), "{text}");
-        haetty_testkit::remove_dir_all(&r.dir);
+        r.close(s);
     }
 
     #[test]
@@ -594,7 +636,9 @@ mod tasks {
         let session = j.get("session").and_then(Json::str).unwrap().to_string();
         let file = std::fs::read_to_string(r.dir.join("state/tasks/t1.task")).unwrap();
         assert!(file.contains("by=rakazo\n") && file.contains("title=Fix the parser\n"), "{file}");
-        assert!(Path::new(j.get("worktree").and_then(Json::str).unwrap()).exists());
+        let worktree = j.get("worktree").and_then(Json::str).unwrap();
+        assert!(Path::new(worktree).exists(), "{worktree}");
+        assert!(!worktree.starts_with(r"\\?\"), "plain path expected, got {worktree}");
         let ctl = connect(&r.ep, "test-control");
         let info = ctl.list_sessions().unwrap().into_iter().find(|i| i.id == session).unwrap();
         assert_eq!((info.state, info.pid), (SessionState::Held, None));
@@ -610,7 +654,8 @@ mod tasks {
             ctl.list_sessions().unwrap().into_iter().find(|i| i.id == session).unwrap().state,
             SessionState::Running
         );
-        haetty_testkit::remove_dir_all(&r.dir);
+        drop(ctl);
+        r.close(s);
     }
 
     #[test]
@@ -627,7 +672,7 @@ mod tasks {
         assert_eq!(held(&r.ep).len(), 3);
         assert_eq!(std::fs::read_dir(r.dir.join("repo-tasks")).unwrap().count(), 3, "no fourth worktree");
         assert!(!r.marker.exists());
-        haetty_testkit::remove_dir_all(&r.dir);
+        r.close(s);
     }
 
     #[test]
@@ -640,7 +685,7 @@ mod tasks {
         assert!(held(&r.ep).is_empty() && !r.dir.join("repo-tasks").exists());
         let (text, failed) = s.tool(3, "task_new", &brief_args(&r.repo, &"x".repeat(16 * 1024)));
         assert!(!failed, "exactly 16 KiB is taken: {text}");
-        haetty_testkit::remove_dir_all(&r.dir);
+        r.close(s);
     }
 
     #[test]
@@ -656,7 +701,7 @@ mod tasks {
         std::thread::sleep(Duration::from_millis(1200));
         assert_eq!(held(&r.ep).len(), 1);
         assert!(!r.marker.exists(), "no claude ran");
-        haetty_testkit::remove_dir_all(&r.dir);
+        r.close(s);
     }
 
     #[test]
@@ -676,7 +721,7 @@ mod tasks {
             texts.push(text.replace(&asked.display().to_string(), "PATH"));
         }
         assert!(texts.iter().all(|t| *t == texts[0]), "{texts:?}");
-        haetty_testkit::remove_dir_all(&r.dir);
+        r.close(s);
     }
 
     #[test]
@@ -694,7 +739,7 @@ mod tasks {
         );
         let (text, failed) = s.tool(9, "task_new", &brief_args(&r.repo, "line one\\n\\tline two"));
         assert!(!failed, "newline and tab are fine: {text}");
-        haetty_testkit::remove_dir_all(&r.dir);
+        r.close(s);
     }
 
     #[test]
@@ -708,7 +753,7 @@ mod tasks {
         std::thread::sleep(Duration::from_millis(1200));
         assert_eq!(held(&r.ep).len(), 1, "the tool's own process started nothing");
         assert!(!r.marker.exists());
-        haetty_testkit::remove_dir_all(&r.dir);
+        r.close(s);
     }
 
     #[test]
@@ -727,7 +772,7 @@ mod tasks {
             init(&mut s);
             let (text, failed) = s.tool(2, "task_new", &brief_args(&r.repo, "job"));
             assert!(!failed && text.contains("ignored"), "{extra}: {text}");
-            haetty_testkit::remove_dir_all(&r.dir);
+            r.close(s);
         }
     }
 
@@ -748,6 +793,104 @@ mod tasks {
         assert!(out.stdout.is_empty());
         let err = String::from_utf8_lossy(&out.stderr);
         assert!(err.contains("HAETTY_CONFIG_DIR") && err.contains("restrict"), "{err}");
-        haetty_testkit::remove_dir_all(&r.dir);
+        r.close_only();
+    }
+
+    #[test]
+    fn a_task_connection_only_creates_held_sessions_with_the_daemons_environment() {
+        let dir = haetty_testkit::run_dir("mcp-task-role");
+        let ep = endpoint(&dir, "mcp-task-role");
+        let d = daemon_env(
+            &dir,
+            &ep,
+            &["HAETTY_TEST_CLIENT_ONLY"],
+            &[("HAETTY_TEST_DAEMON_ONLY", std::ffi::OsStr::new("from-daemon"))],
+        );
+        let ctl = connect(&ep, "test-control");
+        let live = ctl.create(marked("live-session", &dir.join("live.txt"))).unwrap();
+        ctl.set_observable(&live, true).unwrap();
+        assert!(ctl.sync(Duration::from_secs(5)));
+
+        let out = dir.join("env.txt");
+        #[cfg(unix)]
+        let mut held_spec = spec(
+            "sh",
+            &[
+                "-c",
+                &format!(
+                    "echo \"C=${{HAETTY_TEST_CLIENT_ONLY:-none}} D=${{HAETTY_TEST_DAEMON_ONLY:-none}}\" > '{}'; sleep 30",
+                    out.display()
+                ),
+            ],
+        );
+        #[cfg(windows)]
+        let mut held_spec = {
+            assert!(!out.to_string_lossy().contains(' '), "{}", out.display());
+            let line = format!(
+                "set C=none& set D=none& (if defined HAETTY_TEST_CLIENT_ONLY set C=!HAETTY_TEST_CLIENT_ONLY!)& \
+                 (if defined HAETTY_TEST_DAEMON_ONLY set D=!HAETTY_TEST_DAEMON_ONLY!)& echo C=!C! D=!D!>{}& \
+                 ping -n 30 127.0.0.1 >nul",
+                out.display()
+            );
+            spec("cmd.exe", &["/d", "/v:on", "/c", &line])
+        };
+        held_spec.env = vec![("HAETTY_TEST_CLIENT_ONLY".into(), "from-client".into())];
+
+        let mut tc = TaskClient::connect(&ep, "rakazo").unwrap();
+        let held_id = tc.create_held(held_spec, "rakazo").unwrap();
+        let info = ctl.list_sessions().unwrap().into_iter().find(|s| s.id == held_id).unwrap();
+        assert_eq!((info.state, info.pid), (SessionState::Held, None));
+
+        let raw = Client::connect(&ep, Role::Task, "rakazo-raw").unwrap();
+        assert!(raw.sync(Duration::from_secs(5)));
+        let denied = [
+            ClientMsg::ListSessions,
+            ClientMsg::GetHealth,
+            ClientMsg::Create { req: 1, spec: marked("bad", &dir.join("bad.txt")) },
+            ClientMsg::StartHeld { session: held_id.clone(), origin: Origin::Human },
+            ClientMsg::Write { session: live.clone(), origin: Origin::Human, bytes: Secret(b"x\n".to_vec()) },
+            ClientMsg::Paste { session: live.clone(), origin: Origin::Human, text: Secret("x\n".into()) },
+            ClientMsg::Close { session: live.clone() },
+            ClientMsg::SetObservable { session: live.clone(), on: false },
+            ClientMsg::GetScreen { session: live.clone() },
+            ClientMsg::ReadEvents { cursor: 0, follow: false },
+            ClientMsg::Attach { session: live.clone() },
+            ClientMsg::Query { req: 2, query: haetty_proto::query::Query::ListTasks },
+            ClientMsg::SendMessage {
+                req: 3,
+                from: None,
+                from_name: "rakazo".into(),
+                to: Some(live.clone()),
+                ask: false,
+                text: Secret("hi".into()),
+                host: None,
+                depth: 0,
+            },
+        ];
+        for m in &denied {
+            raw.send(m).unwrap();
+            match raw.next_reply(Duration::from_secs(5)) {
+                Some(DaemonMsg::Denied { what }) => assert!(what.contains("as Task"), "{m:?}: {what}"),
+                other => panic!("{m:?}: expected Denied, got {other:?}"),
+            }
+        }
+        assert!(!out.exists(), "nothing ran while held");
+
+        ctl.start_held(&held_id, Origin::Human).unwrap();
+        let end = Instant::now() + Duration::from_secs(30);
+        while !std::fs::read_to_string(&out).is_ok_and(|t| t.ends_with('\n')) && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert_eq!(
+            std::fs::read_to_string(&out).unwrap().trim(),
+            "C=none D=from-daemon",
+            "a held session made by Role::Task gets the daemon's environment, never the client's"
+        );
+
+        drop(raw);
+        drop(tc);
+        drop(ctl);
+        drop(d);
+        haetty_testkit::remove_dir_all(&dir);
     }
 }

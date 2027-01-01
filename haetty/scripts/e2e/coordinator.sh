@@ -15,7 +15,7 @@ stty raw -echo
 exec cat > /dev/null
 EOF
 chmod +x $W/bin/claude
-printf 'worker-command = %s\nsidebar = true\n' "$W/bin/claude" > $W/cfg/config
+printf 'worker-command = %s\nsidebar = auto\nfont-family = DejaVu Sans Mono\n' "$W/bin/claude" > $W/cfg/config
 P=0 F=0; ok() { P=$((P+1)); echo "PASS $1"; }; bad() { F=$((F+1)); echo "FAIL $1: $2"; }
 J() { HAETTY_LOG=warn $BIN status --json; }
 hk() { echo "$3" | HAETTY_SESSION_ID=$1 $BIN hook $2 > /dev/null; }
@@ -79,7 +79,7 @@ xdotool mousemove --window $GW 1100 100 click 1; sleep 1.5
 [ "$(J | python3 -Ic "import json,sys; print([s['attached'] for s in json.load(sys.stdin)['sessions'] if s['id']=='$S'][0])")" = 1 ] && ok "worker session attached" || bad "attached after" "$(J)"
 grep -v '^#' $W/state/tabs/last.tsv | awk -F'\t' 'NR==2' | cut -f4 | grep -q "haetty task" && bad "saved args" "the task prompt in the tab set" || ok "tab set stores no task prompt"
 shot p2b-4-worker-open
-printf 'worker-command = %s\nsidebar = true\nobserve-workers = true\n' "$W/bin/claude" > $W/cfg/config
+printf 'worker-command = %s\nsidebar = auto\nobserve-workers = true\n' "$W/bin/claude" > $W/cfg/config
 out=$(HAETTY_LOG=warn $BIN task new --title "Second" --base main --json 2>&1)
 echo "$out" | python3 -Ic "import json,sys; j=json.load(sys.stdin); assert j['id']=='t2' and j['observable'] is True" && ok "observe-workers: the worker starts observable" || bad "observable" "$out"
 S2=$(echo "$out" | python3 -Ic "import json,sys; print(json.load(sys.stdin)['session'])")
@@ -87,3 +87,4 @@ HAETTY_LOG=warn $BIN screen $S2 > /dev/null && ok "haetty screen reads the worke
 kill $GP 2>/dev/null; haetty_reap 20 $GP
 haetty_stop_daemon "$BIN"
 echo "TOTAL coordrun: $P passed, $F failed"
+exit $((F > 0))

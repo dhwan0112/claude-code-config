@@ -17,10 +17,10 @@ use std::time::Duration;
 
 use crossbeam_channel::{bounded, unbounded, Receiver, Sender};
 
-pub use haetty_pty::{is_system_console_host, CommandSpec, ExitStatus, PtyOptions, PtySize};
+pub use haetty_pty::{is_system_console_host, CommandSpec, ExitStatus, PtyOptions, PtySize, SpawnSerial};
 #[cfg(windows)]
 pub use haetty_pty::{Console, ConsoleProgram, Piped};
-pub use osc::{ProgramStatus, Progress, StatusKind, StatusState};
+pub use osc::{ProgramStatus, Progress, StatusApp, StatusKind, StatusState};
 pub use types::*;
 
 use engine::{Cmd, EngineConfig};

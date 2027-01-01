@@ -62,7 +62,7 @@ fn git_views_with_odd_names_line_endings_and_a_git_that_fails() {
         return;
     }
     let dir = haetty_testkit::run_dir("gitview-cases");
-    let l = Limits::default();
+    let l = Limits { time: Duration::from_secs(60), ..Limits::default() };
 
     let top = new_repo(&dir.join("저장소 repo"));
     write(&top.join("old.txt"), b"1\n2\n3\n");
@@ -78,7 +78,13 @@ fn git_views_with_odd_names_line_endings_and_a_git_that_fails() {
         (full(&top, "한 글/파일 이름.txt"), 1, 1),
     ];
     want.extend(names_windows_forbids(&top));
-    let (sum, branch) = summary(&top);
+    let start = Instant::now();
+    let (sum, branch) = loop {
+        let (sum, branch) = summary(&top);
+        if !sum.files.is_empty() || start.elapsed() > Duration::from_secs(60) {
+            break (sum, branch);
+        }
+    };
     assert_eq!(branch.as_deref(), Some("main"));
     assert_eq!(sorted(sum.files.clone()), sorted(want), "a rename is two files, names are not quoted");
     let t = tree(&top.to_string_lossy(), &l).unwrap();

@@ -29,6 +29,7 @@ The Connections screen (stage P5), with a fake Claude Code configuration (`CLAUD
 
 - the palette opens the screen; Enter runs Claude Code's own command (a recording fake claude first on PATH) in a new tab without haetty's settings: `mcp get`, `mcp list`, `x` then Enter `mcp remove … --scope`, haetty's own `mcp add`;
 - `Add a server…` types the command in a shell tab and runs nothing;
+- with zsh, both integrations off and a home without a `.zshrc`: the command is typed only after the first-run screen was left (`q`), and without that nothing is typed and the log says so after 5 s (`SKIP` without zsh or without that screen);
 - no command tab is saved in a tab set; Claude Code's files are never written;
 - `haetty mcp install --print` names the same command.
 
@@ -51,6 +52,16 @@ What a daemon killed with SIGKILL leaves of its shell tabs (PW2: the Windows def
 ### `scripts/e2e/design-2-3.sh`
 
 `DESIGN.md §2.3` checks with a fake `claude` (prints nothing, so every non-background pixel is ccterm's own chrome or the cursor) and fake hook and status-line JSON through the real `ccterm hook` and `ccterm statusline`. Pixel analysis: the background is the most common colour; it reports non-grey pixels (|r-g|, |g-b| > 12) and the rows that differ from the background. Cases: one tab (only the terminal and the status row); idle with two tabs and no attention (no accent colour); events without input (hooks, status-line changes, a permission question, Stop on the background tab).
+
+### `scripts/e2e/desktop.sh`, `scripts/e2e/desktop-frame.py`
+
+Usage: `scripts/e2e/xvfb.sh scripts/e2e/desktop.sh [PNG-DIR]` (a release build, or `HAETTY_BIN=`; stage RD1, design/28). Part of `run-all.sh`, after main's scripts (the person, 2026-12-27, waiting item 90); about 25 s in a release build. It ends on `exit $((F > 0))`. It skips when `python3`, `Xvfb`, `xdotool` or `xterm` is missing.
+
+- `HAETTY_DUMP_DESKTOP_PRIVATE_XVFB=1` lets the window's frame dump include the desktop pictures, which are synthetic here.
+- Two displays: the window's (from `xvfb.sh`) and a second private Xvfb (1280x800, no tcp) that stands for the remote desktop. A daemon with `DISPLAY` set to the second display runs under the run's own socket and state folders; the fake `ssh` in the run's `bin/` answers `-G` with the real ssh and otherwise runs the last argument (`haetty bridge`) locally, with the remote's environment, so the window reaches that daemon through the real bridge code. The bridge strips `DISPLAY`, which is why the daemon is started first and `Source::Auto` finds its display.
+- The stamps are `xterm` windows of one colour (a nearly full-screen block, replaced by a block of the next colour, and a smaller third block). A root colour set with `xsetroot -solid` is not used: the first capture of a bare Xvfb root was black. `desktop-frame.py FRAME.ppm R G B [STEP]` samples the window's frame dump (`HAETTY_DUMP_FRAME`) on a grid and prints `hits samples minx maxx miny maxy width height` for the exact colour; the picture is scaled by nearest neighbour above 1:1, so a solid colour stays exact.
+- Steps: Hosts (`SSH: connect`, filter, Down to the desktop row, Enter) opens the tab; the colour appears with the remote's shape, centred; a change on the remote arrives; the xterm shows; keys typed in the tab reach no shell; the `desktop latency n=.. p50_ms=.. p95_ms=.. max_ms=..` line from `gui.log` is read; split right with a terminal beside it (the picture stays in its half, the terminal takes keys, remote changes keep arriving); closing the tab logs the line again.
+- Writes only under `$HAETTY_RUN/deskrun`. Stops its processes by PID.
 
 ### `scripts/e2e/diff.sh`
 
@@ -185,7 +196,8 @@ HAETTY_TEST_TMP=/tmp/haetty-test scripts/e2e/xvfb.sh bash scripts/e2e/measure.sh
 - throughput: plain lines, long wrapped lines, SGR-heavy output through a session (`haetty-headless`, `cat`);
 - anonymous memory per session with the default scrollback filled (`examples/mem.rs`);
 - GUI and daemon anonymous memory and idle CPU with 1 and 4 tabs (Claude Code idle when on PATH, else a shell);
-- GUI draw time per incremental frame while typing (trace log).
+- GUI draw time per incremental frame while typing (trace log);
+- chat input beside the panel's program view: `measure-panel.sh` (below), with the test picture built from `crates/haetty-testkit/examples/picture.rs`.
 
 `ENGINE=native`: the sessions run on haetty's own engine (`DESIGN.md §10`); `NOGHOSTTY=1` also builds without libghostty (`--no-default-features`). `gui_case` runs one window: idle 30 s after start, then CPU ticks over 30 s and anonymous memory of the GUI and the daemon. Cases: `claude N` (N Claude Code tabs, idle at the prompt; isolated home, dummy key; skipped without `claude`) and `filled N` (N shell tabs, each with the default scrollback filled: 12 000 lines of 119 characters).
 
@@ -270,6 +282,38 @@ dispatch.sh
 
 Choosing a host (stage AD): no window. One isolated sshd and the aliases `test-a`, `test-b` (each picks its own remote state folder through `SetEnv HAETTY_FAKE_HOST` and `AcceptEnv`), `test-bad` (a key the sshd refuses) and `test-n` (no `daemon = yes`). The remote `haetty` is a wrapper that prints a canned `fleet --json --self` from a file and runs this build for everything else. Checks the rank (workers, load, memory under 1 GiB, priority, name, an unknown load last), `max-workers`, BatchMode failure with its reason, that no ssh is started for the `daemon = no` host or a marked host, `--dry-run` (nothing made, no state file written, the judging of the mark done in memory only), no fitting host (exit 1), a real start (the remote's answer on standard output, the line on standard error, the record on one host only, `dispatch.json` with the pending task and the choice for the tab), the "not now" mark after the file's clock is moved back 11 minutes and then written by a real choice (not a dry run), the built binary's own `fleet --json --self` on the remote side once the canned file is removed, `haetty hosts` and `--dispatch-again`, and `--host auto`. Everything it started (sshd, the remote dev daemons and their fake claude) is stopped by PID in one `trap` cleanup on every exit. Added to `run-all.sh`. Written in stage AD and not run there (a release check held the machine).
 
+### `scripts/e2e/strip.sh`
+
+```text
+strip.sh [PNG-DIR]
+```
+
+The git strip (stage LY1, `design/25` §25.4). A shell tab in a fixture repository of four commits (made in the run folder with a fixed identity), a 200-column window, `sidebar = hide`, `git-strip = auto`. Checks: the session's grid is 188 columns (12 for the strip) and the repository was read when the strip became visible; (a) Ctrl+Shift+B hides and shows the strip, each with exactly one `resize session` line and the grids 200 and 188; (b) a new commit and two new branches give zero resize lines, and no `git strip: reading` line follows however long the strip stays up (events only, never an idle timer); (c) Ctrl+Shift+] gives 160 columns and Ctrl+Shift+[ 188, one resize each; (d) with `select-prog.py` (mouse reports on) a click at window column 22, row 5 reaches the program as column 11, row 6, a click on a commit row of the strip reaches it as nothing and opens the Git screen (Esc closes it), a click on the strip's line sends nothing; (e) a drag of the line to column 25 changes nothing until the release, then one resize (26 columns, 174 for the session), nothing reaches the program, and `git-strip-wide-width = 26` and `git-strip-select = wide` are in the state file; with `git-strip = off` the key changes nothing and nothing is read. Frames `strip-narrow`, `strip-wide`, `strip-outline` (PNG-DIR). Run through `xvfb.sh` with a debug or release build (`HAETTY_BIN`). Added to `run-all.sh`.
+
+### `scripts/e2e/panel.sh`
+
+```text
+panel.sh [PNG-DIR]
+```
+
+The sidebar panel (stage LY2, `design/25` §25.5). `sidebar-panel = on`, a 130-column window with the sidebar docked, a shell tab that runs a fake `claude` (a script in the run folder that sends the hooks `SessionStart` and `UserPromptSubmit` with a `transcript_path` in the run folder's Claude config, and after `step2` and `step3` appends a `TodoWrite` line to that transcript and sends a `PostToolUse` hook): so the tab's `ClaudeInfo.transcript` is a file the script grows. Checks: a shell tab reads nothing (no `panel: reading` debug line); the tab becoming a Claude Code tab keeps the session's grid and the transcript is read once its state arrived; Ctrl+Shift+H twice leaves `sidebar-panel-fold = folded` in the state file, once more `open`; Ctrl+Shift+J once gives `sidebar-panel-view = todo`, twice more the default again (not written); all of these give zero `resize session` lines and the same grid (the panel is inside the sidebar); a new list in the transcript is read after the hook and gives zero resize lines; a second list the same; no read follows however long the panel stays up (events only, never an idle timer). With `sidebar-panel = off` the two keys change nothing and nothing is read. What the panel draws is not read from the frame here: the frames `layout-panel-*` and the unit tests of `paneldraw.rs` and `paneltail.rs` cover that. Frames `panel-shell`, `panel-claude`, `panel-keys`, `panel-todo` (PNG-DIR). Run through `xvfb.sh` with a debug or release build (`HAETTY_BIN`). Added to `run-all.sh`.
+
+### `scripts/e2e/panel-prog.sh`
+
+```text
+panel-prog.sh [PNG-DIR]
+```
+
+The program view of the panel (stage LY5, `design/25` §25.5.5), inside `xvfb.sh`, a release build and the test picture (`cargo build --release -p haetty-testkit --example picture`, built by the script when missing; `HAETTY_PICTURE` names another). The GUI starts with `CLAUDECODE`, `CLAUDE_CODE_SESSION_ID`, `CLAUDE_CODE_CHILD_SESSION`, `CLAUDE_PID`, `HAETTY_SESSION`, `HAETTY_SESSION_ID`, `HAETTY_PROXIED` and `HAETTY_PROXY_DIR` set, so the environment check means something. Checks, in order: with no `sidebar-panel-confirmed` hash a program view starts nothing; Ctrl+Shift+E, Down thirty times and Enter (the panel's title row is the last hit) runs it and the log has `panel program started, view video, pid N`; the program's `/proc/PID/environ` has `TERM_PROGRAM=haetty` and none of the markers above, its folder is the home folder; the state file holds a 64-digit hash and nothing of the command; an unmapped window (`xdotool windowunmap`) leaves the program running and the GUI's CPU ticks over 3 s fall below half of the mapped ones; Ctrl+Shift+J ends the program by pid (and `panel program ended, view video, pid N` is logged; the command line never is); three more presses come back to the view and the confirmed hash starts a new run by itself; Ctrl+Shift+H ends it, again starts a new run; Ctrl+Shift+S ends it, again starts a new run; a new tab, a tab switch and closing that tab leave it running; closing the last tab (Ctrl+Shift+W twice) ends the window and the program; the debug log has the `snapshots taken` count. A window started with the confirmed hash runs by itself. A window started with a changed command runs nothing until Enter; with a program running, a command changed in the config and `reload config` from the palette keep the old program (same pid, no new start) until Enter, which ends it and starts the new one. Last, a view whose program ignores hang-up (`sh -c "trap '' HUP; exec sleep 1000"`) survives the view change for 2 s and is gone by 6 s (SIGTERM to its pid and group). Waits are by the program's pid (`kill -0`, `/proc/PID/status` for a zombie), never by name. Added to `run-all.sh`.
+
+### `scripts/e2e/measure-panel.sh`
+
+```text
+HAETTY_TEST_TMP=/tmp/haetty-test scripts/e2e/xvfb.sh bash scripts/e2e/measure-panel.sh [KEYS [DELAY_MS]]
+```
+
+Chat-input latency beside the program view (stage LY5, `design/25` §25.5.6); called at the end of `measure.sh`, not part of `run-all.sh`. `ROUNDS` (third argument, default 1) repeats the three runs, in the same order, for a noise estimate. Three runs on one build, one after the other, each a 160x40 window with the sidebar docked and a tab running `crates/haetty-core/tests/helpers/probe.py echo-input`, a trace log, `KEYS` (300) characters typed by `xdotool type --delay DELAY` (60 ms): `baseline` (`sidebar-panel = off`), `panel30` (a program view running the test picture at 30 fps, confirmed through a hash in the state file) and `folded` (the same, `sidebar-panel-fold = folded`). Each run prints the machine's load average first and then, as one TSV line: the numbers of `frame drawn in N us (full false)` samples with median and p95, `key to present N us` samples (the GUI's new trace line: from the key press with text to the end of the draw of the first frame whose screen has a higher sequence number than when the key arrived) with median, p95 and max, the GUI's CPU ticks over the typing, the panel snapshots (the `panel program: N snapshots taken` debug line), the GUI's `VmRSS`, the number of program starts, the panel events (`panel event handled in N us (patched|composed)`: how many were patched into the composed snapshot, median, p95 and max) and the daemon's own `latency` p95 (`examples/latency 300`, started after the typing while the GUI still runs, when the binary is there). The pass rule is evaluated and printed on the median of the rounds (one run on a shared machine is noise-bound: other sessions' builds moved a baseline p95 between 6 and 23 ms): key-to-present p95 at most 1 ms above the baseline with the panel at 30 fps, no sample of any round above 16 ms (above the baseline's own worst sample when that is larger), the folded runs' CPU within 10 ticks or 10 % of the baseline and zero snapshots and starts; each round's numbers are printed as `info` lines.
+
 ### `scripts/e2e/real-claude-login.sh`
 
 ```text
@@ -309,21 +353,47 @@ remap.sh [PNG-DIR]
 
 A window that is unmapped and mapped again is painted in full (issue #1, fixed in 70f97a4). X11 keeps no contents of an unmapped window; on map the server sends Expose (winit: `RedrawRequested`), and an unchanged screen must still be drawn whole. Xvfb has no window manager, so the window is unmapped and mapped directly (what a minimize and restore do to it). The window's own pixels are read from the X server (`import`, not haetty's frame dump, which is haetty's canvas and was right all along) and compared with the pixels before. The program is idle with text on several rows, so a lost frame cannot pass for an empty one.
 
+### `scripts/e2e/claude-kind.sh`
+
+```text
+claude-kind.sh [PNG-DIR]
+```
+
+The kind of claude in a shell tab's foreground (`fgproc.rs`, the person's item 103), Linux only: a stand-in `claude` (`claude-standin.c`, built with `cc` into the run folder; it records its arguments and waits) runs in the first of two tabs by its absolute path (outside), as a plain `claude` through the proxy (integrated: its first argument is haetty's `--settings`), as `claude remote-control`, `claude mcp serve` and `claude -p hi` (bare). Each kind is read from the window's debug line `claude in front: …` within 4 s (two checks), and `none` within 4 s after Ctrl+C; the log never names a command word. What the sidebar draws for each kind is in `sidebar.rs`'s unit tests.
+
 ### `scripts/e2e/remote-install.sh`
 
 ```text
 remote-install.sh
 ```
 
-`haetty remote install HOST [--activate]` (stage R5, `design/14 §14.8`) against an isolated sshd (127.0.0.1, its own keys, known_hosts and ssh config through `HAETTY_SSH_CONFIG`) whose logins start in a fake remote `HOME` under the run folder, with a fake `uname` first in the remote PATH. The installing haetty is a test build (`--features update-test`: it trusts the TEST-ONLY key and CA) that reports 0.90.1 at a known commit; a local HTTPS release server serves that exact release, signed. Checks:
+`haetty remote install HOST [--activate]` (stage R5, `design/14 §14.8`) against an isolated sshd (127.0.0.1, its own keys, known_hosts and ssh config through `HAETTY_SSH_CONFIG`) whose logins start in a fake remote `HOME` under the run folder, with a fake `uname` first in the remote PATH. Before it replaces `HOME` it keeps the real home's rustup, cargo and zig caches (`RUSTUP_HOME`, `CARGO_HOME`, `ZIG_GLOBAL_CACHE_DIR`), so its builds fetch nothing: with an empty zig cache a build fetched libghostty's dependencies from the network and once stalled for 3 h. The installing haetty is a test build (`--features update-test`: it trusts the TEST-ONLY key and CA) that reports 0.90.1 at a known commit; a local HTTPS release server serves that exact release, signed. Checks:
 
 - Linux x86_64 with Enter copies the files into `~/.local/opt/haetty/<version>-<commit>/` of the fake home (sha256 equal, `INSTALLED`, read-only folder) and sets the link;
 - a second run over another link leaves it; `--activate` moves it;
-- aarch64 and a Windows answer are refused with nothing copied; a host whose glibc is older than the binary needs is refused before the plan's Enter;
+- aarch64 and a Windows answer (a POSIX sshd on Windows: not served) are refused with nothing copied; a host whose glibc is older than the binary needs is refused before the plan's Enter;
 - end of input, a letter or a space instead of Enter copies nothing;
 - a host without `daemon = yes` (or with `daemon = no`) is refused before any ssh runs;
 - a release of another version or commit is refused after `uname`;
 - no remote daemon was started or touched.
+
+### `scripts/e2e/remote-install-win.sh`
+
+```text
+remote-install-win.sh
+```
+
+`haetty remote install HOST [--activate]` to a Windows host (design/14 §14.15) with no login at all: a fake `ssh` first in `PATH` (`fake-win-ssh.py`, run with `python3 -I`) records its arguments, decodes each `-EncodedCommand`, recognises the step by its `$haettyStep` line and plays it on a fake `%LOCALAPPDATA%\Programs\haetty` under the run folder (a symlink stands for the junction); its answers (`os`, `build`, `arch`, `localappdata`, `elevated`, a file whose bytes it changes, a cmd-style failure for a POSIX probe) come from `conf.json`. The installing haetty and the signed release are `remote-install.sh`'s, with an `x86_64-windows` zip. Checks:
+
+- with Enter, the steps run in order (resolve, probe, exists, prepare, four files, sums, finish, link), the files land read-only with equal sha256 and `INSTALLED`, and `current` points at the new folder; nothing else appears under the fake `LOCALAPPDATA`;
+- the plan names the build, the folder, what stays untouched and what a daemon started over ssh lacks; no output shows a command line; every step is one `powershell -EncodedCommand` line under 8191 characters, with no ssh option of haetty's own;
+- another version's `current` stays (with the `--activate` hint), `--activate` swaps it, a real folder named `current` is never touched;
+- a file changed in transit is refused and its `.partial` folder removed;
+- `ARM64`, build 17134, no `LOCALAPPDATA` and a non-Windows answer are refused before the plan (exit 2); an administrator account is installed with the plan's line on the elevated daemon;
+- end of input or a letter instead of Enter copies nothing; a host without `daemon = yes` is refused before any ssh;
+- `shell = posix` on a host that answers like cmd ends with the setting's name (exit 2).
+
+It shows the client's side only: whether the PowerShell does on a real Windows host what the fake plays is the Windows PC's check (`history/2026-12-29-remote-install-win.md`, "Checks on a real Windows host").
 
 ### `scripts/e2e/remote-messages.sh`
 
@@ -347,6 +417,45 @@ Work sent to another machine (stage R7, `design/14 §14.10`). The same isolated 
 - a drop (sshd's connections killed by PID) during the work: the fake keeps writing, `wait worker --host` reconnects and returns the state; a timeout is 124;
 - `handoff --host` keeps the summary in the remote's `<state>/handoffs/<task>.md`;
 - a Program paste (`ssh HOST haetty send`) to a remote worker that asks a permission question is held, 0 bytes delivered.
+
+### `scripts/e2e/remote-start-refused.sh`
+
+```text
+remote-start-refused.sh [PNG-DIR]
+```
+
+A remote tab whose start the remote daemon refuses, in a real window (waiting item 93,
+[record](../history/2026-12-27-remote-start-refused-test.md)). The isolated sshd and second haetty instance of
+`git-remote.sh`, but the remote's `~/.local/bin/haetty` is a wrapper that runs haetty in a user and mount namespace of
+its own (`unshare -rm --propagation private`, then `unshare -U --map-user/--map-group` back to the real uid, the nesting
+`xvfb.sh` uses) with a test file bind-mounted over `/bin/sh`. With that file at mode 644 the daemon's start of `/bin/sh`
+is refused (`cannot start "/bin/sh": Unable to spawn /bin/sh because it is not executable …`); mode 755 (it runs
+`/usr/bin/bash`, since on Ubuntu the bind covers `dash` too) removes the cause with nothing restarted. The mount exists
+only in that namespace: `/bin/sh` outside is checked before and after the run (inode, mode, sha256, executable). Without
+an `sshd` or with the namespace not allowed the script prints `SKIP` with the reason and `TOTAL remotestart: 0 passed,
+0 failed`, which `run-all.sh` counts as a failure, not a pass.
+
+The window has no text dump, so a line is not read as text: `cell-pattern.py` compares the cell pattern (each cell blank
+or inked) of the frame dump with the expected sentence's. The config sets the padding to 0, so the cells are the frame
+size divided by the grid (`cell_w`, `cell_h` from the window's log). The expected sentence is built from the reason in
+the window's own log line; the words themselves are covered by the unit tests of `app_remote.rs`. Checks:
+
+- the bottom line's cell pattern matches `test-r: <why> · Enter to retry`, and that pattern differs from, and neither
+  holds nor is held by, the other lines that place shows here (`test-r: connecting`, the not-connected note, the lost
+  line, an empty line); no `test-r: connecting` pattern in the frame;
+- nothing tries the start again by itself (3 s); x, y, space, Escape and ctrl+Return start nothing, show no note and
+  change nothing (Escape and ctrl+Return are bound to nothing, so they reach the tab);
+- with the cause removed a second tab on the host starts and the refused tab is left alone, its line unchanged after
+  alt+N; Enter tries it once and it starts, the line goes, and a command typed then runs as typed (the dropped keys
+  never reached its shell);
+- with the cause back, the Git screen still reads the host; `f`, `p` and `t` on the remote repository are each refused,
+  the screen stays, no tab is made, and a line's cell pattern matches `test-r: cannot start …` (the note line); with the
+  cause removed `f` opens the fetch tab;
+- no process of the remote side is left (the remote daemon's pid and its children, taken from `status --json` and
+  `pgrep -P` before the stop, and no command line naming the run folder; no process's environment is read), and
+  `/bin/sh` outside is the same file as before.
+
+Run as `bash scripts/e2e/remote-start-refused.sh` inside `xvfb.sh`; not yet in `run-all.sh`.
 
 ### `scripts/e2e/remote.sh`
 
@@ -515,7 +624,7 @@ Theme change while running: open tabs (palette reload, focus reload) and reattac
 
 ### `scripts/e2e/titlebar.sh`
 
-`decorations = integrated`, on Xvfb (no window manager). The title row (60 columns, 11 rows: title + 10, padding 10 / 6), hover (the close glyph turns from dim to the foreground colour), which window calls the clicks make (no WM to carry them out: checked in the log), tab clicks still select with two tabs, and the close button. Then, with a listening fake window manager (`fake-wm.py`), the buttons with the settings panel, the session browser or the palette open still act (it carries out maximize and minimize, so `xprop` and the map state show them). Buttons on the left (GNOME `close,minimize,maximize:` through `HAETTY_TITLE_BUTTONS`): a frame dump. Button order on the right: 0 minimize, 1 maximize, 2 close.
+`decorations = integrated`, on Xvfb (no window manager). The title row (60 columns, 11 rows: title + 10, padding 10 / 6), hover (the close glyph turns from dim to the foreground colour: no pixel of the close cells is brighter than the dim colour before, and the brightest one is at least halfway from dim to the foreground under the pointer; the brightest pixel, not an exact colour, so a thin `×` with no fully covered pixel still passes, as IBM Plex Mono's does), which window calls the clicks make (no WM to carry them out: checked in the log), tab clicks still select with two tabs, and the close button. Then, with a listening fake window manager (`fake-wm.py`), the buttons with the settings panel, the session browser or the palette open still act (it carries out maximize and minimize, so `xprop` and the map state show them). Buttons on the left (GNOME `close,minimize,maximize:` through `HAETTY_TITLE_BUTTONS`): a frame dump. Button order on the right: 0 minimize, 1 maximize, 2 close.
 
 ### `scripts/e2e/update-timing.sh`
 
@@ -538,13 +647,70 @@ The in-app update end to end (stage PU, `DESIGN.md §2.4`, `§3.17`), in an isol
 - Form (b): a single executable replaced in place.
 - The real `~/.local/opt/haetty`, `~/.local/bin/haetty` and the stable haetty processes are compared before and after.
 
+### `scripts/e2e/windows.sh`
+
+```text
+bash scripts/e2e/xvfb.sh env bash scripts/e2e/windows.sh
+```
+
+Several windows that come back as they were (stage MW1, `design/20 §20.5`); `run-all.sh` runs it after `panes.sh`.
+One GUI process per window; every process (the restorer's, a moved tab's, a joined one) is
+found through `xdotool search` / `getwindowpid` and the pid column of `tabs/last/windows.tsv`, kept only when
+`/proc/PID/exe` is this build and the process is not the daemon, and stopped by that PID (a zombie of a GUI parent
+counts as gone). Checks read files (`tabs/last.tsv`, `tabs/last/wN.tsv`, `tabs/last/windows.tsv`, `previous.tsv`,
+`closed.tsv`), `haetty status --json` and xdotool, never the log that all windows share; no frame dump is set.
+Tabs are told apart by three profiles (`tabprog one|two|three`, Ctrl+Shift+1..3), so the restorer's matching of
+rows to sessions is unambiguous. A close is the real close request: an inline `python3 -Ic` ctypes helper sends
+`WM_PROTOCOLS`/`WM_DELETE_WINDOW` to the window (and, for case 10, the `_NET_WM_STATE` maximize message to the root
+for `fake-wm.py`; xdotool 3.20160805 has no `windowstate`). Fixtures are written in the MW1 formats (`#windows`,
+13-column window files, the window rows). Cases:
+
+1. Move tab to new window: a second process; `w1.tsv` 2 rows, `w2.tsv` the moved row; `windows.tsv` w1, w2 with
+   the live pids; `last.tsv` has `#windows w1,w2` and only w1's rows; the moved session's grid unchanged. (1a) both
+   GUIs killed, the daemon alive, one start: two windows, each window's `session` column as before, every session
+   attached once, none reopened. (1b) GUIs and daemon stopped: two windows, rows as before, each reopened once,
+   `previous.tsv` with `#windows w1,w2`.
+2. A window started with `HAETTY_ATTACH=S1` joins as w2 (S1 attached 2); its close keeps S1 (attached 1), ends the
+   tab only it showed, marks its row closed; the last window's close is today's and `last.tsv` keeps its tabs.
+3. A row on a missing monitor (`HDMI-9`, 3000,2500, 800x600 px): the window lies inside the screen; after the save
+   at close its row names the Xvfb monitor (compared with `xrandr`'s first connected output when there is one).
+4. X11 round trip: `xdotool windowmove 310 220` and `windowsize 900 600` reach the row; a restart without
+   `--cols/--rows` puts the window there at that size.
+5. RSS (`VmRSS`) and PSS (`smaps_rollup`) of the first window's process and of two moved-tab windows, printed as
+   `INFO memory: …` (no threshold); the third window takes the id w3.
+6. A row saved at scale 2 (100x30 cells, 3000x2000 px) restores 100x30 cells on the scale-1 screen.
+7. An MV1 `last.tsv` (12 columns, a `#layout` split, panes 0 and 1, no folder) loads as w1 with its split; then
+   `last/w1.tsv` and the mirror carry its rows and layout.
+8. A second `haetty` while w1 runs joins as w2 with one fresh tab; `previous.tsv` unchanged; w1's sessions attached
+   once.
+9. Two windows closed within 1 s both come back; w2 closed and w1 6 s later: only w1 comes back, w2's tab is in
+   `closed.tsv` (waiting item 40's recommended rule).
+10. With `fake-wm.py`: maximized is saved (`maximized = 1`) and restored (`_NET_WM_STATE`); skipped with an `INFO`
+    line when `fake-wm.py` does not run.
+
 ### `scripts/e2e/xvfb.sh`
 
 ```text
 scripts/e2e/xvfb.sh CMD [ARGS]
 ```
 
-Runs `CMD` with a private Xvfb display (96 dpi, 1600x1000, no window manager). Xvfb comes from PATH when `/tmp/.X11-unix` is writable; otherwise an Xvfb unpacked without root (`$HAETTY_XROOT`: a folder holding `usr/bin/Xvfb`, `usr/bin/xkbcomp`, their libraries and misc fonts; see `scripts/e2e/README.md`) is used inside a private mount namespace where xkbcomp is overlaid on `/usr/bin` and `/tmp/.X11-unix` is writable. Exit 77: no Xvfb. Runs in a heavy-job slot (`tools/heavy.sh`). The display number is `100 + PID % 800`, chosen so nobody uses it, also not as an abstract socket (`@/tmp/.X11-unix/X<n>`): those are per network namespace, so a second private Xvfb on the same number would let X clients reach the first one (T4: an e2e run typed into a running soak). It starts from this script's PID so runs at the same time pick different ones.
+Runs `CMD` with a private Xvfb display (it exports `HAETTY_XVFB` equal to `DISPLAY`; the ignored Xvfb tests of `haetty-daemon` do nothing without it) (96 dpi, 1600x1000, no window manager). Xvfb comes from PATH when `/tmp/.X11-unix` is writable; otherwise an Xvfb unpacked without root (`$HAETTY_XROOT`: a folder holding `usr/bin/Xvfb`, `usr/bin/xkbcomp`, their libraries and misc fonts; see `scripts/e2e/README.md`) is used inside a private mount namespace where xkbcomp is overlaid on `/usr/bin` and `/tmp/.X11-unix` is writable. Exit 77: no Xvfb. Runs in a heavy-job slot (`tools/heavy.sh`). The display number is `100 + PID % 800`, chosen so nobody uses it, also not as an abstract socket (`@/tmp/.X11-unix/X<n>`): those are per network namespace, so a second private Xvfb on the same number would let X clients reach the first one (T4: an e2e run typed into a running soak). It starts from this script's PID so runs at the same time pick different ones.
+
+### `scripts/e2e/cell-pattern.py`
+
+Test tooling for `remote-start-refused.sh`: which sentences' cell patterns a frame dump shows.
+
+```text
+cell-pattern.py FRAME CELL-W CELL-H [=TEXT | ^TEXT]...
+cell-pattern.py --differ TEXT OTHER...
+```
+
+- With no TEXT: prints `grid COLSxROWS`, or `unreadable: …` (exit 2) when the frame is not a whole number of cells.
+- A cell is inked when a pixel differs from the cell's most common colour by more than 60 in a channel; a space in TEXT is
+  a blank cell, anything else an inked one. `=TEXT` needs a blank cell (or the edge) on both sides, `^TEXT` on the left
+  only (a prefix of a line that may go on). Prints `found row R col C` or `missing` per TEXT; exit 1 if one is missing.
+- `--differ`: exit 0 when TEXT's pattern is not blank and is neither equal to, nor holds, nor is held by any OTHER's.
+- Reads the frame only; writes nothing. It matches patterns, not words.
 
 ### `scripts/e2e/bridge-bytes.py`
 

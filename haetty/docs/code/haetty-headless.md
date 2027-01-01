@@ -49,6 +49,7 @@ Steps:
 haetty-headless --version
 haetty-headless claude-proxy ARGS...   the claude proxy of a shell tab on Windows (`claude.cmd` in the proxy
                                        folder): a console program, so the real claude gets the tab's console
+haetty-headless program-hook PROGRAM [EVENT]   observe-only hook reporter for agy (`{}\n`) and codex (alias: `agy-hook [EVENT]`)
 ```
 
 ### `crates/haetty-headless/src/shim.rs`

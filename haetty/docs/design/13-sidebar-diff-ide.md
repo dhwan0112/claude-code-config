@@ -205,7 +205,12 @@ Stage PH (the person's text in [STAGES.md](../STAGES.md), "PH") took P3a in and 
   at `SessionEnd` (`ClaudeInfo.via_proxy`, `ended`); no status row is reserved for it. Tab sets keep its conversation;
   a restore types `claude --resume <id>` into the shell (`restore-claude`). A `claude` in the foreground without
   reports (Linux `/proc`: the terminal's `tpgid`) gets the sidebar line "claude is running without haetty's
-  integration". The injected content is unchanged (protected area, approved).
+  integration"; on Windows the line means "a claude runs under this tab's shell", not "in front" (the shell's
+  descendants, never haetty's own proxy or what it started). On Linux the command line also shows why (the person's
+  item 103, 2026-12-29): haetty's own `--settings` file first means integrated and waiting for its first report (no
+  line); a command the proxy leaves bare on purpose (its own `decide`) gets the dim note "claude <command>: haetty's
+  integration is left out for this command" and no Claude mark. A tab made without the integration on purpose
+  (`TabSpec.plain`) gets neither (the person's item 108). The injected content is unchanged (protected area, approved).
 - **Lead**: the session name, then model · effort (the stage text asks for them; §2.1's rule against what Claude Code
   shows was changed for this), context, limits, cost, lines, cache, tokens.
 - **Agents** (replaces Subagents): from `haetty-cc::agents` — the hooks of H0 only (no new injected event): parent and

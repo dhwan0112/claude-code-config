@@ -15,6 +15,7 @@ pub(super) struct Last {
     git: HashMap<Place, (GitSummary, Option<String>)>,
     lessons: HashMap<Place, LessonsState>,
     convos: HashMap<String, (Index, u64)>,
+    pub(super) found: crate::tsfind::Found,
 }
 
 pub(super) fn convos_file(host: &str) -> PathBuf {
@@ -66,7 +67,13 @@ impl Win {
     }
 
     pub(super) fn host_convos(&mut self) -> Vec<(String, Index, u64)> {
-        let hosts: Vec<String> = self.cfg.ssh_hosts.iter().filter(|(_, s)| s.daemon).map(|(h, _)| h.clone()).collect();
+        let mut hosts: Vec<String> =
+            self.cfg.ssh_hosts.iter().filter(|(_, s)| s.daemon).map(|(h, _)| h.clone()).collect();
+        if self.cfg.tailnet_discover {
+            let found = self.last.found.shown_hosts();
+            let new: Vec<String> = found.into_iter().filter(|h| !hosts.contains(h)).collect();
+            hosts.extend(new);
+        }
         let mut out = vec![];
         for h in hosts {
             if !self.last.convos.contains_key(&h) {

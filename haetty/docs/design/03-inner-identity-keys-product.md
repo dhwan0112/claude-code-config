@@ -27,7 +27,10 @@
   `savetabs.sh`): per tab name, folder (OSC 7, else the start folder),
   program, arguments, Claude Code session id, active flag; never
   environment variables. `last` follows the open tabs (rewritten only when
-  the content changes); at start it becomes `previous` and is reopened
+  the content changes; not while the tabs of a start are still opening,
+  so a start that stops midway leaves the set as it found it, and a row
+  that cannot open then goes to the closed tabs); at start it becomes
+  `previous` and is reopened
   after the requested tab; `restore-tabs = false` (config or
   `--restore-tabs false`) turns that off; palette: save as `saved`, open
   `saved`, open `previous`. A seventh column `custom` (1: the person named
@@ -300,5 +303,7 @@ Uses (`crates/haetty-gui/src/icon.rs`, `build.rs`):
   `spacer` entries are ignored.
 - Windows: the GUI process sets its AppUserModelID to the app id
   (`io.github.dhwan0112.haetty`, a dev instance `….haetty.dev`) before any
-  window exists, so the taskbar groups haetty windows and a pinned icon
-  stays the same whatever folder the executable runs from.
+  window exists, so the taskbar groups haetty windows whatever folder the
+  executable runs from. What a pin starts is not decided by it: an
+  installed window carries its relaunch command (`current\haetty.exe`),
+  and an older version's program hands over to a newer `current`.

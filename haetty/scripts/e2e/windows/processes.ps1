@@ -1,4 +1,5 @@
 param([Parameter(Mandatory = $true)][string]$Exe)
+$env:HAETTY_E2E_QUIET = "1"
 . (Join-Path $PSScriptRoot "lib.ps1")
 . (Join-Path $PSScriptRoot "kit.ps1")
 $W = New-HaettyRun "procsrun"
@@ -6,7 +7,7 @@ if (-not $W) { throw "processes.ps1: no run folder (lib.ps1 failed)" }
 foreach ($d in "$W\appdata", "$W\localappdata") { New-Item -ItemType Directory -Force $d | Out-Null }
 $env:APPDATA = "$W\appdata"; $env:LOCALAPPDATA = "$W\localappdata"
 $env:HAETTY_DUMP_FRAME = "$W\f.ppm"
-[IO.File]::WriteAllText("$W\cfg\config", "sidebar = true`n")
+[IO.File]::WriteAllText("$W\cfg\config", "sidebar = auto`n")
 
 function Ps-Rows {
     $r = Run-Cli @("ps", "--json")

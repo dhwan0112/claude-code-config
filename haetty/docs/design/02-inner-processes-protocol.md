@@ -78,6 +78,7 @@ Robustness rules (stage S4, 2026-11-06):
 
 | Crate | Responsibility |
 |---|---|
+| `haetty-startlock` | the one lock around a program's start, shared by `haetty-pty` and `haetty-testkit` (2027-01-01) |
 | `haetty-pty` | PTY / ConPTY |
 | `haetty-core` | VT engine thread, snapshots, input encoding (libghostty-vt behind FFI) |
 | `haetty-proto` | product name constants, paths, wire types (postcard), framing, local socket / named pipe transport, client for the session API |
@@ -86,6 +87,7 @@ Robustness rules (stage S4, 2026-11-06):
 | `haetty-cc` | Claude Code adapter: `--settings` builder, hook and status-line parsing, edit snapshots (milestone 3) |
 | `haetty-gui` (bin `haetty`) | window, renderer, tabs, palette, panels; subcommand dispatch (`gui`, `daemon`, `status`, `hook`, `statusline`, `install-desktop`) |
 | `haetty-headless` | in-process step runner |
+| `haetty-orch` | the orchestration layer's pure part: queue, dependencies, slots, the choice of the next start, the person's decisions, events, the store (stage OQ0, 2026-12-25; design/27); `haetty-gui` uses it for `haetty orch` (stage OQ1) |
 
 Rendering and UI stay in `haetty-gui` until a second consumer needs them
 (the earlier plan had `haetty-render` / `haetty-ui` crates; splitting now

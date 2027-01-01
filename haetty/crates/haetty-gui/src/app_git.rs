@@ -79,6 +79,7 @@ impl Win {
         self.proc_view = None;
         self.fleet_view = None;
         self.host_view = None;
+        self.transfers.view = None;
         self.session_view = None;
         self.lesson_view = None;
         self.agent_view = None;
@@ -86,6 +87,19 @@ impl Win {
         self.sidebar_focus = false;
         let _ = self.git_sync_hosts();
         self.git_read_all();
+        self.full = true;
+        self.recompose();
+    }
+
+    pub(super) fn open_git_at(&mut self, top: &Path, commit: &str) {
+        self.open_git();
+        let Some(v) = self.git_view.as_mut() else { return };
+        let Some(i) = v.repos.iter().position(|r| r.top == top) else { return };
+        v.selected = i;
+        v.select_commit(commit);
+        if let Some(t) = v.needs_log() {
+            self.git_ask_log(t);
+        }
         self.full = true;
         self.recompose();
     }
@@ -319,13 +333,11 @@ impl Win {
     }
 
     fn git_remote_tab(&mut self, host: &str, top: &std::path::Path, command: Option<&str>, word: &str) {
-        match self.open_remote_in(host, &top.to_string_lossy(), command) {
-            Ok(()) => {
-                self.git_view = None;
-                log::info!("git screen: remote {word} in a new tab");
-            }
-            Err(e) => self.git_note(e),
+        let opened = self.open_remote_in(host, &top.to_string_lossy(), command);
+        if opened.is_ok() {
+            log::info!("git screen: remote {word} in a new tab");
         }
+        after_remote_tab(&mut self.git_view, opened);
     }
 
     fn git_run(&mut self, name: &str, work: impl FnOnce(u64, &dyn Fn(Event)) + Send + 'static) {
@@ -551,7 +563,7 @@ impl Win {
 
     pub(super) fn git_key(&mut self, chord: &Chord, text: Option<&str>) -> bool {
         let area = self.grid.rows.saturating_sub(self.top() + self.status_rows()) as usize;
-        let cols = (self.grid.cols as usize).saturating_sub(self.panel_cols() as usize);
+        let cols = (self.grid.cols as usize).saturating_sub((self.panel_cols() + self.strip_cols()) as usize);
         let Some(v) = self.git_view.as_mut() else { return false };
         if v.typing_open() && !matches!(chord.key.as_str(), "enter" | "escape" | "backspace") {
             if let Some(t) = text {
@@ -840,6 +852,14 @@ impl Win {
     }
 }
 
+fn after_remote_tab(view: &mut Option<GitScreen>, opened: Result<(), String>) {
+    match (opened, view.as_mut()) {
+        (Ok(()), _) => *view = None,
+        (Err(e), Some(v)) => v.note = Some(e),
+        (Err(_), None) => {}
+    }
+}
+
 fn git_reload(top: &Path, gen: u64, send: &dyn Fn(Event)) {
     let op = gitops::in_progress(top);
     send(Event::Ops(gen, top.to_path_buf(), op));
@@ -889,6 +909,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_remote_tab_that_did_not_start_keeps_the_screen_with_the_reason_on_its_note_line() {
+        let look = Look { pref: crate::diffview::DiffLayoutPref::Auto, split_cols: 120, syntax: false };
+        let mut view = Some(GitScreen::new(vec![], vec![], look));
+        let why = "pauli: cannot start \"/bin/sh\": /bin/sh not found";
+        after_remote_tab(&mut view, Err(why.into()));
+        assert_eq!(view.as_ref().and_then(|v| v.note.as_deref()), Some(why));
+        after_remote_tab(&mut view, Ok(()));
+        assert!(view.is_none(), "a started tab closes the screen");
+        after_remote_tab(&mut view, Err(why.into()));
+        assert!(view.is_none());
+    }
+
+    #[test]
     fn the_editor_tab_runs_the_editor_on_the_resolved_file_inside_the_repository() {
         let top = haetty_testkit::run_dir("g3u-editor-spec");
         std::fs::create_dir_all(top.join("src")).unwrap();
@@ -915,5 +948,21 @@ mod tests {
         std::fs::write(base.join("outside.txt"), "x\n").unwrap();
         std::os::unix::fs::symlink(base.join("outside.txt"), top.join("link.txt")).unwrap();
         assert!(editor_spec(&top, "link.txt").is_err());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_junction_that_leads_out_of_the_repository_is_refused() {
+        let base = haetty_testkit::run_dir("g3u-editor-junction");
+        let (top, outside) = (base.join("repo"), base.join("outside"));
+        std::fs::create_dir_all(top.join("inside")).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        std::fs::write(outside.join("a.txt"), "x\n").unwrap();
+        std::fs::write(top.join("inside").join("a.txt"), "x\n").unwrap();
+        haetty_update::layout::junction::create(&outside, &top.join("link")).unwrap();
+        assert_eq!(std::fs::read_to_string(top.join("link").join("a.txt")).unwrap(), "x\n", "the junction works");
+        assert!(editor_spec(&top, "inside/a.txt").is_ok());
+        assert_eq!(editor_spec(&top, "link/a.txt").err().as_deref(), Some("the path leaves the repository"));
+        haetty_testkit::remove_dir_all(&base);
     }
 }

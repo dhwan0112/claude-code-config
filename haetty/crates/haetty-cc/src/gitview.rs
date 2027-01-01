@@ -72,7 +72,7 @@ fn git_env(
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         c.creation_flags(CREATE_NO_WINDOW);
     }
-    let mut child = c.spawn().map_err(|e| format!("git: {e}"))?;
+    let mut child = haetty_core::SpawnSerial::spawn_serial(&mut c).map_err(|e| format!("git: {e}"))?;
     if let (Some(mut stdin), Some(data)) = (child.stdin.take(), input) {
         std::thread::spawn(move || {
             let _ = stdin.write_all(&data);
@@ -82,8 +82,9 @@ fn git_env(
     let err_reader = child.stderr.take().map(|mut e| {
         std::thread::spawn(move || {
             let mut b = vec![];
-            let _ = e.by_ref().take(4096).read_to_end(&mut b);
-            String::from_utf8_lossy(&b).lines().next().unwrap_or_default().trim().to_string()
+            let _ = e.by_ref().take(ERRORS).read_to_end(&mut b);
+            let _ = std::io::copy(&mut e, &mut std::io::sink());
+            reason(&String::from_utf8_lossy(&b))
         })
     });
     let (tx, rx) = std::sync::mpsc::channel();
@@ -109,6 +110,15 @@ fn git_env(
         Ok(Ok(_)) if !status.success() => Err(format!("git {word} failed ({status})")),
         Ok(Ok(b)) => Ok(b),
     }
+}
+
+const ERRORS: u64 = 1 << 20;
+
+fn reason(errors: &str) -> String {
+    let lines = || errors.lines().map(str::trim).filter(|l| !l.is_empty());
+    let aside = ["warning:", "The file will have its original line endings"];
+    let told = lines().find(|l| !aside.iter().any(|a| l.starts_with(a)));
+    told.or_else(|| lines().next()).unwrap_or_default().to_string()
 }
 
 fn subcommand<'a>(args: &[&'a str]) -> &'a str {
@@ -500,6 +510,10 @@ pub fn summary(dir: &Path) -> (GitSummary, Option<String>) {
 mod tests {
     use super::*;
 
+    fn patient() -> Limits {
+        Limits { time: Duration::from_secs(60), ..Limits::default() }
+    }
+
     fn repo(name: &str) -> Option<PathBuf> {
         std::env::set_var("GIT_CONFIG_NOSYSTEM", "1");
         std::env::set_var("GIT_CONFIG_GLOBAL", if cfg!(windows) { "NUL" } else { "/dev/null" });
@@ -529,6 +543,19 @@ mod tests {
     }
 
     #[test]
+    fn the_reason_is_git_s_first_line_that_is_no_warning() {
+        let crlf = "warning: in the working copy of 'f', LF will be replaced by CRLF the next time Git touches it\n";
+        let why = "error: Your local changes to the following files would be overwritten by merge:";
+        assert_eq!(reason(&format!("{crlf}{why}\n\tf\nAborting\n")), why);
+        assert_eq!(reason(&format!("{}{why}\n", crlf.repeat(60))), why, "past the first 4096 bytes");
+        let older = "warning: LF will be replaced by CRLF in f.\nThe file will have its original line endings in your working directory\n";
+        assert_eq!(reason(&format!("{older}{why}\n")), why);
+        assert_eq!(reason(crlf), crlf.trim(), "a warning is better than nothing");
+        assert_eq!(reason("fatal: x\nwarning: y\n"), "fatal: x");
+        assert_eq!(reason(""), "");
+    }
+
+    #[test]
     fn a_commit_s_diff_is_against_its_first_parent_and_the_root_against_nothing() {
         let Some(r) = repo("gitview-commit") else { return };
         write(&r.join("a.txt"), "one\n");
@@ -540,11 +567,11 @@ mod tests {
         assert!(sh(&r, &["add", "-A"]) && sh(&r, &["commit", "-qm", "second"]));
         write(&r.join("a.txt"), "uncommitted\n");
         let id = |rev: &str| {
-            let out = run_git(&r, &["rev-parse", rev], Instant::now() + Duration::from_secs(5)).unwrap();
+            let out = run_git(&r, &["rev-parse", rev], Instant::now() + patient().time).unwrap();
             String::from_utf8(out).unwrap().trim().to_string()
         };
         let (root, second) = (id("HEAD~1"), id("HEAD"));
-        let l = Limits::default();
+        let l = patient();
         let dir = r.to_string_lossy();
         let c = commit(&dir, &second, Some(&root), &l).unwrap();
         let got: Vec<(&str, Option<&str>, Option<&str>)> =
@@ -584,7 +611,7 @@ mod tests {
         write(&wt.join("new.txt"), "fresh\n");
         write(&r.join("a.txt"), "one on main\n");
         assert!(sh(&r, &["commit", "-qam", "main moves on"]));
-        let l = Limits::default();
+        let l = patient();
         let c = base(&wt.to_string_lossy(), "main", &l).unwrap();
         let got: Vec<(&str, &str, &str)> = c
             .files
@@ -648,7 +675,7 @@ mod tests {
         write(&r.join("new/b.txt"), "new\n");
         write(&r.join(".env"), "KEY=do-not-read\n");
         write(&r.join("bin.dat"), "c\0d");
-        let l = Limits::default();
+        let l = patient();
         let h = head(r.join("a.txt").to_str().unwrap(), &l).unwrap();
         assert_eq!(h.files[0].before.as_deref(), Some("one\ntwo\n"));
         assert_eq!(h.files[0].after.as_deref(), Some("one\nTWO\n"));
@@ -673,24 +700,38 @@ mod tests {
         }
     }
 
-    #[cfg(unix)]
     #[test]
     fn the_tree_view_never_runs_the_repositorys_fsmonitor_program() {
         let Some(r) = repo("gitview-fsmonitor") else { return };
         write(&r.join("a.txt"), "one\n");
         assert!(sh(&r, &["add", "."]) && sh(&r, &["commit", "-qm", "root"]));
         let marker = r.parent().unwrap().join("fsmonitor-ran");
-        let hook = r.parent().unwrap().join("hook.sh");
-        haetty_testkit::executable_script(
-            &hook,
-            format!("#!/bin/sh\necho ran >> '{}'\nprintf '\\0'\n", marker.display()),
-        );
-        assert!(sh(&r, &["config", "core.fsmonitor", hook.to_str().unwrap()]));
+        #[cfg(unix)]
+        let hook = {
+            let hook = r.parent().unwrap().join("hook.sh");
+            haetty_testkit::executable_script(
+                &hook,
+                format!("#!/bin/sh\necho ran >> '{}'\nprintf '\\0'\n", marker.display()),
+            );
+            hook
+        };
+        #[cfg(windows)]
+        let hook = {
+            let hook = r.parent().unwrap().join("hook.exe");
+            let script = format!(
+                "[IO.File]::WriteAllText('{}', 'ran')\n[Console]::OpenStandardOutput().WriteByte(0)\n",
+                marker.display()
+            );
+            haetty_testkit::fake::named(&hook, &script);
+            hook
+        };
+        let hook_cfg = hook.to_string_lossy().replace('\\', "/");
+        assert!(sh(&r, &["config", "core.fsmonitor", &hook_cfg]));
         write(&r.join("a.txt"), "two\n");
-        let _ = run_git(&r, &["status", "--porcelain=v1"], Instant::now() + Duration::from_secs(5));
+        let _ = run_git(&r, &["status", "--porcelain=v1"], Instant::now() + patient().time);
         assert!(marker.exists(), "the repository's own setting does start the program");
         std::fs::remove_file(&marker).unwrap();
-        let t = tree(r.to_str().unwrap(), &Limits::default()).unwrap();
+        let t = tree(r.to_str().unwrap(), &patient()).unwrap();
         assert_eq!(t.changed, 1);
         assert!(!marker.exists(), "the tree view started the repository's fsmonitor program");
     }

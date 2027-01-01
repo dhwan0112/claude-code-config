@@ -59,6 +59,14 @@ Test-Refused "two children in one script, each naming one of a pair" @('function
 Test-Refused "one name in two functions' children of the same name" @('function A { $psi = New-Object System.Diagnostics.ProcessStartInfo "x"; $psi.Environment["ProgramFiles"] = "C:\run\pf" }',
     'function B { $psi = New-Object System.Diagnostics.ProcessStartInfo "x"; $psi.Environment["ProgramW6432"] = "C:\run\pf" }') 2
 
+$codeDocs = Join-Path $tree "docs\code"; $crate = Join-Path $tree "crates\kit\src"
+New-Item -ItemType Directory -Force $codeDocs, $crate | Out-Null
+Test-Refused "a script's default test folder under the public folder" @('$x = 1', '$env:HAETTY_TEST_TMP = Join-Path $env:PUBLIC "haetty-test"') 2
+Test-Refused "a document's command with a test folder under the public folder" @('Run:', '$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File x.ps1') 2 $codeDocs "case.md"
+Test-Refused "a crate's default test folder under the public folder" @('PathBuf::from(std::env::var_os("PUBLIC").expect("unset")).join("haetty-test")') 1 $crate "case.rs"
+Test-Refused "a document's %PUBLIC% with a named test folder" @('`%PUBLIC%\haetty-test-two`') 1 $codeDocs "case.md"
+Test-Passed "the public folder of the heavy slots and the default test folder" @('$a = Join-Path $env:PUBLIC "haetty-heavy"', '$b = "$env:SystemDrive\haetty-test"')
+
 Test-Passed "both of every pair in the environment" @('$env:ProgramFiles = "C:\run\pf"; $env:ProgramW6432 = "C:\run\pf"',
     '$env:USERPROFILE = "C:\run\h"', '$env:HOME = "C:\run\h"', '[Environment]::SetEnvironmentVariable("CommonProgramFiles", "C:\run\c")', '${env:CommonProgramW6432} = "C:\run\c"')
 Test-Passed "a hashtable naming the other one as removed (`$null)" @('Invoke-Thing -Environment @{ USERPROFILE = "C:\run\h"; HOME = $null }')
@@ -80,6 +88,22 @@ Test-Passed "#150: a Windows e2e script calling Set-HaettyClaudeGuard inside a f
 Test-Passed "#150: a tools script calling Enter-HaettyTestEnv before haetty" @('$run = Enter-HaettyTestEnv', '& $Exe --cols 80') $toolsDir "other.ps1"
 Test-Passed "#150: a tools script that runs no haetty" @('& git status', '$x = "haetty"') $toolsDir "other.ps1"
 Test-Passed "#150: an entry in `$NoGuard honoured" @('param([string]$Exe)', '& $Exe --version') $toolsDir "build.ps1"
+
+Test-Refused "#150: `$env:HAETTY_CONFIG_DIR set from HAETTY_REAL_APPDATA after the guard" @('Set-HaettyClaudeGuard', '$env:HAETTY_CONFIG_DIR = "$env:HAETTY_REAL_APPDATA\haetty"') 2 $e2e "cfg.ps1"
+Test-Refused "#150: `$env:APPDATA restored from HAETTY_REAL_APPDATA after the guard" @('Set-HaettyClaudeGuard', '$env:APPDATA = $env:HAETTY_REAL_APPDATA') 2 $e2e "cfg.ps1"
+Test-Refused "#150: a child's Environment[HAETTY_CONFIG_DIR] set from HAETTY_REAL_APPDATA" @('Set-HaettyClaudeGuard', '$psi = New-Object System.Diagnostics.ProcessStartInfo "x"', '$psi.Environment["HAETTY_CONFIG_DIR"] = "$env:HAETTY_REAL_APPDATA\haetty"') 3 $e2e "cfg.ps1"
+Test-Refused "#150: a hashtable setting APPDATA from HAETTY_REAL_APPDATA" @('Set-HaettyClaudeGuard', 'Invoke-Thing -Environment @{', '    APPDATA = $env:HAETTY_REAL_APPDATA', '}') 3 $e2e "cfg.ps1"
+Test-Refused "#150: Remove-Item env:APPDATA without HAETTY_CONFIG_DIR" @('Set-HaettyClaudeGuard', 'Remove-Item env:APPDATA') 2 $e2e "cfg.ps1"
+Test-Refused "#150: a child's Environment.Remove(APPDATA) without HAETTY_CONFIG_DIR" @('Set-HaettyClaudeGuard', '$psi = New-Object System.Diagnostics.ProcessStartInfo "x"', '[void]$psi.Environment.Remove("APPDATA")') 3 $e2e "cfg.ps1"
+Test-Refused "#150: a hashtable removing LOCALAPPDATA (`$null) without HAETTY_STATE_DIR" @('Set-HaettyClaudeGuard', 'Invoke-Thing -Environment @{ LOCALAPPDATA = $null }') 2 $e2e "cfg.ps1"
+Test-Refused "#150: a later assignment setting HAETTY_CONFIG_DIR from HAETTY_REAL_APPDATA after a safe first one" @('Set-HaettyClaudeGuard', '$env:HAETTY_CONFIG_DIR = "C:\run\cfg"', '$env:HAETTY_CONFIG_DIR = "$env:HAETTY_REAL_APPDATA\haetty"') 3 $e2e "cfg.ps1"
+Test-Refused "#150: a child's second Environment[APPDATA] set from HAETTY_REAL_APPDATA after a safe first one" @('Set-HaettyClaudeGuard', '$psi = New-Object System.Diagnostics.ProcessStartInfo "x"', '$psi.Environment["APPDATA"] = "C:\run\roaming"', '$psi.Environment["APPDATA"] = $env:HAETTY_REAL_APPDATA') 4 $e2e "cfg.ps1"
+Test-Refused "#150: Remove-Item env:OTHER, env:APPDATA list without HAETTY_CONFIG_DIR" @('Set-HaettyClaudeGuard', 'Remove-Item env:OTHER, env:APPDATA') 2 $e2e "cfg.ps1"
+Test-Refused "#150: Remove-Item @('env:OTHER', 'env:APPDATA') without HAETTY_CONFIG_DIR" @('Set-HaettyClaudeGuard', 'Remove-Item @("env:OTHER", "env:APPDATA")') 2 $e2e "cfg.ps1"
+Test-Refused "#150: Remove-Item -LiteralPath @('env:OTHER'; 'env:LOCALAPPDATA') without HAETTY_STATE_DIR" @('Set-HaettyClaudeGuard', 'Remove-Item -LiteralPath @("env:OTHER"; "env:LOCALAPPDATA")') 2 $e2e "cfg.ps1"
+Test-Refused "Set-Item -Path @('env:CommonProgramW6432') list alone" @('Set-Item -Path @("env:CommonProgramW6432") -Value "C:\run\c"') 1
+Test-Passed "#150: Remove-Item env:APPDATA when HAETTY_CONFIG_DIR is set in the run folder" @('Set-HaettyClaudeGuard', '$env:HAETTY_CONFIG_DIR = "C:\run\cfg"', 'Remove-Item env:APPDATA') $e2e "cfg.ps1"
+Test-Passed "#150: reading HAETTY_REAL_APPDATA into a local variable (mtime check)" @('Set-HaettyClaudeGuard', '$realCfg = Join-Path $env:HAETTY_REAL_APPDATA "haetty\config"') $e2e "cfg.ps1"
 
 Copy-Item -LiteralPath $check (Join-Path $toolsDir "check-test-env.ps1")
 $out = @(& (Join-Path $toolsDir "check-test-env.ps1") *>&1 | ForEach-Object { "$_" }); $rc = $LASTEXITCODE

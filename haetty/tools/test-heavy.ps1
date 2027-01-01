@@ -1,13 +1,14 @@
 . (Join-Path $PSScriptRoot "heavy.ps1")
+. (Join-Path $PSScriptRoot "..\scripts\test-guard.ps1")
 if (-not (Test-HaettyHeavyWsl)) {
-    $env:HAETTY_HEAVY_WINDIR = Join-Path $env:PUBLIC "haetty-test\heavy-test-$PID"; $env:HAETTY_HEAVY_SLOTS = "2"
+    $env:HAETTY_HEAVY_WINDIR = Join-Path (Get-HaettyTestBase) "heavy-test-$PID"; $env:HAETTY_HEAVY_SLOTS = "2"
     Remove-Item env:HAETTY_HEAVY_SLOT -ErrorAction SilentlyContinue
     $pass = 0; $fail = 0
     function Ok([bool]$c, [string]$what) { if ($c) { $script:pass++; "PASS $what" } else { $script:fail++; "FAIL $what" } }
     $pw = (Get-Process -Id $PID).Path
     $hp = Join-Path $PSScriptRoot "heavy.ps1"
     function Busy { & $pw -NoProfile -File $hp -Status | Out-Null; $LASTEXITCODE }
-    function Job([string]$label, [int]$sec) { Start-Process -FilePath $pw -ArgumentList "-NoProfile -File `"$hp`" -Label $label -- powershell -NoProfile -Command Start-Sleep $sec" -WindowStyle Hidden -PassThru }
+    function Job([string]$label, [int]$sec) { $p = Start-Process -FilePath $pw -ArgumentList "-NoProfile -File `"$hp`" -Label $label -- powershell -NoProfile -Command Start-Sleep $sec" -WindowStyle Hidden -PassThru; [void]$p.Handle; $p }
     function Waited([string]$label) {
         $l = Get-Content -LiteralPath (Join-Path $env:HAETTY_HEAVY_WINDIR "heavy.log") | Where-Object { ($_ -split "`t")[1] -eq 'start' -and ($_ -split "`t")[5] -eq $label } | Select-Object -Last 1
         if ($l -match 'waited (\d+) s') { [int]$Matches[1] } else { -1 }
@@ -34,10 +35,10 @@ if (-not (Test-HaettyHeavyWsl)) {
     $k = Job "win-killed" 60
     Start-Sleep 4
     Ok ((Busy) -eq 1) "one job: 1 slot in use"
-    $kids = Get-CimInstance Win32_Process -Filter "ParentProcessId=$($k.Id)" | Select-Object -ExpandProperty ProcessId
-    Stop-Process -Id $k.Id -Force; Start-Sleep 2
+    $kids = @(Hold-Children $k @(Get-CimInstance Win32_Process -Filter "ParentProcessId=$($k.Id)"))
+    $k.Kill(); Start-Sleep 2
     Ok ((Busy) -eq 0) "slot free right after its job was killed"
-    foreach ($p in $kids) { Stop-Process -Id $p -Force -ErrorAction SilentlyContinue }
+    Stop-Held $kids
 
     Remove-Item -LiteralPath $env:HAETTY_HEAVY_WINDIR -Recurse -Force
     "TOTAL heavy.ps1: $pass passed, $fail failed"
@@ -50,7 +51,7 @@ $env:WSLENV = (@(($env:WSLENV -split ':') | Where-Object { $_ -and $_ -ne 'HAETT
 $pass = 0; $fail = 0
 function Ok([bool]$c, [string]$what) { if ($c) { $script:pass++; "PASS $what" } else { $script:fail++; "FAIL $what" } }
 function Busy { & wsl.exe -d $d --exec bash $sh --status | Out-Null; $LASTEXITCODE }
-function Hidden([string]$exe, [string]$argline) { Start-Process -FilePath $exe -ArgumentList $argline -WindowStyle Hidden -PassThru }
+function Hidden([string]$exe, [string]$argline) { $p = Start-Process -FilePath $exe -ArgumentList $argline -WindowStyle Hidden -PassThru; [void]$p.Handle; $p }
 function Waited([string]$label) {
     $f = "\\wsl.localhost\$d" + ($env:HAETTY_HEAVY_DIR -replace '/', '\') + "\heavy.log"
     $l = Get-Content -LiteralPath $f | Where-Object { ($_ -split "`t")[1] -eq 'start' -and ($_ -split "`t")[5] -eq $label } | Select-Object -Last 1
@@ -87,10 +88,10 @@ Ok (($out -match '^slot=\d') -and (Waited "nested") -eq -1) "nested WSL job ran 
 $k = Hidden $pw "-NoProfile -File `"$hp`" -Label win-killed -- powershell -NoProfile -Command Start-Sleep 60"
 Start-Sleep 4
 Ok ((Busy) -eq 1) "Windows job: 1 slot in use"
-$kids = Get-CimInstance Win32_Process -Filter "ParentProcessId=$($k.Id)" | Select-Object -ExpandProperty ProcessId
-Stop-Process -Id $k.Id -Force; Start-Sleep 2
+$kids = @(Hold-Children $k @(Get-CimInstance Win32_Process -Filter "ParentProcessId=$($k.Id)"))
+$k.Kill(); Start-Sleep 2
 Ok ((Busy) -eq 0) "slot free right after its Windows job was killed"
-foreach ($p in $kids) { Stop-Process -Id $p -Force -ErrorAction SilentlyContinue }
+Stop-Held $kids
 
 & wsl.exe -d $d --exec rm -rf $env:HAETTY_HEAVY_DIR
 "TOTAL heavy.ps1: $pass passed, $fail failed"

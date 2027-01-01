@@ -81,6 +81,16 @@ fn load_family(family: Option<&str>) -> Result<Fonts, String> {
     }
 }
 
+fn live_changed(old: &Config, c: &Config) -> bool {
+    old.settings_button != c.settings_button
+        || old.token_status != c.token_status
+        || old.clear_hint != c.clear_hint
+        || old.program_colour != c.program_colour
+        || old.context_window != c.context_window
+        || old.notifications != c.notifications
+        || old.tab_max_width != c.tab_max_width
+}
+
 fn reset_key(c: &mut Config, key: &str) {
     match key {
         "font-family" => c.font_family = None,
@@ -103,7 +113,11 @@ impl Win {
         self.drop_diff();
         self.finder.refresh();
         self.refresh_update_remains();
-        self.settings_panel = Some(SettingsPanel::new(self.update_pending()));
+        let mut panel = SettingsPanel::new(self.update_pending());
+        if let Some(h) = config::ignored_hint(&self.ignored) {
+            panel.note(h);
+        }
+        self.settings_panel = Some(panel);
         self.full = true;
         self.recompose();
     }
@@ -138,7 +152,7 @@ impl Win {
 
     fn settings_area(&self) -> (usize, usize) {
         let rows = self.grid.rows.saturating_sub(self.top() + self.status_rows()) as usize;
-        let cols = self.grid.cols.saturating_sub(self.panel_cols()) as usize;
+        let cols = self.grid.cols.saturating_sub(self.panel_cols() + self.strip_cols()) as usize;
         (cols, rows)
     }
 
@@ -179,6 +193,7 @@ impl Win {
     pub(super) fn settings_click(&mut self, col: u16, row: u16) {
         let (cols, rows) = self.settings_area();
         let Some(r) = row.checked_sub(self.top()).map(usize::from) else { return };
+        let Some(col) = col.checked_sub(self.strip_cols()) else { return };
         if r >= rows || col as usize >= cols {
             return;
         }
@@ -257,11 +272,7 @@ impl Win {
             Effect::ReloadConfig => {
                 let changed = self.reload_config(true);
                 if let Some(p) = self.settings_panel.as_mut() {
-                    p.note(if changed {
-                        "config read again: applied".into()
-                    } else {
-                        "config read again: no change".into()
-                    });
+                    p.note(config::reload_note("config read again", changed, &self.ignored));
                 }
             }
         }
@@ -283,12 +294,12 @@ impl Win {
         let w = self.cfg_file.write(key, value)?;
         self.config_mtime = config::file_mtime();
         log::info!("settings: {key} written ({})", if value.is_some() { "a value" } else { "the default" });
+        let (read, bad) = config::reread(&self.settings);
+        let say = config::newly_ignored(&self.ignored, &bad);
+        self.ignored = bad;
         let next = if w.changed_outside {
-            let (c, bad) = config::reread(&self.settings);
-            for b in bad {
-                log::warn!("{}: {b} (ignored)", config::file_path().display());
-            }
-            c
+            config::log_ignored(&self.ignored);
+            read
         } else {
             next
         };
@@ -310,6 +321,9 @@ impl Win {
         }
         if w.changed_outside {
             note.push_str(" · the file had changed: read again, only this key written");
+        }
+        if let Some(h) = config::ignored_hint(&self.ignored).filter(|_| say) {
+            note = format!("{h} · {note}");
         }
         Ok(note)
     }
@@ -370,15 +384,23 @@ impl Win {
         if c.settings_button == SettingsButton::Never {
             self.gear_near = false;
         }
+        if old.git_strip != c.git_strip {
+            log::info!("settings: git-strip {}", if c.git_strip { "auto" } else { "off" });
+            self.relayout();
+        }
+        if old.sidebar_panel != c.sidebar_panel {
+            log::info!("settings: sidebar-panel {}", if c.sidebar_panel { "on" } else { "off" });
+        }
+        self.panel_reload();
         self.token_status = c.token_status;
         self.clear_hint = c.clear_hint;
+        self.program_colour = c.program_colour;
+        if old.sidebar_fold_empty != c.sidebar_fold_empty {
+            self.fold.forget();
+        }
         self.context_window = c.context_window;
         self.notifications = c.notifications;
-        changed |= old.settings_button != c.settings_button
-            || old.token_status != c.token_status
-            || old.clear_hint != c.clear_hint
-            || old.context_window != c.context_window
-            || old.notifications != c.notifications;
+        changed |= live_changed(&old, &c);
         self.full = true;
         self.recompose();
         changed
@@ -499,23 +521,37 @@ impl Win {
             last_check,
             warn: (!warn.is_empty()).then(|| warn.join(" · ")),
             tabs: self.tabs.len(),
-            note: u.note.clone(),
+            note: u.note_shown(),
             remains: self.update_remains.clone(),
+            daemon: self.update_daemon.clone(),
         }
     }
 
     pub(super) fn refresh_update_remains(&mut self) {
-        let Some(protocol) = self.updater.release.as_ref().map(|r| r.manifest.protocol) else {
-            self.update_remains = None;
-            return;
-        };
-        let live = if protocol == haetty_proto::wire::VERSION {
-            vec![]
-        } else {
+        let ours = haetty_proto::wire::VERSION;
+        let protocol = self.updater.release.as_ref().map(|r| r.manifest.protocol);
+        let asks = self.daemon_older.is_some() || protocol.is_some_and(|p| p != ours);
+        let listed = if asks { self.client.list_sessions().ok() } else { Some(vec![]) };
+        let live = listed.as_deref().unwrap_or_default();
+        let mine: Vec<&str> = self.tabs.iter().map(|t| t.session.id.as_str()).collect();
+        let listens = self.cfg.tailnet.mode != haetty_daemon::tailnet::Mode::Off;
+        self.update_remains = protocol.and_then(|p| crate::updater::still_running(p, &mine, live, listens));
+        self.update_daemon =
+            self.daemon_older.as_deref().map(|v| crate::updater::daemon_row(v, &mine, listed.as_deref(), listens));
+    }
+
+    pub(super) fn restart_plan(&self, update: bool) -> (std::time::Duration, Vec<u32>) {
+        let protocol = self.updater.release.as_ref().filter(|_| update).map(|r| r.manifest.protocol);
+        let live = if protocol == Some(haetty_proto::wire::VERSION) {
             self.client.list_sessions().unwrap_or_default()
+        } else {
+            vec![]
         };
         let mine: Vec<&str> = self.tabs.iter().map(|t| t.session.id.as_str()).collect();
-        self.update_remains = crate::updater::still_running(protocol, &mine, &live);
+        let listens = self.cfg.tailnet.mode != haetty_daemon::tailnet::Mode::Off;
+        let wait = crate::updater::restart_wait(protocol, &mine, &live, listens);
+        let ending = if wait.is_zero() { crate::updater::own_programs(&mine, &live) } else { vec![] };
+        (wait, ending)
     }
 
     fn update_effect(&mut self, cmd: UpdateCmd) {
@@ -541,15 +577,8 @@ impl Win {
                 self.restart_req = Some(previous);
             }
             UpdateCmd::RollBack => {
-                let r = match &self.updater.form {
-                    haetty_update::layout::Form::Versioned { opt, link, .. } => match self.updater.rollback_target() {
-                        Some(t) => haetty_update::layout::activate(opt, link, &t).map(|_| ()),
-                        None => Err("no version to go back to".into()),
-                    },
-                    haetty_update::layout::Form::Single { exe } => haetty_update::layout::rollback_single(exe),
-                    f => Err(f.refusal().unwrap_or_default()),
-                };
-                match r {
+                let target = self.updater.rollback_target();
+                match crate::updater::back_by_hand(&self.updater.form, target.as_deref()) {
                     Ok(()) => {
                         log::info!("update: rolled back by the person");
                         haetty_update::state::confirm(&crate::updater::dir());
@@ -566,12 +595,10 @@ impl Win {
     }
 
     pub(super) fn update_tick(&mut self, now: Instant) -> Option<Instant> {
-        if let Some(t) = self.updater.confirm_at {
-            if now >= t {
-                haetty_update::state::confirm(&crate::updater::dir());
-                log::info!("update: this version stayed up; kept");
-                self.updater.confirm_at = None;
-            }
+        if crate::updater::confirms_now(self.updater.confirm_at, now, self.quit.is_some()) {
+            haetty_update::state::confirm(&crate::updater::dir());
+            log::info!("update: this version stayed up; kept");
+            self.updater.confirm_at = None;
         }
         let allowed = self.cfg.update_check && crate::updater::may_check(&self.updater.form);
         if self.updater.due(now, allowed) == Some(true) {
@@ -579,5 +606,19 @@ impl Win {
             self.updater.check(&url);
         }
         [self.updater.confirm_at, self.updater.next_check].into_iter().flatten().min()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_new_tab_max_width_is_reported_as_a_change_on_reload() {
+        let old = Config::default();
+        assert!(!live_changed(&old, &old.clone()));
+        let mut c = old.clone();
+        c.set("tab-max-width", "20").expect("a value in range");
+        assert!(live_changed(&old, &c));
     }
 }

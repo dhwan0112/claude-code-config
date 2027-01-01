@@ -21,7 +21,7 @@ impl Console {
             return Err(io::Error::other(format!("CreatePseudoConsole failed: HRESULT {hr:#x}")));
         }
         let describe = format!("conpty {} flags={flags:#x}", api.origin);
-        let pc = PseudoConsole { hpc, api, job: None };
+        let pc = PseudoConsole { hpc, api, job: None, end: None };
         in_r.take_and_close();
         out_w.take_and_close();
         let reader = unsafe { File::from_raw_handle(out_r.take() as RawHandle) };
@@ -35,7 +35,8 @@ impl Console {
 
     pub fn start(&self, spec: &CommandSpec) -> io::Result<Piped> {
         let env = merged_env(&spec.env);
-        let program = resolve_program(&spec.program, &env)?;
+        let program = resolve_program_in(&spec.program, &env, spec.cwd.as_deref())?;
+        let _alone = crate::starting();
         let (mut in_r, mut in_w) = pipe()?;
         let (mut out_r, mut out_w) = pipe()?;
         let (mut err_r, mut err_w) = pipe()?;
@@ -92,6 +93,7 @@ impl ConsoleProgram {
 
 #[cfg(test)]
 mod tests {
+    use super::super::tests::plain;
     use super::*;
     use std::io::{Read, Write};
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -140,37 +142,6 @@ mod tests {
         fn dump(&self) -> String {
             self.0.lock().unwrap().escape_ascii().to_string()
         }
-    }
-
-    fn plain(bytes: &[u8]) -> Vec<u8> {
-        let mut out = Vec::with_capacity(bytes.len());
-        let mut i = 0;
-        while i < bytes.len() {
-            match (bytes[i], bytes.get(i + 1)) {
-                (0x1b, Some(b'[')) => {
-                    i += 2;
-                    while i < bytes.len() && !(0x40..=0x7e).contains(&bytes[i]) {
-                        i += 1;
-                    }
-                    i += 1;
-                }
-                (0x1b, Some(b']')) => {
-                    i += 2;
-                    while i < bytes.len() && bytes[i] != 0x07 && !(bytes[i] == 0x1b && bytes.get(i + 1) == Some(&b'\\'))
-                    {
-                        i += 1;
-                    }
-                    i += if bytes.get(i) == Some(&0x1b) { 2 } else { 1 };
-                }
-                (0x1b, _) => i += 2,
-                (b, _) if b <= b' ' || b == 0x7f => i += 1,
-                (b, _) => {
-                    out.push(b);
-                    i += 1;
-                }
-            }
-        }
-        out
     }
 
     fn next(from: &File, count: usize, seconds: u64) -> Option<Vec<u8>> {
@@ -222,8 +193,7 @@ mod tests {
     }
 
     fn start(console: &Console, spec: &CommandSpec) -> Started {
-        let Piped { program, stdin, stdout, stderr } =
-            haetty_testkit::platform::starting(|| console.start(spec)).unwrap();
+        let Piped { program, stdin, stdout, stderr } = console.start(spec).unwrap();
         Started { program: Ending(program), stdin, stdout, stderr }
     }
 
@@ -350,6 +320,119 @@ mod tests {
                 drop(console);
             }
         }
+        haetty_testkit::remove_dir_all(&dir);
+    }
+
+    struct Ended<'a>(Vec<std::process::Child>, &'a NoneLeft);
+
+    impl Drop for Ended<'_> {
+        fn drop(&mut self) {
+            for child in &mut self.0 {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+            self.1 .0.lock().unwrap_or_else(|p| p.into_inner()).append(&mut self.0);
+        }
+    }
+
+    struct NoneLeft(Mutex<Vec<std::process::Child>>);
+
+    impl Drop for NoneLeft {
+        fn drop(&mut self) {
+            let held = std::mem::take(self.0.get_mut().unwrap_or_else(|p| p.into_inner()));
+            let mine: Vec<u32> = held.iter().map(std::process::Child::id).collect();
+            let mut left = haetty_testkit::platform::started_by(std::process::id());
+            left.retain(|(pid, _)| mine.contains(pid));
+            println!("programs started beside: {}, left: {}", mine.len(), left.len());
+            assert!(left.is_empty() || std::thread::panicking(), "still running: {left:?}");
+        }
+    }
+
+    struct StopAtEnd<'a>(&'a AtomicBool);
+
+    impl Drop for StopAtEnd<'_> {
+        fn drop(&mut self) {
+            self.0.store(true, Ordering::SeqCst);
+        }
+    }
+
+    #[test]
+    fn a_program_started_at_the_same_time_does_not_keep_the_link_open() {
+        use crate::SpawnSerial;
+        let dir = haetty_testkit::run_dir("console-link-held");
+        let exe = dir.join("asking.exe");
+        fake::asking(&exe);
+        let stays = std::path::PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join("System32").join("ping.exe");
+        const BESIDE: usize = 3;
+        const EACH: usize = 12;
+        const BESIDE_LIVES_S: &str = "180";
+        const CLOSES_WITHIN_S: u64 = 60;
+        let mut slowest = Duration::ZERO;
+        let [own, _] = hosts(&dir);
+        let none_left = NoneLeft(Mutex::new(Vec::new()));
+        for round in 0..60 {
+            let (console, out, _keys) = Console::open(PtySize::cells(120, 30), &own).unwrap();
+            let _shown = Shown::of(out);
+            let spec =
+                CommandSpec::new(&exe).args(["--secret", "s", "--prompt", "passphrase for key: ", "--slow", "30"]);
+            let stop = AtomicBool::new(false);
+            let under_way = std::sync::Barrier::new(BESIDE + 1);
+            std::thread::scope(|threads| {
+                for _ in 0..BESIDE {
+                    threads.spawn(|| {
+                        let mut kept = Ended(Vec::new(), &none_left);
+                        under_way.wait();
+                        while kept.0.len() < EACH && !stop.load(Ordering::SeqCst) {
+                            let mut other = std::process::Command::new(&stays);
+                            other
+                                .args(["-n", BESIDE_LIVES_S, "127.0.0.1"])
+                                .stdin(std::process::Stdio::null())
+                                .stdout(std::process::Stdio::null())
+                                .stderr(std::process::Stdio::null());
+                            kept.0.push(other.spawn_serial().unwrap());
+                        }
+                        while !stop.load(Ordering::SeqCst) {
+                            std::thread::sleep(Duration::from_millis(5));
+                        }
+                    });
+                }
+                let _stop = StopAtEnd(&stop);
+                under_way.wait();
+                let Piped { program, stdin: _stdin, stdout, stderr } = console.start(&spec).unwrap();
+                assert!(program.end(Duration::from_secs(10)), "round {round}: ended by its handle");
+                let asked = Instant::now();
+                assert_eq!(next(&stdout, 1, CLOSES_WITHIN_S), Some(vec![]), "round {round}: its output ends with it");
+                assert_eq!(next(&stderr, 1, CLOSES_WITHIN_S), Some(vec![]), "round {round}: and its error");
+                slowest = slowest.max(asked.elapsed());
+            });
+            drop(console);
+        }
+        println!("the slowest end of the link: {slowest:?}");
+        drop(none_left);
+        haetty_testkit::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_console_start_waits_for_a_start_that_is_under_way() {
+        let dir = haetty_testkit::run_dir("console-start-waits");
+        let exe = dir.join("asking.exe");
+        fake::asking(&exe);
+        let [own, _] = hosts(&dir);
+        let (console, out, _keys) = Console::open(PtySize::cells(120, 30), &own).unwrap();
+        let _shown = Shown::of(out);
+        let spec = CommandSpec::new(&exe).args(["--secret", "s", "--slow", "30"]);
+        let under_way = crate::starting();
+        let (told, heard) = std::sync::mpsc::channel();
+        let starter = std::thread::spawn(move || {
+            let piped = console.start(&spec).unwrap();
+            told.send(()).unwrap();
+            (console, piped)
+        });
+        assert!(heard.recv_timeout(Duration::from_millis(500)).is_err(), "it started inside another start's moment");
+        drop(under_way);
+        heard.recv_timeout(Duration::from_secs(30)).unwrap();
+        let (_console, Piped { program, .. }) = starter.join().unwrap();
+        assert!(program.end(Duration::from_secs(10)));
         haetty_testkit::remove_dir_all(&dir);
     }
 

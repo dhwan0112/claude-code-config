@@ -297,6 +297,9 @@ approval** (record the date and their words in `approved`). The reasoning for ea
 `tools/gen-x11-colors.py`.
 `scripts/zig-mode.sh` shows libghostty-vt's Zig mode per profile (all
 optimized); `scripts/e2e/measure.sh` measures the §3.4 budgets.
+Input latency of a Control client (local socket, tailnet TCP on loopback, bridge pipes; p50/p95/p99/max):
+`tools/heavy.sh -- cargo test -p haetty-gui --test tailnet input_latency -- --ignored --nocapture`
+(`docs/history/2026-12-25-input-latency.md`).
 End-to-end checks of the real GUI (Linux, Xvfb): `scripts/e2e/run-all.sh`,
 `E2E_ENGINE=ghostty scripts/e2e/run-all.sh` for every session on libghostty-vt
 (`scripts/e2e/README.md`: what each script checks, Xvfb without root, the
@@ -347,7 +350,7 @@ reads the known list from that commit. Contract: `docs/code/tools.md`, RULES #17
 |---|---|---|---|
 | 1, pre-commit | a commit that stages files under `haetty/` | `tools/check-comments.sh`; shellcheck (`-S warning -x`) on the staged `*.sh`; with a staged Rust or Cargo file, `cargo fmt --all -- --check` and `cargo clippy --all-targets` on this platform, where any warning fails | `tools/hooks/pre-commit.sh`, `tools/hooks/cargo-checks.sh` |
 | 1, commit-msg | every commit | `tools/stage/msg-check.sh`: no Co-Authored-By, Claude-Session or generator line; author and committer are the configured user | `tools/hooks/commit-msg` |
-| 2, pre-push | a push whose commits change `haetty/` outside documents (the hook still runs for a documents-only push: `history/2026-12-24-check-rules.md`) | `cargo build --workspace --all-targets`, then the unit tests: `cargo test --workspace --lib --bins` | `tools/hooks/pre-push.sh`, `tools/hooks/cargo-checks.sh` |
+| 2, pre-push | a push whose commits change `haetty/` in a Rust source, a Cargo file or a file that the build or a unit test reads. Any other push: the static checks and a run of each changed script instead; documents alone: layer 1 (RULES #160) | `cargo build --workspace --all-targets`, then the unit tests: `cargo test --workspace --lib --bins` | `tools/hooks/pre-push.sh`, `tools/hooks/cargo-checks.sh` |
 | 3 | once before the merge into `main` (`stage.sh gate`, which `finish` requires); before a tag | the gate, check-range `--tip-only` and run-all; the candidate check | `scripts/gate.sh`, `tools/check-range.sh`, `tools/candidate-check.sh` |
 
 - Turn them on once per clone with `tools/install-hooks.sh`, which sets `core.hooksPath` to `haetty/tools/hooks` for
@@ -375,7 +378,7 @@ reads the known list from that commit. Contract: `docs/code/tools.md`, RULES #17
   a path in the real HOME, `~/.config`, `~/.local`, `~/.claude`, XDG dirs,
   `%APPDATA%`, `%LOCALAPPDATA%` is refused
   before anything is written. Bases: Linux `/tmp/…`; Windows
-  `%PUBLIC%\haetty-test` (the Windows temp folder is under `%LOCALAPPDATA%`).
+  `%SystemDrive%\haetty-test` (the Windows temp folder is under `%LOCALAPPDATA%`).
   Claude Code in tests: an isolated home in the run directory and a dummy
   key only.
 
