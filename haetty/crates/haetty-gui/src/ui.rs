@@ -901,6 +901,14 @@ pub fn status_row_gear(
     row
 }
 
+pub fn gear_row(cols: usize, g: Greys, narrow: bool) -> Vec<Cell> {
+    let mut row = vec![blank(g.dim, g.bg); cols];
+    if narrow && cols >= 6 {
+        row[cols - 4].text = NARROW_MARK.into();
+    }
+    row
+}
+
 pub type PanelGrid = (Vec<Vec<Cell>>, Option<(u16, u16)>);
 
 #[derive(Clone, Copy, Debug)]

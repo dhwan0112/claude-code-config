@@ -50,6 +50,8 @@ struct Frame {
     side_one: u16,
     integrated: bool,
     status_ok: bool,
+    gear_row: bool,
+    split: bool,
     min: u16,
     strip: u16,
 }
@@ -73,9 +75,14 @@ fn geo_with(p: &Panes, f: Frame) -> Geo {
     Geo { shown, bars }
 }
 
+fn keeps_row(r: Rect, f: Frame, integrated: bool) -> bool {
+    let corner = r.x + r.cols >= f.grid.cols && r.y + r.rows >= f.grid.rows;
+    f.status_ok && (integrated || f.gear_row && (corner || !f.split))
+}
+
 fn grid_with(g: &Geo, f: Frame, pane: usize, integrated: bool) -> Option<GridSize> {
     let r = g.rect(pane)?;
-    let status = u16::from(integrated && f.status_ok);
+    let status = u16::from(keeps_row(r, f, integrated));
     let mut out = f.grid;
     out.rows = r.rows.saturating_sub(u16::from(g.bar(pane)) + status).max(1);
     out.cols = r.cols.max(1);
@@ -186,17 +193,26 @@ impl Win {
     }
 
     pub(super) fn split_undocked(&self) -> bool {
-        self.panes.is_split() && self.cfg.sidebar_auto && self.sidebar_shown && self.panel_cols() == 0
+        self.panes.is_split() && self.side_shown() && self.panel_cols() == 0
     }
 
     fn frame(&self) -> Frame {
-        let panel = self.panel_cols();
+        self.frame_with(self.panel_cols())
+    }
+
+    fn frame_of(&self, i: usize) -> Frame {
+        self.frame_with(self.panel_cols_for(i))
+    }
+
+    fn frame_with(&self, panel: u16) -> Frame {
         Frame {
             grid: self.grid,
             side_split: panel,
-            side_one: self.side_cols(),
+            side_one: panel + self.dock_cols(),
             integrated: self.integrated,
             status_ok: panel == 0,
+            gear_row: self.gear_row(),
+            split: self.panes.is_split(),
             min: self.min_cols(),
             strip: self.strip_cols(),
         }
@@ -212,11 +228,17 @@ impl Win {
 
     pub(super) fn grid_for_tab(&self, i: usize) -> GridSize {
         let t = &self.tabs[i];
-        grid_with(&self.geo(), self.frame(), self.pane_or_focus(t.uid), t.integrated).unwrap_or(t.size)
+        self.sized(self.frame_of(i), t).unwrap_or(t.size)
+    }
+
+    fn sized(&self, f: Frame, t: &super::Tab) -> Option<GridSize> {
+        grid_with(&geo_with(&self.panes, f), f, self.pane_or_focus(t.uid), t.integrated)
     }
 
     pub(super) fn grid_for_new(&self, integrated: bool) -> GridSize {
-        let f = self.frame();
+        let program = integrated.then_some(crate::programcolour::ProgramId::Claude);
+        let on = self.cfg.sidebar_on[crate::sidebar::tab_kind(program)];
+        let f = self.frame_with(self.panel_cols_if(self.sidebar_shown && on));
         if let Some(pane) = self.pane_state.slot.and_then(|ph| self.panes.pane_of(ph)) {
             return grid_shown(&self.panes, f, pane, integrated);
         }
@@ -236,9 +258,8 @@ impl Win {
 
     pub(super) fn relayout(&mut self) {
         let _ = self.settle_fold();
-        let (g, f) = (self.geo(), self.frame());
         let grids: Vec<Option<GridSize>> =
-            self.tabs.iter().map(|t| grid_with(&g, f, self.pane_or_focus(t.uid), t.integrated)).collect();
+            self.tabs.iter().enumerate().map(|(i, t)| self.sized(self.frame_of(i), t)).collect();
         for (t, g) in self.tabs.iter_mut().zip(grids) {
             let Some(g) = g else { continue };
             if t.size != g && t.exited.is_none() && !t.view_only() && !t.is_desktop() {
@@ -257,7 +278,7 @@ impl Win {
         let r = g.rect(pane)?;
         let integrated =
             self.panes.active_of(pane).and_then(|u| self.index_of(u)).is_some_and(|i| self.tabs[i].integrated);
-        Some(ui::pane_body(r, g.bar(pane), integrated && self.panel_cols() == 0))
+        Some(ui::pane_body(r, g.bar(pane), keeps_row(r, self.frame(), integrated)))
     }
 
     pub(super) fn focused_body(&self) -> Option<Rect> {
@@ -361,7 +382,6 @@ impl Win {
             return (vec![], None);
         }
         let geo = self.geo();
-        let docked = self.panel_cols();
         let narrow = self.sidebar_narrow();
         let mut out = vec![];
         for placed in &geo.shown.panes {
@@ -385,7 +405,10 @@ impl Win {
             let more = (geo.shown.folded && bar.is_some()).then(|| self.fold_mark());
             let tab = self.panes.active_of(placed.pane).and_then(|u| self.index_of(u));
             let screen = tab.map(|i| self.tabs[i].snap.as_ref().unwrap_or(empty));
-            let status = tab.filter(|&i| self.tabs[i].integrated && docked == 0).map(|i| {
+            let status = tab.filter(|&i| keeps_row(r, self.frame(), self.tabs[i].integrated)).map(|i| {
+                if !self.tabs[i].integrated {
+                    return ui::gear_row(r.cols as usize, g, narrow);
+                }
                 let last = (r.y + r.rows).saturating_sub(1) as usize;
                 let here =
                     gear.is_some_and(|(row, col)| row == last && col >= r.x as usize && col < (r.x + r.cols) as usize);
@@ -666,6 +689,8 @@ mod tests {
             side_one: 0,
             integrated: false,
             status_ok: true,
+            gear_row: false,
+            split: false,
             min: 80,
             strip: 0,
         }
@@ -694,6 +719,26 @@ mod tests {
         assert_eq!(g.rect(1), Some(Rect { x: 106, y: 0, cols: 94, rows: 30 }));
         assert_eq!(g.shown.sep, Some(Sep::Col { x: 105, y: 0, rows: 30 }));
         assert!(!g.shown.folded);
+    }
+
+    #[test]
+    fn a_row_for_the_gear_is_kept_under_the_corner_alone_and_not_beside_a_sidebar() {
+        let mut f = frame(200, 30);
+        let mut one = Panes::default();
+        one.add(1);
+        let rows = |p: &Panes, f: Frame, pane: usize, claude: bool| {
+            grid_with(&geo_with(p, f), f, pane, claude).map(|s| s.rows)
+        };
+        assert_eq!((rows(&one, f, 0, false), rows(&one, f, 0, true)), (Some(30), Some(29)), "as without the setting");
+        f.gear_row = true;
+        assert_eq!((rows(&one, f, 0, false), rows(&one, f, 0, true)), (Some(29), Some(29)));
+        f.status_ok = false;
+        assert_eq!(rows(&one, f, 0, false), Some(30), "the docked sidebar has the button");
+        f.status_ok = true;
+        f.split = true;
+        let saved: Vec<(TabId, u8, bool)> = vec![(1, 0, false), (2, 1, true)];
+        let two = planned(Some(COLS), &saved).expect("split");
+        assert_eq!((rows(&two, f, 0, false), rows(&two, f, 1, false)), (Some(30), Some(29)));
     }
 
     #[test]

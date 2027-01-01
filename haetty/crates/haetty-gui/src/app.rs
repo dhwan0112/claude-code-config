@@ -206,6 +206,7 @@ struct Tab {
     claude_folder: Option<(String, u64, Option<String>)>,
     custom_name: Option<String>,
     width: Option<u16>,
+    side: crate::sidebar::TabSide,
     git_name: Option<String>,
     git_read: Option<(String, Instant)>,
     task: Option<(String, String)>,
@@ -257,6 +258,7 @@ impl Tab {
             claude_folder: None,
             custom_name,
             width: None,
+            side: Default::default(),
             git_name: None,
             git_read: None,
             task: None,
@@ -628,6 +630,7 @@ struct Win {
     saving_mode: bool,
     context_window: u64,
     sidebar_shown: bool,
+    side_seen: bool,
     strip: crate::gitstrip::StripState,
     panel: app_panel::PanelState,
     fold: crate::sidebar::Fold,
@@ -930,7 +933,8 @@ impl App {
             restore_claude_args: self.opts.config.restore_claude_args,
             notifications: self.opts.config.notifications,
             observe_new_tabs: self.opts.config.observe_new_tabs,
-            sidebar_shown: ui_state.shown,
+            sidebar_shown: self.opts.config.sidebar_auto && ui_state.shown,
+            side_seen: self.opts.config.sidebar_auto && ui_state.shown,
             strip: crate::gitstrip::StripState::new(ui_state.strip_shown, ui_state.strip),
             panel: app_panel::PanelState::new(&ui_state.panel),
             fold: Default::default(),
@@ -1180,42 +1184,74 @@ impl Win {
     }
 
     fn panel_cols(&self) -> u16 {
-        if self.fold.folded() {
-            return 0;
+        self.panel_cols_if(self.side_shown())
+    }
+
+    fn panel_cols_if(&self, shown: bool) -> u16 {
+        let min = self.cfg.sidebar_min_cols;
+        self.split_docks(crate::sidebar::docked_cols(self.grid.cols, min, self.panel_width, shown))
+    }
+
+    fn side_shown(&self) -> bool {
+        self.tabs.get(self.active).map_or(self.sidebar_shown, |t| t.side.shown(self.sidebar_shown, self.fold.folded()))
+    }
+
+    fn panel_cols_for(&self, i: usize) -> u16 {
+        if i == self.active || self.panes.is_split() {
+            return self.panel_cols();
         }
-        self.split_docks(crate::sidebar::docked_cols(
-            self.grid.cols,
-            self.cfg.sidebar_auto,
-            self.cfg.sidebar_min_cols,
-            self.panel_width,
-            self.sidebar_shown,
-        ))
+        self.panel_cols_if(self.tabs[i].side.shown(self.sidebar_shown, false))
+    }
+
+    fn side_off(&self, t: &Tab) -> bool {
+        !self.cfg.sidebar_on[crate::sidebar::tab_kind(t.program_id())]
     }
 
     fn settle_fold(&mut self) -> bool {
         let Some(t) = self.tabs.get(self.active) else { return false };
-        let (uid, empty, before) = (t.uid, t.folds_when_empty(), self.fold.folded());
-        self.fold.settle(self.cfg.sidebar_fold_empty, uid, || empty) != before
+        let (uid, empty, off) = (t.uid, t.folds_when_empty(), self.side_off(t));
+        if self.fold.is_new(uid) {
+            self.tabs[self.active].side.off = off;
+        }
+        self.fold.settle(self.cfg.sidebar_fold_empty, uid, || empty);
+        let shown = self.side_shown();
+        std::mem::replace(&mut self.side_seen, shown) != shown
+    }
+
+    pub(super) fn side_kinds_changed(&mut self) {
+        for i in 0..self.tabs.len() {
+            self.tabs[i].side.off = self.side_off(&self.tabs[i]);
+        }
+        self.relayout();
+    }
+
+    fn side_press(&mut self) {
+        let side = self.tab().side;
+        match side.press(self.cfg.sidebar_key_tab, self.sidebar_shown, self.fold.folded()) {
+            crate::sidebar::Press::Tab(p) => {
+                let i = self.active;
+                self.tabs[i].side.person = p;
+            }
+            crate::sidebar::Press::Window(shown) => {
+                self.sidebar_shown = shown;
+                for t in &mut self.tabs {
+                    t.side.person = None;
+                }
+                self.save_ui();
+            }
+        }
+        self.sidebar_overlay = false;
+        self.save_last();
+        self.relayout();
     }
 
     fn sidebar_wide(&self) -> bool {
-        self.split_docks(crate::sidebar::docked_cols(
-            self.grid.cols,
-            self.cfg.sidebar_auto,
-            self.cfg.sidebar_min_cols,
-            self.panel_width,
-            true,
-        )) > 0
+        self.panel_cols_if(true) > 0
     }
 
     fn sidebar_narrow(&self) -> bool {
-        crate::sidebar::narrow(
-            self.grid.cols,
-            self.cfg.sidebar_auto,
-            self.cfg.sidebar_min_cols,
-            self.panel_width,
-            self.sidebar_shown,
-        ) || self.split_undocked()
+        crate::sidebar::narrow(self.grid.cols, self.cfg.sidebar_min_cols, self.panel_width, self.side_shown())
+            || self.split_undocked()
     }
 
     pub(super) fn dock_tick(&mut self, now: Instant) -> Option<Instant> {
@@ -1369,7 +1405,7 @@ impl Win {
     fn status_rows(&self) -> u16 {
         u16::from(
             !self.panes.is_split()
-                && self.tabs.get(self.active).is_some_and(|t| t.integrated)
+                && self.tabs.get(self.active).is_some_and(|t| t.integrated || self.gear_row())
                 && self.panel_cols() == 0,
         )
     }
@@ -1651,7 +1687,7 @@ impl Win {
             match self.open_spec(spec) {
                 Ok(()) => {
                     n += 1;
-                    self.restore_width(before, t.width);
+                    self.restore_look(before, t);
                     if let Some(line) = resume_in_shell {
                         self.tab().session.handle.write(Origin::Program, format!("{line}\r"));
                     }
@@ -1700,6 +1736,7 @@ impl Win {
                 .unwrap_or_default(),
             pane: self.pane_column(i),
             width: t.width,
+            side: t.side.person,
             agent: t.agent_track.column(t.program_mark()),
         }
     }
@@ -2555,10 +2592,8 @@ impl Win {
             }
             Action::StatusPanel => {
                 self.sidebar_focus = false;
-                if crate::sidebar::status_panel_docks(self.fold.folded(), self.sidebar_wide()) {
-                    self.sidebar_shown = !self.sidebar_shown;
-                    self.save_ui();
-                    self.relayout();
+                if self.sidebar_wide() {
+                    self.side_press();
                 } else {
                     self.sidebar_overlay = !self.sidebar_overlay;
                     self.sidebar_sel = None;
@@ -2989,9 +3024,12 @@ impl Win {
         let diff_key = self.keys.chord_for(Action::DiffView).map(|c| c.to_string()).unwrap_or_default();
         let docked = self.panel_cols() as usize;
         let left = self.strip_cols() as usize;
-        let status = (tab.integrated && docked == 0 && !self.panes.is_split()).then(|| {
+        let status = (self.status_rows() > 0).then(|| {
             let gear = gear_at.is_some();
             let narrow = self.sidebar_narrow();
+            if !tab.integrated {
+                return ui::gear_row((self.grid.cols as usize).saturating_sub(left), g, narrow);
+            }
             ui::status_row_gear(
                 tab.claude.as_deref(),
                 (self.grid.cols as usize).saturating_sub(left),
