@@ -487,8 +487,7 @@ mod tests {
 
     #[test]
     fn the_nearest_rules_file_up_to_the_repository_top() {
-        let top = std::env::temp_dir().join(format!("haetty-rulesfile-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&top);
+        let top = haetty_testkit::run_dir("rulesfile");
         let src = top.join("haetty").join("crates").join("x");
         std::fs::create_dir_all(&src).unwrap();
         std::fs::create_dir_all(top.join(".git")).unwrap();
@@ -501,14 +500,13 @@ mod tests {
         assert_eq!(rules_file(&src, Some(&top)), Some(top.join("haetty").join("docs").join("RULES.md")));
         assert_eq!(rules_file(&src, None), None);
         assert_eq!(place(&src).1.as_deref(), Some(top.as_path()));
-        let _ = std::fs::remove_dir_all(&top);
+        haetty_testkit::remove_dir_all(&top);
     }
 
     #[test]
     fn notes_groups_sync_and_the_mark() {
-        let dir = std::env::temp_dir().join(format!("haetty-lessoncli-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        let path = dir.join("lessons.tsv");
+        let dir = haetty_testkit::run_dir("lessoncli");
+        let path = dir.join("not-there-yet").join("lessons.tsv");
         let n = |text: &str, group: &str| Note {
             text: text.into(),
             group: group.into(),
@@ -565,6 +563,6 @@ mod tests {
         let book = lessons::read(&path).unwrap();
         let names: Vec<&Lesson> = book.lessons().filter(|l| l.group == "names").collect();
         assert!(names.iter().all(|l| l.state == State::Encoded && l.link == "tools/check-names.sh"), "{names:?}");
-        let _ = std::fs::remove_dir_all(&dir);
+        haetty_testkit::remove_dir_all(&dir);
     }
 }
