@@ -14,6 +14,7 @@ mod queries;
 mod roles;
 #[cfg(test)]
 mod roles_view;
+mod sudo;
 pub mod tailnet;
 
 pub use messages::{HostPolicy, Policy};
@@ -403,6 +404,7 @@ pub fn run_gated(
         desk_input: desktop::DeskInput::new(&cfg.state_dir),
         #[cfg(test)]
         routes: HashMap::new(),
+        sudo: sudo::Sudo::default(),
     };
     d.event("daemon_start", "", &[("pid", &std::process::id().to_string())]);
     d.run(rx, cfg.idle_exit);
@@ -603,6 +605,7 @@ struct Daemon {
     desk_input: desktop::DeskInput,
     #[cfg(test)]
     routes: HashMap<SessionId, handover::Route>,
+    sudo: sudo::Sudo,
 }
 
 impl Daemon {
@@ -611,6 +614,9 @@ impl Daemon {
         loop {
             let busy = self.occupied();
             let mut wait = self.next_health.saturating_duration_since(Instant::now());
+            if let Some(t) = self.sudo.next_deadline() {
+                wait = wait.min(t.saturating_duration_since(Instant::now()));
+            }
             let watching = self.watching_programs();
             if watching {
                 wait = wait.min(self.next_watch.saturating_duration_since(Instant::now()));
@@ -630,6 +636,7 @@ impl Daemon {
                 Err(crossbeam_channel::RecvTimeoutError::Timeout) => {}
                 Err(_) => return,
             }
+            self.sudo_tick(Instant::now());
             if watching && Instant::now() >= self.next_watch {
                 self.watch_programs();
                 self.next_watch = Instant::now() + programs::WATCH_EVERY;
@@ -800,6 +807,7 @@ impl Daemon {
                     let _ = self.cancel_message(ask, "asker_gone");
                 }
                 self.relay_gone(id);
+                self.sudo_client_gone(id);
             }
             Ev::Msg(id, m) => {
                 self.message(id, m);
@@ -1889,6 +1897,7 @@ impl Daemon {
                 self.log_latency(session, f);
             }
             self.event("session_closed", session, &[]);
+            self.sudo_session_gone(session);
             self.queries.forget(session);
             for cl in self.clients.values_mut() {
                 if cl.subs.remove(session).is_some() {
@@ -2021,6 +2030,8 @@ fn msg_name(m: &ClientMsg) -> &'static str {
         ClientMsg::DesktopPointer(_) => "DesktopPointer",
         ClientMsg::DesktopButton(_) => "DesktopButton",
         ClientMsg::DesktopWheel(_) => "DesktopWheel",
+        ClientMsg::SudoRequest { .. } => "SudoRequest",
+        ClientMsg::SudoAnswer { .. } => "SudoAnswer",
     }
 }
 

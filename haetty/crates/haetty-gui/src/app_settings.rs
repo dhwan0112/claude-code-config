@@ -118,6 +118,7 @@ impl Win {
             panel.note(h);
         }
         self.settings_panel = Some(panel);
+        self.kc_refresh();
         self.full = true;
         self.recompose();
     }
@@ -269,6 +270,7 @@ impl Win {
                 }
             }
             Effect::Update(cmd) => self.update_effect(cmd),
+            Effect::Keychain(cmd) => self.kc_effect(cmd),
             Effect::ReloadConfig => {
                 let changed = self.reload_config(true);
                 if let Some(p) = self.settings_panel.as_mut() {

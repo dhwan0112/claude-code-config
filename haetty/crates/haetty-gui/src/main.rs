@@ -51,6 +51,7 @@ mod icon;
 mod inline_diff;
 mod input;
 mod install;
+mod keychain;
 mod keymap;
 #[cfg(test)]
 mod layoutlook;
@@ -91,6 +92,8 @@ mod settings;
 mod shells;
 mod shells_windows;
 mod sidebar;
+mod sudo;
+mod sudocli;
 mod syntax;
 mod tabnames;
 mod tabsets;
@@ -185,6 +188,7 @@ pub const SUBCOMMANDS: &[&str] = &[
     "remote",
     "transfer",
     "orch",
+    "sudo",
 ];
 pub const IMPLEMENTED: &[&str] = &[
     "gui",
@@ -224,6 +228,7 @@ pub const IMPLEMENTED: &[&str] = &[
     "remote",
     "transfer",
     "orch",
+    "sudo",
 ];
 
 #[derive(Debug)]
@@ -265,6 +270,7 @@ pub enum Command {
     McpAdmin(mcp::Admin),
     Transfer(transfer::Cli),
     Orch(Box<orchcli::Cmd>),
+    Sudo(sudocli::Sudo),
 }
 
 fn parse_command(args: Vec<String>) -> Result<Command, String> {
@@ -480,6 +486,7 @@ fn parse_command(args: Vec<String>) -> Result<Command, String> {
         Some("handoff") => msgcli::parse_handoff(&args[1..]).map(Command::Handoff),
         Some("merge") => mergecli::parse_merge(&args[1..]).map(Command::Merge),
         Some("tailnet") => tailnetcli::parse(&args[1..]).map(|_| Command::Tailnet(args[1..].to_vec())),
+        Some("sudo") => sudocli::parse(&args[1..]).map(Command::Sudo),
         Some("lesson") if args.len() > 1 => Ok(Command::Lesson(args[1..].to_vec())),
         Some("lesson") => Err(lessoncli::LESSON_USAGE.into()),
         Some("install-layout") => Ok(Command::InstallLayout(args[1..].to_vec())),
@@ -693,7 +700,9 @@ impl log::Log for Logger {
             Some(f) => {
                 let _ = f.lock().map(|mut f| f.write_all(line.as_bytes()));
             }
-            None => eprint!("{line}"),
+            None => {
+                let _ = std::io::stderr().write_all(line.as_bytes());
+            }
         }
     }
     fn flush(&self) {}
@@ -1258,6 +1267,10 @@ fn main() {
             init_log(None);
             let (text, code) = msgcli::send(&c);
             exit_with(&text, code)
+        }
+        Command::Sudo(s) => {
+            init_log(None);
+            sudocli::run(&s)
         }
         Command::Ask(a) => {
             init_log(None);
