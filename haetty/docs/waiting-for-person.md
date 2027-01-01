@@ -2,7 +2,7 @@
 
 What a session needs from the person, one question each: what is needed, and what follows from each answer. Work
 that is not blocked goes on meanwhile. An answered question moves, with the answer verbatim, into the record of its
-stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-12-21-decisions.md`; 24 and 25 in `history/2026-12-21-decisions-24-25.md`; 28 in `history/2026-12-23-rel121.md`; 86, 87 and 88 in `history/2026-12-27-dv.md`; 30 in `history/2026-12-24-windows-termfolder.md`; the earlier 33 (design 20) in `history/2026-12-24-design20-decisions.md`; 32 in `history/2026-12-24-g3.md`; the later 33 (G4) in `history/2026-12-25-g4.md`; 34 in `history/2026-12-25-g5.md`; 35 (MV1) in `history/2026-12-24-mv1.md`; TV1's 33 in `history/2026-12-24-tv1.md`; TV2's 35, 39 and 61 in `history/2026-12-24-tv2.md`; 42 in `history/2026-12-24-mw1.md`; 56–60 (tab widths) in `history/2026-12-26-tabwidth.md`; 100 and 102 to 108 in `history/2026-12-27-programs.md`; stage LY's answered items (numbered 35 to 41, then 36 to 42 on its branch) in `history/2026-12-25-ly.md`; stage OQ1's answered 43 to 45 and 54 to 57 (its branch's numbers) in `history/2026-12-25-orch.md`, and its open 46 to 53 are 120 to 127 here; 81 (the Windows frames) in `history/2026-12-28-batch2.md`; RD0's 62–65 in `history/2026-12-27-rd-decisions.md`, RD1's 89 and 90 in `history/2026-12-27-rd1.md`; 37's six TV4 choices (all as recommended, 2026-12-29) in `history/2026-12-25-tv4-prep.md` and design/21 §21.8, its seventh question stays open as 37; 38 (the tailnet links, (a) to (d), 2026-12-29) in `history/2026-12-30-tailnet-link.md` on `haetty/tailnet-link`; the sixth batch's items (104, 107, 109, 113, 117, 118; 2026-12-29 and 2026-12-30) in `history/2026-12-30-batch6.md`; the seventh batch's items (`window-claude-kind` with `win-old3` and `win-old3-fix`, `e2e-zig-cache`, the four Windows e2e branches and `docs-sync`; 2026-12-31) in `history/2026-12-31-batch7.md`, `history/2026-12-19-windows-choices.md`, `history/2026-12-19-windows-integration-off.md` and `history/2026-12-19-windows-ssh-link.md`; the eighth batch's items (106 on an old taskbar pin in `history/2026-12-29-taskbar-current.md`, 115 on the window after a Windows rollback in `history/2026-12-29-rollback-start.md`, 128 on a Windows host as a `remote install` target in `history/2026-12-29-remote-install-win.md`, RD2's thirteen input choices in `history/2026-12-27-rd2.md`, and 131 on the eighth batch merge in `history/2026-12-31-batch8.md`); the ninth batch's items (Hangul Backspace in `history/2026-12-29-ime-process-key.md`, agy's sidebar flags in `history/2026-12-29-agy-flags.md`, and 132 and 133 on the ninth batch merge in `history/2026-12-31-batch9.md`, with `keychain-kc2` held out awaiting item 138).
+stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-12-21-decisions.md`; 24 and 25 in `history/2026-12-21-decisions-24-25.md`; 28 in `history/2026-12-23-rel121.md`; 86, 87 and 88 in `history/2026-12-27-dv.md`; 30 in `history/2026-12-24-windows-termfolder.md`; the earlier 33 (design 20) in `history/2026-12-24-design20-decisions.md`; 32 in `history/2026-12-24-g3.md`; the later 33 (G4) in `history/2026-12-25-g4.md`; 34 in `history/2026-12-25-g5.md`; 35 (MV1) in `history/2026-12-24-mv1.md`; TV1's 33 in `history/2026-12-24-tv1.md`; TV2's 35, 39 and 61 in `history/2026-12-24-tv2.md`; 42 in `history/2026-12-24-mw1.md`; 56–60 (tab widths) in `history/2026-12-26-tabwidth.md`; 100 and 102 to 108 in `history/2026-12-27-programs.md`; stage LY's answered items (numbered 35 to 41, then 36 to 42 on its branch) in `history/2026-12-25-ly.md`; stage OQ1's answered 43 to 45 and 54 to 57 (its branch's numbers) in `history/2026-12-25-orch.md`, and its open 46 to 53 are 120 to 127 here; 81 (the Windows frames) in `history/2026-12-28-batch2.md`; RD0's 62–65 in `history/2026-12-27-rd-decisions.md`, RD1's 89 and 90 in `history/2026-12-27-rd1.md`; 37's six TV4 choices (all as recommended, 2026-12-29) in `history/2026-12-25-tv4-prep.md` and design/21 §21.8, its seventh question stays open as 37; 38 (the tailnet links, (a) to (d), 2026-12-29) in `history/2026-12-30-tailnet-link.md`; 3, 27 (all but T4), 29, 31, 40, 75, 76, 77, 79, 80, 120, 121, 123 and 126 in `history/2027-01-01-north-star-sync.md`; the sixth batch's items (104, 107, 109, 113, 117, 118; 2026-12-29 and 2026-12-30) in `history/2026-12-30-batch6.md`; the seventh batch's items (`window-claude-kind` with `win-old3` and `win-old3-fix`, `e2e-zig-cache`, the four Windows e2e branches and `docs-sync`; 2026-12-31) in `history/2026-12-31-batch7.md`, `history/2026-12-19-windows-choices.md`, `history/2026-12-19-windows-integration-off.md` and `history/2026-12-19-windows-ssh-link.md`; the eighth batch's items (106 on an old taskbar pin in `history/2026-12-29-taskbar-current.md`, 115 on the window after a Windows rollback in `history/2026-12-29-rollback-start.md`, 128 on a Windows host as a `remote install` target in `history/2026-12-29-remote-install-win.md`, RD2's thirteen input choices in `history/2026-12-27-rd2.md`, and 131 on the eighth batch merge in `history/2026-12-31-batch8.md`); the ninth batch's items (Hangul Backspace in `history/2026-12-29-ime-process-key.md`, agy's sidebar flags in `history/2026-12-29-agy-flags.md`, and 132 and 133 on the ninth batch merge in `history/2026-12-31-batch9.md`, with `keychain-kc2` held out awaiting the coordinator's item 138, answered since).
 
 ## Open
 
@@ -13,10 +13,6 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
      kept apart from RAPID's and Rakazo's.
    - Decided 2026-12-16: this is answered after one release made with the check-range result store (record:
      `history/2026-12-16-faster-candidate-check-proposal.md`, "Decision"). Nothing to answer before then.
-3. **Fleet: what counts as "Waiting for you"** (2026-12-16, stage FL).
-   - The code has no `needs_answer` state, so the line counts tabs and workers that ask (a permission question or an
-     open ask message) and workers in `needs review`. Recommended and built: keep `needs review` in the count.
-   - Follows: "asks only", and `needs review` leaves the line and stays a row state.
 10. **Windows: the window that opened from Start was the build's copy** (2026-12-17, `history/2026-12-17-windows-install.md`).
    - Seen: on 2026-12-17 the open haetty window (PID 158448) runs
      `wt-pw\haetty\target-win\stable-install\x86_64-pc-windows-gnu\dist\deps\haetty-1221ca881bb7652d.exe`. Windows'
@@ -54,14 +50,16 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
         Excluded folders); (b) a tool change on a Windows branch: the build and test folders get the "not content
         indexed" attribute when they are made, checked first on this PC that the index then drops them. Recommended:
         (a) at once, and (b) so every Windows machine and every new folder is covered. Other option: leave it.
-11. **The Windows tailnet listener: answered 2026-12-19, not finished** (branch `windows/2026-12-29-tn-r`, not in main).
+11. **The Windows tailnet listener: on `main`, a real Tailscale not tried** (stage WTN).
    - Answer: yes to the Windows transport (LocalAPI over the named pipe) and to `haetty remote tailnet-setup
      --uninstall` (`history/2026-12-19-decisions.md`, 11).
-   - Run on the Windows PC 2026-12-29 with fakes; a normal user cannot make the pipe (confirmed). Waits for: the real
-     Tailscale answering without a token, step 1 of the list in `history/2026-12-29-windows-tailnet-run.md`. The branch
-     merges after that, not before. Then this item goes into the stage's record.
-   - Also: stage TV4 (Linux works the Windows PC's sessions, later, not started) waits for the same run
-     (`history/2026-12-25-tv4-plan.md`).
+   - On `main` since 2027-01-01 (`history/2027-01-01-batch13.md`): the person lifted the condition of a real Tailscale
+     run first for the merge (the coordinator's item 137). Run with fakes only; a normal user cannot make the pipe.
+   - Needed: the person's run of the list in `history/2026-12-29-windows-tailnet-run.md` before a release; its step 1
+     is the real Tailscale answering without a token.
+   - Also: stage TV4 (Linux works the Windows PC's sessions) needs nothing new in the Windows daemon; its merge waits for
+     the same run (the coordinator's item 204, `history/2027-01-01-north-star-sync.md`;
+     `history/2026-12-25-tv4-plan.md`, design/21 §21.8).
 23. **Stored secrets (the proposal's keychain): not decided** (2026-12-21, `history/2026-12-21-architecture-proposal-review.md`,
    its own section; answered "as recommended" on 2026-12-21, but the review recommends nothing here: `history/2026-12-21-decisions.md`, 23).
    - Nothing is built and no stage is written. It stays yours alone: an exception changes "No credentials handled" in
@@ -73,6 +71,8 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
      "never"; it adds `-o` options to haetty's own ssh commands); (3) open an exception, and then the wording of each
      sentence in the review's table and the protected approvals are written first, with the Windows and OTP cases settled.
    - Follows: (1) the item closes; (2) a stage is drafted; (3) a design record first.
+   - 2027-01-01: bringing `windows/2026-12-27-keychain-kc2` up to `main` and checking it again is approved (the coordinator's item 207,
+     `history/2027-01-01-north-star-sync.md`); the merge and the protocol number are asked apart.
 26. **1.0.0: what it needs** (2026-12-22, your question "1.0.0은 언제가 기준이야").
    - Nothing in the repository set a 1.0.0 criterion. A draft checklist with each item's state at `4095b9a` is in
      `history/2026-12-22-1.0.0-criteria-draft.md` (the four points, Linux and Windows alike, update and rollback,
@@ -82,56 +82,32 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
      ccx stops being the recovery path).
    - Follows: the list, as you change it, goes into OPERATING as the 1.0.0 rule, and its open rows become stages in
      HANDOFF's order; until then nothing holds a release.
-27. **A faster candidate check for frequent releases** (2026-12-23, record `history/2026-12-22-rel12.md`, "Proposals").
-   - Measured: a candidate check takes 70 to 75 min (run-all 30 to 35, soaks 20, install 5, release 4 to 6,
-     check-range 7 to 10), each gated commit 8 to 12 min; the tip is built three times and run-all repeats on
-     unchanged code.
-   - T1 (a documents-only commit skips the build steps of the gate) is answered by the person's rule 3 of 2026-12-24
-     (`history/2026-12-24-check-rules.md`; `c.sh` changed the same day). Needed: yes or no to each of T2 (the commit's own
-     gate pass counts for the candidate check's tip), T3 (run-all and the soaks reuse a same-day pass of the same code),
-     T4 (a merge that leaves the Linux binaries unchanged skips run-all), T5 (the install self-test installs the dry
-     run's archive), and to the `tools/release.sh` refusal of a patch version whose protocol changed (RULES #177).
-   - Follows: each yes is a small stage of its own that changes the named script, its self-test and RULES; each no
-     changes nothing. Until then every check runs as now.
-29. **Restart into a new protocol while the old daemon runs** (2026-12-23, stage REL121, `history/2026-12-23-rel121.md`).
-   - Built (no decision needed): before an update the panel names what keeps the daemon up (sessions in other windows,
-     sessions without a window), Download takes a second press, Restart's first press selects Later. Nothing is ended.
-   - Left for you, because it changes the restart path of DESIGN §3.17: after "Restart now" (`restart_after_close`)
-     the window waits 15 s for the daemon, then starts the new version anyway; with another protocol it ends at once and
-     is rolled back. Also not named: a daemon kept up only by `tailnet-listen` (the session list does not show it).
-   - Recommended: when the daemon still runs after 15 s and the release's protocol differs, do not start the new
-     version; start the running version again with the note "the new version waits: N session(s) still run" and keep
-     the update ready (no rollback, nothing ended), with a unit test of the decision. Other options: leave it (the new
-     row warns before), or wait longer.
-   - Follows: yes, a small stage in `updater.rs` with its test and a CHANGELOG line; no, nothing changes.
-31. **The git screen after G1** (2026-12-24, stage G1, `design/19-git-screen.md`, record `history/2026-12-24-g1.md`).
-   - Done: G1 approved (DESIGN §2, G1's scope) and built with §19.9's recommendations: the installed `git`, the
-     repositories of tabs, tasks and `git-repos`, read only, no credential.
-   - Answered 2026-12-24 12:52 KST: (a) and (b), "둘 다 권고대로" (fetch in a tab; G2 with design/19's G2 scope;
-     G3 to G5 not in that answer), verbatim in `history/2026-12-24-gf.md`; fetch built in stage GF.
-   - Needed: (c) where G4's GitLab part is checked (`glab` is not installed on the Windows PC). A later message of
-     2026-12-24 answers it (pauli where possible, stopping at any login; not G4's start): it goes into the decision
-     record after G2.
-   - Follows: (c) G4's GitLab part was checked on pauli, where glab 1.141.0 was installed on the person's request of
-     2026-12-24 (`history/2026-12-25-g4.md`, "Real checks").
+27. **T4 of the faster candidate check: how to tell that a merge left the Linux binaries unchanged** (2026-12-23, record
+   `history/2026-12-22-rel12.md`, "Proposals").
+   - Answered: T1 to T5 yes, the `tools/release.sh` refusal (RULES #177) no; the words are in
+     `history/2027-01-01-north-star-sync.md`. T2, T3 and T5 are built on `haetty/checks-t2t5`, not on `main`.
+   - Needed: T4 cannot be built as described, because the binaries carry the commit and the build date and never
+     compare equal. (a) A build of its own with both fixed, compared by hash (a few minutes a merge, saves 30 when it
+     hits); (b) judge by the changed paths instead, which sees less; (c) drop T4: T3 already skips run-all for documents
+     commits after a checked merge. That branch lists this as its item 66 (`2f9a30db`); whether RD2's record means the same by its 66 was
+     not confirmed.
+   - Follows: (a) or (b) is a small stage in `scripts/e2e/run-all.sh`; (c) changes nothing.
 37. **TV4: a key for a new session on a found device** (2026-12-25, the seventh question of the item that held TV4's six
    choices; those six were answered 2026-12-29 and are in `history/2026-12-25-tv4-prep.md`, this one was not).
    - Also: a key in Fleet or the session browser for a new session on a found device (today only the hosts view,
      `history/2026-12-25-windows-controls-linux.md`); it would need DESIGN §2 text. Recommended: one line in Fleet's
      hint row with `n`, proposed with its frame when you say yes.
-40. **MW1: does a window closed while others stay open come back at the next start?** (2026-12-25, stage MW1, record
-   `history/2026-12-24-mw1.md`, branch `haetty/mw1`).
-   - Seen: MW1 restores every window that crashed, was killed, lost its daemon or restarted for an update. For a window
-     the person closes, design/20 gives no rule.
-   - Needed: no, unless it closed within 5 s of the others (closing all windows, a logout), its tabs going to "Reopen a
-     closed tab" (recommended, built); or every closed window comes back; or only the last one closed.
-   - Follows: the first, nothing; another answer changes `tabsets::restorable` and case 9 of `windows.sh`.
+   - 2027-01-01: starting it as recommended is approved (the coordinator's item 206, `history/2027-01-01-north-star-sync.md`);
+     its frame and DESIGN §2 text are still shown first. TV4 itself may start with fakes; no merge before a real Tailscale
+     run (item 204).
 41. **MW1: closing one tab whose session another window also shows** (2026-12-25, stage MW1, record
    `history/2026-12-24-mw1.md`).
    - Seen: closing a window only detaches a session another window still shows (design/20 §20.5). Closing one tab
      (Ctrl+Shift+W) still ends the session, as today, also when another window shows it.
    - Needed: detach it, with the hint "still open in another window" (recommended), or keep ending it.
    - Follows: detach: a small follow-up in `close_tab` reusing `app_windows::close_plan`; keep: nothing.
+   - 2027-01-01: starting it as recommended is approved (the coordinator's item 206, `history/2027-01-01-north-star-sync.md`);
+     its five details are built as recommended (item 210), and the merge is asked apart.
 74. **FP's version: 0.13.0 by the rule, or a 0.12.x** (2026-12-25, stage FP, numbered 37 on `haetty/fp`, record `history/2026-12-25-fp.md`;
    renumbered 74 to 80 when FP was moved onto MW1 on 2026-12-27, after the other branches' numbers).
    - Needed: which release carries IBM Plex as the default font. SELF-HOSTING's rule makes "a changed default that
@@ -144,68 +120,11 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
      candidate.
    - 2026-12-27: FP lands after the 0.13.0 candidate (`main` with TV2 and MW1), so it is in a later release; which one
      comes next after 0.13.0 is the person's (the table `history/2026-12-27-rel140-plan.md` on `haetty/rel130`).
-75. **FP: Plex Sans KR for every missing glyph, or for Hangul only** (2026-12-25, stage FP, numbered 38 on `haetty/fp`).
-   - Needed: built is (a): IBM Plex Sans KR first in the fallback list for every glyph Plex Mono lacks, so besides
-     Hangul also ● ○ ≡ ★ ※ ①, CJK punctuation and fullwidth forms come from the proportional Sans KR (the frames and
-     side-by-sides show it). (b): Sans KR only for Hangul, the symbols from the fonts of before.
-   - Recommended: (a), your "폰트는 항상 ibm plex계열로".
-   - Follows: (a): nothing changes. (b): a Hangul-only preference in `font.rs` and a fingerprint suffix, then the Linux
-     frames are re-recorded again under the same font-only checks.
-76. **FP: a written `font-family` keeps its Latin face, but Hangul now comes from Plex Sans KR** (2026-12-25, stage FP, numbered 39 on `haetty/fp`).
-   - Needed: whether that is right. The fallback list cannot be written in the config, so `font-family = DejaVu Sans
-     Mono` keeps DejaVu for Latin and gets Plex Sans KR for Hangul and missing symbols when Sans KR is installed.
-   - Recommended: accept it (the family is used as written; the fallback is the Plex family as Q14 asked).
-   - Follows: yes: nothing changes. No: with a written family the fallback list of before applies (a small `font.rs`
-     change and a test; no frame changes, since the frames use no written family).
-77. **FP: bundling Plex** (2026-12-25, stage FP, numbered 40 on `haetty/fp`).
-   - Needed: whether haetty should ship Plex. Built: nothing bundled (Q14's naming option). Plex is SIL OFL 1.1 with
-     the Reserved Font Name "Plex": unmodified files may be bundled with the licence text, a subset may not keep the
-     name. Plex Mono's four faces are 565 080 B, Plex Sans KR's two 1 933 536 B (+15.2 % with all six, on a binary
-     already over its budget). A Windows PC without Plex keeps Cascadia Mono and Malgun Gothic.
-   - Recommended: no bundling.
-   - Follows: no: nothing changes; Plex is installed by hand where wanted. Yes: a later minor stage bundles the
-     unmodified Plex Mono faces with the OFL text in `THIRD-PARTY-NOTICES.md` (about +0.57 MB), Sans KR left to the
-     system.
 78. **FP: the PNGs in `docs/look` and `docs/theme` are not regenerated** (2026-12-25, stage FP, numbered 41 on `haetty/fp`).
    - Needed: whether the existing look dumps and theme pictures (DejaVu Sans Mono) should be made again in Plex. Only
      the reference frames and FP's own side-by-sides are in Plex.
    - Follows: no: they stay as dated pictures of their stages. Yes: a documents-only commit regenerates them with the
      ignored dump tests and the theme frame dumps.
-79. **FP: Plex Sans KR is a per-user install on kramers** (2026-12-25, stage FP, numbered 42 on `haetty/fp`).
-   - Needed: IBM Plex Sans KR is in `~/.local/share/fonts/IBMPlexSansKR/` (Version 1.003), not in a package. A run
-     without it (a test `HOME`, another machine, a rebuilt home) gets another font fingerprint and passes the Linux
-     reftest without comparing a frame. If Sans KR is upgraded, pixels change under the same fingerprint and the
-     reftest fails instead.
-   - Recommended: keep it as it is. A skip is not a failure: the reftest prints `reftest: skipped, …` and passes,
-     so FP's own runs grep their output for it by hand, and a later check could make a skip fail where Plex is
-     expected.
-   - Follows: keep: nothing changes. A system-wide install (yours to do; sessions do not install fonts): the same
-     fingerprint for every run on kramers. A required-fonts switch for the reftest: a small later stage.
-80. **FP: font-caused details in the re-recorded frames** (2026-12-25, stage FP, numbered 43 on `haetty/fp`, record `history/2026-12-25-fp.md`).
-   - Needed: whether any of these is unacceptable. All 76 Linux frames were re-recorded in Plex (`22c221b`) under your
-     approval; none of these changes text, layout or colour, each comes from the font. Pictures, before (DejaVu Sans
-     Mono) on the left, after (IBM Plex) on the right:
-     - ✓ is Plex Mono's own, trimmed about 1 px at its right edge, and looks like a "V" (all 16 ✓ cells):
-       `docs/look/fp-claude-sidebar.png`.
-     - The git graph's ○ sits lower and no longer meets its connector line (git-list, git-log, git-narrow):
-       `docs/look/fp-git-list.png`.
-     - ◌ in fleet-folded looks almost like ○: `docs/look/fp-circles-zoom.png` (◌ before, ○ before, ◌ after, ○ after,
-       16 times enlarged).
-     - ○ is fainter: `docs/look/fp-git-list.png`, `docs/look/fp-circles-zoom.png`. □, the window button of the
-       integrated title bar, is fainter and narrower (integrated-tabs, integrated-title; not among the pictures).
-     - ● and ⚙ are smaller: `docs/look/fp-claude-sidebar.png`. ▸ and ▾ too (fleet-list, remote-tab-sidebar,
-       sessions-overlay; not among the pictures).
-     - Hangul is larger and neighbouring syllables nearly touch; none is clipped: `docs/look/fp-hangul-preedit.png`,
-       `docs/look/fp-hangul-preedit-zoom.png`, `docs/look/fp-inline-diff-hangul.png`, `docs/look/fp-selection.png`.
-     - Plain text in Plex, for the whole look: `docs/look/fp-settings.png`,
-       `docs/look/fp-diff-syntax-haetty-classic.png`.
-   - Recommended: accept them, as what the Plex family draws (Q14). The one that can change a meaning is ◌ next to ○
-     in fleet: if the two must stay apart there, fix that one.
-   - Follows: all acceptable: nothing changes. One is not: a later fix stage for it, for example drawing ○ ◌ □ ✓ by
-     code as box drawing is drawn, or item 38's (b) (the symbols from the fonts of before), then the frames it touches
-     are re-recorded again under the same font-only checks.
-   - 2026-12-26: the person chose (가), the drawn marks (`e1abb4b`, record `history/2026-12-26-fp-draw.md`), for ○ ◌ ● □ ▸ ▾ ⚙
-     and ✓; the other details listed here (Hangul size, plain text in Plex) have no answer yet.
 54. **design/26: more views for the free panel, how they are configured, latency and memory work** (2026-12-26, stage
    LY, `design/26-panel-views-latency-memory.md`, proposed; nothing built).
    - Needed: the answers to §26.5's Q1 to Q11. In short, recommended: (Q1) add the kinds `usage`, `notes` and `tail`,
@@ -221,6 +140,8 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
      `panel-tail`, `panel-tail-empty`, `panel-file-missing`, `panel-usage`, `panel-usage-80`, `panel-usage-none`),
      none of which exists yet; they would be drawn as candidates first. Until answered, LY7 (measurement only, no
      behaviour or screen change) may be built on the branch.
+   - 2027-01-01: starting it as recommended is approved (the coordinator's item 206, `history/2027-01-01-north-star-sync.md`);
+     its frames and DESIGN §2 text are still shown first, and Q6's machine is still to be named.
 55. **LY5's latency rule needs a quiet machine** (2026-12-26, `history/2026-12-25-ly.md`, "LY5 latency").
    - Needed: a time when kramers is quiet (no other session building; load under 2), or another machine. The panel
      at 30 fps passed design/25's rule on five-round medians (key-to-present p95 26.95 ms against 28.83 ms without a
@@ -230,6 +151,8 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
    - Follows: "run it when quiet", and a session runs it then and records the numbers; a failure means column-span
      damage (§25.5.6's optional step, design/26 C4) before the branch merges. "Accept the medians": the record stays
      as it is.
+   - 2027-01-01: running it while kramers is quiet is approved (the coordinator's item 211,
+     `history/2027-01-01-north-star-sync.md`); this item waits for the numbers.
 
 101. **DESIGN §2 sentences P1 to P4** (2026-12-27, stage programs; text in the record, "Proposed DESIGN §2 text").
    - P1/P2: the colour mark is the one colour an idle screen may show when `program-colour = dot | line`. Pictures:
@@ -238,21 +161,6 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
    - Follows: yes adds the sentences to `docs/design/01-principles-and-outer.md` (protected); no keeps both settings off
      by default as now, and they stay outside §2 until answered.
    - Relayed answer (결재 11): yes, line mark only; the protected commit waits for your word in this session.
-120. **The queue's default limits** (2026-12-25, stage OQ0, numbered 46 on `haetty/orch`, `design/27-orchestration-layer.md` §27.6.1).
-   - Needed: the defaults. Recommended and built as recommended in OQ0's `Limits::default`: active 3, open 6, `heavy`
-     2, 12 starts an hour, a start grace of 120 s; config keys `orch-active`, `orch-open`, `orch-per-hour`,
-     `orch-resource.NAME` (OQ1).
-   - Follows: (a) yes: nothing changes. (b) other numbers: only the defaults and the config table change.
-   - OQ1: built as recommended, the keys in the config file (file only), plus `orch-start-grace` (120 s) and
-     `orch-max-attempts` (3), and `orch` itself (off). Open as before.
-121. **`accept = auto` by default for items a plan adds** (2026-12-25, stage OQ0, numbered 47 on `haetty/orch`, `design/27-orchestration-layer.md`
-   §27.3.1).
-   - Needed: whether a `verified` report with evidence counts as done for dependencies. Recommended: auto for plan
-     items, review for propose items; `haetty merge` stays a separate command. Built as recommended in OQ0's model:
-     `Spec::new` defaults to auto; `queue::check` refuses a propose add without accept review.
-   - Follows: (a) yes: nothing changes. (b) review by default: every item stops at `needs_review` until the person
-     accepts it, and its dependents wait.
-   - OQ1: unchanged, built as recommended (`haetty orch add` defaults to `--accept auto`).
 122. **The grade of each client** (2026-12-25, stage OQ0, numbered 48 on `haetty/orch`, `design/27-orchestration-layer.md` §27.5, §27.4.5).
    - Needed: who acts at which grade. Recommended: `haetty mcp --orch NAME` at grade propose, plan only with the
      config `mcp-orch.NAME = plan`; the CLI inside a Claude Code session (`CLAUDECODE` set) at grade plan; the CLI
@@ -266,16 +174,8 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
    - OQ1: the command-line part is built as recommended (the approval asked for a person and an LLM on the command
      line): a non-empty `CLAUDECODE` gives grade plan, named `llm` or `llm-SESSION`; any other command line is the
      person. The MCP part stays open (OQ5).
-123. **Where orchestrator events are written and who reads them** (2026-12-25, stage OQ0, numbered 49 on `haetty/orch`,
-   `design/27-orchestration-layer.md` §27.4.4).
-   - Needed: the place and the readers. Recommended: `<state>/orch/events.log`, the daemon log's line format with its
-     own `seq`, read by `haetty orch log [--follow]` at Control level; Observe readers get only `orch list`
-     (derived), not raw events. The fields are derived only (built as recommended in OQ0's `events.rs`).
-   - OQ1: built as recommended: `<state>/orch/events.log`, written with each journaled operation and read from the
-     file by `haetty orch log [--follow]`. The daemon's log is a candidate only (design/27 §27.13.3). Open as
-     before.
-   - Follows: (a) yes: OQ3 needs no protocol change. (b) the daemon's `events.log`: a new client message (no
-     `ClientMsg` appends an event today), a protocol bump, and a rule for sessionless events and Observe readers.
+   - 2027-01-01: starting it as recommended is approved (the coordinator's item 206, `history/2027-01-01-north-star-sync.md`);
+     the merge is asked apart.
 124. **The decisions list feeding Fleet's "Waiting for you"** (2026-12-25, stage OQ0, numbered 50 on `haetty/orch`, `design/27-orchestration-layer.md`
    §27.4.3).
    - Needed: whether Fleet's line counts the queue's decisions. Recommended: yes, for orchestrated items; waiting item
@@ -283,6 +183,9 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
    - Follows: (a) yes: OQ3 changes Fleet's count and its test. (b) no: `haetty orch decisions` stays a command of its
      own.
    - OQ1: unchanged and open; `haetty orch decisions` is built as a command of its own.
+   - 2027-01-01: in Fleet an item without a task that needs the person is a row (the coordinator's item 212).
+   - 2027-01-01: starting it as recommended is approved (the coordinator's item 206, `history/2027-01-01-north-star-sync.md`);
+     its frames and DESIGN §2 text are still shown first, and the merge is asked apart.
 125. **A person-only "close all orchestrated workers"** (2026-12-25, stage OQ0, numbered 51 on `haetty/orch`, `design/27-orchestration-layer.md`
    §27.6.4).
    - Needed: whether and when. Recommended: later, as a GUI action only, not in OQ1 to OQ5; the brake already stops
@@ -292,19 +195,6 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
    - OQ1: the approval asked for stop-all, so `haetty orch stop --close` is built on the command line, the person only
      (refused under `CLAUDECODE`); it closes the live workers' sessions as closing their tabs does. The GUI action
      stays open as asked here.
-126. **The `<state>/orch/` folder and the link between an item and its task** (2026-12-25, stage OQ0, numbered 52 on `haetty/orch`,
-   `design/27-orchestration-layer.md` §27.7.3, §27.7.4).
-   - Needed: where the queue lives and how a start is linked to its task record. Recommended: `<state>/orch/`
-     (`queue.json`, `journal`, `lock`, a runner lock), and the link in a side file `tasks/tN.orch` written after
-     `tasks::create` and before the worker session. The first proposal, a key `orch=` in `tasks/tN.task`, is dropped
-     when `tasks::save` rewrites the record (tasks.rs:101), which `coord::make` does for a caller with a parent
-     session (coord.rs:363-366).
-   - Follows: (a) the side file: no wire type changes; OQ2 writes it. (b) a field `orch` in `Task`: it survives every
-     rewrite, but `Task` is a wire type (`Answer::Tasks`), so a protocol bump.
-   - OQ1: the folder is built (`queue.json`, `journal`, `lock` and `lock.pid`, `runner/lock` and `runner/lock.pid`,
-     `events.log`). The link is neither: the runner names every task `qN: <title>` and finds a crashed start's task by
-     that title and its `created_ms` (design/27 §27.7.4): no side file, no wire change. Still needed: whether the
-     title link stands. Recommended: yes. Follows: no: the side file of (a) is added.
 127. **The queue on screen: the Workers section, or a panel of design/25** (2026-12-25, stage OQ0, numbered 53 on `haetty/orch`,
    `design/27-orchestration-layer.md` §27.9).
    - Needed: where item states are shown. Recommended: the Workers section and Fleet first; a panel `Kind::Queue`
@@ -314,4 +204,7 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
      fourth source" text change on that branch.
    - OQ1: unchanged; no screen. The task title `qN: <title>` already shows the item in the sidebar. design/27
      §27.13.3 lists the screen candidates (the Workers words, a brake key) with recommendations.
+   - 2027-01-01: in Workers an item without a task gets a line only when it needs the person (the coordinator's item 212).
+   - 2027-01-01: starting it as recommended is approved (the coordinator's item 206, `history/2027-01-01-north-star-sync.md`);
+     its frames and DESIGN §2 text are still shown first, and the merge is asked apart.
 
