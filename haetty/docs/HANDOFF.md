@@ -35,7 +35,15 @@ Stages:
   batch 2 (layout, orch) merged 12-28 ([record](history/2026-12-28-batch2.md)); batch 3 (rcproxy, close-noresize,
   G6A) 12-29 ([record](history/2026-12-29-batch3.md)); batch 4 12-29 ([record](history/2026-12-29-batch4.md));
   batch 5 (devices, RD1; protocol 39) 12-29 ([record](history/2026-12-29-batch5.md));
-  batch 6 (`panel-prog-end`, `panel-fps`, `config-ignored`, `measure-panel.ps1`) 12-30 ([record](history/2026-12-30-batch6.md)).
+  batch 6 (`panel-prog-end`, `panel-fps`, `config-ignored`, `measure-panel.ps1`) 12-30 ([record](history/2026-12-30-batch6.md));
+  batch 7 (`window-claude-kind`, four Windows e2e branches) 12-31 ([record](history/2026-12-31-batch7.md));
+  batch 8 (RD2, `remote install` to Windows; protocol 40) 12-31 ([record](history/2026-12-31-batch8.md));
+  batch 9 (`ime-process-key`, `agy-sidebar`) 12-31 ([record](history/2026-12-31-batch9.md)); batch 10 withdrawn;
+  batch 11 (`update-start-count`, `agy --continue`) 12-31 ([record](history/2026-12-31-batch11.md));
+  batch 12 (`console-prompts`, `reconnect-host`, `tab-ctrl-c`, `update-layout`) 12-31 ([record](history/2026-12-31-batch12.md));
+  batch 13 (the tailnet listener on Windows, tailnet links) 01-01 ([record](history/2027-01-01-batch13.md));
+  batch 14 (start by word, tab sets, remote links) 01-01 ([record](history/2027-01-01-batch14.md));
+  batch 15 (the window not held by a silent host, test folders and handles) 01-01 ([record](history/2027-01-01-batch15.md)).
   Fixes to a released version: SELF-HOSTING "Releases". Open for the person:
   [waiting-for-person.md](waiting-for-person.md), "Open".
 - **Done:** to TS, D29 to F, G1–G5 ([list](history/2026-12-27-handoff-done.md)).
@@ -49,7 +57,7 @@ Stages:
   10. **PW** below: moved to now by the person (2026-12-02), on the Windows PC; kramers merges its branches.
   Versions: each candidate takes the next number.
 - **PW: what is left on Windows** (the Windows PC; branches `windows/<date>-<stage>`, merged by kramers).
-  Merged up to batch 6 ([record](history/2026-12-30-batch6.md); on batch 5 `85749648` on Windows 2027 unit tests, `git-remote`, `panel`, `panel-prog` and `git`: 0 failed).
+  Merged up to batch 15 ([record](history/2027-01-01-batch15.md), protocol 40; Windows 2359 unit, 72 daemon and 167 gui integration tests).
   On batch 3's tip `02e79e63` on Windows: 1900 unit and 231 integration tests, 45 e2e scripts (1155 checks), 0 failed; not run: `soak`, `update`, `remote-install`,
   `bridge-measure`, a real claude, the scripts that need the desktop in use.
   - Reference frames: every Linux scene has its Windows frame (`tabs-console-host` is Windows' own).
@@ -57,7 +65,7 @@ Stages:
     [the list of 2026-12-29](history/2026-12-29-open-branches.md) (the 19 in work at batch 5, not every unmerged one; read the tips again).
   - Do not run haetty-pty's unit tests at `windows/2026-12-19-sshlink`, `win-old3` `9e272b10` or `sshlink-r`
     `cdb98615`: one starts programs without a bound ([pitfalls.md](pitfalls.md)). `38baf1ad` and `dfa86de0` are bounded.
-  - Twin still missing: `tailnet.sh` (after `haetty/tailnet-link`); which scripts need none and why:
+  - `tailnet.ps1` is on `main` (batch 13). Twin still missing: `remote-install-win.ps1`; which scripts need none and why:
     [windows-left](history/2026-12-17-windows-left.md) section B.
   - Left: the catch-up on a build of the final tip by the person (`windows-catchup.ps1`, which refuses to start
     under Claude Code); a display scale other than 100 %; `handoff --to new-window` in a window; a real night of `tools/overnight-soak.ps1` (a major candidate only); a soak's `band:` grid against `status
