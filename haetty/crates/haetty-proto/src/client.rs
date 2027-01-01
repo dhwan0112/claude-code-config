@@ -1022,6 +1022,213 @@ mod daemon_start {
     }
 }
 
+#[cfg(all(test, windows))]
+mod daemon_and_the_starters_job {
+    use std::ffi::c_void;
+    use std::io::Write as _;
+    use std::os::windows::io::AsRawHandle;
+    use std::path::{Path, PathBuf};
+    use std::process::{Child, Command, Stdio};
+    use std::time::Duration;
+    use windows_sys::Win32::Foundation::{CloseHandle, WAIT_OBJECT_0};
+    use windows_sys::Win32::System::Threading::{
+        OpenProcess, QueryFullProcessImageNameW, TerminateProcess, WaitForSingleObject,
+        PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE,
+    };
+
+    type Handle = *mut c_void;
+
+    const STAND_IN: &str = "HAETTY_TEST_DAEMON_FROM_A_JOB";
+    const STAYS_MS: &str = "180000";
+    const EXTENDED_LIMITS: i32 = 9;
+    const BREAKAWAY_OK: u32 = 0x0800;
+    const KILL_ON_JOB_CLOSE: u32 = 0x2000;
+
+    #[repr(C)]
+    #[derive(Default)]
+    struct Limits {
+        times: [i64; 2],
+        flags: u32,
+        working_set: [usize; 2],
+        active_processes: u32,
+        affinity: usize,
+        classes: [u32; 2],
+        io_counters: [u64; 6],
+        memory: [usize; 4],
+    }
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn CreateJobObjectW(security: *const c_void, name: *const u16) -> Handle;
+        fn SetInformationJobObject(job: Handle, class: i32, info: *const c_void, len: u32) -> i32;
+        fn AssignProcessToJobObject(job: Handle, process: Handle) -> i32;
+        fn IsProcessInJob(process: Handle, job: Handle, inside: *mut i32) -> i32;
+    }
+
+    struct Job(Handle);
+
+    impl Job {
+        fn with(flags: u32) -> Job {
+            let limits = Limits { flags, ..Default::default() };
+            let len = std::mem::size_of::<Limits>() as u32;
+            // SAFETY: `limits` has the layout and length Windows expects for this class and outlives the call.
+            unsafe {
+                let job = Job(CreateJobObjectW(std::ptr::null(), std::ptr::null()));
+                assert!(!job.0.is_null(), "CreateJobObjectW: {}", std::io::Error::last_os_error());
+                let set = SetInformationJobObject(job.0, EXTENDED_LIMITS, (&raw const limits).cast(), len);
+                assert_ne!(set, 0, "SetInformationJobObject: {}", std::io::Error::last_os_error());
+                job
+            }
+        }
+
+        fn take(&self, program: &Child) {
+            // SAFETY: both handles are open, held by `self` and `program`.
+            let taken = unsafe { AssignProcessToJobObject(self.0, program.as_raw_handle()) };
+            assert_ne!(taken, 0, "AssignProcessToJobObject: {}", std::io::Error::last_os_error());
+        }
+
+        fn holds(&self, process: &StandIn) -> bool {
+            let mut inside = 0;
+            // SAFETY: both handles are open and `inside` outlives the call.
+            let asked = unsafe { IsProcessInJob(process.0 .0, self.0, &mut inside) };
+            assert_ne!(asked, 0, "IsProcessInJob: {}", std::io::Error::last_os_error());
+            inside != 0
+        }
+    }
+
+    impl Drop for Job {
+        fn drop(&mut self) {
+            // SAFETY: the handle is this value's own and is closed once.
+            unsafe { CloseHandle(self.0) };
+        }
+    }
+
+    struct Opened(Handle);
+
+    impl Opened {
+        fn of(pid: u32) -> Opened {
+            let rights = PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE | PROCESS_TERMINATE;
+            // SAFETY: a plain Win32 call; the handle it returns is checked below.
+            let process = unsafe { OpenProcess(rights, 0, pid) };
+            assert!(!process.is_null(), "OpenProcess {pid}: {}", std::io::Error::last_os_error());
+            Opened(process)
+        }
+
+        fn program(&self) -> PathBuf {
+            let mut name = vec![0u16; 32768];
+            let mut len = name.len() as u32;
+            // SAFETY: the handle is open; `name` and its length `len` outlive the call.
+            let asked = unsafe { QueryFullProcessImageNameW(self.0, 0, name.as_mut_ptr(), &mut len) };
+            assert_ne!(asked, 0, "QueryFullProcessImageNameW: {}", std::io::Error::last_os_error());
+            PathBuf::from(String::from_utf16_lossy(&name[..len as usize]))
+        }
+    }
+
+    impl Drop for Opened {
+        fn drop(&mut self) {
+            // SAFETY: the handle is this value's own and is closed once.
+            unsafe { CloseHandle(self.0) };
+        }
+    }
+
+    struct StandIn(Opened);
+
+    impl StandIn {
+        fn found(exe: &Path, pid: u32) -> StandIn {
+            let process = Opened::of(pid);
+            let (program, ours) = (std::fs::canonicalize(process.program()).ok(), std::fs::canonicalize(exe).unwrap());
+            assert_eq!(program, Some(ours), "process {pid} is the stand-in, not another program");
+            StandIn(process)
+        }
+
+        fn ended_within(&self, limit: Duration) -> bool {
+            // SAFETY: the handle is open.
+            unsafe { WaitForSingleObject(self.0 .0, limit.as_millis() as u32) == WAIT_OBJECT_0 }
+        }
+    }
+
+    impl Drop for StandIn {
+        fn drop(&mut self) {
+            // SAFETY: the handle is open; it was checked to be the stand-in's before this value was made.
+            unsafe { TerminateProcess(self.0 .0, 9) };
+        }
+    }
+
+    struct Starter(Child);
+
+    impl Starter {
+        fn goes_on(&mut self) {
+            self.0.stdin.as_mut().unwrap().write_all(b"\n").unwrap();
+        }
+    }
+
+    impl Drop for Starter {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+
+    #[test]
+    fn starts_the_stand_in_when_told() {
+        let Some(exe) = std::env::var_os(STAND_IN) else { return };
+        let mut line = String::new();
+        std::io::stdin().read_line(&mut line).unwrap();
+        super::start_daemon(super::daemon_command(Path::new(&exe))).unwrap();
+        std::io::stdin().read_line(&mut line).unwrap();
+    }
+
+    struct Seen {
+        in_the_job: bool,
+        ended_with_it: bool,
+    }
+
+    fn a_daemon_started_from_a_job_that_closes(folder: &Path, flags: u32, wait: Duration) -> Seen {
+        let exe = folder.join("haetty.exe");
+        haetty_testkit::fake::recording(&exe);
+        let job = Job::with(flags);
+        let starter = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "client::daemon_and_the_starters_job::starts_the_stand_in_when_told"])
+            .env(STAND_IN, &exe)
+            .env(haetty_testkit::fake::STAY_MS, STAYS_MS)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let mut starter = Starter(starter);
+        job.take(&starter.0);
+        starter.goes_on();
+        let daemon = haetty_testkit::wait_for("the stand-in for a daemon", Duration::from_secs(60), || {
+            let started = haetty_testkit::platform::started_by(starter.0.id());
+            started.iter().find(|(_, name)| name == "haetty.exe").map(|(pid, _)| StandIn::found(&exe, *pid))
+        });
+        let in_the_job = job.holds(&daemon);
+        starter.goes_on();
+        haetty_testkit::wait_until("the end of its starter", Duration::from_secs(60), || {
+            starter.0.try_wait().unwrap().is_some_and(|code| code.success())
+        });
+        assert!(!daemon.ended_within(Duration::from_millis(500)), "it runs on when only its starter has ended");
+        drop(job);
+        Seen { in_the_job, ended_with_it: daemon.ended_within(wait) }
+    }
+
+    #[test]
+    fn a_daemon_leaves_a_job_that_allows_it_and_outlives_that_job() {
+        let dir = haetty_testkit::run_dir("daemon-leaves-job");
+        let allowed = KILL_ON_JOB_CLOSE | BREAKAWAY_OK;
+        let seen = a_daemon_started_from_a_job_that_closes(&dir.join("allowed"), allowed, Duration::from_secs(3));
+        assert!(!seen.in_the_job, "a job that allows leaving, as an ssh login's: the daemon is not in it");
+        assert!(!seen.ended_with_it, "and it lives on when that job is closed");
+
+        let refused =
+            a_daemon_started_from_a_job_that_closes(&dir.join("refused"), KILL_ON_JOB_CLOSE, Duration::from_secs(30));
+        assert!(refused.in_the_job, "a job that refuses leaving: the daemon is started inside it");
+        assert!(refused.ended_with_it, "and ends when that job is closed");
+        haetty_testkit::remove_dir_all(&dir);
+    }
+}
+
 struct Post<'a> {
     from: Option<&'a str>,
     from_name: &'a str,

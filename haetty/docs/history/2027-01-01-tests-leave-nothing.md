@@ -66,4 +66,5 @@ after the last of the four had ended. All 48 test programs ended with 0.
 
 ## Open
 
-- What now checks that a daemon started outside its starter's job outlives the starter is not known: not looked up here.
+- What checks that a daemon started outside its starter's job outlives that job: nothing did. Looked up and closed by
+  [2027-01-01-daemon-leaves-job.md](2027-01-01-daemon-leaves-job.md).
