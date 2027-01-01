@@ -25,7 +25,8 @@ start the program with `CREATE_NO_WINDOW`. The program's three standard streams 
 includes `NUL`: otherwise a program that reads its input could wait for the console's keyboard.
 
 In a tab haetty and COMMAND are now on the tab's console, so Ctrl+C reaches them directly, not only through the
-stand-in's end.
+stand-in's end. What is left running is ended by the job, as before. The slot's lease is not given back on Ctrl+C, and
+was not before: reclaiming frees it.
 
 The list of starts without a flag in `hosts.rs` no longer names the two: they have no exception now.
 
@@ -63,3 +64,16 @@ windows on the desktop in use. Both were 0 in every run.
   tests have not been seen to fail.
 - fmt and clippy clean. All tests of `haetty-gui` (unit tests and every test file, debug build): 1657 passed, 0 failed, 23
   ignored. No process was left.
+
+## The independent read
+
+It found nothing that had to be fixed before the push. It added:
+
+- Measured: with standard handles given explicitly, `NUL` stays `NUL` after `AttachConsole`; only handles that are null
+  become the console's. A start without explicit handles was not measured.
+- By reading: both tests would fail on the code before the fix. The part that checks every standard stream probably
+  would not by itself.
+- The tab test inherits `HAETTY_ORCH_ITEM` and `HAETTY_PROXY_DIR` if the caller has them. Without
+  `haetty-headless.exe` beside the program it prints one `NOT RUN` line and passes. Neither was changed.
+
+Not checked: the tests failing on the old code, Ctrl+C in a tab, and a real `claude`.
