@@ -1,6 +1,6 @@
 # A message is not pasted into a shell after its claude ended (2026-12-31)
 
-Branch `windows/2026-12-31-deliver-check`, on `main` `40d5443e` with `windows/2026-12-31-proxy-tab-tests` merged.
+Branch `windows/2027-01-01-deliver-rules`; the work began on `main` `40d5443e` with `windows/2026-12-31-proxy-tab-tests` merged.
 The person decided on 2026-12-31 that the fix is pushed as it is made, that a program's input is refused narrowly,
 and approved the lines in the protected `roles.rs` (its own commit). Not merged: the merge is the person's.
 

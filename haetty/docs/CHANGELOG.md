@@ -1,6 +1,6 @@
 # Changelog
 
-## After 0.13.0, on `windows/2026-12-31-deliver-check`, not on `main` yet: a message waits when its claude is gone
+## After 0.13.0, on `windows/2027-01-01-deliver-rules`, not on `main` yet: a message waits when its claude is gone
 
 **Fixed: a message for a tab is no longer pasted into the shell after the `claude` in that tab ended.** It concerns a
 shell tab in which you started `claude` yourself; a tab whose program is `claude` closes with it, as before.

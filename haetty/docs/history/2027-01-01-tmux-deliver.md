@@ -1,6 +1,6 @@
 # A message reaches a claude inside tmux (2027-01-01)
 
-On `windows/2026-12-31-deliver-check`. The person chose on 2027-01-01, of three forms (give the text to the pane
+On `windows/2027-01-01-deliver-rules`. The person chose on 2027-01-01, of three forms (give the text to the pane
 through a tmux buffer; let a claude inside tmux wait as before; type through the tab and write the limit down), the
 first, after a report that named the wider time gap to a permission question and that a call which runs into its time
 limit is not sent again. Not merged: the merge is the person's.
