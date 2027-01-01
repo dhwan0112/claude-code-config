@@ -43,7 +43,8 @@ Stages:
   batch 12 (`console-prompts`, `reconnect-host`, `tab-ctrl-c`, `update-layout`) 12-31 ([record](history/2026-12-31-batch12.md));
   batch 13 (the tailnet listener on Windows, tailnet links) 01-01 ([record](history/2027-01-01-batch13.md));
   batch 14 (start by word, tab sets, remote links) 01-01 ([record](history/2027-01-01-batch14.md));
-  batch 15 (the window not held by a silent host, test folders and handles) 01-01 ([record](history/2027-01-01-batch15.md)).
+  batch 15 (the window not held by a silent host, test folders and handles) 01-01 ([record](history/2027-01-01-batch15.md));
+  batch 16 (the password store and `haetty sudo`, the Windows batch, macOS; protocol 41) 01-01 ([record](history/2027-01-01-batch16.md)).
   Fixes to a released version: SELF-HOSTING "Releases". Open for the person:
   [waiting-for-person.md](waiting-for-person.md), "Open".
 - **Done:** to TS, D29 to F, G1–G5 ([list](history/2026-12-27-handoff-done.md)).

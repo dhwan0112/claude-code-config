@@ -1,6 +1,6 @@
 # Changelog
 
-## After 0.13.0, on `haetty/macos-gui-2`, not on `main`: which tabs have the sidebar, and a ⚙ that stays
+## After 0.13.0, on `main`, not released: which tabs have the sidebar, and a ⚙ that stays
 
 **Changed: with `sidebar = hide`, Ctrl+Shift+S (⇧⌘S) shows the sidebar beside the terminal**, which takes the smaller
 width, and no longer over it. `hide` now means that a window starts without the sidebar. A window narrower than
@@ -14,14 +14,14 @@ active one.
 **Changed: `settings-button = always` shows the ⚙ all the time**, on a row of its own at the bottom of tabs without a
 status row. Before, it showed only while the pointer was in the window. The default, `auto`, is as before.
 
-## After 0.13.0, on `haetty/inline-bash`, not released: a Bash command's edits side by side
+## After 0.13.0, on `main`, not released: a Bash command's edits side by side
 
 **Edit blocks of files that a Bash command changed are now side by side too.** Claude Code draws them like its own
 edits, but does not report them through its hooks, so haetty left them one above the other. haetty now takes such an
 edit from the tab's own transcript file, and only that. The block can change its shape a moment after it appears. In a
 remote tab, and for edits that Claude Code did not record, it stays as drawn. README "Edit blocks side by side".
 
-## After 0.13.0, on `haetty/macos-gui`, not on `main`: shortcuts with the Command key on macOS
+## After 0.13.0, on `main`, not released: shortcuts with the Command key on macOS
 
 **New, macOS only:** haetty has the Mac's shortcuts (⌘T, ⌘W, ⌘C, ⌘V, ⌘1 … ⌘9, ⌘D, ⌘,; README "Command keys on macOS").
 `mac-keys = control`, also in the settings under Terminal, brings the Ctrl+Shift keys of Linux and Windows back.
@@ -52,7 +52,7 @@ nothing.
 
 **Fixed, macOS:** ⌘Q ended haetty without closing its tabs; it now does what the window's close button does.
 
-## After 0.13.0, not on `main` yet: no console window from `orch slot run` and `mcp install`
+## After 0.13.0, on `main`, not released: no console window from `orch slot run` and `mcp install`
 
 **Fixed (Windows): in a tab, `haetty orch slot run R -- COMMAND` started COMMAND in a new console window**, also when
 Claude Code ran it. `haetty mcp install` and `uninstall` did the same for `claude` when Enter came from a pipe or a file.
@@ -60,7 +60,7 @@ In a tab the program now runs on the tab's console; where there is no console wi
 In a tab Ctrl+C now reaches haetty and the program at once; what they leave running is ended by the job as before.
 Found by reading the code, not measured before the fix. Record `docs/history/2027-01-01-no-console-children.md`.
 
-## After 0.13.0, on `windows/2027-01-01-close-ends-what-stayed`, not on `main`: programs that stayed after a closed tab
+## After 0.13.0, on `main`, not released: programs that stayed after a closed tab
 
 No protocol change, no screen. Windows only. Record `docs/history/2027-01-01-close-ends-what-stayed.md`.
 - **Fixed: a program that was just starting when its tab was closed stayed for good, without a window.** It is now ended
@@ -69,14 +69,14 @@ No protocol change, no screen. Windows only. Record `docs/history/2027-01-01-clo
   program missed the close as well; before, it ran to its own end. One with a window of its own, or without a console, is
   left alone.
 
-## After 0.13.0, not on `main` yet: the long Windows runs write to `C:\haetty-night`
+## After 0.13.0, on `main`, not released: the long Windows runs write to `C:\haetty-night`
 
 Scripts only. `tools\overnight-soak.ps1` and `tools\windows-catchup.ps1` keep their output in
 `%SystemDrive%\haetty-night\haetty-overnight` and `...\haetty-catchup` by default, not in `%PUBLIC%`, and refuse an
 `-OutDir` in `%SystemDrive%\Users` or `%PUBLIC%`. Old output stays where it is. Record
 `docs/history/2027-01-01-night-out-dir.md`.
 
-## After 0.13.0, on `windows/2026-12-27-keychain-kc2`, not released: a password store and `haetty sudo` (stages KC1, KC2; protocol 41)
+## After 0.13.0, on `main`, not released: a password store and `haetty sudo` (stages KC1, KC2; protocol 41)
 
 **New, on the Windows branch `windows/2026-12-26-keychain-kc1` only: the password store** (design/22, stage KC1,
 the person 2026-12-26).
