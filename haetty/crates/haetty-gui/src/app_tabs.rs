@@ -157,6 +157,9 @@ impl Win {
             t.side.person = saved.side;
         }
         self.save_last();
+        if saved.side.is_some() {
+            self.relayout();
+        }
     }
 
     pub(super) fn restore_attached_widths(&mut self, previous: &[SavedTab], live: &[SessionInfo]) {
@@ -167,6 +170,9 @@ impl Win {
                 x.width = t.width.or(x.width);
                 x.side.person = t.side.or(x.side.person);
             }
+        }
+        if previous.iter().any(|t| t.side.is_some()) {
+            self.relayout();
         }
     }
 
