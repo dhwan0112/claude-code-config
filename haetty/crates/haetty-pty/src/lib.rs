@@ -82,6 +82,7 @@ pub struct PtyOptions {
     pub conpty_glyph_width: GlyphWidth,
     pub conpty_dir: Option<PathBuf>,
     pub end_grace: Option<Duration>,
+    pub end_missed_close: Option<Duration>,
 }
 
 impl Default for PtyOptions {
@@ -92,6 +93,7 @@ impl Default for PtyOptions {
             conpty_glyph_width: GlyphWidth::Graphemes,
             conpty_dir: None,
             end_grace: None,
+            end_missed_close: None,
         }
     }
 }

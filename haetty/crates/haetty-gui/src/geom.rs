@@ -31,6 +31,13 @@ impl Layout {
         (width.saturating_sub(gw) / 2, height.saturating_sub(gh) / 2)
     }
 
+    pub fn holds(&self, width: u32, height: u32, grid: GridSize) -> bool {
+        let (x, y) = self.origin(width, height, grid.cols, grid.rows);
+        let right = x + u32::from(grid.cols) * self.cell.width;
+        let bottom = y + u32::from(grid.rows) * self.cell.height;
+        right <= width && bottom <= height
+    }
+
     pub fn grid_px(&self, origin: (u32, u32), x: f64, y: f64) -> (f32, f32) {
         ((x - origin.0 as f64) as f32, (y - origin.1 as f64) as f32)
     }
@@ -77,6 +84,21 @@ mod tests {
         let g = l.grid(0, 0);
         assert_eq!((g.cols, g.rows), (1, 1));
         assert_eq!(l.window_size(80, 24), (9 * 80 + 8, 18 * 24 + 8));
+    }
+
+    #[test]
+    fn a_window_lower_or_narrower_than_one_cell_does_not_hold_its_grid() {
+        for (balance, low, thin) in [(false, 4 + 18, 4 + 9), (true, 18, 9)] {
+            let l = layout(balance);
+            let at = |w: u32, h: u32| (l.grid(w, h).cols, l.grid(w, h).rows, l.holds(w, h, l.grid(w, h)));
+            assert_eq!(at(800, low), (88, 1, true), "one row, whole");
+            assert_eq!(at(800, low - 1), (88, 1, false), "one row still, one pixel of it outside");
+            assert_eq!(at(thin, 400), (1, 21, true));
+            assert_eq!(at(thin - 1, 400), (1, 21, false));
+            assert_eq!(at(800, 2 * 18 + 8), (88, 2, true), "two rows");
+            assert_eq!(at(800, 2 * 18 + 7), (88, 1, true), "one pixel less has no second row for a two-row line");
+            assert!(!at(0, 0).2 && !at(800, 0).2);
+        }
     }
 
     #[test]

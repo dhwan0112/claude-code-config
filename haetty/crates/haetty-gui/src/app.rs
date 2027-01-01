@@ -59,6 +59,8 @@ mod app_graph;
 mod app_hosts;
 #[path = "app_inline.rs"]
 mod app_inline;
+#[path = "app_keychain.rs"]
+mod app_keychain;
 #[path = "app_last.rs"]
 mod app_last;
 #[path = "app_lessons.rs"]
@@ -83,6 +85,8 @@ mod app_settings;
 mod app_sidebar;
 #[path = "app_strip.rs"]
 mod app_strip;
+#[path = "app_sudo.rs"]
+mod app_sudo;
 #[path = "app_tabat.rs"]
 pub(crate) mod app_tabat;
 #[path = "app_tabs.rs"]
@@ -151,6 +155,8 @@ pub enum UserEvent {
     Git(crate::gitscreen::Event),
     Transfer(crate::transferrun::Event),
     Desktop,
+    Keychain(app_keychain::KcDone),
+    Sudo(crate::sudo::window::In),
     Strip(crate::gitstrip::Read),
     Panel(app_panel::PanelRead),
     PanelFile(app_panel::PanelFile),
@@ -568,6 +574,7 @@ struct Win {
     key_at: Option<(Instant, u64)>,
     focused: bool,
     preedit: Option<Preedit>,
+    ime_off: bool,
     mods: ModifiersState,
     mouse: PhysicalPosition<f64>,
     held: Vec<MouseButton>,
@@ -685,6 +692,9 @@ struct Win {
     requested_grid: GridSize,
     cfg: crate::config::Config,
     settings_panel: Option<crate::settings::SettingsPanel>,
+    kc: app_keychain::KcState,
+    sudo: app_sudo::SudoState,
+    sudo_rows: u16,
     cfg_file: crate::config_edit::ConfigFile,
     font_list: Option<Vec<String>>,
     finder: crate::shells::Finder,
@@ -880,6 +890,7 @@ impl App {
             key_at: None,
             focused: true,
             preedit: None,
+            ime_off: false,
             mods: ModifiersState::empty(),
             mouse: PhysicalPosition::new(0.0, 0.0),
             held: vec![],
@@ -986,6 +997,9 @@ impl App {
             last_slow_draw: None,
             cfg: self.opts.config.clone(),
             settings_panel: None,
+            kc: Default::default(),
+            sudo: Default::default(),
+            sudo_rows: 0,
             cfg_file: crate::config_edit::ConfigFile::new(crate::config::file_path()),
             font_list: None,
             finder: crate::shells::Finder::start(),
@@ -2970,6 +2984,14 @@ impl Win {
     }
 
     fn recompose(&mut self) {
+        let off = self.settings_panel.as_ref().is_some_and(|p| p.typing_secret());
+        if off != self.ime_off {
+            self.ime_off = off;
+            self.window.set_ime_allowed(!off);
+            if off {
+                self.preedit = None;
+            }
+        }
         if self.tabs.is_empty() {
             return;
         }
@@ -3123,6 +3145,8 @@ impl Win {
         .build();
         self.inline_paint(&mut next);
         self.mark_selection(&mut next);
+        self.sudo_rows = self.sudo_paint(&mut next);
+        cursor_off_the_line(&mut next, self.sudo_rows);
         self.sidebar_hits = new_hits;
         if self.composed.as_ref().is_some_and(|s| (s.cols, s.rows) != (next.cols, next.rows)) {
             self.full = true;
@@ -3219,25 +3243,31 @@ impl Win {
     }
 
     fn keyboard(&mut self, ev: &KeyEvent) {
-        let taken = input::ime_took(&ev.logical_key);
-        if input::ime_owns_key(
-            self.preedit.is_some(),
-            ev.state == ElementState::Pressed,
-            ev.text.is_some(),
-            taken,
-            self.mods,
-        ) {
-            log::debug!("key held back for the IME (taken by it: {taken})");
-            return;
-        }
         let code = match ev.physical_key {
             PhysicalKey::Code(c) => Some(c),
             PhysicalKey::Unidentified(_) => None,
         };
-        if ev.state == ElementState::Pressed && !self.tab().integrated {
+        let plain_escape = code == Some(KeyCode::Escape) && self.mods.is_empty();
+        if ev.repeat && plain_escape && self.swallowed.contains(&KeyCode::Escape) {
+            return;
+        }
+        let pressed = ev.state == ElementState::Pressed;
+        let taken = input::ime_took(&ev.logical_key);
+        let ime = input::ime_owns_key(self.preedit.is_some(), pressed, ev.text.is_some(), taken, self.mods);
+        match key_to(pressed, || self.sudo_key(code, plain_escape), ime) {
+            KeyTo::Line => {
+                self.swallowed.insert(KeyCode::Escape);
+                return;
+            }
+            KeyTo::Ime => {
+                log::debug!("key held back for the IME (taken by it: {taken})");
+                return;
+            }
+            KeyTo::Rest => {}
+        }
+        if pressed && !self.tab().integrated {
             self.gear_away(false);
         }
-        let plain_escape = code == Some(KeyCode::Escape) && self.mods.is_empty();
         if ev.state == ElementState::Pressed
             && plain_escape
             && self.sel.is_some()
@@ -3778,11 +3808,13 @@ impl Win {
 
     fn resized(&mut self, size: PhysicalSize<u32>) {
         self.renderer.resize(size.width, size.height);
+        let held = self.layout.holds(self.size.width, self.size.height, self.grid);
         self.size = size;
         self.full = true;
         self.ime_at = None;
         self.panel_prog_window();
         if size.width == 0 || size.height == 0 {
+            self.recompose();
             return;
         }
         let grid = self.layout.grid(size.width, size.height);
@@ -3790,6 +3822,8 @@ impl Win {
             log::debug!("resize {}x{} px -> grid {}x{}", size.width, size.height, grid.cols, grid.rows);
             self.grid = grid;
             self.relayout();
+        } else if held != self.layout.holds(size.width, size.height, grid) {
+            self.recompose();
         }
         self.redraw();
     }
@@ -3828,9 +3862,10 @@ impl Win {
         let balloon = self.balloon_tick(now);
         let desk = self.desk_tick(now);
         let strip = if self.daemon_lost { None } else { self.strip_tick(now) };
+        let sudo = self.sudo_tick(now);
         [
             paste, hint, ended, relayout, geometry, update, sidebar, dock, procs, fleet, beat, select, links, strip,
-            balloon, desk,
+            balloon, desk, sudo,
         ]
         .into_iter()
         .flatten()
@@ -4165,6 +4200,14 @@ impl ApplicationHandler<UserEvent> for App {
                 if win.desk_poll() {
                     win.recompose();
                 }
+                return;
+            }
+            UserEvent::Keychain(d) => {
+                win.kc_done(d);
+                return;
+            }
+            UserEvent::Sudo(e) => {
+                win.sudo_event(e);
                 return;
             }
             UserEvent::Strip(read) => {
@@ -4594,6 +4637,28 @@ fn padding_style(c: &crate::config::Config, scale: f64) -> PaddingStyle {
         color: c.padding_color,
         debug: haetty_proto::product::env_os("DEBUG_PADDING").is_some_and(|v| !v.is_empty() && v != "0"),
     }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum KeyTo {
+    Line,
+    Ime,
+    Rest,
+}
+
+fn key_to(pressed: bool, line: impl FnOnce() -> bool, ime: bool) -> KeyTo {
+    if pressed && line() {
+        KeyTo::Line
+    } else if ime {
+        KeyTo::Ime
+    } else {
+        KeyTo::Rest
+    }
+}
+
+fn cursor_off_the_line(frame: &mut Snapshot, line_rows: u16) {
+    let first = frame.rows.saturating_sub(line_rows);
+    frame.cursor = frame.cursor.filter(|c| c.y < first);
 }
 
 fn preedit_cursor(cursor: Option<(usize, usize)>) -> Option<(usize, usize)> {
@@ -5145,6 +5210,58 @@ mod tests {
         assert!(!asking.contains("program_status"), "the input hold never reads a program's record");
         assert!(!asking.contains("program_mark"), "the input hold never reads a program's state either");
         assert!(!after_edit_allowed(true, false, Attention::None, true));
+    }
+
+    #[test]
+    fn the_sudo_line_sees_a_key_before_the_ime_keeps_it() {
+        use super::{key_to, KeyTo};
+        let go = |pressed: bool, line_takes_it: bool, ime: bool| {
+            let mut asked = 0;
+            let to = key_to(
+                pressed,
+                || {
+                    asked += 1;
+                    line_takes_it
+                },
+                ime,
+            );
+            (to, asked)
+        };
+        assert_eq!(go(true, true, true), (KeyTo::Line, 1), "Esc in the middle of a syllable refuses a waiting request");
+        assert_eq!(go(true, true, false), (KeyTo::Line, 1));
+        assert_eq!(go(true, false, true), (KeyTo::Ime, 1), "a finished line hears of the key, the IME keeps it");
+        assert_eq!(go(true, false, false), (KeyTo::Rest, 1));
+        assert_eq!(go(false, true, false), (KeyTo::Rest, 0), "a release refuses nothing");
+        let src = include_str!("app.rs").replace("\r\n", "\n");
+        let keyboard = &src[src.find("    fn keyboard(&mut self, ev: &KeyEvent) {").unwrap()..];
+        let keyboard = &keyboard[..keyboard.find("\n    }\n").unwrap()];
+        let at = keyboard.find("match key_to(pressed, || self.sudo_key(code, plain_escape), ime) {").unwrap();
+        let before = &keyboard[..at];
+        assert_eq!(before.matches("return;").count(), 1, "only a held-down Esc that was taken already ends before it");
+        let sudo = include_str!("app_sudo.rs");
+        let none =
+            "if self.sudo.desk.session().is_none() || !self.sudo.painted || modifier {\n            return false;";
+        assert!(sudo.replace("\r\n", "\n").contains(none), "without a line on the screen the order is the IME's");
+    }
+
+    #[test]
+    fn no_cursor_and_no_syllable_being_composed_is_drawn_on_a_row_of_the_sudo_line() {
+        let shown = |y: u16, line_rows: u16| {
+            let cursor = Some(haetty_core::Cursor { x: 3, y, shape: haetty_core::CursorShape::Block, blinking: false });
+            let mut f = haetty_core::Snapshot { cols: 80, rows: 24, cursor, ..Default::default() };
+            super::cursor_off_the_line(&mut f, line_rows);
+            f.cursor.map(|c| (c.x, c.y))
+        };
+        assert_eq!([shown(23, 1), shown(22, 2), shown(23, 2)], [None; 3], "on a row of the line");
+        assert_eq!([shown(23, 0), shown(22, 1), shown(21, 2)], [Some((3, 23)), Some((3, 22)), Some((3, 21))]);
+        let src = include_str!("app.rs").replace("\r\n", "\n");
+        let hook =
+            "self.sudo_rows = self.sudo_paint(&mut next);\n        cursor_off_the_line(&mut next, self.sudo_rows);";
+        let at = src.find(hook).expect("the cursor goes right after the line is painted");
+        assert!(at < src.find("self.composed = Some(next);").unwrap(), "in the frame that is drawn");
+        let paint = include_str!("render/paint.rs");
+        let only = "if let (Some(pre), Some(c)) = (scene.preedit, snap.cursor.filter(|c| c.y == y)) {";
+        assert_eq!((paint.matches(only).count(), paint.matches("self.paint_preedit(").count()), (1, 1));
     }
 
     use super::preedit_cursor;

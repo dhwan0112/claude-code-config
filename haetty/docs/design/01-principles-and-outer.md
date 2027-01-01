@@ -255,6 +255,66 @@ away. Functions stay; what changes is when they are visible.
   drawn at the session's own size, clipped at the right and bottom or padded with blank cells; the window never
   resizes it. Nothing else changes: no accent colour, no pop-up, no sound. Reference frames `remote-tab-view`,
   `remote-tab-view-hint`.
+- The sudo confirmation line (stage KC2, DESIGN §2 change, approved by the person 2026-12-27: the line as drawn;
+  design/22 §22.4 and §22.8): while a `haetty sudo` request waits for the tab that is shown, the bottom row's hint
+  place shows one line, right-aligned, where any hint shows (no row is added; it is painted over a hint):
+  `sudo on HOST as USER: COMMAND WORDS · touch the key to run · Esc: refuse`, with ` in FOLDER` after the user when
+  the request comes from a remote tab without `--host`. `HOST` is the stored item's host word: the name ssh
+  connects to, with `:PORT` when the port is not 22 (`sudo on testhost:2222 as tester: …`; approved by the person
+  2026-12-27). `sudo on HOST as USER` and its colon are in the question
+  colour, the command in the strong grey, the folder and the keys in the normal grey, on the bar grey. The command
+  is shown word for word as it would run, quoted where a shell needs it, and never cut: when the one line does not
+  fit, the row above takes `sudo on HOST as USER · touch the key to run · Esc: refuse` (right-aligned) and the bottom
+  row the command alone from the left edge; a command that does not fit that row either gets no line and is refused.
+  No key of the keyboard confirms (no `y`, no Enter): Windows' security-key window opens after the line has been
+  seen for half a second in the focused window, and is taken back when the line is no longer drawn (another tab, a
+  panel, the palette). Esc refuses. In a window without focus the line ends `· waiting for this window` (normal
+  grey) and the key is not asked. After a request ended without a touch that counted (its requester went away,
+  2 minutes passed, Esc, the security-key window ended without an answer, or the request was dropped because its
+  line did not fit the window, item 102, approved by the person 2026-12-29), the next request in that window
+  within 10 minutes, whichever tab asks, is drawn at once and ends `· a new command · the key is asked in N s ·
+  Esc: refuse` (normal grey) in the place of the keys, in the row above as well when the line takes two rows: the
+  security-key window opens only after that line has been seen in the focused window for the whole time without a
+  break, 5 s after the first such end, then 10, 20, 40 and at most 60 s. `N` counts down by the second and starts
+  anew when the line is covered or the window loses focus; a window too narrow for that line refuses the request
+  as it refuses a command too long to show. Only a touch that counts, or 10 minutes without such an end, brings
+  the half second back. (Approved by the person 2026-12-29: way (a) of item 86, a wait after an end without the
+  person's act, 5 s doubled up to 60 s, shown on the line; and item 95, only the touch ends the wait, and the
+  count is the window's, not the tab's. The words `a new command · the key is asked in N s` were proposed with way
+  (a); that `· Esc: refuse` follows them is the builder's reading, and the person has not seen the line drawn.)
+  While the command runs the line ends `· running` (normal grey; Esc does not stop
+  it). After the end the line stays, dim, until the next key: `· ran, exit N`, `· ran, exit code not read` (the
+  command's end was seen and its code was not), `· refused`, `· not confirmed in 2 minutes`, `· may have started; its
+  end was not seen` (a run that was cut short; the recorded word is `interrupted`), `· the stored password was
+  refused` with those words in the question colour, or one of the failures that are known only after the touch (texts
+  approved by the person 2026-12-27): `· HOST cannot be reached`, `· cannot log in to HOST without a question`, `· the
+  login to HOST was not finished in 60 seconds (touch the security key when it blinks)`, `· no host key is stored
+  for HOST yet`, or `· the host key of HOST is not the stored one` with those words in the question colour; no other
+  result takes that colour. Every other failure of a run ends the line `· refused`. A request that is refused before
+  the touch draws the notice row below or nothing. No sound, no pop-up of haetty's own and no animation; no
+  reference frame is recorded yet. In this version a shipped build ends the request after the key's
+  answer as `· refused` (design/22 §22.4, "The state of the run").
+- The sudo notice row (stage KC2, DESIGN §2 change, approved by the person 2026-12-27: the row, its sentences and
+  the form without the host's name; design/22 §22.4, "What a refusal says, and to whom"): when a window refuses a
+  `haetty sudo` request before the touch, the place of the confirmation line shows one sentence that says why, for
+  the person: right-aligned on the bottom row of the tab that asked, all of it in the dim grey on the bar grey, no
+  `sudo on …` head, no command and no keys. It asks nothing, opens no security-key window and takes no key: the
+  next key in that tab takes the row away and goes to the tab's program as it is, Esc included. It has no time
+  limit. A request that fits replaces it with the confirmation line, and a later refused request replaces its
+  sentence. It is not drawn while a confirmation line or its result is shown (that request's line stays), under a
+  panel, the palette or an overlay, or in another tab. The sentences: `sudo runs on Linux or a Mac; name a host with
+  --host`, `the host of the request is not a name haetty sudo takes`, `the host of this tab is not a name haetty sudo
+  takes`, `sudo runs on Linux or a Mac, and HOST is set as a Windows host`, `this machine has no system ssh`, `haetty
+  sudo starts from a window on Windows only, for now`, `the command cannot be shown as it would run`, `the folder of
+  the request cannot be shown as a path of that host`, `the password store has not been made`, `no sudo password is
+  stored for HOST`, `no sudo password is stored for USER on HOST`, `more than one sudo user is stored for HOST; name
+  one with --host USER@HOST`, `no host key is stored for HOST yet`, `the command is too long to show`. A sentence is
+  never cut and a name is never shortened: where a sentence with the host's name does not fit the window's width,
+  the row says it without the name (`… and that host is set as a Windows host`, `no sudo password is stored for
+  that host`, `no sudo password is stored for USER on that host`, `more than one sudo user is stored for that host;
+  name one with --host USER@HOST`, `no host key is stored for that host yet`), and where that does not fit either,
+  nothing is drawn. A request that the daemon refuses before it asks a window shows nothing in any window. No accent
+  colour, no sound, no animation; no reference frame is recorded yet.
 - Processes (stage TM, DESIGN §2 change, approved TM-2 by the person 2026-12-13; design/16 §16.5): the palette's
   `Processes`, Ctrl+Shift+K or a click on the sidebar's `processes` line opens an overlay over the terminal, like the
   Connections screen, grey only: a head line (the tab, the count), a keys line, one reserved line for what `x` did, a

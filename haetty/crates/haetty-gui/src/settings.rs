@@ -27,6 +27,51 @@ pub enum Effect {
     OpenConfigFile,
     ReloadConfig,
     Update(UpdateCmd),
+    Keychain(KcCmd),
+}
+
+#[derive(Clone, PartialEq)]
+pub enum KcCmd {
+    Make,
+    Add(String),
+    Scan(String),
+    Bind { label: String, line: String, fresh: bool },
+    Remove(String),
+    Delete,
+    Cancel,
+}
+
+impl std::fmt::Debug for KcCmd {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            KcCmd::Make => "Make",
+            KcCmd::Add(_) => "Add",
+            KcCmd::Scan(_) => "Scan",
+            KcCmd::Bind { .. } => "Bind",
+            KcCmd::Remove(_) => "Remove",
+            KcCmd::Delete => "Delete",
+            KcCmd::Cancel => "Cancel",
+        })
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct KcView {
+    pub available: bool,
+    pub made: bool,
+    pub labels: Vec<String>,
+    pub unbound: Vec<String>,
+    pub busy: Option<String>,
+    pub broken: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kc {
+    State,
+    Make,
+    Entry(usize),
+    Add,
+    Delete,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -79,6 +124,7 @@ pub enum Item {
     OpenFile,
     Reload,
     Update(Up),
+    Kc(Kc),
 }
 
 impl PartialEq for Item {
@@ -87,6 +133,7 @@ impl PartialEq for Item {
             (Item::Setting(a), Item::Setting(b)) => a.key == b.key,
             (Item::OpenFile, Item::OpenFile) | (Item::Reload, Item::Reload) => true,
             (Item::Update(a), Item::Update(b)) => a == b,
+            (Item::Kc(a), Item::Kc(b)) => a == b,
             _ => false,
         }
     }
@@ -99,6 +146,7 @@ impl std::fmt::Debug for Item {
             Item::OpenFile => f.write_str("OpenFile"),
             Item::Reload => f.write_str("Reload"),
             Item::Update(u) => write!(f, "Update({u:?})"),
+            Item::Kc(k) => write!(f, "Kc({k:?})"),
         }
     }
 }
@@ -109,6 +157,77 @@ enum Mode {
     Edit { buf: String },
     List { entries: Vec<String>, filter: String, sel: usize },
     Search,
+    KcLabel { buf: String },
+    KcSecret { label: String },
+    KcBind { label: String, fresh: bool, scan: Scan },
+}
+
+#[derive(Clone, Debug, PartialEq)]
+enum Scan {
+    Asking,
+    Got(String),
+    Failed(String),
+}
+
+const ACCOUNT: [&str; 2] = [
+    "Store no password for an account in which a program you do not trust works.",
+    "Use a separate account for sudo there.",
+];
+
+fn with_host(label: &str) -> bool {
+    label.starts_with("sudo ") || label.starts_with("ssh ")
+}
+
+fn wrap(text: &str, room: usize) -> Vec<String> {
+    let room = room.max(8);
+    let mut lines = Vec::new();
+    let mut line = String::new();
+    for mut word in text.split_inclusive(' ') {
+        while width(&line) + width(word.trim_end()) > room {
+            if line.is_empty() {
+                let cut = word.char_indices().nth(room).map_or(word.len(), |(i, _)| i);
+                lines.push(word[..cut].to_string());
+                word = &word[cut..];
+            } else {
+                lines.push(std::mem::take(&mut line).trim_end().to_string());
+            }
+        }
+        line.push_str(word);
+    }
+    lines.push(line.trim_end().to_string());
+    lines
+}
+
+fn bind_page(label: &str, scan: &Scan, room: usize) -> Vec<(bool, String)> {
+    let mut out = Vec::new();
+    let mut say = |strong: bool, text: &str| out.extend(wrap(text, room).into_iter().map(|l| (strong, l)));
+    say(false, &format!("Bind {label} to its host's key"));
+    say(false, "");
+    match scan {
+        Scan::Asking => say(false, "Asking the host for its key (ssh-keyscan, no login) ..."),
+        Scan::Failed(why) => {
+            say(false, why);
+            say(false, "");
+            say(false, "Enter asks again, Esc stops. Nothing is stored.");
+        }
+        Scan::Got(line) => {
+            let (place, print) = line.rsplit_once(" · ").unwrap_or((line.as_str(), ""));
+            let file = if place.ends_with("ECDSA") { "ssh_host_ecdsa_key.pub" } else { "ssh_host_ed25519_key.pub" };
+            say(false, place);
+            say(true, print);
+            say(false, "");
+            say(false, "This must print the same fingerprint on the host itself:");
+            say(false, &format!("  ssh-keygen -lf /etc/ssh/{file}"));
+            say(false, "Read it at the host's own console, or in a session you already trust.");
+            say(false, "known_hosts on this PC is no proof: a program can write it.");
+            say(false, "");
+            say(false, ACCOUNT[0]);
+            say(false, ACCOUNT[1]);
+            say(false, "");
+            say(false, "The same: Enter, then the YubiKey's PIN and touch. Not the same: Esc, and nothing is stored.");
+        }
+    }
+    out
 }
 
 pub struct SettingsPanel {
@@ -122,6 +241,10 @@ pub struct SettingsPanel {
     order: [Group; 8],
     update: UpdateView,
     confirm: Option<Up>,
+    kc: KcView,
+    kc_confirm: Option<Kc>,
+    bind_fits: bool,
+    typed: Option<crate::keychain::Typed>,
 }
 
 struct Layout {
@@ -178,6 +301,10 @@ impl Default for SettingsPanel {
             order: Group::ALL,
             update: UpdateView::default(),
             confirm: None,
+            kc: KcView::default(),
+            kc_confirm: None,
+            bind_fits: true,
+            typed: None,
         }
     }
 }
@@ -207,6 +334,196 @@ impl SettingsPanel {
 
     pub fn set_update(&mut self, v: UpdateView) {
         self.update = v;
+    }
+
+    pub fn set_keychain(&mut self, v: KcView) {
+        self.kc = v;
+    }
+
+    pub fn set_scan(&mut self, label: &str, found: Result<String, String>) -> bool {
+        match &mut self.mode {
+            Mode::KcBind { label: l, scan, .. } if l == label && *scan == Scan::Asking => {
+                *scan = match found {
+                    Ok(line) => Scan::Got(line),
+                    Err(why) => Scan::Failed(why),
+                };
+                true
+            }
+            _ => false,
+        }
+    }
+
+    pub fn take_secret(&mut self) -> Option<crate::keychain::Secret> {
+        self.typed.take().map(|t| t.into_secret())
+    }
+
+    fn kc_rows(&self) -> Vec<Item> {
+        let k = &self.kc;
+        let mut v = vec![Kc::State];
+        if k.available && k.busy.is_none() {
+            if k.made {
+                v.extend((0..k.labels.len()).map(Kc::Entry));
+                v.push(Kc::Add);
+            } else if k.broken.is_none() {
+                v.push(Kc::Make);
+            }
+            if k.made || k.broken.is_some() {
+                v.push(Kc::Delete);
+            }
+        }
+        v.into_iter().map(Item::Kc).collect()
+    }
+
+    fn kc_action(&mut self, k: Kc) -> Effect {
+        if self.kc.busy.is_some() {
+            return Effect::Keychain(KcCmd::Cancel);
+        }
+        match k {
+            Kc::State => Effect::None,
+            Kc::Make => Effect::Keychain(KcCmd::Make),
+            Kc::Add => {
+                self.mode = Mode::KcLabel { buf: String::new() };
+                self.note = Some("Type what it is for: sudo USER@HOST, ssh USER@HOST or passphrase KEYFILE; Enter goes on, Esc stops.".into());
+                Effect::None
+            }
+            Kc::Entry(_) | Kc::Delete if self.kc_confirm != Some(k) => {
+                self.kc_confirm = Some(k);
+                self.note = Some(match k {
+                    Kc::Entry(i) => format!(
+                        "Remove {}: the YubiKey asks for its PIN and a touch. Enter again to go on.",
+                        self.kc.labels.get(i).cloned().unwrap_or_default()
+                    ),
+                    _ => {
+                        "Delete the store: every stored password is lost (for a lost key). Enter again to go on.".into()
+                    }
+                });
+                Effect::None
+            }
+            Kc::Entry(i) => {
+                self.kc_confirm = None;
+                self.note = None;
+                match self.kc.labels.get(i) {
+                    Some(l) => Effect::Keychain(KcCmd::Remove(l.clone())),
+                    None => Effect::None,
+                }
+            }
+            Kc::Delete => {
+                self.kc_confirm = None;
+                self.note = None;
+                Effect::Keychain(KcCmd::Delete)
+            }
+        }
+    }
+
+    fn kc_key(&mut self, mode: Mode, key: &str, text: Option<&str>) -> Effect {
+        match mode {
+            Mode::KcLabel { mut buf } => match key {
+                "escape" => {
+                    self.note = None;
+                    Effect::None
+                }
+                "enter" => match crate::keychain::Label::parse(buf.trim()) {
+                    Ok(l) if !l.storable(false) => {
+                        self.note = Some(
+                            "A sudo or ssh item is named USER@HOST or USER@HOST:PORT, with the name or address ssh is given."
+                                .into(),
+                        );
+                        self.mode = Mode::KcLabel { buf };
+                        Effect::None
+                    }
+                    Ok(l) => {
+                        let label = l.canonical().unwrap_or(l).to_string();
+                        self.typed = Some(crate::keychain::Typed::default());
+                        self.note = Some(if with_host(&label) {
+                            "Type the password; it is not shown. Enter asks the host for its key, Esc stops.".into()
+                        } else {
+                            "Type the password; it is not shown. Enter saves with the YubiKey's PIN and touch, Esc stops.".into()
+                        });
+                        self.mode = Mode::KcSecret { label };
+                        Effect::None
+                    }
+                    Err(e) => {
+                        self.note = Some(e.to_string());
+                        self.mode = Mode::KcLabel { buf };
+                        Effect::None
+                    }
+                },
+                "backspace" => {
+                    buf.pop();
+                    self.mode = Mode::KcLabel { buf };
+                    Effect::None
+                }
+                _ => {
+                    if let Some(t) = text {
+                        buf.push_str(t);
+                    }
+                    self.mode = Mode::KcLabel { buf };
+                    Effect::None
+                }
+            },
+            Mode::KcSecret { label } => match key {
+                "escape" => {
+                    self.typed = None;
+                    self.note = None;
+                    Effect::None
+                }
+                "enter" if self.typed.as_ref().is_some_and(|t| !t.is_empty()) => {
+                    self.note = None;
+                    if with_host(&label) {
+                        self.mode = Mode::KcBind { label: label.clone(), fresh: true, scan: Scan::Asking };
+                        return Effect::Keychain(KcCmd::Scan(label));
+                    }
+                    Effect::Keychain(KcCmd::Add(label))
+                }
+                "enter" => {
+                    self.note = Some("Nothing typed: type the password, or Esc stops.".into());
+                    self.mode = Mode::KcSecret { label };
+                    Effect::None
+                }
+                "backspace" => {
+                    if let Some(t) = self.typed.as_mut() {
+                        t.pop();
+                    }
+                    self.mode = Mode::KcSecret { label };
+                    Effect::None
+                }
+                _ => {
+                    if let (Some(t), Some(x)) = (self.typed.as_mut(), text) {
+                        t.push_str(x);
+                    }
+                    self.mode = Mode::KcSecret { label };
+                    Effect::None
+                }
+            },
+            Mode::KcBind { label, fresh, scan } => match (key, scan) {
+                ("escape", _) => {
+                    self.typed = None;
+                    self.note = None;
+                    Effect::None
+                }
+                ("enter", Scan::Got(line)) if self.bind_fits => {
+                    self.note = None;
+                    Effect::Keychain(KcCmd::Bind { label, line, fresh })
+                }
+                ("enter", Scan::Got(line)) => {
+                    self.note = Some("The window is too small to show the whole fingerprint: make it larger.".into());
+                    self.mode = Mode::KcBind { label, fresh, scan: Scan::Got(line) };
+                    Effect::None
+                }
+                ("enter", Scan::Failed(_)) => {
+                    self.mode = Mode::KcBind { label: label.clone(), fresh, scan: Scan::Asking };
+                    Effect::Keychain(KcCmd::Scan(label))
+                }
+                (_, scan) => {
+                    self.mode = Mode::KcBind { label, fresh, scan };
+                    Effect::None
+                }
+            },
+            other => {
+                self.mode = other;
+                Effect::None
+            }
+        }
     }
 
     pub fn group(&self) -> Group {
@@ -265,12 +582,19 @@ impl SettingsPanel {
             return self.update_rows();
         }
         let mut v: Vec<Item> = shown.filter(|s| s.group == g).map(Item::Setting).collect();
+        if g == Group::Advanced {
+            v.extend(self.kc_rows());
+        }
         v.extend([Item::OpenFile, Item::Reload]);
         v
     }
 
     pub fn selected(&self) -> Option<Item> {
         self.items().get(self.sel).copied()
+    }
+
+    pub fn typing_secret(&self) -> bool {
+        matches!(self.mode, Mode::KcSecret { .. })
     }
 
     #[cfg(test)]
@@ -308,11 +632,13 @@ impl SettingsPanel {
         }
         self.sel = (self.sel as isize + d).clamp(0, n as isize - 1) as usize;
         self.note = None;
+        self.kc_confirm = None;
     }
 
     fn set_group(&mut self, i: usize) {
         self.group = i % self.order.len();
         self.confirm = None;
+        self.kc_confirm = None;
         self.sel = 0;
         self.scroll = 0;
         self.search.clear();
@@ -422,6 +748,7 @@ impl SettingsPanel {
             Item::OpenFile => return Effect::OpenConfigFile,
             Item::Reload => return Effect::ReloadConfig,
             Item::Update(u) => return self.update_action(u),
+            Item::Kc(k) => return self.kc_action(k),
             Item::Setting(s) => s,
         };
         if src.on_command_line(s.key) {
@@ -452,6 +779,7 @@ impl SettingsPanel {
             _ => None,
         };
         match std::mem::replace(&mut self.mode, Mode::Browse) {
+            m @ (Mode::KcLabel { .. } | Mode::KcSecret { .. } | Mode::KcBind { .. }) => self.kc_key(m, key, text),
             Mode::Edit { mut buf } => {
                 let s = setting.expect("an edit has a setting");
                 match key {
@@ -609,6 +937,18 @@ impl SettingsPanel {
                         _ => Effect::None,
                     }
                 }
+                "b" if matches!(item, Some(Item::Kc(Kc::Entry(_)))) => {
+                    let Some(Item::Kc(Kc::Entry(i))) = item else { return Effect::None };
+                    match self.kc.labels.get(i).filter(|l| with_host(l)).cloned() {
+                        Some(label) => {
+                            self.kc_confirm = None;
+                            self.note = None;
+                            self.mode = Mode::KcBind { label: label.clone(), fresh: false, scan: Scan::Asking };
+                            Effect::Keychain(KcCmd::Scan(label))
+                        }
+                        None => Effect::None,
+                    }
+                }
                 "r" => match setting {
                     Some(s) if src.on_command_line(s.key) => {
                         self.set_error(s.key, "set on the command line: change it there".into());
@@ -634,7 +974,12 @@ impl SettingsPanel {
 
     pub fn commit(&mut self, text: &str) {
         match &mut self.mode {
-            Mode::Edit { buf } => buf.push_str(text),
+            Mode::Edit { buf } | Mode::KcLabel { buf } => buf.push_str(text),
+            Mode::KcSecret { .. } => {
+                if let Some(t) = self.typed.as_mut() {
+                    t.push_str(text);
+                }
+            }
             Mode::List { filter, sel, .. } => {
                 filter.push_str(text);
                 *sel = 0;
@@ -643,7 +988,7 @@ impl SettingsPanel {
                 self.search.push_str(text);
                 self.sel = 0;
             }
-            Mode::Browse => {}
+            Mode::Browse | Mode::KcBind { .. } => {}
         }
     }
 
@@ -665,8 +1010,12 @@ impl SettingsPanel {
             }
             return self.leave_list();
         }
-        if matches!(self.mode, Mode::Edit { .. } | Mode::Search) {
+        if matches!(
+            self.mode,
+            Mode::Edit { .. } | Mode::Search | Mode::KcLabel { .. } | Mode::KcSecret { .. } | Mode::KcBind { .. }
+        ) {
             self.mode = Mode::Browse;
+            self.typed = None;
         }
         if l.two && col < l.gw {
             if row >= 2 && row - 2 < self.order.len() {
@@ -820,6 +1169,53 @@ impl SettingsPanel {
                 Item::Reload => {
                     put(&mut grid[y], l.x0, "Reload config", fg, rbg, on);
                 }
+                Item::Kc(k) => {
+                    let kv = &self.kc;
+                    let n = kv.labels.len();
+                    let (label, value): (String, String) = match k {
+                        Kc::State => (
+                            "Password store".into(),
+                            if !kv.available {
+                                "not on this system yet (design/22)".into()
+                            } else if let Some(b) = &kv.busy {
+                                format!("{b} · Enter cancels")
+                            } else if let Some(b) = &kv.broken {
+                                b.clone()
+                            } else if kv.made {
+                                format!("{n} item{} · opened by the YubiKey", if n == 1 { "" } else { "s" })
+                            } else {
+                                "not made".into()
+                            },
+                        ),
+                        Kc::Make => ("Make the store".into(), "with the YubiKey: PIN and touch, twice".into()),
+                        Kc::Entry(i) => {
+                            let label = kv.labels.get(*i).cloned().unwrap_or_default();
+                            let open = kv.unbound.contains(&label);
+                            (label, if open { "stored · not bound".into() } else { "stored".into() })
+                        }
+                        Kc::Add => ("Add a password".into(), String::new()),
+                        Kc::Delete => ("Delete the store".into(), "if the YubiKey is lost".into()),
+                    };
+                    let typing_label = on && *k == Kc::Add && matches!(self.mode, Mode::KcLabel { .. });
+                    let typing_secret = on && *k == Kc::Add && matches!(self.mode, Mode::KcSecret { .. });
+                    let x = put(&mut grid[y], l.x0, &fit(&label, l.lw - 1), fg, rbg, on);
+                    let vx = (l.x0 + l.lw).max(x + 2);
+                    let room = right.saturating_sub(vx + 1);
+                    if let (true, Mode::KcLabel { buf }) = (typing_label, &self.mode) {
+                        let end = put(&mut grid[y], vx, &crate::ui::fit_left(buf, room), fg, rbg, false);
+                        cursor = Some((end as u16, y as u16));
+                    } else if let (true, Mode::KcSecret { label }) = (typing_secret, &self.mode) {
+                        let end =
+                            put(&mut grid[y], vx, &fit(&format!("{label}: typed, not shown"), room), g.dim, rbg, false);
+                        cursor = Some((end as u16, y as u16));
+                    } else {
+                        let mut end = put(&mut grid[y], vx, &fit(&value, room), g.dim, rbg, false);
+                        if self.kc_confirm == Some(*k) && end + 2 < right {
+                            end = put(&mut grid[y], end + 2, &fit("press again", right - end - 2), g.dim, rbg, false);
+                        }
+                        let _ = end;
+                    }
+                }
                 Item::Update(u) => {
                     let v = &self.update;
                     let (label, value): (String, String) = match u {
@@ -923,6 +1319,22 @@ impl SettingsPanel {
                 }
             }
         }
+        let page = match &self.mode {
+            Mode::KcBind { label, scan, .. } => Some(bind_page(label, scan, right.saturating_sub(l.x0 + 1))),
+            _ => None,
+        };
+        self.bind_fits = page.as_ref().is_none_or(|p| p.len() <= l.y1.saturating_sub(l.y0));
+        if let Some(lines) = page {
+            let lbg = mix(bg, g.strong, 20);
+            for (k, y) in (l.y0..l.y1).enumerate() {
+                for c in &mut grid[y][l.x0 - 1..right] {
+                    *c = blank(g.normal, lbg);
+                }
+                if let Some((strong, line)) = lines.get(k) {
+                    put(&mut grid[y], l.x0, line, if *strong { g.strong } else { g.normal }, lbg, false);
+                }
+            }
+        }
         if let (Mode::List { entries, filter, sel }, Some(Item::Setting(s))) = (&self.mode, self.selected()) {
             let shown = Self::shown_entries(entries, filter);
             let (top, n) = self.list_place(&l, shown.len().max(1));
@@ -990,6 +1402,16 @@ impl SettingsPanel {
             (None, Some(Item::Setting(s))) => crate::keymap::shown(s.line).into_owned(),
             (None, Some(Item::OpenFile)) => "Opens the file in a new tab with $EDITOR (none: only the path).".into(),
             (None, Some(Item::Reload)) => "Reads the config file again.".into(),
+            (None, Some(Item::Kc(k))) => match k {
+                Kc::State => "sudo and ssh passwords, opened only by the YubiKey's PIN and touch (design/22); nothing is filled yet.".into(),
+                Kc::Make => "Makes a key on the YubiKey for haetty alone; Windows' window asks for the PIN and a touch.".into(),
+                Kc::Entry(i) if self.kc.labels.get(i).is_some_and(|l| with_host(l)) => {
+                    "b binds it to its host's key (again, if the host's key changed); Enter removes it (press again).".into()
+                }
+                Kc::Entry(_) => "Enter removes it (press again); the YubiKey asks for its PIN and a touch.".into(),
+                Kc::Add => "Enter: what it is for, then the password (not shown); sudo and ssh items are bound to the host's key first.".into(),
+                Kc::Delete => "Deletes the store file without the key (press again); the passwords in it are lost.".into(),
+            },
             (None, Some(Item::Update(u))) => match u {
                 Up::Download => {
                     "Downloads the release, checks its signature and sha256, installs it beside this one.".into()
@@ -1393,5 +1815,256 @@ mod tests {
         select_up(&mut p, Up::RollBack);
         p.key("enter", false, None, &mut src);
         assert!(!p.note.as_deref().unwrap().contains("other windows"), "a rollback is not named for the new version");
+    }
+}
+
+#[cfg(test)]
+mod kc_tests {
+    use super::*;
+
+    struct Src;
+
+    impl Source for Src {
+        fn value(&self, _: &str) -> String {
+            String::new()
+        }
+        fn on_command_line(&self, _: &str) -> bool {
+            false
+        }
+        fn themes(&self) -> Vec<String> {
+            vec![]
+        }
+        fn fonts(&mut self) -> Vec<String> {
+            vec![]
+        }
+        fn path(&self) -> String {
+            String::new()
+        }
+    }
+
+    fn made() -> KcView {
+        KcView { available: true, made: true, labels: vec!["sudo alice@build-box".into()], ..Default::default() }
+    }
+
+    fn at(view: KcView, k: Kc) -> SettingsPanel {
+        let mut p = SettingsPanel::default();
+        p.set_group(Group::ALL.iter().position(|g| *g == Group::Advanced).unwrap());
+        p.set_keychain(view);
+        p.sel = p.items().iter().position(|i| *i == Item::Kc(k)).expect("the row is shown");
+        p
+    }
+
+    fn typed(p: &mut SettingsPanel, text: &str) -> Effect {
+        let mut e = Effect::None;
+        for ch in text.chars() {
+            let t = ch.to_string();
+            e = p.key(&t, false, Some(&t), &mut Src);
+        }
+        e
+    }
+
+    fn shown(p: &mut SettingsPanel) -> String {
+        let g = Greys::from(Rgb { r: 200, g: 200, b: 200 }, Rgb { r: 20, g: 20, b: 20 });
+        let mut grid = vec![vec![Cell::default(); 120]; 30];
+        p.draw(&mut grid, g, &mut Src);
+        grid.iter().map(|r| r.iter().map(|c| c.text.to_string()).collect::<String>() + "\n").collect()
+    }
+
+    #[test]
+    fn keychain_rows_follow_the_store_and_only_the_state_shows_where_it_is_not_available() {
+        let rows =
+            |v: KcView| at(v, Kc::State).items().into_iter().filter(|i| matches!(i, Item::Kc(_))).collect::<Vec<_>>();
+        assert_eq!(rows(KcView::default()), vec![Item::Kc(Kc::State)]);
+        assert_eq!(
+            rows(KcView { available: true, ..Default::default() }),
+            vec![Item::Kc(Kc::State), Item::Kc(Kc::Make)]
+        );
+        assert_eq!(
+            rows(made()),
+            vec![Item::Kc(Kc::State), Item::Kc(Kc::Entry(0)), Item::Kc(Kc::Add), Item::Kc(Kc::Delete)]
+        );
+        assert_eq!(rows(KcView { busy: Some("waiting".into()), ..made() }), vec![Item::Kc(Kc::State)]);
+        assert_eq!(
+            rows(KcView { available: true, broken: Some("can't be read".into()), ..Default::default() }),
+            vec![Item::Kc(Kc::State), Item::Kc(Kc::Delete)]
+        );
+        let mut p = at(KcView::default(), Kc::State);
+        assert!(shown(&mut p).contains("not on this system yet"));
+    }
+
+    #[test]
+    fn a_typed_password_is_never_drawn_and_goes_out_only_through_take_secret() {
+        let mut p = at(made(), Kc::Add);
+        assert_eq!(p.key("enter", false, None, &mut Src), Effect::None);
+        typed(&mut p, "passphrase id_ed25519");
+        assert!(!p.typing_secret(), "the label is typed with the IME");
+        assert_eq!(p.key("enter", false, None, &mut Src), Effect::None);
+        assert!(p.typing_secret(), "the window turns the IME off for the password");
+        typed(&mut p, "hunter2-secret");
+        p.commit("-more");
+        let screen = shown(&mut p);
+        assert!(!screen.contains("hunter2") && !screen.contains("more"), "{screen}");
+        assert!(screen.contains("typed, not shown"));
+        assert!(!screen.contains("••"), "no length shown");
+        let e = p.key("enter", false, None, &mut Src);
+        assert_eq!(e, Effect::Keychain(KcCmd::Add("passphrase id_ed25519".into())));
+        assert_eq!(format!("{e:?}"), "Keychain(Add)");
+        assert!(!p.typing_secret());
+        let s = p.take_secret().expect("the typed password");
+        assert_eq!(s.expose(), b"hunter2-secret-more");
+        assert!(p.take_secret().is_none());
+    }
+
+    #[test]
+    fn escape_or_a_click_drops_the_typed_password_and_a_bad_label_stays_for_correction() {
+        let mut p = at(made(), Kc::Add);
+        p.key("enter", false, None, &mut Src);
+        typed(&mut p, "sudo nohost");
+        p.key("enter", false, None, &mut Src);
+        assert!(matches!(p.mode, Mode::KcLabel { .. }), "a bad label stays");
+        for _ in 0.."nohost".len() {
+            p.key("backspace", false, None, &mut Src);
+        }
+        typed(&mut p, "bob@lab");
+        p.key("enter", false, None, &mut Src);
+        typed(&mut p, "pw");
+        p.key("escape", false, None, &mut Src);
+        assert!(p.take_secret().is_none());
+        assert_eq!(p.mode, Mode::Browse);
+        let mut p = at(made(), Kc::Add);
+        p.key("enter", false, None, &mut Src);
+        typed(&mut p, "ssh bob@lab");
+        p.key("enter", false, None, &mut Src);
+        typed(&mut p, "pw");
+        p.click(1, 29, 120, 30, &mut Src);
+        assert!(p.take_secret().is_none());
+    }
+
+    const PRINT: &str = "SHA256:SQfC+vTbLURn9cTkVxIS8fGQ3FKNAJWeB0o139+gV4M";
+
+    fn found() -> String {
+        format!("lab · port 2222 · ED25519 · {PRINT}")
+    }
+
+    #[test]
+    fn a_sudo_item_is_saved_only_after_its_host_s_fingerprint_was_shown_whole_and_enter_was_pressed() {
+        let mut p = at(made(), Kc::Add);
+        p.key("enter", false, None, &mut Src);
+        typed(&mut p, "sudo bob@a,b");
+        p.key("enter", false, None, &mut Src);
+        assert!(matches!(p.mode, Mode::KcLabel { .. }), "a name ssh is not given stays for correction");
+        assert!(p.note.as_deref().unwrap().starts_with("A sudo or ssh item is named USER@HOST or USER@HOST:PORT"));
+        for _ in 0.."a,b".len() {
+            p.key("backspace", false, None, &mut Src);
+        }
+        typed(&mut p, "lab:22");
+        p.key("enter", false, None, &mut Src);
+        assert_eq!(p.mode, Mode::KcSecret { label: "sudo bob@lab".into() }, "port 22 is not written");
+        typed(&mut p, "hunter2-secret");
+        let e = p.key("enter", false, None, &mut Src);
+        assert_eq!(e, Effect::Keychain(KcCmd::Scan("sudo bob@lab".into())));
+        assert_eq!(format!("{e:?}"), "Keychain(Scan)");
+        let screen = shown(&mut p);
+        assert!(screen.contains("Asking the host for its key") && !screen.contains("hunter2"), "{screen}");
+        assert_eq!(p.key("enter", false, None, &mut Src), Effect::None, "nothing to confirm before the answer");
+
+        assert!(!p.set_scan("sudo bob@elsewhere", Ok(found())), "an answer for another item is not taken");
+        assert!(p.set_scan("sudo bob@lab", Ok(found())));
+        assert!(!p.set_scan("sudo bob@lab", Ok("lab · port 22 · ED25519 · SHA256:other".into())), "one answer a scan");
+        let screen = shown(&mut p);
+        for part in [
+            "Bind sudo bob@lab to its host's key",
+            "lab · port 2222 · ED25519",
+            PRINT,
+            "ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub",
+            "known_hosts on this PC is no proof",
+            "Store no password for an account in which a program you do not trust works",
+            "Use a separate account for sudo there.",
+            "The same: Enter, then the YubiKey's PIN and touch. Not the same: Esc",
+        ] {
+            assert!(screen.contains(part), "{part}\n{screen}");
+        }
+        assert!(!screen.contains("hunter2"));
+        typed(&mut p, "x");
+        let e = p.key("enter", false, None, &mut Src);
+        assert_eq!(e, Effect::Keychain(KcCmd::Bind { label: "sudo bob@lab".into(), line: found(), fresh: true }));
+        assert_eq!(format!("{e:?}"), "Keychain(Bind)");
+        assert_eq!(p.mode, Mode::Browse);
+        assert_eq!(p.take_secret().expect("the typed password").expose(), b"hunter2-secret");
+    }
+
+    #[test]
+    fn a_fingerprint_that_does_not_fit_is_wrapped_and_a_page_that_does_not_fit_cannot_be_confirmed() {
+        let page = bind_page("sudo bob@lab", &Scan::Got(found()), 24);
+        let text: String = page.iter().map(|(_, l)| l.as_str()).collect();
+        assert!(page.iter().all(|(_, l)| l.chars().count() <= 24), "{page:?}");
+        assert!(text.contains(PRINT), "wrapped by letters, nothing dropped: {page:?}");
+        assert_eq!(wrap("  ssh-keygen -lf file", 40), ["  ssh-keygen -lf file"]);
+        assert_eq!(wrap("one two three", 8), ["one two", "three"]);
+        assert_eq!(wrap("", 8), [""]);
+
+        let mut p = at(made(), Kc::Entry(0));
+        assert_eq!(
+            p.key("b", false, Some("b"), &mut Src),
+            Effect::Keychain(KcCmd::Scan("sudo alice@build-box".into()))
+        );
+        assert!(p.set_scan("sudo alice@build-box", Ok(found())));
+        let g = Greys::from(Rgb { r: 200, g: 200, b: 200 }, Rgb { r: 20, g: 20, b: 20 });
+        let mut small = vec![vec![Cell::default(); 60]; 8];
+        p.draw(&mut small, g, &mut Src);
+        assert_eq!(p.key("enter", false, None, &mut Src), Effect::None);
+        assert!(p.note.as_deref().unwrap().starts_with("The window is too small to show the whole fingerprint"));
+        shown(&mut p);
+        assert_eq!(
+            p.key("enter", false, None, &mut Src),
+            Effect::Keychain(KcCmd::Bind { label: "sudo alice@build-box".into(), line: found(), fresh: false })
+        );
+    }
+
+    #[test]
+    fn b_binds_a_stored_item_a_failed_scan_can_be_asked_again_and_esc_stores_nothing() {
+        let view = KcView {
+            labels: vec!["sudo alice@build-box".into(), "passphrase id_ed25519".into()],
+            unbound: vec!["sudo alice@build-box".into()],
+            ..made()
+        };
+        let mut p = at(view.clone(), Kc::Entry(1));
+        assert_eq!(p.key("b", false, Some("b"), &mut Src), Effect::None, "a key file has no host");
+        let mut p = at(view, Kc::Entry(0));
+        let screen = shown(&mut p);
+        assert!(screen.contains("stored · not bound") && screen.contains("b binds it to its host's key"), "{screen}");
+        let scan = Effect::Keychain(KcCmd::Scan("sudo alice@build-box".into()));
+        assert_eq!(p.key("b", false, Some("b"), &mut Src), scan);
+        assert!(p.set_scan("sudo alice@build-box", Err("the host gave no key".into())));
+        let screen = shown(&mut p);
+        assert!(screen.contains("the host gave no key") && screen.contains("Enter asks again, Esc stops"), "{screen}");
+        assert_eq!(p.key("enter", false, None, &mut Src), scan, "asked again");
+        p.key("escape", false, None, &mut Src);
+        assert_eq!(p.mode, Mode::Browse);
+        assert!(!p.set_scan("sudo alice@build-box", Ok(found())), "an answer after Esc is not taken");
+        assert_eq!(p.key("b", false, Some("b"), &mut Src), scan);
+        assert!(p.set_scan("sudo alice@build-box", Ok(found())));
+        p.click(1, 29, 120, 30, &mut Src);
+        assert_eq!(p.mode, Mode::Browse, "a click leaves the page and confirms nothing");
+    }
+
+    #[test]
+    fn removing_an_item_and_deleting_the_store_need_a_second_enter_and_a_wait_can_be_cancelled() {
+        let mut p = at(made(), Kc::Entry(0));
+        assert_eq!(p.key("enter", false, None, &mut Src), Effect::None);
+        assert_eq!(
+            p.key("enter", false, None, &mut Src),
+            Effect::Keychain(KcCmd::Remove("sudo alice@build-box".into()))
+        );
+        let mut p = at(made(), Kc::Delete);
+        assert_eq!(p.key("enter", false, None, &mut Src), Effect::None);
+        p.key("down", false, None, &mut Src);
+        p.key("up", false, None, &mut Src);
+        assert_eq!(p.key("enter", false, None, &mut Src), Effect::None, "moving away asks again");
+        assert_eq!(p.key("enter", false, None, &mut Src), Effect::Keychain(KcCmd::Delete));
+        let mut p = at(KcView { available: true, ..Default::default() }, Kc::Make);
+        assert_eq!(p.key("enter", false, None, &mut Src), Effect::Keychain(KcCmd::Make));
+        let mut p = at(KcView { busy: Some("waiting".into()), ..made() }, Kc::State);
+        assert_eq!(p.key("enter", false, None, &mut Src), Effect::Keychain(KcCmd::Cancel));
     }
 }

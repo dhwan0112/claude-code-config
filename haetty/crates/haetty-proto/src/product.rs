@@ -91,8 +91,7 @@ mod tests {
 
     #[test]
     fn a_replaced_executable_is_named_by_the_file_there_now() {
-        let dir = std::env::temp_dir().join(format!("haetty-live-path-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = haetty_testkit::run_dir("live-path");
         let exe = dir.join("haetty");
         let deleted = dir.join("haetty (deleted)");
         assert_eq!(live_path(deleted.clone()), deleted, "nothing there: the path as it is");
@@ -101,6 +100,6 @@ mod tests {
         assert_eq!(live_path(deleted), exe);
         assert!(!exe_gone(&exe));
         assert!(!exe_gone(std::path::Path::new(EXE)), "the bare name is looked up on PATH");
-        std::fs::remove_dir_all(&dir).unwrap();
+        haetty_testkit::remove_dir_all(&dir);
     }
 }

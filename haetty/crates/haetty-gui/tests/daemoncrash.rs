@@ -1,8 +1,9 @@
 mod common;
 
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
-use common::{alive, children, connect, daemon, endpoint, spec};
+use common::{connect, daemon, endpoint, held_children, spec};
+use haetty_testkit::held::Held;
 
 #[cfg(unix)]
 fn session(dir: &std::path::Path) -> (String, Vec<String>, std::path::PathBuf) {
@@ -16,17 +17,17 @@ fn session(dir: &std::path::Path) -> (String, Vec<String>, std::path::PathBuf) {
     ("cmd.exe".into(), vec!["/c".into(), "ping -n 600 127.0.0.1 > nul".into()], dir.join("unused"))
 }
 
-fn grandchild(child: u32, _gpid: &std::path::Path) -> u32 {
+fn grandchild(child: u32, _gpid: &std::path::Path) -> Held {
     let end = Instant::now() + Duration::from_secs(10);
     loop {
         #[cfg(unix)]
         if let Ok(s) = std::fs::read_to_string(_gpid) {
             if s.ends_with('\n') {
-                return s.trim().parse().unwrap();
+                return Held::of(s.trim().parse().unwrap(), SystemTime::now()).unwrap();
             }
         }
         #[cfg(windows)]
-        if let Some(p) = children(child).into_iter().next() {
+        if let Some(p) = held_children(child).into_iter().next() {
             return p;
         }
         let _ = child;
@@ -46,11 +47,13 @@ fn a_killed_daemon_is_noticed_and_leaves_no_orphans() {
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let id = client.create(spec(&prog, &args)).unwrap();
     let s = client.attach(&id, None).unwrap();
+    let asked = SystemTime::now();
     let child = client.list_sessions().unwrap()[0].pid.expect("child pid");
-    let grandchild = grandchild(child, &gpid);
-    assert!(alive(child) && alive(grandchild));
+    let child = Held::of(child, asked).expect("the child runs");
+    let grandchild = grandchild(child.pid(), &gpid);
+    assert!(child.runs() && grandchild.runs());
     assert!(!client.is_lost());
-    let started: Vec<u32> = children(d.id());
+    let started = held_children(d.id());
 
     d.kill().unwrap();
     let _ = d.wait();
@@ -65,8 +68,10 @@ fn a_killed_daemon_is_noticed_and_leaves_no_orphans() {
     }
     assert!(client.is_lost(), "the client knows the daemon is gone");
     let end = Instant::now() + Duration::from_secs(30);
-    let left = || -> Vec<u32> { started.iter().chain([&child, &grandchild]).copied().filter(|p| alive(*p)).collect() };
+    let left =
+        || -> Vec<u32> { started.iter().chain([&child, &grandchild]).filter(|p| p.runs()).map(Held::pid).collect() };
     while !left().is_empty() {
+        let (child, grandchild) = (child.pid(), grandchild.pid());
         assert!(Instant::now() < end, "orphans still running: {:?} (child {child}, grandchild {grandchild})", left());
         std::thread::sleep(Duration::from_millis(100));
     }

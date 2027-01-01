@@ -132,7 +132,9 @@ public static class Fake {
 '@ | Set-Content -Path "$W\fake.cs" -Encoding utf8
 & $ps -NoProfile -NonInteractive -Command "Add-Type -TypeDefinition ([IO.File]::ReadAllText('$W\fake.cs')) -ReferencedAssemblies System.Core -OutputAssembly '$W\fakebin\gh.exe' -OutputType ConsoleApplication" | Out-Null
 if (-not (Test-Path "$W\fakebin\gh.exe")) { throw "git.ps1: the fake gh.exe was not built" }
-Copy-Item "$W\fakebin\gh.exe" "$W\fakebin\glab.exe"; Copy-Item "$W\fakebin\gh.exe" "$W\fakebin\opener.exe"
+Copy-Item "$W\fakebin\gh.exe" "$W\fakebin\glab.exe"
+& $ps -NoProfile -NonInteractive -Command "Add-Type -TypeDefinition ([IO.File]::ReadAllText('$W\fake.cs')) -ReferencedAssemblies System.Core -OutputAssembly '$W\fakebin\opener.exe' -OutputType WindowsApplication" | Out-Null
+if (-not (Test-Path "$W\fakebin\opener.exe")) { throw "git.ps1: the link opener was not built" }
 $env:PATH = "$W\fakebin;$env:PATH"; $env:HAETTY_LINK_OPENER = "$W\fakebin\opener.exe"; $env:GH_HOST = "ghe.wrong.invalid"
 $H = "$W\hub.log"
 function Hub-Has([string]$Call, [string]$Repo) { @((Text-Of $H) -split "`n" | Where-Object { $_ -ieq "CALL $Call @ $Repo @ 1 1 0 @ 0 @ 0" }).Count -ge 1 }

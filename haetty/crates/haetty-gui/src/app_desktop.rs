@@ -143,6 +143,12 @@ fn latency_line(mut v: Vec<u64>) -> String {
     )
 }
 
+fn desk_room(mut body: panes::Rect, reserved: u16, grid_rows: u16, bottom: u16) -> panes::Rect {
+    let above = grid_rows.saturating_sub(bottom).saturating_sub(body.y);
+    body.rows = body.rows.saturating_sub(reserved).min(above);
+    body
+}
+
 pub(super) struct Placed<'a> {
     pub desk: &'a Desktop,
     pub rect: Rect,
@@ -285,15 +291,13 @@ impl Win {
             return vec![];
         }
         let geo = self.geo();
+        let bottom = u16::from(self.hint.is_some()).max(self.sudo_rows);
         let mut out = vec![];
         for placed in &geo.shown.panes {
             let Some(i) = self.panes.active_of(placed.pane).and_then(|u| self.index_of(u)) else { continue };
             let Some(d) = self.tabs[i].desktop.as_ref() else { continue };
-            let Some(mut body) = self.body_in(&geo, placed.pane) else { continue };
-            body.rows = body.rows.saturating_sub(d.view.reserved_rows());
-            if self.hint.is_some() && body.y + body.rows >= self.grid.rows {
-                body.rows = body.rows.saturating_sub(1);
-            }
+            let Some(body) = self.body_in(&geo, placed.pane) else { continue };
+            let body = desk_room(body, d.view.reserved_rows(), self.grid.rows, bottom);
             if body.cols > 0 && body.rows > 0 {
                 out.push((i, body));
             }
@@ -702,6 +706,98 @@ mod tests {
         let src = include_str!("app_lessons.rs").replace("\r\n", "\n");
         let over = body(&src, "    pub(super) fn over_terminal");
         assert!(over.contains("self.transfers.view.is_some()") && over.contains("self.graph_view.is_some()"));
+    }
+
+    const COLS: u16 = 70;
+    const ROWS: u16 = 12;
+
+    fn pane(x: u16, y: u16) -> panes::Rect {
+        panes::Rect { x, y, cols: 34, rows: ROWS - y }
+    }
+
+    fn picture_over(line: &[crate::sudo::plan::Row], room: panes::Rect) -> Vec<(u16, u16)> {
+        let cell = haetty_core::Cell { text: "x".into(), ..Default::default() };
+        let mut f = Snapshot { cols: COLS, rows: ROWS, cells: vec![cell; 70 * 12], ..Default::default() };
+        let rgb = |v| haetty_core::Rgb { r: v, g: v, b: v };
+        assert!(crate::sudo::window::paint(&mut f, line, Greys::new(rgb(220), rgb(10), &[rgb(1); 16])));
+        let mut at = vec![];
+        for y in room.y..room.y + room.rows {
+            for x in room.x..room.x + room.cols {
+                let c = &f.cells[usize::from(y) * usize::from(COLS) + usize::from(x)];
+                if c.flags.has(haetty_core::CellFlags::HAETTY_UI) {
+                    at.push((x, y));
+                }
+            }
+        }
+        at
+    }
+
+    #[test]
+    fn no_pixel_of_a_desktop_beside_the_sudo_tab_is_over_a_cell_of_the_sudo_line() {
+        let plan = crate::sudo::plan::tests::plan("testhost", &["systemctl", "restart", "nginx"]);
+        let two = plan.waiting(usize::from(COLS)).unwrap();
+        let dim = crate::sudo::plan::Tone::Dim;
+        let one = plan.with("ok", dim, dim, usize::from(COLS));
+        assert_eq!((one.len(), two.len()), (1, 2), "the longer line has the command on a row of its own, the last");
+        let mut hidden = vec![];
+        for line in [&one, &two] {
+            for (name, body) in
+                [("left", pane(0, 1)), ("right", pane(36, 1)), ("low", pane(0, 7)), ("two rows", pane(0, 10))]
+            {
+                for hint in [false, true] {
+                    let over = picture_over(line, desk_room(body, 0, ROWS, u16::from(hint).max(line.len() as u16)));
+                    if !over.is_empty() {
+                        hidden.push((name, line.len(), hint, over.len()));
+                    }
+                }
+            }
+        }
+        assert_eq!(hidden, vec![], "(pane, rows of the line, hint, cells of the line under the picture)");
+    }
+
+    #[test]
+    fn the_sudo_line_keeps_its_rows_from_a_desktop_and_never_stands_on_a_desktop_tab() {
+        let src = include_str!("app_desktop.rs").replace("\r\n", "\n");
+        let slots = body(&src, "    fn desk_slots");
+        assert!(slots.contains("u16::from(self.hint.is_some()).max(self.sudo_rows)"));
+        assert!(slots.contains("self.grid.rows, bottom)"));
+        let src = include_str!("app_sudo.rs").replace("\r\n", "\n");
+        assert!(body(&src, "    fn sudo_shown_tab").contains("!tab.is_desktop()"));
+    }
+
+    #[test]
+    fn a_window_too_small_for_a_whole_row_shows_no_sudo_line_and_a_change_of_that_composes_again() {
+        let src = include_str!("app_sudo.rs").replace("\r\n", "\n");
+        let paint = body(&src, "    pub(super) fn sudo_paint");
+        let test = paint.find("!self.layout.holds(self.size.width, self.size.height, self.grid)").unwrap();
+        assert!(test < paint.find("window::paint(").unwrap());
+        let src = include_str!("app.rs").replace("\r\n", "\n");
+        let resized = body(&src, "    fn resized(");
+        assert!(resized.contains("size.height == 0 {\n            self.recompose();\n            return;"));
+        assert!(resized.contains(
+            "} else if held != self.layout.holds(size.width, size.height, grid) {\n            self.recompose();"
+        ));
+    }
+
+    #[test]
+    fn a_program_that_sets_its_text_and_background_alike_does_not_hide_the_sudo_line() {
+        let plan = crate::sudo::plan::tests::plan("testhost", &["systemctl", "restart", "nginx"]);
+        let line = plan.waiting(usize::from(COLS)).unwrap();
+        let same = haetty_core::Rgb { r: 40, g: 40, b: 40 };
+        let theme = haetty_core::theme::Theme::base();
+        let unseen = |g: Greys| {
+            let cells = vec![haetty_core::Cell::default(); usize::from(COLS) * usize::from(ROWS)];
+            let (default_fg, default_bg) = (same, same);
+            let mut f = Snapshot { cols: COLS, rows: ROWS, cells, default_fg, default_bg, ..Default::default() };
+            assert!(crate::sudo::window::paint(&mut f, &line, g));
+            f.cells.iter().filter(|c| !c.text.trim().is_empty() && c.fg == c.bg).count()
+        };
+        assert!(unseen(Greys::new(same, same, &theme.palette)) > 0, "the program's colours hide the command");
+        assert_eq!(unseen(Greys::new(theme.foreground, theme.background, &theme.palette)), 0);
+        let src = include_str!("app_sudo.rs").replace("\r\n", "\n");
+        let paint = body(&src, "    pub(super) fn sudo_paint");
+        assert!(paint.contains("Greys::new(self.theme.foreground, self.theme.background, &self.theme.palette)"));
+        assert!(!paint.contains("default_fg") && !paint.contains("default_bg"));
     }
 
     fn taken(seq: u64, stamp_ms: u64, full: bool, dirty: Vec<SourceRect>) -> Taken {

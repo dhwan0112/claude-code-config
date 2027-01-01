@@ -1233,7 +1233,10 @@ fn slot_run(ctx: &Ctx, resource: &str, units: u32, timeout_s: Option<u64>, argv:
             eprintln!("haetty orch slot: {id} already holds {resource} through its needs; it runs at once");
         }
     }
-    let ran = std::process::Command::new(&argv[0]).args(&argv[1..]).status();
+    let mut command = std::process::Command::new(&argv[0]);
+    command.args(&argv[1..]);
+    crate::hosts::on_the_callers_console(&mut command);
+    let ran = command.status();
     if let Some(lease) = lease {
         if let Err(e) = give_slot(ctx, lease) {
             eprintln!("haetty orch slot: lease {lease} not given back ({e}); the runner reclaims it");

@@ -68,6 +68,7 @@ haetty_guard_base() {
   while read -r d; do
     [ -n "$d" ] && _haetty_inside "$base" "$d" && _haetty_refuse "\$$name=$base is (inside) $d; Windows Search adds a rule for every git repository there. Name a folder elsewhere, such as ${SYSTEMDRIVE:-C:}/haetty-test"
   done < <(_haetty_indexed)
+  return 0
 }
 
 haetty_guard_init() {
@@ -82,7 +83,7 @@ haetty_guard_init() {
   haetty_sweep "$base" || exit 3
   HAETTY_RUN=$(mktemp -d "$base/haetty-run.XXXXXX") || _haetty_refuse "mktemp in $base failed"
   [ -n "$HAETTY_RUN" ] && [ -d "$HAETTY_RUN" ] || _haetty_refuse "no run directory"
-  echo $$ > "$HAETTY_RUN/.owner"
+  _haetty_own_number > "$HAETTY_RUN/.owner"
   export HAETTY_RUN
   trap _haetty_cleanup EXIT
 }
@@ -98,7 +99,29 @@ _haetty_cleanup() {
   return $rc
 }
 
+_haetty_on_windows() { case "$OSTYPE" in msys*|cygwin*) true ;; *) false ;; esac; }
+
+_haetty_own_number() {
+  if _haetty_on_windows; then cat "/proc/$$/winpid" 2>/dev/null || echo $$; else echo $$; fi
+}
+
+_haetty_windows_alive() {
+  local pid=${1%$'\r'} list self
+  [[ $pid =~ ^[0-9]+$ ]] || return 1
+  [ -d "/proc/$pid" ] && return 0
+  if [ -z "${winpids:-}" ]; then
+    self=$(cat "/proc/$$/winpid" 2>/dev/null)
+    list=$(ps -W 2>/dev/null) && winpids=" $(awk '{ sub(/^[A-Z] +/, ""); printf "%s ", $4 }' <<< "$list")"
+    if [ -z "$self" ] || [[ "$winpids" != *" $self "* ]]; then
+      winpids=unknown
+      echo "test-guard: Windows could not be asked which processes run (ps -W): folders with an owner are kept" >&2
+    fi
+  fi
+  [ "$winpids" = unknown ] || [[ "$winpids" == *" $pid "* ]]
+}
+
 _haetty_alive() {
+  if _haetty_on_windows; then _haetty_windows_alive "$1"; return; fi
   if [ "$(uname -s)" = Darwin ]; then
     [ -n "$1" ] || return 1
     ps -p "$1" >/dev/null 2>&1 && return 0
@@ -110,9 +133,10 @@ _haetty_alive() {
 
 haetty_sweep() {
   local base=$1 hours=${HAETTY_KEEP_HOURS:-24} max=${HAETTY_TEST_TMP_MAX_MB:-4096} d pid mb gone=0
+  local winpids=
   [ -d "$base" ] || return 0
   while IFS= read -r d; do
-    pid=$(cat "$d/.owner" 2>/dev/null)
+    pid=$(cat "$d/.owner" 2>/dev/null) || true
     _haetty_alive "$pid" && continue
     chmod -R u+w "$d" 2>/dev/null
     rm -rf "$d" && gone=$((gone + 1))
@@ -136,7 +160,11 @@ haetty_reap() {
   shift
   for p in "$@"; do
     for ((i = 0; i < secs * 5; i++)); do kill -0 "$p" 2>/dev/null || break; sleep 0.2; done
-    if kill -0 "$p" 2>/dev/null; then
+    if ! kill -0 "$p" 2>/dev/null; then
+      :
+    elif [ -n "${_OWN_START[$p]:-}" ] && [ "$(_own_start "$p")" != "${_OWN_START[$p]}" ]; then
+      echo "test-guard: $p is no longer the process started here: nothing sent" >&2
+    else
       echo "test-guard: $p still running after $secs s: killed" >&2
       kill -KILL "$p" 2>/dev/null
     fi
