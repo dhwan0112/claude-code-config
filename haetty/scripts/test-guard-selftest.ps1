@@ -5,38 +5,52 @@ $ok = Join-Path (Get-HaettyTestBase) "haetty-test-$PID-guard-selftest"
 New-HaettyTestFolder $ok
 $blocked = Join-Path $ok "a-file"
 Set-Content -LiteralPath $blocked "not a folder"
-$cases = @(
-    @("", "refuse"), @("relative\dir", "refuse"), @("C:relative", "refuse"), @("\rooted-no-drive", "refuse"),
-    @("$env:APPDATA\haetty-test", "refuse"), @("$env:LOCALAPPDATA\x", "refuse"), @("$env:USERPROFILE", "refuse"),
-    @("$env:PUBLIC\tests", "refuse"), @("$env:SystemDrive\Users\someone-else\tests", "refuse"), @("$env:SystemDrive/USERS", "refuse"),
-    @("$blocked\below", "refuse"), @($ok, "accept")
+$world = [ordered]@{
+    HAETTY_REAL_HOME = "$ok\home"; HAETTY_REAL_HOMEVAR = "$ok\home"; USERPROFILE = "$ok\home"; HOME = "$ok\home"
+    HAETTY_REAL_APPDATA = "$ok\roaming"; APPDATA = "$ok\roaming"; HAETTY_REAL_LOCALAPPDATA = "$ok\local"; LOCALAPPDATA = "$ok\local"
+    PUBLIC = "$ok\public"; TEMP = "$ok\temp"; TMP = "$ok\temp"
+}
+$drive = "$ok\drive"; New-HaettyTestFolder "$drive\Users"
+foreach ($d in $world.Values) { New-HaettyTestFolder $d }
+$judged = @(
+    @("", "is unset or empty"), @("relative\dir", "is not an absolute path"), @("C:relative", "is not an absolute path"), @("\rooted-no-drive", "is not an absolute path"),
+    @("$ok\home", "the real"), @("$ok\home\tests", "the real"), @("$ok\roaming\haetty-test", "the real"), @("$ok\local\x", "the real"),
+    @("$ok\public\tests", "Windows Search"), @("$drive\Users\someone-else\tests", "Windows Search"), @("$drive/USERS", "Windows Search"),
+    @("\\?\$ok\home\tests", "the real"), @("\\.\$ok\home\tests", "the real"), @("\\?\$drive\Users\someone-else\tests", "Windows Search"),
+    @("//?/$drive/Users/someone-else/tests", "Windows Search"), @("\\?\$ok", "TAKEN"), @($ok, "TAKEN")
 )
+$made = @(@("$ok\home\made", "refuse"), @("$ok\public\made", "refuse"), @("$drive\Users\made", "refuse"), @("$blocked\below", "refuse"), @($ok, "accept"))
 $fail = 0
 function Invoke-Child([string]$Shell, [string]$Text) {
     $coded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($Text))
     $ErrorActionPreference = "Continue"
-    & $Shell -NoProfile -ExecutionPolicy Bypass -EncodedCommand $coded 2>&1 | Out-String
+    $was = @{}
+    foreach ($n in $world.Keys) { $was[$n] = [Environment]::GetEnvironmentVariable($n) }
+    try {
+        foreach ($n in $world.Keys) { [Environment]::SetEnvironmentVariable($n, $world[$n]) }
+        & $Shell -NoProfile -ExecutionPolicy Bypass -EncodedCommand $coded 2>&1 | Out-String
+    } finally { foreach ($n in $was.Keys) { Set-Item -LiteralPath "env:$n" -Value $was[$n] } }
 }
 foreach ($shell in "powershell.exe", "pwsh.exe") {
     if (-not (Get-Command $shell -ErrorAction SilentlyContinue)) { Write-Host "SKIP $shell (not installed)"; continue }
-    foreach ($c in $cases) {
+    foreach ($c in $judged) {
+        $env:GUARD_SELFTEST_BASE = $c[0]
+        $out = Invoke-Child $shell "`$ErrorActionPreference='Continue'; . '$guard'; `$env:SystemDrive='$drive'; try { Assert-HaettyTestBase HAETTY_TEST_TMP `$env:GUARD_SELFTEST_BASE; 'TAKEN' } catch { `"REFUSED `$_`" }"
+        $shown = if ($c[0]) { $c[0] } else { "(empty)" }
+        if ($out.Contains($c[1])) { Write-Host "PASS $shell judged: $shown ($($c[1]))" } else { Write-Host "FAIL $shell judged: $shown (want $($c[1])): $($out.Trim())"; $fail++ }
+    }
+    foreach ($c in $made) {
         $base, $want = $c
+        $stop = if ($want -eq "refuse" -and $base -notlike "$blocked*") { "function New-HaettyTestFolder { throw 'NOT REFUSED' }; " }
         $env:GUARD_SELFTEST_BASE = $base
-        $script = "`$ErrorActionPreference='Continue'; `$env:HAETTY_TEST_TMP=`$env:GUARD_SELFTEST_BASE; Remove-Item env:HAETTY_RUN -ErrorAction SilentlyContinue; . '$guard'; try { `$r = Initialize-HaettyGuard -Name HAETTY_TEST_TMP; 'ACCEPT ' + `$r } catch { 'REFUSE ' + `$_ }"
+        $script = "`$ErrorActionPreference='Continue'; `$env:HAETTY_TEST_TMP=`$env:GUARD_SELFTEST_BASE; Remove-Item env:HAETTY_RUN -ErrorAction SilentlyContinue; . '$guard'; `$env:SystemDrive='$drive'; $($stop)try { `$r = Initialize-HaettyGuard -Name HAETTY_TEST_TMP; 'ACCEPT ' + `$r } catch { 'REFUSE ' + `$_ }"
         $out = Invoke-Child $shell $script
         $got = if ($out -match '(?m)^ACCEPT ') { "accept" } elseif ($out -match '(?m)^REFUSE test-guard: refusing') { "refuse" } else { "error" }
-        $shown = if ($base) { $base } else { "(empty)" }
-        if ($got -eq $want) { Write-Host "PASS $shell $want $shown" } else { Write-Host "FAIL $shell $shown -> $got (want $want): $($out.Trim())"; $fail++ }
+        if ($got -eq $want -and ($want -eq "accept" -or -not (Test-Path -LiteralPath $base))) { Write-Host "PASS $shell $want $base" } else { Write-Host "FAIL $shell $base -> $got (want $want, and no folder for a refusal): $($out.Trim())"; $fail++ }
     }
-    foreach ($c in @("\\?\$env:USERPROFILE\tests", "the real"), @("\\.\$env:USERPROFILE\tests", "the real"), @("\\?\$env:SystemDrive\Users\someone-else\tests", "Windows Search"),
-        @("//?/$env:SystemDrive/Users/someone-else/tests", "Windows Search"), @("\\?\$ok", "TAKEN")) {
-        $env:GUARD_SELFTEST_BASE = $c[0]
-        $out = Invoke-Child $shell "`$ErrorActionPreference='Continue'; . '$guard'; `$env:HAETTY_TEST_TMP=`$env:GUARD_SELFTEST_BASE; try { [void](Get-HaettyTestBase); 'TAKEN' } catch { `"REFUSED `$_`" }"
-        if ($out.Contains($c[1])) { Write-Host "PASS $shell a device prefix changes no answer: $($c[0]) ($($c[1]))" } else { Write-Host "FAIL $shell $($c[0]) (want $($c[1])): $($out.Trim())"; $fail++ }
-    }
-    $script = "`$ErrorActionPreference='Continue'; . '$guard'; `$env:HAETTY_TEST_TMP=''; 'DEFAULT [' + (Get-HaettyTestBase) + ']'; `$env:HAETTY_TEST_TMP='$ok'; 'GIVEN [' + (Get-HaettyTestBase) + ']'; `$env:HAETTY_TEST_TMP=`$env:PUBLIC; try { Get-HaettyTestBase } catch { 'WHY ' + `$_ }; `$env:HAETTY_TEST_TMP='$blocked\below'; try { Initialize-HaettyGuard -Name HAETTY_TEST_TMP } catch { 'UNMADE ' + `$_ }"
+    $script = "`$ErrorActionPreference='Continue'; . '$guard'; `$env:SystemDrive='$drive'; `$env:HAETTY_TEST_TMP=''; 'DEFAULT [' + (Get-HaettyTestBase) + ']'; `$env:HAETTY_TEST_TMP='$ok'; 'GIVEN [' + (Get-HaettyTestBase) + ']'; `$env:HAETTY_TEST_TMP=`$env:PUBLIC; try { Get-HaettyTestBase } catch { 'WHY ' + `$_ }; `$env:HAETTY_TEST_TMP='$blocked\below'; try { Initialize-HaettyGuard -Name HAETTY_TEST_TMP } catch { 'UNMADE ' + `$_ }"
     $out = Invoke-Child $shell $script
-    foreach ($w in @("DEFAULT [$env:SystemDrive\haetty-test]", "the default test folder"), @("GIVEN [$ok]", "a test folder that was given is kept"),
+    foreach ($w in @("DEFAULT [$drive\haetty-test]", "the default test folder"), @("GIVEN [$ok]", "a test folder that was given is kept"),
         @("Windows Search adds a rule for every git repository there", "a refusal under the users' folders says why"), @("a-file\below cannot be made (", "a test folder that cannot be made is an error that names it")) {
         if (($out -replace '\r?\n', '').Contains($w[0])) { Write-Host "PASS $shell $($w[1])" } else { Write-Host "FAIL $shell $($w[1]): $($out.Trim())"; $fail++ }
     }
