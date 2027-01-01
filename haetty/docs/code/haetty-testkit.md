@@ -22,6 +22,19 @@ Functions:
 - `wait_for(what, limit, poll)` / `wait_until(what, limit, ready)`: poll every 10 ms until the closure returns `Some(value)` / `true`, at most `limit`; past it the test fails with `what` and the limit. A wait ends at the event, so its limit is long (30 s and more) and costs nothing when the event comes; the time it took is written to the test's output (`waited N ms for WHAT (limit L ms)`, visible with `--nocapture`) so a slowdown shows before it fails. A test that asserts something did NOT happen, or that a time bound holds, keeps its own fixed wait or clock.
 - `output_within`: waits for a child at most `limit`; past it the child is killed and the test fails with `what`. A test that starts a program that may wait for input (a real Claude Code started by mistake) ends instead of hanging the gate.
 
+### `crates/haetty-testkit/src/held.rs`
+
+Asks about and ends a program that a test knows by its process id only. Windows gives the id of an ended program to a later one, so an id read earlier can name a stranger's program: `taskkill /PID` can end it, and a check by id can call an ended program alive.
+
+- `Held::of(pid, seen)`: `seen` is a moment at which the test's own program ran under that id. It opens the process, which keeps the id from being given away, and takes it only when it started no later than `seen`. `None` when nothing has the id or a later program does; nothing is done to that one. For an id that is looked up, take `seen` **before** the lookup: a program that started during it gives `None`, so ask again.
+- `Held::told_in(file)`: the same for an id that stands first in a file; `seen` is the file's time and 20 ms more: a file is stamped by a clock that moves in ticks of up to 15.6 ms, a program's start by a precise one, so an id written at once can look older than its program. Take it right after the file was read, while the program runs.
+- `Held::started_at(pid, filetime)` (Windows only): for an id that came with its start time, as in a `ProcessRow`; the two must be equal.
+- `runs`: whether that program still runs. An ended program can still be opened while anyone holds a handle to it, so this is judged by the handle's signal and never by whether the id opens.
+- `ended_within`, `end` (Windows only): wait for its end; end it, and say whether it still ran. Dropping a `Held` closes the handle only.
+- `held::runs(pid)`: by id alone, for an id that is the test's own for another reason, such as a `Child` still held. `common::alive` is this. It starts no program, where `tasklist` took a free id itself at each question.
+- On Unix `Held` is the id and `runs` reads `/proc` as `common::alive` always did; ids are reused there too and nothing guards against it.
+- `tests/held.rs` (Windows): a running program is ended, one that started after `seen` is left alone, an ended one gives nothing to end.
+
 ### `crates/haetty-testkit/src/job.rs` (Windows only)
 
 What a test process starts ends with it. The first call that makes the run directory (`root`, `run_dir`, `check`) puts the test process into a job object with `KILL_ON_JOB_CLOSE` and keeps its only handle, so Windows ends every program still in the job when the test process ends, whether its tests passed, failed or it was killed.

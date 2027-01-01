@@ -3,6 +3,7 @@ use std::sync::OnceLock;
 
 #[cfg(windows)]
 pub mod fake;
+pub mod held;
 #[cfg(windows)]
 mod job;
 pub mod picture;

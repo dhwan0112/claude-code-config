@@ -1199,7 +1199,9 @@ mod tests {
                 OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE | PROCESS_TERMINATE, 0, pid)
             };
             assert!(!h.is_null(), "OpenProcess {pid}");
-            EndedByItsHandle(OwnedH(h))
+            let opened = OwnedH(h);
+            assert!(haetty_testkit::held::Held::told_in(file).is_some(), "{pid} is the program told in the file");
+            EndedByItsHandle(opened)
         }
 
         fn ended_within(&self, seconds: u32) -> Option<u32> {
