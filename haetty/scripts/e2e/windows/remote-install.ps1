@@ -13,6 +13,7 @@ if (-not $Ca) { $Ca = Join-Path $PSScriptRoot "..\..\..\crates\haetty-update\tes
 
 . (Join-Path $PSScriptRoot "lib.ps1")
 . (Join-Path $PSScriptRoot "sshd.ps1")
+. (Join-Path $PSScriptRoot "remote-install-lib.ps1")
 
 if (-not $Exe -or -not (Test-Path -LiteralPath $Exe -PathType Leaf) -or -not $Server -or -not (Test-Path -LiteralPath $Server -PathType Leaf)) {
     Write-Host "SKIP remote-install.ps1: pass -From <tools\build.ps1 -UpdateTest folder> or both -Exe <0.90.1 update-test haetty.exe> and -Server <fake_release_server.exe>"
@@ -48,11 +49,6 @@ Copy-Item -LiteralPath $origExe "$W\tool\haetty.exe" -Force -ErrorAction Stop
 Copy-Item -LiteralPath $origSrv "$W\tool\fake_release_server.exe" -Force -ErrorAction Stop
 $toolBin = "$W\tool\haetty.exe"
 $srvBin = "$W\tool\fake_release_server.exe"
-
-$utf8 = New-Object Text.UTF8Encoding $false
-function Write-Lf([string]$Path, [string]$Text) {
-    [IO.File]::WriteAllText($Path, ($Text -replace "`r`n", "`n"), $utf8)
-}
 
 function Write-FakeElf([string]$Path) {
     $strtab = [byte[]](0) + [Text.Encoding]::ASCII.GetBytes("libc.so.6`0GLIBC_2.34`0")
@@ -99,122 +95,7 @@ function Write-FakeElf([string]$Path) {
     [IO.File]::WriteAllBytes($Path, $all)
 }
 
-function Run-Tool([string]$File, [string[]]$Arguments, [string]$InputText = $null, [hashtable]$ExtraEnv = @{}, [int]$TimeoutMs = 60000) {
-    $psi = [System.Diagnostics.ProcessStartInfo]::new($File)
-    foreach ($arg in $Arguments) { [void]$psi.ArgumentList.Add($arg) }
-    $psi.UseShellExecute = $false
-    $psi.CreateNoWindow = $true
-    $psi.RedirectStandardInput = $true
-    $psi.RedirectStandardOutput = $true
-    $psi.RedirectStandardError = $true
-    $psi.StandardOutputEncoding = $utf8
-    $psi.StandardErrorEncoding = $utf8
-    foreach ($drop in "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "SSH_AUTH_SOCK", "SSH_AGENT_PID", "SSH_ASKPASS", "SSH_ASKPASS_REQUIRE") {
-        [void]$psi.Environment.Remove($drop)
-    }
-    foreach ($k in $ExtraEnv.Keys) {
-        if ($null -eq $ExtraEnv[$k]) { [void]$psi.Environment.Remove($k) } else { $psi.Environment[$k] = [string]$ExtraEnv[$k] }
-    }
-    $proc = [System.Diagnostics.Process]::Start($psi)
-    try {
-        [void]$proc.Handle
-        if ($null -ne $InputText) {
-            $bytes = $utf8.GetBytes($InputText)
-            $proc.StandardInput.BaseStream.Write($bytes, 0, $bytes.Length)
-            $proc.StandardInput.BaseStream.Flush()
-        }
-        $proc.StandardInput.Close()
-        $outTask = $proc.StandardOutput.ReadToEndAsync()
-        $errTask = $proc.StandardError.ReadToEndAsync()
-        $ended = $proc.WaitForExit($TimeoutMs)
-        if (-not $ended) {
-            try { $proc.Kill() } catch {}
-            [void]$proc.WaitForExit(5000)
-        }
-        try { [void][System.Threading.Tasks.Task]::WaitAll(@($outTask, $errTask), 10000) } catch {}
-        $outStr = if ($outTask.Status -eq 'RanToCompletion') { $outTask.Result } else { "" }
-        $errStr = if ($errTask.Status -eq 'RanToCompletion') { $errTask.Result } else { "" }
-        [pscustomobject]@{
-            Rc = $(if ($ended) { $proc.ExitCode } else { -1 })
-            TimedOut = -not $ended
-            Out = $outStr
-            Err = $errStr
-            Combined = ($outStr + $errStr)
-        }
-    } finally {
-        try { $proc.Dispose() } catch {}
-    }
-}
-
-function Clear-ReadOnlyTree([string]$Path) {
-    if (-not (Test-Path -LiteralPath $Path)) { return }
-    try { (Get-Item -LiteralPath $Path -Force).Attributes = 'Normal' } catch {}
-    foreach ($item in @(Get-ChildItem -LiteralPath $Path -Recurse -Force -ErrorAction SilentlyContinue)) {
-        try { $item.Attributes = 'Normal' } catch {}
-    }
-}
-
-function Remove-TreeSafe([string]$Path) {
-    if (-not (Test-Path -LiteralPath $Path)) { return }
-    Clear-ReadOnlyTree $Path
-    Remove-Item -LiteralPath $Path -Recurse -Force -ErrorAction SilentlyContinue
-}
-
-$shimPath = "$W\bin\ssh.exe"
-Remove-Item -LiteralPath $shimPath -Force -ErrorAction SilentlyContinue
-$shimSrc = @'
-using System;
-using System.Diagnostics;
-using System.IO;
-using System.Text;
-public static class SshShim {
-  static string Q(string a) {
-    if (a.Length == 0) return "\"\"";
-    bool need = false;
-    foreach (char c in a) if (c == ' ' || c == '\t' || c == '"') { need = true; break; }
-    if (!need) return a;
-    var sb = new StringBuilder();
-    sb.Append('"');
-    int bs = 0;
-    foreach (char c in a) {
-      if (c == '\\') { bs++; }
-      else if (c == '"') { sb.Append('\\', bs * 2 + 1); sb.Append('"'); bs = 0; }
-      else { sb.Append('\\', bs); bs = 0; sb.Append(c); }
-    }
-    sb.Append('\\', bs * 2);
-    sb.Append('"');
-    return sb.ToString();
-  }
-  public static int Main(string[] args) {
-    string dir = Environment.GetEnvironmentVariable("HAETTY_TEST_SSH_IN");
-    if (!string.IsNullOrEmpty(dir)) {
-      string f = Path.Combine(dir, Process.GetCurrentProcess().Id + "-" + Guid.NewGuid().ToString("N") + ".args");
-      File.WriteAllText(f, string.Join("\n", args) + "\n", new UTF8Encoding(false));
-    }
-    string realSsh = Environment.GetEnvironmentVariable("HAETTY_TEST_REAL_SSH");
-    var psi = new ProcessStartInfo();
-    psi.FileName = realSsh;
-    string[] qa = new string[args.Length];
-    for (int i = 0; i < args.Length; i++) qa[i] = Q(args[i]);
-    psi.Arguments = string.Join(" ", qa);
-    psi.UseShellExecute = false;
-    using (var pr = Process.Start(psi)) {
-      if (!pr.WaitForExit(60000)) {
-        try { pr.Kill(); } catch {}
-        pr.WaitForExit(5000);
-        return 124;
-      }
-      return pr.ExitCode;
-    }
-  }
-}
-'@
-$shimCs = "$W\ssh-shim.cs"
-Write-Lf $shimCs $shimSrc
-& (Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\powershell.exe") -NoProfile -Command "Add-Type -Path '$shimCs' -OutputAssembly '$shimPath' -OutputType ConsoleApplication" 2>&1 | Out-Null
-if (-not (Test-Path -LiteralPath $shimPath -PathType Leaf)) {
-    throw "remote-install.ps1: failed to compile recording ssh.exe shim"
-}
+New-SshShim "$W\bin"
 
 $VER = "0.90.1"
 $COMMIT = "bbbbbbbbbbbb0000000000000000000000000000"
@@ -243,24 +124,8 @@ $srvProc = $null
 $sshd = $null
 $realSsh = if ($tools.WindowsSsh) { $tools.WindowsSsh } else { $tools.GitSsh }
 
-function Stop-SrvProc {
-    if ($script:srvProc) {
-        try {
-            if (-not $script:srvProc.HasExited) {
-                $script:srvProc.Kill()
-                [void]$script:srvProc.WaitForExit(5000)
-            }
-        } catch {}
-    }
-}
-
 try {
-    $srvProc = Start-Process -FilePath $srvBin -ArgumentList "`"$W\srv`"" -PassThru -WindowStyle Hidden
-    [void]$srvProc.Handle
-    for ($i = 0; $i -lt 100 -and -not (Test-Path -LiteralPath "$W\srv\port"); $i++) {
-        if ($srvProc.HasExited) { break }
-        Start-Sleep -Milliseconds 100
-    }
+    $srvProc = Start-ReleaseServer $srvBin "$W\srv"
     if (-not (Test-Path -LiteralPath "$W\srv\port")) {
         Bad "release server" "no port file in $W\srv"
         throw "release server did not start"
@@ -357,8 +222,8 @@ try {
             if ($ln) { $sshPre += $ln }
         }
     }
-    $badOpts = @($sshPre | Where-Object { $_ -match '^-(A|L|R|D|o)$' -or $_ -match '^-o.+' })
-    if ($sshPre.Count -gt 0 -and $badOpts.Count -eq 0) { Ok "no ssh option of haetty's own; no forwarding" } else { Bad "ssh options" ($sshPre -join " ") }
+    $badOpts = @($sshPre | Where-Object { $_ -match '^-(A|L|R|D|o)$' -or ($_ -match '^-o.+' -and $_ -notmatch '^-o(BatchMode=yes|ConnectTimeout=\d+)$') })
+    if ($sshPre.Count -gt 0 -and $badOpts.Count -eq 0) { Ok "no ssh option of haetty's own but BatchMode and ConnectTimeout; no forwarding" } else { Bad "ssh options" ($sshPre -join " ") }
 
     Write-Host "INFO skipped check (12/27): existing symlink readlink check skipped on Windows (NTFS/MSYS symlink caveat)"
     Remove-TreeSafe $LINK
@@ -490,7 +355,7 @@ try {
 } catch {
     Bad "script error" "$($_.InvocationInfo.ScriptName):$($_.InvocationInfo.ScriptLineNumber): $($_.Exception.Message)"
 } finally {
-    Stop-SrvProc
+    Stop-ReleaseServer $srvProc
     $leftSshd = if ($sshd) { @(Stop-TestSshd $sshd) } else { @() }
     Start-Sleep -Milliseconds 300
     $srvAlive = ($null -ne $srvProc) -and (-not $srvProc.HasExited)

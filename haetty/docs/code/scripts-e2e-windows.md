@@ -1168,7 +1168,7 @@ $env:HAETTY_TEST_TMP = "$env:SystemDrive\haetty-test"; pwsh -File remote-install
   verifies zero leftover processes.
 - Covers 24 of the 27 checks of `remote-install.sh` plus the zero-visible-window check (`Get-TestSshdWindows`) and
   leftover check (26 checks): loopback `sshd`, glibc and plan text, folder copy, per-file sha256 match, `INSTALLED`
-  fields, no `.part` leftover, no ssh command in output, no forwarding/extra ssh options, existing folder left alone
+  fields, no `.part` leftover, no ssh command in output, no forwarding, no ssh option of haetty's own but `BatchMode` and `ConnectTimeout`, existing folder left alone
   with `is there already and stays` / `--activate` hint, plain file at `~/.local/bin/haetty` left alone, `--activate`
   replacing `~/.local/bin/haetty` (output `now points at` and release sha256 verified), `aarch64` / Windows / old
   glibc / musl refusals, EOF / letter / space cancellation, refusal before any `ssh` when `daemon = yes` is absent
@@ -1178,6 +1178,46 @@ $env:HAETTY_TEST_TMP = "$env:SystemDrive\haetty-test"; pwsh -File remote-install
 - Skips 3 checks with `INFO` lines on Windows: POSIX `chmod 555` / executable mode bits on NTFS (check 6), and the
   two `readlink` symlink checks on `~/.local/bin/haetty` (checks 8 and 12; MSYS `ln -s` copies without symlink
   privilege, and the script prints the first-install link state as `INFO`).
+
+### `scripts/e2e/windows/remote-install-lib.ps1`
+
+What `remote-install.ps1` and `remote-install-win.ps1` share (dot-sourced after `lib.ps1` and `sshd.ps1`): `Write-Lf`,
+`Run-Tool` (a program with its input, a time limit and no console window), `Clear-ReadOnlyTree`, `Remove-TreeSafe`,
+`New-SshShim` (the compiled `ssh.exe` that records each argument list and passes it to the real one; with
+`HAETTY_TEST_SSH_FLIP=FILE` it changes the first byte of that file on its way), `Start-ReleaseServer` and
+`Stop-ReleaseServer` (by handle).
+
+### `scripts/e2e/windows/remote-install-win.ps1`
+
+`haetty remote install HOST [--activate]` from Windows to a Windows host (design/14 §14.15). Where the Linux
+`remote-install-win.sh` plays each step in Python, this one runs haetty's own PowerShell steps: Git's `sshd.exe` from
+`sshd.ps1` on 127.0.0.1, with keys made for the run, hands each command line to the real `cmd.exe` or
+`powershell.exe`. No device, no password, nothing of the person's `~/.ssh` or agent.
+
+```text
+$env:HAETTY_TEST_TMP = "$env:SystemDrive\haetty-test"; $env:HAETTY_E2E_QUIET = "1"
+pwsh -File remote-install-win.ps1 -From C:\...\update-test
+```
+
+- It needs the same `--features update-test` build as `remote-install.ps1` (`SKIP` and exit 0 without it or without Git's
+  `sshd.exe`) and copies it into the run folder. It refuses (exit 2) without `HAETTY_E2E_QUIET=1` or on the desktop
+  `Default`: start it on a desktop of its own.
+- **Guard on the folder.** The steps write under the host's `%LOCALAPPDATA%\Programs\haetty`, and the host is this PC.
+  Before haetty runs against a host for the first time, the script asks that host for its `LOCALAPPDATA` and stops
+  unless it is the run folder's. Its own check: a host that names another folder is refused, haetty is not started and
+  that folder stays empty; if this check fails, nothing more is run. The names and times (two levels, no contents) of
+  the installed haetty's folder are compared before and after.
+- Hosts: `w-c` (cmd), `w-k` (cmd at code page 949), `w-p` (powershell), `w-a` (answers ARM64), `w-b` (the wrong folder),
+  `w-n` (`daemon = no`), `w-x` and `w-y` (`shell = posix` on a cmd host).
+- Checks (31): the guard; refusals before any ssh and before the plan; a letter or end of input instead of Enter; the
+  files by sha256 and read-only, `INSTALLED`, `current`; the order and the form of the commands; a second run; a file
+  changed on the way; another version's `current` kept, moved by `--activate`, kept while another program holds it; a
+  stale `current.new.<pid>`; a real folder named `current`; a file held during the copy; the powershell login; code page
+  949 and a readable Korean error (on a Windows in another language only that nothing is garbled); `shell = posix` on a
+  cmd host (exit 1, the setting named); no remote daemon; nothing else under `LOCALAPPDATA`; no window on its desktop,
+  looked at every 25 ms; no process left.
+- It does not show: Windows' own OpenSSH server (`docs/person-checks.md` 53), a host without `LOCALAPPDATA` (the guard does
+  not let one through; the Linux e2e has it), an administrator account, or an old build of Windows.
 
 ### `scripts/e2e/windows/keypad.ps1`
 

@@ -279,6 +279,11 @@ Git Bash) moved for stage PW to [history/2026-11-19-pm.md](history/2026-11-19-pm
       it goes away with the first key. Without such a line, one Backspace in a syllable takes one jamo and nothing
       before it.
 
+53. [new, 2027-01-01: not run] **`haetty remote install` to a real Windows host** with Windows' own OpenSSH server (a second
+    Windows device that already has one; do not install it on your daily PC for this). The eight checks are in
+    `history/2026-12-29-remote-install-win.md`, "Checks on a real Windows host". The e2e script uses Git's sshd on the same
+    PC and cannot show them.
+
 # Messages between machines (R8)
 
   - With a real Claude Code started with `--dangerously-skip-permissions` on a machine whose config lists the other

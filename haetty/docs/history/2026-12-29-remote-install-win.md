@@ -108,6 +108,20 @@ haetty untouched:
 - A `current.new.<pid>` could stay for good (the removals ran once, and nothing removed one later): both removals are now
   tried again for 2 s, and every link step first removes those whose process has ended.
 
+## The Windows e2e script (2027-01-01)
+
+`scripts/e2e/windows/remote-install-win.ps1` runs the product's own steps through a real ssh to a test sshd on
+127.0.0.1 (cmd, powershell, code page 949), from wt-pw's test of 2026-12-29, with the posix case's expectation corrected
+(exit 1). `remote-install.ps1` shares its helpers through `remote-install-lib.ps1`.
+
+- On the Windows PC, on a desktop of its own, with an update-test build of `3b9187b0` (the same remote install code as
+  `main` `8d784873`): `remote-install-win.ps1` 31 passed, 0 failed, twice; no window, no process left.
+- With the guard on the host's folder taken out, its check failed (haetty wrote into the other folder of the run) and the
+  script stopped there. A window opened on purpose was seen by the window check.
+- `remote-install.ps1` failed 1 of 26, before this change too: since 2026-12-31 haetty adds `-oBatchMode=yes` where ssh
+  could not ask, and the check allowed no option at all. It now allows `BatchMode` and `ConnectTimeout` only: 26 passed.
+- Not shown by it: the list below, which stays the person's (`docs/person-checks.md` 53).
+
 ## Checks on a real Windows host
 
 Only the Windows PC can run these, against Windows' own OpenSSH server (a system install, the person's):
