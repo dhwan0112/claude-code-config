@@ -34,7 +34,8 @@ pub fn natural(t: &TabView, index: usize, active: bool) -> usize {
     let host = t.host.as_deref().map_or(0, |h| 1 + cells(h));
     let hint = if t.clear { cells(HINT) } else { 0 };
     let lead = lead(t).map_or(0, |l| cells(&l));
-    1 + number + marks(t, active) + lead + cells(t.name) + host + hint + 1
+    let attention = if lead > 0 && !attention_shown(t.attention, active) { MARK } else { 0 };
+    1 + number + marks(t, active) + attention + lead + cells(t.name) + host + hint + 1
 }
 
 pub fn needs(tabs: &[TabView], active: usize) -> Vec<usize> {
@@ -162,6 +163,7 @@ pub struct Shape {
     pub ids: Vec<TabId>,
     pub names: Vec<Option<String>>,
     pub observed: Vec<bool>,
+    pub programs: Vec<Option<&'static str>>,
     pub fixed: Vec<Option<u16>>,
     pub span: usize,
     pub max: usize,
@@ -208,6 +210,32 @@ pub fn auto(tabs: &[TabView], active: usize, cols: usize) -> Vec<usize> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_program_that_starts_later_gets_room_for_its_name_and_gives_it_back() {
+        let (mut m, plain) = (Memo::default(), tv("zsh"));
+        let mut agy = tv("zsh");
+        agy.program = Some("agy");
+        let s = shape(&[1], 80);
+        let running = Shape { programs: vec![agy.program], ..s.clone() };
+        let (short, long) = (natural(&plain, 0, true), natural(&agy, 0, true));
+        assert!(long > short);
+        assert_eq!(m.update(s.clone(), Some(1), &[short]), [short]);
+        assert_eq!(m.update(running, Some(1), &[long]), [long], "agy started in a tab that was open");
+        assert_eq!(m.update(s, Some(1), &[short]), [short], "agy ended");
+    }
+
+    #[test]
+    fn a_tab_with_a_program_label_keeps_its_width_when_the_program_waits() {
+        let mut t = tv("zsh");
+        t.program = Some("agy");
+        let working = natural(&t, 1, false);
+        t.attention = Attention::Wait;
+        assert_eq!(natural(&t, 1, false), working, "the mark has its room before it comes");
+        assert_eq!(natural(&t, 1, true), working);
+        t.program = None;
+        assert_eq!(natural(&t, 1, false), natural(&tv("zsh"), 1, false) + MARK, "without a label as before");
+    }
+
     fn tv(name: &str) -> TabView<'_> {
         TabView {
             name,
@@ -228,6 +256,7 @@ mod tests {
             ids: ids.to_vec(),
             names: vec![None; ids.len()],
             observed: vec![false; ids.len()],
+            programs: vec![None; ids.len()],
             fixed: vec![None; ids.len()],
             span,
             max: DEFAULT_MAX,

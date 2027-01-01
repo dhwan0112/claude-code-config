@@ -1446,7 +1446,11 @@ mod tests {
         let same = TabView { name: "agy", ..tab(Some("agy"), Attention::None) };
         let tabs = [short, same];
         let own = tab_bar(&Bar::auto(&tabs, 0, 40), 40, g);
-        assert_eq!(text(&own).trim_end(), " 1 agy api  2 agy", "whole at its own width, the name only once");
+        assert_eq!(
+            text(&own).trim_end(),
+            " 1 agy api    2 agy",
+            "whole at its own width, room for a mark, the name only once"
+        );
         let narrow = even_bar(&[tab(Some("agy"), Attention::None)], 0, 8, g);
         assert!(!text(&narrow).contains("agy"), "no room for the label: {:?}", text(&narrow));
     }

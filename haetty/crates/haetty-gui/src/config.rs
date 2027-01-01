@@ -3355,6 +3355,7 @@ mod tests {
             ids: vec![1, 2, 3],
             names: vec![None; 3],
             observed: vec![false; 3],
+            programs: vec![None; 3],
             fixed: vec![None; 3],
             span: 300,
             max: tabwidth::clamp_max(c.tab_max_width),

@@ -282,7 +282,7 @@ The window's side of the settings (stage PS, DESIGN.md §2.4, §3.16): the setti
 The window's side of the tab widths (design/24; the rules are `tabwidth.rs`).
 - `TabWidths`: one `tabwidth::Memo` for the window's tab row and one per pane (`Win.tab_widths`).
 - `measure_tabs` runs at the start of every `recompose`: it builds each row's `tabwidth::Shape` (tab uids in order,
-  the person's names, observe flags, manual widths `Tab::width`, the row's span, `tab_max`) and the fresh natural
+  the person's names, observe flags, program labels, manual widths `Tab::width`, the row's span, `tab_max`) and the fresh natural
   widths (told the row's active tab: the position of `BarRow::active` among the row's uids, which is `Win::active`
   for the window's row and the pane's `active` for a pane's row, the index `ui::Bar` is drawn with), and updates that
   row's memo. The span is the integrated title bar's tab range, the window's columns, or a pane's columns minus the

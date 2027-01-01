@@ -8,7 +8,9 @@
 
 **New, with `programs = on`:** agy 1.6.7 is recognised from its own OSC 7501 report (`app=antigravity`), so an agy tab
 shows its name and state and comes back on its conversation without hook lines in agy's config. A tab is now wide
-enough for the program's short name (in a full bar the other tabs get narrower), which is left out when the tab's name is the same word. Shared code; tried with a
+enough for the program's short name and for the waiting mark beside it
+(in a full bar the other tabs get narrower), also when the program starts later in a tab that was open. The short name
+is left out when the tab's name is the same word. Shared code; tried with a
 real agy on macOS only. An agy turn shorter than five seconds gives no notice when the last
 report before its end came this way, also with agy's hooks set up, where the hooks alone used to give one; an agy in WSL, on
 another machine or started under another name is not recognised.

@@ -75,6 +75,7 @@ impl Win {
             ids: idx.iter().map(|&i| self.tabs[i].uid).collect(),
             names: idx.iter().map(|&i| self.tabs[i].custom_name.clone()).collect(),
             observed: idx.iter().map(|&i| self.tabs[i].observable).collect(),
+            programs: idx.iter().map(|&i| self.tabs[i].program_label()).collect(),
             fixed: idx.iter().map(|&i| self.tabs[i].width).collect(),
             span,
             max: self.tab_max(),
