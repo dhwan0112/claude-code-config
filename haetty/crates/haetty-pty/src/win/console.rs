@@ -93,6 +93,7 @@ impl ConsoleProgram {
 
 #[cfg(test)]
 mod tests {
+    use super::super::tests::plain;
     use super::*;
     use std::io::{Read, Write};
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -141,37 +142,6 @@ mod tests {
         fn dump(&self) -> String {
             self.0.lock().unwrap().escape_ascii().to_string()
         }
-    }
-
-    fn plain(bytes: &[u8]) -> Vec<u8> {
-        let mut out = Vec::with_capacity(bytes.len());
-        let mut i = 0;
-        while i < bytes.len() {
-            match (bytes[i], bytes.get(i + 1)) {
-                (0x1b, Some(b'[')) => {
-                    i += 2;
-                    while i < bytes.len() && !(0x40..=0x7e).contains(&bytes[i]) {
-                        i += 1;
-                    }
-                    i += 1;
-                }
-                (0x1b, Some(b']')) => {
-                    i += 2;
-                    while i < bytes.len() && bytes[i] != 0x07 && !(bytes[i] == 0x1b && bytes.get(i + 1) == Some(&b'\\'))
-                    {
-                        i += 1;
-                    }
-                    i += if bytes.get(i) == Some(&0x1b) { 2 } else { 1 };
-                }
-                (0x1b, _) => i += 2,
-                (b, _) if b <= b' ' || b == 0x7f => i += 1,
-                (b, _) => {
-                    out.push(b);
-                    i += 1;
-                }
-            }
-        }
-        out
     }
 
     fn next(from: &File, count: usize, seconds: u64) -> Option<Vec<u8>> {

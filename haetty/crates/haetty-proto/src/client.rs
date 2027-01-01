@@ -141,6 +141,7 @@ impl Client {
             DaemonMsg::Refused { reason } => return Err(ConnectError::Refused(reason)),
             _ => return Err(ConnectError::Refused("unexpected answer to Hello".into())),
         };
+        let _ = stream.set_read_timeout(None);
         let reader = stream.try_clone()?;
         let shared = Arc::new(Shared {
             mirrors: Mutex::new(HashMap::new()),
@@ -1274,6 +1275,29 @@ mod disconnect {
                 .join(format!("dc{}", std::process::id()))
                 .join("s"),
         );
+    }
+
+    #[test]
+    fn a_shared_tcp_link_keeps_no_read_limit_after_the_welcome() {
+        let limit = Duration::from_secs(1);
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let sock = Arc::new(std::net::TcpStream::connect(l.local_addr().unwrap()).unwrap());
+        sock.set_read_timeout(Some(limit)).unwrap();
+        let daemon = std::thread::spawn(move || {
+            let (mut s, _) = l.accept().unwrap();
+            let _: ClientMsg = read_msg(&mut s).unwrap();
+            write_msg(&mut s, &DaemonMsg::Welcome { version: VERSION, daemon_pid: 1 }).unwrap();
+            let asked: ClientMsg = read_msg(&mut s).unwrap();
+            assert!(matches!(asked, ClientMsg::ListSessions));
+            std::thread::sleep(limit * 2);
+            let _ = write_msg(&mut s, &DaemonMsg::Sessions(vec![]));
+            let _ = s.read(&mut [0u8; 64]);
+        });
+        let client = Client::over(Stream::tcp_shared(sock.clone()), Role::Control, "t").unwrap();
+        assert_eq!(sock.read_timeout().unwrap(), None);
+        assert_eq!(client.list_sessions().map(|l| l.len()).map_err(|e| e.to_string()), Ok(0));
+        drop(client);
+        daemon.join().unwrap();
     }
 
     #[test]
