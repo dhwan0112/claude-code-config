@@ -640,13 +640,13 @@ mod tests {
             let rows = self.rows();
             let reached = rows
                 .iter()
-                .filter(|row| (row.contains("robot-") && !row.contains(marker)) || row.trim_start().starts_with('x'))
+                .filter(|row| row.replace(marker, "").contains("robot-") || row.trim_start().starts_with('x'))
                 .count();
             assert_eq!(reached, 0, "rows of {} that show a refused write, paste or key", rows.len());
         }
 
         fn nothing_refused_reached_the_program(&self) {
-            self.view.handle.write(Origin::Human, "human-end\n");
+            self.view.handle.write(Origin::Human, "human-end\r");
             self.nothing_refused_came_before("human-end");
         }
 
@@ -854,7 +854,7 @@ mod tests {
             assert_eq!(outcome.word(), "kept", "{what}");
             only_in(&g, &r, &id);
             at_g.wait_state(what, asking_is);
-            at_g.program_write_is_denied(&format!("robot-{cols}\n"));
+            at_g.program_write_is_denied(&format!("robot-{cols}\r"));
             at_g.frames_arrive(cols);
             cols += 1;
         };
@@ -889,7 +889,7 @@ mod tests {
         only_in(&r, &g, &id);
         let at_r = seat(&r, &id);
         at_r.wait_state("the question in the receiver", asking_is);
-        at_r.program_write_is_denied("robot-moved\n");
+        at_r.program_write_is_denied("robot-moved\r");
         at_r.frames_arrive(60);
         at_r.nothing_refused_reached_the_program();
         watcher.saw_one_owner_through_the_move();
@@ -909,7 +909,7 @@ mod tests {
         only_in(&r, &g, &id);
         let at_r = seat(&r, &id);
         at_r.wait_state("the question in the receiver", asking_is);
-        at_r.program_write_is_denied("robot-lost\n");
+        at_r.program_write_is_denied("robot-lost\r");
         at_r.frames_arrive(50);
         at_r.nothing_refused_reached_the_program();
         watcher.saw_one_owner_through_the_move();
@@ -931,7 +931,7 @@ mod tests {
         only_in(&r, &g, &id);
         let at_r = seat(&r, &id);
         at_r.wait_state("the question in the receiver", asking_is);
-        at_r.program_write_is_denied("robot-late\n");
+        at_r.program_write_is_denied("robot-late\r");
         at_r.frames_arrive(50);
         at_r.nothing_refused_reached_the_program();
         watcher.saw_one_owner_through_the_move();
@@ -951,7 +951,7 @@ mod tests {
         assert!(door(&r.ep).is_none());
         assert_eq!(has(&g.ep, &id), Some(true), "the giver has it again");
         at_g.wait_state("the question after the receiver failed", asking_is);
-        at_g.program_write_is_denied("robot-kept\n");
+        at_g.program_write_is_denied("robot-kept\r");
         at_g.frames_arrive(44);
 
         let next = start("panic-next", LIMIT);
@@ -991,7 +991,7 @@ mod tests {
     fn a_question_keeps_waiting_through_the_move_and_only_the_person_answers_it() {
         let (g, r) = (start("wait-g", LIMIT), start("wait-r", LIMIT));
         let (id, at_g) = asking(&g);
-        at_g.program_write_is_denied("robot-before\n");
+        at_g.program_write_is_denied("robot-before\r");
         let m = start_move(&g, door_of(&r), &id, None);
         assert_eq!(m.outcome(), Outcome::Moved);
         only_in(&r, &g, &id);
@@ -999,8 +999,8 @@ mod tests {
         let at_r = seat(&r, &id);
         let hooks = reporter(&r.ep);
         at_r.wait_state("the question in the receiver", asking_is);
-        at_r.program_write_is_denied("robot-write\n");
-        at_r.view.handle.paste(Origin::Program, "robot-paste\n");
+        at_r.program_write_is_denied("robot-write\r");
+        at_r.view.handle.paste(Origin::Program, "robot-paste\r");
         at_r.refused("Paste");
         at_r.view.handle.key(Origin::Program, KeyInput::parse("x").unwrap());
         at_r.refused("Key");
@@ -1008,14 +1008,14 @@ mod tests {
         report(&hooks, &id, "Stop", "{}", 5);
         at_r.wait_state("the question after a turn end older than it", asking_is);
 
-        at_r.view.handle.write(Origin::Human, "human-answer\n");
+        at_r.view.handle.write(Origin::Human, "human-answer\r");
         at_r.wait_shows("human-answer");
         at_r.wait_state("the answered question", |i| i.attention == Attention::None && i.asking);
-        at_r.program_write_is_denied("robot-held\n");
+        at_r.program_write_is_denied("robot-held\r");
 
         report(&hooks, &id, "Stop", "{}", 30);
         at_r.wait_state("the turn's end", |i| i.attention == Attention::Wait && !i.asking);
-        at_r.view.handle.write(Origin::Program, "robot-after\n");
+        at_r.view.handle.write(Origin::Program, "robot-after\r");
         at_r.nothing_refused_came_before("robot-after");
 
         report(&reporter(&g.ep), &id, "PermissionRequest", r#"{"tool_name":"Bash"}"#, 99);
@@ -1032,7 +1032,7 @@ mod tests {
     fn an_answered_question_keeps_program_input_out_after_the_move_until_the_turn_ends() {
         let (g, r) = (start("answered-g", LIMIT), start("answered-r", LIMIT));
         let (id, at_g) = asking(&g);
-        at_g.view.handle.write(Origin::Human, "human-answer\n");
+        at_g.view.handle.write(Origin::Human, "human-answer\r");
         at_g.wait_shows("human-answer");
         at_g.wait_state("the answered question", |i| i.attention == Attention::None && i.asking);
         let m = start_move(&g, door_of(&r), &id, None);
@@ -1040,10 +1040,10 @@ mod tests {
 
         let at_r = seat(&r, &id);
         at_r.wait_state("the answered question in the receiver", |i| i.attention == Attention::None && i.asking);
-        at_r.program_write_is_denied("robot-held\n");
+        at_r.program_write_is_denied("robot-held\r");
         report(&reporter(&r.ep), &id, "Stop", "{}", 30);
         at_r.wait_state("the turn's end", |i| i.attention == Attention::Wait && !i.asking);
-        at_r.view.handle.write(Origin::Program, "robot-after\n");
+        at_r.view.handle.write(Origin::Program, "robot-after\r");
         at_r.nothing_refused_came_before("robot-after");
         clean(&[&g, &r]);
     }
