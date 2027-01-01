@@ -1,19 +1,17 @@
+#![cfg(unix)]
+
 mod common;
 
-#[cfg(unix)]
 use std::io::Write;
-#[cfg(unix)]
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
-#[cfg(unix)]
 struct Run {
     code: i32,
     out: String,
 }
 
-#[cfg(unix)]
 fn fake(dir: &Path, name: &str, exit: i32) -> PathBuf {
     let bin = dir.join("fakebin");
     std::fs::create_dir_all(&bin).unwrap();
@@ -23,7 +21,6 @@ fn fake(dir: &Path, name: &str, exit: i32) -> PathBuf {
     log
 }
 
-#[cfg(unix)]
 fn setup(dir: &Path, stdin: &str, systemctl_exit: i32) -> Run {
     fake(dir, "systemctl", systemctl_exit);
     fake(dir, "loginctl", 0);
@@ -42,19 +39,16 @@ fn setup(dir: &Path, stdin: &str, systemctl_exit: i32) -> Run {
     Run { code: o.status.code().unwrap_or(-1), out: String::from_utf8_lossy(&o.stdout).into_owned() }
 }
 
-#[cfg(unix)]
 fn unit(dir: &Path) -> PathBuf {
     dir.join("home/.config/systemd/user/haetty-daemon-dev.service")
 }
 
-#[cfg(unix)]
 fn asked(dir: &Path, name: &str) -> Vec<String> {
     std::fs::read_to_string(dir.join(format!("{name}.log")))
         .map(|t| t.lines().map(str::to_string).collect())
         .unwrap_or_default()
 }
 
-#[cfg(unix)]
 #[test]
 fn without_a_bare_enter_nothing_is_written_or_run() {
     let dir = haetty_testkit::run_dir("tsetup-cancel");
@@ -73,7 +67,6 @@ fn without_a_bare_enter_nothing_is_written_or_run() {
     haetty_testkit::remove_dir_all(&dir);
 }
 
-#[cfg(unix)]
 #[test]
 fn enter_writes_the_unit_runs_the_two_systemctl_commands_and_prints_the_machine_steps() {
     let dir = haetty_testkit::run_dir("tsetup-enter");
@@ -93,7 +86,6 @@ fn enter_writes_the_unit_runs_the_two_systemctl_commands_and_prints_the_machine_
     haetty_testkit::remove_dir_all(&dir);
 }
 
-#[cfg(unix)]
 #[test]
 fn a_systemctl_that_fails_is_reported_and_the_old_unit_is_kept_as_a_backup() {
     let dir = haetty_testkit::run_dir("tsetup-fail");
@@ -107,24 +99,27 @@ fn a_systemctl_that_fails_is_reported_and_the_old_unit_is_kept_as_a_backup() {
     haetty_testkit::remove_dir_all(&dir);
 }
 
-#[cfg(windows)]
 #[test]
-fn tailnet_setup_refuses_on_windows_with_exit_2() {
-    let dir = haetty_testkit::run_dir("tsetup-win");
+fn uninstall_is_refused_with_2_without_an_input_and_runs_nothing() {
+    let dir = haetty_testkit::run_dir("tsetup-uninstall");
+    fake(&dir, "systemctl", 0);
+    fake(&dir, "loginctl", 0);
+    std::fs::create_dir_all(unit(&dir).parent().unwrap()).unwrap();
+    std::fs::write(unit(&dir), "old unit\n").unwrap();
     let mut c = Command::new(common::bin());
-    c.args(["remote", "tailnet-setup"])
+    c.args(["remote", "tailnet-setup", "--uninstall"])
         .env("HAETTY_INSTANCE", "dev")
         .env("HAETTY_CONFIG_DIR", dir.join("config"))
+        .env("PATH", format!("{}:/usr/bin:/bin", dir.join("fakebin").display()))
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     haetty_testkit::isolated(&mut c, &dir);
-    let child = c.spawn().unwrap();
-    let o = haetty_testkit::output_within(child, Duration::from_secs(30), "haetty remote tailnet-setup");
+    let o = haetty_testkit::output_within(c.spawn().unwrap(), Duration::from_secs(30), "haetty remote tailnet-setup");
     let out = String::from_utf8_lossy(&o.stdout);
-    let err = String::from_utf8_lossy(&o.stderr);
-    assert_eq!(o.status.code(), Some(2), "stdout={out:?} stderr={err:?}");
-    assert!(out.contains("not on Windows yet"), "stdout={out:?} stderr={err:?}");
-    assert!(!dir.join("config").exists(), "nothing was written");
+    assert_eq!(o.status.code(), Some(2), "{out}");
+    assert!(out.contains("only on Windows"), "{out}");
+    assert!(asked(&dir, "systemctl").is_empty() && asked(&dir, "loginctl").is_empty(), "{out}");
+    assert_eq!(std::fs::read_to_string(unit(&dir)).unwrap(), "old unit\n");
     haetty_testkit::remove_dir_all(&dir);
 }

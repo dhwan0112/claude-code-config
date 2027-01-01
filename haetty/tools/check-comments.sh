@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 cd "$(dirname "$0")/.." || exit 2
+git rev-parse --is-inside-work-tree > /dev/null || exit 2
 [ $# = 0 ] || { echo "usage: tools/check-comments.sh"; exit 2; }
 files=()
 while IFS= read -r -d '' f; do [ -f "$f" ] && files+=("$f"); done < <(git ls-files -z -co --exclude-standard -- '*.rs' '*.sh' '*.zsh' '*.ps1' '*.psm1' '*.py' '*.c' '*.h' '*.toml')

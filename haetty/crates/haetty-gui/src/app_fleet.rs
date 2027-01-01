@@ -552,8 +552,9 @@ impl Win {
                 ts: if self.cfg.ssh_host(&h).daemon { String::new() } else { self.last.found.addr_text(&h) },
                 pane: 0,
                 width: None,
+                agent: String::new(),
             };
-            if self.open_saved_remote(&saved) {
+            if self.open_saved_remote(&saved) == super::app_remote::Reopened::Opened {
                 self.close_fleet();
                 self.select(self.tabs.len() - 1);
             } else {

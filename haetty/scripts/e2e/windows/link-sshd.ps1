@@ -2,6 +2,7 @@ param([string]$GitRoot = "")
 $ErrorActionPreference = "Continue"
 . (Join-Path $PSScriptRoot "..\..\test-guard.ps1")
 . (Join-Path $PSScriptRoot "sshd.ps1")
+$env:HAETTY_TEST_TMP = Get-HaettyTestBase
 $run = Initialize-HaettyGuard -Name HAETTY_TEST_TMP
 Set-HaettyClaudeGuard
 . (Join-Path $PSScriptRoot "count.ps1")

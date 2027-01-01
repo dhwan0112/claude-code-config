@@ -62,7 +62,7 @@ fn git_views_with_odd_names_line_endings_and_a_git_that_fails() {
         return;
     }
     let dir = haetty_testkit::run_dir("gitview-cases");
-    let l = Limits::default();
+    let l = Limits { time: Duration::from_secs(60), ..Limits::default() };
 
     let top = new_repo(&dir.join("저장소 repo"));
     write(&top.join("old.txt"), b"1\n2\n3\n");

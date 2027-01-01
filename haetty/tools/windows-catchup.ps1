@@ -51,6 +51,7 @@ $items = @(
     @{ name = "tailscale"; script = "tailscale.ps1"; args = @("-Exe", $exe, "-Window") },
     @{ name = "remote"; script = "remote.ps1"; args = @("-Exe", $exe, "-Window") },
     @{ name = "kill-shells"; script = "daemon-kill-shells.ps1"; args = @("-Exe", $exe) },
+    @{ name = "tab-ctrl-c"; script = "tab-ctrl-c.ps1"; args = @("-Exe", $exe) },
     @{ name = "update"; script = "update.ps1"; args = @("-From", $updTest) },
     @{ name = "soak-ghostty"; script = "soak.ps1"; args = @("-Exe", $exe, "-Out", (Join-Path $logs "soak-ghostty.csv"), "-Dur", "$($SoakMinutes * 60)"); engine = "ghostty" },
     @{ name = "soak-native"; script = "soak.ps1"; args = @("-Exe", $exe, "-Out", (Join-Path $logs "soak-native.csv"), "-Dur", "$($SoakMinutes * 60)"); engine = "native" }
@@ -102,11 +103,16 @@ function Version-Of([string]$File) {
 $needed = @((Join-Path $root "scripts\test-guard.ps1"), (Join-Path $e2e "own.ps1"), (Join-Path $e2e "lib.ps1"), (Join-Path $e2e "count.ps1"), (Join-Path $e2e "kit.ps1"), (Join-Path $e2e "idle.ps1"), (Join-Path $e2e "leftovers.ps1"), (Join-Path $e2e "real-claude.ps1"), (Join-Path $e2e "soak-verdict.ps1"), (Join-Path $e2e "sshd.ps1"),
     (Join-Path $PSScriptRoot "heavy.ps1"), (Join-Path $PSScriptRoot "build.ps1"), (Join-Path $PSScriptRoot "windows-env.ps1"))
 
+. (Join-Path $root "scripts\test-guard.ps1")
+$noBase = ""
+try { $env:HAETTY_TEST_TMP = Get-HaettyTestBase } catch { $noBase = "$_" }
+
 if ($DryRun) {
     "DRY RUN: nothing is built, started or sent."
     "checkout: $root"
     "results would go to $result ; logs to $logs"
     $problems = @()
+    "test folder: $(if ($noBase) { $problems += $noBase; 'REFUSED' } else { $env:HAETTY_TEST_TMP })"
     foreach ($i in $items) { if (-not (Test-Path (Join-Path $e2e $i.script))) { $problems += "missing script: $($i.script)" } }
     foreach ($f in $needed) { if (-not (Test-Path $f)) { $problems += "missing file: $f" } }
     $pe = @(Parse-All @((Get-ChildItem -Recurse -File -Filter *.ps1 (Join-Path $root "scripts")).FullName + (Get-ChildItem -File -Filter *.ps1 $PSScriptRoot).FullName))
@@ -140,6 +146,7 @@ if ($DryRun) {
 }
 
 if ($env:CLAUDECODE -or $env:CLAUDE_CODE_ENTRYPOINT) { Write-Host "windows-catchup.ps1: start it from a PowerShell window, not from Claude Code (it sends keys to the desktop and runs for a long time). -DryRun works anywhere."; exit 2 }
+if ($noBase) { Write-Host "windows-catchup.ps1: $noBase"; exit 1 }
 New-Item -ItemType Directory -Force $OutDir, $logs, $bin | Out-Null
 $plog = Join-Path $OutDir "progress.log"
 function Say([string]$m) { $l = "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') $m"; Write-Host $l; Add-Content $plog $l }
@@ -196,8 +203,6 @@ try {
     $head | ForEach-Object { Say $_ }
     $pe = @(Parse-All @((Get-ChildItem -File -Filter *.ps1 $e2e).FullName + (Join-Path $root "scripts\test-guard.ps1")))
     if ($pe.Count) { Say "parse errors: $($pe -join '; ')"; foreach ($k in @($rows.Keys)) { $rows[$k] = "NOT-RUN (a script does not parse)" }; return }
-    . (Join-Path $root "scripts\test-guard.ps1")
-    if (-not $env:HAETTY_TEST_TMP) { $env:HAETTY_TEST_TMP = Join-Path $env:PUBLIC "haetty-test" }
     New-Item -ItemType Directory -Force "$OutDir\profile\local", "$OutDir\profile\roaming" | Out-Null
     $env:LOCALAPPDATA = "$OutDir\profile\local"; $env:APPDATA = "$OutDir\profile\roaming"
     Get-ChildItem env: | Where-Object { $_.Name -match '^CLAUDE_CODE_|^CLAUDECODE$|^CLAUDE_.*SESSION|^HAETTY_SESSION_ID$|^HAETTY_RUN$|^HAETTY_HEAVY_SLOT$' } | ForEach-Object { Remove-Item "env:$($_.Name)" }

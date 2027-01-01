@@ -148,12 +148,42 @@ fn a_newer_signed_release_installs_and_switches_the_link() {
     assert_eq!(d.previous, "0.3.2-aaaaaaaaaaaa");
     assert_eq!(layout::active(&e.link).as_deref(), Some("0.4.0-0123456789ab"));
     assert!(e.opt.join("0.3.2-aaaaaaaaaaaa").join(layout::exe_name()).is_file(), "the old version stays");
-    assert_eq!(haetty_update::state::begin_start(&e.state, "0.4.0-0123456789ab"), haetty_update::state::Start::Watch);
+    assert_eq!(
+        haetty_update::state::begin_start(&e.state, "0.4.0-0123456789ab", None, 0, |_| false),
+        haetty_update::state::Start::Watch
+    );
     let seen: Vec<String> = srv.knobs.lock().unwrap().seen.iter().map(|s| s.0.clone()).collect();
     assert_eq!(
         seen,
         ["/r/manifest.json".to_string(), "/r/manifest.json.minisig".into(), format!("/r/{}", asset_file("0.4.0"))]
     );
+    done(e);
+}
+
+#[test]
+fn an_install_keeps_the_version_a_failed_start_goes_back_to() {
+    let srv = Server::start();
+    let e = env("upd-previous");
+    for v in ["0.3.3-bbbbbbbbbbbb", "0.3.4-cccccccccccc", "0.3.5-dddddddddddd"] {
+        let info = Installed { version: v, reference: "t", commit: "t", source: "t" };
+        std::thread::sleep(Duration::from_millis(1100));
+        layout::put_version(&e.opt, v, &[(layout::exe_name().into(), b"x".to_vec())], &info).unwrap();
+    }
+    layout::activate(&e.opt, &e.link, "0.3.5-dddddddddddd").unwrap();
+    let a = archive(COMMIT);
+    serve(&srv, &manifest("0.4.0", "0.3.0", &a, None, None), &a);
+    let h = https(&srv, Duration::from_secs(10));
+    let origin = Origin::of(&srv.url("/r"));
+    let Found::Newer(rel) = flow::check(&h, &origin, &current(), &keys()).unwrap() else { panic!("not newer") };
+    let files = flow::download(&h, &rel, &e.state, &mut |_, _| {}).unwrap();
+    let d = flow::install(&e.form, &rel, &files, &e.state, 1).unwrap();
+    assert_eq!(d.previous, "0.3.5-dddddddddddd");
+    let new = "0.4.0-0123456789ab";
+    let pending = std::fs::read_to_string(haetty_update::state::pending_path(&e.state)).unwrap();
+    let previous = pending.lines().find_map(|l| l.strip_prefix("previous=")).unwrap();
+    assert_eq!(previous, "0.3.2-aaaaaaaaaaaa");
+    assert_eq!(layout::activate(&e.opt, &e.link, previous), Ok(Some(new.into())), "{:?}", snapshot(&e));
+    assert_eq!(snapshot(&e).0, ["0.3.2-aaaaaaaaaaaa", "0.3.4-cccccccccccc", "0.3.5-dddddddddddd", new]);
     done(e);
 }
 

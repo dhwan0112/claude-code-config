@@ -64,6 +64,9 @@ windows-sys = { version = "0.59", features = [
 [dev-dependencies]
 haetty-testkit.workspace = true
 
+[target.'cfg(windows)'.dev-dependencies]
+windows-sys = { version = "0.59", features = ["Win32_Networking_WinSock"] }
+
 [features]
 default = ["ghostty"]
 ghostty = ["haetty-core/ghostty", "haetty-proto/ghostty", "haetty-daemon/ghostty", "haetty-cc/ghostty"]

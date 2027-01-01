@@ -737,23 +737,22 @@ mod tests {
         }
     }
 
-    fn code(src: &str) -> &str {
-        &src[..src.find("#[cfg(test)]").unwrap_or(src.len())]
-    }
+    use haetty_testkit::source::{product, product_of};
 
-    fn body<'a>(src: &'a str, start: &str) -> &'a str {
+    fn body(src: &str, start: &str) -> String {
+        let src = product(src);
         let i = src.find(start).unwrap_or_else(|| panic!("no {start}"));
-        let end = src[i..].find("\n}\n").map_or(src.len(), |j| i + j);
-        &src[i..end]
+        let end = src[i..].find("\n}\n").unwrap_or_else(|| panic!("no end of {start}"));
+        src[i..i + end].to_string()
     }
 
     #[test]
     fn every_path_out_of_this_machine_reads_the_daemon_through_the_observer() {
         let paths = [
-            ("mcp.rs", code(include_str!("mcp.rs"))),
-            ("wait.rs", code(include_str!("wait.rs"))),
-            ("hosts.rs", code(include_str!("hosts.rs"))),
-            ("hostview.rs", code(include_str!("hostview.rs"))),
+            ("mcp.rs", product(include_str!("mcp.rs"))),
+            ("wait.rs", product(include_str!("wait.rs"))),
+            ("hosts.rs", product(include_str!("hosts.rs"))),
+            ("hostview.rs", product(include_str!("hostview.rs"))),
             ("cli.rs events", body(include_str!("cli.rs"), "pub fn events(")),
             ("cli.rs observe_screen", body(include_str!("cli.rs"), "pub fn observe_screen(")),
         ];
@@ -765,7 +764,7 @@ mod tests {
                 );
             }
         }
-        assert!(code(include_str!("cli.rs")).contains("ObserverClient::connect(&ep, cmd)"));
+        assert!(product(include_str!("cli.rs")).contains("ObserverClient::connect(&ep, cmd)"));
 
         let local = ["cli.rs", "convos.rs", "coord.rs"];
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
@@ -775,8 +774,7 @@ mod tests {
             if !name.ends_with(".rs") {
                 continue;
             }
-            let src = std::fs::read_to_string(e.path()).unwrap();
-            if code(&src).contains("Role::Observe") {
+            if product_of(&e.path()).contains("Role::Observe") {
                 found.push(name);
             }
         }
@@ -797,8 +795,47 @@ mod tests {
         rest.split(['(', '<']).next()
     }
 
+    fn without_test_modules(src: &str) -> String {
+        let src = src.replace("\r\n", "\n");
+        let (mut code, mut lines) = (String::new(), src.lines().peekable());
+        while let Some(line) = lines.next() {
+            let of_tests = line == "#[cfg(test)]" || line.starts_with("#[cfg(all(test");
+            let module = lines.peek().is_some_and(|l| {
+                let l = l.strip_prefix("pub(crate) ").unwrap_or(l);
+                l.starts_with("mod ") && l.ends_with('{')
+            });
+            if of_tests && module {
+                assert!(lines.any(|l| l == "}"), "a test module without its closing brace");
+                continue;
+            }
+            code.push_str(line);
+            code.push('\n');
+        }
+        code
+    }
+
     #[test]
-    fn a_program_this_crate_starts_gets_no_console_window_or_has_a_reason_here() {
+    fn code_between_and_after_test_modules_is_read_and_so_is_a_file_with_windows_line_ends() {
+        let src =
+            "a\n#[cfg(test)]\nmod tests {\n    b\n}\nc\n#[cfg(all(test, windows))]\npub(crate) mod more {\n    d\n}\n\
+                   #[cfg(test)]\nmod e;\n";
+        assert_eq!(without_test_modules(src), "a\nc\n#[cfg(test)]\nmod e;\n");
+        assert_eq!(without_test_modules(&src.replace('\n', "\r\n")), without_test_modules(src));
+    }
+
+    fn sources(dir: &std::path::Path, found: &mut Vec<std::path::PathBuf>) {
+        for e in std::fs::read_dir(dir).unwrap().flatten() {
+            let path = e.path();
+            if path.is_dir() {
+                sources(&path, found);
+            } else if path.extension().is_some_and(|x| x == "rs") {
+                found.push(path);
+            }
+        }
+    }
+
+    #[test]
+    fn a_program_haetty_starts_gets_no_console_window_or_has_a_reason_here() {
         let not_hidden = [
             ("app.rs", "notify", "notify-send, Linux only"),
             ("coord.rs", "window_command", "haetty.exe, a program with a window of its own"),
@@ -814,26 +851,47 @@ mod tests {
             ("updater.rs", "start_with_my_arguments", "haetty.exe, a program with a window of its own"),
             ("updater.rs", "relaunch", "haetty.exe, a program with a window of its own"),
             ("updater.rs", "restart_after_close", "haetty.exe, a program with a window of its own"),
-            ("updater.rs", "old_daemon_note", "haetty.exe, a program with a window of its own, its output read"),
+            ("keychain/scan.rs", "scan", "keychain::scan::hidden gives it CREATE_NO_WINDOW"),
+            ("sudo/run.rs", "system_ssh", "keychain::scan::hidden gives it CREATE_NO_WINDOW"),
+            ("sudo/run.rs", "ssh", "a test's stand-in for ssh: the file is built for tests only"),
+            (
+                "sudo/run.rs",
+                "a_value_that_is_not_one_line_or_a_program_that_does_not_start_writes_nothing",
+                "a test: the program it names does not exist",
+            ),
+            (
+                "sudo/run.rs",
+                "a_native_program_receives_every_argument_as_it_was_built",
+                "a test: the test kit's echo program, on the test's own console",
+            ),
+            ("haetty-cc/proxy.rs", "main", "the real claude, on the console of the tab that called it"),
+            ("haetty-daemon/desktop/testx.rs", "start", "Xvfb, Linux only, for tests"),
+            ("haetty-daemon/desktop/testx.rs", "drop", "kill, Linux only, for tests"),
+            ("haetty-headless/shim.rs", "main", "a console program: its child gets the same console"),
+            ("haetty-proto/client.rs", "daemon_command", "start_daemon gives it DETACHED_PROCESS: no console at all"),
+            ("haetty-vtdiff/refs.rs", "new", "the reference helper of a development tool"),
         ];
-        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let crates = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
         let mut files = vec![];
-        for dir in [src.clone(), src.join("render")] {
-            for e in std::fs::read_dir(&dir).unwrap().flatten() {
-                if e.path().extension().is_some_and(|x| x == "rs") {
-                    let name = e.path().strip_prefix(&src).unwrap().to_string_lossy().replace('\\', "/");
-                    files.push((name, std::fs::read_to_string(e.path()).unwrap()));
-                }
+        for e in std::fs::read_dir(crates).unwrap().flatten() {
+            let (src, name) = (e.path().join("src"), e.file_name().to_string_lossy().into_owned());
+            if name == "haetty-testkit" || !src.is_dir() {
+                continue;
             }
+            let mut found = vec![];
+            sources(&src, &mut found);
+            for path in found {
+                let file = path.strip_prefix(&src).unwrap().to_string_lossy().replace('\\', "/");
+                let file = if name == "haetty-gui" { file } else { format!("{name}/{file}") };
+                files.push((file, std::fs::read_to_string(path).unwrap()));
+            }
+        }
+        for known in ["app.rs", "haetty-update/flow.rs", "haetty-cc/gitview.rs"] {
+            assert!(files.iter().any(|(f, _)| f == known), "{known} was not read");
         }
         let (mut named, mut shown) = (vec![], vec![]);
         for (file, text) in &files {
-            let text = text.replace("\r\n", "\n");
-            let production = ["\n#[cfg(test)]\nmod ", "\n#[cfg(test)]\npub(crate) mod "]
-                .iter()
-                .filter_map(|m| text.find(m))
-                .min()
-                .map_or(text.as_str(), |i| &text[..i]);
+            let production = without_test_modules(text);
             let lines: Vec<&str> = production.lines().collect();
             for (i, line) in lines.iter().enumerate() {
                 if !line.contains("Command::new(") || line.trim_start().starts_with("//") {
@@ -846,6 +904,7 @@ mod tests {
                 if body.contains("without_console_window(")
                     || body.contains("output_within(")
                     || body.contains("run_within(")
+                    || body.contains("creation_flags(CREATE_NO_WINDOW)")
                 {
                     continue;
                 }

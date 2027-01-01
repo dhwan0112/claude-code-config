@@ -64,17 +64,16 @@ pub fn connect(target: &Target) -> Result<Client, Failure> {
 }
 
 fn connect_as(target: &Target, role: Role) -> Result<Client, Failure> {
+    connect_as_within(target, role, ANSWER_WITHIN)
+}
+
+fn connect_as_within(target: &Target, role: Role, answer_within: Duration) -> Result<Client, Failure> {
     let addr = SocketAddr::from((target.addr, target.port));
     let tcp = TcpStream::connect_timeout(&addr, CONNECT_WITHIN).map_err(|e| Failure::NoAnswer(io_words(&e)))?;
     let _ = tcp.set_nodelay(true);
-    let _ = tcp.set_read_timeout(Some(ANSWER_WITHIN));
-    let control = tcp.try_clone().map_err(|e| Failure::NoAnswer(io_words(&e)))?;
-    let stream = Stream::tcp(tcp).map_err(|e| Failure::NoAnswer(io_words(&e)))?;
-    match Client::over(stream, role, "gui") {
-        Ok(client) => {
-            let _ = control.set_read_timeout(None);
-            Ok(client)
-        }
+    let _ = tcp.set_read_timeout(Some(answer_within));
+    match Client::over(Stream::tcp_shared(std::sync::Arc::new(tcp)), role, "gui") {
+        Ok(client) => Ok(client),
         Err(ConnectError::Refused(r)) => Err(Failure::Refused(r)),
         Err(ConnectError::Io(e)) => Err(Failure::NoAnswer(io_words(&e))),
         Err(other) => Err(Failure::NoAnswer(other.to_string())),
@@ -263,9 +262,11 @@ mod tests {
 
     #[test]
     fn nothing_listening_or_no_answer_is_no_answer() {
-        let (l, t) = listening();
-        drop(l);
-        assert!(matches!(connect(&t), Err(Failure::NoAnswer(_))));
+        let (taken, t) = listening();
+        let nobody = Target { addr: addr("127.0.0.2"), ..t };
+        let got = connect(&nobody).err();
+        assert!(matches!(got, Some(Failure::NoAnswer(_))), "{got:?}");
+        drop(taken);
         let (l, t) = listening();
         let started = std::time::Instant::now();
         let h = std::thread::spawn(move || {
@@ -474,6 +475,27 @@ mod tests {
         assert_eq!(connect(&t).err(), Some(Failure::Refused("not allowed".into())));
         h.join().unwrap();
         assert_eq!(*seen.lock().unwrap(), [Role::Control]);
+    }
+
+    #[test]
+    fn an_idle_tailnet_client_does_not_drop_after_the_handshake_limit() {
+        let (l, t) = listening();
+        let h = std::thread::spawn(move || {
+            let (mut s, _) = l.accept().unwrap();
+            let hello: haetty_proto::ClientMsg = haetty_proto::wire::read_msg(&mut s).unwrap();
+            assert!(matches!(hello, haetty_proto::ClientMsg::Hello { role: Role::Control, .. }));
+            haetty_proto::wire::write_msg(&mut s, &welcome()).unwrap();
+            std::thread::sleep(Duration::from_millis(350));
+            let msg: haetty_proto::ClientMsg = haetty_proto::wire::read_msg(&mut s).unwrap();
+            assert!(matches!(msg, haetty_proto::ClientMsg::ListSessions));
+            haetty_proto::wire::write_msg(&mut s, &haetty_proto::DaemonMsg::Sessions(vec![])).unwrap();
+        });
+        let c = connect_as_within(&t, Role::Control, Duration::from_millis(100)).expect("welcome");
+        std::thread::sleep(Duration::from_millis(250));
+        let sessions = c.list_sessions().expect("idle connection stays open past the handshake read limit");
+        assert!(sessions.is_empty());
+        drop(c);
+        h.join().unwrap();
     }
 
     #[test]

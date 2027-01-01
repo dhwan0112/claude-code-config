@@ -378,7 +378,7 @@ reads the known list from that commit. Contract: `docs/code/tools.md`, RULES #17
   a path in the real HOME, `~/.config`, `~/.local`, `~/.claude`, XDG dirs,
   `%APPDATA%`, `%LOCALAPPDATA%` is refused
   before anything is written. Bases: Linux `/tmp/…`; Windows
-  `%PUBLIC%\haetty-test` (the Windows temp folder is under `%LOCALAPPDATA%`).
+  `%SystemDrive%\haetty-test` (the Windows temp folder is under `%LOCALAPPDATA%`).
   Claude Code in tests: an isolated home in the run directory and a dummy
   key only.
 

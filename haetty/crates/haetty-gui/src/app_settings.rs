@@ -523,23 +523,37 @@ impl Win {
             last_check,
             warn: (!warn.is_empty()).then(|| warn.join(" · ")),
             tabs: self.tabs.len(),
-            note: u.note.clone(),
+            note: u.note_shown(),
             remains: self.update_remains.clone(),
+            daemon: self.update_daemon.clone(),
         }
     }
 
     pub(super) fn refresh_update_remains(&mut self) {
-        let Some(protocol) = self.updater.release.as_ref().map(|r| r.manifest.protocol) else {
-            self.update_remains = None;
-            return;
-        };
-        let live = if protocol == haetty_proto::wire::VERSION {
-            vec![]
-        } else {
+        let ours = haetty_proto::wire::VERSION;
+        let protocol = self.updater.release.as_ref().map(|r| r.manifest.protocol);
+        let asks = self.daemon_older.is_some() || protocol.is_some_and(|p| p != ours);
+        let listed = if asks { self.client.list_sessions().ok() } else { Some(vec![]) };
+        let live = listed.as_deref().unwrap_or_default();
+        let mine: Vec<&str> = self.tabs.iter().map(|t| t.session.id.as_str()).collect();
+        let listens = self.cfg.tailnet.mode != haetty_daemon::tailnet::Mode::Off;
+        self.update_remains = protocol.and_then(|p| crate::updater::still_running(p, &mine, live, listens));
+        self.update_daemon =
+            self.daemon_older.as_deref().map(|v| crate::updater::daemon_row(v, &mine, listed.as_deref(), listens));
+    }
+
+    pub(super) fn restart_plan(&self, update: bool) -> (std::time::Duration, Vec<u32>) {
+        let protocol = self.updater.release.as_ref().filter(|_| update).map(|r| r.manifest.protocol);
+        let live = if protocol == Some(haetty_proto::wire::VERSION) {
             self.client.list_sessions().unwrap_or_default()
+        } else {
+            vec![]
         };
         let mine: Vec<&str> = self.tabs.iter().map(|t| t.session.id.as_str()).collect();
-        self.update_remains = crate::updater::still_running(protocol, &mine, &live);
+        let listens = self.cfg.tailnet.mode != haetty_daemon::tailnet::Mode::Off;
+        let wait = crate::updater::restart_wait(protocol, &mine, &live, listens);
+        let ending = if wait.is_zero() { crate::updater::own_programs(&mine, &live) } else { vec![] };
+        (wait, ending)
     }
 
     fn update_effect(&mut self, cmd: UpdateCmd) {
@@ -565,15 +579,8 @@ impl Win {
                 self.restart_req = Some(previous);
             }
             UpdateCmd::RollBack => {
-                let r = match &self.updater.form {
-                    haetty_update::layout::Form::Versioned { opt, link, .. } => match self.updater.rollback_target() {
-                        Some(t) => haetty_update::layout::activate(opt, link, &t).map(|_| ()),
-                        None => Err("no version to go back to".into()),
-                    },
-                    haetty_update::layout::Form::Single { exe } => haetty_update::layout::rollback_single(exe),
-                    f => Err(f.refusal().unwrap_or_default()),
-                };
-                match r {
+                let target = self.updater.rollback_target();
+                match crate::updater::back_by_hand(&self.updater.form, target.as_deref()) {
                     Ok(()) => {
                         log::info!("update: rolled back by the person");
                         haetty_update::state::confirm(&crate::updater::dir());
@@ -590,12 +597,10 @@ impl Win {
     }
 
     pub(super) fn update_tick(&mut self, now: Instant) -> Option<Instant> {
-        if let Some(t) = self.updater.confirm_at {
-            if now >= t {
-                haetty_update::state::confirm(&crate::updater::dir());
-                log::info!("update: this version stayed up; kept");
-                self.updater.confirm_at = None;
-            }
+        if crate::updater::confirms_now(self.updater.confirm_at, now, self.quit.is_some()) {
+            haetty_update::state::confirm(&crate::updater::dir());
+            log::info!("update: this version stayed up; kept");
+            self.updater.confirm_at = None;
         }
         let allowed = self.cfg.update_check && crate::updater::may_check(&self.updater.form);
         if self.updater.due(now, allowed) == Some(true) {

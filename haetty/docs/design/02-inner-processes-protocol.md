@@ -78,6 +78,7 @@ Robustness rules (stage S4, 2026-11-06):
 
 | Crate | Responsibility |
 |---|---|
+| `haetty-startlock` | the one lock around a program's start, shared by `haetty-pty` and `haetty-testkit` (2027-01-01) |
 | `haetty-pty` | PTY / ConPTY |
 | `haetty-core` | VT engine thread, snapshots, input encoding (libghostty-vt behind FFI) |
 | `haetty-proto` | product name constants, paths, wire types (postcard), framing, local socket / named pipe transport, client for the session API |

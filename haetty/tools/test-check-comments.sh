@@ -82,5 +82,9 @@ judge 2 $'/* one\n   two */' c
 judge 0 $'char *s = "// /*"; char c = \'"\';' c
 judge 0 '#include <stdio.h>' c
 judge 0 'let s = 1;' txt
+mkdir -p "$HAETTY_RUN/plain/tools" && cp "$here/check-comments.sh" "$here/comments.awk" "$HAETTY_RUN/plain/tools/"
+GIT_CEILING_DIRECTORIES=$HAETTY_RUN bash "$HAETTY_RUN/plain/tools/check-comments.sh" < /dev/null > "$HAETTY_RUN/out" 2>&1
+rc=$?
+if [ $rc = 2 ]; then pass=$((pass + 1)); echo "PASS exit 2 outside a git repository"; else fail=$((fail + 1)); echo "FAIL exit $rc outside a git repository"; cat "$HAETTY_RUN/out"; fi
 echo "TOTAL check-comments: $pass passed, $fail failed"
 exit $((fail > 0))

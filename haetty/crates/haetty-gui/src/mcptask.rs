@@ -165,8 +165,7 @@ mod tests {
 
     #[test]
     fn the_task_path_builds_only_the_task_messages() {
-        let src = include_str!("mcptask.rs");
-        let code = &src[..src.find("#[cfg(test)]").unwrap()];
+        let code = haetty_testkit::source::product(include_str!("mcptask.rs"));
         for word in ["Role::", "ClientMsg", "RemoteHandle", "Origin", "StartHeld", "connect_or_spawn", "send_message"] {
             assert!(!code.contains(word), "mcptask.rs names {word}");
         }

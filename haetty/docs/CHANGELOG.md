@@ -48,6 +48,431 @@ the person 2026-12-26).
 - Protocol 41: a haetty with this and a daemon of another version refuse each other, as with every protocol
   change.
 
+## After 0.13.0, on `main`, not released: a slow first answer over the tailnet
+
+No protocol change, no screen. Record `docs/history/2027-01-01-tsway-read-limit.md`.
+- **The 3 s limit for a tailnet host's welcome can no longer cut the answer after it:** the first list of sessions has
+  its own 5 s. Found by reading the code and shown with a planted delay; nobody has reported a lost connection.
+
+## After 0.13.0, on `main`, not released: a remote host that stops answering holds the window less
+
+**Fixed: while a connected remote host did not answer, the window took no keys for seconds, again and again, with
+nothing done by the person** (seen in a real window; the cause found by reading). The sidebar's questions to every host
+waited for another question's answer, also with a local tab in front, and the log of a remote tab was asked for on the
+window's own thread. Both no longer wait. Opening a tab on such a host does not hold the window either: the tab says
+`HOST: opening the tab` until the host answers or 10 seconds are over. When haetty is closed in that time, the window
+closes at once and the process stays for up to 11 seconds, to close the session that the host was making. The Sessions
+screen and the diff view can still wait. Record `docs/history/2026-12-31-remote-no-stall.md`.
+
+## After 0.13.0, on `main`, not released: the old window after Restart now
+
+**Fixed: after "Restart now" the old window stayed on the screen, frozen, until its process ended**: about 10 seconds
+alone and then about 20 seconds beside the new window. It now goes at once. The new window comes as late as before,
+about 10 seconds later in the measured case, and nothing is shown until then. Every other way of closing haetty hides
+the window at once too. On Windows haetty also lets the new window come to the front, unless another program was used
+in the meantime. Seen in a real window before the fix; the fix itself is not yet seen in one. Record
+`docs/history/2027-01-01-close-hides-window.md`.
+
+## After 0.13.0, on `main`, not released: a remote connection's ssh is ended by its process, not its number
+
+**Fixed (Linux, macOS):** when a remote connection failed or was lost, haetty sent an end signal to the number of its ssh
+after that ssh had ended and been waited for. Another program could have that number by then. haetty now ends the
+process it holds, and does nothing when it has ended. Found by reading; no case of it is known.
+
+## After 0.13.0, on `main`, not released: "Add a server" waits for the shell's prompt (Linux)
+
+**Fixed (Linux):** "Add a server…" typed its command as soon as the tab was open. When zsh then showed its first-run
+screen (a home without a `.zshrc`, and `claude-integration` or `shell-integration` off, or a shell with arguments), that
+screen took the letters as its answers. haetty now waits until zsh, bash or fish is at its prompt. If zsh shows none
+within 5 seconds, nothing is typed and the status row shows the command for 15 seconds. Leave the first-run screen
+within the 5 seconds and the command is typed. Other shells, and Windows, are as before.
+
+**Known:** in a bash with `set enable-bracketed-paste off` in `.inputrc`, the command is typed 5 seconds later than
+before, since that bash never tells its prompt.
+
+## After 0.13.0, on `main`, not released: a long copy in a remote tab, and tabs of two hosts
+
+**Fixed: in a remote tab a selection longer than the screen was not copied** (found by reading): the rows beyond the
+screen were asked of this computer's daemon, which does not have that session. They now come from the tab's own host.
+Such a copy takes at most 30 seconds, and takes no rows from the host that it did not ask for. When nothing is copied
+(the host is not connected, the connection is lost, no answer in time, the host no longer has the rows), haetty says so
+and leaves the clipboard alone. When only some of the rows are left, in any tab, those are copied and haetty says that it
+is a part.
+
+**Fixed: two tabs whose hosts give the same session id were taken for one** (found by reading; it happens when one
+computer is open under two host names): a selection in the second tab was treated as the first one's, the tools read
+for one tab went to the other, and a click on a worker in the sidebar opened the first. The Connections screen also took
+an answer from another host when only the folder had the same name. Record `docs/history/2026-12-31-tab-by-host.md`.
+
+## After 0.13.0, on `main`, not released: the Git screen with `core.autocrlf=true`
+
+Git for Windows sets `core.autocrlf=true` unless you choose otherwise when you install it. With it:
+
+- **Fixed:** one hunk of a file with CRLF line ends can be staged. It was always refused with "CRLF in the file: stage
+  the whole file: Space", although git stores such a file with LF anyway. Where git would store the CRLF
+  (`core.autocrlf=false`), where the index holds CRLF, and where your `core.safecrlf=true` makes git refuse such a file, it
+  is still refused.
+- **Fixed:** a merge, a rebase or another git command that is refused shows git's reason. If git first warned about line
+  ends ("LF will be replaced by CRLF"), only that warning was shown.
+
+## After 0.13.0, on `main`, not released: a command that nobody can see ends without a message box (Windows)
+
+**Fixed, Windows release builds:** a haetty command without a console and with no output redirected shows what it has to
+say in a message box. In a scheduled task that runs whether you are logged on or not, or in a service, nobody can see or
+close that box, and the command never ended, not even after a success. It now ends there with its exit code, and the log
+file says so if `HAETTY_LOG_FILE` names one. A task that runs only when you are logged on still shows the box; redirect
+its output to a file to avoid it. Tested on a hidden window station, not with a real task or service.
+
+## After 0.13.0, on `main`, not released: an ssh that cannot ask ends with the reason (Windows)
+
+**Fixed, Windows:** `haetty task new`, `handoff` and `wait worker` with `--host`, started where no terminal is (a hook,
+an MCP server, Claude Code's tools, a brief through a pipe), waited for ever when `ssh` wanted a password, a passphrase
+or a yes to a new host key: it asked in a console nobody sees. Now `ssh` gets `BatchMode` there and ends, and haetty
+says what to do: a key in ssh-agent, the shell of a haetty tab, or `ssh HOST` once in a tab. The same for `remote
+install` with its input handed over and its output redirected. A jump host's `ssh` can still ask there, so the first
+`ssh` of each command ends after 60 seconds, and for `wait worker` when `--timeout` is over. In a tab `ssh` asks as
+before. If `SSH_ASKPASS` is set with `SSH_ASKPASS_REQUIRE=force`, or `prefer` and `DISPLAY`, your own dialog is still
+used. When `ssh` could not ask and there is no console and no output at all (a scheduled task), the command ends without a
+message box, and the log file says so if `HAETTY_LOG_FILE` names one.
+
+**Changed:** a host that only takes a password can be used with these commands from a tab only; without a terminal they
+waited for ever before. A remote link that stops at the host key says "the host key changed" when it did, and else "the
+host key is not the known one, or not known yet" (also on Linux; nothing else changes there). A changed key was named
+like an unknown one before.
+
+## After 0.13.0, on `main`, not released: a start that stops midway keeps the tab set
+
+**Fixed: a window whose start ended after some of its tabs came back with only those tabs, and the start after that
+had no copy of the others** (record `docs/history/2026-12-31-startup-tabset.md`). In 0.11.0, 0.12.2 and 0.13.0 too.
+No protocol change; the files of a tab set are as they were.
+- A window wrote the tab set `last` each time a tab opened, also while it restored the tabs of the run before. A
+  start that ended at the third of twelve tabs (a kill, a crash, the power) left three rows; the next start restored
+  three and copied those three over `previous`.
+- **Now a window writes nothing while its start runs.** The one save of a start is at its end; until then the files
+  hold the rows of the run before. After the start, every opened, closed, renamed or moved tab is saved as before.
+- **A tab that cannot open is kept**: a row whose folder is gone, whose program does not start or whose host is no
+  longer set up goes to the closed tabs (the first on top), and the hint place says `N tab(s) did not open: kept
+  under "Reopen a closed tab"`. Before, it was passed over with a line in the log and was gone after the next start.
+  A row passed over because its conversation is already open is not one of these. The list holds 20.
+- **A daemon lost while the tabs open changes no file**: no save, no row to the closed tabs; the next start has the
+  whole set of the run before. Before, the tabs that had opened were saved as the set.
+- **A daemon that stops answering while the tabs open**: the window saves nothing and says so in the hint place for
+  as long as that lasts; when the daemon answers again (asked every 10 s, and once when the window is closed) the
+  start ends then: the rows that did not open go to the closed tabs and the window saves from there on. The same
+  when the closed tabs cannot be written: no save until they can.
+- **Fixed: a session list that did not come at the start was read as "no sessions"** (in 0.11.0 to 0.13.0 too): a
+  running Claude Code tab could leave the set without a word and a shell tab could open twice. The window now asks
+  twice; without a list it opens nothing, changes no file, and ends as it does for a daemon that is lost, so the
+  next start has the whole set.
+- A tab whose session ended just before the window took it back is kept in the closed tabs; before, it was in no
+  list. The hint says `the first 20 kept` when more rows failed than the list holds.
+- A saved window that cannot start as a window of its own, whose tabs open in the first window, leaves the set only
+  after the first window has saved them.
+- After a start that was cut, the daemon still runs the sessions that start had opened; the next start gives each to
+  its row and opens the rest. Four kinds of row can then show a tab twice (a Claude Code row without a transcript,
+  a shell row whose conversation is not resumed, a row without a folder, a shell whose profile changes folder); the
+  record names them. One tab more, never a row less.
+- A window that is closed while its set could not be written yet comes back with all its tabs: the windows whose
+  tabs it had taken over are closed with it. A save that another process's row refuses is said once, not every
+  10 s.
+- `scripts/e2e/windows/startup-tabset.ps1`, new: ends a window, ends the daemon, halts the daemon and lets it go
+  on, each partway through a start; rows that cannot open; closed tabs that cannot be written, with the wait and
+  with a close of the window; a first session list that does not come. 24 checks pass; on `1732a6e9` 16 of the first 20 fail. The record has the runs.
+- A window that ends because its last tab was closed ends an unfinished start first, as a closed window does; a
+  window of the set whose tabs opened in the first window leaves the set only after a save that succeeded.
+- Known: when the daemon gives no session list at a start, the window closes after about 10 s with nothing on
+  screen; the reason is in the log. The next start has the whole set.
+- Not checked: Linux (the code is shared; no Linux run), a remote row, a saved window that does not start.
+
+## After 0.13.0, on `main`, not released: a word that is no program does not roll an update back
+
+**Fixed: a call like `haetty list --help` in the first 20 seconds after an update made the next start go back to the
+version before** (record `docs/history/2026-12-31-start-by-word.md`). No protocol change. The command line changes
+in three places, the first three points:
+- **Changed (Windows): a first word that is neither a subcommand nor a program opens no window.** `haetty lisst`
+  says `'lisst' is no haetty subcommand and no program of that name was found`, names a subcommand one or two
+  letters away, and ends with exit code 2. On Linux and macOS the window opens and closes as before.
+  The same for a whole path with a drive letter that leads to nothing (`haetty C:\tools\nosuch.exe`: `no program
+  named 'C:\tools\nosuch.exe' was found`), and for a relative path with a folder part (`.\tools\nosuch.cmd`,
+  `sub\nosuch`) when nothing is there under the folder the window is started in nor under your home folder, the two
+  folders the first tab can start in. A path on another machine, `\x.exe` and `C:x` open the window as before, and
+  a start that fails there is counted.
+- **Changed (Windows): a program given as a relative path with a folder part is looked for from the folder its tab
+  starts in.** It used to be looked for from the folder the daemon had been started in, whatever the tab's folder
+  was, so `haetty .\tools\x.cmd` worked or failed depending on where the daemon had been started.
+  **A start that only worked because the daemon's folder happened to hold the file no longer starts.** Cases to
+  know, all with a relative program:
+  - The first tab opens in your home folder when the window was not started from a terminal (`start-folder`
+    `auto`), and always with `start-folder = home`. The program is then looked for under the home folder, not
+    under the folder the window was started in: a shortcut's "Start in" folder, or, with `start-folder = home`,
+    the folder you typed `haetty .\tools\x.cmd` in. Give the whole path there. Such a start that fails is counted.
+  - A new tab of a window started with such a program looks for it again, from the active tab's folder (from the
+    home folder with `new-tab-folder = home`), and fails where the file is not under that folder.
+  - A `new-tab-program` given as a relative path is checked by the window in the window's own folder and started
+    by the daemon from the tab's folder, so the fall-back to the default shell can miss: the tab fails to start
+    where the window found the file, or the default shell opens where the tab's folder has the file.
+
+  A bare name (the search path) and a whole path are found as before; `\x.exe` and `C:x` are still tried from the
+  daemon's folder and drive.
+- **New: `haetty help [SUBCOMMAND]` and `haetty version`.** A program called `help` or `version` is run with
+  `haetty -- help`.
+- **Changed: a first word that begins with `-` and is no option is an error** (`unknown option -x`, exit code 2); it
+  used to be taken as a program's name.
+- **Changed: one window that ends in the ordinary way before an update is confirmed no longer rolls the update
+  back.** The first such end (the window closed, or the last tab's program ended with exit code 0, within 20 s) is
+  forgiven once for an update; after a second quick end the next start goes back.
+- A first word that is no subcommand is the program to run in the new window (`haetty [OPTIONS] [PROGRAM [ARGS...]]`),
+  and what follows it are that program's arguments. A mistyped subcommand, `haetty list --help`, or a subcommand that
+  only a newer version has is therefore a window start. No such program exists, the daemon answers `cannot start
+  "list": ...`, and the start ends with exit code 1. That start was counted as a failed start of the new version.
+- **Now a start that ends because the program named on this call's command line does not exist is taken back from
+  the count** (Windows). It is the caller's mistake and says nothing about the version. The rule is three facts,
+  narrow on purpose: this call named a program; the daemon answered that it could not start it; and the window, with
+  the same lookup the daemon uses and the search path it sent, finds no such program itself. The third fact is
+  there because the daemon gives that answer for every failure to start a tab's program (the console could not be
+  made, the folder is gone), and a new version that can open no tab at all must stay counted, also when it is
+  started as `haetty claude`.
+- Where the window cannot be sure, the start is counted as before: on Linux and macOS (the lookup there was not read),
+  for `\x.exe`, `C:x` and a path on another machine, for a relative path when one of the two folders has no drive
+  letter or is not there or the file is under one of them, for `claude` and `haetty` (the daemon looks in one more folder, which holds those
+  two), when the window has no search path of its own to send or that path has an entry that is no whole path (the
+  daemon looks from its own folder there; an empty entry, as in a path that ends with `;`, is passed over), and when
+  something of that name is there that is no plain file (a Store app's alias, a folder). A wrong guess on that side
+  costs one more rollback, never a version that cannot be left.
+- **Fixed: a new version that can open no tab was kept as good** (Windows; in 0.11.0 to 0.13.0 and on `main` too). A
+  window whose first tab failed ended only at its next wake, which with nothing else going on was the update's
+  20 s mark: it confirmed the update and then ended. Now the window ends in the same turn, and a window that is
+  ending confirms nothing, so the start stays counted and the next start goes back.
+- The line that joins the three facts has a test of its own; before, two of its arguments could be swapped with all
+  tests passing.
+- **What counts as before:** a first tab that fails with the default shell or with the program the config file names;
+  every other error of a start; and a named program that did start and ended at once, so that the window closed
+  within 20 seconds (`haetty true`; on Windows `haetty help`, because `help.exe` exists). That last case is not part
+  of this change.
+- A new version that cannot start a program which does exist is rolled back as before, however it is started.
+
+## After 0.13.0, on `main`, not released: no session left behind by a late answer
+
+**Fixed: a tab that could not be opened in 10 s could leave its session running with no tab** (record
+`docs/history/2026-12-31-late-created.md`). No protocol change.
+- A window waits 10 s for the daemon to make a session. A daemon that was slow or halted made it afterwards all the
+  same, and the answer was dropped: the session ran on in the daemon, in no window. In a window that opened six
+  tabs while its daemon was halted: six sessions for one tab before, one for one now.
+- Now the window remembers what it stopped waiting for and closes such a session when its answer comes. An answer
+  that comes just as the wait ends is taken as the answer.
+- Known: the 64 newest are remembered; a window that has ended before the answer comes closes nothing.
+
+## After 0.13.0, on `main`, not released: tailnet links that misbehave (waiting item 38)
+
+The person's answer of 2026-12-29 ("전부 승인", the coordinator's item 87: (a) to (c) as recommended; (d) stays as it
+is; (c) the person's item 98 of the same day, a protected change of the listener). No protocol change, no screen.
+Record `docs/history/2026-12-30-tailnet-link.md`.
+- **A daemon that welcomes the window and closes at once is no longer tried every second:** the waits grow 1, 2, 4,
+  8, 16, 30 s with each such drop, and start over after a link stayed up 10 s (or on Enter).
+- **A tailnet client that stops reading is closed:** when the daemon's writes to it stay blocked for 60 s, the
+  connection ends and its sessions run on for everyone else. Local clients and the ssh bridge are as before.
+- **Turning `tailnet-listen` down closes what it no longer allows:** `off` closes every open tailnet connection ("the
+  tailnet listener is off on this daemon"), `observe` closes Control connections and keeps Observe and View — also when
+  the listener is not ready (`tailscaled` unreachable or no bound address). Local connections are untouched. Like
+  `haetty tailnet deny`, this happens at the daemon's next re-read of its settings: up to 30 s after the file changes
+  for an open connection, and up to about 60 s for one that was being made at that moment (it is closed at the re-read
+  after). Once a live connection is refused, its further input is ignored at once and the socket is shut down within
+  5 s even if the client does not read. On Windows this also holds for a client that sends nothing more: closing a
+  socket does not wake a read that waits there, so the daemon cancels it (the 60 s write limit above gains the same).
+
+## After 0.13.0, on `main`, not released: the tailnet listener and `tailnet-setup` on Windows (stage WTN)
+
+No protocol change, no screen, no new crate in the binary. Records `docs/history/2026-12-18-windows-tailnet.md` and
+`docs/history/2026-12-29-windows-tailnet-run.md`.
+- **A Windows machine can be the remote side:** with `tailnet-listen` set its daemon asks the installed Tailscale over
+  the named pipe `\\.\pipe\ProtectedPrefix\Administrators\Tailscale\tailscaled` the same two questions as over the
+  Unix socket (`status`, `whois`) and applies the same admission rules (RULES #152, #153). It binds the tailnet
+  addresses `status` names; no token, password or file is read. A pipe that does not answer in 2 s, answers with an
+  error or closes is "not ready".
+- **`haetty remote tailnet-setup` on Windows:** shows a Task Scheduler task that starts `haetty daemon` at this user's
+  logon (no elevation, no password), on a bare Enter imports it with `schtasks /Create /XML` and starts it, then asks
+  the same device question as on Linux. `--uninstall` shows and, on Enter, deletes that task (Windows; on Linux it names
+  the two manual steps). The firewall and the Windows user are the person's steps, printed, never run.
+- A connection of an allowed node that sends no greeting is closed after 5 s on Windows too.
+- Known problems: tested with a fake tailscaled and a fake `schtasks` only; the real ones are the person's checks, listed
+  in the second record. A dev instance's task starts through `cmd.exe`, which may flash a console.
+
+## After 0.13.0, on `main`, not released: a remote tab whose program ended
+
+**Fixed: when a remote tab's program ended with exit code 255, Enter opened a shell on this computer in its place, so
+what you typed next ran here.** 255 is now an end like any other code: the tab stays with `[exited 255]`, or, when it is
+the window's only tab, the window closes. It does not say "connection lost", and Devices no longer calls that host lost.
+
+**Fixed: after a dropped connection came back, a remote tab whose program had already ended ran it again, a finished
+`git pull` included.** The tab now shows the last screen and the exit code, also when the program ended during the drop.
+A remote shell that was still running starts again only when the host no longer has its session, as before; a remote Pull
+or Fetch tab never does, and like a local one it is not kept in the tab set.
+
+**Fixed: a host that did not answer the question for its sessions within 5 seconds counted as a host without sessions**,
+so opening a saved remote tab, or Enter on a refused one, could start a second program beside the running one. The tab
+now says `HOST: no answer to the session list · Enter to retry`.
+
+**Known:** the script of `ssh-host.NAME.command` can still run a second time when it ends during a drop and its session
+is gone from the host's list before the connection is back (haetty opened a window on that host, or its daemon or the
+machine started again). Record `docs/history/2026-12-31-reconnect-host.md`.
+
+## After 0.13.0, on `main`, not released: commands that ask are answered on Windows
+
+**Fixed, Windows release builds:** `haetty remote install`, `haetty tailnet allow` and `deny` show their plan and take
+the Enter in the shell of a haetty tab; there they were always cancelled. Started from a PowerShell or cmd outside
+haetty, where the plan was not shown and no answer could be read, these and `haetty mcp install` refuse at once and
+say so; an Enter handed over through a pipe no longer agrees to a plan that had nowhere to appear (no output, or
+`> NUL`). A plan that goes to a file or a pipe is still agreed to that way, as on Linux. `haetty tailnet list` prints
+there. The tabs that haetty opens for itself ("Enter installs" on a host, a transfer tried again, a task on another
+host) show their output and take answers; they were empty. In a tab `ssh` can ask for a password for `haetty remote
+install`, `remote check`, `transfer --ask`, `task new`, `handoff` and `wait worker` with `--host`; it asked in a
+console nobody saw. `remote check` then waits for the answer; its limit of 30 seconds is only for a start without a
+terminal. An Enter typed before a question is not taken as its answer.
+
+Since when, read in the tags 0.11.0, 0.12.2 and 0.13.0: `remote install` to a Linux host and `mcp install` in all
+three, `tailnet allow` and `deny` since 0.13.0; older versions were not read. `mcp install` was answered in a tab's
+shell in all three.
+
+**Changed (Windows release builds, outside a tab and without an input):** these commands end with 2, also where they had
+nothing to ask: `tailnet allow NAME` for a name that is already allowed ended with 0. Without any console they end
+without a message box. `haetty transfer --ask` stops at a question that nobody can answer there (exit 3, nothing
+copied, no folder made); a transfer without a question runs as before.
+
+**Known problems (Windows):**
+- A password that `ssh` asks for in a shell outside haetty (`haetty transfer`, `haetty remote install` with an input
+  handed over) is read from the same console as that shell, which does not wait. Run it in a tab.
+- `haetty remote check` in a tab has no time limit any more: when the other side takes the connection and never
+  answers, it waits until you end it.
+- From a Windows PowerShell outside haetty, an Enter handed over through a pipe with `> $null` changes nothing, and no
+  reason is shown.
+- While the daemon is still another version than the window, or its console `haetty.exe` is missing, the tabs above
+  stay empty as before.
+- A release build has not been run with this yet; a debug build linked as a windowed program was.
+
+## After 0.13.0, on `main`, not released: Ctrl+C ends a program in a tab (Windows)
+
+**Fixed: in a cmd or PowerShell tab Ctrl+C did not end a running program** (`ping -t`, a build, a server). haetty's
+daemon was started with Windows' "ignore Ctrl+C" switched on, and every program of its tabs inherited that. In every
+version with a daemon (read in 0.11.0, 0.12.2 and 0.13.0). A program that reads the key itself, such as Claude Code or
+an editor, was not touched, and neither was Git Bash, which switches it off for what it starts.
+- Only tabs of a daemon started by the new version have the fix: a daemon that is running already keeps the old state,
+  and its tabs with it, until it ends.
+- cmd now asks "Terminate batch job (Y/N)?" after Ctrl+C in a batch file, as in any other terminal.
+- A program started with `start /b` in cmd still does not end with Ctrl+C: cmd itself switches it off for that program
+  (`start /?` says so).
+- Known: haetty has no key that sends Ctrl+Break to a tab.
+- Record `docs/history/2026-12-31-tab-ctrl-c.md`.
+
+## After 0.13.0, on `main`, not released: old versions are removed only when nothing runs them
+
+**Fixed: three gaps in how an update switches and removes version folders** (item 139, found by reading; in 0.13.0 and
+before). Installs with version folders only. Record `docs/history/2026-12-31-update-layout.md`.
+- **A version that still runs is no longer removed.** After several updates the clean-up could delete the folder of a
+  version whose daemon or window was still running: on Linux its new sessions then had no Claude Code integration, on
+  Windows part of the folder went and the rest still counted as an installed version. It now stays whole and goes with
+  a later update.
+- **Windows: a switch that fails leaves `current` on the version before.** `current` was removed before the new one was
+  in place, so a refused rename left none, and a second try in the same window was refused as well.
+- **The version a failed update goes back to is no longer removed** by the install that names it, nor by
+  `haetty install-layout prune` typed by hand.
+
+**Known problem, not changed:** when a switch fails on Windows and putting the old `current` back fails as well, there
+is no `current` (only `current.old.PID`) and haetty does not repair it. By hand, in the versions folder:
+`<version>\haetty.exe install-layout activate <version> --opt <versions folder>`.
+
+## After 0.13.0, on `main`, not released: a restored tab continues its agy conversation
+
+**New, with `programs = on`: a tab that comes back continues agy's conversation**, as a Claude Code tab does (the
+person 2026-12-31). It holds wherever a saved tab is opened again: the tabs restored at the start, after an update
+and after the window is started again, "Reopen a closed tab" and a tab set.
+- A tab whose program is `agy` starts as `agy ARGS --continue`: the arguments it was started with, without an earlier
+  `-c` or `--continue`, without `--new-project` and without its first
+  prompt (`-i`, `--prompt-interactive` and the word after it, unless that word starts with `-`), which is not sent
+  again. An agy started for one prompt (`-p`, `--print`,
+  `--prompt`) is started as it was.
+- A conversation you named yourself (`--conversation ID`, `-r ID`, `--resume ID`, with an id of letters, digits,
+  `-` and `_`) stays in the tab's arguments as you gave it, and nothing is added to it: the tab comes back on that
+  conversation, whether haetty saw agy in it or not.
+- With `programs = on` a tab whose program is `agy` is saved without `-c` and `--continue`, as a Claude Code tab is
+  saved without its own: haetty adds `--continue` again when it saw agy in the tab, and a tab in which it did not
+  starts agy without it. With `programs = off` the tab's arguments are saved as they are.
+- A shell tab in which agy ran gets the shell and the line `agy --continue` typed into it, with
+  `restore-claude = resume` (the default); `restore-claude = shell` opens the shell only. The line carries no other
+  argument, so a restore never brings back `--dangerously-skip-permissions` or a mode.
+- It applies only to a tab in which haetty saw agy running through agy's hooks when the tab was saved; the tabs are
+  saved when agy starts or ends in one. A tab in which another agent program (Codex, OpenCode) reported during the
+  same run is not continued: the hooks do not say which started which. With
+  `programs = off`, without the hook lines, for a tab on another machine and for an agy that had ended, a tab opens
+  as before.
+- Known limit: `--continue` is "the most recent conversation" in agy's own words, and its help does not say whether
+  that is the most recent in the folder or of all. Two agy tabs of one folder continue the same conversation. The
+  conversation's id is not used yet: it reaches the daemon in agy's hooks but not the window. Without the id two
+  more things cannot be told: a tab set saved while agy ran and opened while that agy is still open starts a second
+  agy on the same conversation (a Claude Code conversation that is already open is skipped), and an agy that a
+  script started in a shell tab and that still runs when the tab is saved is taken for yours, so the shell gets
+  `agy --continue`.
+- The tab set file has one more column after the width (`agy` or empty); an older haetty ignores it. The file's
+  first line, a `#` comment that names the columns, names the new one also with `programs = off`; readers skip it.
+- Not checked with a real agy: no session runs agy. The person's check is in `docs/person-checks.md`.
+
+## After 0.13.0, on `main`, not released: a saved tab keeps its program's own arguments
+
+**Fixed: a tab whose program is not Claude Code lost some of its arguments when it was saved**: `-c`, `--continue`,
+`-r WORD`, `--resume WORD` and `--resume=WORD`. A tab opened as `bash -c "..."` or `pwsh -c ...` came back from a tab
+set, from "Reopen a closed tab" or after a restart as `bash "..."`. These are Claude Code's requests to continue or
+resume a conversation; they were taken out of every program's arguments (since 2026-11-05, in every release) and are
+now taken out only when the tab's program is `claude`. A tab set saved before this keeps what it had lost.
+
+- What you will see: a tab opened as `bash -c "COMMAND"` or `pwsh -c COMMAND` now runs COMMAND again when it comes
+  back, as a tab of any other program runs its program again (`bash -lc` and `cmd /c` tabs already did). Before, the
+  command did not run: the shell got it without `-c`.
+- A tab on another machine with a POSIX shell is started there as `/bin/sh -c WORDS` and was saved without the `-c`
+  in the same way; when its session on that machine was gone and had to be made again, the shell got WORDS as a
+  file to run. Fixed by the same change.
+
+## After 0.13.0, on `main`, not released: an update is not rolled back by a second window or by an older daemon's refusal
+
+**Fixed: two ways in which an update rolled itself back although the new version was fine** (the person's request of
+2026-12-31; record `docs/history/2026-12-31-update-start-count.md`). No protocol change.
+- **A second start of the new version while its first window still runs** rolled back: the second window of a saved
+  set (since 0.13.0, which starts those windows itself), a tab moved to a new window, or haetty started once more
+  within 20 seconds. The first start is now counted with its process, and a start beside a running counted one is
+  neither counted nor rolled back.
+- **A start that the daemon of the version before refused** was counted as a failed one, so the next start went back.
+  That happened when the daemon was still running at the restart, kept by a session in another window, a session
+  without a window or `tailnet-listen` being on. That start is no longer counted. Its message names the version of the
+  daemon that still runs, what keeps it, that nothing was ended and when to start again.
+- **Restart now waits up to 30 seconds for the daemon** (it was 15). It does not wait for the daemon when the new
+  version speaks the same protocol and something else keeps the daemon; it then waits up to 15 seconds for this
+  window's own programs to end, the new window uses that daemon, and the Updates group shows a **Daemon** row with the
+  build the daemon still is and what keeps it. The Updates group's **Still running** row and the first press of
+  Restart now also name `tailnet-listen` when it is on: the daemon does not exit by itself then.
+- A new version that really cannot start is rolled back as before: at the next start after its counted start has ended
+  unconfirmed, already while its error message is still open, and two minutes after a first start that never came up
+  and never ended.
+- **A rollback that fails is told** (found by reading; it was silent), after "Restart now" and at the start of a new
+  version that did not stay up: the reason goes to the log, and the note in the settings panel says that it failed and
+  which row below it goes back by hand, without a path of this computer. The note's label is now "Last update"; it was
+  "Rolled back", also when the rollback had failed. A failed rollback by hand no longer shows a path either, and a single
+  executable rolled back by hand is not put back once more when that version ends at its start. Record
+  `docs/history/2026-12-31-rollback-failure.md`.
+- This reaches you when the new version has this change, also from 0.11.0. For an update to 0.13.0 or older, the README's
+  "Updating from 0.11.0, 0.12.x or 0.13.0" has the order by hand.
+
+**Known problems, not changed:**
+- A first start that ends within 20 seconds for another reason still counts as a failed one, and the start after it
+  rolls back: a command line with a word that is no subcommand (it is a window start that ends at once), or the only
+  window closed by the person within 20 seconds. Neither does harm when it comes after a first window of the new
+  version that still runs.
+- A new version that hangs at its start (a daemon that never answers; its window stays empty): starts in the two minutes
+  after the first one wait in the same way; a start after that rolls back. Before this change the second start rolled
+  back at once.
+- With `tailnet-listen` on, an update to another protocol cannot start until the setting is `off`; haetty says so and
+  does not change it.
+
+**Windows: checked** by unit tests in test installs. **Linux: not compiled, not run.** An update between two real
+versions was not seen.
+
 ## After 0.13.0, on `main`, not released: Backspace inside a Hangul syllable (Windows)
 
 **Fixed: a key the IME took was also sent to the program** (the person's report of 2026-12-29: "백스페이스도 조금 이상함
@@ -108,7 +533,7 @@ after an install, the UTF-8 line in a process with no console, and a cmd host se
 
 ## After 0.13.0, on `main`, not released: dispatch marks are not lost without a word
 
-**Fixed: `haetty dispatch` no longer drops its marks silently** (waiting item 105, the person 2026-12-29). When the
+**Fixed: `haetty dispatch` no longer drops its marks silently** (the coordinator's item 105 of 2026-12-29). When the
 state file `dispatch.json` could not be written (its lock busy for 3 s, or a write error), the run's "started" marks
 were dropped and the exit code did not say so. It now prints `haetty dispatch: the dispatch marks were not saved: …`
 on standard error and exits 1. A script sees the same standard output as before; only the exit code and that line
@@ -132,9 +557,9 @@ anything. A claude whose arguments start with haetty's own `--settings` file is 
 first report: no line (before, the line showed for a moment at every start). A command the proxy leaves without
 haetty's settings on purpose (`remote-control`, `mcp`, `update`, `-p` and the rest of the proxy's list) gets the dim
 note "claude <command>: haetty's integration is left out for this command" and keeps a shell tab's look, instead of a
-cause about `PATH` that was wrong for it. A tab made without the integration on purpose ("Add a server"'s shell, the Git
-and Hosts screens' command tabs) says nothing about a claude in it (the person's item 108). Any other claude keeps the
-three lines. The command line is read on Linux; on Windows, where the proxy stays the parent of what it starts and the
+cause about `PATH` that was wrong for it. A tab made without the integration on purpose (the Connections, Git
+and Hosts screens' command tabs) says nothing about a claude in it (the person's item 108); the shell that "Add a
+server" opens is not one of them but an ordinary shell tab. Any other claude keeps the three lines. The command line is read on Linux; on Windows, where the proxy stays the parent of what it starts and the
 window never looks under it, only a claude outside the proxy is seen, so integrated and bare ones get no line there.
 
 ## After 0.13.0, on `main`, not released: the window names an ignored config line; `on` and `off` for booleans

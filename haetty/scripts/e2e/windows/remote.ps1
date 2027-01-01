@@ -377,6 +377,32 @@ function Invoke-WindowHalf {
         if (Select-String -LiteralPath $logs -Pattern $script:Passphrase -SimpleMatch -Quiet -ErrorAction SilentlyContinue) { Bad "window: logged" "the answer is in a log" } else { Ok "window: the answer is in no log" }
         if (Select-String -LiteralPath "$W\gui.log" -Pattern "Enter passphrase" -SimpleMatch -Quiet -ErrorAction SilentlyContinue) { Bad "window: logged" "the question is in the log" } else { Ok "window: ssh's question is in no log" }
 
+        $r0 = @(Remote-Sessions).Count
+        Host-Tab "test-w"
+        [void](Wait-Until { @(Remote-Sessions).Count -gt $r0 } 40000)
+        $rx = Remote-Newest; $ready = Remote-Shows $rx ">"
+        $l0 = (@(Sessions).id | Sort-Object) -join " "; $r1 = @(Remote-Sessions).Count
+        $dropped = Log-Count 'the connection dropped'; $again = Log-Count 'hosts: tab \d+ reconnected'; $lost = Log-Count 'remote test-w: connection lost'
+        Send-Text "exit 255"; Keys "{ENTER}"
+        $ended = Wait-Until { @(Remote-Sessions | Where-Object { $_.id -eq $rx -and $_.state -eq "running" }).Count -eq 0 } 15000
+        Start-Sleep 1
+        if ($ready -and $ended -and (Log-Count 'the connection dropped') -eq $dropped -and (Log-Count 'remote test-w: connection lost') -eq $lost) { Ok "window: exit 255 in a remote tab is an end like any other, not a lost connection" } else { Bad "window: exit 255" "ready $ready, ended $ended; $(Log-Lines 'dropped|connection lost')" }
+        Snap "exit-255"
+        Keys "{ENTER}"; Start-Sleep 3
+        $l2 = (@(Sessions).id | Sort-Object) -join " "
+        if ($l2 -eq $l0 -and (Log-Count 'hosts: tab \d+ reconnected') -eq $again) { Ok "window: Enter after it starts no program in the local daemon" } else { Bad "window: started here" "$l0 -> $l2; $(Log-Lines 'reconnected')" }
+        if (@(Remote-Sessions).Count -le $r1) { Ok "window: nor a new one on the host" } else { Bad "window: started there" "$r1 -> $(@(Remote-Sessions).Count)" }
+        $r2 = @(Remote-Sessions).Count; $up = & $nWin; $kept = Log-Count 'which ended \(Some\(255\)\); it is not started again'; $anew = Log-Count 'it starts again as session'
+        Stop-TestSshdListener $S
+        [void](Stop-TestSshdConnection $S)
+        [void](Wait-Until { (Log-Count 'remote test-w: connection lost') -gt $lost } 20000)
+        if (-not (Start-TestSshdListener $S)) { throw "port $($S.Port) was taken" }
+        $back = Wait-Until { (& $nWin) -gt $up } 75000
+        Start-Sleep 2
+        if ($back -and (Log-Count 'which ended \(Some\(255\)\); it is not started again') -gt $kept) { Ok "window: after a real drop the ended tab is back with its exit code" } else { Bad "window: ended after a drop" "back $back; $(Log-Lines 'remote test-w: tab')" }
+        if ($back -and @(Remote-Sessions).Count -eq $r2 -and (Log-Count 'it starts again as session') -eq $anew) { Ok "window: and its program did not run again ($r2 sessions there)" } else { Bad "window: ran again" "$r2 -> $(@(Remote-Sessions).Count); $(Log-Lines 'starts again')" }
+        Snap "exit-255-after-drop"
+
         $l1 = @(Sessions).Count; $plain = Log-Count 'hosts: a connection in a new tab'
         Host-Tab "test-n"
         if (Wait-Until { (Log-Count 'hosts: a connection in a new tab') -gt $plain -and @(Sessions).Count -gt $l1 } 15000) {

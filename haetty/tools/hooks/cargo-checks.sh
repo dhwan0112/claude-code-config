@@ -29,8 +29,11 @@ case "${1:-}" in
     fi
     ;;
   push)
-    export HAETTY_TEST_TMP=${HAETTY_TEST_TMP:-${HAETTY_TEST_BASE:-/tmp/haetty-test}}
-    mkdir -p "$HAETTY_TEST_TMP"
+    case "$(uname -s)" in
+      MINGW* | MSYS*) [ -n "${HAETTY_TEST_TMP:-}" ] || unset HAETTY_TEST_TMP ;;
+      *) export HAETTY_TEST_TMP=${HAETTY_TEST_TMP:-${HAETTY_TEST_BASE:-/tmp/haetty-test}} ;;
+    esac
+    [ -z "${HAETTY_TEST_TMP:-}" ] || mkdir -p "$HAETTY_TEST_TMP"
     echo "== pre-push: cargo build --workspace --all-targets"
     if ! out=$(cargo build --workspace --all-targets 2>&1); then
       printf '%s\n' "$out" | grep -E '^error' -A8 | head -80

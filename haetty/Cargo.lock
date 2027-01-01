@@ -853,6 +853,7 @@ name = "haetty-pty"
 version = "0.13.0"
 dependencies = [
  "conpty-bin-vendored",
+ "haetty-startlock",
  "haetty-testkit",
  "libc",
  "log",
@@ -861,8 +862,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "haetty-startlock"
+version = "0.13.0"
+
+[[package]]
 name = "haetty-testkit"
 version = "0.13.0"
+dependencies = [
+ "haetty-startlock",
+]
 
 [[package]]
 name = "haetty-update"

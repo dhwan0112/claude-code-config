@@ -97,6 +97,7 @@ pub struct UpdateView {
     pub tabs: usize,
     pub note: Option<String>,
     pub remains: Option<String>,
+    pub daemon: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -114,6 +115,7 @@ pub enum Up {
     LastCheck,
     Note,
     Remains,
+    Daemon,
 }
 
 #[derive(Clone, Copy)]
@@ -561,6 +563,9 @@ impl SettingsPanel {
         let mut items: Vec<Item> = v.into_iter().map(Item::Update).collect();
         items.extend(SETTINGS.iter().filter(|s| s.panel && s.group == Group::Updates).map(Item::Setting));
         items.extend([Item::Update(Up::CheckNow), Item::Update(Up::LastCheck)]);
+        if u.daemon.is_some() {
+            items.push(Item::Update(Up::Daemon));
+        }
         items
     }
 
@@ -1215,9 +1220,10 @@ impl SettingsPanel {
                     let v = &self.update;
                     let (label, value): (String, String) = match u {
                         Up::Current => ("Version".into(), v.current.clone()),
-                        Up::Note => ("Rolled back".into(), v.note.clone().unwrap_or_default()),
+                        Up::Note => ("Last update".into(), v.note.clone().unwrap_or_default()),
                         Up::Latest => ("New version".into(), v.latest.clone().unwrap_or_default()),
                         Up::Remains => ("Still running".into(), v.remains.clone().unwrap_or_default()),
+                        Up::Daemon => ("Daemon".into(), v.daemon.clone().unwrap_or_default()),
                         Up::Blocked => ("Can't install here".into(), v.blocked.clone().unwrap_or_default()),
                         Up::Notes => (
                             "What's new".into(),
@@ -1239,8 +1245,10 @@ impl SettingsPanel {
                     };
                     let x = put(&mut grid[y], l.x0, &fit(&label, right.saturating_sub(l.x0 + 1)), fg, rbg, on);
                     let vx = (l.x0 + l.lw).max(x + 2);
-                    let dim_value =
-                        matches!(u, Up::Blocked | Up::Notes | Up::Later | Up::Note | Up::LastCheck | Up::Remains);
+                    let dim_value = matches!(
+                        u,
+                        Up::Blocked | Up::Notes | Up::Later | Up::Note | Up::LastCheck | Up::Remains | Up::Daemon
+                    );
                     let mut end = put(
                         &mut grid[y],
                         vx,
@@ -1411,6 +1419,7 @@ impl SettingsPanel {
                 Up::Restart => "Saves the tabs, ends this window and its sessions, starts the new version.".into(),
                 Up::RollBack => "Points haetty at the version before; then the same restart as Restart now.".into(),
                 Up::CheckNow => "Asks the release server once (only haetty's version is sent).".into(),
+                Up::Daemon => "This version's own daemon starts once that one has exited, 10 s after its last window and session are closed; haetty ends none of them.".into(),
                 Up::Remains => "The new version starts once this daemon has ended: close those first, or choose Later; haetty ends none of them.".into(),
                 _ => "Updates: one request a day, signed releases only (README, \"Updates\").".into(),
             },
@@ -1685,6 +1694,29 @@ mod tests {
         p.sel = p.items().iter().position(|i| *i == Item::Update(u)).unwrap();
     }
 
+    fn panel_text(p: &mut SettingsPanel, cols: usize) -> String {
+        let g = Greys::from(Rgb { r: 200, g: 200, b: 200 }, Rgb { r: 20, g: 20, b: 20 });
+        let mut grid = vec![vec![Cell::default(); cols]; 30];
+        p.draw(&mut grid, g, &mut fake());
+        grid.iter().map(|r| r.iter().map(|c| c.text.as_str()).collect::<String>() + "\n").collect()
+    }
+
+    #[test]
+    fn the_note_of_a_failed_rollback_does_not_say_that_it_rolled_back() {
+        let mut p = update_panel(None);
+        let mut v = p.update.clone();
+        v.note =
+            Some("the rollback failed: use the \"Roll back to\" row below; the new version did not stay up".into());
+        v.rollback = Some("0.4.0-aaaaaaaaaaaa".into());
+        p.set_update(v);
+        let shown = panel_text(&mut p, 120);
+        let at = |what: &str| shown.lines().position(|l| l.contains(what)).unwrap_or_else(|| panic!("{what}: {shown}"));
+        let line = shown.lines().nth(at("the rollback failed")).unwrap();
+        assert!(line.contains("Last update") && !line.contains("Rolled back"), "{line}");
+        assert!(line.contains("use the \"Roll back to\" row below"), "{line}");
+        assert!(at("Roll back to 0.4.0-aaaaaaaaaaaa") > at("the rollback failed"), "the row is below: {shown}");
+    }
+
     #[test]
     fn updates_come_first_and_restart_takes_two_presses() {
         let mut src = fake();
@@ -1715,6 +1747,19 @@ mod tests {
         assert_eq!(p.key("enter", false, None, &mut src), Effect::None);
         assert_eq!(p.selected(), Some(Item::Update(Up::Later)), "the safe choice is selected");
         assert_eq!(p.key("enter", false, None, &mut src), Effect::Update(UpdateCmd::Later), "Enter now means Later");
+    }
+
+    #[test]
+    fn a_daemon_of_another_build_is_the_last_row_and_moves_no_other() {
+        assert!(!update_panel(None).items().contains(&Item::Update(Up::Daemon)));
+        let mut p = update_panel(None);
+        let mut v = p.update.clone();
+        v.daemon = Some("still the build of 0.4.0-aaaaaaaaaaaa; kept by 1 session(s) in other windows".into());
+        p.set_update(v);
+        let before = update_panel(None).items();
+        let items = p.items();
+        assert!(items[..before.len()] == before[..], "the rows above keep their places");
+        assert!(items[before.len()..] == [Item::Update(Up::Daemon)]);
     }
 
     fn remains_panel(ready: bool) -> SettingsPanel {

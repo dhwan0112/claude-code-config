@@ -45,6 +45,7 @@ pub struct Config {
 }
 
 pub const HEALTH_EVERY: Duration = health::EVERY;
+pub const CANNOT_START: &str = "cannot start ";
 
 impl Config {
     pub fn default_for_user() -> io::Result<Config> {
@@ -166,6 +167,8 @@ struct Latency {
 
 const LATENCY_BUDGET: Duration = Duration::from_millis(16);
 const KEY_WINDOW: Duration = Duration::from_secs(2);
+const TAILNET_WRITE_WITHIN: Duration = Duration::from_secs(60);
+const TAILNET_WRITE_VAR: &str = "HAETTY_TEST_TAILNET_WRITE_MS";
 const MAX_SAMPLES: usize = 20_000;
 const SUMMARY_EVERY: Duration = Duration::from_secs(600);
 
@@ -504,6 +507,9 @@ fn client_reader(id: ClientId, mut s: Stream, tx: Sender<Ev>, mut door: Option<t
         return;
     }
     let Ok(mut w) = s.try_clone() else { return };
+    if matches!(via, Via::Tailnet { .. }) {
+        let _ = w.set_write_timeout(Some(tailnet_write_within()));
+    }
     if write_msg(&mut w, &DaemonMsg::Welcome { version: VERSION, daemon_pid: std::process::id() }).is_err() {
         return;
     }
@@ -525,6 +531,7 @@ fn client_reader(id: ClientId, mut s: Stream, tx: Sender<Ev>, mut door: Option<t
     }
     loop {
         match read_msg::<ClientMsg>(&mut s) {
+            Ok(_) if door.as_ref().is_some_and(tailnet::Door::was_refused) => {}
             Ok(m) => {
                 if tx.send(Ev::Msg(id, m)).is_err() {
                     return;
@@ -536,6 +543,13 @@ fn client_reader(id: ClientId, mut s: Stream, tx: Sender<Ev>, mut door: Option<t
             }
         }
     }
+}
+
+fn tailnet_write_within() -> Duration {
+    tailnet::test_var(TAILNET_WRITE_VAR)
+        .and_then(|v| v.trim().parse::<u64>().ok())
+        .filter(|ms| *ms > 0)
+        .map_or(TAILNET_WRITE_WITHIN, Duration::from_millis)
 }
 
 fn process_folder(pid: u32) -> Option<String> {
@@ -1746,7 +1760,7 @@ impl Daemon {
                     let _ = std::fs::remove_file(p);
                 }
                 self.event("error", id, &[("what", "create failed"), ("program", &spec.program)]);
-                Err(format!("cannot start {:?}: {e}", spec.program))
+                Err(format!("{CANNOT_START}{:?}: {e}", spec.program))
             }
         }
     }

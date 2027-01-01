@@ -118,6 +118,20 @@ fn last_counter(snap: &haetty_core::Snapshot) -> u32 {
         .unwrap_or(0)
 }
 
+fn last_whole_number(text: &str) -> Option<u32> {
+    let (whole, _) = text.rsplit_once('\n')?;
+    whole.lines().next_back()?.trim().parse().ok()
+}
+
+#[test]
+fn a_progress_line_still_being_written_is_not_read() {
+    for (text, want) in
+        [("", None), ("12", None), ("12\n", Some(12)), ("12\n1", Some(12)), ("12\r\n13\r\n", Some(13)), ("12\r", None)]
+    {
+        assert_eq!(last_whole_number(text), want, "{text:?}");
+    }
+}
+
 #[test]
 fn session_survives_a_dead_client_and_reattaches_with_continuing_seq() {
     let dir = tmp("reattach");
@@ -127,8 +141,8 @@ fn session_survives_a_dead_client_and_reattaches_with_continuing_seq() {
     let at = progress.display().to_string();
     let id = c
         .create(spec(&os(
-            "i=0; while [ $i -lt 2000 ]; do echo line$i; echo $i > '@PROGRESS@'; i=$((i+1)); sleep 0.01; done; sleep 30",
-            "for ($i = 0; $i -lt 2000; $i++) { \"line$i\"; Set-Content -Path '@PROGRESS@' -Value $i; \
+            "i=0; while [ $i -lt 2000 ]; do echo line$i; echo $i >> '@PROGRESS@'; i=$((i+1)); sleep 0.01; done; sleep 30",
+            "for ($i = 0; $i -lt 2000; $i++) { \"line$i\"; [IO.File]::AppendAllText('@PROGRESS@', \"$i`n\"); \
              Start-Sleep -Milliseconds 10 }; Start-Sleep 30",
         )
         .replace("@PROGRESS@", &at)))
@@ -139,10 +153,9 @@ fn session_survives_a_dead_client_and_reattaches_with_continuing_seq() {
     c.disconnect();
     drop(s);
     drop(c);
-    let reached = |p: &std::path::Path| std::fs::read_to_string(p).ok().and_then(|t| t.trim().parse::<u32>().ok());
     let went_on =
         haetty_testkit::wait_for("the program to go on with no client attached", Duration::from_secs(60), || {
-            reached(&progress).filter(|n| *n > n1 + 60)
+            std::fs::read_to_string(&progress).ok().and_then(|t| last_whole_number(&t)).filter(|n| *n > n1 + 60)
         });
     let c2 = Client::connect(&ep, Role::Control, "gui-2").unwrap();
     let list = c2.list_sessions().unwrap();
@@ -951,5 +964,27 @@ fn corrections_reach_the_claude_state_an_edit_is_found_by_its_id_and_a_named_che
     let text = std::fs::read_to_string(dir.join("state").join("events.log")).unwrap();
     assert!(!text.contains("FAIL tools/check-exec.sh: 1 file"), "the failure's text is not logged");
     ctl.close(&id).unwrap();
+    haetty_testkit::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_program_that_does_not_exist_is_answered_with_the_text_the_window_knows() {
+    let dir = tmp("no-program");
+    let (ep, daemon) = start(&dir, Duration::from_secs(1));
+    let gui = Client::connect(&ep, Role::Control, "gui").unwrap();
+    let mut by_path = sleeping();
+    by_path.program = dir.join("no-such-program").to_string_lossy().into_owned();
+    by_path.args = vec![];
+    let mut by_name = sleeping();
+    by_name.program = "haetty-no-such-program-on-the-path".into();
+    by_name.args = vec!["--help".into()];
+    for spec in [by_path, by_name] {
+        let program = spec.program.clone();
+        let err = gui.create(spec).unwrap_err().to_string();
+        assert!(err.starts_with(haetty_daemon::CANNOT_START), "{program}: {err}");
+    }
+    assert!(gui.list_sessions().unwrap().is_empty(), "nothing is left of the two");
+    drop(gui);
+    daemon.join().unwrap().unwrap();
     haetty_testkit::remove_dir_all(&dir);
 }

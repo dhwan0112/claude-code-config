@@ -2,7 +2,7 @@
 
 PowerShell end-to-end tests that run on the Windows PC. Common facts, unless a section says otherwise:
 
-- Set `$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"` first; every script writes only in its run directory (`test-guard.ps1`) and uses a dev instance with its own pipe, state, config and log.
+- Set `$env:HAETTY_TEST_TMP = "$env:SystemDrive\haetty-test"` first; every script writes only in its run directory (`test-guard.ps1`) and uses a dev instance with its own pipe, state, config and log.
 - Scripts that set `HAETTY_E2E_QUIET=1` post their keys on a desktop of their own (`quiet.ps1`) and run while the PC is in use. The other window scripts type with SendInput, so they need a desktop with no input for 120 s (else SKIP, exit 77) and stop for good (window and daemon closed, exit 2) when the haetty window loses the foreground or somebody else uses the computer. Keep the haetty window in front while they run.
 - Exit code: the number of failed checks; 77 the desktop was in use (SKIP); 2 stopped; 3 refused before running (scripts that guard their PATH).
 - The installed `claude` is never started; the fake `claude.exe` of `kit.ps1` stands in. Daemons and windows are stopped by PID, never by name.
@@ -13,7 +13,7 @@ PowerShell end-to-end tests that run on the Windows PC. Common facts, unless a s
 `haetty bridge` through a real sshd on Windows: the test sshd of `sshd.ps1` (Git for Windows' MSYS sshd.exe, run by the current user on 127.0.0.1, never as a service) and its two clients, Windows' own ssh.exe and Git's. No window, no key. Run from the toolchain's environment (`tools\windows-env.ps1`; cargo builds the test).
 
 ```text
-$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"
+$env:HAETTY_TEST_TMP = "$env:SystemDrive\haetty-test"
 pwsh -NoProfile -File scripts\e2e\windows\bridge.ps1 [-GitRoot <Git for Windows>]
 ```
 
@@ -30,7 +30,7 @@ pwsh -NoProfile -File scripts\e2e\windows\bridge.ps1 [-GitRoot <Git for Windows>
 The Connections screen end to end (Linux `connections.sh`; stage P5).
 
 ```text
-$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File connections.ps1 -Exe C:\...\haetty.exe [-NoWindow]
+$env:HAETTY_TEST_TMP = "$env:SystemDrive\haetty-test"; pwsh -File connections.ps1 -Exe C:\...\haetty.exe [-NoWindow]
 ```
 
 - `-NoWindow` runs only what comes before the window (the made-up configuration, `haetty mcp install --print`): no window, no keys, no daemon. The window is on the script's own desktop.
@@ -46,7 +46,7 @@ $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File connections.ps1 -Ex
 The coordinator's commands end to end (Linux `coordinator.sh`; stage P2b).
 
 ```text
-$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File coordinator.ps1 -Exe C:\...\haetty.exe
+$env:HAETTY_TEST_TMP = "$env:SystemDrive\haetty-test"; pwsh -File coordinator.ps1 -Exe C:\...\haetty.exe
 ```
 
 - `haetty-headless.exe` must be beside haetty.exe (the proxy folder needs it).
@@ -77,7 +77,7 @@ What a killed daemon leaves of its shell tabs (counterpart of `scripts/e2e/daemo
 2. Every tab starts one background program after the other (300 each) and the daemon is ended in the middle: none of those programs and no console host may run 8 s later. A build without the job of haetty-pty's Windows backend fails here: the closing console misses a program that is just starting.
 
 ```text
-$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"
+$env:HAETTY_TEST_TMP = "$env:SystemDrive\haetty-test"
 pwsh -NoProfile -File scripts\e2e\windows\daemon-kill-shells.ps1 -Exe <release haetty.exe, haetty-headless.exe beside it>
 ```
 
@@ -89,7 +89,7 @@ pwsh -NoProfile -File scripts\e2e\windows\daemon-kill-shells.ps1 -Exe <release h
 The outer design rules on Windows (Linux `design-2-3.sh`, in the repository since stage T2; `DESIGN.md §2.3`: events never change the layout, no accent colour on an idle screen). Runs while the PC is in use: the window is on the script's own desktop (`quiet.ps1`) and gets its keys there.
 
 ```text
-$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File design-2-3.ps1 -Exe C:\...\haetty.exe [-Bands N] [-GuiArgs "--option value"]
+$env:HAETTY_TEST_TMP = "$env:SystemDrive\haetty-test"; pwsh -File design-2-3.ps1 -Exe C:\...\haetty.exe [-Bands N] [-GuiArgs "--option value"]
 ```
 
 - Dot-sources `lib.ps1` and `kit.ps1`. `-Bands` (default `$env:E2E_BANDS`, else 1) and `-GuiArgs` (default `$env:E2E_ARGS`, else none; split at spaces, put before the program) are the Linux script's two knobs. On Windows `decorations = integrated` falls back to the system's title bar (`Decorations::effective`), which is outside the frame, so the Linux second run (`--decorations integrated`, 2 bands) has no counterpart here: 1 band with either setting.
@@ -106,7 +106,7 @@ $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File design-2-3.ps1 -Exe
 The diff overlay end to end (Linux `diff.sh`; stage PM, P3b; DESIGN.md 13.4).
 
 ```text
-$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File diff.ps1 -Exe C:\...\haetty.exe
+$env:HAETTY_TEST_TMP = "$env:SystemDrive\haetty-test"; pwsh -File diff.ps1 -Exe C:\...\haetty.exe
 ```
 
 - A Claude Code tab (fake claude) in a wide window with the sidebar docked; the script sends hooks for seven edits of three files in a git repository, each file changed between PreToolUse and PostToolUse.
@@ -120,7 +120,7 @@ $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File diff.ps1 -Exe C:\..
 on the test sshd of `sshd.ps1`. No window, no key.
 
 ```text
-$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"
+$env:HAETTY_TEST_TMP = "$env:SystemDrive\haetty-test"
 pwsh -NoProfile -File scripts\e2e\windows\dispatch.ps1 -Exe C:\...\release\haetty.exe [-GitRoot <Git for Windows>]
 ```
 
@@ -145,7 +145,7 @@ pwsh -NoProfile -File scripts\e2e\windows\dispatch.ps1 -Exe C:\...\release\haett
 Can this session bring a haetty window to the foreground? (Stage W1: the night runs of 2026-11-10 and 11-11 stopped at their first focus check; this is that check alone, with `lib.ps1`'s DIAG lines around it.)
 
 ```text
-$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File focus-probe.ps1 -Exe C:\...\haetty.exe
+$env:HAETTY_TEST_TMP = "$env:SystemDrive\haetty-test"; pwsh -File focus-probe.ps1 -Exe C:\...\haetty.exe
 ```
 
 - Starts one dev window with a shell, records whether it came to the front by itself, asks for the foreground the way every e2e script does (`Front`: an Alt key, ShowWindow, SetForegroundWindow, ten tries) and closes it. The only key sent is `Front`'s Alt.
@@ -157,7 +157,7 @@ $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File focus-probe.ps1 -Ex
 The Git screen end to end (Linux `git.sh`; stages G1 to G4). G5's `git-remote.sh` has its twin in `git-remote.ps1`.
 
 ```text
-$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File git.ps1 -Exe C:\...\haetty.exe [-Part list|stage|branches|sync|hubs]
+$env:HAETTY_TEST_TMP = "$env:SystemDrive\haetty-test"; pwsh -File git.ps1 -Exe C:\...\haetty.exe [-Part list|stage|branches|sync|hubs]
 ```
 
 - The window opens on the script's own desktop (`quiet.ps1`) and gets its keys there, so the PC can be in use.
@@ -171,7 +171,7 @@ $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File git.ps1 -Exe C:\...
 The Git screen's remote repositories (Linux `git-remote.sh`; stage G5), against the test sshd of `sshd.ps1`, on the script's own desktop (`quiet.ps1`).
 
 ```text
-$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File git-remote.ps1 -Exe C:\...\haetty.exe [-GitRoot <Git for Windows>]
+$env:HAETTY_TEST_TMP = "$env:SystemDrive\haetty-test"; pwsh -File git-remote.ps1 -Exe C:\...\haetty.exe [-GitRoot <Git for Windows>]
 ```
 
 - The remote is a Windows host whose login runs cmd.exe (`test-w`, `ssh-host.test-w.shell = cmd`, as in `fleet.ps1`) with a haetty.exe of its own and one repository and a worktree of it in its `git-repos`. A recording `git.exe` in the remote's bin folder writes each run's folder and arguments and hands on to the real one; a check says that it was the one that ran.
@@ -184,7 +184,7 @@ haetty as Claude Code's editor, end to end (Linux `ide.sh` with `ide-client.py`;
 Runs while the PC is in use: the window is on the script's own desktop (`quiet.ps1`) and gets its keys there.
 
 ```text
-$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File ide.ps1 -Exe C:\...\haetty.exe
+$env:HAETTY_TEST_TMP = "$env:SystemDrive\haetty-test"; pwsh -File ide.ps1 -Exe C:\...\haetty.exe
 ```
 
 - `ide-integration = true`, one cmd.exe tab (110x30) in the run's `work` folder, frame dumps on (`HAETTY_DUMP_FRAME`). `haetty-headless.exe` must be beside `haetty.exe`: the proxy folder's `claude.exe` is made from it.
@@ -212,7 +212,7 @@ Get-HaettyIdleMs NOW LAST      # the same from two GetTickCount values (wraps at
 Claude Code's edit blocks redrawn side by side through ConPTY (Linux `inline-diff.sh`; stage PD; DESIGN.md 2.5).
 
 ```text
-$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File inline-diff.ps1 -Exe C:\...\haetty.exe
+$env:HAETTY_TEST_TMP = "$env:SystemDrive\haetty-test"; pwsh -File inline-diff.ps1 -Exe C:\...\haetty.exe
 ```
 
 - The fake claude prints blocks in Claude Code 2.1.330's shape (a number column from column 6, the mark, 24-bit line backgrounds over 108 columns); the script sends the edits' hooks.
@@ -227,7 +227,7 @@ Dot-sourced after `lib.ps1` by the Windows ports of `diff.sh`, `sidebar.sh`, `co
 - `Snap NAME`, `Grey-Count NAME`, `Same-Left A B`: frame dumps (`HAETTY_DUMP_FRAME` = `$W\f.ppm`) kept as `$W\NAME.ppm`, their non-grey pixels, two frames equal left of `$script:TermPx`.
 - `Set-Cells COLS ROWS`, `Click-Cell`, `Clicks-Cell`, `Drag-Cells`, `Wheel-At`: the pointer on the cell grid, with `lib.ps1`'s rules (nothing while somebody else uses the computer or the window is not in front; a held button or modifier is let go before a stop).
 - `Run-Cli ARGS [-Env @{}] [-Cwd DIR]`, `Start-Cli`, `Finish-Cli`: haetty's CLI; exit code, stdout, stderr (UTF-8).
-- `Stop-All`: ends the window and its daemon (`Stop-Gui`), the processes given to `Register-Stop PID`, and every process whose program lies in `$W`. A script that makes haetty start another window registers it. `Register-Stop` takes a number only, of a running process younger than the script itself; anything else is a failed check. The process handle is held from then on, so the process that is ended is the one registered, whatever happens to its id.
+- `Stop-All`: ends the window and its daemon (`Stop-Gui`), the processes given to `Register-Stop PID`, and every process whose program lies in `$W` (`Hold-Under` of `own.ps1`, which `kit.ps1` dot-sources). A script that makes haetty start another window registers it. `Register-Stop` takes a number only, of a running process younger than the script itself; anything else is a failed check. The process handle is held from then on, so the process that is ended is the one registered, whatever happens to its id.
 - `Stop-Gui` (`lib.ps1`) ends the daemon that `status` names only when `HAETTY_INSTANCE` is `dev`, `HAETTY_SOCKET` is a pipe of a test run (`haetty-e2e-…` or `haetty-test-…`, with a number) and the process is younger than the script (`Own-Process PID`, which holds its handle); otherwise it leaves the daemon alone. `Stop-All` ends the programs in `$W` through `Own-Process` too, and only when the held process still has its program there.
 - On the quiet desktop the clicks, drags and pointer moves stop the script as `Keys` does (`Refuse-Quiet`), and so does `Front` of `lib.ps1`, which presses Alt.
 - `New-Fakes`: `$W\bin\claude.exe` and `$W\bin\mouseprog.exe`, compiled console programs (C#, Windows PowerShell 5.1's `Add-Type`).
@@ -250,7 +250,7 @@ Dot-sourced after `kit.ps1` by `messages.ps1`, `lessons.ps1`, `orchestrator.ps1`
 Hand corrections to checks, end to end (Linux `lessons.sh`; stage PL, record `docs/history/2026-12-01-pl.md`).
 
 ```text
-$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File lessons.ps1 -Exe C:\...\haetty.exe [-LockOnly]
+$env:HAETTY_TEST_TMP = "$env:SystemDrive\haetty-test"; pwsh -File lessons.ps1 -Exe C:\...\haetty.exe [-LockOnly]
 ```
 
 - `-LockOnly` runs the lock check alone: no window, no keys, no daemon, no idle desktop needed.
@@ -304,7 +304,7 @@ READY
 Messages between sessions end to end (Linux `messages.sh`; stage PT).
 
 ```text
-$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File messages.ps1 -Exe C:\...\haetty.exe
+$env:HAETTY_TEST_TMP = "$env:SystemDrive\haetty-test"; pwsh -File messages.ps1 -Exe C:\...\haetty.exe
 ```
 
 - A GUI whose tab runs the fake claude (the coordinator) and a detached worker `t1` made with `haetty task new`; every fake records the keys it reads.
@@ -320,7 +320,7 @@ $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File messages.ps1 -Exe C
 The stage S3 orchestrator end to end (Linux `orchestrator.sh`): a task from the palette, the worktree and branch, the worker's folder and arguments, states from hooks, the message gate, worktree removal. Run with pwsh (UTF-8) from this folder's copy with `test-guard.ps1`:
 
 ```text
-$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File orchestrator.ps1 -Exe C:\...\haetty.exe
+$env:HAETTY_TEST_TMP = "$env:SystemDrive\haetty-test"; pwsh -File orchestrator.ps1 -Exe C:\...\haetty.exe
 ```
 
 Steps: (1) new task through the palette (title, description, prefilled repository and branch); (2) states from hooks, the tab name carries the state glyph; the worker command's own arguments are saved, the task prompt never is; (3) a question waits: the orchestrator holds; (4) ready: one paste and Enter reach the worker; (5) blocked; cleanup on command only.
@@ -330,7 +330,7 @@ Steps: (1) new task through the palette (title, description, prefilled repositor
 The claude proxy of a shell tab on Windows (stage PH; console fix PW, W4), end to end without a window.
 
 ```text
-$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"
+$env:HAETTY_TEST_TMP = "$env:SystemDrive\haetty-test"
 pwsh -NoProfile -File scripts\e2e\windows\proxy-tab.ps1 -Exe <release haetty.exe, haetty-headless.exe beside it>
 ```
 
@@ -353,6 +353,7 @@ Finds, holds and ends processes that the calling script started. Dot-sourced by 
 - `Hold-Process ID [SINCE] [-Path EXE]`: opens the process, keeps its handle (its number cannot be given out again while it is held), then checks on that object that it runs, started no earlier than SINCE (default: the calling script's own start) and is EXE. Windows gives no path for a process that has only just started, so with `-Path` it waits up to about 2 s for one. Nothing when a check fails or something cannot be read.
 - `Hold-Listed ROW`: the same for a `Win32_Process` row, and the start time has to be the row's.
 - `Hold-Children PROCESS ROWS`: the processes of ROWS whose parent number is PROCESS's and that started no earlier than it. PROCESS's handle has to be held since before ROWS were read.
+- `Test-Under FILE FOLDER`, `Hold-Under FOLDER [SINCE]`: whether FILE lies below FOLDER (both made whole, a `\\?\` in front left out, compared up to and with the `\` after FOLDER, so `run2` is not in `run`; a drive's root or a path that is not whole is never a FOLDER), and the running processes whose executable does, each held by `Hold-Listed`. It throws when the process list cannot be read, so that "none" is never a guess.
 - `Stop-Held PROCESSES`, `Stop-HeldTree PROCESS`: end the held objects; the second also everything below, and looks a second time for what was starting meanwhile.
 
 ### `scripts/e2e/windows/quiet.ps1`
@@ -370,7 +371,7 @@ A key counts as sent only when the window has taken it. Behind each key message 
 Checks `real-claude.ps1` (the helper a real Claude Code run dot-sources) with a fake (Linux `real-claude-check.sh` with `trust-fake.py`'s behaviour; stage PL's lessons L5 and L6).
 
 ```text
-$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File real-claude-check.ps1 -Exe C:\...\haetty.exe
+$env:HAETTY_TEST_TMP = "$env:SystemDrive\haetty-test"; pwsh -File real-claude-check.ps1 -Exe C:\...\haetty.exe
 ```
 
 - The fake is a console program compiled here (C#, `Add-Type`; no Python), kept as `$W\share\claude\versions\$VersionName`, the way Claude Code's native Windows install names binaries (X.Y.Z, no .exe). haetty-cc's `settings::is_claude` takes `claude`, `claude.exe`, `claude.cmd`, `claude.bat` and `...\claude\versions\X.Y.Z` for Claude Code; the helper's link is for any other name.
@@ -429,7 +430,7 @@ against the test sshd of `sshd.ps1`: the "far" machine is a second dev instance 
 one the window's own. Fake claudes on both sides.
 
 ```text
-$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"
+$env:HAETTY_TEST_TMP = "$env:SystemDrive\haetty-test"
 pwsh -NoProfile -File scripts\e2e\windows\remote-messages.ps1 -Exe C:\...\release\haetty.exe [-GitRoot <Git for Windows>] [-NoKeys]
 ```
 
@@ -455,7 +456,7 @@ pwsh -NoProfile -File scripts\e2e\windows\remote-messages.ps1 -Exe C:\...\releas
 Remote workers (`task new --host`, `wait worker --host`, `handoff --host`) end to end on Windows (Linux `remote-task.sh`; stage R7), against the test sshd of `sshd.ps1` with `HAETTY_E2E_QUIET=1` (no keys or pointer moves on the desktop in use).
 
 ```text
-$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"
+$env:HAETTY_TEST_TMP = "$env:SystemDrive\haetty-test"
 pwsh -NoProfile -File scripts\e2e\windows\remote-task.ps1 -Exe C:\...\release\haetty.exe [-GitRoot <Git for Windows>]
 ```
 
@@ -468,7 +469,7 @@ pwsh -NoProfile -File scripts\e2e\windows\remote-task.ps1 -Exe C:\...\release\ha
 Remote-daemon tabs on Windows (stage R2, design/14 §14.8-§14.9; counterpart of `scripts/e2e/remote.sh`). The remote is a second haetty instance on this machine (own pipe, state, config and home in the run folder) behind the test sshd of `sshd.ps1` (MSYS sshd.exe on 127.0.0.1, POSIX login shell) with `ssh-host.NAME.daemon = yes`; the local side is a dev instance of the same run folder.
 
 ```text
-$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"
+$env:HAETTY_TEST_TMP = "$env:SystemDrive\haetty-test"
 pwsh -NoProfile -File scripts\e2e\windows\remote.ps1 [-Exe <haetty.exe>] [-GitRoot <Git for Windows>]
 ```
 
@@ -495,7 +496,7 @@ A restored `cmd` tab gets its Claude Code conversation back in the folder claude
 the script's own desktop; no key is sent.
 
 ```text
-$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File restore-cmd.ps1 -Exe C:\...\haetty.exe
+$env:HAETTY_TEST_TMP = "$env:SystemDrive\haetty-test"; pwsh -File restore-cmd.ps1 -Exe C:\...\haetty.exe
 ```
 
 - The run's `last.tsv` holds four `cmd.exe` tabs: one saved in `%SystemRoot%\System32` whose conversation's transcript
@@ -514,7 +515,7 @@ $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File restore-cmd.ps1 -Ex
 Text selection by mouse (Linux `select.sh`; stage PX; DESIGN.md 2.1, 3.7), without the person's clipboard.
 
 ```text
-$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File select.ps1 -Exe C:\...\haetty.exe
+$env:HAETTY_TEST_TMP = "$env:SystemDrive\haetty-test"; pwsh -File select.ps1 -Exe C:\...\haetty.exe
 ```
 
 - `haetty-headless.exe` must be beside haetty.exe (claude typed in the tab runs through the proxy).
@@ -527,13 +528,13 @@ $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File select.ps1 -Exe C:\
 The session browser end to end (Linux `sessions.sh`; stage P4, record `docs/history/2026-12-02-p4.md`).
 
 ```text
-$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File sessions.ps1 -Exe C:\...\haetty.exe [-NoWindow] [-Count 500] [-BigMB 20]
+$env:HAETTY_TEST_TMP = "$env:SystemDrive\haetty-test"; pwsh -File sessions.ps1 -Exe C:\...\haetty.exe [-NoWindow] [-Count 500] [-BigMB 20]
 ```
 
 - The script writes fake Claude Code transcripts (no Python: `fake-transcripts.py`'s shapes in PowerShell) into a folder shaped like `%USERPROFILE%\.claude` inside the run directory: `-Count` conversations over five projects (one with broken lines, one whose last line is still being written, one without any name, one named with `/rename`, one with an Edit result, some with subagents), one of `-BigMB` megabytes (default 20; the test folder has a size limit, `HAETTY_TEST_TMP_MAX_MB`), and what Windows adds: one project folder whose transcripts spell its path four ways (drive letter in either case, `\` or `/`, a separator at the end), a path whose parts start with the letters of JSON escapes (`\t \n \r \b \f \u`), a Hangul folder with a space, a transcript without any folder.
 - First, without a window (`-NoWindow` runs this half alone: no window, no keys, no daemon, no idle desktop): `haetty sessions --json` cold and from the saved index (read by a strict JSON parser; every `project` and `transcript` compared with the path as written), counts, names, tokens, times, subagents, the saved index, the marks file, the text list with the home folder as `~`, the Claude folder found through `USERPROFILE` alone and through `CLAUDE_CONFIG_DIR` in another spelling, nothing written under the Claude folder, no daemon started. The Linux budgets (200 ms from the saved index, +10 MB) are reported: a slower Windows run prints INFO, not FAIL.
 - Then a window with a cmd tab: the overlay from Ctrl+Shift+O and the palette; Enter continues a closed conversation in a new tab (`--resume ID` to the configured claude, the fake of `kit.ps1`) and then goes to that tab instead of a second one; `f` forks (`--resume ID --fork-session`); `d` shows the last Edit; `r` names, `p` pins, `h` hides (haetty's state folder only); no name or prompt in the log.
-- `integration off` (two checks, written for stage WIO and not run on Windows yet): a copy of `cmd.exe` named `claude.exe` in the run folder (`/k`, so no fake start is recorded) is typed into the cmd tab; the project's newest conversation must show `integration off` within 20 s (`haetty sessions --json`, a process of its own), and Enter on it in the browser must go to that tab (no new tab, no new claude start).
+- `integration off` (two checks): a copy of `cmd.exe` named `claude.exe` in the run folder (`/k`, so no fake start is recorded) is typed into the cmd tab; the project's newest conversation must show `integration off` within 20 s (`haetty sessions --json`, a process of its own), and Enter on it in the browser must go to that tab (3 running sessions within 10 s, no new claude start).
 - Not ported: mode 600 of the index file, the frame PNGs.
 - The real profile and the real `%USERPROFILE%\.claude` are never read, listed or written.
 - Helpers: `Set-SessionsProfile` (a profile in the run folder), `Write-Transcript` (`$Cwd` is what the records say; "" means nothing, and the project is then `$FolderCwd`, what the other transcripts of that folder say, or without any the folder's name), `Read-List` (one `haetty sessions --json`: exit code, time, peak working set, the document read by `System.Text.Json`, strict so a wrong escape is an error).
@@ -543,7 +544,7 @@ $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File sessions.ps1 -Exe C
 The settings button and panel end to end (Linux `settings.sh`; stage PS, DESIGN.md 2.4 and 3.16).
 
 ```text
-$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File settings.ps1 -Exe C:\...\haetty.exe
+$env:HAETTY_TEST_TMP = "$env:SystemDrive\haetty-test"; pwsh -File settings.ps1 -Exe C:\...\haetty.exe
 ```
 
 - A shell tab whose program records every key it reads and asks for mouse reports when told to (`-Log`; once `-Flag` exists it sends `?1000h`); a Claude Code tab (fake claude) asked for a permission through the hooks. The pointer is moved (`lib.ps1`: `Move-To`, `Click-At`).
@@ -556,7 +557,7 @@ $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File settings.ps1 -Exe C
 The sidebar and the claude proxy in a GUI tab (Linux `sidebar.sh`; stage PH, H1 and H2; DESIGN.md 13).
 
 ```text
-$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File sidebar.ps1 -Exe C:\...\haetty.exe
+$env:HAETTY_TEST_TMP = "$env:SystemDrive\haetty-test"; pwsh -File sidebar.ps1 -Exe C:\...\haetty.exe
 ```
 
 - `haetty-headless.exe` must be beside haetty.exe (the proxy runs it).
@@ -587,7 +588,7 @@ libghostty-vt 0.2.2 (`$script:SoakGhosttyPin`), measured with `crates/haetty-cor
 Soak v2 (T4) on Windows: the Linux `soak.sh` with the same operations (200 x open/close a tab, 50 x detach/attach, 20 x task + worker exit + worktree removal, 10 x theme change) spread over `-Dur` seconds (default 3600) around four tabs (a burst of 500 lines every 10 s, a line every 0.2 s, two idle). A sample every `-SampleS` seconds between operations: threads, handles, private working set of the GUI and the daemon, the daemon's descendant processes, sessions, task worktrees left.
 
 ```text
-$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File soak.ps1 -Exe C:\...\haetty.exe -Out soak.csv
+$env:HAETTY_TEST_TMP = "$env:SystemDrive\haetty-test"; pwsh -File soak.ps1 -Exe C:\...\haetty.exe -Out soak.csv
 ```
 
 - Keys go through SendInput (`lib.ps1`): it runs only on an idle desktop and stops at once if the haetty window loses the foreground.
@@ -603,7 +604,7 @@ $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File soak.ps1 -Exe C:\..
 SSH tabs and the Hosts screen on Windows (stage P6; counterpart of `scripts/e2e/ssh.sh`), against the test sshd of `sshd.ps1` (Git for Windows' sshd.exe on 127.0.0.1, everything in the run folder) with Windows' own ssh.exe and with Git's. Every ssh of the run gets `-F` (`HAETTY_SSH_CONFIG`): Windows' own ssh.exe takes `~` from the account whatever the environment says, so nothing else keeps it out of the real `%USERPROFILE%\.ssh`.
 
 ```text
-$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"
+$env:HAETTY_TEST_TMP = "$env:SystemDrive\haetty-test"
 pwsh -NoProfile -File scripts\e2e\windows\ssh.ps1 -Exe <release haetty.exe, haetty-headless.exe beside it> [-Window] [-GitRoot <Git for Windows>]
 ```
 
@@ -674,7 +675,7 @@ A login's shell is MSYS bash (`/usr/bin/bash`): POSIX shell words work there, cm
 The git strip end to end (Linux `strip.sh`; stage LY1, `design/25` §25.4). The window is on the script's own desktop (`quiet.ps1`), keys and pointer messages go to it there, so it runs while the PC is in use and moves no pointer.
 
 ```text
-$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File strip.ps1 -Exe C:\...\haetty.exe
+$env:HAETTY_TEST_TMP = "$env:SystemDrive\haetty-test"; pwsh -File strip.ps1 -Exe C:\...\haetty.exe
 ```
 
 - `haetty-headless.exe` must be beside haetty.exe. A cmd tab in a fixture repository of four commits, a window of 200 columns; the checks and their letters (a) to (e) are `strip.sh`'s, with `mouseprog.exe` of `kit.ps1` in place of `select-prog.py`.
@@ -687,7 +688,7 @@ $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File strip.ps1 -Exe C:\.
 Stage S2 tab features end to end (Linux `tabs.sh`): repo:branch names, rename, diff views, closed tabs reopened with `--resume` (never twice), detach and attach. Run from this folder's copy with `test-guard.ps1`:
 
 ```text
-$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; powershell -ExecutionPolicy Bypass -File tabs.ps1 -Exe C:\...\haetty.exe
+$env:HAETTY_TEST_TMP = "$env:SystemDrive\haetty-test"; powershell -ExecutionPolicy Bypass -File tabs.ps1 -Exe C:\...\haetty.exe
 ```
 
 - The haetty window must stay in the foreground (keys are sent to it); a check that cannot focus it fails instead of typing elsewhere.
@@ -698,7 +699,7 @@ $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; powershell -ExecutionPolicy By
 Tailscale on the Hosts screen on Windows (stage T1, design/14 §14.11; counterpart of `scripts/e2e/tailscale.sh`) and, with `-Window`, OSC 7501 marks (P-R1). No real `tailscale.exe` is ever run: the tailscale of the run is a fake console program in the run folder, and the script stops (exit 3) before any haetty call when the `tailscale.exe` haetty would find lies outside the run folder.
 
 ```text
-$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"
+$env:HAETTY_TEST_TMP = "$env:SystemDrive\haetty-test"
 pwsh -NoProfile -File scripts\e2e\windows\tailscale.ps1 -Exe <haetty.exe> [-Window]
 ```
 
@@ -724,9 +725,22 @@ A release haetty.exe without `hosts::without_console_window` (PW5 lane b, item E
 
 Isolation: `test-guard.ps1`'s run folder; a dev instance with a pipe of its own; `USERPROFILE`, `HOME`, `LOCALAPPDATA`, `APPDATA`, `ProgramFiles`, `ProgramW6432` and `ProgramFiles(x86)` in the run folder (the script asks a cmd.exe started with each call's environment what it got); PATH made of the run folder's bin and Windows' own folders; `HAETTY_SSH_CONFIG` an empty file of the run. Every haetty call is refused unless every `tailscale.exe` it could find (each PATH entry, a relative one taken from the call's folder, and ProgramFiles as that cmd.exe saw it, which must be the run folder's) lies in the run folder; a PATH with an entry in quotes is refused too. `-WithoutIsolation inherit|remove` is the refusal's own check: no fake is built, and the three ProgramFiles variables are not set by the script (inherit) or removed (remove); the script must stop with exit 3 before it calls haetty. Exit code: the number of failed checks (3: refused before running; with `-Window` also 77 and 2).
 
+### `scripts/e2e/windows/tailnet.ps1`
+
+Direct tailnet tabs and fallback to SSH on Windows (stage TS; counterpart of `scripts/e2e/tailnet.sh`). Runs on a quiet desktop (`HAETTY_E2E_QUIET=1`, `Start-Quiet`), sending no keyboard or pointer input to the desktop in use.
+
+```text
+$env:HAETTY_TEST_TMP = "$env:SystemDrive\haetty-test"
+pwsh -NoProfile -File scripts\e2e\windows\tailnet.ps1 -Exe C:\...\release\haetty.exe [-Out <frames dir>] [-GitRoot <Git for Windows>]
+```
+
+- Compiles a single C# helper into four run-folder binaries (`localapi.exe`, `relay.exe`, `bin\tailscale.exe`, `bin\ssh.exe`): `localapi.exe` serves `/localapi/v0/status` and `/localapi/v0/whois` (reading `$W\whois`) over a Windows named pipe passed via `HAETTY_TEST_LOCALAPI`; `relay.exe` forwards, drops (`down`) or silently holds (`freeze`) TCP traffic from `127.0.0.7` to `127.0.0.2`; `tailscale.exe` returns `lone`, `solo`, `tsbox` (`127.0.0.2`), `viaq` (`127.0.0.7`) and `idle` (`127.0.0.9`); `ssh.exe` records non-`-G` invocations in `$W\in\*.args` and forwards to the system or Git `ssh.exe`.
+- The remote daemon runs inside a kill-on-close Win32 job (`sshd.ps1`'s `HaettyTestJob`) with `tailnet-listen = on`, `tailnet-allow = kramers` and `HAETTY_TEST_TAILNET_ADDRS=127.0.0.2`; when Git for Windows' `sshd.exe` is present, `tsbox` (`daemon = yes`, `shell = cmd`) and `idle` (no daemon) also point at `sshd.ps1`'s loopback `sshd.exe`.
+- Checks: every check of `tailnet.sh` — `lone` direct tailnet connection, remote shell input and environment, no local session or `ssh` run, node name without IP or login name in the remote log, tailnet IP in `last.tsv`; `solo` refusal (`stranger`), no automatic retry, immediate retry on Enter and connection once allowed; `tsbox` refusal falling back to `haetty bridge` over `ssh` and `idle` falling back to a plain `ssh` tab without `bridge` (skipped when `sshd.exe` is absent); `viaq` relay drop while `ticker.cmd` keeps running, dropped keys never replayed after automatic reconnect to the same session, 45 s silent-connection loss (`freeze`) and reconnect; window restart (`-Restore`) reconnecting `viaq` and `lone` over the tailnet and reattaching existing remote sessions. Exit code: the number of failed checks.
+
 ### `scripts/e2e/windows/test-own.ps1`
 
-Self-test of `own.ps1` with `cmd.exe` and `ping.exe`; no haetty, no window, no input. An older process whose row carries the parent number of a held one is refused.
+Self-test of `own.ps1` with `cmd.exe` and `ping.exe`; no haetty, no window, no input. An older process whose row carries the parent number of a held one is refused. Copies of `cmd.exe` in two folders of the test root (`run`, `run2`) show that `Hold-Under` takes the first folder's programs only.
 
 ```text
 pwsh -NoProfile -File scripts\e2e\windows\test-own.ps1
@@ -747,7 +761,7 @@ Exit code: the number of failed checks.
 Self-test of `quiet.ps1`'s keys, with a small window of its own (no haetty) on the script's own desktop. That window is blocked for 0, 30, 100 and 300 ms at a time, four processes at once, about 40 s.
 
 ```text
-$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -NoProfile -File scripts\e2e\windows\test-quiet.ps1
+$env:HAETTY_TEST_TMP = "$env:SystemDrive\haetty-test"; pwsh -NoProfile -File scripts\e2e\windows\test-quiet.ps1
 ```
 
 - Each: 20 times `ctrl+shift+p` and `p` in turn, all with the modifiers they were sent with; no handle left open per key. Once: chords, named keys and text in the words of `SendKeys` arrive, four that cannot be sent are refused, and a window that does not take the key within the limit makes the call fail.
@@ -772,7 +786,7 @@ Runs the Windows soak verdict (`soak-verdict.ps1`) on the synthetic series in `s
 Self-test of `sshd.ps1`. No window, no key.
 
 ```text
-$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"
+$env:HAETTY_TEST_TMP = "$env:SystemDrive\haetty-test"
 pwsh -NoProfile -File scripts\e2e\windows\test-sshd.ps1 [-Exe <haetty.exe>] [-GitRoot <Git for Windows>]
 ```
 
@@ -784,7 +798,7 @@ pwsh -NoProfile -File scripts\e2e\windows\test-sshd.ps1 [-Exe <haetty.exe>] [-Gi
 `new-tab-program` on Windows (Linux `newtab-program.sh`; record `docs/history/2026-12-20-windows-shell.md`). Needs an idle desktop (Ctrl+Shift+T is sent). Unverified: not run on Windows yet.
 
 ```text
-$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File newtab-program.ps1 -Exe C:\...\haetty.exe
+$env:HAETTY_TEST_TMP = "$env:SystemDrive\haetty-test"; pwsh -File newtab-program.ps1 -Exe C:\...\haetty.exe
 ```
 
 - Dot-sources `lib.ps1` and `kit.ps1`. Reads `tabs\last.tsv` (program, arguments) and the tab's screen (`haetty status --screen`). Unset: the first tab and a new tab run `powershell.exe` with `-NoLogo` and show a `PS C:\` prompt. `new-tab-program = cmd.exe`: both run cmd.exe with cmd's prompt. A saved tab set keeps the two cmd tabs after the setting became PowerShell with `-NoProfile -NoLogo`, and the next new tab follows it with those arguments. A program that is not found: the default PowerShell tab opens and the log says why. A window started as `cmd.exe /k` keeps opening cmd.exe.
@@ -794,7 +808,7 @@ $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File newtab-program.ps1 
 Shell profiles on Windows (Linux `profiles.sh`; record `docs/history/2026-12-21-windows-profiles.md`). Dot-sources `lib.ps1` and `kit.ps1`; needs an idle desktop (Ctrl+Shift+digit is sent). Unverified: not run on Windows yet.
 
 ```text
-$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File profiles.ps1 -Exe C:\...\haetty.exe
+$env:HAETTY_TEST_TMP = "$env:SystemDrive\haetty-test"; pwsh -File profiles.ps1 -Exe C:\...\haetty.exe
 ```
 
 - It first works out what this PC should list (cmd always; Windows PowerShell, `pwsh`, Git Bash, MSYS2, Cygwin by their files; each WSL distribution from `wsl.exe -l -q` in a job with an 8 s limit, UTF-16 decoded, `docker-desktop*` dropped), prints it and the time `wsl.exe -l -q` took, then sends Ctrl+Shift+1, 2, … for each and reads `tabs\last.tsv` (program file name and arguments) to see that the new tab runs that shell; the time of all keys is printed; the next number opens nothing. Then: a written profile named in `profile-order` is Ctrl+Shift+1; `new-tab-program` naming a profile opens its program and arguments in the first tab; a hidden `cmd` leaves the numbering; a profile whose program is missing opens the default PowerShell and the log says why.
@@ -805,7 +819,7 @@ $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File profiles.ps1 -Exe C
 A title that shows the running command never reaches the disk (Linux `title-save.sh`; commit 3a34d1f).
 
 ```text
-$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File title-save.ps1 -Exe C:\...\haetty.exe
+$env:HAETTY_TEST_TMP = "$env:SystemDrive\haetty-test"; pwsh -File title-save.ps1 -Exe C:\...\haetty.exe
 ```
 
 - A cmd tab (cmd itself puts "<title> - <command line>" into its title while a command runs) and a Windows PowerShell tab whose prompt functions set `$Host.UI.RawUI.WindowTitle` to the typed line each run `fakeclaude --api-key=sk-ant-NEW<n> "<a prompt>"` (a program of the run directory that only sleeps). The tab set "last" starts with a line an older version saved, named `fakeclaude --api-key=sk-ant-OLD0 "old prompt"`.
@@ -816,7 +830,7 @@ $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File title-save.ps1 -Exe
 The in-app update end to end (Linux `update.sh`, stage PU, DESIGN.md 2.4 and 3.17). Covers what Linux cannot: Schannel with the test CA (`HAETTY_UPDATE_TEST_ROOT`), the junction `current` (form a), the Start menu shortcut through `current`, and replacing the running haetty.exe (form b).
 
 ```text
-$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"
+$env:HAETTY_TEST_TMP = "$env:SystemDrive\haetty-test"
 pwsh -File update.ps1 -From C:\...\update-test [-SetupOnly]
 pwsh -File update.ps1 -Old C:\...\haetty-0.90.0.exe -New C:\...\haetty-0.90.1.exe -Server C:\...\fake_release_server.exe
      [-Ca C:\...\TEST-ONLY-ca.pem] [-SetupOnly]
@@ -825,12 +839,14 @@ pwsh -File update.ps1 -Old C:\...\haetty-0.90.0.exe -New C:\...\haetty-0.90.1.ex
 - `-From` is the folder `tools\build.ps1 -UpdateTest` prints: `haetty-0.90.0.exe`, `haetty-0.90.1.exe` (`--features update-test` builds with `HAETTY_BUILD_VERSION` 0.90.0 / 0.90.1 and `HAETTY_BUILD_COMMIT` `aaaaaaaaaaaa0000000000000000000000000000` / `bbbbbbbbbbbb0000000000000000000000000000`, the same as `update.sh`) and `fake_release_server.exe`, the TEST-ONLY HTTPS release server (`crates\haetty-update\examples`), started with this run's folder `$W\srv` as its argument and stopped through its held process handle.
 - `-Ca`: the test CA the client trusts (default: the checkout's `crates\haetty-update\tests\TEST-ONLY-ca.pem`).
 - Form (a): 0.90.0 as a version folder and junction, then the panel's Download and install, Restart now, 0.90.1 runs with the tab back, Roll back, 0.90.0 again; a version that ends at once (0.90.2, compiled here with Windows PowerShell 5.1: it answers `--version` correctly and ends otherwise) is rolled back by the restart's watch.
+- Form (a) also has four older versions (0.89.1 to 0.89.4, `haetty.exe` a copy of `cmd.exe`) put before 0.90.0. The first try to install runs while the script holds `current` itself open without sharing (`HaettyTestHold`), so the switch's first rename (`current` to `current.old.PID`) is refused: the panel says "not installed", `current` still starts 0.90.0 and nothing is left beside it. The other way, the old junction already aside and the new one refused, so that the old one is put back, is not seen here: only the unit tests of `haetty_update::layout` pass through it; the second try of the same window installs. 0.89.1 runs meanwhile: it is left whole, 0.89.2 goes, the newest two stay (`update-keep` 2), and 0.89.1 goes with the next install after it has ended.
 - Form (b): a single haetty.exe replaced while it runs; `haetty.exe.old` stays through the next start (the watched one: what Roll back and the start guard go back to) and is gone at the start after it.
 - The windows run without `HAETTY_INSTANCE` (the update needs the stable instance's rules) with every folder inside the run directory: own pipe, state, config, `LOCALAPPDATA` and `APPDATA`. The real install folder and Start menu are compared before and after.
 - `-SetupOnly`: everything up to the first window (no key is sent, so it runs while the desktop is in use), to check the plumbing.
 - The haetty window must stay in the foreground while it runs.
 - Exit code: the number of failed checks; an error of the script counts as one. A run that did not reach its end (an error, or `Keys` leaving with `exit`) keeps its run folder, also when no check had failed, and its last TOTAL line says `stopped before its end`.
 - The restarted window's PID is read from the log line "restart: ... started (pid N)", never by name. Every window this run started or took over, and every daemon the log names, is held through `Hold-Process` (verifying start time and a path inside this run's folder on the held handle) and stopped through that held handle at the end, whatever way the script ends (`Keys` of `lib.ps1` leaves with `exit` when the focus is lost or somebody types); only processes whose executable lies in this run's folder are stopped.
+- After that, every process whose executable lies in this run's folder is looked for by path (`Hold-Under`). One that is still there is ended by its held handle and is a failed check all the same, with its number, start time, parent, and whether `gui.log` named it. A run without a failed check then removes its folder; a folder that cannot be removed is a failed check, and TOTAL counts both.
 - The Start menu shortcut is made as `install-stable.ps1` makes it, in the run's own APPDATA, naming `current\haetty.exe`. `Run-Exe` reads a program's stdout through a pipe of its own (haetty.exe is a GUI-subsystem program); one still running after 120 s is ended and counts as a failed check.
 
 ### `scripts/e2e/windows/start-folder.ps1`
@@ -839,7 +855,7 @@ The first tab's folder on Windows (Linux `start-folder.sh`; record `docs/history
 Runs while the PC is in use: every window is on a desktop of its own, and no key or pointer input is sent.
 
 ```text
-$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File start-folder.ps1 -Exe C:\...\haetty.exe
+$env:HAETTY_TEST_TMP = "$env:SystemDrive\haetty-test"; pwsh -File start-folder.ps1 -Exe C:\...\haetty.exe
 ```
 
 - Builds `bin\launch.exe` (a console program) that starts haetty on the run's own desktop and waits for it. Started
@@ -850,6 +866,56 @@ $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File start-folder.ps1 -E
   wins over a shortcut-like start; a restored tab opens in its own folder.
 - Exit code: the number of failed checks; the run folder stays when there is one.
 
+### `scripts/e2e/windows/startup-tabset.ps1`
+
+A start that stops midway, and rows that cannot open (record `docs/history/2026-12-31-startup-tabset.md`; no Linux
+counterpart yet). Runs while the PC is in use: every window is on a desktop of its own; its key chords (Alt+F4 to close a
+window, the close chord for a tab) are posted to its own window there, and nothing goes to the desktop in use.
+
+```text
+$env:HAETTY_TEST_TMP = "$env:SystemDrive\haetty-test"; pwsh -File startup-tabset.ps1 -Exe C:\...\haetty.exe
+```
+
+- Seeds `last.tsv` with `-Rows` rows (24), each `cmd.exe /d /k rem tN` in the run's `work` folder; the last argument
+  is the row's mark, which `Marks` reads back from a set's file (names are recomputed, arguments are not).
+- The cut: starts the window, waits for the log line `opening tabs at a`, sleeps a delay and ends the window by its
+  held handle. `status --json` then gives k, the sessions that start had opened. With k = 0 the delay doubles, with
+  k = all rows it is cut to a third, up to `-Tries` (6) times, each from a fresh seed and a fresh daemon. No try with
+  0 < k < all is a failed check ("not measured"), never a pass.
+- Checks after the cut: `last.tsv` holds all rows. Then a second start, awaited from its own `opening tabs at a` line in
+  the log until the count of running sessions is the same three times 1 s apart: that count is the number of rows; `previous.tsv` holds all rows; `last.tsv`
+  holds all rows.
+- The lost daemon: the same seed and wait, then the daemon named in the log line `daemon N listening on` is ended
+  by its held handle after a delay; k is the count of `tab N = session` lines in the log, and the delay is adjusted
+  as above. Checks: `last.tsv` holds all rows; `closed.tsv` holds none; the window is still there. The window is
+  then ended and started again, with a new daemon: as many sessions as rows, and `last.tsv` holds all rows.
+- The silent daemon: six rows; the daemon is halted (`NtSuspendProcess` on its held handle, always resumed) a delay
+  after `opening tabs at a`, until every row has either a `tab N = session` line or a `tab set: "tN":` line. With
+  some but not all open: `last.tsv` holds all rows and `closed.tsv` none while it is silent; after it goes on, the
+  log line `this window's start has ended` comes, `last.tsv` holds the rows that opened and `closed.tsv` the
+  others, every row in exactly one. The count of running sessions after that is printed, not checked.
+- Rows that cannot open: a fresh seed of four rows, the second with a folder that does not exist and the third with
+  a program that does not exist: two sessions run and `last.tsv` holds the other two rows; `closed.tsv` holds the
+  two, the earlier row on top; the log says that 2 tabs did not open and 2 were kept.
+- Closed tabs that cannot be written: the same four rows with a folder in the place of `closed.tsv`. `last.tsv`
+  keeps all four rows; with the folder removed the log line that the start has ended comes within 30 s and the two
+  files are as in the case before. Once more, but after the window's second try (two `row(s) not written` lines)
+  the folder is removed and the window is closed at once with Alt+F4, posted to it on its own desktop: the two
+  files are as in the case before. A window that did not close is "not measured". A third time, with the folder
+  removed after the second try and the window's tabs closed one by one (the close chord, posted to the window)
+  until the window ends: `last.tsv` holds none of the four rows and `closed.tsv` holds the two that did not open;
+  the start after it runs one session and `last.tsv` still holds none of the four.
+- A first session list that does not come: six rows are started and the window is ended, so the daemon runs six
+  detached sessions; the next window's daemon is halted when the log shows its `(gui) connected as` line and
+  resumed when the window has logged `the daemon gave no list of its sessions` (or after 8 s). Checks: that line
+  once, six running sessions, all six shown by the window (`attached`), `last.tsv` whole. Up to three tries; a
+  daemon that was never silent at that moment is "not measured".
+- A start without a session list: the same, but the daemon stays halted until the line is in the log twice and the
+  window has ended (45 s at most). Checks: the window ended, `last.tsv` whole, the window's row in
+  `last\windows.tsv` (found by its pid) with closing time 0 and the ended mark; then the next start shows six
+  sessions, six run, `last.tsv` whole.
+- Exit code: the number of failed checks; the run folder stays when there is one.
+
 ### `scripts/e2e/windows/firehose.ps1`
 
 CLI responsiveness (`status --json`) under sustained stdout flood (Linux `firehose.sh`, which counts nothing; all 7
@@ -857,7 +923,7 @@ checks here are additions). Runs while the PC is in use: the window starts on a 
 no key or pointer input is sent.
 
 ```text
-$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File firehose.ps1 -Exe C:\...\haetty.exe
+$env:HAETTY_TEST_TMP = "$env:SystemDrive\haetty-test"; pwsh -File firehose.ps1 -Exe C:\...\haetty.exe
 ```
 
 - Copies `-Exe` (and `haetty-headless.exe` if beside it) into `$W\bin\` before running so the window, daemon, and flood
@@ -884,7 +950,7 @@ answers (Linux `update-timing.sh`, which counts nothing; all 9 checks here are a
 (`Start-Quiet`) with no keyboard or pointer input.
 
 ```text
-$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"
+$env:HAETTY_TEST_TMP = "$env:SystemDrive\haetty-test"
 pwsh -File update-timing.ps1 -Exe C:\...\haetty-0.90.0.exe [-Ca C:\...\TEST-ONLY-ca.pem] [-Runs 5]
 pwsh -File update-timing.ps1 -From C:\...\update-test
 ```
@@ -914,7 +980,7 @@ Linux `regression.sh` not already covered by other Windows twins). Runs while th
 and the clipboard is never read or written.
 
 ```text
-$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File regression.ps1 -Exe C:\...\haetty.exe
+$env:HAETTY_TEST_TMP = "$env:SystemDrive\haetty-test"; pwsh -File regression.ps1 -Exe C:\...\haetty.exe
 ```
 
 - Requires `haetty-headless.exe` beside `-Exe`, copies both into `$W\bin\` before running, holds
@@ -947,7 +1013,7 @@ in use on a quiet desktop (`Start-Quiet` and `Quiet-Chord`/`Quiet-Type` from `qu
 sent to the desktop in use.
 
 ```text
-$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File windows.ps1 -Exe C:\...\haetty.exe
+$env:HAETTY_TEST_TMP = "$env:SystemDrive\haetty-test"; pwsh -File windows.ps1 -Exe C:\...\haetty.exe
 ```
 
 - Copies `-Exe` (and `haetty-headless.exe` if beside it) into `$W\bin\` before running so every GUI window, daemon, and
@@ -975,7 +1041,7 @@ $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File windows.ps1 -Exe C:
 The sidebar panel (Linux `panel.sh`; stage LY2), on the script's own desktop (`quiet.ps1`).
 
 ```text
-$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File panel.ps1 -Exe C:\...\haetty.exe
+$env:HAETTY_TEST_TMP = "$env:SystemDrive\haetty-test"; pwsh -File panel.ps1 -Exe C:\...\haetty.exe
 ```
 
 - `haetty-headless.exe` must be beside haetty.exe. `claude` typed in the cmd tab is `kit.ps1`'s fake; the script itself writes the `TodoWrite` lines to the transcript and sends the hooks and the status line.
@@ -988,7 +1054,7 @@ Pane splits, focus routing, folding, sidebar undock, attention routing, and pane
 `Quiet-Type` from `quiet.ps1`); no key or pointer input is sent to the desktop in use.
 
 ```text
-$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File panes.ps1 -Exe C:\...\haetty.exe
+$env:HAETTY_TEST_TMP = "$env:SystemDrive\haetty-test"; pwsh -File panes.ps1 -Exe C:\...\haetty.exe
 ```
 
 - Copies `-Exe` (and `haetty-headless.exe` if beside it) into `$W\bin\` before running, holds `[Diagnostics.Process]`
@@ -1017,7 +1083,7 @@ $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File panes.ps1 -Exe C:\.
 The program view of the panel (Linux `panel-prog.sh`; stage LY5) through ConPTY, on the script's own desktop (`quiet.ps1`).
 
 ```text
-$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File panel-prog.ps1 -Exe C:\...\haetty.exe
+$env:HAETTY_TEST_TMP = "$env:SystemDrive\haetty-test"; pwsh -File panel-prog.ps1 -Exe C:\...\haetty.exe
 ```
 
 - The program is a console program compiled in the run folder. It writes its folder and the names in its environment to a file (Windows has no `/proc`), then draws, sleeping 1/30 s after each frame. Windows' default timer makes that about 21 frames a second, not 30: the 64 or 65 panel events in 3 s are that. The window is started with the child markers set and one mark of the script's own; the program must have that mark and none of the others.
@@ -1036,7 +1102,7 @@ on Windows (of the 14 in Linux `settings-look.sh`). Runs while the PC is in use 
 `Quiet-Chord`, and `Quiet-Keys` from `quiet.ps1`); no pointer input is sent and the desktop in use is untouched.
 
 ```text
-$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; $env:HAETTY_KEEP_RUN = "1"
+$env:HAETTY_TEST_TMP = "$env:SystemDrive\haetty-test"; $env:HAETTY_KEEP_RUN = "1"
 pwsh -File settings-look.ps1 -Exe C:\...\haetty.exe
 ```
 
@@ -1064,7 +1130,7 @@ MCP-created held tasks and `mcp-task-start = at-once` on Windows (Linux `held.sh
 quiet desktop (`Start-Quiet` and `Quiet-Chord` from `quiet.ps1`); no pointer input is sent to the desktop in use.
 
 ```text
-$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File held.ps1 -Exe C:\...\haetty.exe
+$env:HAETTY_TEST_TMP = "$env:SystemDrive\haetty-test"; pwsh -File held.ps1 -Exe C:\...\haetty.exe
 ```
 
 - Copies `-Exe` (and `haetty-headless.exe` if beside it) into `$W\bin\` (`-ErrorAction Stop`), holds
@@ -1088,7 +1154,7 @@ Headless Windows twin of `scripts/e2e/remote-install.sh` (installs the Linux rel
 installed haetty).
 
 ```text
-$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File remote-install.ps1 -From C:\...\update-test
+$env:HAETTY_TEST_TMP = "$env:SystemDrive\haetty-test"; pwsh -File remote-install.ps1 -From C:\...\update-test
 ```
 
 - Requires a `--features update-test` build (`-From <tools\build.ps1 -UpdateTest folder>`, or both `-Exe` pointing to
@@ -1120,7 +1186,7 @@ Runs while the PC is in use on a quiet desktop (`Start-Quiet`, `Quiet-Type`, and
 poster); never toggles global hardware Num Lock and sends no input to the desktop in use.
 
 ```text
-$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File keypad.ps1 -Exe C:\...\haetty.exe
+$env:HAETTY_TEST_TMP = "$env:SystemDrive\haetty-test"; pwsh -File keypad.ps1 -Exe C:\...\haetty.exe
 ```
 
 - Copies `-Exe` (and `haetty-headless.exe` if beside it) into `$W\bin\` (`-ErrorAction Stop`), holds
@@ -1166,7 +1232,7 @@ update on Windows (Linux `look.sh`). Runs while the PC is in use on a quiet desk
 from `quiet.ps1`); no key or pointer input is sent to the desktop in use.
 
 ```text
-$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; $env:HAETTY_KEEP_RUN = "1"
+$env:HAETTY_TEST_TMP = "$env:SystemDrive\haetty-test"; $env:HAETTY_KEEP_RUN = "1"
 pwsh -File look.ps1 -Exe C:\...\haetty.exe [-Tag win] [-Mode quiet|x11|nokeys]
 ```
 
@@ -1194,7 +1260,7 @@ Renders the Hangul, CJK, box-drawing, symbol, and emoji font-sample window at `-
 desktop (`Start-Quiet` from `quiet.ps1`); no key or pointer input is sent.
 
 ```text
-$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; $env:HAETTY_KEEP_RUN = "1"
+$env:HAETTY_TEST_TMP = "$env:SystemDrive\haetty-test"; $env:HAETTY_KEEP_RUN = "1"
 pwsh -File dump-sample.ps1 -Exe C:\...\haetty.exe [-Pt 12]
 ```
 
@@ -1220,7 +1286,7 @@ Windows (Linux `tabwidth.sh`, `docs/design/24-tab-widths.md` §24.6). Runs while
 with process ownership from `own.ps1`); the host cursor and desktop in use are never touched.
 
 ```text
-$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"
+$env:HAETTY_TEST_TMP = "$env:SystemDrive\haetty-test"
 pwsh -File tabwidth.ps1 -Exe C:\...\haetty.exe
 ```
 
@@ -1259,6 +1325,50 @@ pwsh -File tabwidth.ps1 -Exe C:\...\haetty.exe
      checks on the edge and one positive check on free title-bar space, all reported as `INFO` skips because
      `Decorations::Integrated` maps to `Native` on Windows and those log lines are never written).
 
+### `scripts/e2e/windows/tab-programs.ps1`
+
+The three tabs in which the window runs haetty itself, on a quiet desktop: `haetty remote install` (Enter on a host of
+another version), `haetty task new --host` (the palette) and `haetty transfer --ask` (`t` on a failed transfer).
+
+```text
+$env:HAETTY_TEST_TMP = "$env:SystemDrive\haetty-test"; pwsh -File tab-programs.ps1 -From C:\...\update-test
+```
+
+- `-From` holds `haetty-0.90.1.exe` (`--features update-test`, commit `bbbbbbbbbbbb`), `haetty-headless.exe` and
+  `fake_release_server.exe`; without them `SKIP`, exit 0. Only a windowed program shows the fault, so a debug build is
+  linked with `cargo rustc -p haetty-gui --bin haetty --features update-test -- -C debug-assertions=off`.
+- `ssh.exe` and `scp.exe` on the isolated `PATH` are one fake that answers by the command it is given, asks its
+  password on `CONIN$`, and notes in `ran.log` which step ran and how long the password was, never what was typed.
+  The script refuses to go on if another `ssh.exe` comes first or a `tailscale.exe` is found. Nothing is on the network
+  except the release server on localhost.
+- A tab is read with `haetty screen` (`observe-new-tabs = true`).
+- In the first tab's cmd, `haetty remote check`, `handoff --host` and `wait worker --host` are typed twice: as they are,
+  where the password must be asked and read in the tab, and with `< NUL`, where nothing may be asked in the tab and no
+  answer taken. All three must then end by themselves with the reason and leave no ssh. The fake refuses when it is
+  given BatchMode and asks otherwise. The same with `task new --brief -` from a pipe, and with the host `test-y`,
+  whose fake ssh starts a second one without BatchMode that asks, as the ssh of a jump host does: `wait worker
+  --timeout 5` ends after 5 s and `handoff` after 60 s, both programs with it. The first
+  fake waits at most 120 s for the second, which is past both; then it ends it, notes `jump past its limit` in `ran.log`,
+  and the script counts that as a failure.
+- At its end the script checks that no program of its run is left, the release server included.
+- The last part points `bin\haetty.path` at another program, then removes the console `haetty.exe`: the tabs must stay
+  empty, start no install, take no answer and show no message box (visible windows of other processes on the quiet
+  desktop are counted). A console program skips this part with `INFO`.
+
+### `scripts/e2e/windows/tab-ctrl-c.ps1`
+
+Ctrl+C in a tab of a daemon that the window started, on a quiet desktop. A test that starts `haetty daemon` itself does
+not show the fault: only the window's way of starting it sets "ignore Ctrl+C".
+
+```text
+$env:HAETTY_TEST_TMP = "$env:SystemDrive\haetty-test"; pwsh -File tab-ctrl-c.ps1 -Exe C:\...\haetty.exe
+```
+
+- `haetty-headless.exe` must be beside `-Exe`. The script clears its own attribute first, so that the daemon has it only
+  from its start.
+- A `ping` runs in a first tab; in a second one Ctrl+C must end a `ping` in cmd and one in Windows PowerShell, while the
+  first tab's `ping`, the daemon and both tabs stay. At the end no program of the run may be left.
+
 ### `scripts/e2e/windows/remote-start-refused.ps1`
 
 Windows quiet-desktop twin of `scripts/e2e/remote-start-refused.sh` (waiting item 93, `1ae7c60c`). Runs while the PC
@@ -1266,7 +1376,7 @@ is in use on a quiet desktop (`HAETTY_E2E_QUIET=1`, `Start-Quiet`, `Quiet-Chord`
 input is sent to the desktop in use, and no real `~/.ssh` or installed haetty is touched.
 
 ```text
-$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File remote-start-refused.ps1 -Exe C:\...\haetty.exe
+$env:HAETTY_TEST_TMP = "$env:SystemDrive\haetty-test"; pwsh -File remote-start-refused.ps1 -Exe C:\...\haetty.exe
 ```
 
 - Requires Git for Windows `sshd.exe` (`<Git>\usr\bin\sshd.exe`); exits 0 with `SKIP` when absent.
@@ -1290,7 +1400,7 @@ Windowless `haetty-headless --raw-log` TUI recorder and credential/path scrubber
 Starts no GUI window and sends no key or pointer input to the desktop in use.
 
 ```text
-$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"
+$env:HAETTY_TEST_TMP = "$env:SystemDrive\haetty-test"
 pwsh -File record-claude.ps1 -Exe C:\...\haetty.exe [-Claude C:\...\claude.exe] [-Out C:\...\out]
 ```
 
@@ -1313,7 +1423,7 @@ Windowless unanswered worker login/trust inspection on Windows (Linux `real-clau
 sends no key or pointer input to the desktop in use.
 
 ```text
-$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"
+$env:HAETTY_TEST_TMP = "$env:SystemDrive\haetty-test"
 pwsh -File real-claude-login.ps1 -Exe C:\...\haetty.exe [-Claude C:\...\claude.exe] [-Secs 3]
 ```
 
@@ -1338,7 +1448,7 @@ Uses a quiet desktop (`Start-Quiet` and `Quiet-Chord` from `quiet.ps1`, with pro
 visible window or real desktop input is used, though a quiet CPU is required for meaningful numbers.
 
 ```text
-$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"
+$env:HAETTY_TEST_TMP = "$env:SystemDrive\haetty-test"
 pwsh -NoProfile -File scripts\e2e\windows\measure.ps1 [-Profile dist|release] [-Engine ghostty|native] [-NoGhostty]
 pwsh -NoProfile -File scripts\e2e\windows\measure.ps1 -Exe C:\...\haetty.exe [-Latency C:\...\latency.exe]
 ```
@@ -1362,7 +1472,7 @@ pwsh -NoProfile -File scripts\e2e\windows\measure.ps1 -Exe C:\...\haetty.exe [-L
 Chat-input latency beside the panel's program view (Linux `measure-panel.sh`; design/25 §25.5.6), through ConPTY, on the script's own desktop (`quiet.ps1`). `measure.ps1` does not call it.
 
 ```text
-$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"
+$env:HAETTY_TEST_TMP = "$env:SystemDrive\haetty-test"
 pwsh -File measure-panel.ps1 -Exe C:\...\haetty.exe [-Latency C:\...\latency.exe] [-Keys 300] [-DelayMs 60] [-Rounds 1] [-Strict]
 ```
 

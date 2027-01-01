@@ -12,6 +12,92 @@ use winit::event_loop::ActiveEventLoop;
 use winit::monitor::MonitorHandle;
 
 const GEOMETRY_QUIET: Duration = Duration::from_millis(500);
+const END_AGAIN: Duration = Duration::from_secs(10);
+const END_ASK: Duration = Duration::from_millis(300);
+const DAEMON_SILENT: &str =
+    "haetty's daemon did not answer while the tabs opened: this window does not save its tabs until it answers";
+const SET_UNWRITTEN: &str =
+    "the tab set could not be written: the windows whose tabs opened here stay in it until it can";
+const CLOSED_UNWRITTEN: &str =
+    "the closed tabs could not be written: this window does not save its tabs until they can";
+
+#[derive(Default)]
+pub(super) struct StartEnd {
+    pub(super) unopened: Vec<SavedTab>,
+    pub(super) refused: Vec<(String, SavedTab)>,
+    pub(super) doubt: bool,
+    pub(super) drops: Vec<String>,
+}
+
+impl StartEnd {
+    pub(super) fn refuse(&mut self, session: &str, tabs: &[SavedTab], paired: &[Option<String>]) {
+        self.doubt = true;
+        if let Some(i) = paired.iter().position(|p| p.as_deref() == Some(session)) {
+            if let Some(t) = tabs.get(i) {
+                self.refused.push((session.to_string(), t.clone()));
+            }
+        }
+    }
+
+    fn doubtful(&self) -> bool {
+        self.doubt || !self.refused.is_empty() || !self.unopened.is_empty()
+    }
+}
+
+pub(super) struct Unended {
+    end: StartEnd,
+    again: Instant,
+    pub(super) hint: &'static str,
+}
+
+#[derive(Debug, PartialEq)]
+pub(super) enum Again {
+    Never,
+    Wait,
+    Finish,
+}
+
+pub(super) fn asked_twice<T, E>(mut ask: impl FnMut() -> Result<T, E>) -> Result<T, E> {
+    ask().or_else(|_| ask())
+}
+
+pub(super) fn daemon_lasted(lost: bool, doubt: bool, answers: impl FnOnce() -> bool) -> bool {
+    !lost && (!doubt || answers())
+}
+
+pub(super) fn end_again(lost: bool, due: bool, answers: impl FnOnce() -> bool) -> Again {
+    if lost {
+        Again::Never
+    } else if due && answers() {
+        Again::Finish
+    } else {
+        Again::Wait
+    }
+}
+
+pub(super) fn ended_rows(refused: &[(String, SavedTab)], live: &[SessionInfo]) -> Vec<SavedTab> {
+    refused.iter().filter(|(id, _)| !live.iter().any(|s| &s.id == id && running(s))).map(|(_, t)| t.clone()).collect()
+}
+
+pub(super) fn keep_closed<E>(
+    newest_last: Vec<SavedTab>,
+    mut push: impl FnMut(SavedTab) -> Result<(), E>,
+) -> Result<(), Vec<SavedTab>> {
+    for (i, t) in newest_last.iter().enumerate() {
+        if push(t.clone()).is_err() {
+            return Err(newest_last[i..].iter().rev().cloned().collect());
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn closed_hint(failed: usize, kept: usize) -> String {
+    if kept < failed {
+        format!("{failed} tab(s) did not open: the first {kept} kept under \"Reopen a closed tab\"")
+    } else {
+        format!("{failed} tab(s) did not open: kept under \"Reopen a closed tab\"")
+    }
+}
 
 #[derive(Default)]
 pub(super) struct WinState {
@@ -20,6 +106,7 @@ pub(super) struct WinState {
     pub(super) due: Option<Instant>,
     pub(super) refused: Cell<bool>,
     pub(super) opened: bool,
+    pub(super) unended: Option<Unended>,
     pub(super) fit: Option<(Mon, bool)>,
 }
 
@@ -183,6 +270,15 @@ pub(super) struct StartPlan {
     pub(super) closes_exited: bool,
     pub(super) hints: bool,
     pub(super) notes: Vec<String>,
+    pub(super) drops: Vec<String>,
+}
+
+pub(super) fn saves_now(opened: bool, shutting_down: bool, daemon_lost: bool) -> bool {
+    opened && !shutting_down && !daemon_lost
+}
+
+pub(super) fn kept_closed(unopened: &[SavedTab]) -> Vec<SavedTab> {
+    unopened.iter().take(tabsets::CLOSED_MAX).rev().cloned().collect()
 }
 
 fn running(s: &SessionInfo) -> bool {
@@ -424,6 +520,7 @@ impl Win {
             closes_exited: false,
             hints: true,
             notes: vec![],
+            drops: vec![],
         };
         match start {
             Start::Fresh { .. } => plan.closes_exited = true,
@@ -447,9 +544,7 @@ impl Win {
                         }
                         Err(e) => {
                             log::warn!("window {} did not start: {e}; its tabs open here", w.row.id);
-                            if let Err(d) = tabsets::drop_window(&tabsets::dir(), LAST, &w.row.id) {
-                                log::warn!("tab set last: window {} not dropped: {d}", w.row.id);
-                            }
+                            plan.drops.push(w.row.id.clone());
                             plan.notes.push(format!("window {} did not start; its tabs opened here", w.row.id));
                             plan.extra
                                 .extend(w.tabs.iter().zip(mine).filter(|(_, m)| m.is_none()).map(|(t, _)| t.clone()));
@@ -509,16 +604,129 @@ impl Win {
         }
     }
 
-    pub(super) fn save_window(&self) {
-        let Some(id) = self.windows.id.as_deref() else { return };
+    pub(super) fn end_start(&mut self, end: StartEnd) {
+        let mut live = None;
+        let lasted = daemon_lasted(self.client.is_lost(), end.doubtful(), || {
+            live = self.client.list_sessions().ok();
+            live.is_some()
+        });
+        if !lasted {
+            log::error!(
+                "the daemon did not answer while the tabs opened; the tab set stays as it was until it answers"
+            );
+            self.unended_start(end, DAEMON_SILENT);
+            return;
+        }
+        self.finish_start(end, &live.unwrap_or_default());
+    }
+
+    fn finish_start(&mut self, mut end: StartEnd, live: &[SessionInfo]) -> bool {
+        if !saves_now(true, self.shutting_down, self.daemon_lost) {
+            return false;
+        }
+        end.unopened.extend(ended_rows(&end.refused, live));
+        end.refused.clear();
+        let failed = end.unopened.len();
+        let kept = kept_closed(&end.unopened);
+        let n = kept.len();
+        let dir = tabsets::dir();
+        let written =
+            keep_closed(kept, |t| tabsets::push_closed(&dir, t).map_err(|e| log::warn!("tab set closed: {e}")));
+        if let Err(rest) = written {
+            log::error!("tab set closed: {} row(s) not written; the tab set is not saved until they are", rest.len());
+            end.unopened = rest;
+            self.unended_start(end, CLOSED_UNWRITTEN);
+            return false;
+        }
+        if failed > 0 {
+            log::warn!("tab set: {failed} tab(s) did not open; {n} kept in the closed tabs");
+            self.show_hint(closed_hint(failed, n));
+        }
+        self.windows.opened = true;
+        if !self.save_last() && !end.drops.is_empty() {
+            if self.windows.refused.get() {
+                log::warn!("tab set last: this window no longer saves; {} window(s) stay in the set", end.drops.len());
+                return false;
+            }
+            log::error!("tab set last: not written; {} window(s) stay in the set until it is", end.drops.len());
+            self.unended_start(StartEnd { drops: end.drops, ..Default::default() }, SET_UNWRITTEN);
+            return false;
+        }
+        for id in &end.drops {
+            if let Err(e) = tabsets::drop_window(&dir, LAST, id) {
+                log::warn!("tab set last: window {id} not dropped: {e}");
+            }
+        }
+        true
+    }
+
+    fn unended_start(&mut self, end: StartEnd, hint: &'static str) {
+        self.windows.unended = Some(Unended { end, again: Instant::now() + END_AGAIN, hint });
+        self.show_hint(hint.into());
+    }
+
+    fn end_later(&mut self) {
+        let Some(u) = self.windows.unended.take() else { return };
+        match self.client.list_sessions() {
+            Ok(live) => {
+                if self.finish_start(u.end, &live) {
+                    log::info!("this window's start has ended: its tab set is saved from here on");
+                }
+            }
+            Err(_) => self.windows.unended = Some(Unended { again: Instant::now() + END_AGAIN, ..u }),
+        }
+    }
+
+    pub(super) fn end_tick(&mut self, now: Instant) -> Option<Instant> {
+        let again = self.windows.unended.as_ref()?.again;
+        let lost = self.daemon_lost || self.client.is_lost();
+        match end_again(lost, now >= again, || self.client.sync(END_ASK)) {
+            Again::Never => {
+                log::error!("the daemon is gone; the tab set stays as it was before this window's start");
+                self.windows.unended = None;
+            }
+            Again::Wait => {
+                if let Some(u) = self.windows.unended.as_mut().filter(|_| now >= again) {
+                    u.again = now + END_AGAIN;
+                }
+            }
+            Again::Finish => self.end_later(),
+        }
+        self.windows.unended.as_ref().map(|u| u.again)
+    }
+
+    pub(super) fn end_before_close(&mut self) {
+        if self.windows.unended.is_none() {
+            return;
+        }
+        let lost = self.daemon_lost || self.client.is_lost();
+        if end_again(lost, true, || self.client.sync(END_ASK)) == Again::Finish {
+            self.end_later();
+        }
+    }
+
+    pub(super) fn hint_stays(&self) -> bool {
+        self.daemon_lost
+            || self.windows.unended.as_ref().is_some_and(|u| self.hint.as_ref().is_some_and(|(t, _)| t == u.hint))
+    }
+
+    pub(super) fn save_window(&self) -> bool {
+        let Some(id) = self.windows.id.as_deref() else { return false };
         match tabsets::write_window(&tabsets::dir(), LAST, &self.this_window(id)) {
-            Ok(true) => self.windows.refused.set(false),
+            Ok(true) => {
+                self.windows.refused.set(false);
+                true
+            }
             Ok(false) => {
                 if !self.windows.refused.replace(true) {
                     log::warn!("tab set last: window {id} belongs to another process now; this window no longer saves");
                 }
+                false
             }
-            Err(e) => log::warn!("tab set last: window {id}: {e}"),
+            Err(e) => {
+                log::warn!("tab set last: window {id}: {e}");
+                false
+            }
         }
     }
 
@@ -571,20 +779,24 @@ impl Win {
         f.at.is_some() || f.inner.is_some()
     }
 
-    fn write_row(&mut self, row: WindowRow) {
-        let Some(id) = self.windows.id.clone() else { return };
+    fn write_row(&mut self, row: WindowRow) -> bool {
+        let Some(id) = self.windows.id.clone() else { return false };
         if row == self.windows.row {
-            return;
+            return true;
         }
         self.windows.row = row.clone();
         match tabsets::update_row(&tabsets::dir(), LAST, &id, std::process::id(), &mut |r| *r = row.clone()) {
-            Ok(true) => {}
+            Ok(true) => true,
             Ok(false) => {
                 if !self.windows.refused.replace(true) {
                     log::warn!("tab set last: window {id} belongs to another process now; this window no longer saves");
                 }
+                false
             }
-            Err(e) => log::warn!("tab set last: window {id}: {e}"),
+            Err(e) => {
+                log::warn!("tab set last: window {id}: {e}");
+                false
+            }
         }
     }
 
@@ -627,13 +839,25 @@ impl Win {
         if !row.ended {
             row.closed_ms = super::now_ms().max(1);
         }
+        let (by_person, closed_ms) = (!row.ended, row.closed_ms);
         log::info!(
             "window {}: closing ({})",
             self.windows.id.as_deref().unwrap_or_default(),
             if row.ended { "ended, comes back at the next start" } else { "closed by the person" }
         );
         self.windows.due = None;
-        self.write_row(row);
+        if self.write_row(row) && by_person {
+            self.close_held(closed_ms);
+        }
+    }
+
+    fn close_held(&self, closed_ms: u64) {
+        let Some(u) = self.windows.unended.as_ref().filter(|u| !u.end.drops.is_empty()) else { return };
+        let me = std::process::id();
+        match tabsets::close_with(&tabsets::dir(), LAST, &u.end.drops, closed_ms, me, &tabsets::alive) {
+            Ok(n) => log::info!("tab set last: {n} window(s) whose tabs are open here close with this one"),
+            Err(e) => log::warn!("tab set last: the windows whose tabs are open here do not close with this one: {e}"),
+        }
     }
 
     pub(super) fn window_quits(&mut self) {
@@ -823,6 +1047,251 @@ mod tests {
     }
 
     #[test]
+    fn a_window_saves_its_tabs_only_once_its_start_is_done() {
+        assert!(saves_now(true, false, false));
+        assert!(!saves_now(false, false, false), "a start that stops after some tabs must not shorten the set");
+        assert!(!saves_now(true, true, false));
+        assert!(!saves_now(true, false, true));
+        assert!(!saves_now(false, true, true));
+    }
+
+    #[test]
+    fn a_start_whose_request_failed_asks_the_daemon_before_it_believes_the_mark() {
+        let never = || -> bool { panic!("the daemon is not asked") };
+        assert!(daemon_lasted(false, false, never), "nothing failed: the mark alone decides");
+        assert!(!daemon_lasted(true, false, never));
+        assert!(!daemon_lasted(true, true, never));
+        assert!(daemon_lasted(false, true, || true));
+        assert!(!daemon_lasted(false, true, || false), "a request failed and the mark is not set yet");
+    }
+
+    #[test]
+    fn a_start_that_did_not_end_ends_once_the_daemon_answers_again() {
+        let never = || -> bool { panic!("the daemon is not asked") };
+        assert_eq!(end_again(true, true, never), Again::Never, "a daemon that is gone answers nothing ever");
+        assert_eq!(end_again(true, false, never), Again::Never);
+        assert_eq!(end_again(false, false, never), Again::Wait, "not asked before the time");
+        assert_eq!(end_again(false, true, || false), Again::Wait);
+        assert_eq!(end_again(false, true, || true), Again::Finish);
+    }
+
+    #[test]
+    fn the_rows_that_did_not_open_are_kept_with_the_first_one_on_top_as_many_as_the_list_holds() {
+        let rows = vec![tab("a", "cmd.exe", "/gone"), tab("b", "no-such-program", "/w")];
+        let names = |v: &[SavedTab]| v.iter().map(|t| t.name.clone()).collect::<Vec<_>>();
+        assert_eq!(names(&kept_closed(&rows)), ["b", "a"], "pushed last, the first row ends on top");
+        assert!(kept_closed(&[]).is_empty());
+        let dir = haetty_testkit::run_dir("windows-kept-closed");
+        tabsets::push_closed(&dir, tab("closed by hand", "cmd.exe", "/w")).unwrap();
+        keep_closed(kept_closed(&rows), |t| tabsets::push_closed(&dir, t)).unwrap();
+        let closed = tabsets::load(&dir, tabsets::CLOSED).unwrap();
+        assert_eq!(names(&closed), ["a", "b", "closed by hand"]);
+        let many: Vec<SavedTab> = (0..25).map(|i| tab(&format!("r{i}"), "cmd.exe", "/gone")).collect();
+        let kept = kept_closed(&many);
+        assert_eq!(kept.len(), tabsets::CLOSED_MAX, "what is said to be kept is what the list will hold");
+        assert_eq!((kept[0].name.as_str(), kept[tabsets::CLOSED_MAX - 1].name.as_str()), ("r19", "r0"));
+        keep_closed(kept, |t| tabsets::push_closed(&dir, t)).unwrap();
+        let closed = tabsets::load(&dir, tabsets::CLOSED).unwrap();
+        assert_eq!((closed.len(), closed[0].name.as_str(), closed[19].name.as_str()), (20, "r0", "r19"));
+        assert_eq!(closed_hint(2, 2), "2 tab(s) did not open: kept under \"Reopen a closed tab\"");
+        assert_eq!(closed_hint(25, 20), "25 tab(s) did not open: the first 20 kept under \"Reopen a closed tab\"");
+    }
+
+    #[test]
+    fn a_closed_tab_that_cannot_be_written_stops_the_rest_and_is_handed_back() {
+        let rows = vec![tab("a", "cmd.exe", "/gone"), tab("b", "cmd.exe", "/gone"), tab("c", "cmd.exe", "/gone")];
+        let names = |v: &[SavedTab]| v.iter().map(|t| t.name.clone()).collect::<Vec<_>>();
+        let mut tried = vec![];
+        let r = keep_closed(kept_closed(&rows), |t| {
+            tried.push(t.name.clone());
+            if t.name == "b" {
+                Err(())
+            } else {
+                Ok(())
+            }
+        });
+        assert_eq!(tried, ["c", "b"], "nothing is written after the one that failed");
+        assert_eq!(names(&r.unwrap_err()), ["a", "b"], "the rows still to keep, in the order of the set");
+        assert_eq!(keep_closed(kept_closed(&rows), |_| Ok::<(), ()>(())), Ok(()));
+        assert_eq!(keep_closed(vec![], |_| Err::<(), ()>(())), Ok(()));
+    }
+
+    #[test]
+    fn a_session_list_that_does_not_come_is_asked_for_once_more() {
+        let mut answers = vec![Err("silent"), Ok(vec!["s1"])].into_iter();
+        let mut asked = 0;
+        let got = asked_twice(|| {
+            asked += 1;
+            answers.next().unwrap()
+        });
+        assert_eq!((got, asked), (Ok(vec!["s1"]), 2), "one request without an answer is not an empty daemon");
+        let mut asked = 0;
+        let got: Result<u8, &str> = asked_twice(|| {
+            asked += 1;
+            Ok(7)
+        });
+        assert_eq!((got, asked), (Ok(7), 1));
+        let mut asked = 0;
+        let got: Result<u8, &str> = asked_twice(|| {
+            asked += 1;
+            Err("silent")
+        });
+        assert_eq!((got, asked), (Err("silent"), 2));
+    }
+
+    #[test]
+    fn the_row_of_a_session_that_ended_before_it_was_taken_back_is_kept() {
+        let tabs = vec![tab("a", "cmd.exe", "/w"), tab("b", "cmd.exe", "/x"), tab("c", "cmd.exe", "/y")];
+        let paired = vec![Some("s1".to_string()), None, Some("s3".to_string())];
+        let mut end = StartEnd::default();
+        assert!(!end.doubtful());
+        end.refuse("s3", &tabs, &paired);
+        end.refuse("s1", &tabs, &paired);
+        end.refuse("s9", &tabs, &paired);
+        assert!(end.doubtful(), "a session that could not be taken back makes the start ask the daemon");
+        let names = |v: &[SavedTab]| v.iter().map(|t| t.name.clone()).collect::<Vec<_>>();
+        let exited = SessionInfo { state: SessionState::Exited { code: Some(0) }, ..sess("s3", 0) };
+        assert_eq!(names(&ended_rows(&end.refused, &[sess("s1", 0), exited])), ["c"], "s1 still runs: not kept");
+        assert_eq!(names(&ended_rows(&end.refused, &[])), ["c", "a"], "gone from the daemon: both rows kept");
+        assert!(ended_rows(&[], &[sess("s1", 0)]).is_empty());
+        let only = StartEnd { doubt: true, ..Default::default() };
+        assert!(only.doubtful() && only.refused.is_empty());
+        assert!(StartEnd { unopened: vec![tab("a", "cmd.exe", "/w")], ..Default::default() }.doubtful());
+    }
+
+    #[test]
+    fn a_start_saves_at_its_end_only_and_drops_a_window_only_after_that_save() {
+        let src = include_str!("app.rs").replace("\r\n", "\n");
+        let windows = include_str!("app_windows.rs").replace("\r\n", "\n");
+        let body = |src: &str, head: &str| {
+            let f = &src[src.find(head).unwrap_or_else(|| panic!("no {head}"))..];
+            f[..f.find("\n    }\n").unwrap()].to_string()
+        };
+        let start = body(&src, "    fn start_tabs(&mut self");
+        assert!(start.contains("let asked = app_windows::asked_twice(|| {\n            self.client.list_sessions()"));
+        let none =
+            &start[start.find("let live = match asked {").unwrap()..start.find("let plan = self.start_plan(").unwrap()];
+        assert!(
+            none.find("self.mark_ended();").unwrap() < none.find("self.daemon_lost = true;").unwrap()
+                && none.find("self.daemon_lost = true;").unwrap() < none.find("return Err(").unwrap(),
+            "a start without a list ends as a daemon that is lost: the window comes back at the next start"
+        );
+        assert!(start.find("remove_var(crate::msgcli::ATTACH_ENV)").unwrap() < start.find("asked_twice").unwrap());
+        assert!(!start.contains("list_sessions().unwrap_or_default()"), "a list that did not come is no empty daemon");
+        assert_eq!(start.matches("self.end_start(end);").count(), 1);
+        assert_eq!(start.matches("end.refuse(&s.id, &plan.tabs, &paired);").count(), 1);
+        assert_eq!(start.matches("end.doubt = true;").count(), 1);
+        assert!(start.contains("end.unopened = unopened;"));
+        assert!(start.contains("StartEnd { drops: plan.drops, ..Default::default() }"));
+        for early in ["self.save_last()", "self.save_window()", "self.windows.opened = true", "drop_window("] {
+            assert!(!start.contains(early), "start_tabs itself must not {early}");
+        }
+        let end = body(&windows, "    pub(super) fn end_start(&mut self");
+        assert!(end.contains("daemon_lasted(self.client.is_lost(), end.doubtful(), || {"));
+        let silent = &end[end.find("if !lasted {").unwrap()..end.find("self.finish_start(end, ").unwrap()];
+        assert!(silent.contains("self.unended_start(end, DAEMON_SILENT);\n            return;"));
+        assert!(!end.contains("save_last") && !end.contains("opened = true") && !end.contains("push_closed"));
+        let f = body(&windows, "    fn finish_start(&mut self");
+        let at = |what: &str| f.find(what).unwrap_or_else(|| panic!("finish_start has no {what}"));
+        assert!(
+            at("if !saves_now(true, self.shutting_down, self.daemon_lost) {\n            return false;")
+                < at("ended_rows(&end.refused, live)"),
+            "nothing is kept or dropped by an end that will not save"
+        );
+        assert!(at("ended_rows(&end.refused, live)") < at("kept_closed(&end.unopened)"));
+        assert!(at("kept_closed(&end.unopened)") < at("keep_closed(kept, "));
+        assert!(at("keep_closed(kept, ") < at("if let Err(rest) = written {"));
+        let unwritten = &f[at("if let Err(rest) = written {")..at("self.windows.opened = true;")];
+        assert!(unwritten.contains("self.unended_start(end, CLOSED_UNWRITTEN);\n            return false;"));
+        assert!(
+            at("self.windows.opened = true;") < at("if !self.save_last() && !end.drops.is_empty() {"),
+            "the save at the end must pass the rule"
+        );
+        let unsaved = &f[at("if !self.save_last() && !end.drops.is_empty() {")..at("for id in &end.drops {")];
+        assert!(
+            unsaved.contains("SET_UNWRITTEN);\n            return false;"),
+            "a window leaves the set only after this one holds its tabs: no drop after a save that failed"
+        );
+        assert!(at("for id in &end.drops {") < at("drop_window("));
+        assert_eq!(f.matches("save_last()").count(), 1);
+        let code = &windows[..windows.find("#[cfg(test)]").unwrap()];
+        assert_eq!(code.matches("self.windows.opened = true;").count(), 1, "a start ends in one place");
+        assert_eq!(src.matches("self.windows.opened = true").count(), 0);
+        let later = body(&windows, "    fn end_later(&mut self");
+        assert!(
+            later.contains("self.windows.unended.take()") && later.contains("if self.finish_start(u.end, &live) {")
+        );
+        let tick = body(&windows, "    pub(super) fn end_tick(&mut self");
+        assert!(tick.contains("end_again(lost, now >= again, || self.client.sync(END_ASK))"));
+        assert!(tick.contains("Again::Finish => self.end_later(),"));
+        let close = &src[src.find("fn close_window(win: &mut Win").unwrap()..];
+        assert!(close.find("win.end_before_close();").unwrap() < close.find("win.save_last();").unwrap());
+        let quits = &src[src.find("if let Some(code) = win.quit.take() {").unwrap()..];
+        assert!(
+            quits.find("win.end_before_close();").unwrap() < quits.find("win.window_quits();").unwrap(),
+            "a window that ends with its last tab ends its start first, as one that is closed does"
+        );
+        assert_eq!(src.matches("win.window_quits();").count(), 1);
+        assert_eq!(src.matches("win.end_before_close();").count(), 2);
+        let plan = body(&windows, "    pub(super) fn start_plan(");
+        assert!(plan.contains("plan.drops.push(w.row.id.clone());"));
+        assert_eq!(plan.matches("drop_window(").count(), 1, "only a window with no tabs is dropped before the start");
+    }
+
+    #[test]
+    fn a_window_closed_by_the_person_closes_the_windows_it_still_holds_and_a_refused_save_is_said_once() {
+        let windows = include_str!("app_windows.rs");
+        let code = &windows[..windows.find("#[cfg(test)]").unwrap()];
+        let at = |s: &str| code.find(s).unwrap_or_else(|| panic!("not found: {s}"));
+        let close = &code[at("    fn close_row(&mut self) {")..at("    fn close_held(&self, closed_ms: u64) {")];
+        assert!(close.contains("let (by_person, closed_ms) = (!row.ended, row.closed_ms);"));
+        assert!(
+            close.contains(
+                "        if self.write_row(row) && by_person {\n            self.close_held(closed_ms);\n        }"
+            ),
+            "only after this window's own row is written as closed, and only for a window the person closed"
+        );
+        let write =
+            &code[at("    fn write_row(&mut self, row: WindowRow) -> bool {")..at("    pub(super) fn mark_ended(")];
+        assert_eq!(write.matches("false").count(), 4, "a row that is refused or not written is not a written row");
+        assert_eq!(code.matches("close_held(").count(), 2);
+        let held =
+            &code[at("    fn close_held(&self, closed_ms: u64) {")..at("    pub(super) fn window_quits(&mut self) {")];
+        assert!(held.contains("self.windows.unended.as_ref().filter(|u| !u.end.drops.is_empty()) else { return };"));
+        assert!(
+            held.contains("tabsets::close_with(&tabsets::dir(), LAST, &u.end.drops, closed_ms, me, &tabsets::alive)")
+        );
+        let end =
+            &code[at("        if !self.save_last() && !end.drops.is_empty() {")..at("        for id in &end.drops {")];
+        let refused = end.find("if self.windows.refused.get() {").unwrap();
+        let again = end.find("self.unended_start(").unwrap();
+        assert!(refused < again);
+        assert!(
+            end[refused..again].contains("return false;"),
+            "a save that another process's row refuses is not tried again"
+        );
+        assert_eq!(end.matches("self.unended_start(").count(), 1);
+    }
+
+    #[test]
+    fn a_row_passed_over_as_already_open_is_not_one_that_did_not_open() {
+        let src = include_str!("app.rs").replace("\r\n", "\n");
+        let f = &src[src.find("    fn reopen(&mut self").unwrap()..];
+        let f = &f[..f.find("\n    }\n").unwrap()];
+        assert_eq!(
+            f.matches("unopened.push(t.clone())").count(),
+            3,
+            "a gone folder, a failed start, a failed remote row"
+        );
+        assert_eq!(f.matches("return (0, set.to_vec());").count(), 1, "no session list: nothing is tried");
+        let skipped = &f[f.find("is already open; skipped").unwrap()..];
+        assert!(!skipped[..skipped.find("continue;").unwrap()].contains("unopened.push"));
+        assert!(f.contains("app_remote::Reopened::AlreadyOpen => {}\n"));
+        let skips = f.matches("continue;").count();
+        assert_eq!(skips, 3, "a remote row, a gone folder, a conversation already open: a new skip decides here too");
+    }
+
+    #[test]
     fn a_member_takes_exactly_the_sessions_its_file_names() {
         let me = window(
             vec![
@@ -841,6 +1310,30 @@ mod tests {
         assert_eq!(tabsets::matched(&me.tabs, &plan), [Some("s1".into()), Some("s2".into()), None, None]);
         assert_eq!(tabsets::not_live(&me.tabs, &plan), [me.tabs[2].clone(), me.tabs[3].clone()]);
         assert_eq!(detached[0].cwd, "/elsewhere");
+    }
+
+    #[test]
+    fn two_agy_tabs_of_one_folder_that_name_their_conversations_are_not_taken_for_each_other() {
+        let row =
+            |args: &[&str]| SavedTab { args: args.iter().map(|a| a.to_string()).collect(), ..tab("a", "agy", "/w") };
+        let run = |id: &str, args: &[&str]| SessionInfo {
+            args: args.iter().map(|a| a.to_string()).collect(),
+            ..at(id, "agy", "/w", 0)
+        };
+        let me = window(vec![row(&["--conversation", "1"]), row(&["--conversation", "2"])], &["s1", "s2"]);
+        let (plan, _, found) = by_column(&me, &[run("s2", &["--conversation", "2"])]);
+        assert_eq!((ids(&plan), found), (vec!["s2"], vec![false, true]));
+        assert_eq!(tabsets::matched(&me.tabs, &plan), [None, Some("s2".into())]);
+        assert_eq!(tabsets::not_live(&me.tabs, &plan), [me.tabs[0].clone()], "conversation 1 is opened again, not 2");
+
+        let bare = window(vec![row(&["--sandbox"])], &["s1"]);
+        let (plan, _, _) = by_column(&bare, &[run("s1", &["--sandbox", "--continue"])]);
+        assert_eq!(
+            tabsets::matched(&bare.tabs, &plan),
+            [Some("s1".into())],
+            "paired by its session, then compared as itself"
+        );
+        assert!(tabsets::not_live(&bare.tabs, &plan).is_empty());
     }
 
     #[test]

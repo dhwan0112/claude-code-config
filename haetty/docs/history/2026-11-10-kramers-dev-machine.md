@@ -22,7 +22,7 @@ person's checks. From 2026-11-10 kramers develops and the Windows PC only checks
 (was `~/m4` in the scripts), `HAETTY_ZIG_BIN`, `HAETTY_ZIG_REF`, `HAETTY_DROPBOX`, `HAETTY_NIGHT_DIR`. Changed to
 read it: `tools/stage/e.sh`, `push.sh`, `stage.sh`, `scripts/gate.sh`, `tools/check-range.sh`,
 `tools/overnight-soak-linux.sh`, `tools/ghostty-ref/build.sh`. Old-machine values removed:
-`/mnt/c/Users/denny/Dropbox/…` (push.sh), `/home/denny/archive/…` (`.claude/settings.json`, now `~/archive/…`),
+`/mnt/c/Users/<user>/Dropbox/…` (push.sh), `/home/<user>/archive/…` (`.claude/settings.json`, now `~/archive/…`),
 `~/m4/current-wt` and `$HOME/projects/…` written out in the stage scripts, `wslpath` on every path of the night
 script (now only for Windows paths), `/tmp/haetty-overnight` for the night build (a tmpfs on kramers).
 - `stage.sh start` now wants only `haetty/` clean on main (the scripts commit nothing else); `push.sh` holds the

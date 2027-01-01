@@ -1,7 +1,7 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
-use haetty_proto::wire::{SessionInfo, SessionState};
+use haetty_proto::wire::{ProgramKind, SessionInfo, SessionState};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SavedTab {
@@ -18,6 +18,7 @@ pub struct SavedTab {
     pub ts: String,
     pub pane: u8,
     pub width: Option<u16>,
+    pub agent: String,
 }
 
 pub const CLOSED: &str = "closed";
@@ -87,7 +88,7 @@ const COLUMNS: &str = "name, folder, program, args (U+001F-separated), Claude Co
 
 pub fn format_with(name: &str, tabs: &[SavedTab], layout: Option<&str>) -> String {
     let mut s = format!(
-        "# haetty tabs \"{name}\": {} tab(s). Columns: {COLUMNS}, pane (0 or 1), session (empty here), width (empty: automatic)\n",
+        "# haetty tabs \"{name}\": {} tab(s). Columns: {COLUMNS}, pane (0 or 1), session (empty here), width (empty: automatic), agent program (agy or empty)\n",
         tabs.len()
     );
     if let Some(l) = layout {
@@ -95,9 +96,10 @@ pub fn format_with(name: &str, tabs: &[SavedTab], layout: Option<&str>) -> Strin
     }
     for t in tabs {
         s.push_str(&tab_line(t));
-        if t.width.is_some() {
+        let rest = after_session(t);
+        if !rest.is_empty() {
             s.push('\t');
-            s.push_str(&width_column(t));
+            s.push_str(&rest);
         }
         s.push('\n');
     }
@@ -126,8 +128,13 @@ fn tab_line(t: &SavedTab) -> String {
 
 const MAX_PANE: u8 = 3;
 
-fn width_column(t: &SavedTab) -> String {
-    t.width.map(|w| format!("\t{w}")).unwrap_or_default()
+fn after_session(t: &SavedTab) -> String {
+    let width = t.width.map(|w| w.to_string()).unwrap_or_default();
+    match (t.agent.is_empty(), width.is_empty()) {
+        (true, true) => String::new(),
+        (true, false) => format!("\t{width}"),
+        (false, _) => format!("\t{width}\t{}", esc(&t.agent)),
+    }
 }
 
 fn parse_line(l: &str) -> Option<(SavedTab, String)> {
@@ -156,6 +163,7 @@ fn parse_line(l: &str) -> Option<(SavedTab, String)> {
         ts: f.get(10).map(|h| unesc(h)).unwrap_or_default(),
         pane: f.get(11).and_then(|p| p.trim().parse::<u8>().ok()).filter(|p| *p <= MAX_PANE).unwrap_or(0),
         width: f.get(13).and_then(|w| parse_width(w)),
+        agent: f.get(14).map(|a| unesc(a)).filter(|a| a == ProgramKind::Agy.name()).unwrap_or_default(),
     };
     Some((tab, f.get(12).map(|s| unesc(s)).unwrap_or_default()))
 }
@@ -214,6 +222,16 @@ fn plain_dir(p: &str) -> String {
     haetty_proto::paths::osc7_folder(p).trim_end_matches('/').to_string()
 }
 
+pub fn saved_args(program: &str, args: &[String], programs: bool) -> Vec<String> {
+    if haetty_cc::settings::is_claude(program) {
+        haetty_cc::resume::without_resume(args)
+    } else if programs && haetty_cc::programs::agy::is_agy(program) {
+        haetty_cc::programs::agy::saved_args(args)
+    } else {
+        args.to_vec()
+    }
+}
+
 pub fn not_live(saved: &[SavedTab], live: &[SessionInfo]) -> Vec<SavedTab> {
     saved.iter().zip(matched(saved, live)).filter(|(_, m)| m.is_none()).map(|(t, _)| t.clone()).collect()
 }
@@ -239,6 +257,70 @@ pub fn matched(saved: &[SavedTab], live: &[SessionInfo]) -> Vec<Option<String>> 
         out.push(hit.map(|i| free.remove(i).id.clone()));
     }
     out
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AgentResume {
+    Args(Vec<String>),
+    Line(String),
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct AgentTrack {
+    mixed: bool,
+}
+
+impl AgentTrack {
+    pub fn step(
+        self,
+        before: Option<haetty_proto::wire::ProgramMark>,
+        after: Option<haetty_proto::wire::ProgramMark>,
+    ) -> (AgentTrack, bool) {
+        let mixed = match (before, after) {
+            (_, None) => false,
+            (Some(b), Some(a)) if b.program != a.program => true,
+            _ => self.mixed,
+        };
+        let next = AgentTrack { mixed };
+        (next, self.column(before) != next.column(after))
+    }
+
+    pub fn column(self, mark: Option<haetty_proto::wire::ProgramMark>) -> String {
+        mark.filter(|m| !self.mixed && m.program == ProgramKind::Agy)
+            .map(|m| m.program.name().to_string())
+            .unwrap_or_default()
+    }
+}
+
+pub fn agent_resume(t: &SavedTab, programs: bool, in_shell: bool) -> Option<AgentResume> {
+    if !programs
+        || !t.host.is_empty()
+        || t.agent != ProgramKind::Agy.name()
+        || haetty_cc::settings::is_claude(&t.program)
+    {
+        return None;
+    }
+    if haetty_cc::programs::agy::is_agy(&t.program) {
+        return Some(AgentResume::Args(haetty_cc::programs::agy::resume_args(&t.args, None)));
+    }
+    in_shell.then(|| AgentResume::Line(haetty_cc::programs::agy::resume_line(None)))
+}
+
+pub fn with_agent(
+    t: &SavedTab,
+    programs: bool,
+    in_shell: bool,
+    args: Vec<String>,
+    line: Option<String>,
+) -> (Vec<String>, Option<String>) {
+    if line.is_some() {
+        return (args, line);
+    }
+    match agent_resume(t, programs, in_shell) {
+        Some(AgentResume::Args(a)) => (a, None),
+        Some(AgentResume::Line(l)) => (args, Some(l)),
+        None => (args, None),
+    }
 }
 
 pub fn shell_resume(t: &SavedTab, projects: &Path, with_args: bool) -> Option<(String, String)> {
@@ -457,7 +539,7 @@ pub fn parse_rows(text: &str) -> Vec<WindowRow> {
 
 pub fn format_window(set: &str, w: &SavedWindow) -> String {
     let mut s = format!(
-        "# haetty tabs \"{set}/{}\": {} tab(s). Columns: {COLUMNS}, pane (0 to 3), session, width (empty: automatic)\n",
+        "# haetty tabs \"{set}/{}\": {} tab(s). Columns: {COLUMNS}, pane (0 to 3), session, width (empty: automatic), agent program (agy or empty)\n",
         w.row.id,
         w.tabs.len()
     );
@@ -468,7 +550,7 @@ pub fn format_window(set: &str, w: &SavedWindow) -> String {
         s.push_str(&tab_line(t));
         s.push('\t');
         s.push_str(&esc(w.sessions.get(i).map(String::as_str).unwrap_or("")));
-        s.push_str(&width_column(t));
+        s.push_str(&after_session(t));
         s.push('\n');
     }
     s
@@ -753,6 +835,32 @@ pub fn update_row(dir: &Path, set: &str, id: &str, pid: u32, f: &mut dyn FnMut(&
     Ok(true)
 }
 
+pub fn close_with(
+    dir: &Path,
+    set: &str,
+    ids: &[String],
+    closed_ms: u64,
+    pid: u32,
+    alive: &dyn Fn(u32) -> bool,
+) -> io::Result<usize> {
+    let _l = lock(dir)?;
+    let mut rows = read_rows(dir, set);
+    let mut closed = 0;
+    for r in rows.iter_mut().filter(|r| ids.contains(&r.id) && r.closed_ms == 0) {
+        if r.pid == pid || !alive(r.pid) {
+            r.closed_ms = closed_ms;
+            closed += 1;
+        }
+    }
+    if closed > 0 {
+        write_rows(dir, set, &rows)?;
+        if let Form::Folder(_, ids) = form(dir, set) {
+            refresh_mirror(dir, set, &ids)?;
+        }
+    }
+    Ok(closed)
+}
+
 pub fn drop_window(dir: &Path, set: &str, id: &str) -> io::Result<()> {
     let _l = lock(dir)?;
     drop_window_in(dir, set, id)
@@ -1023,7 +1131,155 @@ mod tests {
             ts: if name.starts_with("two") { "100.64.0.2".into() } else { String::new() },
             pane: u8::from(name.starts_with("two")),
             width: name.starts_with("two").then_some(44),
+            agent: String::new(),
         }
+    }
+
+    fn agy_tab(program: &str, args: &[&str]) -> SavedTab {
+        SavedTab {
+            program: program.into(),
+            args: args.iter().map(|a| a.to_string()).collect(),
+            claude_session: String::new(),
+            agent: "agy".into(),
+            ..t("one", false)
+        }
+    }
+
+    #[test]
+    fn the_agent_column_round_trips_and_leaves_the_columns_before_it_alone() {
+        let tabs = vec![
+            agy_tab("agy", &["--mode", "plan"]),
+            SavedTab { width: Some(30), ..agy_tab("pwsh.exe", &[]) },
+            t("three", false),
+        ];
+        let text = format("last", &tabs);
+        let lines: Vec<&str> = text.lines().skip(1).collect();
+        assert_eq!(lines.iter().map(|l| l.split('\t').count()).collect::<Vec<_>>(), [15, 15, 12], "{text}");
+        assert!(lines[0].ends_with("\t0\t\t\tagy") && lines[1].ends_with("\t0\t\t30\tagy"), "{text}");
+        assert_eq!(parse(&text), tabs);
+        let plain = format("last", &[SavedTab { agent: String::new(), ..tabs[0].clone() }]);
+        assert_eq!(
+            lines[0].split('\t').take(12).collect::<Vec<_>>(),
+            plain.lines().nth(1).unwrap().split('\t').collect::<Vec<_>>(),
+            "the first twelve columns do not depend on the agent"
+        );
+        let sessions = vec!["s-9".to_string(), String::new(), "s-7".to_string()];
+        let w = SavedWindow { row: wrow("w1", 0), tabs: tabs.clone(), sessions: sessions.clone(), layout: None };
+        let text = format_window("last", &w);
+        let f: Vec<&str> = text.lines().nth(1).unwrap().split('\t').collect();
+        assert_eq!((f[12], f[13], f[14]), ("s-9", "", "agy"), "a window file: session, width, agent");
+        assert_eq!(parse_window(&text), (tabs.clone(), sessions, None));
+        let d = haetty_testkit::run_dir("tabsets-agent");
+        push_closed(&d, tabs[1].clone()).unwrap();
+        assert_eq!(load(&d, CLOSED).unwrap()[0], tabs[1], "a closed tab keeps its agent");
+        haetty_testkit::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn an_unknown_or_missing_agent_column_reads_as_none() {
+        let twelve = "n\t/p\tpwsh\t\t\t1\t0\t\t\t\t\t0\n";
+        assert_eq!(parse(twelve)[0].agent, "");
+        for other in ["", "future", "AGY", "agy ", "codex", "opencode", "claude"] {
+            assert_eq!(parse(&twelve.replace('\n', &format!("\t\t\t{other}\n")))[0].agent, "", "{other:?}");
+        }
+        let agy = parse(&twelve.replace('\n', "\t\t40\tagy\tlater\n"));
+        assert_eq!((agy[0].agent.as_str(), agy[0].width), ("agy", Some(40)), "a column after it is ignored");
+    }
+
+    #[test]
+    fn the_agent_column_follows_an_agy_alone_and_the_tabs_are_saved_only_when_it_changes() {
+        use haetty_proto::wire::{ProgramKind, ProgramMark, ProgramSource, ProgramState};
+        let mark = |program, state| Some(ProgramMark { program, state, source: ProgramSource::Hooks, since_ms: 1 });
+        let (waits, works) =
+            (mark(ProgramKind::Agy, ProgramState::Waiting), mark(ProgramKind::Agy, ProgramState::Working));
+        let (codex, oc) =
+            (mark(ProgramKind::Codex, ProgramState::Working), mark(ProgramKind::OpenCode, ProgramState::Working));
+        let run = |marks: &[Option<ProgramMark>]| {
+            let (mut track, mut before, mut out) = (AgentTrack::default(), None, vec![]);
+            for after in marks {
+                let (next, save) = track.step(before, *after);
+                track = next;
+                before = *after;
+                out.push((track.column(*after), save));
+            }
+            out
+        };
+        let s = |column: &str, save: bool| (column.to_string(), save);
+        assert_eq!(
+            run(&[waits, works, waits, None, works]),
+            [s("agy", true), s("agy", false), s("agy", false), s("", true), s("agy", true)],
+            "an agy alone: saved at its start and its end, not at each state"
+        );
+        assert_eq!(
+            run(&[codex, waits, codex, works, None, waits]),
+            [s("", false), s("", false), s("", false), s("", false), s("", false), s("agy", true)],
+            "an agy that another program started is not the tab's own, and nothing is written as they alternate"
+        );
+        assert_eq!(
+            run(&[waits, codex, works, oc, works, None]),
+            [s("agy", true), s("", true), s("", false), s("", false), s("", false), s("", false)],
+            "another program under agy: which started which is not known from the marks"
+        );
+        assert_eq!(run(&[None, codex, oc, None]), [s("", false), s("", false), s("", false), s("", false)]);
+    }
+
+    #[test]
+    fn a_resume_line_already_chosen_for_a_tab_is_not_replaced_by_agy_s() {
+        let list = |w: &[&str]| w.iter().map(|a| a.to_string()).collect::<Vec<_>>();
+        let shell = agy_tab("pwsh.exe", &["-NoLogo"]);
+        let chosen = Some("claude --resume 0f0f-1".to_string());
+        assert_eq!(with_agent(&shell, true, true, shell.args.clone(), chosen.clone()), (shell.args.clone(), chosen));
+        assert_eq!(
+            with_agent(&shell, true, true, shell.args.clone(), None),
+            (shell.args.clone(), Some("agy --continue".to_string()))
+        );
+        assert_eq!(with_agent(&shell, false, true, shell.args.clone(), None), (shell.args.clone(), None));
+        assert_eq!(with_agent(&shell, true, false, shell.args.clone(), None), (shell.args.clone(), None));
+        let agy = agy_tab("agy", &["--mode", "plan"]);
+        assert_eq!(
+            with_agent(&agy, true, false, agy.args.clone(), None),
+            (list(&["--mode", "plan", "--continue"]), None)
+        );
+        assert_eq!(with_agent(&agy, false, false, agy.args.clone(), None), (agy.args.clone(), None));
+    }
+
+    #[test]
+    fn a_saved_agy_tab_continues_its_conversation_only_with_programs_on() {
+        let words = |w: &[&str]| AgentResume::Args(w.iter().map(|a| a.to_string()).collect());
+        let tab = agy_tab(r"C:\bin\agy.cmd", &["--mode", "plan", "-c"]);
+        let named = agy_tab(r"C:\bin\agy.cmd", &["--mode", "plan", "-r", "old"]);
+        for in_shell in [true, false] {
+            assert_eq!(agent_resume(&tab, true, in_shell), Some(words(&["--mode", "plan", "--continue"])));
+            assert_eq!(agent_resume(&tab, false, in_shell), None, "programs off: as before");
+            assert_eq!(
+                agent_resume(&named, true, in_shell),
+                Some(words(&["--mode", "plan", "-r", "old"])),
+                "the conversation the person named, and no --continue with it"
+            );
+        }
+        assert_eq!(
+            agent_resume(&SavedTab { agent: String::new(), ..tab.clone() }, true, true),
+            None,
+            "no agy was seen"
+        );
+        assert_eq!(agent_resume(&agy_tab("agy", &["-p", "hi"]), true, true), Some(words(&["-p", "hi"])), "one prompt");
+        assert_eq!(
+            agent_resume(&SavedTab { host: "me@pauli".into(), ..tab.clone() }, true, true),
+            None,
+            "another machine"
+        );
+    }
+
+    #[test]
+    fn a_shell_tab_that_ran_agy_gets_one_line_when_shells_resume() {
+        for shell in ["pwsh.exe", r"C:\WINDOWS\system32\cmd.exe", "/bin/zsh"] {
+            let tab = agy_tab(shell, &["-NoLogo"]);
+            assert_eq!(agent_resume(&tab, true, true), Some(AgentResume::Line("agy --continue".into())), "{shell}");
+            assert_eq!(agent_resume(&tab, true, false), None, "{shell}: the shell only");
+            assert_eq!(agent_resume(&tab, false, true), None, "{shell}: programs off");
+            assert_eq!(agent_resume(&SavedTab { host: "me@pauli".into(), ..tab.clone() }, true, true), None, "{shell}");
+        }
+        assert_eq!(agent_resume(&agy_tab("claude", &[]), true, true), None, "a claude tab is claude's");
     }
 
     #[test]
@@ -1053,6 +1309,7 @@ mod tests {
             ts: String::new(),
             pane: 0,
             width: None,
+            agent: String::new(),
         };
         let resume = format!("claude --dangerously-skip-permissions --resume {id}");
         assert_eq!(shell_resume(&tab, &projects, true), Some((work.clone(), resume)));
@@ -1130,6 +1387,44 @@ mod tests {
     }
 
     #[test]
+    fn only_a_claude_tab_is_saved_without_its_resume_arguments() {
+        let words = |w: &[&str]| w.iter().map(|a| a.to_string()).collect::<Vec<_>>();
+        let claude = words(&["--model", "opus", "-c", "--resume", "0f0f-1", "-r", "x", "--continue", "--resume=y"]);
+        let others = [
+            ("bash", words(&["-c", "make -r"])),
+            ("pwsh.exe", words(&["-NoLogo", "-c", "dir"])),
+            ("ssh", words(&["-r", "host"])),
+            ("tar", words(&["--continue", "-r", "f"])),
+            ("grep", words(&["--resume=x", "-r", "a"])),
+            ("bash", words(&["-c", "agy --continue"])),
+        ];
+        for programs in [false, true] {
+            for program in ["claude", "/usr/bin/claude", r"C:\bin\Claude.EXE"] {
+                assert_eq!(saved_args(program, &claude, programs), words(&["--model", "opus"]), "{program}");
+            }
+            for (program, args) in &others {
+                assert_eq!(saved_args(program, args, programs), *args, "{program}");
+            }
+        }
+    }
+
+    #[test]
+    fn an_agy_tab_is_saved_without_its_continue_words_only_with_programs_on() {
+        let words = |w: &[&str]| w.iter().map(|a| a.to_string()).collect::<Vec<_>>();
+        let continued = words(&["--mode", "plan", "--continue"]);
+        for program in ["agy", "/usr/bin/agy", r"C:\bin\AGY.exe", "agy.cmd"] {
+            assert_eq!(saved_args(program, &continued, true), words(&["--mode", "plan"]), "{program}");
+            assert_eq!(saved_args(program, &continued, false), continued, "{program}");
+        }
+        assert_eq!(saved_args("agy", &words(&["-c"]), false), words(&["-c"]), "the person's own word, programs off");
+        let named = words(&["-r", "id-1", "--sandbox"]);
+        assert_eq!(saved_args("agy", &named, true), named, "a conversation the person named stays");
+        assert_eq!(saved_args("agy", &words(&["--sandbox", "-c"]), true), words(&["--sandbox"]));
+        let again = haetty_cc::programs::agy::resume_args(&saved_args("agy", &continued, true), None);
+        assert_eq!(again, continued, "saved and continued again, the words do not pile up");
+    }
+
+    #[test]
     fn only_tabs_missing_from_the_daemon_are_restored() {
         let tab = |prog: &str, cwd: &str, sid: &str| SavedTab {
             name: "n".into(),
@@ -1145,6 +1440,7 @@ mod tests {
             ts: String::new(),
             pane: 0,
             width: None,
+            agent: String::new(),
         };
         let saved = vec![
             tab("claude", "/p", "aaa"),
@@ -1220,7 +1516,7 @@ mod tests {
             .lines()
             .next()
             .unwrap()
-            .ends_with("tailnet address, pane (0 or 1), session (empty here), width (empty: automatic)"));
+            .ends_with("tailnet address, pane (0 or 1), session (empty here), width (empty: automatic), agent program (agy or empty)"));
         assert!(text.lines().nth(1).unwrap().ends_with("\t0"));
         assert_eq!(parse(&text).iter().map(|t| t.pane).collect::<Vec<_>>(), [0, 1, 1]);
         assert_eq!(parse(&text), tabs);
@@ -1496,7 +1792,7 @@ mod tests {
         let lines: Vec<&str> = text.lines().collect();
         assert_eq!(
             lines[0],
-            format!("# haetty tabs \"last/w2\": 3 tab(s). Columns: {COLUMNS}, pane (0 to 3), session, width (empty: automatic)")
+            format!("# haetty tabs \"last/w2\": 3 tab(s). Columns: {COLUMNS}, pane (0 to 3), session, width (empty: automatic), agent program (agy or empty)")
         );
         assert_eq!(lines[1], format!("#layout {LAYOUT}"));
         assert_eq!(lines[2].split('\t').count(), 13);
@@ -1528,7 +1824,7 @@ mod tests {
             .lines()
             .next()
             .unwrap()
-            .ends_with("pane (0 or 1), session (empty here), width (empty: automatic)"));
+            .ends_with("pane (0 or 1), session (empty here), width (empty: automatic), agent program (agy or empty)"));
     }
 
     #[test]
@@ -1739,6 +2035,33 @@ mod tests {
         })
         .unwrap();
         assert_eq!(names(&parse(&mirror(&d, LAST))), ["b"]);
+        haetty_testkit::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_closing_window_closes_the_windows_whose_tabs_it_holds_so_that_all_come_back_together() {
+        let d = haetty_testkit::run_dir("winset-close-with");
+        write_window(&d, LAST, &win("w1", 10, &["a", "b"])).unwrap();
+        write_window(&d, LAST, &win("w2", 11, &["c"])).unwrap();
+        update_row(&d, LAST, "w1", 10, &mut |r| r.closed_ms = 100_000).unwrap();
+        let back = |d: &Path| -> Vec<String> {
+            restorable(&read_set(d, LAST)).0.iter().flat_map(|w| names(&w.tabs)).map(str::to_string).collect()
+        };
+        assert_eq!(back(&d), ["c"], "w1 closed alone: only w2's row comes back");
+        let held = ["w2".to_string(), "w9".to_string()];
+        assert_eq!(close_with(&d, LAST, &held, 100_000, 10, &|_| false).unwrap(), 1);
+        assert_eq!(row_of(&d, LAST, "w2").map(|r| (r.closed_ms, r.pid)), Some((100_000, 11)));
+        assert_eq!(back(&d), ["a", "b", "c"], "closed together: all three rows come back");
+        assert_eq!(names(&parse(&mirror(&d, LAST))), ["a", "b"], "the mirror holds the first window that comes back");
+        let stamp = std::fs::metadata(rows_path(&d, LAST)).unwrap().modified().unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        assert_eq!(close_with(&d, LAST, &held, 200_000, 10, &|_| false).unwrap(), 0, "a closed row keeps its time");
+        assert_eq!(std::fs::metadata(rows_path(&d, LAST)).unwrap().modified().unwrap(), stamp, "no change, no write");
+        write_window(&d, LAST, &win("w3", 12, &["d"])).unwrap();
+        let theirs = ["w3".to_string()];
+        assert_eq!(close_with(&d, LAST, &theirs, 100_000, 10, &|p| p == 12).unwrap(), 0, "a living window's row");
+        assert_eq!(row_of(&d, LAST, "w3").map(|r| r.closed_ms), Some(0));
+        assert_eq!(close_with(&d, LAST, &theirs, 100_000, 12, &|p| p == 12).unwrap(), 1, "this process's own row");
         haetty_testkit::remove_dir_all(&d);
     }
 
@@ -2161,10 +2484,16 @@ mod tests {
     fn writers_that_take_the_lock_in_turn_never_fail() {
         let d = haetty_testkit::run_dir("winset-lock-turns");
         std::fs::create_dir_all(&d).unwrap();
+        let busy_until = std::time::Instant::now() + LOCK_STALE / 2;
+        let refused = || loop {
+            match lock(&d).err().map(|e| e.to_string()) {
+                Some(e) if e.starts_with("tab sets are locked by") && std::time::Instant::now() < busy_until => {}
+                other => return other,
+            }
+        };
         let failed: Vec<String> = std::thread::scope(|s| {
-            let writers: Vec<_> = (0..4)
-                .map(|_| s.spawn(|| (0..300).filter_map(|_| lock(&d).err().map(|e| e.to_string())).collect::<Vec<_>>()))
-                .collect();
+            let writers: Vec<_> =
+                (0..4).map(|_| s.spawn(|| (0..300).filter_map(|_| refused()).collect::<Vec<_>>())).collect();
             writers.into_iter().flat_map(|w| w.join().unwrap()).collect()
         });
         assert!(failed.is_empty(), "{} of 1200: {:?}", failed.len(), failed.first());

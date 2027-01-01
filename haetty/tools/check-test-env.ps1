@@ -29,6 +29,7 @@ $NoGuard = [ordered]@{
     "scripts\e2e\windows\test-own.ps1" = "own.ps1's self-test; it starts cmd.exe and ping.exe, no haetty"
     "scripts\e2e\windows\test-idle.ps1" = "idle.ps1's self-test; it starts no haetty"
     "scripts\e2e\windows\test-kit.ps1" = "kit.ps1's self-test; it starts no haetty"
+    "scripts\e2e\windows\terminal-starts.ps1" = "reads the Windows log for starts of Windows Terminal; it starts no program"
     "scripts\e2e\windows\test-soak-verdict.ps1" = "soak-verdict.ps1's self-test; it starts no haetty"
     "scripts\e2e\windows\quiet.ps1" = "Start-Quiet, dot-sourced by lib.ps1, daemon-crash.ps1 and daemon-kill-shells.ps1, which guard before they start a window; it starts only what its caller gives"
     "scripts\e2e\windows\own.ps1" = "finds, holds and ends processes that the calling script started; it starts nothing"
@@ -228,6 +229,12 @@ foreach ($file in $files) {
             }
         }
     }
+}
+$textRoots = @("scripts", "tools", "crates", "docs\code", "docs\dev-commands.md") | ForEach-Object { Join-Path $Root $_ } | Where-Object { Test-Path -LiteralPath $_ }
+$texts = @(Get-ChildItem -LiteralPath $textRoots -Recurse -File -Include *.ps1, *.sh, *.rs, *.md | Where-Object { $skip -notcontains (Show-Path $_.FullName) })
+foreach ($hit in @($texts | Select-String -Pattern '\bPUBLIC\b.{0,60}haetty-test')) {
+    Write-Host "$(Show-Path $hit.Path):$($hit.LineNumber): a test folder under the public folder, where Windows Search adds a rule for every git repository; the default is in Get-HaettyTestBase (scripts\test-guard.ps1) and haetty-testkit :: $($hit.Line.Trim())"
+    $found++
 }
 if (-not $NoExempt) {
     foreach ($ex in $Exempt) {

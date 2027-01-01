@@ -320,16 +320,52 @@
 - **Install forms** (`haetty_update::layout`, shared with `install-stable.sh` through `haetty install-layout`):
   (a) a version folder and the link — a new read-only folder, `--version` of the new executable must name the
   release's commit, then the link switched atomically; older folders kept (`update-keep`, default 2, plus the
-  rollback target); (b) a single executable — the running file renamed to `<exe>.old`, the new one put in its place
+  rollback target and any version still running); (b) a single executable — the running file renamed to `<exe>.old`, the new one put in its place
   (restored on failure; the `.old` removed at the next start); (c) a dev instance or cargo build and (d) no write
   permission — nothing applied, the reason and the manual way shown.
-- **Restart.** Installing changes nothing running: the window and the daemon keep their version. Restart now saves
-  the tabs, closes the window like its close button (the sessions end; Claude Code tabs resume from the saved set),
-  waits up to 15 s for the daemon's idle exit (it exits 10 s after its last session and window — no new daemon
-  message), and starts the new version detached. Not restarted: the new version starts with the next start after the
-  daemon's idle exit. A new window that meets an older daemon (protocol mismatch) says
-  "old daemon still running N session(s)" (asked through the version before's own `status --json`) and ends nothing.
-- **Start guard.** An install writes `update/pending` in the state folder. The new version's first start is
-  confirmed after 20 s up; a second start with the first unconfirmed rolls the link back and starts the version
-  before, which shows why in the panel. Restart now also watches the started process for 20 s and rolls back if it
-  ends. Roll back in the panel points the link at the version before and restarts the same way.
+- **Restart.** Installing changes nothing running: the window and the daemon keep their version. Restart now saves the
+  tabs, closes the window like its close button (the sessions end; Claude Code tabs resume from the saved set), waits
+  up to 30 s for the daemon's idle exit (it exits 10 s after its last session and window — no new daemon message), and
+  starts the new version detached, also when the daemon still runs then: the new version says what keeps it. It does
+  not wait for the daemon when the new version's protocol is this one's and something else keeps the daemon (sessions
+  that are not this window's, `tailnet-listen`); it then waits up to 15 s for the programs of this window's own
+  sessions to end, so that the new window does not resume a conversation whose Claude Code still runs. The new window
+  uses the running daemon; its log names the build that daemon still is, and the Updates group shows a Daemon row with
+  that build and what keeps the daemon (the row is there only then). With nothing else keeping it the wait for the
+  daemon stays, so that the new version starts a daemon of its own. Not restarted: the new version starts with the
+  next start after the daemon's idle exit. A new window that the daemon of another version refuses (protocol mismatch)
+  says so and ends nothing: which daemon it is (the other installed versions are asked, newest first, through their
+  own `status --json`, a subcommand and no window start; the daemon's version is the folder of its process's program,
+  and where that cannot be read the text names only the version that could talk to it), what keeps it (sessions in
+  windows, sessions without a window, `tailnet-listen` when it is on in the settings: a daemon since 0.10.0 then does
+  not exit by itself, also where it cannot listen), and whether this start was counted.
+- **Start guard.** An install writes `update/pending` in the state folder. The new version's first start as a window
+  is counted there together with its process (`by=PID:START`, after the three lines that older versions read) and is
+  confirmed after 20 s up. A later start of that version while the counted process still runs (the same PID and start
+  time, not ended, a haetty program) is neither counted nor rolled back and writes nothing: the second window of a
+  saved set, a tab moved to a new window, haetty started once more. It confirms the update like the first, once its
+  own window has had its daemon for 20 s. A start that finds the counted process gone and the update unconfirmed rolls
+  the link back and starts the version before, which shows why in the panel; so does a start that finds no record of
+  the process or one it cannot read. A start that fails with an error (fonts, the window, the renderer, a connection
+  error other than the refusal below) gives its record up before its message is shown and keeps its count, so the next
+  start rolls back although that message may still be open. The count also carries its time (`at=`, seconds): more
+  than 120 s after it, or with a time that lies ahead of the clock, a start is no longer beside the counted one and
+  rolls back. So a start that hangs (a daemon that never answers; its window stays empty) holds the rollback off for
+  two minutes and not for good; starts in those two minutes wait like the first. A start beside the counted one
+  confirms after its own 20 s also when the counted process has ended meanwhile: the version has then run for 20 s.
+  Restart now also watches the started process for 20 s and rolls back if it ends. Roll back in the panel points the
+  link at the version before and restarts the same way. One end of a start is no failure of the new version: the
+  daemon of another version refused its protocol. That start is taken back from the count (`starts` goes down by one;
+  its record stays) and writes the `up` mark although no window came up, so the window that pressed Restart now, of
+  any version since 0.11.0, does not roll back either. The mark therefore means "this start was no failure of the new
+  version", not only "its window came up". A second end is the caller's mistake and no failure of the version: this
+  call's command line named a program (`haetty PROGRAM ...`; a mistyped subcommand or `haetty list --help` is that
+  too, and `haetty ssh HOST` names `ssh`), the daemon answered that it could not start it, and the window finds no
+  such program with the daemon's own lookup (Windows; where it cannot be sure, and on other platforms, the start
+  counts). That start is taken back from the count as well, and the window ends with exit code 1 as before. The test
+  is those three facts and nothing wider: a named program that exists and cannot be started counts, a first tab that
+  fails with the default shell or with the config file's program counts, and so does
+  a named program that started and ended within 20 s. Nothing else writes the mark early or takes a start back: a
+  start that ends before it reaches the daemon, on any other connection error, or within 20 s after its window came
+  up counts as before. When the count or the mark cannot be written, the text says that a rollback may follow, and
+  does not say that nothing was rolled back.

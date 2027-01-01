@@ -22,6 +22,15 @@ function Hold-Listed($Row, [datetime]$Since = [Diagnostics.Process]::GetCurrentP
     if ([Math]::Abs(($p.StartTime - $Row.CreationDate).TotalMilliseconds) -le 10) { return $p }
     $p.Dispose()
 }
+function Test-Under([string]$File, [string]$Dir) {
+    $one, $top = $File, $Dir | ForEach-Object { $_ -replace '^\\\\\?\\(?!UNC\\)', '' }
+    if ($one -notmatch '^[A-Za-z]:\\' -or $top -notmatch '^[A-Za-z]:\\') { return $false }
+    $one = [IO.Path]::GetFullPath($one); $top = [IO.Path]::GetFullPath($top).TrimEnd('\')
+    $top.Length -gt 3 -and $one.StartsWith("$top\", [StringComparison]::OrdinalIgnoreCase)
+}
+function Hold-Under([string]$Dir, [datetime]$Since = [Diagnostics.Process]::GetCurrentProcess().StartTime) {
+    foreach ($row in @(Get-CimInstance Win32_Process -ErrorAction Stop)) { if ($row.ExecutablePath -and (Test-Under $row.ExecutablePath $Dir)) { Hold-Listed $row $Since } }
+}
 function Hold-Children([Diagnostics.Process]$Parent, $Rows) {
     foreach ($row in @($Rows)) { if ($row -and [int]$row.ParentProcessId -eq $Parent.Id) { Hold-Listed $row $Parent.StartTime } }
 }
