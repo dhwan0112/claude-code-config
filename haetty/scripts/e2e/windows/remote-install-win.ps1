@@ -335,6 +335,10 @@ try {
         Check ($r.Rc -eq 1 -and $r.Text.Contains("ssh-host.$h.shell = cmd") -and -not (Test-Path -LiteralPath $ROOT)) "shell = posix on a cmd host ($h): exit 1, the setting is named, nothing is made" $r
     }
 
+    $late = Run-Tool "$W\bin\ssh.exe" @("/d", "/c", "ping -n 40 127.0.0.1 >nul & rem $W\late") $null @{ HAETTY_TEST_SSH_IN = ""; HAETTY_TEST_REAL_SSH = "$env:SystemRoot\System32\cmd.exe" } 2500
+    $running = @(Get-RunProcesses $W | Where-Object { $_ -match '^(ssh|cmd|haetty)\.exe ' })
+    if ($late.TimedOut -and $running.Count -eq 0) { Ok "a call past its time limit ends with everything it started" } else { Bad "time limit" "timedOut=$($late.TimedOut) running=$($running -join ', ')" }
+
     $pipes = @([IO.Directory]::GetFiles('\\.\pipe\'))
     if ($pipes -notcontains [string]$sshd.RemoteEnv.HAETTY_SOCKET -and @(Get-ChildItem -LiteralPath "$($sshd.Dir)\rstate" -Force).Count -eq 0) { Ok "no remote daemon was started" } else { Bad "daemon" "a pipe or a state folder of the remote side is there" }
     $extra = @(Get-ChildItem -LiteralPath $LAD -Recurse -Force | ForEach-Object { $_.FullName.Substring($LAD.Length + 1) } | Where-Object { $_ -ne "Programs" -and $_ -notlike "Microsoft*" })
@@ -347,8 +351,9 @@ try {
     [void][RemoteInstallWatch]::Free()
     Stop-ReleaseServer $srvProc
     $left = if ($sshd) { @(Stop-TestSshd $sshd) } else { @() }
+    $rest = @(Get-RunProcesses $W)
     $srvAlive = $srvProc -and -not $srvProc.HasExited
-    if ($left.Count -eq 0 -and -not $srvAlive) { Ok "no process of this run is left" } else { Bad "leftovers" "sshd=$($left -join ',') server=$srvAlive" }
+    if ($left.Count -eq 0 -and $rest.Count -eq 0 -and -not $srvAlive) { Ok "no process of this run is left" } else { Bad "leftovers" "sshd=$($left -join ',') server=$srvAlive run=$($rest -join ', ')" }
     if ($srvProc) { $srvProc.Dispose() }
     if ((Get-InstalledListing) -ceq $installedBefore) { Ok "the installed haetty's folder has the same names and times as before" } else { Bad "installed haetty" "names or times under its folder changed during the run" }
     Clear-ReadOnlyTree $W

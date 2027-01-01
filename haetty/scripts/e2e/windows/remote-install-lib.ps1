@@ -32,7 +32,7 @@ function Run-Tool([string]$File, [string[]]$Arguments, [string]$InputText = $nul
         $errTask = $proc.StandardError.ReadToEndAsync()
         $ended = $proc.WaitForExit($TimeoutMs)
         if (-not $ended) {
-            try { $proc.Kill() } catch {}
+            try { $proc.Kill($true) } catch {}
             [void]$proc.WaitForExit(5000)
         }
         try { [void][System.Threading.Tasks.Task]::WaitAll(@($outTask, $errTask), 10000) } catch {}
@@ -149,4 +149,8 @@ function Start-ReleaseServer([string]$Bin, [string]$Dir) {
 function Stop-ReleaseServer($Process) {
     if (-not $Process) { return }
     try { if (-not $Process.HasExited) { $Process.Kill(); [void]$Process.WaitForExit(5000) } } catch {}
+}
+
+function Get-RunProcesses([string]$Dir) {
+    @(Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and ("$($_.ExecutablePath)".StartsWith("$Dir\", "OrdinalIgnoreCase") -or "$($_.CommandLine)".Contains("$Dir\", "OrdinalIgnoreCase")) } | ForEach-Object { "$($_.Name) $($_.ProcessId)" })
 }

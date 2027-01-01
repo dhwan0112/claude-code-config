@@ -118,6 +118,9 @@ haetty untouched:
   `main` `8d784873`): `remote-install-win.ps1` 31 passed, 0 failed, twice; no window, no process left.
 - With the guard on the host's folder taken out, its check failed (haetty wrote into the other folder of the run) and the
   script stopped there. A window opened on purpose was seen by the window check.
+- A call past its time limit used to end only haetty, and its ssh could stay for 60 s unseen by the last check. It now
+  ends with everything it started, the last check looks for programs of the run folder too, and a check of its own shows
+  both (32 checks).
 - `remote-install.ps1` failed 1 of 26, before this change too: since 2026-12-31 haetty adds `-oBatchMode=yes` where ssh
   could not ask, and the check allowed no option at all. It now allows `BatchMode` and `ConnectTimeout` only: 26 passed.
 - Not shown by it: the list below, which stays the person's (`docs/person-checks.md` 53).

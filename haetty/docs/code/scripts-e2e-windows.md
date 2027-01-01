@@ -1182,10 +1182,12 @@ $env:HAETTY_TEST_TMP = "$env:SystemDrive\haetty-test"; pwsh -File remote-install
 ### `scripts/e2e/windows/remote-install-lib.ps1`
 
 What `remote-install.ps1` and `remote-install-win.ps1` share (dot-sourced after `lib.ps1` and `sshd.ps1`): `Write-Lf`,
-`Run-Tool` (a program with its input, a time limit and no console window), `Clear-ReadOnlyTree`, `Remove-TreeSafe`,
+`Run-Tool` (a program with its input and no console window; past its time limit it is
+ended with everything it started), `Clear-ReadOnlyTree`, `Remove-TreeSafe`,
 `New-SshShim` (the compiled `ssh.exe` that records each argument list and passes it to the real one; with
 `HAETTY_TEST_SSH_FLIP=FILE` it changes the first byte of that file on its way), `Start-ReleaseServer` and
-`Stop-ReleaseServer` (by handle).
+`Stop-ReleaseServer` (by handle), and `Get-RunProcesses` (what still runs from the run folder or names it in its command
+line; both scripts look at their end).
 
 ### `scripts/e2e/windows/remote-install-win.ps1`
 
@@ -1209,12 +1211,12 @@ pwsh -File remote-install-win.ps1 -From C:\...\update-test
   the installed haetty's folder are compared before and after.
 - Hosts: `w-c` (cmd), `w-k` (cmd at code page 949), `w-p` (powershell), `w-a` (answers ARM64), `w-b` (the wrong folder),
   `w-n` (`daemon = no`), `w-x` and `w-y` (`shell = posix` on a cmd host).
-- Checks (31): the guard; refusals before any ssh and before the plan; a letter or end of input instead of Enter; the
+- Checks (32): the guard; refusals before any ssh and before the plan; a letter or end of input instead of Enter; the
   files by sha256 and read-only, `INSTALLED`, `current`; the order and the form of the commands; a second run; a file
   changed on the way; another version's `current` kept, moved by `--activate`, kept while another program holds it; a
   stale `current.new.<pid>`; a real folder named `current`; a file held during the copy; the powershell login; code page
   949 and a readable Korean error (on a Windows in another language only that nothing is garbled); `shell = posix` on a
-  cmd host (exit 1, the setting named); no remote daemon; nothing else under `LOCALAPPDATA`; no window on its desktop,
+  cmd host (exit 1, the setting named); a call past its time limit leaves no program; no remote daemon; nothing else under `LOCALAPPDATA`; no window on its desktop,
   looked at every 25 ms; no process left.
 - It does not show: Windows' own OpenSSH server (`docs/person-checks.md` 53), a host without `LOCALAPPDATA` (the guard does
   not let one through; the Linux e2e has it), an administrator account, or an old build of Windows.

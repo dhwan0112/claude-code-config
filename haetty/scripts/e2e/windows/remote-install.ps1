@@ -358,11 +358,12 @@ try {
     Stop-ReleaseServer $srvProc
     $leftSshd = if ($sshd) { @(Stop-TestSshd $sshd) } else { @() }
     Start-Sleep -Milliseconds 300
+    $rest = @(Get-RunProcesses $W)
     $srvAlive = ($null -ne $srvProc) -and (-not $srvProc.HasExited)
-    if ($leftSshd.Count -eq 0 -and -not $srvAlive) {
+    if ($leftSshd.Count -eq 0 -and $rest.Count -eq 0 -and -not $srvAlive) {
         Ok "no process of this run is left"
     } else {
-        Bad "leftovers" "sshd=$($leftSshd -join ',') srvAlive=$srvAlive"
+        Bad "leftovers" "sshd=$($leftSshd -join ',') srvAlive=$srvAlive run=$($rest -join ', ')"
     }
     if ($srvProc) { try { $srvProc.Dispose() } catch {} }
     Clear-ReadOnlyTree $W
