@@ -51,6 +51,23 @@ server takes `--tasks` or `--orch`, not both: the design does not say, and two s
 - `haetty fleet`, its JSON and the MCP tool `fleet` are unchanged.
 - With `orch = off` no file of the queue is opened and both screens are as before.
 
+## Narrower than design/27
+
+Three points, put to the person by the coordinator (its item 216) together with the pictures; not answered when this was
+written: two tools write where the read-only test was to get one new exception; `priority` is refused; with grade plan an
+item is still held and for review unless asked otherwise, and the approval is needed in every grade.
+
+RULES 181 is the rule for `--orch`. Its number may change at the merge: `windows/2026-12-27-keychain-kc2` uses 181 too.
+
+## Checks
+
+Windows, debug build, on a hidden desktop, on `f6cc960f`: `cargo test -p haetty-gui --tests` 1677 passed, `cargo test -p
+haetty-daemon --tests` 254 passed (unit tests included), 0 failed; `cargo clippy --all-targets` without a warning in the
+pre-commit hook. `cargo test -p haetty-orch` 280 passed on `74fdd834`; the crate did not change after it. No process was
+left and no window was seen on the desktop in use. Only documents changed after these runs.
+
+Not run: Linux (clippy, tests, `tests/orch_queue.rs` there, the reference frames), and a real window on both.
+
 ## Known
 
 - `orch = off` hides the queue in the window and over MCP although `haetty orch add` works then.
