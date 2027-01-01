@@ -16,7 +16,7 @@ pub fn marked(brief: &str, width: usize) -> String {
 }
 
 pub fn value(text: &str, key: usize, width: Option<usize>) -> String {
-    let room = width.map_or(usize::MAX, |w| w.saturating_sub(key).max(LEAST));
+    let room = width.map_or(usize::MAX, |w| w.saturating_sub(key.max(MARK.len() + 1)).max(LEAST));
     folded(text, room).join(&format!("\n{MARK} "))
 }
 
