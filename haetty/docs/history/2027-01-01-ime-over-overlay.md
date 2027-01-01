@@ -31,15 +31,45 @@ open, committed text no longer reaches a question in the tab behind, as a key pr
 - Text being composed needs no change: it is drawn at the cursor, and a screen over the terminal has none there. The
   filters therefore show a syllable only once it is committed.
 
-## Seen, not changed
+## The paste key
 
-- The paste key with one of these screens, or the diff, open still pastes into the tab behind (`Action::Paste`). Only
-  the transfer form and the sidebar are asked there.
+`Action::Paste` asked only the transfer form and the sidebar. With another screen or the diff open the clipboard, which
+may hold many lines, went into the tab behind. It is a commit of its own on this branch; `text_route::pasted` decides.
+
+| Open | Paste went | Goes now |
+|---|---|---|
+| Palette, settings | nowhere (they take the key) | the same |
+| Transfer form | its field | the same |
+| Git, a field open | the tab behind | that field, in one line |
+| Git, no field open | the tab behind | nowhere |
+| Sessions, Hosts, Connections, filter or forward field open | the tab behind | that field, in one line |
+| The same with no field open | the tab behind | nowhere |
+| Fleet, Processes, Lessons, Agents, graph | the tab behind | nowhere |
+| Diff over the window, or docked with the keys | the tab behind | nowhere |
+| Diff docked without the keys | the tab | the same |
+| Sidebar with the keys | nowhere | the same |
+
+"Paste" chosen in the palette goes into no field, as before with the transfer form; with a screen open, or
+a diff that covers the tab or has the keys, it now goes nowhere instead of into the tab. What the tab gets with nothing over it, the refusal at a question for the
+palette's entry included, is unchanged.
+
+Other ways in:
+
+| Way | Through the same function |
+|---|---|
+| Ctrl+Shift+V, Shift+Insert, the Paste key, Ctrl+V on Windows | yes, all are `Action::Paste` |
+| Middle button (primary selection) | no, `paste_primary`; it asks `overlay_open`, the palette and the settings itself |
+| Files dropped on the window | no; they go to the transfer form and never to a tab |
+| A command that Connections runs in a new tab | no; it is haetty's own text for the tab it has just opened |
+| Bracketed paste | not a way in: the daemon wraps what it is given when the program asked for it |
+
+Left as it is: with the keyboard in an empty pane the paste key does nothing, so it also fills no field there.
 
 ## Checks (Windows PC, 2027-01-01, debug builds, hidden desktop)
 
 - With today's order in the function (no line for the screens) the first test fails: the text goes to the tab.
 - `cargo test -p haetty-gui --bin haetty`: 1494 passed, 0 failed, 21 ignored.
+- The paste key: with today's order the new test fails, the paste goes to the tab. With the repair `haetty-gui` units: 1497 passed, 0 failed, 21 ignored.
 - Not tried: a real input method in a real window. That the window hands every screen's state to the function is
   checked by a test that reads the source.
 - Nothing was run on Linux or macOS.

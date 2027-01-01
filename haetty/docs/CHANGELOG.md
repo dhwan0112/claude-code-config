@@ -7,6 +7,8 @@ No protocol change, no screen. Record `docs/history/2027-01-01-ime-over-overlay.
   Lessons, Agents, Git or the graph was open went into the program of the tab behind it.** It no longer does.
 - **Fixed: the filters of Sessions, Hosts and Connections, and the forward field of Hosts, take such text.** It went to
   the tab behind them before.
+- **Fixed: the paste key with one of these screens or the diff over the tab pasted into the tab behind it.** It now goes
+  into the open field of that screen, in one line, or nowhere.
 
 ## After 0.13.0, on `main`, not released: a slow first answer over the tailnet
 

@@ -2417,15 +2417,25 @@ impl Win {
             Action::Copy => self.copy_selection(app_select::Target::Clipboard),
             Action::Paste => {
                 if let Some(text) = self.clipboard.get() {
-                    if (origin == Origin::Human && self.transfer_paste(&text))
-                        || self.tab().exited.is_some()
-                        || self.sidebar_keys()
-                        || self.view_blocks(true)
-                    {
-                    } else if origin == Origin::Program && self.tab().asking() {
-                        self.show_hint("not sent: a permission dialog is open or was just answered — type it".into());
-                    } else {
-                        self.handle().paste(origin, text);
+                    match text_route::pasted(self.text_over(), origin == Origin::Human) {
+                        To::Transfers => {
+                            self.transfer_paste(&text);
+                        }
+                        To::GitField => {
+                            self.git_text(&text_route::one_line(&text));
+                        }
+                        To::Screen => self.screen_text(&text_route::one_line(&text)),
+                        To::Settings | To::Palette | To::Nobody => {}
+                        To::Tab => {
+                            if self.tab().exited.is_some() || self.view_blocks(true) {
+                            } else if origin == Origin::Program && self.tab().asking() {
+                                self.show_hint(
+                                    "not sent: a permission dialog is open or was just answered — type it".into(),
+                                );
+                            } else {
+                                self.handle().paste(origin, text);
+                            }
+                        }
                     }
                 }
             }
