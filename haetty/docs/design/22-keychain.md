@@ -1,9 +1,10 @@
-# 22. Passwords for sudo and ssh used indirectly (design only)
+# 22. Passwords for sudo and ssh used indirectly (KC1 and KC2 built)
 
-**A design, not built.** The person answered the draft's questions on 2026-12-26 (§22.11), and the follow-up points D1–D7
-the same evening (§22.12). The design follows those answers. Nothing is built and no stage is written into STAGES. NORTH-STAR "No credentials handled", CLAUDE.md, STAGES
-"Never changed", DESIGN §2 and `roles.rs` are not changed by this document. §22.9 lists the changes they would need,
-as proposals for the person to approve.
+**Stages KC1 (the store) and KC2 (`haetty sudo`, which asks and does not run yet) are built, on Windows, and on `main`
+since 2027-01-01 ([record](../history/2027-01-01-batch16.md)); KC3 and later are a design, not built.** The person answered the draft's questions on 2026-12-26 (§22.11), and the follow-up points D1–D7
+the same evening (§22.12). The design follows those answers. The stages are in §22.14, not in STAGES. NORTH-STAR "No credentials handled", CLAUDE.md, STAGES
+"Never changed", DESIGN §2 and `roles.rs` are not changed by this document. §22.9 lists the changes they needed,
+as proposals for the person to approve; those of KC1 and KC2 were made in commits with the person's approval.
 
 Written on the Windows PC, branch `windows/2026-12-24-keychain`; first drafted 2026-12-24 for waiting item 23, rewritten
 2026-12-26 after the answers. The facts about the code come from the documents named in each place. No keychain, ssh
@@ -968,10 +969,10 @@ event loop, gives each call a cancellation id, and cancels it when the line of �
 wait of D7. A call from `haetty sudo` or any command line goes through the window; the command line never calls
 WebAuthn itself.
 
-**The implementation stages** (KC1 approved and built on `windows/2026-12-26-keychain-kc1`, see
+**The implementation stages** (KC1 approved, built on `windows/2026-12-26-keychain-kc1` and on `main`, see
 [history/2026-12-27-windows-kc1.md](../history/2026-12-27-windows-kc1.md). Its rows sit in the Advanced group, and its
-pictures wait for the person's look. KC2 was approved on 2026-12-27 and is written on
-`windows/2026-12-27-keychain-kc2`: the protocol message, the role check, the command line, the daemon's passing, the
+pictures wait for the person's look. KC2 was approved on 2026-12-27, written on
+`windows/2026-12-27-keychain-kc2` and is on `main`: the protocol message, the role check, the command line, the daemon's passing, the
 line on the screen, the notice row for a request a window refuses and the request to the key. Its second part, approved the same day, binds an item to its host's
 key and makes the connection of a run (§22.4, §22.6). The run stays closed in a shipped build until its own commit
 (§22.4, "The state of the run"); see [history/2026-12-27-windows-kc2.md](../history/2026-12-27-windows-kc2.md). KC3

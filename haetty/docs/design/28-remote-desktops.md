@@ -1,7 +1,8 @@
 # 28. The desktops of the person's Linux machines in a tab (RD0: survey and measurements, design only)
 
 **Status: proposal, 2026-12-26, branch `haetty/rd0` (stage RD0) from `haetty/rcproxy` `288b7ad` (which adds stage RD
-to STAGES.md), not on `main`. Documents only: no code, protocol, setting, test or reference frame changed, and nothing
+to STAGES.md). On `main` with RD1, which builds the way (b) of §28.4 (view only), and RD2 ([design/29](29-remote-desktop-input.md), input).
+RD0 itself is documents only: no code, protocol, setting, test or reference frame changed, and nothing
 was installed, turned on or changed on kramers or pauli.** Record:
 [history/2026-12-26-rd0.md](../history/2026-12-26-rd0.md). Stage text: [STAGES.md](../STAGES.md) "RD".
 

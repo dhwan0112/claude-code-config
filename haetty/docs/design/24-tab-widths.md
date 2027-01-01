@@ -1,7 +1,7 @@
 # 24. Tab widths: automatic, a maximum, the mouse
 
-**Status: approved, 2026-12-26, branch `haetty/tabwidth` (stage TABW), rebased onto `main` `bec3449`, not on `main`.
-All three features are built on the branch. The person approved the scenes and answered §24.9 as built (waiting items
+**Status: approved, 2026-12-26, built on branch `haetty/tabwidth` (stage TABW), on `main` with the first merge batch.
+All three features are built. The person approved the scenes and answered §24.9 as built (waiting items
 56–60, record "The person's answers"); the look of the tab row is DESIGN §2.1's "Tab widths" paragraph and its 20
 reference frames are recorded.** The person's request, 2026-12-26 14:13 KST:
 "탭 사이즈 조절 기능 없냐" (is there no way to size tabs), and 14:24: "세 가지 다 만들어줘" (build all three:

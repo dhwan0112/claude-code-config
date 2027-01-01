@@ -2,9 +2,9 @@
 
 **Status: approved by the person on 2026-12-27, all thirteen questions of §29.12 as recommended** (their words in
 [history/2026-12-27-rd2.md](../history/2026-12-27-rd2.md)). Written on `haetty/rd1` beside RD1 as a proposal; built on
-`haetty/rd2`. The approval covers the protected areas of §29.9 and nothing beyond them: a change outside that list stops
+`haetty/rd2` and on `main` with the eighth merge batch ([record](../history/2026-12-31-batch8.md)), off by default. The approval covers the protected areas of §29.9 and nothing beyond them: a change outside that list stops
 and asks first. The DESIGN §2 sentences and frames of §29.6 are still shown to the person before they are registered.
-Stage text: [STAGES.md](../STAGES.md) "RD". Predecessor: [design/22](28-remote-desktops.md) (RD0, the way (b), RD1
+Stage text: [STAGES.md](../STAGES.md) "RD". Predecessor: [design/28](28-remote-desktops.md) (RD0, the way (b), RD1
 view only); the decisions before RD1: [history/2026-12-27-rd-decisions.md](../history/2026-12-27-rd-decisions.md).
 
 Numbering: this was written as design 23, beside RD0 (now design 28); the person's numbering table of 2026-12-27 makes it design 29 (the table: 22 keychain, 23 system bar, 24 tab width, 25 and 26 layout, 27 orch, 28 and 29 remote desktops and input, 30 device list, 31 agy).

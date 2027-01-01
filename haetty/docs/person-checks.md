@@ -221,9 +221,9 @@ Git Bash) moved for stage PW to [history/2026-11-19-pm.md](history/2026-11-19-pm
     which is no failure.
 
 Numbers in use on branches that are not on `main`: 43 agy's conversation id (`windows/2026-12-31-agy-tab-restart`), 44 a
-daemon that does not answer and 48 `claude` in a tab meanwhile (`windows/2026-12-31-hello-limit`), 49 Hangul and a
-waiting `haetty sudo` (`windows/2026-12-27-keychain-kc2`), 50 on `windows/2026-12-31-deliver-check`. A new check takes 51
-or higher.
+daemon that does not answer and 48 `claude` in a tab meanwhile (`windows/2026-12-31-hello-limit`), 50 on
+`windows/2027-01-01-deliver-rules`, 51 on `windows/2027-01-01-tv4-a`, 52 on `windows/2027-01-01-ime-over-overlay`, 53 on
+`windows/2027-01-01-remote-install-e2e`. A new check takes 54 or higher.
 
 45. [new, 2026-12-31] **A word that is no program does not roll an update back** (Windows; on Linux the window
     opens, the start is still counted and `starts` stays 1; record `history/2026-12-31-start-by-word.md`). Three
@@ -279,7 +279,7 @@ or higher.
     - If you log in with a security key: the `< NUL` line with a key that only wants a touch (expected: it works after
       the touch) and with one that wants a PIN (expected: refused with that text). Note down what happens.
 49. [new, KC2 2026-12-31: not run] **Hangul and a waiting `haetty sudo`** (Windows, a `HAETTY_INSTANCE=dev` build of
-    `windows/2026-12-27-keychain-kc2`; the Microsoft Korean IME: whether it takes Esc for itself has not been measured).
+    `main`; the Microsoft Korean IME: whether it takes Esc for itself has not been measured).
     - Start its window from PowerShell with that build's own file by its full path: `$env:HAETTY_INSTANCE = "dev"; &
       "<the build's folder>\haetty.exe"`. In a PowerShell tab of that window, in a folder without a `haetty.exe`:
       `$h = (Get-Command haetty).Source; $h; Get-Content (Join-Path (Split-Path $h) haetty.path)`. The first line must

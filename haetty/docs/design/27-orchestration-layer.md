@@ -1079,7 +1079,7 @@ Usage and contracts go to `docs/code/haetty-orch.md`, written with the code.
 
 ### 27.13.2 OQ1
 
-Built on branch `haetty/orch` on 2026-12-25, not merged into main. The record: `docs/history/2026-12-25-orch.md`,
+Built on branch `haetty/orch` on 2026-12-25, on main since the second merge batch (2026-12-28). The record: `docs/history/2026-12-25-orch.md`,
 "OQ1: the queue that runs". Usage: `docs/code/haetty-orch.md`, `docs/code/haetty-gui.md` (`orchcli.rs`,
 `orchrun.rs`, the end-to-end test) and `docs/CONNECT.md` ("The queue: `haetty orch`").
 

@@ -1022,7 +1022,7 @@ The install starts and registers nothing, as on Linux. The question is who start
 - **(b) The logon task of decision 33d** (Task Scheduler, the person's own user, interactive token; MS-TSCH lets a
   standard user register a logon trigger for themselves): the daemon runs in the person's desktop session with the
   full token while they are signed in, and the bridge finds it running. Before sign-in, (a) applies. It belongs to
-  `haetty remote tailnet-setup` (built on `windows/2026-12-18-tn`, not merged); the install would only print the
+  `haetty remote tailnet-setup` (built on `windows/2026-12-18-tn`, on `main` with the thirteenth merge batch); the install would only print the
   hint.
 - **(c) An `HKCU\...\Run` entry**: starts at the next sign-in only, and writes to the person's registry.
 - **(d) A Windows service**: needs elevation, which §14.8 rules out.
