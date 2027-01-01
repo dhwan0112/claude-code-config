@@ -21,8 +21,15 @@ makes no checkout there and goes along, so that both are in one place.
 ## Left as it was
 
 - The old output in `%PUBLIC%` (seven folders, about 780 MB: programs and result files, no checkout) was neither moved
-  nor removed.
+  nor removed by this change. Later the same day their `bin` folders (programs, about 780 MB) were removed by another
+  session after the person's approval (item 198). The result files and logs (about 1 MB) stay, by the person's word.
 - `%PUBLIC%\haetty-heavy`: lock files that older and newer branches must share, and no repository.
+
+## Known limits
+
+- The refusal compares names, as the guard of the test folder does. A path that reaches the same place by another name,
+  such as `\\localhost\C$\Users\x` or the link `C:\Documents and Settings\x`, is not seen. Not fixed; the lowest grade.
+- The new folder holds no programs yet, so the first run of `windows-catchup.ps1` must be without `-NoBuild`.
 
 ## Checks (Windows)
 
