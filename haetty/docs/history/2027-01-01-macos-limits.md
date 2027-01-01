@@ -23,3 +23,5 @@ Branch `haetty/macos-gui-2`. How each part works is in the commit messages and [
 - The scripts in `scripts/e2e` need X11 and do not run on macOS. Windows were looked at by hand.
 - The pictures of the reference scenes were not compared on macOS, only their character grids.
 - Only x86_64 on macOS 15 was built and run; arm64 was not.
+- macOS has no `flock`, which the git hooks need (`tools/heavy.sh` takes its slot with it and runs nothing without),
+  and its `grep` has no `-P`, which two checks of `tools/test-heavy.sh` need.

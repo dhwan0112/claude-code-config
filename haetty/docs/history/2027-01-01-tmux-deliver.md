@@ -114,6 +114,8 @@ shortcuts, and a popup with a shell ran the third line of a message while the pa
   was not touched.
 - macOS: a `claude` inside a tmux gets no message, also in a tmux that was started in the tab: `tmux.rs` is for Linux.
   The rest of this branch works there since "The macOS part" (the last section).
+- Linux and macOS: a claude whose starter has ended is not below the tab's program any more, so its messages wait
+  (`process_unknown`).
 - Windows: the process that is watched is haetty's proxy in front of the real claude. When only the proxy is ended by
   force, the claude counts as ended while it still lives.
 - A claude in another terminal program inside the pane (an editor's terminal) was kept at this point, and the text
@@ -510,5 +512,6 @@ macOS now, so "Merge of main" above describes the state before it.
 - `set_aside` came in the same commit as the process id: without it a stopped claude would count as one in front.
 
 Measured on macOS 15, x86_64, with the stand-in claude of `deliver_check.rs`. Before this part 4 of its 18 tests
-passed, with it 17. The one left is the claude whose starter has ended: its parent is then the system's first process,
-so it is not in the tab's tree and its messages wait (`process_unknown`). Not run: a real claude, arm64.
+passed, with it 17. The one left expected a claude whose starter has ended to get its message, which is the rule of
+Windows alone: on Linux and macOS such a claude is not in the list of the tab's processes and its messages wait. That
+test is for Windows now, and one for Linux and macOS says that they wait. Not run: Linux, a real claude, arm64.

@@ -873,6 +873,29 @@ fn a_claude_started_through_another_shell_in_the_tab_gets_its_message() {
     until_state(&gui, note, MessageState::Delivered);
 }
 
+#[cfg(unix)]
+#[test]
+fn a_claude_whose_starter_ended_gets_no_message_and_the_reason_is_told() {
+    let dir = tmp("no-starter");
+    let ep = start(&dir, &table(&[]));
+    let gui = Client::connect(&ep, Role::Control, "gui").unwrap();
+    let rep = Client::connect(&ep, Role::Report, "hook").unwrap();
+    let claude = Stand::new(&dir, &ep, "no-starter", &[]);
+    let tab = gui.create(shell_tab(&claude.orphaned())).unwrap();
+    claude.reports(&gui);
+    one_turn(&gui, &rep, &tab);
+    let note = gui.send_message(None, "a tab", Some(&tab), false, NOTE).unwrap().unwrap();
+    hook(&rep, &tab, "UserPromptSubmit", r#"{"permission_mode":"default"}"#);
+    hook(&rep, &tab, "Stop", r#"{"permission_mode":"default"}"#);
+    assert_eq!(
+        delivered_within(&gui, &[note], Duration::from_secs(3)),
+        [false],
+        "a claude that is not below the tab's program gets no message"
+    );
+    assert_eq!(waits(&dir, "process_unknown"), 1);
+}
+
+#[cfg(windows)]
 #[test]
 fn a_claude_whose_starter_ended_gets_its_message_in_a_tab_without_another_console() {
     if ran_in_a_copy("a_claude_whose_starter_ended_gets_its_message_in_a_tab_without_another_console") {

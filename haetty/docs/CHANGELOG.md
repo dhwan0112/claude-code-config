@@ -35,8 +35,8 @@ shell tab in which you started `claude` yourself; a tab whose program is `claude
   like `claude -p`: as they are, without haetty's hooks and status line, so the window shows no claude for them.
 - Limits: a `claude` inside a tmux that was started outside the tab and only attached there gets no messages (they
   wait); if the daemon was too busy to hear a claude start, that claude gets none until it is started again. macOS: a
-  `claude` inside a tmux gets no messages (they wait), also in a tmux that was started in the tab,
-  and neither does one whose starter has ended.
+  `claude` inside a tmux gets no messages (they wait), also in a tmux that was started in the tab. Linux and
+  macOS: a `claude` whose starter has ended gets none either.
 
 ## After 0.13.0, on `main`, not released: which tabs have the sidebar, and a ⚙ that stays
 
