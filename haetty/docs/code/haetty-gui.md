@@ -1851,7 +1851,7 @@ The widths of the tabs in a tab row (design/24). Pure functions, no window code.
   narrower, within the same limits.
 - `DEFAULT_MAX` (60), `MAX_LOW`..`MAX_HIGH` (12..120, `clamp_max`): the maximum's default and range.
 - `Memo::update(shape, active, fresh)`: the stability rule. A changed `Shape` (tabs, order, the person's names,
-  observe flags, manual widths, span, maximum) takes the fresh needs; a changed active tab only widens the
+  observe flags, program labels, manual widths, span, maximum) takes the fresh needs; a changed active tab only widens the
   remembered needs; anything else (a program's title, the marks) keeps them. Returns and keeps the widths.
 
 ### `crates/haetty-gui/src/tailnet.rs`
