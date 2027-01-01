@@ -67,7 +67,7 @@ const MAX_CHAIN: usize = 256;
 
 #[cfg(any(target_os = "linux", test))]
 fn same_terminal(stat: impl Fn(u32) -> Option<(u32, i32)>, root: u32, pid: u32, below: bool) -> bool {
-    let Some((mut up, tty)) = stat(pid) else { return false };
+    let Some((mut up, tty)) = stat(pid).filter(|s| s.1 != 0) else { return false };
     if !below {
         return stat(root).is_some_and(|r| r.1 == tty);
     }
@@ -944,11 +944,23 @@ mod tests {
             assert_eq!(same_terminal(stat, 10, pid, false), same, "{why}");
         }
         assert!(!same_terminal(stat, 99, 20, false), "a root that cannot be read");
+        assert!(!same_terminal(stat, 40, 40, false), "no controlling terminal");
+        assert!(!same_terminal(stat, 40, 51, false), "no controlling terminal, below the tab's program");
     }
 
     #[test]
     fn a_process_below_a_server_is_on_a_panes_terminal_only_with_the_terminal_of_the_panes_first_process() {
-        let stats = [(60, 50, 7), (70, 60, 7), (65, 60, 7), (71, 65, 8), (61, 50, 3), (80, 79, 7), (90, 1, 7)];
+        let stats = [
+            (60, 50, 7),
+            (70, 60, 7),
+            (65, 60, 7),
+            (71, 65, 8),
+            (61, 50, 3),
+            (80, 79, 7),
+            (90, 1, 7),
+            (62, 50, 0),
+            (72, 62, 0),
+        ];
         let stat = |p: u32| stats.iter().find(|s| s.0 == p).map(|s| (s.1, s.2));
         for (pid, same, why) in [
             (60, true, "the pane's own program"),
@@ -956,6 +968,8 @@ mod tests {
             (65, true, "a terminal program itself runs on the pane's terminal"),
             (71, false, "inside a terminal program that the pane's shell started"),
             (61, true, "another pane, with its own terminal"),
+            (62, false, "no controlling terminal"),
+            (72, false, "no controlling terminal, one step further down"),
             (80, false, "its parent cannot be read"),
             (90, false, "not below the server"),
             (99, false, "a process that cannot be read"),

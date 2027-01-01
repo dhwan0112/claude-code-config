@@ -207,7 +207,8 @@ Choices made:
 
 - Linux compares controlling terminals (`tty_nr` of `/proc/<pid>/stat`): the claude's with the one of the tab's
   program; inside tmux with the one of the pane's first process below the server, because a tmux server has no
-  terminal of its own. What cannot be read is not the tab's terminal.
+  terminal of its own. What cannot be read is not the tab's terminal. A program without a
+  controlling terminal is not counted as reading the tab's terminal (rows in the table test; not run on Linux).
 - Windows cannot ask which console a process is attached to without attaching to it. Measured on this PC with two
   children that had no window (`CreateNoWindow`): a process that got a console of its own has a `conhost.exe` as its
   child; one that shares its parent's console has none. So the rule walks from the reporter up to the tab's program
