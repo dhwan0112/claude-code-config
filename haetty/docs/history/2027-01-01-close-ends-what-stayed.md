@@ -89,8 +89,19 @@ had ended) and so take an open tab's console for a closed one.
   failed start behind a system dialog, and would also end a window's program that is the tab's own.
 - **`health_sample` is not touched.**
 
+## What a person can meet
+
+What a program on the tab starts while it handles the close, such as a clean-up or a hook at the end of a session, is not
+told of the close either. Before, it ran to its own end. Now it is ended if it still names the closed console when
+nothing listed at the close has ended for 6 s. This follows from the person's answer: for Windows and for haetty it is
+the same case as the program that stays for good. By reading and from the measures above; not tried with a real hook.
+
 ## Not covered
 
+- **Another time limit in Windows.** The 5 s are the default of a setting of Windows (`HungAppTimeout`, which
+  `SPI_GETHUNGAPPTIMEOUT` reads). On a PC where it is set above 6 s, a program that takes longer than 6 s to finish, and
+  those that wait behind it, are ended at 6 s. The value is not read: that the close follows it is what the
+  documentation says, and measuring it would have meant changing the setting of the PC in use.
 - **A daemon that ends first.** It ends by itself 10 s after the last tab and the last client are gone. Closing every
   window at once is covered as long as the programs finish within about 4 s: measured, 50 waiting sessions closed at
   once, 0 left after the daemon's own end. When programs on the same tab take longer, the clock runs past the daemon:
@@ -125,4 +136,6 @@ Programs that stayed, sessions closed at once after their start, counted 8 s aft
 - The closes of slow programs (the table above) ran on this form, both console hosts. The ten tabs with slow programs
   and a daemon that ends first ran before the rule about letting go was taken out, and not again.
 - A test reads the daemon's `idle_exit` from its source and keeps it at least 3 s above the 6 s.
+- Not checked by a test: that the daemon's own sessions end such a program. The test of `haetty-pty` sets the option
+  itself; the daemon's were counted by hand (the table above).
 - Nothing was run on Linux or macOS. No window was shown on the desktop in use.
