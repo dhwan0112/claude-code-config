@@ -81,7 +81,12 @@ _haetty_cleanup() {
 }
 
 _haetty_alive() {
-  if [ "$(uname -s)" = Darwin ]; then [ -n "$1" ] && ps -p "$1" >/dev/null 2>&1; return; fi
+  if [ "$(uname -s)" = Darwin ]; then
+    [ -n "$1" ] || return 1
+    ps -p "$1" >/dev/null 2>&1 && return 0
+    ! ps -p $$ >/dev/null 2>&1
+    return
+  fi
   [ -n "$1" ] && [ -d /proc/1 ] && [ -d "/proc/$1" ]
 }
 

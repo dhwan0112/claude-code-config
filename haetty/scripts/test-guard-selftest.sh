@@ -22,6 +22,15 @@ left=$(cd $B && command ls | sed "s/-$dead-/-DEAD-/; s/-$LIVE-/-LIVE-/" | sort |
   && ok "sweep: an old kept run (a read-only folder inside) and an ended test process's folder go; a live owner's and fresh ones stay" \
   || bad "sweep" "rc $rc, left: $left"
 grep -q 'removed 2 old test folder' $HAETTY_RUN/sweep.err && ok "sweep says how many it removed" || bad "sweep message" "$(cat $HAETTY_RUN/sweep.err)"
+if [ "$(uname -s)" = Darwin ]; then
+  N=$HAETTY_RUN/no-ps; mkdir -p $N/bin $N/base/haetty-run.ended $N/base/haetty-run.nobody $N/base/haetty-test-$dead-1
+  printf '#!/bin/sh\nexit 1\n' > $N/bin/ps; chmod +x $N/bin/ps; echo $dead > $N/base/haetty-run.ended/.owner
+  ago 30 $N/base/haetty-*
+  PATH=$N/bin:$PATH haetty_sweep $N/base 2>/dev/null; left=$(cd $N/base && command ls | paste -sd' ' -)
+  [ "$left" = "haetty-run.ended haetty-test-$dead-1" ] && ok "sweep: no owner's folder goes when ps cannot be asked" || bad "sweep without ps" "left: $left"
+  haetty_sweep $N/base 2>/dev/null; left=$(command ls $N/base)
+  [ -z "$left" ] && ok "sweep: the same folders go once ps answers" || bad "sweep with ps again" "left: $left"
+fi
 head -c 2000000 /dev/zero > $B/haetty-run.fresh/big
 HAETTY_TEST_TMP_MAX_MB=1 haetty_sweep $B 2>$HAETTY_RUN/full.err; rc=$?
 [ $rc = 1 ] && grep -q 'limit 1 MB' $HAETTY_RUN/full.err && ok "a base over HAETTY_TEST_TMP_MAX_MB refuses the start" || bad "limit" "rc $rc $(cat $HAETTY_RUN/full.err)"
