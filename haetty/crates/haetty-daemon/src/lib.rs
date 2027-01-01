@@ -43,6 +43,7 @@ pub struct Config {
     pub health_every: Duration,
 }
 
+const END_MISSED_CLOSE: Duration = Duration::from_secs(6);
 pub const HEALTH_EVERY: Duration = health::EVERY;
 pub const CANNOT_START: &str = "cannot start ";
 
@@ -1703,6 +1704,7 @@ impl Daemon {
         let mut cfg = SessionConfig::new(cmd);
         cfg.size = GridSize::from(spec.size);
         cfg.pty.conpty_dir = Some(self.conpty_dir.clone());
+        cfg.pty.end_missed_close = Some(END_MISSED_CLOSE);
         cfg.scrollback_limit = spec.scrollback_limit as usize;
         cfg.program_status = spec.program_status;
         cfg.default_fg = from_rgb(spec.default_fg);
@@ -2187,6 +2189,20 @@ mod proxy_folder_tests {
         assert_eq!(std::fs::read(&dst).unwrap(), b"console program v2", "an older one is replaced");
         place_console(&src, &dst, |_, _| panic!("a file with the same bytes is not made again")).unwrap();
         haetty_testkit::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod close_tests {
+    use super::*;
+
+    #[test]
+    fn a_daemon_whose_last_tab_held_nothing_ends_later_than_what_missed_that_tab_s_close() {
+        let src = include_str!("lib.rs");
+        let default = &src[src.find("pub fn default_for_user(").unwrap()..];
+        let idle = default.split("idle_exit: Some(Duration::from_secs(").nth(1).unwrap();
+        let idle = Duration::from_secs(idle.split(')').next().unwrap().parse().unwrap());
+        assert!(idle >= END_MISSED_CLOSE + Duration::from_secs(3), "{idle:?} against {END_MISSED_CLOSE:?}");
     }
 }
 

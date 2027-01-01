@@ -975,3 +975,52 @@ fn a_program_that_does_not_exist_is_answered_with_the_text_the_window_knows() {
     daemon.join().unwrap().unwrap();
     haetty_testkit::remove_dir_all(&dir);
 }
+
+#[cfg(windows)]
+#[test]
+fn a_tab_that_left_a_program_running_closes_at_once_and_the_program_runs_on() {
+    use windows_sys::Win32::Foundation::{CloseHandle, WAIT_OBJECT_0};
+    use windows_sys::Win32::System::Threading::{
+        OpenProcess, TerminateProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE,
+    };
+
+    let dir = tmp("left-running");
+    struct Ended(windows_sys::Win32::Foundation::HANDLE);
+    impl Drop for Ended {
+        fn drop(&mut self) {
+            unsafe { TerminateProcess(self.0, 9) };
+            unsafe { CloseHandle(self.0) };
+        }
+    }
+
+    let (ep, _daemon) = start(&dir, Duration::from_secs(60));
+    let main = Client::connect(&ep, Role::Control, "main").unwrap();
+    let (told, script) = (dir.join("told"), dir.join("starts.ps1"));
+    haetty_testkit::fake::write_script(
+        &script,
+        "param([string]$Told)\n$s = New-Object Diagnostics.ProcessStartInfo 'ping.exe', '-n 120 127.0.0.1'\n\
+         $s.UseShellExecute = $false\n$s.CreateNoWindow = $true\n$p = [Diagnostics.Process]::Start($s)\n\
+         [IO.File]::WriteAllText(\"$Told.tmp\", \"$($p.Id)\")\n[IO.File]::Move(\"$Told.tmp\", $Told)\nStart-Sleep 600\n",
+    );
+    let mut tab = sleeping();
+    tab.program = haetty_testkit::fake::powershell().display().to_string();
+    tab.args = ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"].map(String::from).to_vec();
+    tab.args.extend([script.display().to_string(), told.display().to_string()]);
+    let id = main.create(tab).unwrap();
+    let end = Instant::now() + Duration::from_secs(60);
+    while !told.exists() {
+        assert!(Instant::now() < end, "the tab's program started nothing");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let pid: u32 = std::fs::read_to_string(&told).unwrap().parse().unwrap();
+    let left = Ended(unsafe { OpenProcess(PROCESS_SYNCHRONIZE | PROCESS_TERMINATE, 0, pid) });
+    assert!(!left.0.is_null(), "what the tab had started runs");
+    let closed = Instant::now();
+    main.close(&id).unwrap();
+    let other = main.create(sleeping()).unwrap();
+    assert!(closed.elapsed() < Duration::from_secs(5), "another tab waited {:?}", closed.elapsed());
+    std::thread::sleep(Duration::from_secs(8).saturating_sub(closed.elapsed()));
+    let runs = unsafe { WaitForSingleObject(left.0, 0) } != WAIT_OBJECT_0;
+    assert!(runs, "what the tab had started without its console runs on");
+    main.close(&other).unwrap();
+}
