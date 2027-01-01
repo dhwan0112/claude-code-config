@@ -34,18 +34,35 @@ in quiet mode was found.
   window's thread is held while the messages of one character are posted: `SuspendThread`, then `GetThreadContext`
   until it answers, because `SuspendThread` only asks and returns before the thread stands; `ResumeThread` in a
   `finally`. Nothing is called in between but `PostMessageW`, which needs nothing from the held thread. A script that
-  is killed between the two calls leaves that window's thread held; the self-test cannot show this case, and the
-  window is a child that the script's end takes away with the rest of its run.
+  is killed between the two calls leaves that window with its thread held. Nothing ends the window then (`Start-Quiet`
+  is a plain `CreateProcessW`): it stays, as every window of a killed script does, until it is ended by its process
+  id. The self-test cannot show this case.
 - Only a living process that `Start-Quiet` started in the same script gets such a character (`$script:QuietOwn`, the
   process object kept with its handle); any other process id throws before anything is held.
 - The path of a character the keyboard has is not touched. `Quiet-Type` takes letters and digits as before.
 - `sidebar.ps1` is not changed.
 
+## The loss without the hold, measured
+
+A scratch program outside the repository: a message-only window with a `GetMessage` loop whose window procedure peeks,
+on the key-down of 0xE8, whether a `WM_CHAR` is the next keyboard message, as winit does. 5,000 characters, each as
+three posts, twice with and twice without the hold (16 processors, nothing else heavy running):
+
+| | `WM_CHAR` not yet in the queue at the key-down |
+|---|---|
+| not held | 7 of 5,000 and 1 of 5,000 |
+| thread held | 0 of 5,000 and 0 of 5,000 |
+
+In the haetty window each of those eight would be a character lost without an error. Not measured: the same under
+load, and in the haetty window itself.
+
 ## The self-test
 
 `test-quiet.ps1` held the check that Hangul is refused. It now sends `a`, two Hangul characters, `b`, a pair of
 surrogates and `c`, and expects the seven code units in order and, at each of the three empty keys, a `WM_CHAR` already
-in the queue (its window peeks on that key-down, as winit does). Refused now: a modifier before such a character, half a
+in the queue (its window peeks on that key-down, as winit does). That peek shows the order of the posts, not the hold:
+the stand-in handles its messages between sleeps of a millisecond, so it would find the `WM_CHAR` there without the
+hold too. Refused now: a modifier before such a character, half a
 pair before a plain letter, half a pair alone, and such a character for a process that `Start-Quiet` did not start.
 
 The first run of the new check failed with `2 drawn windows of process N on the quiet desktop`. The stand-in window
@@ -64,7 +81,8 @@ start of Windows Terminal, no program left.
 | script | result | before the change |
 |---|---|---|
 | `test-quiet.ps1`, the stand-in window as it was | 9 passed, 1 failed (the new check: `2 drawn windows`) | |
-| `test-quiet.ps1`, the stand-in mended, twice | 10 passed, 0 failed each | the check for Hangul was "refused" |
+| `test-quiet.ps1`, the stand-in mended | 10 passed, 0 failed | the check for Hangul was "refused" |
+| `test-quiet.ps1` as committed (the refused ones named by their code points) | 10 passed, 0 failed | |
 | `sidebar.ps1`, quiet mode | 21 passed, 0 failed | stopped at its twelfth check |
 | `messages.ps1`, quiet mode | 36 passed, 0 failed | 36 passed, 0 failed |
 
@@ -74,8 +92,9 @@ keyboard has; its numbers did not change.
 
 ## What these runs do not show
 
-- One run of `sidebar.ps1` and three of the self-test say nothing about a fault that comes rarely. The self-test's
-  peek shows the `WM_CHAR` in the queue at the key-down in the runs made, with its window blocked for 0 ms.
+- One run of `sidebar.ps1` and one of the committed self-test say nothing about a fault that comes rarely.
+- A pair of surrogates reached the self-test's stand-in only. No run sent one to a haetty window; `sidebar.ps1` sends
+  two Hangul characters.
 - `tabs.ps1` types one Hangul character into a tab's name (its line 20). It is the only other script that sends a
   character without a key through these functions, and it was not run: it is not among the scripts run while the PC
   is in use.
