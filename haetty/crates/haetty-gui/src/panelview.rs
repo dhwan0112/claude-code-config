@@ -2,6 +2,8 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use crate::panelusage::{self, Series};
+
 pub const ORDER_KEY: &str = "panel-view-order";
 pub const VIEW_PREFIX: &str = "panel-view.";
 pub const RECOMMENDED_DEFAULT: &str = "workflow";
@@ -147,10 +149,11 @@ pub enum Kind {
     Todo,
     Diagram,
     Program,
+    Usage,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 4] = [Kind::Workflow, Kind::Todo, Kind::Diagram, Kind::Program];
+    pub const ALL: [Kind; 5] = [Kind::Workflow, Kind::Todo, Kind::Diagram, Kind::Program, Kind::Usage];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -158,6 +161,7 @@ impl Kind {
             Kind::Todo => "todo",
             Kind::Diagram => "diagram",
             Kind::Program => "program",
+            Kind::Usage => "usage",
         }
     }
 
@@ -178,6 +182,7 @@ pub enum Content {
     Todo { file: Option<ViewFile> },
     Diagram { file: Option<ViewFile> },
     Program { command: ProgramCommand, fps: u32 },
+    Usage { series: Vec<Series>, samples: u32 },
     Faulty { kind: Option<Kind>, first: PanelViewError, more: usize },
 }
 
@@ -188,6 +193,7 @@ impl Content {
             Content::Todo { .. } => Some(Kind::Todo),
             Content::Diagram { .. } => Some(Kind::Diagram),
             Content::Program { .. } => Some(Kind::Program),
+            Content::Usage { .. } => Some(Kind::Usage),
             Content::Faulty { kind, .. } => *kind,
         }
     }
@@ -220,6 +226,8 @@ pub enum Field {
     Command,
     File,
     Fps,
+    Series,
+    Samples,
     Title,
     Hidden,
 }
@@ -230,12 +238,22 @@ enum Takes {
     Command,
     Path,
     Number { min: u32, max: u32 },
+    SeriesList,
     Text,
     Bool,
 }
 
 impl Field {
-    const ALL: [Field; 6] = [Field::Kind, Field::Command, Field::File, Field::Fps, Field::Title, Field::Hidden];
+    const ALL: [Field; 8] = [
+        Field::Kind,
+        Field::Command,
+        Field::File,
+        Field::Fps,
+        Field::Series,
+        Field::Samples,
+        Field::Title,
+        Field::Hidden,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -243,6 +261,8 @@ impl Field {
             Field::Command => "command",
             Field::File => "file",
             Field::Fps => "fps",
+            Field::Series => "series",
+            Field::Samples => "samples",
             Field::Title => "title",
             Field::Hidden => "hidden",
         }
@@ -254,6 +274,8 @@ impl Field {
             Field::Command => Takes::Command,
             Field::File => Takes::Path,
             Field::Fps => Takes::Number { min: 1, max: MAX_FPS },
+            Field::Series => Takes::SeriesList,
+            Field::Samples => Takes::Number { min: panelusage::LEAST, max: panelusage::MOST },
             Field::Title => Takes::Text,
             Field::Hidden => Takes::Bool,
         }
@@ -283,11 +305,12 @@ const fn may(field: Field) -> Key {
 }
 
 const COMMON: [Field; 3] = [Field::Kind, Field::Title, Field::Hidden];
-const KEYS: [(Kind, &[Key]); 4] = [
+const KEYS: [(Kind, &[Key]); 5] = [
     (Kind::Workflow, &[]),
     (Kind::Todo, &[may(Field::File)]),
     (Kind::Diagram, &[needs(Field::File)]),
     (Kind::Program, &[needs(Field::Command), may(Field::Fps)]),
+    (Kind::Usage, &[may(Field::Series), may(Field::Samples)]),
 ];
 
 fn keys_of(kind: Kind) -> &'static [Key] {
@@ -333,7 +356,7 @@ impl View {
     }
 
     fn folds_when_empty(&self) -> bool {
-        !matches!(self.content, Content::Program { .. } | Content::Faulty { .. })
+        !matches!(self.content, Content::Program { .. } | Content::Usage { .. } | Content::Faulty { .. })
     }
 }
 
@@ -352,6 +375,7 @@ pub enum PanelViewError {
     ClaudeCommand { name: String },
     BadFile { name: String },
     BadNumber { name: String, field: Field, min: u32, max: u32, value: String },
+    BadSeries { name: String, value: String },
     BadBool { name: String, field: Field, value: String },
     ControlCharacter { name: String, field: Field },
     UnknownView { key: &'static str, name: String },
@@ -373,6 +397,7 @@ impl PanelViewError {
             | PanelViewError::BadName { .. }
             | PanelViewError::NotForKind { .. }
             | PanelViewError::BadNumber { .. }
+            | PanelViewError::BadSeries { .. }
             | PanelViewError::BadBool { .. }
             | PanelViewError::ControlCharacter { .. }
             | PanelViewError::UnknownView { .. } => false,
@@ -427,6 +452,10 @@ impl fmt::Display for PanelViewError {
             PanelViewError::BadNumber { name, field, min, max, value } => {
                 write!(f, "{} is a number from {min} to {max}, not {value:?}", field.key(name))
             }
+            PanelViewError::BadSeries { name, value } => {
+                let known = listed(&Series::ALL.map(|s| s.name().to_string()));
+                write!(f, "{} is a list of {known}, not {value:?}", Field::Series.key(name))
+            }
             PanelViewError::BadBool { name, field, value } => {
                 write!(f, "{} is true or false, not {value:?}", field.key(name))
             }
@@ -475,6 +504,7 @@ impl PanelViewError {
             PanelViewError::BadNumber { field, min, max, value, .. } => {
                 with(format!("{} is a number from {min} to {max}", field.name()), value)
             }
+            PanelViewError::BadSeries { .. } => "series has an unknown name".into(),
             PanelViewError::BadBool { field, value, .. } => with(format!("{} is true or false", field.name()), value),
             PanelViewError::ControlCharacter { field, .. } => format!("{} has a control character", field.name()),
             PanelViewError::UnknownView { name, .. } => word(name, " is not a view"),
@@ -494,6 +524,7 @@ impl PanelViewError {
             PanelViewError::MissingKey { name, field, .. } => of(name, &format!("no {}", field.name())),
             PanelViewError::EmptyCommand { name } | PanelViewError::ClaudeCommand { name } => of(name, "command"),
             PanelViewError::BadFile { name } => of(name, "file"),
+            PanelViewError::BadSeries { name, .. } => of(name, "series"),
             PanelViewError::NotForKind { name, field, .. }
             | PanelViewError::BadNumber { name, field, .. }
             | PanelViewError::BadBool { name, field, .. }
@@ -509,6 +540,8 @@ struct Draft {
     command: Option<ProgramCommand>,
     file: Option<ViewFile>,
     fps: Option<u32>,
+    series: Option<Vec<Series>>,
+    samples: Option<u32>,
     title: Option<String>,
     hidden: Option<bool>,
     refused: Vec<Field>,
@@ -522,6 +555,8 @@ impl Draft {
             Field::Command => self.command.is_some(),
             Field::File => self.file.is_some(),
             Field::Fps => self.fps.is_some(),
+            Field::Series => self.series.is_some(),
+            Field::Samples => self.samples.is_some(),
             Field::Title => self.title.is_some(),
             Field::Hidden => self.hidden.is_some(),
         }
@@ -531,6 +566,8 @@ impl Draft {
         for field in &self.refused {
             match field {
                 Field::Fps => self.fps = None,
+                Field::Series => self.series = None,
+                Field::Samples => self.samples = None,
                 Field::Title => self.title = None,
                 Field::Hidden => self.hidden = None,
                 Field::Kind | Field::Command | Field::File => {}
@@ -558,7 +595,16 @@ impl Draft {
             Takes::Number { min, max } => {
                 let n = v.parse::<u32>().ok().filter(|n| (min..=max).contains(n));
                 let bad = || PanelViewError::BadNumber { name: name(), field, min, max, value: v.to_string() };
-                self.fps = Some(n.ok_or_else(bad)?);
+                let n = Some(n.ok_or_else(bad)?);
+                if field == Field::Samples {
+                    self.samples = n;
+                } else {
+                    self.fps = n;
+                }
+            }
+            Takes::SeriesList => {
+                let bad = || PanelViewError::BadSeries { name: name(), value: v.to_string() };
+                self.series = Some(Series::list(v).ok_or_else(bad)?);
             }
             Takes::Text if v.chars().any(char::is_control) => {
                 return Err(PanelViewError::ControlCharacter { name: name(), field });
@@ -738,8 +784,17 @@ fn content_of(d: &Draft, kind: Kind) -> Content {
         (Kind::Program, Some(command)) => {
             Content::Program { command: command.clone(), fps: d.fps.unwrap_or(PROGRAM_FPS_DEFAULT) }
         }
+        (Kind::Usage, _) => Content::Usage {
+            series: d.series.clone().unwrap_or_else(|| Series::ALL.to_vec()),
+            samples: d.samples.unwrap_or(panelusage::DEFAULT),
+        },
         (Kind::Program, None) => Content::Faulty { kind: Some(kind), first: missing(Field::Command), more: 0 },
     }
+}
+
+#[cfg(test)]
+pub fn usage_registry() -> Registry {
+    parse(&UserFile { text: "panel-view.u.kind = usage\n".into() })
 }
 
 pub fn parse(user: &UserFile) -> Registry {
@@ -786,6 +841,10 @@ impl Registry {
 
     pub fn shown_views(&self) -> impl Iterator<Item = &View> {
         self.views.iter().filter(|v| !v.hidden)
+    }
+
+    pub fn has_usage(&self) -> bool {
+        self.shown_views().any(|v| matches!(v.content, Content::Usage { .. }))
     }
 
     fn step(&self, from: &str, forward: bool) -> Option<&View> {
@@ -1377,6 +1436,8 @@ mod tests {
             Field::Command => "pattern",
             Field::File => "~/a.txt",
             Field::Fps => "5",
+            Field::Series => "cost, context",
+            Field::Samples => "60",
             Field::Title => "T",
             Field::Hidden => "false",
         }
@@ -1441,6 +1502,7 @@ mod tests {
             PanelViewError::ClaudeCommand { name: name() },
             PanelViewError::BadFile { name: name() },
             PanelViewError::BadNumber { name: name(), field: Field::Fps, min: 1, max: MAX_FPS, value: secret() },
+            PanelViewError::BadSeries { name: name(), value: secret() },
             PanelViewError::BadBool { name: name(), field: Field::Hidden, value: secret() },
             PanelViewError::ControlCharacter { name: name(), field: Field::Title },
             PanelViewError::UnknownView { key: ORDER_KEY, name: secret() },
@@ -1557,15 +1619,15 @@ mod tests {
         let text = |lines: &[(&str, &str)]| reg(lines).1[0].to_string();
         assert_eq!(
             text(&[("panel-view.a.kind", "movie")]),
-            "panel-view.a.kind is workflow, todo, diagram or program, not \"movie\""
+            "panel-view.a.kind is workflow, todo, diagram, program or usage, not \"movie\""
         );
         assert_eq!(
             text(&[("panel-view.a.title", "A")]),
-            "panel-view.a: no panel-view.a.kind line (workflow, todo, diagram or program)"
+            "panel-view.a: no panel-view.a.kind line (workflow, todo, diagram, program or usage)"
         );
         assert_eq!(
             text(&[("panel-view.todo.size", "3")]),
-            "unknown setting \"panel-view.todo.size\" (panel-view.NAME.kind, .command, .file, .fps, .title or .hidden; panel-view-order)"
+            "unknown setting \"panel-view.todo.size\" (panel-view.NAME.kind, .command, .file, .fps, .series, .samples, .title or .hidden; panel-view-order)"
         );
         assert_eq!(
             text(&[("panel-view.a.kind", "program")]),
@@ -1573,6 +1635,48 @@ mod tests {
         );
         assert_eq!(text(&[("panel-view.todo.fps", "3")]), "panel-view.todo.fps does not apply to a todo view");
         assert_eq!(text(&[("panel-view.a.fps", "99")]), "panel-view.a.fps is a number from 1 to 30, not \"99\"");
+    }
+
+    #[test]
+    fn a_usage_view_takes_series_and_samples() {
+        let kind = ("panel-view.u.kind", "usage");
+        let of = |more: &[(&str, &str)]| {
+            let (r, bad) = reg(&[&[kind], more].concat());
+            (r.get("u").unwrap().content.clone(), bad.len())
+        };
+        let all = Series::ALL.to_vec();
+        assert_eq!(of(&[]), (Content::Usage { series: all.clone(), samples: 120 }, 0));
+        let two = Content::Usage { series: vec![Series::Cost, Series::Context], samples: 240 };
+        assert_eq!(of(&[("panel-view.u.series", "cost, context"), ("panel-view.u.samples", "240")]), (two, 0));
+        assert_eq!(of(&[("panel-view.u.samples", "16")]), (Content::Usage { series: all.clone(), samples: 16 }, 0));
+        for bad in ["15", "241", "x"] {
+            let got = of(&[("panel-view.u.samples", bad)]);
+            assert_eq!(got, (Content::Usage { series: all.clone(), samples: 120 }, 1), "{bad}");
+        }
+        assert!(reg(&[kind]).0.has_usage());
+        assert!(!reg(&[kind, ("panel-view.u.hidden", "true")]).0.has_usage(), "a hidden view is not shown");
+        assert!(!Registry::default().has_usage());
+    }
+
+    #[test]
+    fn samples_does_not_touch_fps() {
+        let mut d = Draft::default();
+        d.set(Field::Samples, "200").unwrap();
+        assert_eq!((d.samples, d.fps), (Some(200), None));
+        d.set(Field::Fps, "5").unwrap();
+        assert_eq!((d.samples, d.fps), (Some(200), Some(5)));
+    }
+
+    #[test]
+    fn an_unknown_series_leaves_the_view_at_work() {
+        let (r, bad) = reg(&[("panel-view.u.kind", "usage"), ("panel-view.u.series", "context, spend")]);
+        let v = r.get("u").unwrap();
+        assert_eq!(v.content, Content::Usage { series: Series::ALL.to_vec(), samples: 120 });
+        assert_eq!((bad.len(), v.mistake.as_ref().map(|m| m.1)), (1, Some(0)));
+        assert_eq!(
+            bad[0].to_string(),
+            "panel-view.u.series is a list of five-hour, seven-day, context or cost, not \"context, spend\""
+        );
     }
 
     #[test]

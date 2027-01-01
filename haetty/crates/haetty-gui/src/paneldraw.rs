@@ -1,11 +1,13 @@
 use haetty_cc::workflow::{Status, Step, Todo, Workflow};
 use haetty_core::{Cell, Rgb, Snapshot, Width};
+use haetty_proto::wire::ClaudeInfo;
 
 use crate::paneltail::Snap;
 use crate::paneltext::{self, FileText, Mark};
+use crate::panelusage::{spark, Rings, Series};
 use crate::panelview::{Content, PanelViewError, View};
 use crate::sidebar::Hit;
-use crate::ui::{blank, fit, put, width, Greys};
+use crate::ui::{blank, fit, level_color, pct, put, width, Greys};
 
 pub const REMOTE_LINE: &str = "remote: not shown";
 const NO_WORKFLOW: &str = "no workflow in this tab";
@@ -13,6 +15,11 @@ const NO_TODO: &str = "no to-do list in this tab";
 const NO_DIAGRAM: &str = "panel-view.diagram.file = PATH names a file";
 const READING: &str = "reading the file";
 const EMPTY_FILE: &str = "the file is empty";
+const NO_USAGE: &str = "no usage yet";
+const LABEL_W: usize = 8;
+const VALUE_W: usize = 7;
+const RESET_W: usize = 9;
+const CURVE_LEAST: usize = 4;
 
 pub type Drawn = (Vec<Vec<Cell>>, Vec<(usize, Hit)>);
 
@@ -34,13 +41,14 @@ pub struct Spec<'a> {
     pub file: Option<&'a FileText>,
     pub scroll: usize,
     pub prog: Option<ProgDraw<'a>>,
+    pub usage: Option<(&'a ClaudeInfo, Option<&'a Rings>)>,
 }
 
 pub fn is_empty(view: &View, data: Option<&Snap>) -> bool {
     match (&view.content, data) {
         (Content::Workflow, Some(d)) => d.workflow.steps.is_empty(),
         (Content::Todo { file: None }, Some(d)) => d.todos.is_empty(),
-        (Content::Program { .. } | Content::Faulty { .. }, _) => false,
+        (Content::Program { .. } | Content::Usage { .. } | Content::Faulty { .. }, _) => false,
         (Content::Todo { file: Some(_) } | Content::Diagram { file: Some(_) }, _) => false,
         _ => true,
     }
@@ -53,6 +61,9 @@ fn done_of(statuses: impl Iterator<Item = Status>) -> (usize, usize) {
 pub fn count(s: &Spec) -> String {
     if matches!(s.view.content, Content::Faulty { .. }) {
         return s.view.content.word().into();
+    }
+    if matches!(s.view.content, Content::Usage { .. }) {
+        return String::new();
     }
     if s.remote {
         return "remote".into();
@@ -401,6 +412,32 @@ fn program(l: &mut Lines, s: &Spec) {
     }
 }
 
+fn usage(l: &mut Lines, s: &Spec, series: &[Series], samples: u32) {
+    let g = l.g;
+    let now = |info| series.iter().filter_map(move |x| x.value(info).map(|v| (*x, v)));
+    let Some((info, rings)) = s.usage.filter(|(info, _)| now(info).next().is_some()) else { return l.dim(NO_USAGE) };
+    let fixed = LABEL_W + 1 + 1 + VALUE_W;
+    let room = l.w.saturating_sub(3);
+    let resets = series.iter().any(|x| x.may_reset()) && room >= fixed + CURVE_LEAST + 1 + RESET_W;
+    let cells = room.saturating_sub(fixed + if resets { 1 + RESET_W } else { 0 });
+    for (x, v) in now(info) {
+        let kept = rings.map(|r| r.last(x, samples)).unwrap_or_default();
+        let top = if x.is_share() { 100.0 } else { kept.iter().copied().fold(0.0, f32::max) };
+        let (shown, colour) = if x.is_share() { (pct(v), level_color(v, g)) } else { (format!("${v:.2}"), g.normal) };
+        let reset = x.resets(info).filter(|_| resets).map(|t| format!(" {t}")).unwrap_or_default();
+        l.line(
+            &[
+                (&format!("{:<LABEL_W$} ", x.label()), g.dim, false),
+                (&spark(&kept, top, cells), g.normal, false),
+                (&format!(" {shown:>VALUE_W$}"), colour, false),
+                (&reset, g.dim, false),
+            ],
+            None,
+            None,
+        );
+    }
+}
+
 fn select(l: &mut Lines, at: usize) {
     let g = l.g;
     let Some((y, _)) = l.hits.get(at) else { return };
@@ -428,6 +465,7 @@ pub fn rows(s: &Spec, w: usize, n: usize, g: Greys) -> Drawn {
         match (&s.view.content, s.data, s.remote) {
             (Content::Faulty { first, more, .. }, _, _) => l.mistake(first, *more),
             (Content::Program { .. }, _, _) => program(&mut l, s),
+            (Content::Usage { series, samples }, _, _) => usage(&mut l, s, series, *samples),
             (_, _, true) => l.dim(REMOTE_LINE),
             (Content::Workflow, Some(d), _) => workflow(&mut l, s, d),
             (Content::Workflow, None, _) => l.dim(NO_WORKFLOW),
@@ -531,7 +569,85 @@ mod tests {
             file: None,
             scroll: 0,
             prog: None,
+            usage: None,
         }
+    }
+
+    fn usage_view(series: &str) -> View {
+        let content = Content::Usage { series: Series::list(series).unwrap(), samples: 120 };
+        View { name: "u".into(), title: "Usage".into(), hidden: false, content, mistake: None }
+    }
+
+    fn usage_info(five: f32, context: f32, cost: f64) -> ClaudeInfo {
+        let limit = haetty_proto::wire::Limit { name: "five_hour".into(), used_pct: five, resets_at: Some(52_200) };
+        ClaudeInfo { context_pct: Some(context), cost_usd: Some(cost), limits: vec![limit], ..ClaudeInfo::default() }
+    }
+
+    #[test]
+    fn a_usage_view_is_one_line_per_series() {
+        let mut rings = Rings::default();
+        for (five, context, cost) in [(0.0, 50.0, 2.0), (50.0, 100.0, 4.0)] {
+            rings.offer(&usage_info(five, context, cost), false);
+        }
+        let now = usage_info(50.0, 100.0, 4.0);
+        let v = usage_view("cost, five-hour, seven-day, context");
+        let s = Spec { usage: Some((&now, Some(&rings))), ..spec(&v, None, false) };
+        let at = |w| text(&rows(&s, w, 6, greys()).0)[1..].to_vec();
+        assert_eq!(
+            at(42),
+            [
+                "│ cost               ▅█   $4.00",
+                "│ 5h limit           ▁▅     50% 14:30 UTC",
+                "│ context            ▅█    100%",
+                "│",
+                "│",
+            ]
+        );
+        assert_eq!(at(24)[..2], ["│ cost       ▅█   $4.00", "│ 5h limit   ▁▅     50%"], "no room for the reset");
+        assert_eq!(rows(&s, 42, 3, greys()).0.len(), 3, "a short panel cuts the last series");
+    }
+
+    #[test]
+    fn only_the_value_takes_the_accent_from_80() {
+        let g = greys();
+        let v = usage_view("context, cost");
+        for (pct, want) in [(79.0, g.normal), (80.0, g.wait), (95.0, g.ask)] {
+            let info = usage_info(1.0, pct, 120.0);
+            let mut rings = Rings::default();
+            rings.offer(&info, false);
+            let (rows, hits) = rows(&Spec { usage: Some((&info, Some(&rings))), ..spec(&v, None, false) }, 42, 3, g);
+            let colours = |y: usize| {
+                let mut c: Vec<_> = rows[y].iter().skip(2).filter(|c| c.text.trim() != "").map(|c| c.fg).collect();
+                c.dedup();
+                c
+            };
+            let plain = if want == g.normal { vec![] } else { vec![Some(want)] };
+            assert_eq!(colours(1), [vec![Some(g.dim), Some(g.normal)], plain].concat(), "{pct}");
+            assert_eq!(colours(2), [Some(g.dim), Some(g.normal)], "a cost is no share");
+            assert_eq!(hits.len(), 1, "only the title is clicked");
+        }
+    }
+
+    #[test]
+    fn a_remote_tab_shows_its_usage() {
+        let info = usage_info(12.0, 42.0, 1.0);
+        let v = usage_view("context");
+        let s = Spec { remote: true, usage: Some((&info, None)), ..spec(&v, None, false) };
+        let t = text(&rows(&s, 42, 3, greys()).0);
+        assert!(!t[0].contains("remote") && !t[0].contains("none"), "{t:?}");
+        assert!(t[1].starts_with("│ context") && t[1].ends_with("42%"), "{t:?}");
+    }
+
+    #[test]
+    fn no_usage_yet_is_one_dim_line_and_never_folds() {
+        let v = usage_view("seven-day");
+        let info = usage_info(12.0, 42.0, 1.0);
+        for usage in [None, Some((&info, None))] {
+            let (rows, _) = rows(&Spec { usage, ..spec(&v, None, false) }, 42, 3, greys());
+            assert_eq!(text(&rows)[1..], ["│ no usage yet", "│"]);
+            assert_eq!(rows[1][2].fg, Some(greys().dim));
+        }
+        assert!(!is_empty(&v, None));
     }
 
     #[test]

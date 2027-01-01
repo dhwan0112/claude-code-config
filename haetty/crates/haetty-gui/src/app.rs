@@ -2790,6 +2790,7 @@ impl Win {
                 self.after_edit(&path);
             }
             let sid_changed = self.tabs[i].claude.as_ref().is_some_and(|c| c.claude_session != before_sid);
+            self.panel_sample(i, turn_ended, sid_changed);
             if i != self.active {
                 self.recompose();
             }

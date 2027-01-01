@@ -71,6 +71,7 @@ mod paneldraw;
 mod panelprog;
 mod paneltail;
 mod paneltext;
+mod panelusage;
 mod panelview;
 mod panes;
 mod procview;

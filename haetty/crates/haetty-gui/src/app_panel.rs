@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 
 use haetty_cc::workflow::{Goal, GoalSource, Workflow};
 use haetty_core::{Cell, MouseButton};
+use haetty_proto::wire::ClaudeInfo;
 
 use super::{UserEvent, Win};
 use crate::keymap::Action;
@@ -11,6 +12,7 @@ use crate::paneldraw::{self, Spec};
 use crate::panelprog::{self, Chosen, Event, Facts, ProgState, Program, Start};
 use crate::paneltail::{Snap, Tail, READ_CAP};
 use crate::paneltext::{self, FileText, Problem, Trigger};
+use crate::panelusage::Rings;
 use crate::panelview::{
     self, program_step, Change, Confirmed, Content, Panel, PersonAction, ProgramCommand, ProgramStep, ReadProblem,
     Refused, Registry, Situation, TabFold, UserFile, View, ViewFile, UI_CONFIRMED_KEY,
@@ -61,6 +63,7 @@ pub struct PanelState {
     pub registry: Registry,
     pub view: Panel,
     tabs: HashMap<TabId, TabPanel>,
+    usage: HashMap<TabId, Rings>,
     files: HashMap<String, FileText>,
     reading: HashMap<String, bool>,
     scroll: usize,
@@ -116,6 +119,7 @@ impl PanelState {
             registry,
             view,
             tabs: HashMap::new(),
+            usage: HashMap::new(),
             files: HashMap::new(),
             reading: HashMap::new(),
             scroll: 0,
@@ -139,6 +143,13 @@ impl PanelState {
             .map(|(now, _)| (now.0.to_string(), now.1))
             .chain((!hashes.is_empty()).then(|| (key.to_string(), hashes)))
             .collect()
+    }
+
+    fn sample(&mut self, uid: TabId, live: &[TabId], info: Option<&ClaudeInfo>, turn_ended: bool, new_session: bool) {
+        self.usage.retain(|u, _| live.contains(u) && !(new_session && *u == uid));
+        if let Some(info) = info.filter(|_| self.registry.has_usage()) {
+            self.usage.entry(uid).or_default().offer(info, turn_ended);
+        }
     }
 
     pub fn decide(&mut self, uid: TabId, waiting: bool, empty: bool) -> Option<bool> {
@@ -290,6 +301,7 @@ impl Win {
             file: self.panel.current_file(),
             scroll: self.panel.scroll,
             prog: self.panel_prog_draw(view),
+            usage: tab.claude.as_deref().map(|c| (c, self.panel.usage.get(&uid))),
         };
         let (keys, raw) = (m.keys, m.selected);
         m.keys = false;
@@ -549,6 +561,14 @@ impl Win {
     fn panel_wants_journal(&self) -> bool {
         let workflow = self.panel.current().is_some_and(|v| matches!(v.content, Content::Workflow));
         workflow && !self.panel.folded_in(self.tab().uid)
+    }
+
+    pub(super) fn panel_sample(&mut self, i: usize, turn_ended: bool, new_session: bool) {
+        if self.cfg.sidebar_panel {
+            let live: Vec<TabId> = self.tabs.iter().map(|t| t.uid).collect();
+            let t = &self.tabs[i];
+            self.panel.sample(t.uid, &live, t.claude.as_deref(), turn_ended, new_session);
+        }
     }
 
     pub(super) fn panel_follow(&mut self, force: bool) {
@@ -894,11 +914,38 @@ impl Win {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::panelusage::Series;
     use crate::panelview::{Standing, DEFAULT_ROWS};
 
     fn state(saved: &[(&str, &str)]) -> PanelState {
         let saved: Vec<(String, String)> = saved.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
         PanelState::with(Registry::default(), &saved)
+    }
+
+    fn context(v: f32) -> ClaudeInfo {
+        ClaudeInfo { context_pct: Some(v), ..ClaudeInfo::default() }
+    }
+
+    #[test]
+    fn samples_belong_to_one_tab_and_one_conversation() {
+        let mut p = state(&[]);
+        p.registry = panelview::usage_registry();
+        let kept = |p: &PanelState, uid| p.usage.get(&uid).map(|r| r.last(Series::Context, 240));
+        p.sample(1, &[1, 2], Some(&context(10.0)), false, false);
+        p.sample(2, &[1, 2], Some(&context(70.0)), false, false);
+        p.sample(1, &[1, 2], Some(&context(20.0)), false, false);
+        assert_eq!((kept(&p, 1), kept(&p, 2)), (Some(vec![10.0, 20.0]), Some(vec![70.0])));
+        p.sample(1, &[1, 2], Some(&context(3.0)), false, true);
+        assert_eq!((kept(&p, 1), kept(&p, 2)), (Some(vec![3.0]), Some(vec![70.0])), "a new conversation in tab 1");
+        p.sample(1, &[1], None, true, false);
+        assert_eq!((kept(&p, 1), kept(&p, 2)), (Some(vec![3.0]), None), "tab 2 was closed");
+    }
+
+    #[test]
+    fn nothing_is_sampled_without_a_usage_view() {
+        let mut p = state(&[]);
+        p.sample(1, &[1], Some(&context(10.0)), true, false);
+        assert!(p.usage.is_empty());
     }
 
     #[test]

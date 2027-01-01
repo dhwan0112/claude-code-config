@@ -1,5 +1,14 @@
 # Changelog
 
+## On the branch `windows/2027-01-02-usage-view`: the limits, the context and the cost as a short history in the panel
+
+Record `docs/history/2027-01-02-usage-view.md`. Nothing changes until your config file names such a view.
+- **New kind of panel view, `usage`:** `panel-view.NAME.kind = usage` shows one line each for the five-hour limit, the
+  seven-day limit, the context and the cost of the active tab: a curve of the values since the window opened, the value
+  now, and when the limit resets (UTC). From 80 % the value has the colour it has in the status row.
+  `panel-view.NAME.series` chooses the lines and their order, `panel-view.NAME.samples` (16 to 240, default 120) how far
+  back the curve goes. Only what Claude Code reported is shown; it is kept in memory and not saved.
+
 ## On the branch `windows/2027-01-01-panel-keys`: a mistake in a panel view's settings shows in the panel
 
 Record `docs/history/2027-01-01-panel-keys.md`. The person chose the two steps (item 224).

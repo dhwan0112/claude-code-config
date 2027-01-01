@@ -204,6 +204,7 @@ fn side(t: &Theme, shot: &Shot, info: &ClaudeInfo) -> Option<Vec<Vec<Cell>>> {
         file: file.as_ref(),
         scroll: 0,
         prog,
+        usage: None,
     };
     let rows = paneldraw::rows(&spec, w, n, g);
     Some(paneldraw::assemble(top, hits, Some(rows), w, g).0)

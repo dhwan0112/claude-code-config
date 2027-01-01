@@ -1894,7 +1894,7 @@ mod tests {
     fn the_panel_views_list_ends_with_every_mistake_in_full() {
         let g = Greys::from(FG, BG);
         let line = |r: &Vec<Cell>| r.iter().map(|c| c.text.clone()).collect::<String>();
-        let long = "unknown setting \"panel-view.todo.size\" (panel-view.NAME.kind, .command, .file, .fps, .title or .hidden; panel-view-order)";
+        let long = "unknown setting \"panel-view.todo.size\" (panel-view.NAME.kind, .command, .file, .fps, .series, .samples, .title or .hidden; panel-view-order)";
         let shown = vec![("Workflow".into(), "workflow current".into()), ("To-do".into(), "error".into())];
         let mut p =
             Palette::views(shown, vec!["panel-view.a.fps is a number from 1 to 30, not \"x\"".into(), long.into()]);

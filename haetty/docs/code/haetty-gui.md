@@ -929,6 +929,18 @@ step's agent: an exact link always, an inferred one (equal titles) only while no
 selected line gets the `›` mark and the normal grey like the sidebar's rows. `assemble` appends the split row (`├` and `─`
 in the sidebar's bar grey) and the panel's rows to the top's rows and moves the panel's hits down.
 
+### `crates/haetty-gui/src/panelusage.rs`
+
+- Stage LY10: the samples and the curve of a `usage` view, without a window. `Series` (name in the config, label, value
+  and reset out of a `ClaudeInfo`). `Rings::offer(&ClaudeInfo, turn_ended)` keeps a value when it moved by at least 1
+  (a point of a percentage, a dollar of cost) from the last one kept, or at a turn end, at most `MOST` (240) of each.
+  `spark(values, top, cells)`: U+2581 to U+2588; with more values than cells each cell shows the highest of its share.
+- `PanelState::sample` (`app_panel.rs`) holds one `Rings` for each tab, in memory only, and does nothing unless a shown
+  view is a `usage` view. A new conversation in the tab starts them again, a closed tab drops them. `Win::refresh` calls
+  it when the tab's `ClaudeInfo` changed; there is no timer. `paneldraw.rs` `usage` draws one line for each series that
+  has a value: label, curve, value, and the reset while 31 cells are free. Only a percentage's value takes
+  `ui::level_color`. The view never counts as empty, and a remote tab shows its own values.
+
 ### `crates/haetty-gui/src/paneltext.rs`
 
 The reader of a view's own file (stage LY4), no window. `read(path)` takes only a regular file, at most `CAP` (1 MiB, the
@@ -2532,10 +2544,12 @@ window does not use (`Registry::views`, `Panel::standing`, `Panel::placed_rows`,
 `ProgramCommand::words` back out of the tests, each with its caller in `panelprog.rs` and `app_panel.rs`.
 
 - Settings (all file only, like `profile.NAME.*`; NAME has letters, digits, `.`, `_`, `-` and is lowercased):
-  `panel-view.NAME.kind = workflow | todo | diagram | program`, `panel-view.NAME.command` (program only, the word
+  `panel-view.NAME.kind = workflow | todo | diagram | program | usage`, `panel-view.NAME.command` (program only, the word
   rules of `profile.NAME.command`), `panel-view.NAME.file` (todo and diagram: an absolute path or one starting with
   `~/`, never relative to a folder; a written diagram view needs one), `panel-view.NAME.fps` (program only, 1..30,
-  default 10), `panel-view.NAME.title`, `panel-view.NAME.hidden`, and `panel-view-order = a, b, c` (named views
+  default 10), `panel-view.NAME.series` (usage only: a list of `five-hour`, `seven-day`, `context`, `cost`, drawn in
+  the order written; default all four), `panel-view.NAME.samples` (usage only, 16..240, default 120: how many samples
+  the curve covers), `panel-view.NAME.title`, `panel-view.NAME.hidden`, and `panel-view-order = a, b, c` (named views
   first, then the others in their usual order). There is no config key for the default view: it is `workflow`
   (`RECOMMENDED_DEFAULT`), else the first shown view, else the first view (with every view hidden the panel still
   shows one; `Registry::default_view` always names an existing view). The person's choice after that is the ui state
