@@ -570,7 +570,8 @@ impl Win {
         if !self.cfg.ssh_host(&h).daemon {
             self.found_link(&h);
         }
-        match self.open_remote(&h, false) {
+        let os = self.os_there(&h);
+        match self.open_remote(&h, &os, false) {
             Ok(()) => {
                 self.close_fleet();
                 self.select(self.tabs.len() - 1);

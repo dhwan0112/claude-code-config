@@ -45,7 +45,7 @@ pub fn bridge_command(
         return Err(format!("{host}: its ssh config sets a RemoteCommand, so ssh cannot run haetty bridge there"));
     }
     let mut c = Command::new("ssh");
-    c.args(crate::hosts::config_args()).args(["-T", "--", host]).arg(remote_bridge_in(set.shell, observe));
+    c.args(crate::hosts::config_args()).args(["-T", "--", host]).arg(remote_bridge_in(set.login_shell(), observe));
     Ok(c)
 }
 
@@ -157,7 +157,7 @@ mod tests {
                 )
             );
         }
-        let win = SshHost { daemon: true, shell: RemoteShell::Cmd, ..SshHost::default() };
+        let win = SshHost { daemon: true, shell: Some(RemoteShell::Cmd), ..SshHost::default() };
         let c = bridge_command("win", &win, false, false).unwrap();
         let last = c.get_args().last().unwrap().to_string_lossy().into_owned();
         assert_eq!(last, remote_bridge_in(RemoteShell::Cmd, false));

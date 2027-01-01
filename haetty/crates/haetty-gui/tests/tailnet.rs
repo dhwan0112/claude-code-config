@@ -215,7 +215,7 @@ fn start(plan: Plan) -> Rig {
     for (k, v) in &plan.daemon_env {
         set.push((k, std::ffi::OsStr::new(v)));
     }
-    let daemon = common::daemon_env(&dir, &ep, &[], &set);
+    let daemon = common::daemon_env(&dir, &ep, &["NoDefaultCurrentDirectoryInExePath"], &set);
     Rig { dir, api: Some(api), daemon, port, log, ep, _port_held: port_held }
 }
 
@@ -1195,6 +1195,64 @@ fn a_view_client_over_the_tailnet_gets_no_git_answer_for_a_listed_repository_and
         Answer::Git { result: Ok(GitReply::Repos(found)), .. } => assert_eq!(found.len(), 1, "{found:?}"),
         other => panic!("{other:?}"),
     }
+}
+
+#[cfg(windows)]
+fn on_this_windows_device(name: &str) -> (Rig, PathBuf) {
+    let tools = haetty_testkit::run_dir(&format!("{name}-tools"));
+    std::fs::write(tools.join("claude.cmd"), "@echo \"CMD-%*-IN-%CD%-END\"\r\n@ping -n 30 127.0.0.1 >nul\r\n").unwrap();
+    std::fs::write(tools.join("claude.ps1"), "'THE-PS1-RAN'; Start-Sleep 30\r\n").unwrap();
+    let folder = tools.join("my 50% & more");
+    std::fs::create_dir(&folder).unwrap();
+    std::fs::write(folder.join("claude.cmd"), "@echo THE-FOLDER-S-OWN-RAN\r\n@ping -n 30 127.0.0.1 >nul\r\n").unwrap();
+    let path = format!("{};{}", tools.display(), std::env::var("PATH").unwrap());
+    let mut plan = Plan::new(name);
+    plan.daemon_env = vec![("PATH", &path)];
+    let rig = start(plan);
+    rig.listening();
+    (rig, folder)
+}
+
+#[cfg(windows)]
+fn screen_with(c: &Client, mut sp: haetty_proto::wire::CreateSpec, typed: &str, needle: &str) -> String {
+    sp.size.cols = 300;
+    let id = c.create(sp).unwrap();
+    let s = c.attach(&id, None).unwrap();
+    s.handle.write(Origin::Human, typed.as_bytes().to_vec());
+    let end = Instant::now() + Duration::from_secs(60);
+    let mut text = String::new();
+    while Instant::now() < end && !text.contains(needle) {
+        let _ = s.events.recv_timeout(Duration::from_millis(100));
+        text = s.handle.snapshot().map(|snap| snap.text()).unwrap_or_default();
+    }
+    c.close(&id).unwrap();
+    text
+}
+
+#[cfg(windows)]
+#[test]
+fn claude_on_a_windows_device_is_the_one_of_its_path_and_starts_in_the_conversation_s_folder() {
+    let (rig, folder) = on_this_windows_device("ts-windows-claude");
+    let c = rig.over("127.0.0.3");
+    let line = "set NoDefaultCurrentDirectoryInExePath=1&claude --resume 0f0fc5c9-9b5a --fork-session";
+    let mut sp = spec("cmd.exe", &["/d", "/c", line]);
+    sp.cwd = Some(folder.display().to_string());
+    let want = format!("CMD---resume 0f0fc5c9-9b5a --fork-session-IN-{}-END", folder.display());
+    let text = screen_with(&c, sp, "", &want);
+    assert!(text.contains(&want), "{text}");
+    assert!(!text.contains("THE-PS1-RAN") && !text.contains("THE-FOLDER-S-OWN-RAN"), "{text}");
+}
+
+#[cfg(windows)]
+#[test]
+fn a_plain_tab_on_a_windows_device_is_powershell_in_its_folder() {
+    let (rig, folder) = on_this_windows_device("ts-windows-shell");
+    let c = rig.over("127.0.0.3");
+    let mut sp = spec("powershell.exe", &["-NoLogo", "-NoProfile"]);
+    sp.cwd = Some(folder.display().to_string());
+    let want = format!("IN-{}-END", folder.display());
+    let text = screen_with(&c, sp, "'IN-' + (Get-Location).Path + '-END'\r", &want);
+    assert!(text.contains(&want), "{text}");
 }
 
 #[test]

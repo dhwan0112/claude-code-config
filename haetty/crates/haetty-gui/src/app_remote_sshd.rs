@@ -357,7 +357,7 @@ fn remote_tabs_through_the_test_sshd() {
         f.ssh.display()
     ));
 
-    let posix = remote_spec(&daemon, false);
+    let posix = remote_spec(&daemon, "", "host", false).unwrap();
     match w.client().create(create_of(&posix)) {
         Err(e) => println!(
             "MEASURED a remote tab's own program ({} {:?}) on this Windows remote: Create refused: {e}",
@@ -384,8 +384,8 @@ fn remote_tabs_through_the_test_sshd() {
 
     let place = f.home.join("my proj");
     std::fs::create_dir_all(&place).unwrap();
-    let windows = SshHost { shell: RemoteShell::Cmd, dir: place.display().to_string(), ..daemon.clone() };
-    let spec = remote_spec(&windows, false);
+    let windows = SshHost { shell: Some(RemoteShell::Cmd), dir: place.display().to_string(), ..daemon.clone() };
+    let spec = remote_spec(&windows, "", "host", false).unwrap();
     let id = w.client().create(create_of(&spec)).expect("a cmd.exe session on the remote");
     let shell = w.client().attach(&id, None).unwrap();
     w.tabs[0] = Tab { id: id.clone(), known: true, session: None, before: None };
@@ -412,14 +412,15 @@ fn remote_tabs_through_the_test_sshd() {
     ));
     w.tabs[0].session = Some(shell);
 
-    let ps = remote_spec(&SshHost { shell: RemoteShell::PowerShell, ..windows.clone() }, false);
+    let ps =
+        remote_spec(&SshHost { shell: Some(RemoteShell::PowerShell), ..windows.clone() }, "", "host", false).unwrap();
     let ps_id = w.client().create(create_of(&ps)).expect("a PowerShell session on the remote");
     let ps_tab = w.client().attach(&ps_id, None).unwrap();
     wait_screen(&ps_tab, "PS ");
     typed(&ps_tab, "'P=' + $env:TERM_PROGRAM + ' D=' + (Get-Location).Path");
     wait_screen(&ps_tab, &format!("P=haetty D={}", place.display()));
     let run = SshHost { command: "echo c-ran-%TERM_PROGRAM%& ping -n 30 127.0.0.1 >nul".into(), ..windows.clone() };
-    let c = remote_spec(&run, true);
+    let c = remote_spec(&run, "", "host", true).unwrap();
     let c_id = w.client().create(create_of(&c)).expect("the host's command on the remote");
     wait_screen(&w.client().attach(&c_id, None).unwrap(), "c-ran-haetty");
     check(&format!(
@@ -552,13 +553,13 @@ fn remote_tabs_through_the_test_sshd() {
     check(&format!("{}: ssh's passphrase question waits on the tab's line ({}), the typed answer logs in to the same remote daemon", f.locked, asked.replace(&f.dir.display().to_string(), "<fixture>")));
     drop(p);
 
-    let on_cmd = SshHost { shell: RemoteShell::Cmd, dir: place.display().to_string(), ..daemon.clone() };
+    let on_cmd = SshHost { shell: Some(RemoteShell::Cmd), dir: place.display().to_string(), ..daemon.clone() };
     let mut c = Window::new(&f.cmd_host, on_cmd.clone());
     c.tabs.push(Tab { id: String::new(), known: false, session: None, before: None });
     c.connect();
     c.up_within(SOON);
     assert_eq!(c.client().daemon_pid, remote_pid);
-    let spec = remote_spec(&on_cmd, false);
+    let spec = remote_spec(&on_cmd, "", "host", false).unwrap();
     let cmd_id = c.client().create(create_of(&spec)).expect("a remote tab of a cmd host");
     let tab = c.client().attach(&cmd_id, None).unwrap();
     wait_screen(&tab, &format!("{}>", place.display()));
@@ -572,7 +573,7 @@ fn remote_tabs_through_the_test_sshd() {
     ));
     let _ = c.client().close(&cmd_id);
 
-    let spec = remote_spec(&on_cmd, true);
+    let spec = remote_spec(&on_cmd, "", "host", true).unwrap();
     let claude_id = c.client().create(create_of(&spec)).expect("a remote tab running the host's command");
     let claude_tab = c.client().attach(&claude_id, None).unwrap();
     wait_screen(&claude_tab, "fake claude on the remote");

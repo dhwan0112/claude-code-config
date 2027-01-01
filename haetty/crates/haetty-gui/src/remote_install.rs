@@ -731,7 +731,7 @@ pub fn run(
     if crate::hosts::resolve(host).is_some_and(|r| r.remote_command) {
         return fail(out, 2, format!("{host}: its ssh config sets a RemoteCommand, so ssh cannot run commands there"));
     }
-    let k = Kind::of(set.shell);
+    let k = Kind::of(set.login_shell());
     let probed = match k {
         Kind::Posix => match ssh_first(host, SYSTEM, FIRST_LIMIT) {
             Ok(a) if a.code == 0 => {
@@ -1167,7 +1167,7 @@ mod tests {
     #[test]
     fn a_windows_host_without_daemon_yes_is_refused_before_anything_runs() {
         let mut out = vec![];
-        let set = SshHost { shell: RemoteShell::Cmd, ..SshHost::default() };
+        let set = SshHost { shell: Some(RemoteShell::Cmd), ..SshHost::default() };
         assert_eq!(run("kdh02", &set, "", false, &mut std::io::empty(), &mut out), 2);
         assert!(String::from_utf8(out).unwrap().contains("ssh-host.kdh02.daemon = yes"));
     }

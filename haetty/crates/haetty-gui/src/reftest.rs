@@ -2815,6 +2815,7 @@ fn hosts_sample() -> crate::hostview::HostView {
         last_seen: (online == Some(false)).then(|| "2026-12-01".into()),
         device: ts.map(|_| name.into()),
         ts_ip: None,
+        os: String::new(),
     };
     let mut v = crate::hostview::HostView::new("~/.ssh/config".into(), true);
     v.set_hosts(

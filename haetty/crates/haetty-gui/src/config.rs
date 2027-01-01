@@ -116,12 +116,18 @@ pub struct SshHost {
     pub daemon: bool,
     pub desktop: bool,
     pub desktop_input: bool,
-    pub shell: RemoteShell,
+    pub shell: Option<RemoteShell>,
     pub messages: haetty_cc::msg::Mode,
     pub messages_bypass: bool,
     pub max_workers: Option<u32>,
     pub priority: i32,
     pub dispatch: bool,
+}
+
+impl SshHost {
+    pub fn login_shell(&self) -> RemoteShell {
+        self.shell.unwrap_or_default()
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -1135,7 +1141,7 @@ pub const SETTINGS: &[Setting] = &[
         kind: Kind::Choice(&["posix", "cmd", "powershell"]),
         default: "posix",
         default_note: None,
-        doc: "the login shell of the SSH host NAME, which runs the command that starts `haetty bridge` there: `posix` (sh, bash, zsh: Linux, macOS), `cmd` or `powershell` (a Windows host with Windows' own OpenSSH server, whose default shell is cmd; its remote tabs then run `cmd.exe` or `powershell.exe` there instead of `/bin/sh`) (file only, one line per host)",
+        doc: "the login shell of the SSH host NAME, which runs the command that starts `haetty bridge` there: `posix` (sh, bash, zsh: Linux, macOS), `cmd` or `powershell` (a Windows host with Windows' own OpenSSH server, whose default shell is cmd; its remote tabs then run `cmd.exe` or `powershell.exe` there instead of `/bin/sh`); without a line, a tab on a device that `tailscale` reports as Windows runs `powershell.exe`, and `claude` there runs under `cmd.exe` (file only, one line per host)",
         line: "The login shell of an SSH host that runs haetty's daemon.",
         group: Group::Advanced,
         when: When::NextStart,
@@ -2405,12 +2411,12 @@ impl Config {
                 _ => return Err(format!("ssh-host.{name}.dispatch is yes or no, not {v:?}")),
             },
             "shell" => {
-                h.shell = match v.to_lowercase().as_str() {
+                h.shell = Some(match v.to_lowercase().as_str() {
                     "posix" => RemoteShell::Posix,
                     "cmd" => RemoteShell::Cmd,
                     "powershell" => RemoteShell::PowerShell,
                     _ => return Err(format!("ssh-host.{name}.shell is posix, cmd or powershell, not {v:?}")),
-                }
+                })
             }
             "max-workers" => {
                 h.max_workers = match v.to_lowercase().as_str() {
@@ -3752,10 +3758,11 @@ mod tests {
             }
         );
         assert_eq!(c.ssh_host("a.b"), SshHost { dir: "/x".into(), command: String::new(), ..SshHost::default() });
-        assert_eq!(c.ssh_host("pauli").shell, RemoteShell::Posix, "posix unless the file says otherwise");
-        assert_eq!(c.ssh_host("win").shell, RemoteShell::PowerShell);
-        assert_eq!(c.ssh_host("win2").shell, RemoteShell::Cmd);
-        assert_eq!(c.ssh_host("win3").shell, RemoteShell::Posix);
+        assert_eq!(c.ssh_host("pauli").shell, None, "no line");
+        assert_eq!(c.ssh_host("pauli").login_shell(), RemoteShell::Posix, "posix unless the file says otherwise");
+        assert_eq!(c.ssh_host("win").shell, Some(RemoteShell::PowerShell));
+        assert_eq!(c.ssh_host("win2").shell, Some(RemoteShell::Cmd));
+        assert_eq!(c.ssh_host("win3").shell, None);
         assert_eq!(c.ssh_host("other"), SshHost::default());
         assert!(!c.ssh_host("hpc").daemon, "only yes lets haetty start anything there");
         let d = c.apply_file(

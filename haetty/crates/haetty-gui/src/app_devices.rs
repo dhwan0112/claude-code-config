@@ -413,6 +413,7 @@ mod tests {
             last_seen: None,
             device: device.map(str::to_string),
             ts_ip: None,
+            os: String::new(),
         }
     }
 

@@ -311,7 +311,7 @@ pub fn devices(names: impl IntoIterator<Item = String>) -> Vec<String> {
 
 pub fn shell_of(cfg: &crate::config::Config, host: &str) -> RemoteShell {
     let name = if cfg.ssh_hosts.contains_key(host) { host } else { crate::hosts::short(host) };
-    cfg.ssh_host(name).shell
+    cfg.ssh_host(name).login_shell()
 }
 
 pub fn home() -> Option<PathBuf> {

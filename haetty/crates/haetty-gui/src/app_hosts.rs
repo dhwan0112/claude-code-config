@@ -234,6 +234,7 @@ impl Win {
             last_seen: None,
             device: None,
             ts_ip: None,
+            os: String::new(),
         });
         match self.connect(&host, claude) {
             Ok(Started::Tab) => {}
@@ -263,7 +264,7 @@ impl Win {
                 }
                 Ok(Started::Trying)
             }
-            First::Ssh => self.open_remote(&host.name, claude).map(|()| Started::Tab),
+            First::Ssh => self.open_remote(&host.name, &host.os, claude).map(|()| Started::Tab),
             First::Plain => self.plain_ssh(host, claude).map(|()| Started::Tab),
         }
     }
@@ -279,16 +280,18 @@ impl Win {
         let daemon = self.cfg.ssh_host(&host.name).daemon;
         let short = hosts::short(&host.name).to_string();
         let opened = match tried.0 {
-            Ok((client, live)) => self.open_remote_ts(&host.name, claude, target, TsStart::Up(client, live)),
+            Ok((client, live)) => self.open_remote_ts(&host.name, &host.os, claude, target, TsStart::Up(client, live)),
             Err(f) => {
                 log::info!("hosts: {short}: {}", tsway::failure_text(&host.name, &f));
                 match tsway::then(&host.name, &f, daemon) {
                     Then::Ssh => {
                         let said = tsway::failure_text(&host.name, &f);
-                        self.open_remote_ts(&host.name, claude, target, TsStart::ThenSsh(said))
+                        self.open_remote_ts(&host.name, &host.os, claude, target, TsStart::ThenSsh(said))
                     }
                     Then::Plain => self.plain_ssh(&host, claude),
-                    Then::Line(text) => self.open_remote_ts(&host.name, claude, target, TsStart::Failed(text)),
+                    Then::Line(text) => {
+                        self.open_remote_ts(&host.name, &host.os, claude, target, TsStart::Failed(text))
+                    }
                 }
             }
         };

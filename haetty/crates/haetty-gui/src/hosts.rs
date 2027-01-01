@@ -255,6 +255,7 @@ pub struct Device {
     pub online: bool,
     pub ssh: bool,
     pub last_seen: Option<String>,
+    pub os: String,
 }
 
 impl Device {
@@ -292,6 +293,7 @@ fn device(j: &Json) -> Option<Device> {
             .and_then(Json::str)
             .map(|t| t.split('T').next().unwrap_or_default().to_string())
             .filter(|d| d.len() == 10 && !d.starts_with("0001")),
+        os: s("OS"),
     };
     (!d.name.is_empty() || !d.dns.is_empty()).then_some(d)
 }
@@ -352,6 +354,7 @@ pub struct Host {
     pub last_seen: Option<String>,
     pub device: Option<String>,
     pub ts_ip: Option<String>,
+    pub os: String,
 }
 
 fn address(r: &Resolved) -> String {
@@ -379,6 +382,7 @@ pub fn merge(config: &[(String, Resolved)], devices: &[Device]) -> Vec<Host> {
             last_seen: d.and_then(|i| devices[i].last_seen.clone()),
             device: d.map(|i| devices[i].target()),
             ts_ip: d.and_then(|i| crate::tsway::first_ipv4(&devices[i].ips)).map(|a| a.to_string()),
+            os: d.map(|i| devices[i].os.clone()).unwrap_or_default(),
         });
     }
     for d in devices.iter().zip(&used).filter(|(_, u)| !**u).map(|(d, _)| d) {
@@ -392,6 +396,7 @@ pub fn merge(config: &[(String, Resolved)], devices: &[Device]) -> Vec<Host> {
             last_seen: d.last_seen.clone(),
             device: Some(d.target()),
             ts_ip: crate::tsway::first_ipv4(&d.ips).map(|a| a.to_string()),
+            os: d.os.clone(),
         });
     }
     out
@@ -563,6 +568,25 @@ mod tests {
         "nodekey:a":{"HostName":"Phone","DNSName":"","TailscaleIPs":["100.64.0.3"],"Online":false},
         "nodekey:c":{"HostName":"","DNSName":"","TailscaleIPs":[]}
       }}"#;
+
+    #[test]
+    fn the_system_a_device_reports_is_kept_as_it_says_and_reaches_the_host_s_row() {
+        let peer =
+            |name: &str, os: &str| format!(r#""k{name}":{{"HostName":"{name}","DNSName":"{name}.t.ts.net."{os}}}"#);
+        let text = format!(
+            r#"{{"Peer":{{{},{},{},{}}}}}"#,
+            peer("a", r#","OS":"windows""#),
+            peer("b", r#","OS":"macOS""#),
+            peer("c", r#","OS":"""#),
+            peer("d", "")
+        );
+        let d = parse_tailscale(&text);
+        assert_eq!(d.iter().map(|d| d.os.as_str()).collect::<Vec<_>>(), ["windows", "macOS", "", ""]);
+        let config = [("me@a".to_string(), Resolved { hostname: "a".into(), ..Resolved::default() })];
+        let rows = merge(&config, &d);
+        assert_eq!(rows.iter().map(|h| h.os.as_str()).collect::<Vec<_>>(), ["windows", "macOS", "", ""]);
+        assert_eq!(merge(&[("x".to_string(), Resolved::default())], &d)[0].os, "", "no device, no system");
+    }
 
     #[test]
     fn tailscale_status() {

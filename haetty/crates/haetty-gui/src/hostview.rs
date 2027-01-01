@@ -548,6 +548,7 @@ mod tests {
             last_seen: None,
             device: ts.map(|_| name.into()),
             ts_ip: None,
+            os: String::new(),
         }
     }
 

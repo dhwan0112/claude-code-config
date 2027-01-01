@@ -1,5 +1,13 @@
 # Changelog
 
+## After 0.13.0, on `windows/2027-01-01-tv4-a`, not on `main`: tabs on a Windows device
+
+No protocol change. Not merged before a check with a real Tailscale. Record `docs/history/2027-01-01-tv4-a.md`.
+- **A new tab on a Windows device needs no setting any more:** without `ssh-host.NAME.shell`, a device that `tailscale`
+  reports as Windows gets PowerShell, and `claude` there starts under `cmd.exe`. Every other device gets what it got.
+- **Fixed: a conversation continued or forked on a Windows host was started with `/bin/sh`**, which is not there, also
+  with `ssh-host.NAME.shell = cmd` or `powershell`.
+
 ## After 0.13.0, on `main`, not released: a slow first answer over the tailnet
 
 No protocol change, no screen. Record `docs/history/2027-01-01-tsway-read-limit.md`.

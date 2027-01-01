@@ -73,29 +73,83 @@ pub(super) fn event_key(host: &str, id: &str) -> String {
     format!("{host}\u{1f}{id}")
 }
 
-fn remote_spec(set: &SshHost, claude: bool) -> TabSpec {
-    let dir = Some(set.dir.as_str()).filter(|d| !d.is_empty());
-    let command = claude.then_some(if set.command.is_empty() { "claude" } else { set.command.as_str() });
-    let (program, mut args, run) = match set.shell {
+const RESUME: &str = " --resume ";
+const NOT_FROM_THE_FOLDER: &str = "set NoDefaultCurrentDirectoryInExePath=1&";
+
+fn is_windows(os: &str) -> bool {
+    os.eq_ignore_ascii_case("windows")
+}
+
+fn is_plain_for_cmd(command: &str) -> bool {
+    !command.chars().any(|c| c.is_control() || "\"%^&|<>()!".contains(c))
+}
+
+fn start_there_with(
+    set: &SshHost,
+    os: &str,
+    host: &str,
+    dir: Option<&str>,
+    command: Option<&str>,
+) -> Result<TabSpec, String> {
+    let dir = dir.filter(|d| !d.is_empty());
+    let shell = match set.shell {
+        Some(shell) => shell,
+        None if !is_windows(os) => RemoteShell::Posix,
+        None if command.is_none() => RemoteShell::PowerShell,
+        None if command.is_some_and(is_plain_for_cmd) => RemoteShell::Cmd,
+        None => {
+            return Err(format!("ssh-host.{host}.command has a sign that needs ssh-host.{host}.shell"));
+        }
+    };
+    let (program, mut args, run) = match shell {
         RemoteShell::Posix => {
             let words = crate::hosts::remote_command(dir, command);
-            return TabSpec { program: "/bin/sh".into(), args: vec!["-c".into(), words], ..TabSpec::default() };
+            return Ok(TabSpec { program: "/bin/sh".into(), args: vec!["-c".into(), words], ..TabSpec::default() });
         }
         RemoteShell::Cmd => ("cmd.exe", vec!["/d".to_string()], "/c"),
         RemoteShell::PowerShell => ("powershell.exe", vec!["-NoLogo".to_string()], "-Command"),
     };
     if let Some(c) = command {
-        args.extend([run.to_string(), c.to_string()]);
+        let first = if set.shell.is_none() { NOT_FROM_THE_FOLDER } else { "" };
+        args.extend([run.to_string(), format!("{first}{c}")]);
     }
-    TabSpec { program: program.into(), args, cwd: dir.map(str::to_string), ..TabSpec::default() }
+    Ok(TabSpec { program: program.into(), args, cwd: dir.map(str::to_string), ..TabSpec::default() })
 }
 
-fn remote_tab_spec(set: &SshHost, up: bool, host: &str, cwd: &str, command: Option<&str>) -> Result<TabSpec, String> {
+fn claude_of(set: &SshHost) -> &str {
+    if set.command.is_empty() {
+        "claude"
+    } else {
+        &set.command
+    }
+}
+
+fn remote_spec(set: &SshHost, os: &str, host: &str, claude: bool) -> Result<TabSpec, String> {
+    start_there_with(set, os, host, Some(&set.dir), claude.then(|| claude_of(set)))
+}
+
+fn resumed_spec(set: &SshHost, os: &str, host: &str, cwd: &str, id: &str, fork: bool) -> Result<TabSpec, String> {
+    let whole = id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
+    if id.is_empty() || id.starts_with('-') || !whole {
+        return Err("not a conversation id".into());
+    }
+    let fork = if fork { " --fork-session" } else { "" };
+    start_there_with(set, os, host, Some(cwd), Some(&format!("{}{RESUME}{id}{fork}", claude_of(set))))
+}
+
+fn remote_tab_spec(
+    set: &SshHost,
+    os: &str,
+    up: bool,
+    host: &str,
+    cwd: &str,
+    command: Option<&str>,
+) -> Result<TabSpec, String> {
     let short = crate::hosts::short(host);
     if !up {
         return Err(format!("{short} is not connected"));
     }
-    if set.shell != RemoteShell::Posix {
+    if set.login_shell() != RemoteShell::Posix || (set.shell.is_none() && is_windows(os)) {
         return Err(format!("{short} has no posix shell for a tab in a folder"));
     }
     if cwd.is_empty() || cwd.contains('\0') {
@@ -110,12 +164,17 @@ fn remote_tab_spec(set: &SshHost, up: bool, host: &str, cwd: &str, command: Opti
 }
 
 fn saved_spec(t: &SavedTab, set: &SshHost) -> TabSpec {
+    let on_windows = set
+        .shell
+        .map_or(["cmd.exe", "powershell.exe"].contains(&t.program.as_str()), |shell| shell != RemoteShell::Posix);
+    let resumed = t.program != "/bin/sh" && t.args.last().is_some_and(|a| a.contains(RESUME));
+    let dir = if resumed { &t.cwd } else { &set.dir };
     TabSpec {
         program: t.program.clone(),
         args: t.args.clone(),
         name: Some(t.name.clone()).filter(|n| !n.is_empty()),
         custom: t.custom,
-        cwd: Some(set.dir.clone()).filter(|d| !d.is_empty() && set.shell != RemoteShell::Posix),
+        cwd: Some(dir.clone()).filter(|d| !d.is_empty() && on_windows),
         ..TabSpec::default()
     }
 }
@@ -408,8 +467,14 @@ impl Win {
         }
     }
 
-    pub(super) fn open_remote(&mut self, host: &str, claude: bool) -> Result<(), String> {
-        let spec = remote_spec(&self.cfg.ssh_host(host), claude);
+    pub(super) fn os_there(&self, host: &str) -> String {
+        let found = self.last.found.os(host);
+        let listed = || self.devices.hosts.iter().find(|h| h.name == host).map(|h| h.os.as_str());
+        found.or_else(listed).unwrap_or_default().to_string()
+    }
+
+    pub(super) fn open_remote(&mut self, host: &str, os: &str, claude: bool) -> Result<(), String> {
+        let spec = remote_spec(&self.cfg.ssh_host(host), os, host, claude)?;
         log::info!("remote {}: a new tab ({})", crate::hosts::short(host), if claude { "claude" } else { "shell" });
         self.placeholder(host, spec, None)?;
         self.realize_or_connect(host);
@@ -421,17 +486,7 @@ impl Win {
         if !set.daemon && !self.fleet_shown(host) {
             return Err(format!("{} has no ssh-host.NAME.daemon = yes", crate::hosts::short(host)));
         }
-        if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
-            return Err("not a conversation id".into());
-        }
-        let program = if set.command.is_empty() { "claude" } else { set.command.as_str() };
-        let fork = if fork { " --fork-session" } else { "" };
-        let command = format!("{program} --resume {id}{fork}");
-        let spec = TabSpec {
-            program: "/bin/sh".into(),
-            args: vec!["-c".into(), crate::hosts::remote_command(Some(cwd), Some(&command))],
-            ..TabSpec::default()
-        };
+        let spec = resumed_spec(&set, &self.os_there(host), host, cwd, id, fork)?;
         log::info!("remote {}: a conversation continued in a new tab", crate::hosts::short(host));
         self.placeholder(host, spec, None)?;
         self.realize_or_connect(host);
@@ -440,7 +495,7 @@ impl Win {
 
     pub(super) fn open_remote_in(&mut self, host: &str, cwd: &str, command: Option<&str>) -> Result<(), String> {
         let up = self.link_of(host).and_then(Link::up).is_some();
-        let spec = remote_tab_spec(&self.cfg.ssh_host(host), up, host, cwd, command)?;
+        let spec = remote_tab_spec(&self.cfg.ssh_host(host), &self.os_there(host), up, host, cwd, command)?;
         log::info!("remote {}: a new tab in a folder", crate::hosts::short(host));
         self.placeholder(host, spec, None)?;
         self.realize_or_connect(host);
@@ -459,12 +514,13 @@ impl Win {
     pub(super) fn open_remote_ts(
         &mut self,
         host: &str,
+        os: &str,
         claude: bool,
         target: Target,
         how: TsStart,
     ) -> Result<(), String> {
         let set = self.cfg.ssh_host(host);
-        let spec = remote_spec(&set, claude);
+        let spec = remote_spec(&set, os, host, claude)?;
         log::info!(
             "remote {}: a new tab ({}) after the tailnet way",
             crate::hosts::short(host),
@@ -884,35 +940,35 @@ mod tests {
     fn a_remote_tab_runs_the_shell_of_its_host() {
         let posix = SshHost { daemon: true, dir: "/w/my proj".into(), ..SshHost::default() };
         for claude in [false, true] {
-            let s = remote_spec(&posix, claude);
+            let s = remote_spec(&posix, "linux", "pauli", claude).unwrap();
             let words = crate::hosts::remote_command(Some("/w/my proj"), claude.then_some("claude"));
             assert_eq!((s.program.as_str(), s.args, s.cwd), ("/bin/sh", vec!["-c".to_string(), words], None));
         }
         let cmd = SshHost {
-            shell: RemoteShell::Cmd,
+            shell: Some(RemoteShell::Cmd),
             dir: r"C:\w\my proj".into(),
             command: "claude --model sonnet".into(),
             ..posix.clone()
         };
-        let s = remote_spec(&cmd, false);
+        let s = remote_spec(&cmd, "linux", "pauli", false).unwrap();
         assert_eq!(
             (s.program.as_str(), s.args, s.cwd.as_deref()),
             ("cmd.exe", vec!["/d".to_string()], Some(r"C:\w\my proj"))
         );
-        assert_eq!(remote_spec(&cmd, true).args, ["/d", "/c", "claude --model sonnet"]);
-        let ps = SshHost { shell: RemoteShell::PowerShell, ..SshHost::default() };
-        let s = remote_spec(&ps, true);
+        assert_eq!(remote_spec(&cmd, "linux", "pauli", true).unwrap().args, ["/d", "/c", "claude --model sonnet"]);
+        let ps = SshHost { shell: Some(RemoteShell::PowerShell), ..SshHost::default() };
+        let s = remote_spec(&ps, "linux", "pauli", true).unwrap();
         assert_eq!(
             (s.program.as_str(), s.args, s.cwd),
             ("powershell.exe", vec!["-NoLogo".into(), "-Command".into(), "claude".into()], None)
         );
-        assert_eq!(remote_spec(&ps, false).args, ["-NoLogo"]);
+        assert_eq!(remote_spec(&ps, "linux", "pauli", false).unwrap().args, ["-NoLogo"]);
     }
 
     #[test]
     fn a_saved_tab_whose_session_is_gone_starts_again_where_a_new_tab_of_its_host_would() {
         let posix = SshHost { daemon: true, dir: "/w/my proj".into(), ..SshHost::default() };
-        let made = remote_spec(&posix, false);
+        let made = remote_spec(&posix, "linux", "pauli", false).unwrap();
         let t = SavedTab {
             name: "build".into(),
             cwd: "/w/elsewhere".into(),
@@ -925,8 +981,8 @@ mod tests {
         let s = saved_spec(&t, &posix);
         assert_eq!((&s.program, &s.args, s.cwd, s.name.as_deref()), (&made.program, &made.args, None, Some("build")));
         for shell in [RemoteShell::Cmd, RemoteShell::PowerShell] {
-            let set = SshHost { shell, dir: r"C:\w\my proj".into(), ..posix.clone() };
-            let made = remote_spec(&set, false);
+            let set = SshHost { shell: Some(shell), dir: r"C:\w\my proj".into(), ..posix.clone() };
+            let made = remote_spec(&set, "linux", "pauli", false).unwrap();
             let t = SavedTab {
                 cwd: "C:/w/elsewhere".into(),
                 program: made.program.clone(),
@@ -941,13 +997,153 @@ mod tests {
 }
 
 #[cfg(test)]
+mod windows_device_tests {
+    use super::*;
+
+    const ID: &str = "0f0fc5c9-9b5a-4538-81fb-def23b2a894b";
+
+    fn words(s: TabSpec) -> (String, Vec<String>, Option<String>) {
+        (s.program, s.args, s.cwd)
+    }
+
+    fn spec(program: &str, args: &[&str], cwd: Option<&str>) -> (String, Vec<String>, Option<String>) {
+        (program.into(), args.iter().map(|a| a.to_string()).collect(), cwd.map(String::from))
+    }
+
+    #[test]
+    fn a_windows_device_without_a_line_gets_powershell_and_claude_under_cmd() {
+        let set = SshHost { dir: r"C:\w\my proj".into(), ..SshHost::default() };
+        let dir = Some(r"C:\w\my proj");
+        let line = "set NoDefaultCurrentDirectoryInExePath=1&claude";
+        for os in ["windows", "Windows", "WINDOWS"] {
+            let made = |claude| words(remote_spec(&set, os, "gem", claude).unwrap());
+            assert_eq!(made(false), spec("powershell.exe", &["-NoLogo"], dir), "{os}");
+            assert_eq!(made(true), spec("cmd.exe", &["/d", "/c", line], dir), "{os}");
+            let back = words(resumed_spec(&set, os, "gem", r"D:\it's 50% & more", ID, true).unwrap());
+            let line = format!("{line} --resume {ID} --fork-session");
+            assert_eq!(back, spec("cmd.exe", &["/d", "/c", &line], Some(r"D:\it's 50% & more")), "{os}");
+        }
+    }
+
+    #[test]
+    fn any_other_system_gets_the_posix_words_byte_for_byte() {
+        let set = SshHost { dir: "/w/my proj".into(), command: "claude --model haiku".into(), ..SshHost::default() };
+        for os in ["", "linux", "macOS", "android", "windows-ish", "win"] {
+            let sh = |cd: &str, run: &str| {
+                let line = format!("cd '{cd}' && exec env COLORTERM=truecolor TERM_PROGRAM=haetty \"$SHELL\" -l{run}");
+                spec("/bin/sh", &["-c", &line], None)
+            };
+            let made = |claude| words(remote_spec(&set, os, "pauli", claude).unwrap());
+            assert_eq!(made(false), sh("/w/my proj", ""), "{os}");
+            assert_eq!(made(true), sh("/w/my proj", " -c 'claude --model haiku'"), "{os}");
+            let back = words(resumed_spec(&set, os, "pauli", "/srv/a b", ID, false).unwrap());
+            assert_eq!(back, sh("/srv/a b", &format!(" -c 'claude --model haiku --resume {ID}'")), "{os}");
+        }
+    }
+
+    #[test]
+    fn a_written_shell_wins_over_the_system_in_every_tab() {
+        for os in ["windows", "linux", ""] {
+            for (shell, program, run) in [
+                (RemoteShell::Posix, "/bin/sh", "-c"),
+                (RemoteShell::Cmd, "cmd.exe", "/c"),
+                (RemoteShell::PowerShell, "powershell.exe", "-Command"),
+            ] {
+                let set = SshHost { shell: Some(shell), command: "claude & x".into(), ..SshHost::default() };
+                let all = [
+                    remote_spec(&set, os, "gem", false),
+                    remote_spec(&set, os, "gem", true),
+                    resumed_spec(&set, os, "gem", "/w", ID, false),
+                ];
+                let all = all.map(Result::unwrap);
+                assert!(all.iter().all(|s| s.program == program), "{shell:?} {os}");
+                assert!(all[1..].iter().all(|s| s.args.iter().any(|a| a == run)), "{shell:?} {os}");
+            }
+        }
+    }
+
+    #[test]
+    fn nothing_that_cmd_could_read_as_more_than_words_is_given_to_it() {
+        for sign in ["\"", "%", "^", "&", "|", "<", ">", "(", ")", "!", "\n", "\r", "\0", "\u{1b}"] {
+            let set = SshHost { command: format!("claude {sign}x"), ..SshHost::default() };
+            for made in
+                [remote_spec(&set, "windows", "me@gem", true), resumed_spec(&set, "windows", "me@gem", "", ID, false)]
+            {
+                assert_eq!(
+                    made.unwrap_err(),
+                    "ssh-host.me@gem.command has a sign that needs ssh-host.me@gem.shell",
+                    "{sign:?}"
+                );
+            }
+            assert!(remote_spec(&set, "windows", "gem", false).is_ok(), "a plain tab does not run it");
+            let id = format!("a{sign}b");
+            let none = SshHost::default();
+            assert_eq!(resumed_spec(&none, "windows", "gem", "", &id, false).unwrap_err(), "not a conversation id");
+        }
+        let plain = SshHost { command: "claude.cmd --model haiku".into(), ..SshHost::default() };
+        assert_eq!(
+            remote_spec(&plain, "windows", "gem", true).unwrap().args[2],
+            format!("{NOT_FROM_THE_FOLDER}claude.cmd --model haiku")
+        );
+        for id in ["", "-x", "--print", "a b", "a'b", "a;b", "a`b", "a$b"] {
+            for os in ["windows", "linux"] {
+                assert!(resumed_spec(&SshHost::default(), os, "gem", "", id, false).is_err(), "{id:?} {os}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_folder_of_the_device_is_never_part_of_a_command_line_on_windows() {
+        for folder in [r"C:\a & del x", r"C:\%PATH%", "C:\\\"q\" ^ |", r"\\server\share"] {
+            for shell in [None, Some(RemoteShell::Cmd), Some(RemoteShell::PowerShell)] {
+                let set = SshHost { shell, ..SshHost::default() };
+                let s = resumed_spec(&set, "windows", "gem", folder, ID, false).unwrap();
+                assert_eq!(s.cwd.as_deref(), Some(folder));
+                let first = if shell.is_none() { NOT_FROM_THE_FOLDER } else { "" };
+                assert_eq!(s.args.last().unwrap(), &format!("{first}claude --resume {ID}"));
+            }
+        }
+    }
+
+    #[test]
+    fn a_saved_tab_of_a_windows_device_starts_again_as_it_was() {
+        let set = SshHost { dir: r"C:\w".into(), ..SshHost::default() };
+        let saved = |s: &TabSpec, cwd: &str| SavedTab {
+            program: s.program.clone(),
+            args: s.args.clone(),
+            cwd: cwd.into(),
+            host: "gem".into(),
+            ..SavedTab::default()
+        };
+        for claude in [false, true] {
+            let made = remote_spec(&set, "windows", "gem", claude).unwrap();
+            assert_eq!(words(saved_spec(&saved(&made, "C:/elsewhere"), &set)), words(made), "its folder is the host's");
+        }
+        let made = resumed_spec(&set, "windows", "gem", "C:/talk", ID, false).unwrap();
+        assert_eq!(words(saved_spec(&saved(&made, "C:/talk"), &set)), words(made), "a conversation keeps its folder");
+        let there = resumed_spec(&SshHost::default(), "linux", "pauli", "/talk", ID, false).unwrap();
+        assert_eq!(saved_spec(&saved(&there, "/talk"), &SshHost::default()).cwd, None);
+    }
+
+    #[test]
+    fn a_tab_in_a_folder_is_refused_on_a_windows_device_as_on_one_with_a_written_shell() {
+        let none = SshHost::default();
+        let no = remote_tab_spec(&none, "windows", true, "gem", r"C:\w", None).unwrap_err();
+        assert_eq!(no, "gem has no posix shell for a tab in a folder");
+        let posix = SshHost { shell: Some(RemoteShell::Posix), ..SshHost::default() };
+        assert!(remote_tab_spec(&posix, "windows", true, "gem", "/c/w", None).is_ok());
+        assert!(remote_tab_spec(&none, "linux", true, "pauli", "/w", None).is_ok());
+    }
+}
+
+#[cfg(test)]
 mod remote_tab_tests {
     use super::*;
 
     #[test]
     fn a_tab_in_a_repository_folder_is_refused_when_the_link_is_down_and_never_starts_a_connection() {
         let set = SshHost { daemon: true, ..SshHost::default() };
-        let down = remote_tab_spec(&set, false, "kim@pauli", "/srv/rapid", Some("git fetch --all --prune"));
+        let down = remote_tab_spec(&set, "", false, "kim@pauli", "/srv/rapid", Some("git fetch --all --prune"));
         assert_eq!(down.unwrap_err(), "pauli is not connected");
         let link = Link::new("kim@pauli");
         assert!(link.up().is_none());
@@ -956,18 +1152,18 @@ mod remote_tab_tests {
     #[test]
     fn a_tab_in_a_repository_folder_changes_into_it_and_runs_only_the_given_command() {
         let set = SshHost { daemon: true, ..SshHost::default() };
-        let s = remote_tab_spec(&set, true, "pauli", "/srv/my rapid", Some("git pull --ff-only")).unwrap();
+        let s = remote_tab_spec(&set, "", true, "pauli", "/srv/my rapid", Some("git pull --ff-only")).unwrap();
         assert_eq!(s.program, "/bin/sh");
         assert_eq!(s.args[0], "-c");
         assert!(s.args[1].starts_with("cd '/srv/my rapid' && exec env "), "{}", s.args[1]);
         assert!(s.args[1].ends_with(" -c 'git pull --ff-only'"), "{}", s.args[1]);
         assert!(s.plain, "a git command's tab is not saved and never runs again by itself, as here");
-        let shell = remote_tab_spec(&set, true, "pauli", "/srv/rapid", None).unwrap();
+        let shell = remote_tab_spec(&set, "", true, "pauli", "/srv/rapid", None).unwrap();
         assert!(!shell.plain, "a shell is a tab like any other");
         assert!(!shell.args[1].contains(" -c '"), "{}", shell.args[1]);
-        assert!(remote_tab_spec(&set, true, "pauli", "", None).is_err());
-        let cmd = SshHost { shell: RemoteShell::Cmd, ..set };
-        assert!(remote_tab_spec(&cmd, true, "pauli", "C:\\work", None).is_err());
+        assert!(remote_tab_spec(&set, "", true, "pauli", "", None).is_err());
+        let cmd = SshHost { shell: Some(RemoteShell::Cmd), ..set };
+        assert!(remote_tab_spec(&cmd, "", true, "pauli", "C:\\work", None).is_err());
     }
 }
 
@@ -1089,7 +1285,7 @@ mod refused_start_tests {
     fn a_tab_asked_for_in_a_folder_shows_the_refusal_and_starts_on_enter() {
         let far = far();
         let set = SshHost { daemon: true, ..SshHost::default() };
-        let spec = remote_tab_spec(&set, true, "kim@pauli", "/srv/rapid", Some("git pull --ff-only")).unwrap();
+        let spec = remote_tab_spec(&set, "", true, "kim@pauli", "/srv/rapid", Some("git pull --ff-only")).unwrap();
         let (new, host) = (RemoteSession::unreachable("pending-1"), Some(waiting("kim@pauli")));
         let mut t = Tab::new(new, spec, GridSize::new(80, 24), false, host);
         let from = Arc::new(far.client);

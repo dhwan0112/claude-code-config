@@ -13,6 +13,7 @@ const STATUS_WITHIN: Duration = Duration::from_secs(5);
 pub struct Peer {
     pub name: String,
     pub addr: Ipv4Addr,
+    pub os: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -118,7 +119,11 @@ pub fn own_peers(status: &str) -> Vec<Peer> {
                 .map(|a| a.iter().filter_map(|x| x.str().map(str::to_string)).collect())
                 .unwrap_or_default();
             let (name, addr) = (label(p), crate::tsway::first_ipv4(&ips)?);
-            (!name.is_empty()).then_some(Peer { name, addr })
+            (!name.is_empty()).then(|| Peer {
+                name,
+                addr,
+                os: p.get("OS").and_then(Json::str).unwrap_or_default().to_string(),
+            })
         })
         .collect();
     out.sort_by_key(|p| p.name.to_lowercase());
@@ -260,6 +265,10 @@ impl Found {
 
     pub fn keeps(&self) -> Vec<String> {
         self.devices.iter().filter(|d| d.shown || d.outcome == Outcome::Dialing).map(|d| d.peer.name.clone()).collect()
+    }
+
+    pub fn os(&self, host: &str) -> Option<&str> {
+        self.devices.iter().find(|d| d.peer.name == host).map(|d| d.peer.os.as_str())
     }
 
     pub fn addr_text(&self, host: &str) -> String {
@@ -443,7 +452,13 @@ mod tests {
     }
 
     fn many(n: usize) -> Vec<Peer> {
-        (0..n).map(|i| Peer { name: format!("d{i:02}"), addr: Ipv4Addr::new(100, 64, 0, 10 + i as u8) }).collect()
+        (0..n)
+            .map(|i| Peer {
+                name: format!("d{i:02}"),
+                addr: Ipv4Addr::new(100, 64, 0, 10 + i as u8),
+                os: String::new(),
+            })
+            .collect()
     }
 
     #[test]
