@@ -103,6 +103,12 @@ away. Functions stay; what changes is when they are visible.
   first (down to 5, then it folds), computed from the window size only; a top section that still cannot show a row
   shows its title with a dim count, never an empty title. With the sidebar focused, a step and its agent mark each
   other in the strong grey; the selected line keeps the only `›`. Reference frames `layout-*`.
+  A mistake in what a view is to show (`kind`, `command`, `file`) puts one dim line in place of its content: the key
+  and what it takes; nothing is started or read. A mistake in how it shows (`fps`, `hidden`, `title`, an unknown key,
+  a key that is not for this kind) leaves that key at its default and the view at work, with the dim line as the first
+  line of the content. At the right stands `+N` when there are more mistakes. The line changes neither the panel's
+  height nor its fold, has no colour, and appears only when you choose that view. The palette's "Panel: choose a view"
+  lists every mistake as text. Claude Code never starts in the panel, in either form.
 - Events never change the layout. An edit, a finished worker or a pending
   permission shows an indicator in the status line or on the tab
   ("3 files changed · Ctrl+Shift+D"; plain Ctrl+D belongs to Claude Code, §3.10); only the user opens panes. Reason: every
