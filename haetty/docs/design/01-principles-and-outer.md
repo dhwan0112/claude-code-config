@@ -74,12 +74,15 @@ away. Functions stay; what changes is when they are visible.
   resize, Ctrl+Shift+S), none on an event; the layout is saved in tab sets. Reference frames `panes-two`, `panes-rows`,
   `panes-narrow`, `panes-empty` (each in the three themes).
   **Tab widths** (stage TABW, 2026-12-26; the person's waiting items 56–60, design/24): each tab in a tab row is as
-  wide as its number, marks, name, host and `/clear` hint need (a wide character counts two cells), at most
+  wide as its number, marks, program name (with `programs = on`), name, host and `/clear` hint need (a wide
+  character counts two cells), at most
   `tab-max-width` (60) columns, and the rest of the row stays empty; when the row is short the widest tabs give way
   first, never below 6 cells, and the tabs past the row's end are cut off as before. Each pane's row is laid out over
   its own width. Widths are measured again only on the person's acts (a tab opened, closed or moved, a split, a
   resize, a rename, the observe toggle, a new maximum, a width set by hand); switching tabs only widens, and a
-  program's title or a mark never moves a tab (the name is cut with `…` until the next act). Dragging a tab's right
+  program's title or a mark never moves a tab (the name is cut with `…` until the next act).
+  One exception: with `programs = on`, a program that starts or ends in a tab, also in a background one, has the row
+  measured again. Dragging a tab's right
   edge (its last cell and the next tab's first) gives it a width of its own, a double press there makes it automatic
   again, and the pointer is the column-resize cursor over that edge; the tab's body still selects it and the free row
   still drags and maximizes the window. Reference frames `tabs`, `integrated-tabs`, `ssh-tab-lost`, the six
