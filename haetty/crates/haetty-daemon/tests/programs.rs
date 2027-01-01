@@ -745,6 +745,7 @@ fn codex_activity_reaches_a_control_client_only_and_leaves_no_trace_in_logs_or_f
     let control = gui.attach(&id, None).unwrap();
     let watcher = Client::connect(&ep, Role::Observe, "watcher").unwrap();
     let observed = watcher.attach(&id, None).unwrap();
+    assert!(watcher.sync(Duration::from_secs(5)), "the watcher is attached before the reports");
     let rep = Client::connect(&ep, Role::Report, "hook").unwrap();
 
     let command = format!(r#"{{"command":"{FAKE_COMMAND}"}}"#);
@@ -850,6 +851,7 @@ fn agy_model_and_mode_reach_a_control_client_only_without_setting_claude_state()
     let control = gui.attach(&id, None).unwrap();
     let watcher = Client::connect(&ep, Role::Observe, "watcher").unwrap();
     let observed = watcher.attach(&id, None).unwrap();
+    assert!(watcher.sync(Duration::from_secs(5)), "the watcher is attached before the reports");
     let rep = Client::connect(&ep, Role::Report, "hook").unwrap();
 
     report(
@@ -1113,6 +1115,7 @@ fn agy_commands_reach_a_control_client_only_and_leave_no_trace_in_logs_or_files(
     let control = gui.attach(&id, None).unwrap();
     let watcher = Client::connect(&ep, Role::Observe, "watcher").unwrap();
     let observed = watcher.attach(&id, None).unwrap();
+    assert!(watcher.sync(Duration::from_secs(5)), "the watcher is attached before the reports");
     let rep = Client::connect(&ep, Role::Report, "hook").unwrap();
 
     report(
@@ -1173,6 +1176,7 @@ fn agy_files_reach_a_control_client_only_and_leave_no_trace_in_logs_or_files() {
     let control = gui.attach(&id, None).unwrap();
     let watcher = Client::connect(&ep, Role::Observe, "watcher").unwrap();
     let observed = watcher.attach(&id, None).unwrap();
+    assert!(watcher.sync(Duration::from_secs(5)), "the watcher is attached before the reports");
     let rep = Client::connect(&ep, Role::Report, "hook").unwrap();
 
     report(
