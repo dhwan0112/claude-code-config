@@ -186,10 +186,10 @@ mod tests {
         let src = include_str!("relay.rs");
         let human = ["Origin::", "Human"].concat();
         assert!(!src.contains(&human), "the relay carries program input only");
+        let only = haetty_testkit::source::product(src);
         for call in [".paste(", ".key(", ".write(", ".wheel(", ".mouse(", "ClientMsg::Key", "ClientMsg::Paste"] {
-            assert!(!src.split("mod tests").next().unwrap_or("").contains(call), "{call}");
+            assert!(!only.contains(call), "{call}");
         }
-        let only = src.split("mod tests").next().unwrap_or("");
         for word in ["Role::Control", "relay_in", "relay_result", "on_outgoing"] {
             assert!(only.contains(word), "{word}");
         }

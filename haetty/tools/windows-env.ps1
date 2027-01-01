@@ -76,8 +76,8 @@ function Set-HaettyBuildEnv {
 }
 
 function Get-HaettyLinuxCheckPackages {
-    "haetty-cc", "haetty-proto", "haetty-pty", "haetty-testkit", "haetty-update", "haetty-vt", "haetty-core", "haetty-daemon",
-    "haetty-headless", "haetty-gui"
+    "haetty-startlock", "haetty-cc", "haetty-proto", "haetty-pty", "haetty-testkit", "haetty-update", "haetty-vt", "haetty-core",
+    "haetty-daemon", "haetty-headless", "haetty-gui"
 }
 
 function Enter-HaettyLinuxCheckEnv {
@@ -111,7 +111,7 @@ function Get-HaettyNativeOnlyPath {
 }
 
 function Enter-HaettyTestEnv {
-    if (-not $env:HAETTY_TEST_TMP) { $env:HAETTY_TEST_TMP = Join-Path $env:PUBLIC "haetty-test" }
+    $env:HAETTY_TEST_TMP = Get-HaettyTestBase
     $run = Initialize-HaettyGuard -Name HAETTY_TEST_TMP
     $env:HAETTY_TEST_TMP = $run
     Set-HaettyClaudeGuard

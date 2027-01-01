@@ -962,6 +962,50 @@ mod tests {
         }
     }
 
+    pub(super) fn plain(bytes: &[u8]) -> Vec<u8> {
+        let mut out = Vec::with_capacity(bytes.len());
+        let mut i = 0;
+        while i < bytes.len() {
+            match (bytes[i], bytes.get(i + 1)) {
+                (0x1b, Some(b'[')) => {
+                    i += 2;
+                    while i < bytes.len() && !(0x40..=0x7e).contains(&bytes[i]) {
+                        i += 1;
+                    }
+                    i += 1;
+                }
+                (0x1b, Some(b']')) => {
+                    i += 2;
+                    while i < bytes.len() && bytes[i] != 0x07 && !(bytes[i] == 0x1b && bytes.get(i + 1) == Some(&b'\\'))
+                    {
+                        i += 1;
+                    }
+                    i += if bytes.get(i) == Some(&0x1b) { 2 } else { 1 };
+                }
+                (0x1b, _) => i += 2,
+                (b, _) if b <= b' ' || b == 0x7f => i += 1,
+                (b, _) => {
+                    out.push(b);
+                    i += 1;
+                }
+            }
+        }
+        out
+    }
+
+    fn says(seen: &[u8], text: &str) -> bool {
+        let (seen, text) = (plain(seen), plain(text.as_bytes()));
+        seen.windows(text.len()).any(|w| w == text.as_slice())
+    }
+
+    #[test]
+    fn a_text_that_the_console_draws_in_parts_is_found() {
+        let drawn = b"\x1b[?25l\x1b[HEnter passp\x1b[?25h\x1b[?25l\x1b[1;12Hhrase for\x1b]0;t\x07\r\n key 'k': ";
+        assert!(says(drawn, "passphrase for key"));
+        assert!(!says(drawn, "passphrase of key"));
+        assert!(!drawn.windows(10).any(|w| w == b"passphrase"), "the bytes alone do not hold it");
+    }
+
     fn shows(mut console: File, text: &'static str, seconds: u64) -> bool {
         let (shown, wait) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
@@ -974,7 +1018,7 @@ mod tests {
                 }
                 if !told {
                     seen.extend_from_slice(&buf[..n]);
-                    told = seen.windows(text.len()).any(|w| w == text.as_bytes());
+                    told = says(&seen, text);
                     if told {
                         let _ = shown.send(());
                     }
@@ -1334,10 +1378,11 @@ mod tests {
         let piped = console.start(&CommandSpec::new(&asking).args(["--secret", "s"])).unwrap();
         let mut seen = Vec::new();
         let mut buf = [0u8; 4096];
-        while !seen.windows(10).any(|w| w == b"passphrase") {
+        while !says(&seen, "passphrase") {
             let n = out.read(&mut buf).unwrap();
             assert_ne!(n, 0, "the console ended before the question");
             seen.extend_from_slice(&buf[..n]);
+            std::fs::write(dir.join("seen"), &seen).unwrap();
         }
         std::fs::write(dir.join("holds.tmp"), format!("{} {}", piped.program.pid(), console.describe())).unwrap();
         std::fs::rename(dir.join("holds.tmp"), dir.join("holds")).unwrap();
@@ -1360,13 +1405,23 @@ mod tests {
             let mut s = start(&spec, PtySize::cells(120, 30), &in_box(), Job::new()).unwrap();
             let job = EndedWithTheTest(Some(s.pc.job.take().expect("the session keeps its job")));
             let mut session = s.reader;
+            let printed = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+            let prints = printed.clone();
             std::thread::spawn(move || {
                 let mut buf = [0u8; 4096];
-                while let Ok(1..) = session.read(&mut buf) {}
+                while let Ok(n @ 1..) = session.read(&mut buf) {
+                    prints.lock().unwrap().extend_from_slice(&buf[..n]);
+                }
             });
             let end = Instant::now() + Duration::from_secs(60);
             while !told.join("holds").exists() {
-                assert!(Instant::now() < end, "{host}: the session's program opened no console of its own");
+                assert!(
+                    Instant::now() < end,
+                    "{host}: the session's program saw no question on a console of its own; that console: {:?}; the \
+                     session: \"{}\"",
+                    std::fs::read(told.join("seen")).map(|b| b.escape_ascii().to_string()),
+                    printed.lock().unwrap().escape_ascii()
+                );
                 assert!(s.child.try_wait().unwrap().is_none(), "{host}: the session's program ended");
                 std::thread::sleep(Duration::from_millis(50));
             }
@@ -1404,7 +1459,7 @@ mod tests {
             let (mut seen, mut buf) = (Vec::new(), [0u8; 4096]);
             while let Ok(n @ 1..) = output.read(&mut buf) {
                 seen.extend_from_slice(&buf[..n]);
-                if seen.windows(4).any(|w| w == b"TTL=") {
+                if says(&seen, "TTL=") {
                     let _ = tx.send(());
                 }
             }
@@ -1415,6 +1470,7 @@ mod tests {
 
     #[test]
     fn ctrl_c_ends_the_program_of_one_session_of_a_starter_that_ignores_it() {
+        use crate::SpawnSerial;
         use std::io::Write;
         use std::os::windows::process::CommandExt;
         const DETACHED_PROCESS: u32 = 0x0000_0008;
@@ -1442,7 +1498,7 @@ mod tests {
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
             .creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP)
-            .spawn()
+            .spawn_serial()
             .unwrap();
         let end = Instant::now() + Duration::from_secs(60);
         while !told.exists() && starter.try_wait().unwrap().is_none() && Instant::now() < end {

@@ -106,7 +106,8 @@ impl Shared {
 pub struct Client {
     shared: Arc<Shared>,
     replies: Receiver<DaemonMsg>,
-    request: Mutex<u32>,
+    request: Mutex<()>,
+    number: std::sync::atomic::AtomicU32,
     syncs: Mutex<u32>,
     pub daemon_pid: u32,
     pub role: Role,
@@ -140,6 +141,7 @@ impl Client {
             DaemonMsg::Refused { reason } => return Err(ConnectError::Refused(reason)),
             _ => return Err(ConnectError::Refused("unexpected answer to Hello".into())),
         };
+        let _ = stream.set_read_timeout(None);
         let reader = stream.try_clone()?;
         let shared = Arc::new(Shared {
             mirrors: Mutex::new(HashMap::new()),
@@ -156,7 +158,15 @@ impl Client {
         let (rtx, rrx) = unbounded();
         let sh = shared.clone();
         std::thread::Builder::new().name("haetty-client-reader".into()).spawn(move || reader_loop(reader, sh, rtx))?;
-        Ok(Client { shared, replies: rrx, request: Mutex::new(0), syncs: Default::default(), daemon_pid, role })
+        Ok(Client {
+            shared,
+            replies: rrx,
+            request: Mutex::new(()),
+            number: Default::default(),
+            syncs: Default::default(),
+            daemon_pid,
+            role,
+        })
     }
 
     pub fn open_desktop(
@@ -209,6 +219,10 @@ impl Client {
         self.shared.send(msg)
     }
 
+    fn next_number(&self) -> u32 {
+        self.number.fetch_add(1, std::sync::atomic::Ordering::Relaxed).wrapping_add(1)
+    }
+
     fn syncs(&self) -> std::sync::MutexGuard<'_, u32> {
         self.syncs.lock().unwrap_or_else(|p| p.into_inner())
     }
@@ -251,17 +265,14 @@ impl Client {
     }
 
     pub fn query(&self, query: crate::query::Query) -> io::Result<u32> {
-        let mut g = self.request.lock().unwrap_or_else(|p| p.into_inner());
-        *g = g.wrapping_add(1);
-        let req = *g;
+        let req = self.next_number();
         self.send(&ClientMsg::Query { req, query })?;
         Ok(req)
     }
 
     pub fn ask(&self, query: crate::query::Query, timeout: Duration) -> io::Result<crate::query::Answer> {
-        let mut g = self.request.lock().unwrap_or_else(|p| p.into_inner());
-        *g = g.wrapping_add(1);
-        let req = *g;
+        let _g = self.request.lock().unwrap_or_else(|p| p.into_inner());
+        let req = self.next_number();
         self.shared.awaited.lock().unwrap_or_else(|p| p.into_inner()).push(req);
         let r = self.send(&ClientMsg::Query { req, query }).and_then(|()| {
             self.wait_reply(timeout, |m| match m {
@@ -280,9 +291,8 @@ impl Client {
         pid: u32,
         start: u64,
     ) -> io::Result<Result<crate::wire::EndSignal, String>> {
-        let mut g = self.request.lock().unwrap_or_else(|p| p.into_inner());
-        *g = g.wrapping_add(1);
-        let req = *g;
+        let _g = self.request.lock().unwrap_or_else(|p| p.into_inner());
+        let req = self.next_number();
         self.send(&ClientMsg::EndProcess { req, session: session.to_owned(), origin, pid, start })?;
         self.wait_reply(Duration::from_secs(5), |m| match m {
             DaemonMsg::ProcessEnd { req: r, result } if r == req => Some(result),
@@ -414,9 +424,8 @@ impl Client {
     }
 
     fn post(&self, p: Post) -> io::Result<Result<u64, String>> {
-        let mut g = self.request.lock().unwrap_or_else(|p| p.into_inner());
-        *g += 1;
-        let req = *g;
+        let _g = self.request.lock().unwrap_or_else(|p| p.into_inner());
+        let req = self.next_number();
         self.send(&ClientMsg::SendMessage {
             req,
             from: p.from.map(str::to_owned),
@@ -468,9 +477,8 @@ impl Client {
     }
 
     pub fn cancel_message(&self, id: u64) -> io::Result<Result<u64, String>> {
-        let mut g = self.request.lock().unwrap_or_else(|p| p.into_inner());
-        *g += 1;
-        let req = *g;
+        let _g = self.request.lock().unwrap_or_else(|p| p.into_inner());
+        let req = self.next_number();
         self.send(&ClientMsg::CancelMessage { req, id })?;
         self.message_result(req)
     }
@@ -510,9 +518,8 @@ impl Client {
     }
 
     pub fn create(&self, spec: CreateSpec) -> io::Result<SessionId> {
-        let mut g = self.request.lock().unwrap_or_else(|p| p.into_inner());
-        *g += 1;
-        let req = *g;
+        let _g = self.request.lock().unwrap_or_else(|p| p.into_inner());
+        let req = self.next_number();
         self.send(&ClientMsg::Create { req, spec })?;
         self.created(req, CREATE_LIMIT)
     }
@@ -542,9 +549,8 @@ impl Client {
     }
 
     pub fn create_held(&self, spec: CreateSpec, by: &str) -> io::Result<SessionId> {
-        let mut g = self.request.lock().unwrap_or_else(|p| p.into_inner());
-        *g += 1;
-        let req = *g;
+        let _g = self.request.lock().unwrap_or_else(|p| p.into_inner());
+        let req = self.next_number();
         self.send(&ClientMsg::CreateHeld { req, spec, by: by.to_owned() })?;
         self.created(req, CREATE_LIMIT)
     }
@@ -1016,6 +1022,213 @@ mod daemon_start {
     }
 }
 
+#[cfg(all(test, windows))]
+mod daemon_and_the_starters_job {
+    use std::ffi::c_void;
+    use std::io::Write as _;
+    use std::os::windows::io::AsRawHandle;
+    use std::path::{Path, PathBuf};
+    use std::process::{Child, Command, Stdio};
+    use std::time::Duration;
+    use windows_sys::Win32::Foundation::{CloseHandle, WAIT_OBJECT_0};
+    use windows_sys::Win32::System::Threading::{
+        OpenProcess, QueryFullProcessImageNameW, TerminateProcess, WaitForSingleObject,
+        PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE,
+    };
+
+    type Handle = *mut c_void;
+
+    const STAND_IN: &str = "HAETTY_TEST_DAEMON_FROM_A_JOB";
+    const STAYS_MS: &str = "180000";
+    const EXTENDED_LIMITS: i32 = 9;
+    const BREAKAWAY_OK: u32 = 0x0800;
+    const KILL_ON_JOB_CLOSE: u32 = 0x2000;
+
+    #[repr(C)]
+    #[derive(Default)]
+    struct Limits {
+        times: [i64; 2],
+        flags: u32,
+        working_set: [usize; 2],
+        active_processes: u32,
+        affinity: usize,
+        classes: [u32; 2],
+        io_counters: [u64; 6],
+        memory: [usize; 4],
+    }
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn CreateJobObjectW(security: *const c_void, name: *const u16) -> Handle;
+        fn SetInformationJobObject(job: Handle, class: i32, info: *const c_void, len: u32) -> i32;
+        fn AssignProcessToJobObject(job: Handle, process: Handle) -> i32;
+        fn IsProcessInJob(process: Handle, job: Handle, inside: *mut i32) -> i32;
+    }
+
+    struct Job(Handle);
+
+    impl Job {
+        fn with(flags: u32) -> Job {
+            let limits = Limits { flags, ..Default::default() };
+            let len = std::mem::size_of::<Limits>() as u32;
+            // SAFETY: `limits` has the layout and length Windows expects for this class and outlives the call.
+            unsafe {
+                let job = Job(CreateJobObjectW(std::ptr::null(), std::ptr::null()));
+                assert!(!job.0.is_null(), "CreateJobObjectW: {}", std::io::Error::last_os_error());
+                let set = SetInformationJobObject(job.0, EXTENDED_LIMITS, (&raw const limits).cast(), len);
+                assert_ne!(set, 0, "SetInformationJobObject: {}", std::io::Error::last_os_error());
+                job
+            }
+        }
+
+        fn take(&self, program: &Child) {
+            // SAFETY: both handles are open, held by `self` and `program`.
+            let taken = unsafe { AssignProcessToJobObject(self.0, program.as_raw_handle()) };
+            assert_ne!(taken, 0, "AssignProcessToJobObject: {}", std::io::Error::last_os_error());
+        }
+
+        fn holds(&self, process: &StandIn) -> bool {
+            let mut inside = 0;
+            // SAFETY: both handles are open and `inside` outlives the call.
+            let asked = unsafe { IsProcessInJob(process.0 .0, self.0, &mut inside) };
+            assert_ne!(asked, 0, "IsProcessInJob: {}", std::io::Error::last_os_error());
+            inside != 0
+        }
+    }
+
+    impl Drop for Job {
+        fn drop(&mut self) {
+            // SAFETY: the handle is this value's own and is closed once.
+            unsafe { CloseHandle(self.0) };
+        }
+    }
+
+    struct Opened(Handle);
+
+    impl Opened {
+        fn of(pid: u32) -> Opened {
+            let rights = PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE | PROCESS_TERMINATE;
+            // SAFETY: a plain Win32 call; the handle it returns is checked below.
+            let process = unsafe { OpenProcess(rights, 0, pid) };
+            assert!(!process.is_null(), "OpenProcess {pid}: {}", std::io::Error::last_os_error());
+            Opened(process)
+        }
+
+        fn program(&self) -> PathBuf {
+            let mut name = vec![0u16; 32768];
+            let mut len = name.len() as u32;
+            // SAFETY: the handle is open; `name` and its length `len` outlive the call.
+            let asked = unsafe { QueryFullProcessImageNameW(self.0, 0, name.as_mut_ptr(), &mut len) };
+            assert_ne!(asked, 0, "QueryFullProcessImageNameW: {}", std::io::Error::last_os_error());
+            PathBuf::from(String::from_utf16_lossy(&name[..len as usize]))
+        }
+    }
+
+    impl Drop for Opened {
+        fn drop(&mut self) {
+            // SAFETY: the handle is this value's own and is closed once.
+            unsafe { CloseHandle(self.0) };
+        }
+    }
+
+    struct StandIn(Opened);
+
+    impl StandIn {
+        fn found(exe: &Path, pid: u32) -> StandIn {
+            let process = Opened::of(pid);
+            let (program, ours) = (std::fs::canonicalize(process.program()).ok(), std::fs::canonicalize(exe).unwrap());
+            assert_eq!(program, Some(ours), "process {pid} is the stand-in, not another program");
+            StandIn(process)
+        }
+
+        fn ended_within(&self, limit: Duration) -> bool {
+            // SAFETY: the handle is open.
+            unsafe { WaitForSingleObject(self.0 .0, limit.as_millis() as u32) == WAIT_OBJECT_0 }
+        }
+    }
+
+    impl Drop for StandIn {
+        fn drop(&mut self) {
+            // SAFETY: the handle is open; it was checked to be the stand-in's before this value was made.
+            unsafe { TerminateProcess(self.0 .0, 9) };
+        }
+    }
+
+    struct Starter(Child);
+
+    impl Starter {
+        fn goes_on(&mut self) {
+            self.0.stdin.as_mut().unwrap().write_all(b"\n").unwrap();
+        }
+    }
+
+    impl Drop for Starter {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+
+    #[test]
+    fn starts_the_stand_in_when_told() {
+        let Some(exe) = std::env::var_os(STAND_IN) else { return };
+        let mut line = String::new();
+        std::io::stdin().read_line(&mut line).unwrap();
+        super::start_daemon(super::daemon_command(Path::new(&exe))).unwrap();
+        std::io::stdin().read_line(&mut line).unwrap();
+    }
+
+    struct Seen {
+        in_the_job: bool,
+        ended_with_it: bool,
+    }
+
+    fn a_daemon_started_from_a_job_that_closes(folder: &Path, flags: u32, wait: Duration) -> Seen {
+        let exe = folder.join("haetty.exe");
+        haetty_testkit::fake::recording(&exe);
+        let job = Job::with(flags);
+        let starter = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "client::daemon_and_the_starters_job::starts_the_stand_in_when_told"])
+            .env(STAND_IN, &exe)
+            .env(haetty_testkit::fake::STAY_MS, STAYS_MS)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let mut starter = Starter(starter);
+        job.take(&starter.0);
+        starter.goes_on();
+        let daemon = haetty_testkit::wait_for("the stand-in for a daemon", Duration::from_secs(60), || {
+            let started = haetty_testkit::platform::started_by(starter.0.id());
+            started.iter().find(|(_, name)| name == "haetty.exe").map(|(pid, _)| StandIn::found(&exe, *pid))
+        });
+        let in_the_job = job.holds(&daemon);
+        starter.goes_on();
+        haetty_testkit::wait_until("the end of its starter", Duration::from_secs(60), || {
+            starter.0.try_wait().unwrap().is_some_and(|code| code.success())
+        });
+        assert!(!daemon.ended_within(Duration::from_millis(500)), "it runs on when only its starter has ended");
+        drop(job);
+        Seen { in_the_job, ended_with_it: daemon.ended_within(wait) }
+    }
+
+    #[test]
+    fn a_daemon_leaves_a_job_that_allows_it_and_outlives_that_job() {
+        let dir = haetty_testkit::run_dir("daemon-leaves-job");
+        let allowed = KILL_ON_JOB_CLOSE | BREAKAWAY_OK;
+        let seen = a_daemon_started_from_a_job_that_closes(&dir.join("allowed"), allowed, Duration::from_secs(3));
+        assert!(!seen.in_the_job, "a job that allows leaving, as an ssh login's: the daemon is not in it");
+        assert!(!seen.ended_with_it, "and it lives on when that job is closed");
+
+        let refused =
+            a_daemon_started_from_a_job_that_closes(&dir.join("refused"), KILL_ON_JOB_CLOSE, Duration::from_secs(30));
+        assert!(refused.in_the_job, "a job that refuses leaving: the daemon is started inside it");
+        assert!(refused.ended_with_it, "and ends when that job is closed");
+        haetty_testkit::remove_dir_all(&dir);
+    }
+}
+
 struct Post<'a> {
     from: Option<&'a str>,
     from_name: &'a str,
@@ -1167,6 +1380,54 @@ mod late_answers {
         c.disconnect();
     }
 
+    #[test]
+    fn a_question_that_only_sends_does_not_wait_for_one_that_waits() {
+        let (heard, asked) = std::sync::mpsc::channel();
+        let c = host(move |mut s| {
+            while let Ok(m) = read_msg::<ClientMsg>(&mut s) {
+                let _ = heard.send(m);
+            }
+        });
+        std::thread::scope(|on| {
+            let waiting = on.spawn(|| c.list_sessions());
+            let first = asked.recv_timeout(Duration::from_secs(10)).unwrap();
+            assert!(matches!(first, ClientMsg::ListSessions), "the other thread waits now");
+            let start = Instant::now();
+            let a = c.query(crate::query::Query::ListTasks).unwrap();
+            let b = c.query(crate::query::Query::ListTasks).unwrap();
+            let took = start.elapsed();
+            assert!(took < Duration::from_secs(2), "the question waited {took:?} for another one's answer");
+            assert_ne!(a, b);
+            for want in [a, b] {
+                let got = asked.recv_timeout(Duration::from_secs(10)).unwrap();
+                assert!(matches!(got, ClientMsg::Query { req, .. } if req == want), "whole and in order");
+            }
+            assert!(waiting.join().unwrap().is_err(), "the silent host never answered");
+        });
+    }
+
+    #[test]
+    fn questions_from_many_threads_arrive_whole_and_each_with_its_own_number() {
+        let (heard, asked) = std::sync::mpsc::channel();
+        let c = host(move |mut s| {
+            while let Ok(ClientMsg::Query { req, .. }) = read_msg::<ClientMsg>(&mut s) {
+                let _ = heard.send(req);
+            }
+        });
+        std::thread::scope(|on| {
+            for _ in 0..4 {
+                on.spawn(|| {
+                    for _ in 0..200 {
+                        c.query(crate::query::Query::ListTasks).unwrap();
+                    }
+                });
+            }
+        });
+        let mut got: Vec<u32> = (0..800).map(|_| asked.recv_timeout(Duration::from_secs(10)).unwrap()).collect();
+        got.sort_unstable();
+        assert_eq!(got, (1..=800).collect::<Vec<u32>>());
+    }
+
     fn waits_for_its_own_answer_after_a_late_one(call: impl FnOnce(&Client) -> bool) {
         let c = host(|mut s| {
             let mut n = 0;
@@ -1221,6 +1482,29 @@ mod disconnect {
                 .join(format!("dc{}", std::process::id()))
                 .join("s"),
         );
+    }
+
+    #[test]
+    fn a_shared_tcp_link_keeps_no_read_limit_after_the_welcome() {
+        let limit = Duration::from_secs(1);
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let sock = Arc::new(std::net::TcpStream::connect(l.local_addr().unwrap()).unwrap());
+        sock.set_read_timeout(Some(limit)).unwrap();
+        let daemon = std::thread::spawn(move || {
+            let (mut s, _) = l.accept().unwrap();
+            let _: ClientMsg = read_msg(&mut s).unwrap();
+            write_msg(&mut s, &DaemonMsg::Welcome { version: VERSION, daemon_pid: 1 }).unwrap();
+            let asked: ClientMsg = read_msg(&mut s).unwrap();
+            assert!(matches!(asked, ClientMsg::ListSessions));
+            std::thread::sleep(limit * 2);
+            let _ = write_msg(&mut s, &DaemonMsg::Sessions(vec![]));
+            let _ = s.read(&mut [0u8; 64]);
+        });
+        let client = Client::over(Stream::tcp_shared(sock.clone()), Role::Control, "t").unwrap();
+        assert_eq!(sock.read_timeout().unwrap(), None);
+        assert_eq!(client.list_sessions().map(|l| l.len()).map_err(|e| e.to_string()), Ok(0));
+        drop(client);
+        daemon.join().unwrap();
     }
 
     #[test]
@@ -1334,9 +1618,7 @@ mod late_created {
     }
 
     fn request(client: &Client) -> u32 {
-        let mut g = client.request.lock().unwrap();
-        *g += 1;
-        *g
+        client.next_number()
     }
 
     #[test]

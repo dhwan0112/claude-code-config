@@ -62,8 +62,7 @@ impl TaskClient {
 mod tests {
     #[test]
     fn a_task_client_cannot_build_other_messages() {
-        let src = include_str!("taskclient.rs");
-        let code = &src[..src.find("#[cfg(test)]").unwrap()];
+        let code = haetty_testkit::source::product(include_str!("taskclient.rs"));
         let used: std::collections::BTreeSet<&str> = code
             .match_indices("ClientMsg::")
             .map(|(i, _)| {

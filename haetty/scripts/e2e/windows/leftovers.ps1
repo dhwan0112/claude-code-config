@@ -7,11 +7,12 @@ param(
 )
 $ErrorActionPreference = "Continue"
 New-Item -ItemType Directory -Force $State | Out-Null
-$base = if ($env:HAETTY_TEST_TMP) { $env:HAETTY_TEST_TMP } else { Join-Path $env:PUBLIC "haetty-test" }
 if (-not $StableRoot) {
     if (-not $env:HAETTY_REAL_LOCALAPPDATA) { Write-Host "leftovers.ps1: refusing: neither -StableRoot nor HAETTY_REAL_LOCALAPPDATA (scripts\test-guard.ps1 sets it)"; exit 3 }
     $StableRoot = Join-Path $env:HAETTY_REAL_LOCALAPPDATA "Programs\haetty"
 }
+. (Join-Path $PSScriptRoot "..\..\test-guard.ps1")
+$base = Get-HaettyTestBase
 function Norm([string]$P) { if ($P) { [IO.Path]::GetFullPath($P).TrimEnd('\').ToLowerInvariant() } else { "" } }
 function Inside([string]$P, [string]$Dir) { $p = Norm $P; $d = Norm $Dir; $p -and $d -and ($p -eq $d -or $p.StartsWith("$d\")) }
 function All-Processes { @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue) }

@@ -808,8 +808,8 @@ mod tests {
     fn a_question_nobody_can_answer_stops_before_anything_is_copied() {
         assert_eq!(super::reply(&mut None, "replace them?"), "", "the word that stops: neither y nor n");
         assert_eq!(super::reply(&mut Some(&mut &b"Y\n"[..]), "replace them?"), "y");
-        let src = include_str!("transferrun.rs").replace("\r\n", "\n");
-        let cli = &src[src.find("\npub fn cli(").unwrap()..src.find("\n#[cfg(test)]\nmod tests {").unwrap()];
+        let src = haetty_testkit::source::product(include_str!("transferrun.rs"));
+        let cli = &src[src.find("\npub fn cli(").unwrap()..];
         let last = cli.rfind("reply(&mut input").unwrap();
         for copies in ["run_here(&plan)", "run(&program"] {
             let at: Vec<usize> = cli.match_indices(copies).map(|(i, _)| i).collect();

@@ -72,13 +72,8 @@ fn connect_as_within(target: &Target, role: Role, answer_within: Duration) -> Re
     let tcp = TcpStream::connect_timeout(&addr, CONNECT_WITHIN).map_err(|e| Failure::NoAnswer(io_words(&e)))?;
     let _ = tcp.set_nodelay(true);
     let _ = tcp.set_read_timeout(Some(answer_within));
-    let sock = std::sync::Arc::new(tcp);
-    let stream = Stream::tcp_shared(sock.clone());
-    match Client::over(stream, role, "gui") {
-        Ok(client) => {
-            let _ = sock.set_read_timeout(None);
-            Ok(client)
-        }
+    match Client::over(Stream::tcp_shared(std::sync::Arc::new(tcp)), role, "gui") {
+        Ok(client) => Ok(client),
         Err(ConnectError::Refused(r)) => Err(Failure::Refused(r)),
         Err(ConnectError::Io(e)) => Err(Failure::NoAnswer(io_words(&e))),
         Err(other) => Err(Failure::NoAnswer(other.to_string())),

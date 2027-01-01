@@ -1,3 +1,4 @@
+. (Join-Path $PSScriptRoot "own.ps1")
 if (-not ('HaettyFrame' -as [type])) {
     Add-Type -TypeDefinition @'
 using System; using System.IO; using System.Runtime.InteropServices;
@@ -91,11 +92,7 @@ function Register-Stop($ProcessId) { $why = [HaettyStops]::Add($ProcessId); if (
 function Stop-All {
     try { Stop-Gui } catch {}
     $why = [HaettyStops]::StopAll(); if ($why) { Bad "stop list" $why }
-    $left = @(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith("$W\", [StringComparison]::OrdinalIgnoreCase) })
-    foreach ($row in $left) {
-        $p = Own-Process $row.ProcessId
-        if ($p) { try { if ("$($p.Path)".StartsWith("$W\", [StringComparison]::OrdinalIgnoreCase)) { $p.Kill() } } catch {} }
-    }
+    try { Stop-Held @(Hold-Under $W) } catch { Bad "stop list" "the processes could not be read: $($_.Exception.Message)" }
 }
 function Script-Error($E) { Bad "script error" "$($E.InvocationInfo.ScriptName):$($E.InvocationInfo.ScriptLineNumber): $($E.Exception.Message)" }
 function Snap([string]$Name, [int]$WaitMs = 800) {

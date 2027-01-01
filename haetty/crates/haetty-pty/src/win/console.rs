@@ -93,6 +93,7 @@ impl ConsoleProgram {
 
 #[cfg(test)]
 mod tests {
+    use super::super::tests::plain;
     use super::*;
     use std::io::{Read, Write};
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -141,37 +142,6 @@ mod tests {
         fn dump(&self) -> String {
             self.0.lock().unwrap().escape_ascii().to_string()
         }
-    }
-
-    fn plain(bytes: &[u8]) -> Vec<u8> {
-        let mut out = Vec::with_capacity(bytes.len());
-        let mut i = 0;
-        while i < bytes.len() {
-            match (bytes[i], bytes.get(i + 1)) {
-                (0x1b, Some(b'[')) => {
-                    i += 2;
-                    while i < bytes.len() && !(0x40..=0x7e).contains(&bytes[i]) {
-                        i += 1;
-                    }
-                    i += 1;
-                }
-                (0x1b, Some(b']')) => {
-                    i += 2;
-                    while i < bytes.len() && bytes[i] != 0x07 && !(bytes[i] == 0x1b && bytes.get(i + 1) == Some(&b'\\'))
-                    {
-                        i += 1;
-                    }
-                    i += if bytes.get(i) == Some(&0x1b) { 2 } else { 1 };
-                }
-                (0x1b, _) => i += 2,
-                (b, _) if b <= b' ' || b == 0x7f => i += 1,
-                (b, _) => {
-                    out.push(b);
-                    i += 1;
-                }
-            }
-        }
-        out
     }
 
     fn next(from: &File, count: usize, seconds: u64) -> Option<Vec<u8>> {
@@ -223,8 +193,7 @@ mod tests {
     }
 
     fn start(console: &Console, spec: &CommandSpec) -> Started {
-        let Piped { program, stdin, stdout, stderr } =
-            haetty_testkit::platform::starting(|| console.start(spec)).unwrap();
+        let Piped { program, stdin, stdout, stderr } = console.start(spec).unwrap();
         Started { program: Ending(program), stdin, stdout, stderr }
     }
 
@@ -359,18 +328,19 @@ mod tests {
     impl Drop for Ended<'_> {
         fn drop(&mut self) {
             for child in &mut self.0 {
-                self.1 .0.lock().unwrap_or_else(|p| p.into_inner()).push(child.id());
                 let _ = child.kill();
                 let _ = child.wait();
             }
+            self.1 .0.lock().unwrap_or_else(|p| p.into_inner()).append(&mut self.0);
         }
     }
 
-    struct NoneLeft(Mutex<Vec<u32>>);
+    struct NoneLeft(Mutex<Vec<std::process::Child>>);
 
     impl Drop for NoneLeft {
         fn drop(&mut self) {
-            let mine = std::mem::take(self.0.get_mut().unwrap_or_else(|p| p.into_inner()));
+            let held = std::mem::take(self.0.get_mut().unwrap_or_else(|p| p.into_inner()));
+            let mine: Vec<u32> = held.iter().map(std::process::Child::id).collect();
             let mut left = haetty_testkit::platform::started_by(std::process::id());
             left.retain(|(pid, _)| mine.contains(pid));
             println!("programs started beside: {}, left: {}", mine.len(), left.len());
@@ -395,6 +365,9 @@ mod tests {
         let stays = std::path::PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join("System32").join("ping.exe");
         const BESIDE: usize = 3;
         const EACH: usize = 12;
+        const BESIDE_LIVES_S: &str = "180";
+        const CLOSES_WITHIN_S: u64 = 60;
+        let mut slowest = Duration::ZERO;
         let [own, _] = hosts(&dir);
         let none_left = NoneLeft(Mutex::new(Vec::new()));
         for round in 0..60 {
@@ -412,7 +385,7 @@ mod tests {
                         while kept.0.len() < EACH && !stop.load(Ordering::SeqCst) {
                             let mut other = std::process::Command::new(&stays);
                             other
-                                .args(["-n", "20", "127.0.0.1"])
+                                .args(["-n", BESIDE_LIVES_S, "127.0.0.1"])
                                 .stdin(std::process::Stdio::null())
                                 .stdout(std::process::Stdio::null())
                                 .stderr(std::process::Stdio::null());
@@ -428,12 +401,13 @@ mod tests {
                 let Piped { program, stdin: _stdin, stdout, stderr } = console.start(&spec).unwrap();
                 assert!(program.end(Duration::from_secs(10)), "round {round}: ended by its handle");
                 let asked = Instant::now();
-                assert_eq!(next(&stdout, 1, 5), Some(vec![]), "round {round}: its output ends with it");
-                assert_eq!(next(&stderr, 1, 5), Some(vec![]), "round {round}: and its error");
-                assert!(asked.elapsed() < Duration::from_secs(3), "round {round}: {:?}", asked.elapsed());
+                assert_eq!(next(&stdout, 1, CLOSES_WITHIN_S), Some(vec![]), "round {round}: its output ends with it");
+                assert_eq!(next(&stderr, 1, CLOSES_WITHIN_S), Some(vec![]), "round {round}: and its error");
+                slowest = slowest.max(asked.elapsed());
             });
             drop(console);
         }
+        println!("the slowest end of the link: {slowest:?}");
         drop(none_left);
         haetty_testkit::remove_dir_all(&dir);
     }

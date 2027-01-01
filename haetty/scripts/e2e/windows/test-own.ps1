@@ -1,5 +1,6 @@
 . (Join-Path $PSScriptRoot "count.ps1")
 . (Join-Path $PSScriptRoot "own.ps1")
+. (Join-Path $PSScriptRoot "..\..\test-guard.ps1")
 $psi = New-Object Diagnostics.ProcessStartInfo (Join-Path $env:SystemRoot "System32\cmd.exe"), "/d /c ping -n 60 127.0.0.1 & rem"
 $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true; $psi.RedirectStandardOutput = $true
 $root = [Diagnostics.Process]::Start($psi)
@@ -37,7 +38,7 @@ try {
     )
     $wrongs = @($under | Where-Object { (Test-Under $_[0] $_[1]) -ne $_[2] } | ForEach-Object { "'$($_[0])' in '$($_[1])'" })
     if (-not $wrongs.Count) { Ok "a path is in a folder only below it: $($under.Count) cases, a longer name, '..', a drive and no folder refused" } else { Bad "under" ($wrongs -join '; ') }
-    $base = Join-Path $(if ($env:HAETTY_TEST_TMP) { $env:HAETTY_TEST_TMP } else { Join-Path $env:PUBLIC "haetty-test" }) "own-$PID"
+    $base = Join-Path (Get-HaettyTestBase) "own-$PID"
     foreach ($d in "$base\run", "$base\run2") { New-Item -ItemType Directory -Force $d | Out-Null; Copy-Item (Join-Path $env:SystemRoot "System32\cmd.exe") "$d\own.exe" }
     $placed = @(foreach ($program in "$base\run\own.exe", "\\?\$base\run\own.exe", "$base\run2\own.exe") {
             $one = New-Object Diagnostics.ProcessStartInfo $program, "/d /q /k"

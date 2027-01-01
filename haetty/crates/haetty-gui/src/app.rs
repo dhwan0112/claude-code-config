@@ -146,6 +146,8 @@ pub enum UserEvent {
     LinkSaid(String, u64, haetty_proto::wire::Secret<String>, bool),
     Answer(Option<String>, Box<haetty_proto::query::Answer>),
     HostSessions(String, Option<Vec<SessionInfo>>),
+    TabOpened,
+    SessionLog(app_sidebar::LogOf, Option<Vec<haetty_proto::wire::LogEvent>>),
     Git(crate::gitscreen::Event),
     Transfer(crate::transferrun::Event),
     Desktop,
@@ -225,6 +227,7 @@ struct Tab {
     waiting_since: Option<Instant>,
     patches: app_inline::TabPatches,
     remote: Option<app_remote::Remote>,
+    opening: Option<u64>,
     program_status: Option<haetty_core::ProgramStatus>,
     desktop: Option<app_desktop::DeskTab>,
     program_mark: Option<haetty_proto::wire::ProgramMark>,
@@ -276,6 +279,7 @@ impl Tab {
             waiting_since: None,
             patches: Default::default(),
             remote,
+            opening: None,
             program_status: None,
             desktop: None,
             program_mark: None,
@@ -620,6 +624,7 @@ struct Win {
     host_tasks: std::collections::HashMap<String, Vec<tasks::Task>>,
     host_sessions: std::collections::HashMap<String, Vec<SessionInfo>>,
     host_reading: std::collections::HashSet<String>,
+    log_reading: std::collections::HashSet<app_sidebar::LogOf>,
     host_seen: std::collections::HashMap<(String, String), &'static str>,
     last: app_last::Last,
     token_status: bool,
@@ -851,6 +856,7 @@ impl App {
             host_tasks: std::collections::HashMap::new(),
             host_sessions: std::collections::HashMap::new(),
             host_reading: std::collections::HashSet::new(),
+            log_reading: std::collections::HashSet::new(),
             host_seen: std::collections::HashMap::new(),
             last: app_last::Last::default(),
             token_status: self.opts.config.token_status,
@@ -4085,6 +4091,14 @@ impl ApplicationHandler<UserEvent> for App {
                 win.answered(host, *a);
                 return;
             }
+            UserEvent::TabOpened => {
+                app_remote::OPENINGS.take().into_iter().for_each(|o| win.tab_opened(o));
+                return;
+            }
+            UserEvent::SessionLog(at, log) => {
+                win.log_got(at, log);
+                return;
+            }
             UserEvent::HostSessions(host, list) => {
                 win.host_sessions_got(host, list);
                 return;
@@ -4491,6 +4505,10 @@ fn log_ime(ime: &Ime) {
     }
 }
 
+pub fn end_openings() {
+    app_remote::OPENINGS.end(app_remote::OPENING_END);
+}
+
 fn close_window(win: &mut Win, el: &ActiveEventLoop) {
     win.log_memory();
     win.end_before_close();
@@ -4824,7 +4842,7 @@ mod tests {
 
     #[test]
     fn the_focus_rule_only_reads_attention() {
-        let src = include_str!("app.rs");
+        let src = haetty_testkit::source::product(include_str!("app.rs"));
         let f = &src[src.find("    fn diff_keys(&mut self) -> bool {").unwrap()..];
         let f = &f[..f.find("\n    }\n").unwrap()];
         for forbidden in
@@ -5048,7 +5066,7 @@ mod tests {
         assert_eq!(status_mark(p(StatusState::Error, None)), Attention::Wait);
         assert_eq!(status_mark(p(StatusState::Working, None)), Attention::None);
         assert_eq!(status_mark(p(StatusState::Clear, None)), Attention::None);
-        let src = include_str!("app.rs");
+        let src = haetty_testkit::source::product(include_str!("app.rs"));
         let asking = &src[src.find("    fn asking(&self) -> bool {").unwrap()..];
         let asking = &asking[..asking.find("\n    }\n").unwrap()];
         assert!(!asking.contains("program_status"), "the input hold never reads a program's record");

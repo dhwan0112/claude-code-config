@@ -402,8 +402,7 @@ mod tests {
 
     #[test]
     fn no_step_ever_pushes() {
-        let source = include_str!("mergecli.rs");
-        let product = source.split("#[cfg(test)]").next().unwrap();
+        let product = haetty_testkit::source::product(include_str!("mergecli.rs"));
         let word = ["pu", "sh"].concat();
         assert!(!product.contains(&word), "the merge helper must not contain the word");
         let dir = std::env::temp_dir();

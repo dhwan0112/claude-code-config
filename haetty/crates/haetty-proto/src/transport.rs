@@ -579,6 +579,16 @@ impl Stream {
         }
     }
 
+    pub fn set_read_timeout(&self, limit: Option<Duration>) -> io::Result<()> {
+        match &self.0 {
+            Inner::Pipes(p) => match &p.tcp {
+                Some(t) => t.set_read_timeout(limit),
+                None => Err(io::ErrorKind::Unsupported.into()),
+            },
+            Inner::Local(_) => Err(io::ErrorKind::Unsupported.into()),
+        }
+    }
+
     pub fn set_write_timeout(&self, limit: Option<Duration>) -> io::Result<()> {
         match &self.0 {
             Inner::Pipes(p) => match &p.tcp {
