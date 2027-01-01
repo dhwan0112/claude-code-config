@@ -101,8 +101,9 @@ fn a_plan_thrown_away_is_refused_before_an_answer_is_read() {
             .env("HAETTY_CONFIG_DIR", &cfg);
         let spec = if tab { spec.env("HAETTY_CONSOLE_INPUT", "1") } else { spec.env_remove("HAETTY_CONSOLE_INPUT") };
         let size = haetty_pty::PtySize::cells(240, 40);
+        let opts = haetty_pty::PtyOptions { conpty_dir: Some(dir.join("conpty")), ..haetty_pty::PtyOptions::default() };
         let haetty_pty::Spawned { mut reader, writer, control, mut child } =
-            haetty_pty::spawn(&spec, size, &Default::default()).unwrap();
+            haetty_pty::spawn(&spec, size, &opts).unwrap();
         std::thread::spawn(move || std::io::copy(&mut reader, &mut std::io::sink()));
         let limit = std::time::Instant::now() + std::time::Duration::from_secs(20);
         let mut code = None;

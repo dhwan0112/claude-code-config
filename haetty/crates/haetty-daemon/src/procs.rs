@@ -672,8 +672,8 @@ mod tests {
         let spec = haetty_pty::CommandSpec::new(haetty_testkit::fake::powershell())
             .args(["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", &cmd])
             .env(haetty_testkit::fake::STAY_MS, "60000");
-        let mut spawned =
-            haetty_pty::spawn(&spec, haetty_pty::PtySize::cells(80, 24), &haetty_pty::PtyOptions::default()).unwrap();
+        let opts = haetty_pty::PtyOptions { conpty_dir: Some(dir.join("conpty")), ..haetty_pty::PtyOptions::default() };
+        let mut spawned = haetty_pty::spawn(&spec, haetty_pty::PtySize::cells(80, 24), &opts).unwrap();
         let root = spawned.child.pid().expect("conpty root pid");
         haetty_testkit::wait_until("agy.exe to start inside the session job", Duration::from_secs(30), || {
             haetty_testkit::fake::started(&agy).is_some()
