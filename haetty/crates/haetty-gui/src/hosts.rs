@@ -840,6 +840,56 @@ mod tests {
         }
     }
 
+    fn crate_sources() -> Vec<(String, String)> {
+        let crates = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+        let mut files = vec![];
+        for e in std::fs::read_dir(crates).unwrap().flatten() {
+            let (src, name) = (e.path().join("src"), e.file_name().to_string_lossy().into_owned());
+            if name == "haetty-testkit" || !src.is_dir() {
+                continue;
+            }
+            let mut found = vec![];
+            sources(&src, &mut found);
+            for path in found {
+                let file = path.strip_prefix(&src).unwrap().to_string_lossy().replace('\\', "/");
+                let file = if name == "haetty-gui" { file } else { format!("{name}/{file}") };
+                files.push((file, std::fs::read_to_string(path).unwrap()));
+            }
+        }
+        files
+    }
+
+    #[test]
+    fn a_git_haetty_starts_answers_in_english() {
+        let other = [("refstrip.rs", "git"), ("haetty-cc/gitview.rs", "git_env"), ("githubs.rs", "run")];
+        let (mut seen, mut missing) = (vec![], vec![]);
+        for (file, text) in crate_sources() {
+            let production = without_test_modules(&text);
+            let lines: Vec<&str> = production.lines().collect();
+            let starts: Vec<usize> = (0..lines.len()).filter(|&i| fn_name(lines[i]).is_some()).collect();
+            for (k, &start) in starts.iter().enumerate() {
+                let name = fn_name(lines[start]).unwrap();
+                let body = lines[start..starts.get(k + 1).copied().unwrap_or(lines.len())].join("\n");
+                let known = other.iter().find(|(f, n)| *f == file && *n == name);
+                if !body.contains("Command::new(\"git\")") && known.is_none() {
+                    continue;
+                }
+                seen.extend(known.copied());
+                if !body.contains("english(") && (file.as_str(), name) != other[0] {
+                    missing.push(format!("{file}: fn {name}"));
+                }
+            }
+        }
+        assert!(
+            missing.is_empty(),
+            "haetty reads what this git, gh or glab says, and it says it in the person's language: start it through \
+             haetty_cc::english::english: {missing:#?}"
+        );
+        for known in &other {
+            assert!(seen.contains(known), "{known:?} was not read");
+        }
+    }
+
     #[test]
     fn a_program_haetty_starts_gets_no_console_window_or_has_a_reason_here() {
         let not_hidden = [
@@ -875,21 +925,7 @@ mod tests {
             ("haetty-proto/client.rs", "daemon_command", "start_daemon gives it DETACHED_PROCESS: no console at all"),
             ("haetty-vtdiff/refs.rs", "new", "the reference helper of a development tool"),
         ];
-        let crates = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
-        let mut files = vec![];
-        for e in std::fs::read_dir(crates).unwrap().flatten() {
-            let (src, name) = (e.path().join("src"), e.file_name().to_string_lossy().into_owned());
-            if name == "haetty-testkit" || !src.is_dir() {
-                continue;
-            }
-            let mut found = vec![];
-            sources(&src, &mut found);
-            for path in found {
-                let file = path.strip_prefix(&src).unwrap().to_string_lossy().replace('\\', "/");
-                let file = if name == "haetty-gui" { file } else { format!("{name}/{file}") };
-                files.push((file, std::fs::read_to_string(path).unwrap()));
-            }
-        }
+        let files = crate_sources();
         for known in ["app.rs", "haetty-update/flow.rs", "haetty-cc/gitview.rs"] {
             assert!(files.iter().any(|(f, _)| f == known), "{known} was not read");
         }

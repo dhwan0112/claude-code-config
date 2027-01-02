@@ -31,7 +31,7 @@ pub(super) struct LessonsState {
 
 fn git_text(root: &Path, spec: &str) -> Option<String> {
     let mut c = std::process::Command::new("git");
-    c.arg("-C").arg(root).args(["show", spec]);
+    haetty_cc::english::english(&mut c).arg("-C").arg(root).args(["show", spec]);
     crate::hosts::without_console_window(&mut c);
     c.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null());
     let out = haetty_core::SpawnSerial::spawn_serial(&mut c).ok()?.wait_with_output().ok()?;

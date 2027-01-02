@@ -1,5 +1,11 @@
 # Changelog
 
+## After 0.14.0, on `main`, not released
+
+**Fixed:** where the system's language is not English, haetty misread what git says. The Git screen showed an error
+instead of an empty log for a repository without commits. The git, `gh` and `glab` that haetty starts for itself now
+answer in English; your own git in a tab keeps your language.
+
 ## 0.14.0 (2027-01-01, candidate): other agent programs, a remote desktop in a tab, tab widths, a task queue, IBM Plex, macOS
 
 **Protocol 41** (`VERSION` in `crates/haetty-proto/src/wire.rs`; 0.13.0 speaks 34). **The number is the rule's**

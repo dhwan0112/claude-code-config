@@ -62,7 +62,7 @@ fn git_env(
 ) -> Result<Vec<u8>, String> {
     let mut c = Command::new("git");
     c.arg("-C").arg(top).args(["-c", "core.quotepath=off", "--no-pager"]).args(args);
-    c.env("GIT_OPTIONAL_LOCKS", "0").env("GIT_TERMINAL_PROMPT", "0");
+    crate::english::english(&mut c).env("GIT_OPTIONAL_LOCKS", "0").env("GIT_TERMINAL_PROMPT", "0");
     c.envs(env.iter().copied());
     c.stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() });
     c.stdout(Stdio::piped()).stderr(Stdio::piped());

@@ -59,6 +59,15 @@ Edits made by Claude Code's file tools (after ccx's `apply_edit`). The file is c
 - `base`: the text before as far as the snapshot tells; a new file is empty.
 - `apply_edit` returns `None` when the text after cannot be known: no base, the old text is not there, notebooks.
 
+### `crates/haetty-cc/src/english.rs`
+
+`english(&mut Command)`: the one place that makes a git, `gh` or `glab` which haetty starts for itself answer in English, whatever the person's locale, because haetty reads the words of some answers. Used by `gitview::git_env` (every git of the window, the commands and the daemon), `app_lessons::git_text` and `githubs::run`.
+
+- `LC_MESSAGES=C`, and `LANGUAGE` taken out. Only the messages change: the encoding (`LC_CTYPE`) and the other categories stay the person's. `LC_ALL=C` would change those too, also for the hooks a commit runs, and `C.UTF-8` does not exist on macOS.
+- `LC_ALL` would win over `LC_MESSAGES`, so it is taken out. A value it had goes to `LANG` and `LC_CTYPE`, and `LC_COLLATE`, `LC_MONETARY`, `LC_NUMERIC` and `LC_TIME`, which it covered, are taken out.
+- `changes` is the rule as a function of `LC_ALL`, so the tests need not change the process's environment. `hosts.rs` has a test that reads the sources and fails for a `Command::new("git")` without `english(`.
+- Not for a git in a tab, nor for the gate command of `haetty merge`: those are the person's.
+
 ### `crates/haetty-cc/src/gitargs.rs`
 
 The argument lists of the Git screen's five reads (stage G5), shared so that the window's own reads (`gitrepos.rs`) and the daemon's answer to `GetGit` (`haetty-daemon`'s `gitq.rs`) run the same words and cannot drift: `LOG_COUNT` (200), `LOG_FORMAT` (unit- and record-separated fields), `STATUS` (`status --porcelain=v2 --branch -z --no-renames --untracked-files=normal --ignore-submodules=all`), `CHANGES` (`--untracked-files=all`, no `--branch`), `BRANCHES` (`for-each-ref` over `refs/heads` with a format), `WORKTREES` (`worktree list --porcelain`) and `log(count)` (`log -n COUNT --no-show-signature --no-color` and the format). The lists hold no `fetch`, `pull`, `push`, `clone`, `remote`, `--upload-pack`, `--exec` or `-c`; the daemon adds its own `-c core.fsmonitor=false` in front. Two tests: the lists are what the screen always ran, and none reaches a network or writes (`no_list_reaches_a_network_or_writes`).

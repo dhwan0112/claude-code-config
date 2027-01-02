@@ -448,7 +448,7 @@ fn terminate(child: &mut std::process::Child, tree: &Tree) {
 fn run(program: &OsStr, args: &[String], top: &Path, limit: Duration, keep: Keep) -> Result<Ran, RunErr> {
     let end = Instant::now() + limit;
     let mut c = Command::new(program);
-    c.args(args).current_dir(top).envs(read_env());
+    haetty_cc::english::english(&mut c).args(args).current_dir(top).envs(read_env());
     for name in CLEARED_ENV {
         c.env_remove(name);
     }
