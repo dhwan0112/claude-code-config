@@ -307,6 +307,14 @@ impl Daemon {
                 self.sudo_request(c, req, session, host, words, cwd)
             }
             ClientMsg::SudoAnswer { id, step } => self.sudo_answer(c, id, step),
+            ClientMsg::TakeMessage { req, session, id } => {
+                let result = if self.clients.get(&c).is_some_and(|cl| cl.via.is_remote()) {
+                    Err("a message is taken only on the machine whose tab it waits in".to_string())
+                } else {
+                    self.take_message(&session, id)
+                };
+                self.reply(c, DaemonMsg::MessageResult { req, result });
+            }
             input => {
                 let held = held_target(&input)
                     .filter(|id| self.sessions.get(*id).is_some_and(|s| s.held.is_some() || s.session.live().is_none()))
