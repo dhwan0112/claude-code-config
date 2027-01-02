@@ -28,13 +28,25 @@ shorter was not looked into.
 A separate round with timers inside `recompose`, before the change and without a panel: 540 us, of which building the frame 316,
 dropping the old one 62, the sidebar's rows 46 (118 with the panel program running), the changed rows 25.
 
-All reference frames of the Windows build are identical. Not run: Linux, macOS, a real window.
+Linux, a quiet machine (Ryzen 5 7530U, Xvfb), release builds of the same two states in turn, three rounds, 300 keys. Medians, ms:
+
+| window | key to present | recompose |
+|---|---|---|
+| no panel | 3.35, 3.03 | 0.48, 0.23 |
+| panel, 30 frames a second | 3.59, 3.31 | 0.62, 0.34 |
+| panel folded | 3.39, 3.08 | 0.53, 0.26 |
+
+Every round of this change is faster than every round before it. `wake` (1.5) and `draw` (1.2 to 1.3) are the same, and so is
+`refresh` (0.14): its decrease on Windows is not seen here. The slowest keys (7 to 8 ms) are not shown to be better.
+
+All reference frames of the Windows build are identical. Not run: macOS, a real window.
 
 ## Choices made
 
 - The window holds one more frame of cells: about 360 KB for 160 by 40, and its texts.
-- C3, the sidebar's rows built again for each frame, stays: `recompose` is now under the 0.3 ms below which design/26 leaves
-  it alone, and a kept sidebar could show old content.
+- C3, the sidebar's rows built again for each frame, stays. `recompose` is now under the 0.3 ms below which design/26
+  leaves it alone, except with the panel at 30 frames a second on Linux (0.34). A kept sidebar could show old content, and on
+  Linux `wake` and `draw` are the larger parts of the time.
 - The command palette and the hint still draw on a copy of the frame; they are open only for moments.
 - In tests every scene is built fresh and in two used buffers, so a cell left over from an older frame fails the reference
   frames too.
