@@ -703,6 +703,10 @@ pub fn key_bytes(key: &str, text: Option<&str>, ctrl: bool) -> Option<Vec<u8>> {
     }
 }
 
+pub fn not_up(link: Option<&Link>, host: &str) -> Option<String> {
+    link.and_then(Link::up).is_none().then(|| format!("{} is not connected", crate::hosts::short(host)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -893,6 +897,23 @@ mod tests {
         l.trying_ts = true;
         l.connected(fake_client());
         l
+    }
+
+    #[test]
+    fn a_new_tab_from_fleet_is_refused_once_the_link_is_down_though_the_list_still_says_connected() {
+        let host = "kim@pauli";
+        let mut l = up_link(host);
+        assert_eq!(not_up(Some(&l), host), None);
+        l.lost(Instant::now());
+        let why = Some("pauli is not connected".to_string());
+        assert_eq!(not_up(Some(&l), host), why);
+        assert_eq!(not_up(None, host), why);
+        let src = include_str!("app_fleet.rs").replace("\r\n", "\n");
+        let keys = &src[src.find("    pub(super) fn fleet_key").unwrap()..];
+        let keys: String = keys[..keys.find("\n    }").unwrap()].split_whitespace().collect();
+        let asked = "Key::New(host)=>matchcrate::bridges::not_up(self.link_of(&host),&host){Some(why)=>self.fleet_note(why),None=>self.fleet_new(&host),}";
+        assert!(keys.contains(asked));
+        assert_eq!(keys.matches("fleet_new(").count(), 1);
     }
 
     fn held_by(link: &Link) -> (Stream, std::sync::mpsc::Receiver<&'static str>) {

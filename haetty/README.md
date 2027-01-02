@@ -812,8 +812,9 @@ that processes that cleared their environment and left the session are not liste
 `ssh-host.NAME.daemon = yes`, and the SSH tabs of hosts without the daemon. The top line, "Waiting for you", names the
 machine and the tab of whatever asks a question, has an ask addressed to you or needs review; Enter goes there, `w`
 moves to the next. Below it each machine has a heading (`connected`, or `as of HH:MM UTC` and its last list when it is
-not connected) and one row for each session or worker with its state, title and, once read, its process count. `s`
-shows a row's summary, `z` folds a machine. It reads only while open (every 2 s, one question at a time for each
+not connected) and one row for each session or worker with its state, title and, once read, its process count. `n`
+opens a new shell tab on the selected line's machine when it is another, connected one. `s` shows a row's summary, `z`
+folds a machine. It reads only while open (every 2 s, one question at a time for each
 machine, at most 200 rows for each), never opens a connection and answers nothing. `haetty fleet [--json]` and the MCP
 tool `fleet` give the same rows, observable tabs only and no command lines; machines other than this one come from the
 last list the window got, with `as_of`.

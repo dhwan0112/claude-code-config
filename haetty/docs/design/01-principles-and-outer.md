@@ -288,8 +288,9 @@ away. Functions stay; what changes is when they are visible.
   the title, ` · N proc` once read, and the question's first line or `why: …` for a blocked worker; waiting rows come
   first and are bold. At most 200 rows for a machine, then `… N more not shown`. Keys: ↑/↓ select, Enter goes to the
   tab (or attaches the machine's session, or opens that host's tab as R2 does, its login questions waiting on the
-  tab's line), `s` shows the row's summary on the reserved line, `z` folds a machine, `w` the next waiting row, Esc
-  closes. The window reads only while the screen is open: every 2 s, one question at a time for each machine, and
+  tab's line), `s` shows the row's summary on the reserved line, `z` folds a machine, `w` the next waiting row,
+  `n` opens a new shell tab on the selected line's machine when it is another, connected one, Esc closes. The window
+  reads only while the screen is open: every 2 s, one question at a time for each machine, and
   never opens a connection or a login. No accent colour, no sound, no pop-up; a tab never shown the screen is
   unchanged, so existing frames are unchanged. Reference frames `fleet-list`, `fleet-waiting`, `fleet-as-of`,
   `fleet-folded`. With `tailnet-discover = on`, a device of the person that refused or did not answer is one more

@@ -509,6 +509,7 @@ pub enum Key {
     Stay,
     Close,
     Go(Target),
+    New(String),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -717,6 +718,13 @@ impl FleetView {
                     None => Key::Stay,
                 };
             }
+            "n" => match self.new_tab_on() {
+                Ok(host) => return Key::New(host),
+                Err(why) => {
+                    self.note = Some(why);
+                    None
+                }
+            },
             "w" => {
                 self.wait_at += 1;
                 self.set_machines(self.machines.clone());
@@ -737,6 +745,18 @@ impl FleetView {
         }
         self.follow(rows);
         Key::Stay
+    }
+
+    fn new_tab_on(&self) -> Result<String, String> {
+        let Some(host) = self.target_of(&self.sel).and_then(|t| t.host) else {
+            return Err("n opens a tab on another machine: select one first".into());
+        };
+        let m = self.machines.iter().find(|m| m.host.as_ref() == Some(&host));
+        match m {
+            Some(m) if m.link == Link::Connected && m.unreached.is_none() => Ok(host),
+            Some(m) if m.link == Link::Tabs => Err(format!("{} has no daemon", crate::hosts::short(&host))),
+            _ => Err(format!("{} is not connected", crate::hosts::short(&host))),
+        }
     }
 
     fn summary(&self) -> String {
@@ -957,7 +977,7 @@ impl FleetView {
         text(
             &mut out,
             1,
-            "↑/↓ select · Enter goes there · s summary · z fold · w next waiting · Esc",
+            "↑/↓ select · Enter goes there · s summary · z fold · w next waiting · n new tab · Esc",
             g.dim,
             false,
             g,
@@ -1283,6 +1303,36 @@ mod tests {
         );
         v.key("w", 20);
         assert!(v.list()[0].contains("this machine: tab a1"));
+    }
+
+    #[test]
+    fn n_asks_for_a_new_tab_on_the_connected_machine_of_the_selected_line_only() {
+        let here = || local(rows(&[info("a1", Attention::None, true)], &[], &HashMap::new()));
+        let there = |link| pauli(link, rows(&[info("b1", Attention::None, true)], &[], &HashMap::new()));
+        let on = |v: &mut FleetView, sel: Sel| {
+            v.sel = sel;
+            (v.key("n", 20), v.note.clone())
+        };
+        let host = || Some("kim@pauli".to_string());
+        let mut v = FleetView::new(vec![here(), there(Link::Connected)]);
+        for sel in [Sel::Head(host()), Sel::Row(host(), "b1".into())] {
+            assert_eq!(on(&mut v, sel), (Key::New("kim@pauli".into()), None));
+        }
+        for sel in [Sel::Head(None), Sel::Row(None, "a1".into())] {
+            let why = "n opens a tab on another machine: select one first";
+            assert_eq!(on(&mut v, sel), (Key::Stay, Some(why.into())));
+        }
+        for (link, why) in [
+            (Link::AsOf(0), "pauli is not connected"),
+            (Link::Unknown, "pauli is not connected"),
+            (Link::Tabs, "pauli has no daemon"),
+        ] {
+            let mut v = FleetView::new(vec![here(), there(link)]);
+            assert_eq!(on(&mut v, Sel::Head(host())), (Key::Stay, Some(why.into())), "{link:?}");
+        }
+        let asks = pauli(Link::Connected, rows(&[info("b1", Attention::Ask, false)], &[], &HashMap::new()));
+        let mut v = FleetView::new(vec![here(), asks]);
+        assert_eq!(on(&mut v, Sel::Waiting), (Key::New("kim@pauli".into()), None), "the machine the line names");
     }
 
     #[test]
