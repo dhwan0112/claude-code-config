@@ -312,6 +312,8 @@ fn a_remote_message_waits_through_a_question_and_arrives_whole_with_haettys_head
 fn the_command_line_sends_and_asks_across_machines_and_says_why_it_failed() {
     let dir = haetty_testkit::run_dir("messages-cli");
     let ep = common::endpoint(&dir, "messages-cli");
+    std::fs::create_dir_all(dir.join("cfg")).unwrap();
+    std::fs::write(dir.join("cfg").join("config"), "machine-name = the-test-machine\n").unwrap();
     let policy: haetty_daemon::Policy = Box::new(|h| haetty_daemon::HostPolicy {
         mode: if h == "pauli" { haetty_cc::msg::Mode::Both } else { haetty_cc::msg::Mode::Off },
         bypass: false,
