@@ -626,8 +626,8 @@ tools/pa-eval/score.sh SLOT-NAME RUN-FOLDER      (RUN-FOLDER: $PA_EVAL_ROOT/runs
 Makes a release's assets, signs the manifest and uploads a draft (stage PU; `docs/SELF-HOSTING.md`, "Releases").
 
 ```text
-tools/release.sh haetty-vX.Y.Z [--out DIR] [--min-update-from V]   the person, in their own terminal
-tools/release.sh COMMIT --out DIR                                  a dry run: assets and manifest only
+tools/release.sh haetty-vX.Y.Z [--out DIR] [--min-update-from V] [--macos FILE]   the person, in their own terminal
+tools/release.sh COMMIT --out DIR [--macos FILE]                                  a dry run: assets and manifest only
 ```
 
 0. Before anything is built or created (also in a dry run): reads the version's `CHANGELOG` section from the commit (`git show COMMIT:haetty/docs/CHANGELOG.md`, from `## VERSION` to the next `## `) and refuses, exit 1 and "nothing was built", when it has no line that starts (after a list mark and `**`) with `Windows:` or `Windows,` and says `verified`, `unverified` or `known problem` (RULES #46; every release section since 0.3.2 has one). A missing section is refused the same way. The candidate check's dry run therefore stops on it too.
@@ -637,7 +637,25 @@ tools/release.sh COMMIT --out DIR                                  a dry run: as
 4. Signs `manifest.json` with YOUR minisign (or rsign2) and YOUR key: the tool asks for the password on the terminal. This script never reads, copies or prints a key, and takes no password. Set `HAETTY_MINISIGN_KEY` to the secret key's path if it is not the tool's default (`~/.minisign/minisign.key`).
 5. `gh release create TAG … --draft`: you look at the draft on GitHub and publish it yourself.
 
+- `--macos FILE` adds the file that `tools/release-macos.sh` made on a Mac as the third asset, `x86_64-macos`: in the manifest, in the printed sums and in the draft. Before anything is built, `tools/macos-archive.py check` must find the name of this version, exactly the four plain files, two 64-bit Intel macOS programs, this commit in `haetty` (`haetty-headless` does not carry its commit), and no TEST-ONLY key or CA; otherwise exit 1 and "nothing was built". The copy in the release folder is checked again after the build. Without the option the script does and prints what it did before it had one.
 - Inside a Claude Code session (`CLAUDECODE` / `CLAUDE_CODE_*` set) steps 4 and 5 are not run: the script stops after the manifest and says what to run yourself. A dry run (a commit, not a tag) never signs or uploads.
+
+### `tools/release-macos.sh`
+
+Makes a release's macOS file, on a Mac (the Linux machine builds only the other two).
+
+```text
+tools/release-macos.sh haetty-vX.Y.Z|COMMIT --out DIR
+```
+
+- Builds `haetty` and `haetty-headless` for `x86_64-apple-darwin` from the commit in a clean temporary worktree, with the dist profile, the path replacements and the `SOURCE_DATE_EPOCH` of `tools/release.sh`. The cargo cache is `HAETTY_RELEASE_TARGET`, by default `target/release-build`.
+- Stops when a program needs a library outside `/System/Library` and `/usr/lib` (`otool -L`), or when the packed file fails `tools/macos-archive.py check` (above, `--macos`).
+- Writes `haetty-<ver>-x86_64-macos.tar.gz` into `DIR`, which must be empty, and prints its SHA-256. Owners, modes and times are fixed, so the same programs give the same bytes.
+- Needs Xcode's command line tools and a `python3` that runs, for packing only; without one it says so in one line and builds nothing. It installs nothing, signs nothing and sends nothing.
+
+### `tools/macos-archive.py`
+
+`macos-archive.py pack FOLDER FILE EPOCH` writes the macOS file (macOS's own `tar` has no option for fixed times and order); `macos-archive.py check FILE VERSION COMMIT` names each fault on a line and ends with 1 when there is one. Used by the two release scripts.
 
 ### `tools/stage/c.sh`
 
@@ -961,10 +979,18 @@ HAETTY_TEST_TMP=/tmp/haetty-test tools/test-push-attribution.sh
 
 ### `tools/test-release.sh`
 
-Self-test of the CHANGELOG refusal in `tools/release.sh` (RULES #46), on a scratch repository in the test run: a copy of `release.sh`, an empty `machine.sh`, a `Cargo.toml` of version 1.2.3 and one `CHANGELOG.md` per case. `cargo` on `PATH` is a stub that logs and fails, so a case that passes the refusal stops at the first build step and nothing is built, signed or uploaded (the real `cargo` is not on that `PATH`). A section without a Windows line, a line that says Windows with no verdict, a section of another version only, and a tag of such a commit are refused with no output folder and no `cargo` call; `**Windows: verified:**`, `**Windows, unverified:**`, a list item `- Windows: unverified.`, a heading without a date, `Windows: known problems` and the repository's own 0.10.0 section reach the build step. Unsets the inherited `GIT_*`, `HAETTY_*` run and limit variables, `HAETTY_RELEASE_TARGET`, `HAETTY_MINISIGN_KEY` and `TMPDIR` at its top.
+Self-test of the CHANGELOG refusal in `tools/release.sh` (RULES #46), on a scratch repository in the test run: a copy of `release.sh`, an empty `machine.sh`, a `Cargo.toml` of version 1.2.3 and one `CHANGELOG.md` per case. `cargo` on `PATH` is a stub that logs and fails, so a case that passes the refusal stops at the first build step and nothing is built, signed or uploaded (the real `cargo` is not on that `PATH`). A section without a Windows line, a line that says Windows with no verdict, a section of another version only, and a tag of such a commit are refused with no output folder and no `cargo` call; `**Windows: verified:**`, `**Windows, unverified:**`, a list item `- Windows: unverified.`, a heading without a date, `Windows: known problems` and the repository's own 0.10.0 section reach the build step. A second part runs the whole script with stubs for `cargo`, `tar`, `date` and `sha256sum` and a stub program that prints the manifest's arguments, as a Claude Code session, so it stops before signing: without `--macos` the output, the arguments and the files must be exactly those from before the option; with it the third asset is added and nothing else differs; a file that is missing, cut short, of another version, commit or system, with the tests' key, with a part missing or with a link is refused before the build, and one that changes during the build stops the release before the manifest. Needs `python3`. Unsets the inherited `GIT_*`, `HAETTY_*` run and limit variables, `HAETTY_RELEASE_TARGET`, `HAETTY_MINISIGN_KEY` and `TMPDIR` at its top.
 
 ```text
 HAETTY_TEST_TMP=/tmp/haetty-test tools/test-release.sh
+```
+
+### `tools/test-release-macos.sh`
+
+Self-test of `tools/release-macos.sh` with stubs for `cargo`, `uname`, `otool` and `shasum`, so it runs on Linux too: the one file and its four entries, the same bytes from the tag and its commit, no worktree left, and the refusals (a tag of another version, an unknown name, another system, no `python3`, a library that is not the system's, a program of another commit, a folder that is not empty). Nothing real is built.
+
+```text
+HAETTY_TEST_TMP=/tmp/haetty-test tools/test-release-macos.sh
 ```
 
 ### `tools/test-soak-verdict.sh`

@@ -1,5 +1,11 @@
 # Changelog
 
+## After 0.14.0 (not released)
+
+**New: a release can hold a file for Intel Macs**, `haetty-X.Y.Z-x86_64-macos.tar.gz`, meant for 0.14.1 on. It is not
+signed by Apple or notarized; README "Installing a stable haetty", macOS, says what that means when a browser
+downloaded it. Record `docs/history/2027-01-02-macos-release-file.md`.
+
 ## 0.14.0 (2027-01-01, candidate): other agent programs, a remote desktop in a tab, tab widths, a task queue, IBM Plex, macOS
 
 **Protocol 41** (`VERSION` in `crates/haetty-proto/src/wire.rs`; 0.13.0 speaks 34). **The number is the rule's**

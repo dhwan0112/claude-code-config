@@ -142,6 +142,13 @@ sha256, tests, soak) and your short confirmation for that replacement (changed 2
    checked for changes) does: do that before the pushes of a release, not
    between them and the check.
 
+   **The macOS file** has a check of its own, on the Mac at the same commit: the
+   whole test run and clippy, `tools/release-macos.sh` twice with separate
+   build folders (`HAETTY_RELEASE_TARGET`) and the same bytes both times, and
+   `--version` of both programs unpacked under `HAETTY_TEST_TMP`, as
+   `HAETTY_INSTANCE=dev`. `candidate-check.sh` does not run on macOS, and
+   there are no window checks and no soak there: the record says so.
+
    The results go into `HANDOFF.md` and the release's history record. The
    one-hour soak (`tools/overnight-soak-linux.sh night`) runs only for a
    major release (the person, 2026-12-23): once on a `0.n.0` or `X.0.0`
@@ -220,7 +227,13 @@ candidate and run its check ("Dev → stable" above).
    worktree (about 15 min), writes the assets and `manifest.json` into `release-X.Y.Z/`, runs minisign (it asks for
    your password), and makes a **draft** release with `gh release create … --draft`. Add `--min-update-from V` when
    versions older than V must not update in-app (a change of the install layout, say).
-3. Look at the draft on GitHub (the four assets, the notes); then publish it there. Installed haetty finds it within
+   With a macOS file (from 0.14.1 on), three steps come before this one:
+   - on the Mac, in a checkout that has the tag: `tools/release-macos.sh haetty-vX.Y.Z --out DIR`;
+   - you carry `DIR/haetty-X.Y.Z-x86_64-macos.tar.gz` to the Linux machine yourself (no script and no session sends it)
+     and compare the SHA-256 that the script printed;
+   - there, add `--macos FILE` to the `tools/release.sh` line above. It refuses a file of another version or commit
+     before it builds anything.
+3. Look at the draft on GitHub (the four assets, five with the macOS file; the notes); then publish it there. Installed haetty finds it within
    a day (or at once with Check now).
 
 A dry run without a tag (`tools/release.sh <commit> --out DIR`) builds and packs only: no signature, no upload.

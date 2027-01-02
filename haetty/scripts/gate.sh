@@ -21,7 +21,7 @@ step "build windows release"; cargo build --release --target x86_64-pc-windows-g
 step "build native-only (no zig)"
 nozig=$(echo "$PATH" | tr ':' '\n' | grep -vxF "$HAETTY_ZIG_BIN" | paste -sd:)
 if PATH=$nozig command -v zig > /dev/null; then echo "zig still on the filtered PATH"; fail=1; echo "GATE STEP FAILED: native-only"
-elif cargo tree -q -p haetty-gui -p haetty-headless --no-default-features -e normal 2>/dev/null | grep -q ghostty; then echo "libghostty in the native-only graph"; fail=1; echo "GATE STEP FAILED: native-only"
+elif grep -q ghostty <<< "$(cargo tree -q -p haetty-gui -p haetty-headless --no-default-features -e normal 2>/dev/null)"; then echo "libghostty in the native-only graph"; fail=1; echo "GATE STEP FAILED: native-only"
 else PATH=$nozig CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=cc CARGO_TARGET_DIR=$CARGO_TARGET_DIR-native cargo build --release -p haetty-gui -p haetty-headless --no-default-features 2>&1 | tail -3 || { fail=1; echo "GATE STEP FAILED: native-only"; }; fi
 find crates -name '*.rs' -exec touch {} +
 step "clippy linux"; cout=$(cargo clippy --all-targets 2>&1); echo "$cout" | grep -E "^(warning|error)" | sort | uniq -c; grep -qE "^(warning|error)" <<< "$cout" && { fail=1; echo "GATE STEP FAILED: clippy linux"; }
@@ -34,7 +34,7 @@ step "e2e scripts that print a TOTAL line exit non-zero when it counts a failure
 step "a hook is the same executable: no jq, flock or cache file in haetty-cc"; bash tools/check-hook-deps.sh || { fail=1; echo "GATE STEP FAILED: hook deps"; }
 step "the build's shape: no UI framework, system libraries only"; bash tools/check-build-shape.sh "$CARGO_TARGET_DIR" || { fail=1; echo "GATE STEP FAILED: build shape"; }
 step "the text sessions read: sizes and pointers"; python3 -I tools/check-docs.py || { fail=1; echo "GATE STEP FAILED: docs"; }
-step "the wait, candidate, docs, known-failure, comment, git hook, hook-dependency, test-portability, frame and release checks catch their old mistakes"; for t in check-waits candidate-check check-range-store check-range-tip check-protected check-docs msg-check known-gate-judge check-comments hooks stage gate-summary check-hook-deps check-test-portability check-frames release; do bash tools/test-$t.sh > "$HAETTY_TEST_TMP/gate-$t.log" 2>&1 && tail -1 "$HAETTY_TEST_TMP/gate-$t.log" || { fail=1; grep -E "^FAIL" "$HAETTY_TEST_TMP/gate-$t.log"; echo "GATE STEP FAILED: test-$t"; }; done
+step "the wait, candidate, docs, known-failure, comment, git hook, hook-dependency, test-portability, frame and release checks catch their old mistakes"; for t in check-waits candidate-check check-range-store check-range-tip check-protected check-docs msg-check known-gate-judge check-comments hooks stage gate-summary check-hook-deps check-test-portability check-frames release release-macos; do bash tools/test-$t.sh > "$HAETTY_TEST_TMP/gate-$t.log" 2>&1 && tail -1 "$HAETTY_TEST_TMP/gate-$t.log" || { fail=1; grep -E "^FAIL" "$HAETTY_TEST_TMP/gate-$t.log"; echo "GATE STEP FAILED: test-$t"; }; done
 step "tests that would break on Windows"; python3 -I tools/check-test-portability.py || { fail=1; echo "GATE STEP FAILED: test portability"; }
 step "the test guard: old folders, size limit, bounded waits"; bash scripts/test-guard-selftest.sh > "$HAETTY_TEST_TMP/gate-guard.log" 2>&1 && tail -1 "$HAETTY_TEST_TMP/gate-guard.log" || { fail=1; grep -E "^FAIL" "$HAETTY_TEST_TMP/gate-guard.log"; echo "GATE STEP FAILED: test guard"; }
 step "no comments in code"; bash tools/check-comments.sh || { fail=1; echo "GATE STEP FAILED: comments"; }

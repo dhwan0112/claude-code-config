@@ -290,6 +290,14 @@ or higher.
       it goes away with the first key. Without such a line, one Backspace in a syllable takes one jamo and nothing
       before it.
 
+#### D. macOS
+
+50. [new, 2027-01-02: not run] **The in-app update on macOS**, once two releases with a macOS file exist (0.14.1 and the
+    one after it). Install the older one (README, "Installing a stable haetty", macOS), open haetty and use Settings,
+    Updates: Check now, Download and install, Restart now. Expected: macOS shows no warning, the tabs come back, and
+    `haetty --version` names the newer version. Then Roll back, and the older one runs again. The update's tests pass
+    on macOS with scripts in the place of the programs; no real macOS program has been updated this way.
+
 # Messages between machines (R8)
 
   - With a real Claude Code started with `--dangerously-skip-permissions` on a machine whose config lists the other

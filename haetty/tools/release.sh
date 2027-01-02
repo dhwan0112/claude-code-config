@@ -5,12 +5,13 @@ HERE=$(cd "$(dirname "$0")" && pwd); PROJECT=$(cd "$HERE/.." && pwd)
 REPO=$(git -C "$PROJECT" rev-parse --show-toplevel)
 command -v cargo > /dev/null || { [ -f "$HOME/.cargo/env" ] && . "$HOME/.cargo/env"; }
 . "$HERE/machine.sh"
-REF='' OUT='' MIN=0.0.0
+REF='' OUT='' MIN=0.0.0 MAC=''
 while [ $# -gt 0 ]; do
   case "$1" in
     --out) OUT=${2:?}; shift 2 ;;
     --min-update-from) MIN=${2:?}; shift 2 ;;
-    -h|--help) printf '%s\n' 'usage: tools/release.sh haetty-vX.Y.Z [--out DIR] [--min-update-from V]' '       tools/release.sh COMMIT --out DIR    (a dry run: assets and manifest only)' 'details: docs/code/tools.md'; exit 0 ;;
+    --macos) MAC=${2:?}; shift 2 ;;
+    -h|--help) printf '%s\n' 'usage: tools/release.sh haetty-vX.Y.Z [--out DIR] [--min-update-from V] [--macos FILE]' '       tools/release.sh COMMIT --out DIR [--macos FILE]    (a dry run: assets and manifest only)' 'details: docs/code/tools.md'; exit 0 ;;
     -*) die "unknown option $1" ;;
     *) [ -z "$REF" ] || die "one REF only"; REF=$1; shift ;;
   esac
@@ -25,6 +26,8 @@ section_of() { awk -v v="$VERSION" '!d && (index($0, "## " v " ") == 1 || $0 == 
 sec=$(git -C "$REPO" show "$COMMIT:haetty/docs/CHANGELOG.md" 2> /dev/null | section_of) || sec=
 grep -qiE '^ *([-*] +)?(\*\*)?Windows[:,].*(verified|known problem)' <<< "$sec" \
   || die "the CHANGELOG section of $VERSION in ${COMMIT:0:12} has no line \"Windows: verified / unverified / known problems\" (RULES #46): nothing was built"
+mac_check() { python3 -I "$HERE/macos-archive.py" check "$1" "$VERSION" "$COMMIT"; }
+[ -z "$MAC" ] || mac_check "$MAC" || die "$MAC is not the macOS file of $VERSION at ${COMMIT:0:12}: nothing was built"
 EPOCH=$(git -C "$REPO" show -s --format=%ct "$COMMIT")
 OUT=${OUT:-$PWD/release-$VERSION}
 if [ -n "${HAETTY_TEST_TMP:-}${HAETTY_RUN:-}" ]; then . "$PROJECT/scripts/test-guard.sh"; haetty_guard_init HAETTY_TEST_TMP; haetty_guard "$OUT"; fi
@@ -73,15 +76,23 @@ with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         z.writestr(i, open(f"{src}/{n}", "rb").read())
 PY
 
+MTAR='' MASSET=()
+if [ -n "$MAC" ]; then
+  MTAR=haetty-$VERSION-x86_64-macos.tar.gz
+  cp "$MAC" "$OUT/$MTAR"
+  mac_check "$OUT/$MTAR" || die "$MAC changed while the other files were built"
+  MASSET=(--asset "x86_64-macos=$OUT/$MTAR:haetty,haetty-headless,LICENSE,THIRD-PARTY-NOTICES.md")
+fi
+
 section_of < "$SRC/docs/CHANGELOG.md" > "$WT/notes.md"
 PROTO=$(sed -n 's/^pub const VERSION: u32 = \([0-9]*\);.*/\1/p' "$SRC/crates/haetty-proto/src/wire.rs")
 hb() { env -u DISPLAY -u WAYLAND_DISPLAY HAETTY_INSTANCE=release "$LIN/haetty" "$@"; }
-hb --help 2>&1 | grep -q "release-manifest" || die "$REF's haetty has no release-manifest (a commit before stage PU): no release from it"
+help=$(hb --help 2>&1) && grep -q "release-manifest" <<< "$help" || die "$REF's haetty has no release-manifest (a commit before stage PU): no release from it"
 hb release-manifest --version "$VERSION" --commit "$COMMIT" --built "$(date -u -d "@$EPOCH" +%Y-%m-%dT%H:%M:%SZ)" \
   --protocol "$PROTO" --min-update-from "$MIN" --notes "$WT/notes.md" \
   --asset "x86_64-linux=$OUT/$LTAR:haetty,haetty-headless,LICENSE,THIRD-PARTY-NOTICES.md" \
-  --asset "x86_64-windows=$OUT/$WZIP:haetty.exe,haetty-headless.exe,LICENSE,THIRD-PARTY-NOTICES.md" > "$OUT/manifest.json"
-( cd "$OUT" && sha256sum "$LTAR" "$WZIP" manifest.json )
+  --asset "x86_64-windows=$OUT/$WZIP:haetty.exe,haetty-headless.exe,LICENSE,THIRD-PARTY-NOTICES.md" ${MASSET[@]+"${MASSET[@]}"} > "$OUT/manifest.json"
+( cd "$OUT" && sha256sum "$LTAR" "$WZIP" ${MTAR:+"$MTAR"} manifest.json )
 
 cp "$WT/notes.md" "$OUT/notes.md"
 claude=$(env | grep -cE '^(CLAUDECODE|CLAUDE_CODE_[A-Z_]*)=' || true)
@@ -94,7 +105,7 @@ if [ "$claude" != 0 ]; then
 stopped before signing: this is a Claude Code session. Signing and the draft are yours; in your own terminal:
   cd $OUT
   minisign -Sm manifest.json${HAETTY_MINISIGN_KEY:+ -s "\$HAETTY_MINISIGN_KEY"}        # asks for your key's password
-  gh release create $TAG $LTAR $WZIP manifest.json manifest.json.minisig --draft --title "haetty $VERSION" --notes-file notes.md
+  gh release create $TAG $LTAR $WZIP${MTAR:+ $MTAR} manifest.json manifest.json.minisig --draft --title "haetty $VERSION" --notes-file notes.md
 EOF
   exit 0
 fi
@@ -107,6 +118,6 @@ else
   ( cd "$OUT" && rsign sign ${HAETTY_MINISIGN_KEY:+-s "$HAETTY_MINISIGN_KEY"} manifest.json )
 fi
 [ -f "$OUT/manifest.json.minisig" ] || die "no manifest.json.minisig"
-gh release create "$TAG" "$OUT/$LTAR" "$OUT/$WZIP" "$OUT/manifest.json" "$OUT/manifest.json.minisig" \
+gh release create "$TAG" "$OUT/$LTAR" "$OUT/$WZIP" ${MTAR:+"$OUT/$MTAR"} "$OUT/manifest.json" "$OUT/manifest.json.minisig" \
   --draft --title "haetty $VERSION" --notes-file "$OUT/notes.md"
 echo "draft created: check it on GitHub, then publish it there"

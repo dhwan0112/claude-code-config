@@ -1791,6 +1791,16 @@ tools/install-stable.sh --activate 0.1.0-0a1b2c3d4e5f   # roll back / forward
 - Removing an old version: `chmod -R u+w ~/.local/opt/haetty/<version> &&
   rm -r ~/.local/opt/haetty/<version>` (never the active one).
 
+### macOS
+
+From 0.14.1 on a release is meant to hold `haetty-X.Y.Z-x86_64-macos.tar.gz` with `haetty`, `haetty-headless` and the
+licence files; 0.14.0 and older have no file for macOS. Unpack it and put the two programs into `~/.local/bin`.
+
+The macOS file is not signed with an Apple Developer ID or notarized, so macOS may refuse to open a copy that a browser
+downloaded. Check its SHA-256 against the release's signed `manifest.json`, unpack it, then run
+`xattr -d com.apple.quarantine haetty haetty-headless` in that folder. It is built for Intel Macs and was tested on
+macOS 15 only.
+
 ### Windows
 
 Run from PowerShell; the script lives in the repository inside WSL and
