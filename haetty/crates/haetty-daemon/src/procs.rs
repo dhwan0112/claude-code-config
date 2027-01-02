@@ -45,6 +45,10 @@ pub fn line(pid: u32) -> Vec<u32> {
     line
 }
 
+pub fn exe(pid: u32) -> Option<std::path::PathBuf> {
+    sys::exe(pid).map(haetty_proto::product::live_path)
+}
+
 pub fn argv(pid: u32, start: u64) -> Option<Vec<String>> {
     if pid == 0 || pid > i32::MAX as u32 {
         return None;
@@ -224,6 +228,10 @@ mod sys {
 
     pub fn parent(pid: u32) -> Option<u32> {
         read_stat(pid).map(|s| s.ppid)
+    }
+
+    pub fn exe(pid: u32) -> Option<std::path::PathBuf> {
+        fs::read_link(format!("/proc/{pid}/exe")).ok()
     }
 
     pub fn list(root: u32, session: &str, commands: bool, daemon: u32) -> Vec<Proc> {
@@ -476,6 +484,10 @@ mod sys {
         None
     }
 
+    pub fn exe(_pid: u32) -> Option<std::path::PathBuf> {
+        None
+    }
+
     pub fn list(root: u32, _session: &str, commands: bool, daemon: u32) -> Vec<Proc> {
         let Some(ids) = haetty_pty::job_processes(root) else { return Vec::new() };
         let names = entries();
@@ -577,6 +589,10 @@ mod sys {
         macproc::parent(pid)
     }
 
+    pub fn exe(pid: u32) -> Option<std::path::PathBuf> {
+        macproc::exe(pid)
+    }
+
     pub fn list(root: u32, session: &str, commands: bool, daemon: u32) -> Vec<Proc> {
         let all: HashMap<u32, Info> = macproc::pids().into_iter().filter_map(|p| Some((p, mine(p)?))).collect();
         if !all.contains_key(&root) {
@@ -669,6 +685,10 @@ mod sys {
     use super::{Proc, Sig};
 
     pub fn parent(_pid: u32) -> Option<u32> {
+        None
+    }
+
+    pub fn exe(_pid: u32) -> Option<std::path::PathBuf> {
         None
     }
 

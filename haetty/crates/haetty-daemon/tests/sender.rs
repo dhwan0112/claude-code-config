@@ -82,11 +82,15 @@ impl Bench {
     }
 
     fn speaker(&self, n: u32, what: &str) -> String {
+        self.speaker_as(&std::env::current_exe().unwrap(), n, what)
+    }
+
+    fn speaker_as(&self, exe: &Path, n: u32, what: &str) -> String {
         format!(
             "{DO}={what} HAETTY_SENDER_SOCKET={} HAETTY_SENDER_OUT={} {} --exact {SPEAKER} --nocapture >/dev/null 2>&1",
             quoted(&self.ep.0),
             quoted(&self.out(n)),
-            quoted(&std::env::current_exe().unwrap()),
+            quoted(exe),
         )
     }
 
@@ -124,6 +128,18 @@ impl Bench {
         haetty_testkit::remove_dir_all(&self.dir);
     }
 }
+
+const LEAVE: &str = "import os, sys, time
+if os.fork():
+    os._exit(0)
+os.setsid()
+up = os.getpid()
+if os.fork():
+    os._exit(0)
+while os.getppid() == up:
+    time.sleep(0.01)
+os.execv('/bin/sh', ['sh', sys.argv[1]])
+";
 
 #[test]
 fn the_program_of_a_tab_speaks_to_the_daemon() {
@@ -198,5 +214,33 @@ fn a_program_in_a_tab_cannot_take_a_message_for_the_person() {
     assert_eq!(b.all()[0].state, MessageState::Queued);
     let e = b.gui.take_message(&to, id).unwrap().unwrap_err();
     assert!(!e.contains("comes from"), "a connection from outside gets as far as the tab's own state: {e}");
+    b.done();
+}
+
+#[test]
+fn another_program_that_left_its_tab_cannot_take_a_message_and_sends_as_not_verified() {
+    let b = bench("left");
+    let to = b.tab("sleep 60");
+    b.agy(&to);
+    let id = b.gui.send_message(None, "", Some(&to), false, "for the person").unwrap().unwrap();
+    let (_, script) = b.waiting_tab("from");
+    let (other, leave, left) = (b.dir.join("other"), b.dir.join("leave.py"), b.dir.join("left"));
+    std::fs::write(&leave, LEAVE).unwrap();
+    let take = b.speaker_as(&other, 1, &format!("take/{to}/{id}"));
+    let send = b.speaker_as(&other, 2, &format!("send/{to}/{to}"));
+    std::fs::write(&left, format!("{take}\n{send}\n")).unwrap();
+    script.runs(&format!(
+        "cp {} {}\npython3 -I {} {}\nsleep 60\n",
+        quoted(&std::env::current_exe().unwrap()),
+        quoted(&other),
+        quoted(&leave),
+        quoted(&left),
+    ));
+    let said = b.said(1);
+    assert!(said.contains("does not come from haetty itself"), "{said}");
+    assert!(b.said(2).starts_with("Ok("), "{}", b.said(2));
+    let all: Vec<_> = b.all().into_iter().map(|m| (m.from, m.sender_check, m.state)).collect();
+    let not = Some(SenderCheck::NotVerified);
+    assert_eq!(all, [(None, not, MessageState::Queued), (Some(to), not, MessageState::Queued)]);
     b.done();
 }

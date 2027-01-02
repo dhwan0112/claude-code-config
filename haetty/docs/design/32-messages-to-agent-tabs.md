@@ -352,9 +352,11 @@ is done once, as the client connects, and holds for the connection.
 `haetty send --show` says `checked: the command ran in that session`, or `not verified`. The name (`t3`) is the sending
 command's own word in every case; only the session is checked. A message from another machine is not checked here.
 
-**Taking a message.** `TakeMessage` is accepted only from a connection that comes from no tab. A program in a tab that
-speaks the protocol itself is refused. `message_delivered` says `by=outside_tabs` (`by=unchecked` on Windows), not
-`by=person`: a script started outside the tabs looks the same as the window.
+**Taking a message.** `TakeMessage` is accepted only from a connection that comes from no tab and whose process runs this
+haetty's own program file: the daemon's file, or the same file of another installed version, since the window is newer than
+the daemon right after an update. Only the window sends `TakeMessage`; no command does. So another program that speaks the
+protocol itself is refused, in a tab, after it left its tab, and outside the tabs. `message_delivered` says
+`by=outside_tabs` (`by=unchecked` on Windows), not `by=person`: the daemon sees the program, not who pressed the key.
 
 **What the person sees before taking** (item 261, 2027-01-03, "승인"): the palette's frame has `not verified` after the
 sender, `from t3, not verified · 512 B · mode plan`, unless the sender was checked; then nothing is added. A message from
@@ -364,12 +366,13 @@ is built.
 **What it does not do.**
 
 - It is no barrier against a program that wants to get round it. A process that leaves its tab's process tree belongs to no
-  tab, and programs of one user can reach each other in other ways. It catches a wrong name, not an attack.
+  tab: what it sends is `NotVerified` and it takes nothing, unless it is haetty itself. A program of the same user that
+  gets into haetty's own process or changes its installed files is not stopped. It catches a wrong name, not an attack.
 - A command in `tmux` inside a tab belongs to no tab, since tmux's server is not the tab's child: `NotVerified`.
 - A window started by typing `haetty` in a tab of the same daemon counts as coming from that tab: it cannot take messages
   and says why. Its other functions are as before.
 - The sidebar's line does not show the check.
 
 **Left:** Windows (`GetNamedPipeClientProcessId`): `Local::peer_pid` in `transport.rs`, `sys::parent` in `procs.rs` and
-`peer::CHECKED` are the three places. A Windows process keeps the id of a parent that has ended, and the id can be taken again,
-so the start times must be compared there.
+`sys::exe` beside it, and `peer::CHECKED` are the places. A Windows process keeps the id of a parent that has ended, and
+the id can be taken again, so the start times must be compared there.

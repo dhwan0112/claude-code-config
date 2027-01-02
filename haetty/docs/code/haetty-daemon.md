@@ -276,8 +276,11 @@ Where a connection comes from (design/32, 32.11).
 - `of(pid)` runs in the client's reader thread before the `Hello` is read, while the process most likely still runs: the line of its parents (`procs::line`), `Unknown` when it cannot be read, `Unchecked` where the system has no check yet (`CHECKED`).
 - `Daemon::origin_of` finds the nearest running tab program in that line once, at `Ev::Hello`, and `Cli.origin` keeps it: a process id is compared while it is fresh.
 - `sender_check` is the rule for a message that names a sender, for `send_message` and `send_out`.
+- `Origin::Haetty` is a connection from no tab whose process runs this haetty's own program file; `Outside` is any other from no tab. `Own::runs` compares the path the kernel gives for the process (`procs::exe`: `/proc/PID/exe`, `macproc::exe`) with the daemon's own path, read the same way once at the first connection. Right after an update the window runs the new version's file while the old daemon still runs: a file counts too when both lie in version folders with `INSTALLED` beside them, under the same folder and with the same file name. A path that cannot be read is not haetty. A build outside the installed layout (a dev instance) has no `INSTALLED`, so only its own file counts.
+- `no_take` lets only `Haetty` take a message (`Unchecked` too, where the system has no check).
+- The answers to a refused `TakeMessage`, the same on every system, are `this connection comes from session ID`, `this connection does not come from haetty itself` and `haetty cannot tell where this connection comes from`, each followed by `; a message is taken in a haetty window that was not started in a tab`. A refusal writes no event. A taken message's `message_delivered` has `by=outside_tabs` where the check runs and `by=unchecked` where it does not.
 - `take_from_a_tab` runs before `Daemon::message`. This place only ever adds refusals: a change that allows something here is a change of the IPC role checks and needs the person's approval; the role check in `roles.rs` still decides for what it lets through. A window started in a tab is refused too.
-- `tests/sender.rs` (Unix): the tabs run this test binary itself, which speaks to the daemon.
+- `tests/sender.rs` (Unix): the tabs run this test binary itself, which speaks to the daemon. The daemon runs in the same binary, so that file counts as haetty itself; a copy of it stands for another program.
 
 ### `crates/haetty-daemon/src/take.rs`
 
