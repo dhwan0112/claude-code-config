@@ -108,7 +108,8 @@
 ### 3.9 Product name
 
 The product name, **haetty** (decided 2026-11-05; working name `ccterm`
-before), lives in one constant module, `haetty_proto::product`: executable
+before; planned rename to **ratty** once the north star is reached:
+[design/31](31-rename-to-ratty.md)), lives in one constant module, `haetty_proto::product`: executable
 name used when spawning the daemon and in hook commands (taken from
 `current_exe()` at run time, falling back to the constant), app id
 `io.github.dhwan0112.haetty` (Wayland `app_id`, X11 `WM_CLASS` instance and

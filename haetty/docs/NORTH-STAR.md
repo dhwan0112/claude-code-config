@@ -63,3 +63,9 @@ wherever CHANGELOG says so.
 These do not move any of the four points directly, so they wait (HANDOFF lists them): closing the remaining
 differences between the native engine and the newest Ghostty (F2), switching the default engine, splitting the big
 files (H2), and checking the default engine's slow memory growth.
+
+## After the north star
+
+- **Renaming `haetty` to `ratty`** (set by the person on 2027-01-02): once the four points above are reached, the
+  product name, executables, app id, directories, crates and release tags become `ratty`. The proactive audit of every
+  surface and migration trap is in [design/31-rename-to-ratty.md](design/31-rename-to-ratty.md).
