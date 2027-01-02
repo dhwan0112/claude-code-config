@@ -941,6 +941,7 @@ mod tests {
             answer: None,
             depth: 0,
             remote,
+            sender_check: None,
         };
         let far = RemoteMark { host: "pauli".into(), tab: "t3".into(), out: true, note: String::new() };
         let open = super::open_asks_of(vec![ask(1, None), ask(2, Some(far))]);

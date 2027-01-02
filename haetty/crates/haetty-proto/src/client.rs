@@ -45,6 +45,7 @@ struct Mirror {
     ide: Option<Arc<IdeProposal>>,
     program: Option<ProgramMark>,
     activity: Option<ProgramActivity>,
+    marks: MessageMarks,
     woken: bool,
     tx: Sender<SessionEvent>,
 }
@@ -515,6 +516,13 @@ impl Client {
         }
     }
 
+    pub fn take_message(&self, session: &str, id: u64) -> io::Result<Result<u64, String>> {
+        let _g = self.request.lock().unwrap_or_else(|p| p.into_inner());
+        let req = self.next_number();
+        self.send(&ClientMsg::TakeMessage { req, session: session.to_owned(), id })?;
+        self.message_result(req)
+    }
+
     pub fn cancel_message(&self, id: u64) -> io::Result<Result<u64, String>> {
         let _g = self.request.lock().unwrap_or_else(|p| p.into_inner());
         let req = self.next_number();
@@ -614,6 +622,7 @@ impl Client {
                 ide: None,
                 program: None,
                 activity: None,
+                marks: MessageMarks::default(),
                 woken: false,
                 tx,
             },
@@ -703,6 +712,16 @@ fn reader_loop(mut r: Stream, sh: Arc<Shared>, replies: Sender<DaemonMsg>) {
                     if mark.is_none() {
                         m.activity = None;
                     }
+                    if !m.woken {
+                        m.woken = true;
+                        let _ = m.tx.send(SessionEvent::Wakeup);
+                    }
+                }
+            }
+            DaemonMsg::MessageMarks { session, marks } => {
+                let mut ms = sh.mirrors.lock().unwrap_or_else(|p| p.into_inner());
+                if let Some(m) = ms.get_mut(&session) {
+                    m.marks = marks;
                     if !m.woken {
                         m.woken = true;
                         let _ = m.tx.send(SessionEvent::Wakeup);
@@ -939,6 +958,17 @@ impl RemoteHandle {
 
     pub fn program_activity(&self) -> Option<ProgramActivity> {
         self.shared.mirrors.lock().unwrap_or_else(|p| p.into_inner()).get(&self.id)?.activity.clone()
+    }
+
+    pub fn message_marks(&self) -> MessageMarks {
+        let ms = self.shared.mirrors.lock().unwrap_or_else(|p| p.into_inner());
+        ms.get(&self.id).map(|m| m.marks.clone()).unwrap_or_default()
+    }
+
+    pub fn seed_message_marks(&self, marks: MessageMarks) {
+        if let Some(m) = self.shared.mirrors.lock().unwrap_or_else(|p| p.into_inner()).get_mut(&self.id) {
+            m.marks = marks;
+        }
     }
 
     pub fn seed_program_mark(&self, mark: Option<ProgramMark>) {

@@ -439,6 +439,11 @@ pub enum ClientMsg {
         id: u64,
         step: SudoStep,
     },
+    TakeMessage {
+        req: u32,
+        session: SessionId,
+        id: u64,
+    },
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -796,6 +801,13 @@ pub struct WireMessage {
     pub answer: Option<Secret<String>>,
     pub depth: u8,
     pub remote: Option<RemoteMark>,
+    pub sender_check: Option<SenderCheck>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SenderCheck {
+    Verified,
+    NotVerified,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -1040,6 +1052,10 @@ pub enum DaemonMsg {
     SudoResult {
         req: u32,
         outcome: SudoOutcome,
+    },
+    MessageMarks {
+        session: SessionId,
+        marks: MessageMarks,
     },
 }
 
@@ -1615,6 +1631,41 @@ mod tests {
                 ("error", Attention::Wait, false),
             ]
         );
+    }
+
+    #[test]
+    fn taking_a_message_the_marks_of_a_tab_and_the_sender_check_travel_as_the_last_parts() {
+        let take = ClientMsg::TakeMessage { req: 4, session: "s1".into(), id: 7 };
+        let bytes = postcard::to_stdvec(&take).unwrap();
+        assert_eq!(postcard::from_bytes::<ClientMsg>(&bytes).unwrap(), take);
+        let before = postcard::to_stdvec(&ClientMsg::SudoAnswer { id: 1, step: SudoStep::Running }).unwrap();
+        assert_eq!(bytes[0], before[0] + 1, "after the last client message of protocol 41");
+
+        let marks = MessageMarks { queued: 2, receive: true, asking: false, last_from: "t3".into() };
+        let said = DaemonMsg::MessageMarks { session: "s1".into(), marks };
+        let bytes = postcard::to_stdvec(&said).unwrap();
+        assert_eq!(postcard::from_bytes::<DaemonMsg>(&bytes).unwrap(), said);
+        let before = postcard::to_stdvec(&DaemonMsg::SudoGrant { id: 1 }).unwrap();
+        assert_eq!(bytes[0], before[0] + 2, "after the last daemon message of protocol 41");
+
+        for check in [None, Some(SenderCheck::Verified), Some(SenderCheck::NotVerified)] {
+            let m = WireMessage {
+                id: 7,
+                from: Some("s2".into()),
+                from_name: "t3".into(),
+                to: Some("s1".into()),
+                ask: false,
+                state: MessageState::Queued,
+                at_ms: 5,
+                text: Secret("x".into()),
+                answer: None,
+                depth: 0,
+                remote: None,
+                sender_check: check,
+            };
+            let bytes = postcard::to_stdvec(&m).unwrap();
+            assert_eq!(postcard::from_bytes::<WireMessage>(&bytes).unwrap(), m);
+        }
     }
 
     #[test]

@@ -408,6 +408,7 @@ mod tests {
             answer: None,
             depth: 0,
             remote: None,
+            sender_check: None,
         }
     }
 

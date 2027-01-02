@@ -160,6 +160,7 @@ mod tests {
             answer: None,
             depth: 1,
             remote: None,
+            sender_check: None,
         }
     }
 

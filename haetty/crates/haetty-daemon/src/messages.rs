@@ -138,6 +138,7 @@ impl Book {
             answer: None,
             depth: n.depth,
             remote: n.remote,
+            sender_check: None,
         };
         let added = match ask_answered {
             Some(ask) => {

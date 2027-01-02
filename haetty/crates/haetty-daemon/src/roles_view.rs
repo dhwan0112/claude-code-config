@@ -126,6 +126,7 @@ fn every_message() -> Vec<ClientMsg> {
             cwd: Secret(None),
         },
         ClientMsg::SudoAnswer { id: 1, step: SudoStep::Running },
+        ClientMsg::TakeMessage { req: 1, session: s(), id: 1 },
     ]
 }
 

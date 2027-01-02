@@ -2067,6 +2067,7 @@ fn msg_name(m: &ClientMsg) -> &'static str {
         ClientMsg::DesktopWheel(_) => "DesktopWheel",
         ClientMsg::SudoRequest { .. } => "SudoRequest",
         ClientMsg::SudoAnswer { .. } => "SudoAnswer",
+        ClientMsg::TakeMessage { .. } => "TakeMessage",
     }
 }
 
