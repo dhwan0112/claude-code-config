@@ -2,6 +2,7 @@ use std::fs::File;
 use std::io::{ErrorKind, Read, Seek, SeekFrom};
 use std::path::Path;
 
+use crate::panelnotes::Notes;
 use crate::tasks::is_format;
 
 pub const CAP: u64 = 1 << 20;
@@ -35,6 +36,7 @@ impl Problem {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FileText {
     Lines(Vec<String>),
+    Notes(Notes),
     Problem(Problem),
 }
 

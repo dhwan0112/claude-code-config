@@ -154,10 +154,12 @@ pub enum Kind {
     Program,
     Usage,
     Tail,
+    Notes,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 6] = [Kind::Workflow, Kind::Todo, Kind::Diagram, Kind::Program, Kind::Usage, Kind::Tail];
+    pub const ALL: [Kind; 7] =
+        [Kind::Workflow, Kind::Todo, Kind::Diagram, Kind::Program, Kind::Usage, Kind::Tail, Kind::Notes];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -167,6 +169,7 @@ impl Kind {
             Kind::Program => "program",
             Kind::Usage => "usage",
             Kind::Tail => "tail",
+            Kind::Notes => "notes",
         }
     }
 
@@ -189,6 +192,7 @@ pub enum Content {
     Program { command: ProgramCommand, fps: u32 },
     Usage { series: Vec<Series>, samples: u32 },
     Tail { file: ViewFile, lines: u32 },
+    Notes { file: ViewFile, wrap: bool },
     Faulty { kind: Option<Kind>, first: PanelViewError, more: usize },
 }
 
@@ -201,6 +205,7 @@ impl Content {
             Content::Program { .. } => Some(Kind::Program),
             Content::Usage { .. } => Some(Kind::Usage),
             Content::Tail { .. } => Some(Kind::Tail),
+            Content::Notes { .. } => Some(Kind::Notes),
             Content::Faulty { kind, .. } => *kind,
         }
     }
@@ -222,7 +227,7 @@ impl Content {
     pub fn file(&self) -> Option<&ViewFile> {
         match self {
             Content::Todo { file } | Content::Diagram { file } => file.as_ref(),
-            Content::Tail { file, .. } => Some(file),
+            Content::Tail { file, .. } | Content::Notes { file, .. } => Some(file),
             _ => None,
         }
     }
@@ -230,6 +235,13 @@ impl Content {
     pub fn tail_lines(&self) -> Option<usize> {
         match self {
             Content::Tail { lines, .. } => Some(*lines as usize),
+            _ => None,
+        }
+    }
+
+    pub fn notes_wrap(&self) -> Option<bool> {
+        match self {
+            Content::Notes { wrap, .. } => Some(*wrap),
             _ => None,
         }
     }
@@ -244,6 +256,7 @@ pub enum Field {
     Series,
     Samples,
     Lines,
+    Wrap,
     Title,
     Hidden,
 }
@@ -260,7 +273,7 @@ enum Takes {
 }
 
 impl Field {
-    const ALL: [Field; 9] = [
+    const ALL: [Field; 10] = [
         Field::Kind,
         Field::Command,
         Field::File,
@@ -268,6 +281,7 @@ impl Field {
         Field::Series,
         Field::Samples,
         Field::Lines,
+        Field::Wrap,
         Field::Title,
         Field::Hidden,
     ];
@@ -281,6 +295,7 @@ impl Field {
             Field::Series => "series",
             Field::Samples => "samples",
             Field::Lines => "lines",
+            Field::Wrap => "wrap",
             Field::Title => "title",
             Field::Hidden => "hidden",
         }
@@ -296,7 +311,7 @@ impl Field {
             Field::Samples => Takes::Number { min: panelusage::LEAST, max: panelusage::MOST },
             Field::Lines => Takes::Number { min: 1, max: TAIL_LINES_MOST },
             Field::Title => Takes::Text,
-            Field::Hidden => Takes::Bool,
+            Field::Wrap | Field::Hidden => Takes::Bool,
         }
     }
 
@@ -324,13 +339,14 @@ const fn may(field: Field) -> Key {
 }
 
 const COMMON: [Field; 3] = [Field::Kind, Field::Title, Field::Hidden];
-const KEYS: [(Kind, &[Key]); 6] = [
+const KEYS: [(Kind, &[Key]); 7] = [
     (Kind::Workflow, &[]),
     (Kind::Todo, &[may(Field::File)]),
     (Kind::Diagram, &[needs(Field::File)]),
     (Kind::Program, &[needs(Field::Command), may(Field::Fps)]),
     (Kind::Usage, &[may(Field::Series), may(Field::Samples)]),
     (Kind::Tail, &[needs(Field::File), may(Field::Lines)]),
+    (Kind::Notes, &[needs(Field::File), may(Field::Wrap)]),
 ];
 
 fn keys_of(kind: Kind) -> &'static [Key] {
@@ -563,6 +579,7 @@ struct Draft {
     series: Option<Vec<Series>>,
     samples: Option<u32>,
     lines: Option<u32>,
+    wrap: Option<bool>,
     title: Option<String>,
     hidden: Option<bool>,
     refused: Vec<Field>,
@@ -579,6 +596,7 @@ impl Draft {
             Field::Series => self.series.is_some(),
             Field::Samples => self.samples.is_some(),
             Field::Lines => self.lines.is_some(),
+            Field::Wrap => self.wrap.is_some(),
             Field::Title => self.title.is_some(),
             Field::Hidden => self.hidden.is_some(),
         }
@@ -591,6 +609,7 @@ impl Draft {
                 Field::Series => self.series = None,
                 Field::Samples => self.samples = None,
                 Field::Lines => self.lines = None,
+                Field::Wrap => self.wrap = None,
                 Field::Title => self.title = None,
                 Field::Hidden => self.hidden = None,
                 Field::Kind | Field::Command | Field::File => {}
@@ -635,7 +654,11 @@ impl Draft {
             Takes::Text => self.title = Some(v.to_string()),
             Takes::Bool => {
                 let bad = || PanelViewError::BadBool { name: name(), field, value: v.to_string() };
-                self.hidden = Some(parse_bool(v).ok_or_else(bad)?);
+                let on = Some(parse_bool(v).ok_or_else(bad)?);
+                match field {
+                    Field::Wrap => self.wrap = on,
+                    _ => self.hidden = on,
+                }
             }
         }
         Ok(())
@@ -815,6 +838,10 @@ fn content_of(d: &Draft, kind: Kind) -> Content {
             Some(file) => Content::Tail { file: file.clone(), lines: d.lines.unwrap_or(TAIL_LINES) },
             None => Content::Faulty { kind: Some(kind), first: missing(Field::File), more: 0 },
         },
+        (Kind::Notes, _) => match &d.file {
+            Some(file) => Content::Notes { file: file.clone(), wrap: d.wrap.unwrap_or(true) },
+            None => Content::Faulty { kind: Some(kind), first: missing(Field::File), more: 0 },
+        },
         (Kind::Program, None) => Content::Faulty { kind: Some(kind), first: missing(Field::Command), more: 0 },
     }
 }
@@ -822,6 +849,12 @@ fn content_of(d: &Draft, kind: Kind) -> Content {
 #[cfg(test)]
 pub fn tail_registry() -> Registry {
     let text = "panel-view.log.kind = tail\npanel-view.log.file = ~/test.log\npanel-view.log.title = Test log\n";
+    parse(&UserFile { text: text.into() })
+}
+
+#[cfg(test)]
+pub fn notes_registry() -> Registry {
+    let text = "panel-view.n.kind = notes\npanel-view.n.file = ~/plan.md\npanel-view.n.title = Plan\n";
     parse(&UserFile { text: text.into() })
 }
 
@@ -1472,6 +1505,7 @@ mod tests {
             Field::Series => "cost, context",
             Field::Samples => "60",
             Field::Lines => "20",
+            Field::Wrap => "false",
             Field::Title => "T",
             Field::Hidden => "false",
         }
@@ -1653,15 +1687,15 @@ mod tests {
         let text = |lines: &[(&str, &str)]| reg(lines).1[0].to_string();
         assert_eq!(
             text(&[("panel-view.a.kind", "movie")]),
-            "panel-view.a.kind is workflow, todo, diagram, program, usage or tail, not \"movie\""
+            "panel-view.a.kind is workflow, todo, diagram, program, usage, tail or notes, not \"movie\""
         );
         assert_eq!(
             text(&[("panel-view.a.title", "A")]),
-            "panel-view.a: no panel-view.a.kind line (workflow, todo, diagram, program, usage or tail)"
+            "panel-view.a: no panel-view.a.kind line (workflow, todo, diagram, program, usage, tail or notes)"
         );
         assert_eq!(
             text(&[("panel-view.todo.size", "3")]),
-            "unknown setting \"panel-view.todo.size\" (panel-view.NAME.kind, .command, .file, .fps, .series, .samples, .lines, .title or .hidden; panel-view-order)"
+            "unknown setting \"panel-view.todo.size\" (panel-view.NAME.kind, .command, .file, .fps, .series, .samples, .lines, .wrap, .title or .hidden; panel-view-order)"
         );
         assert_eq!(
             text(&[("panel-view.a.kind", "program")]),
@@ -1711,6 +1745,25 @@ mod tests {
         let (r, bad) = reg(&own[..1]);
         assert_eq!(bad[0].short(36), "a tail view needs a file line");
         assert!(r.get("t").unwrap().content.file().is_none());
+    }
+
+    #[test]
+    fn a_notes_view_takes_a_file_and_wraps_unless_told_not_to() {
+        let own = [("panel-view.n.kind", "notes"), ("panel-view.n.file", "~/plan.md")];
+        let of = |more: &[(&str, &str)]| {
+            let (r, bad) = reg(&[&own, more].concat());
+            let v = r.get("n").unwrap().clone();
+            assert!(!v.hidden && v.content.tail_lines().is_none());
+            (v.content.notes_wrap(), v.content.file().map(|f| f.written().to_string()), bad.len())
+        };
+        let file = || Some("~/plan.md".to_string());
+        assert_eq!(of(&[]), (Some(true), file(), 0));
+        assert_eq!(of(&[("panel-view.n.wrap", "true")]), (Some(true), file(), 0));
+        assert_eq!(of(&[("panel-view.n.wrap", "false")]), (Some(false), file(), 0));
+        assert_eq!(of(&[("panel-view.n.wrap", "maybe")]), (Some(true), file(), 1));
+        let (r, bad) = reg(&own[..1]);
+        assert_eq!(bad[0].short(36), "a notes view needs a file line");
+        assert!(r.get("n").unwrap().content.file().is_none());
     }
 
     #[test]

@@ -888,6 +888,11 @@ neither it nor `Focus` reads while the tail is scrolled up. `PanelState::keep` d
 Scrolling back to the end counts as Enter. `PanelFile.read_ms` is the time of the read, in UTC in the last row.
 `paneltext::Problem` has `Missing` and `NotRegular` for every file view.
 
+Stage LY9, the `notes` kind: the thread calls `panelnotes::read(path)`, and the file becomes `FileText::Notes`. The rows
+depend on the panel's width, so `panel_decide`, which runs before each frame is drawn, calls `PanelState::lay_notes`; it
+does nothing while the width and `wrap` are the ones of the last call. The scroll counts these rows from the top, and the
+triggers are the three of a Diagram view.
+
 Since stage LY5 `app_panel.rs` also holds the program's window side (`ProgState` in `PanelState.prog`): `panel_prog_sync`
 (in `recompose`, after `panel_decide`) reads the `Facts` (`panel_prog_facts`: the running view against the registry and
 the chosen view, `open` from `folded_in`, `placed` from `panel_prog_size`: the panel's rows minus the title row and its
@@ -929,7 +934,7 @@ in the strong grey, a dim count, a rule, the key hint) and the body, and returns
 says so in one dim line; a remote tab shows `remote: not shown`; the Program view (drawn also in a remote tab: it runs on this machine) copies the program's last frame (`Spec.prog`, `ProgDraw`: the snapshot, a notice and whether the screen is dimmed) into the body rows from column 2, each cell with the theme's colours where the program set none, the last row replaced by the notice (`run: CMD · Enter`, `config changed · Enter runs: CMD`, `ended (code N) · Enter to run again`, `could not start · Enter to try again`) in the dim grey, and with no frame yet the notice alone on the first body row. A Diagram view with a file draws the file's lines
 verbatim in the normal grey (`Lines::verbatim`: cut at the panel's edge without an ellipsis, never wrapped, so box-drawing
 art stays whole), a Tail view draws the lines that end `Spec.scroll` above the newest in the normal grey, cut with `…`, and in the
-panel's last row `read HH:MM UTC · Enter to read again` (left out with one row of room), a To-do view with a file draws `- [ ] text` normal, `- [x] text` dim and every other line as it is
+panel's last row `read HH:MM UTC · Enter to read again` (left out with one row of room), a Notes view draws the rows of `panelnotes.rs`, a To-do view with a file draws `- [ ] text` normal, `- [x] text` dim and every other line as it is
 (count `2 of 6` from the checkbox lines); both start at `Spec.scroll` (clamped), and say `reading the file`, the file's
 problem (`paneltext::Problem::line`) or `the file is empty` in one dim line. A Diagram view without a file says
 `panel-view.diagram.file = PATH names a file`. A mistake, also in a remote tab, is one dim line
@@ -951,6 +956,19 @@ in the sidebar's bar grey) and the panel's rows to the top's rows and moves the 
   it when the tab's `ClaudeInfo` changed; there is no timer. `paneldraw.rs` `usage` draws one line for each series that
   has a value: label, curve, value, and the reset while 31 cells are free. Only a percentage's value takes
   `ui::level_color`. The view never counts as empty, and a remote tab shows its own values.
+
+### `crates/haetty-gui/src/panelnotes.rs`
+
+- Stage LY9: the markdown subset and the wrap of a `notes` view, without a window. `Notes::of(lines)` takes the lines that
+  `paneltext::lines` has cleaned and gives each a `Look` (`Plain`, `Dim`, `Heading`) and the column its next rows start
+  at: `#` to `######` with a space is a heading, `- ` and `* ` become `· `, `- [x]` and `>` lines are dim, and so is
+  everything from a fence (three or more `` ` `` or `~`) to its end, which is kept as written. Each line of the file
+  starts a row of its own; lines of a paragraph are not joined.
+- `inline` puts the text of `[text](target)` and `![text](target)` in their place. One without text, one after `\`,
+  one in a code span and a `[text][name]` stay as written. It looks at most `REACH` (1024) bytes ahead for each mark, so
+  that a line full of open brackets costs a bounded time, and `NESTED` (4) links deep.
+- `Notes::lay(cols, wrap)` makes the rows as ranges of the lines: broken at a space, a word longer than a row at the edge,
+  counted in cells. With `wrap` off a line is one row and `paneldraw.rs` cuts it with `…`.
 
 ### `crates/haetty-gui/src/paneltext.rs`
 
@@ -2555,12 +2573,12 @@ window does not use (`Registry::views`, `Panel::standing`, `Panel::placed_rows`,
 `ProgramCommand::words` back out of the tests, each with its caller in `panelprog.rs` and `app_panel.rs`.
 
 - Settings (all file only, like `profile.NAME.*`; NAME has letters, digits, `.`, `_`, `-` and is lowercased):
-  `panel-view.NAME.kind = workflow | todo | diagram | program | usage | tail`, `panel-view.NAME.command` (program only, the word
-  rules of `profile.NAME.command`), `panel-view.NAME.file` (todo, diagram and tail: an absolute path or one starting with
-  `~/`, never relative to a folder; a written diagram or tail view needs one), `panel-view.NAME.fps` (program only, 1..30,
+  `panel-view.NAME.kind = workflow | todo | diagram | program | usage | tail | notes`, `panel-view.NAME.command` (program only, the word
+  rules of `profile.NAME.command`), `panel-view.NAME.file` (todo, diagram, tail and notes: an absolute path or one starting with
+  `~/`, never relative to a folder; a written diagram, tail or notes view needs one), `panel-view.NAME.fps` (program only, 1..30,
   default 10), `panel-view.NAME.series` (usage only: a list of `five-hour`, `seven-day`, `context`, `cost`, drawn in
   the order written; default all four), `panel-view.NAME.samples` (usage only, 16..240, default 120: how many samples
-  the curve covers), `panel-view.NAME.lines` (tail only, 1..200, default 40), `panel-view.NAME.title`, `panel-view.NAME.hidden`, and `panel-view-order = a, b, c` (named views
+  the curve covers), `panel-view.NAME.lines` (tail only, 1..200, default 40), `panel-view.NAME.wrap` (notes only, `true` or `false`, default `true`), `panel-view.NAME.title`, `panel-view.NAME.hidden`, and `panel-view-order = a, b, c` (named views
   first, then the others in their usual order). There is no config key for the default view: it is `workflow`
   (`RECOMMENDED_DEFAULT`), else the first shown view, else the first view (with every view hidden the panel still
   shows one; `Registry::default_view` always names an existing view). The person's choice after that is the ui state

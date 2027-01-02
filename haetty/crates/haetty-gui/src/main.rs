@@ -68,6 +68,7 @@ mod orchcli;
 mod orchrun;
 mod outer_layout;
 mod paneldraw;
+mod panelnotes;
 mod panelprog;
 mod paneltail;
 mod paneltext;

@@ -9,6 +9,7 @@ use super::{UserEvent, Win};
 use crate::keymap::Action;
 use crate::outer_layout::{panel_rows, PANEL_MAX_ROWS, PANEL_MIN_ROWS, SIDE_TOP_MIN_ROWS};
 use crate::paneldraw::{self, Spec};
+use crate::panelnotes;
 use crate::panelprog::{self, Chosen, Event, Facts, ProgState, Program, Start};
 use crate::paneltail::{Snap, Tail, READ_CAP};
 use crate::paneltext::{self, FileText, Problem, Trigger};
@@ -184,6 +185,14 @@ impl PanelState {
         self.current()?.content.tail_lines()
     }
 
+    fn lay_notes(&mut self, w: usize) {
+        let Some(wrap) = self.current().and_then(|v| v.content.notes_wrap()) else { return };
+        let Some((name, _)) = self.file_view() else { return };
+        if let Some(PanelFile { text: FileText::Notes(n), .. }) = self.files.get_mut(&name) {
+            n.lay(paneldraw::text_cols(w), wrap);
+        }
+    }
+
     fn scroll_by(&mut self, delta: isize, total: usize, room: usize) -> bool {
         let delta = if self.tail_lines().is_some() { -delta } else { delta };
         let to = paneltext::scrolled(self.scroll, delta, total, room);
@@ -268,6 +277,7 @@ impl Win {
         if unread {
             self.panel_text_trigger(Trigger::Switch);
         }
+        self.panel.lay_notes(usize::from(self.panel_cols()));
     }
 
     pub(super) fn panel_split(&self, h: usize) -> Option<(usize, usize)> {
@@ -469,14 +479,20 @@ impl Win {
 
     fn panel_text_spawn(&mut self, name: String, file: &ViewFile) {
         let path = file.resolve(&home_dir());
-        let tail = self.panel.tail_lines();
+        let content = self.panel.current().map(|v| &v.content);
+        let tail = content.and_then(Content::tail_lines);
+        let notes = content.and_then(Content::notes_wrap).is_some();
         self.panel.reading.insert(name.clone(), false);
         log::debug!("panel: view file read started");
         let proxy = self.proxy.clone();
         let sent = name.clone();
         let spawned = std::thread::Builder::new().name("haetty-panel-file".into()).spawn(move || {
             let read_ms = super::now_ms();
-            let text = tail.map_or_else(|| paneltext::read(&path), |most| paneltext::read_tail(&path, most));
+            let text = match tail {
+                Some(most) => paneltext::read_tail(&path, most),
+                None if notes => panelnotes::read(&path),
+                None => paneltext::read(&path),
+            };
             let _ = proxy.send_event(UserEvent::PanelFile(PanelFile { name: sent, text, read_ms }));
         });
         if spawned.is_err() {
@@ -521,10 +537,14 @@ impl Win {
     }
 
     fn panel_text_room(&self) -> Option<(usize, usize)> {
-        let FileText::Lines(l) = &self.panel.current_file()?.text else { return None };
+        let total = match &self.panel.current_file()?.text {
+            FileText::Lines(l) => l.len(),
+            FileText::Notes(n) => n.len(),
+            FileText::Problem(_) => return None,
+        };
         let (_, n) = self.panel_split(self.panel_area())?;
         let room = n.saturating_sub(self.panel_body_top());
-        Some((l.len(), if self.panel.tail_lines().is_some() { paneltext::tail_room(room) } else { room }))
+        Some((total, if self.panel.tail_lines().is_some() { paneltext::tail_room(room) } else { room }))
     }
 
     fn panel_scrolled_up(&self) -> bool {
@@ -1022,6 +1042,27 @@ mod tests {
         assert_eq!(now(&p), Some(read_of("log", "new").text));
         p.keep(read_of("other", "x"), true);
         assert!(p.files.contains_key("other"));
+    }
+
+    #[test]
+    fn notes_are_laid_to_the_panels_width_and_scrolled_from_their_top() {
+        let mut p = state(&[]);
+        p.registry = panelview::notes_registry();
+        let (tf, reg) = (TabFold::default(), p.registry.clone());
+        p.view.act(&tf, &reg, PersonAction::Select("n".into())).unwrap();
+        p.lay_notes(20);
+        let text = FileText::Notes(panelnotes::Notes::of(&["one two three four".to_string()]));
+        p.keep(PanelFile { name: "n".into(), text, read_ms: 1 }, false);
+        let rows = |p: &PanelState| match p.current_file().map(|f| &f.text) {
+            Some(FileText::Notes(n)) => n.len(),
+            _ => 0,
+        };
+        p.lay_notes(40);
+        assert_eq!(rows(&p), 1);
+        p.lay_notes(13);
+        assert_eq!(rows(&p), 2);
+        assert!(!p.scroll_by(-1, 40, 12) && p.scroll_by(3, 40, 12));
+        assert_eq!(p.scroll, 3);
     }
 
     #[test]

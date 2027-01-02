@@ -1,5 +1,14 @@
 # Changelog
 
+## On the branch `windows/2027-01-02-notes-view`: a markdown file of yours in the panel, read-only
+
+Record `docs/history/2027-01-02-notes-view.md`. Nothing changes until your config file names such a view.
+- **New kind of panel view, `notes`:** `panel-view.NAME.kind = notes` with `panel-view.NAME.file` shows that file, at most
+  1 MiB, wrapped at the panel's width; `panel-view.NAME.wrap = false` cuts long lines instead. Headings are bold, `-` and
+  `*` lists have a `·`, done checkboxes, quotes and code blocks are dim, and links and images show their text only:
+  nothing is opened, run or written. It is read again when you switch to the view, come back to the window or press Enter
+  on it, and it is not watched.
+
 ## On the branch `windows/2027-01-02-tail-view`: the end of a log file in the panel
 
 Record `docs/history/2027-01-02-tail-view.md`. Nothing changes until your config file names such a view.

@@ -2,6 +2,7 @@ use haetty_cc::workflow::{Status, Step, Todo, Workflow};
 use haetty_core::{Cell, Rgb, Snapshot, Width};
 use haetty_proto::wire::ClaudeInfo;
 
+use crate::panelnotes::Look;
 use crate::paneltail::Snap;
 use crate::paneltext::{self, FileText, Mark};
 use crate::panelusage::{spark, Rings, Series};
@@ -21,6 +22,7 @@ const LABEL_W: usize = 8;
 const VALUE_W: usize = 7;
 const RESET_W: usize = 9;
 const CURVE_LEAST: usize = 4;
+const EDGES: usize = 3;
 
 pub type Drawn = (Vec<Vec<Cell>>, Vec<(usize, Hit)>);
 
@@ -46,11 +48,16 @@ pub struct Spec<'a> {
     pub usage: Option<(&'a ClaudeInfo, Option<&'a Rings>)>,
 }
 
+pub fn text_cols(w: usize) -> usize {
+    w.saturating_sub(EDGES)
+}
+
 pub fn is_empty(view: &View, data: Option<&Snap>) -> bool {
     match (&view.content, data) {
         (Content::Workflow, Some(d)) => d.workflow.steps.is_empty(),
         (Content::Todo { file: None }, Some(d)) => d.todos.is_empty(),
-        (Content::Program { .. } | Content::Usage { .. } | Content::Tail { .. } | Content::Faulty { .. }, _) => false,
+        (Content::Program { .. } | Content::Usage { .. } | Content::Faulty { .. }, _) => false,
+        (Content::Tail { .. } | Content::Notes { .. }, _) => false,
         (Content::Todo { file: Some(_) } | Content::Diagram { file: Some(_) }, _) => false,
         _ => true,
     }
@@ -87,7 +94,7 @@ pub fn count(s: &Spec) -> String {
             _ => (0, 0, ""),
         },
         (Content::Diagram { file }, _) => return file.as_ref().map_or("no file".into(), |f| f.written().to_string()),
-        (Content::Tail { file, .. }, _) => return file.written().to_string(),
+        (Content::Tail { file, .. } | Content::Notes { file, .. }, _) => return file.written().to_string(),
         (Content::Program { fps, .. }, _) => return format!("{fps} fps"),
         _ => (0, 0, ""),
     };
@@ -342,7 +349,7 @@ fn todo(l: &mut Lines, s: &Spec, d: &Snap) {
 
 fn shown<'f>(l: &mut Lines, s: &Spec<'f>) -> Option<&'f [String]> {
     match s.file {
-        None => l.dim(READING),
+        None | Some(FileText::Notes(_)) => l.dim(READING),
         Some(FileText::Problem(p)) => l.dim(p.line()),
         Some(FileText::Lines(t)) if t.is_empty() => l.dim(EMPTY_FILE),
         Some(FileText::Lines(t)) => {
@@ -372,6 +379,29 @@ fn tail(l: &mut Lines, s: &Spec) {
     if with_time {
         l.y = last;
         l.dim(&format!("read {} · {READ_AGAIN}", crate::fleetview::clock(s.read_ms)));
+    }
+}
+
+fn notes(l: &mut Lines, s: &Spec) {
+    let Some(FileText::Notes(n)) = s.file else {
+        if matches!(s.file, Some(FileText::Problem(_))) {
+            shown(l, s);
+        } else {
+            l.dim(READING);
+        }
+        return;
+    };
+    if n.is_empty() {
+        l.dim(EMPTY_FILE);
+    }
+    let room = l.room();
+    for (pad, text, look) in n.rows_from(s.scroll.min(paneltext::max_scroll(n.len(), room))).take(room) {
+        let (c, bold) = match look {
+            Look::Plain => (l.g.normal, false),
+            Look::Dim => (l.g.dim, false),
+            Look::Heading => (l.g.strong, true),
+        };
+        l.line(&[(&" ".repeat(pad), c, false), (text, c, bold)], None, None);
     }
 }
 
@@ -498,6 +528,7 @@ pub fn rows(s: &Spec, w: usize, n: usize, g: Greys) -> Drawn {
             (Content::Todo { file: None }, None, _) => l.dim(NO_TODO),
             (Content::Todo { file: Some(_) }, _, _) => todo_file(&mut l, s),
             (Content::Tail { .. }, _, _) => tail(&mut l, s),
+            (Content::Notes { .. }, _, _) => notes(&mut l, s),
             (Content::Diagram { file: Some(_) }, _, _) => diagram(&mut l, s),
             (Content::Diagram { file: None }, _, _) => l.dim(NO_DIAGRAM),
         }
@@ -650,6 +681,49 @@ mod tests {
         }
         assert!(text(&rows)[1].ends_with('…'));
         assert!(hits.iter().all(|(y, _)| *y == 0));
+    }
+
+    fn notes_rows(read: Option<&FileText>, scroll: usize, n: usize) -> Vec<Vec<Cell>> {
+        let v = crate::panelview::notes_registry().get("n").unwrap().clone();
+        rows(&Spec { file: read, scroll, ..spec(&v, None, false) }, 24, n, greys()).0
+    }
+
+    fn notes_of(text: &str, wrap: bool) -> FileText {
+        let mut n = crate::panelnotes::Notes::of(&paneltext::lines(text));
+        n.lay(text_cols(24), wrap);
+        FileText::Notes(n)
+    }
+
+    #[test]
+    fn notes_wrap_to_the_panel_and_scroll_from_their_top() {
+        let read = notes_of("# Plan\n- one two three four five\n\n- [x] done", true);
+        let at = |scroll, n| text(&notes_rows(Some(&read), scroll, n))[1..].to_vec();
+        assert_eq!(at(0, 6), ["│ # Plan", "│ · one two three four", "│   five", "│", "│ - [x] done"]);
+        assert_eq!(at(1, 3), ["│ · one two three four", "│   five"]);
+        assert_eq!(at(99, 3), ["│", "│ - [x] done"]);
+        let cut = notes_of("- one two three four five", false);
+        assert_eq!(text(&notes_rows(Some(&cut), 0, 3))[1..], ["│ · one two three four…", "│"]);
+    }
+
+    #[test]
+    fn notes_are_grey_only_and_a_heading_is_bold() {
+        let g = greys();
+        let read = notes_of("# a\nb\n> c", true);
+        let drawn = notes_rows(Some(&read), 0, 4);
+        for (y, c, bold) in [(1, g.strong, true), (2, g.normal, false), (3, g.dim, false)] {
+            let flags = if bold { haetty_core::CellFlags(haetty_core::CellFlags::BOLD) } else { blank(c, g.bg).flags };
+            let seen: Vec<&Cell> = drawn[y].iter().skip(2).filter(|x| !x.text.trim().is_empty()).collect();
+            assert!(!seen.is_empty() && seen.iter().all(|x| x.fg == Some(c) && x.flags == flags), "row {y}");
+        }
+    }
+
+    #[test]
+    fn notes_without_their_text_are_one_line() {
+        let line = |read: Option<&FileText>| text(&notes_rows(read, 0, 3))[1..].to_vec();
+        assert_eq!(line(None), ["│ reading the file", "│"]);
+        assert_eq!(line(Some(&FileText::Problem(paneltext::Problem::Missing))), ["│ file not found", "│"]);
+        assert_eq!(line(Some(&FileText::Lines(vec!["old".into()]))), ["│ reading the file", "│"]);
+        assert_eq!(line(Some(&notes_of("", true))), ["│ the file is empty", "│"]);
     }
 
     fn usage_view(series: &str) -> View {
