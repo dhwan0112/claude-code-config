@@ -378,13 +378,9 @@ fn a_message_to_a_tab_without_claude_code_is_refused_and_leaves_nothing_behind()
     )])));
     let ep = start_with(&dir, table);
     let gui = Client::connect(&ep, Role::Control, "gui").unwrap();
-    let rep = Client::connect(&ep, Role::Report, "hook").unwrap();
     let relay = Client::connect(&ep, Role::Control, "relay").unwrap();
     relay.relay("kramers", true).unwrap();
     let shell = gui.create(sleeper()).unwrap();
-    let agy = gui.create(sleeper_named(&dir, "agy")).unwrap();
-    report(&rep, &agy, "agy:PreInvocation", "{}");
-    until_mark(&gui, &agy, Some((AGY, ProgramState::Working, HOOKS)));
     let mut off = claude_tab(&dir);
     off.program = sleeper_named(&dir, "claude").program;
     off.args = vec![];
@@ -394,10 +390,8 @@ fn a_message_to_a_tab_without_claude_code_is_refused_and_leaves_nothing_behind()
     haetty_testkit::wait_until("the program to end", Duration::from_secs(20), || {
         matches!(info(&gui, &ended).state, SessionState::Exited { .. })
     });
-    let only = "haetty delivers messages to Claude Code tabs only";
     let cases = [
         (&shell, format!("no Claude Code runs in session {shell} now")),
-        (&agy, format!("session {agy} runs agy; {only}")),
         (
             &off,
             format!("session {off} runs Claude Code without haetty's integration; no message can be delivered there"),
@@ -416,11 +410,11 @@ fn a_message_to_a_tab_without_claude_code_is_refused_and_leaves_nothing_behind()
     assert!(gui.messages(None).unwrap().is_empty(), "nothing was stored");
     assert!(!info(&gui, &shell).messages.asking, "the refused ask is not open");
     let lines = refusals(&dir);
-    assert_eq!(lines.len(), 12, "one line for each: {lines:?}");
+    assert_eq!(lines.len(), 9, "one line for each: {lines:?}");
     assert!(lines.iter().all(|l| l.contains("no_claude") && l.contains("12")), "{lines:?}");
     assert!(!events(&dir).contains("secret"), "the log never holds the text");
     assert!(!events(&dir).contains("message_queued"));
-    for id in [shell, agy, off, ended] {
+    for id in [shell, off, ended] {
         gui.close(&id).unwrap();
     }
     assert!(gui.sync(Duration::from_secs(5)));

@@ -32,6 +32,22 @@ fn runs(kind: ProgramKind, procs: &[procs::Proc]) -> bool {
     procs.iter().any(|p| is_named(kind, &p.name))
 }
 
+const SHELLS: [&str; 10] = ["sh", "bash", "zsh", "dash", "ksh", "fish", "nu", "pwsh", "powershell", "cmd"];
+
+fn is_shell(name: &str) -> bool {
+    let base = name.rsplit(['/', '\\']).next().unwrap_or("").to_ascii_lowercase();
+    SHELLS.contains(&base.trim_start_matches('-').trim_end_matches(".exe"))
+}
+
+pub(crate) fn still_there(mark: ProgramMark, pid: Option<u32>) -> bool {
+    let Some(root) = pid else { return false };
+    let tree = procs::tree(root);
+    if runs(mark.program, &tree) {
+        return true;
+    }
+    !watched(mark) && !tree.is_empty() && (tree.len() > 1 || !is_shell(&tree[0].name))
+}
+
 fn is_agy_spawn(program: &str) -> bool {
     haetty_cc::programs::agy::is_agy(program)
 }
@@ -190,6 +206,10 @@ impl Daemon {
             }
         }
         self.apply_program(sid, kind, ProgramSource::Osc, step, now);
+        let Some(s) = self.sessions.get_mut(sid) else { return };
+        if let (Step::Set(state), Some(_)) = (step, s.info.program_mark.filter(|m| m.program == kind)) {
+            s.osc_asks = state == ProgramState::Asking;
+        }
     }
 
     pub(crate) fn program_exited(&mut self, sid: &str) {
@@ -252,6 +272,7 @@ impl Daemon {
         if changed {
             s.activity = Default::default();
             s.agy_cli = None;
+            s.osc_asks = false;
         }
         if new.is_none() {
             s.opencode_session = None;

@@ -16,6 +16,7 @@ mod roles;
 mod roles_view;
 mod sudo;
 pub mod tailnet;
+mod take;
 
 pub use messages::{HostPolicy, Policy};
 
@@ -156,6 +157,8 @@ struct Sess {
     codex_turn: haetty_cc::programs::codex::CodexTurn,
     agy_cli: Option<haetty_cc::programs::activity::AgyCli>,
     activity: haetty_cc::programs::activity::Tracker,
+    osc_asks: bool,
+    marks: MessageMarks,
 }
 
 #[derive(Default)]
@@ -1265,6 +1268,7 @@ impl Daemon {
             return None;
         }
         Some(match s.info.program_mark {
+            Some(m) if haetty_cc::msg::takes_messages(m.program) => return None,
             Some(m) => NoClaude::Program(m.program),
             None if settings::is_claude(&s.info.program) => NoClaude::Unconnected,
             None => NoClaude::Nothing,
@@ -1429,7 +1433,7 @@ impl Daemon {
         if !s.receive {
             return Err(("tab_stopped", format!("session {sid} does not receive messages")));
         }
-        if s.bypass() && !policy.bypass {
+        if s.bypass() && !policy.bypass && !self.person_takes(sid) {
             return Err((
                 "bypass",
                 format!(
@@ -1563,6 +1567,7 @@ impl Daemon {
                 self.push_claude(sid);
             }
         }
+        self.push_marks(sid);
     }
 
     fn deliver(&mut self, sid: &str) {
@@ -1830,6 +1835,8 @@ impl Daemon {
             spawn_args: spec.args.clone(),
             signals: Default::default(),
             mark_turns: 0,
+            osc_asks: false,
+            marks: MessageMarks::default(),
         }
     }
 

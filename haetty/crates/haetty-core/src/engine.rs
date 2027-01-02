@@ -88,6 +88,17 @@ impl Out {
         self.push(bytes);
     }
 
+    fn whole(&mut self, bytes: &[u8]) -> Result<(), crate::NotPasted> {
+        if self.queued() + bytes.len() > INPUT_CAP {
+            return Err(crate::NotPasted::NotReading);
+        }
+        if self.tx.is_none() {
+            return Err(crate::NotPasted::Ended);
+        }
+        self.push(bytes);
+        Ok(())
+    }
+
     fn reply(&mut self, bytes: &[u8]) {
         if bytes.is_empty() {
             return;
@@ -112,6 +123,7 @@ pub(crate) enum Cmd {
     Mouse(MouseInput),
     Wheel { lines: i32, col: u16, row: u16, mods: Mods },
     Paste(String),
+    PasteWhole(String, Sender<Result<(), crate::NotPasted>>),
     Focus(bool),
     Resize(GridSize),
     Scroll(ScrollTo),
@@ -333,6 +345,21 @@ pub(crate) fn run(
                     term.encode_paste(&text, &mut bytes);
                     out.input(&bytes);
                     term.scroll_viewport(ScrollTo::Bottom);
+                }
+                Cmd::PasteWhole(text, reply) => {
+                    let mut bytes = Vec::with_capacity(text.len() + 12);
+                    let pasted = if child_gone {
+                        Err(crate::NotPasted::Ended)
+                    } else if term.mode(VtMode::BracketedPaste) {
+                        term.encode_paste(&text, &mut bytes);
+                        out.whole(&bytes)
+                    } else {
+                        Err(crate::NotPasted::NotBracketed)
+                    };
+                    if pasted.is_ok() {
+                        term.scroll_viewport(ScrollTo::Bottom);
+                    }
+                    let _ = reply.send(pasted);
                 }
                 Cmd::Focus(focused) => {
                     let mut buf = Vec::new();

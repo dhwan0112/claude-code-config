@@ -248,6 +248,13 @@ impl Drop for Session {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NotPasted {
+    NotBracketed,
+    NotReading,
+    Ended,
+}
+
 impl SessionHandle {
     fn send(&self, c: Cmd) {
         let _ = self.tx.send(c);
@@ -272,6 +279,11 @@ impl SessionHandle {
     }
     pub fn paste(&self, text: impl Into<String>) {
         self.send(Cmd::Paste(text.into()));
+    }
+    pub fn paste_whole(&self, text: impl Into<String>) -> Result<(), NotPasted> {
+        let (tx, rx) = bounded(1);
+        self.send(Cmd::PasteWhole(text.into(), tx));
+        rx.recv().unwrap_or(Err(NotPasted::Ended))
     }
     pub fn focus(&self, focused: bool) {
         self.send(Cmd::Focus(focused));
