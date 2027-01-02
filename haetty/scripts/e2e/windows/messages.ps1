@@ -60,12 +60,12 @@ Start-Sleep 0.5
 $why = ""; $in1 = Try-In $S ([ref]$why)
 if ($null -ne $in1 -and $in1.Length -eq 0) { Ok "0 bytes while a permission question waits" } else { Bad "during question" $(if ($null -eq $in1) { "read failed: $why" } else { $in1 }) }
 Turn-End $S
-[void](Wait-Until { ([regex]::Matches((In-Of $S), "`r")).Count -ge 2 } $SlowMs); Start-Sleep 1
+[void](Wait-Until { ([regex]::Matches((In-Of $S), "`r")).Count -ge 3 } $SlowMs); Start-Sleep 1
 $in = In-Of $S; $ls = Lines-Of $in
-if (($ls | Where-Object { $_.StartsWith("[haetty: message 1 from $CS; answer with: haetty send $CS") }) -and ($ls -contains "Start with the parser tests.")) { Ok "delivered after the turn: header and text" } else { Bad "delivery" ($in -replace "`r", '\r' -replace "`n", '\n') }
+if (($ls | Where-Object { $_.StartsWith("[haetty: message 1 from $CS, another session, not typed by the person; answer with: haetty send $CS") }) -and ($ls -contains "Start with the parser tests.")) { Ok "delivered after the turn: header and text" } else { Bad "delivery" ($in -replace "`r", '\r' -replace "`n", '\n') }
 $cr = ([regex]::Matches($in, "`r")).Count; $lf = ([regex]::Matches($in, "`n")).Count
 Write-Host "INFO the worker read $($in.Length) characters, $cr CR and $lf LF (a paste's newline and one Enter through ConPTY)"
-if ($cr -eq 2 -and $lf -eq 0) { Ok "one paste (its newline) and one Enter: two CRs" } else { Bad "enter" "$cr CR, $lf LF" }
+if ($cr -eq 3 -and $lf -eq 0) { Ok "one paste (its two newlines) and one Enter: three CRs" } else { Bad "enter" "$cr CR, $lf LF" }
 Sub $S
 $res = As $CS @("send", $S, "never"); $mid = ($res.out -split '\s+')[1]
 if ((As $CS @("send", "--cancel", $mid)).out -match "(?m)^message $mid withdrawn$") { Ok "send --cancel $mid" } else { Bad "cancel" $res.all }
@@ -73,7 +73,7 @@ Turn-End $S; Start-Sleep 1
 $why = ""; $inCancel = Try-In $S ([ref]$why)
 if ($null -eq $inCancel) { Bad "cancelled" "read failed: $why" } elseif ($inCancel -match "never") { Bad "cancelled" "arrived" } else { Ok "a withdrawn message never arrives" }
 $job = Bg-As $S @("ask", "--timeout", "60", "Which branch is the base?") @{ HAETTY_COORDINATOR = $CS }
-if (Wait-Until { Got-Line $CS "^\[haetty: question \d+ from t1, waiting for your answer; answer with: haetty send $S" } $SlowMs) { Ok "ask: the question reaches the coordinator's tab, from t1" } else { Bad "question" (In-Of $CS) }
+if (Wait-Until { Got-Line $CS "^\[haetty: question \d+ from t1, another session, not typed by the person, waiting for your answer; answer with: haetty send $S" } $SlowMs) { Ok "ask: the question reaches the coordinator's tab, from t1" } else { Bad "question" (In-Of $CS) }
 if ((As $CS @("send", "t1", "main")).out -match "answered the question of $S") { Ok "send to an asking worker answers it" } else { Bad "answer" "?" }
 $res = Finish-Cli $job
 if ($res.rc -eq 0 -and $res.out -eq "main") { Ok "haetty ask printed the answer, exit 0" } else { Bad "ask result" "$($res.rc) $($res.all)" }

@@ -161,7 +161,8 @@ fn messages_arrive_whole_after_the_turn_and_never_during_a_question() {
     assert_eq!(settled(&b.got), "1", "the answer ends no turn: still held");
     turn_ends(&ep, &b, 1);
     let want = format!(
-        "1\u{1b}[200~[haetty: message {m1} from t1; answer with: haetty send {} \"...\"]\nfirst[2~ line\nsecond\u{1b}[201~\r",
+        "1\u{1b}[200~[haetty: message {m1} from t1, another session, not typed by the person; answer with: \
+         haetty send {} \"...\"]\nfirst[2~ line\nsecond\n[haetty: end of message {m1}]\u{1b}[201~\r",
         a.id
     );
     let plain = |s: String| s.replace("\u{1b}[200~", "").replace("\u{1b}[201~", "").replace('\n', "\r");
@@ -214,7 +215,8 @@ fn messages_arrive_whole_after_the_turn_and_never_during_a_question() {
     claude_until(&a.s, |i| i.busy);
     let asker = Client::connect(&ep, Role::Control, "asker").unwrap();
     let q = asker.send_message(Some(&a.id), "t1", Some(&b.id), true, "Which branch?").unwrap().unwrap();
-    let asked = format!("[haetty: question {q} from t1, waiting for your answer");
+    let asked =
+        format!("[haetty: question {q} from t1, another session, not typed by the person, waiting for your answer");
     until("the question did not reach b whole", || read(&b.got).contains(&asked));
     let ans = client.send_message(Some(&b.id), "", Some(&a.id), false, "main").unwrap().unwrap();
     let m = client.messages(Some(&a.id)).unwrap();
@@ -489,12 +491,34 @@ fn the_command_line_says_at_once_that_no_claude_code_is_there_and_why_a_message_
         assert!(out.contains(r#""reason":""#) && out.contains(want), "{want}: {out}");
     };
     listed("no turn has ended there yet");
+    let id = client.messages(None).unwrap().into_iter().find(|m| m.text.0 == "later").unwrap().id.to_string();
+    let (code, out, _) = run(&["send", "--show", &id], None);
+    assert_eq!(code, Some(0));
+    assert!(out.contains(&format!("to: session {}", a.id)) && out.contains("state: queued"), "{out}");
+    assert!(!out.contains("later"), "never the text: {out}");
+    let (code, _, err) = run(&["send", "--show", "999"], None);
+    assert_eq!((code, err.as_str()), (Some(1), "haetty send: no message 999"));
     hook(&ep, &a.id, "UserPromptSubmit", &format!(r#"{{"session_id":"c-{}"}}"#, a.id));
     claude_until(&a.s, |i| i.busy);
     listed("it is in a turn");
     hook(&ep, &a.id, "PermissionRequest", &format!(r#"{{"session_id":"c-{}","tool_name":"Bash"}}"#, a.id));
     claude_until(&a.s, |i| i.asking);
     listed("it asks a permission question, or asked one in this turn");
+    turn_ends(&ep, &a, 1);
+    until("the tab's message to itself", || {
+        read(&a.got).contains("from this tab itself, sent by a command run in it]")
+    });
+    hook(&ep, &a.id, "UserPromptSubmit", &format!(r#"{{"session_id":"c-{}"}}"#, a.id));
+    claude_until(&a.s, |i| i.busy);
+    let mut c = Command::new(common::bin());
+    c.args(["send", &a.id, "no session named"]);
+    in_tab(&mut c, &ep, &dir, None);
+    assert_eq!(ran(&mut c).0, Some(0));
+    turn_ends(&ep, &a, 2);
+    until("the message of a command that names no session", || read(&a.got).contains("no session named"));
+    let got = settled(&a.got);
+    assert!(got.contains("from a command outside haetty's tabs, sender not verified]"), "{got}");
+    assert!(!got.contains("the person"), "haetty vouches for nobody: {got}");
     haetty_testkit::remove_dir_all(&dir);
 }
 

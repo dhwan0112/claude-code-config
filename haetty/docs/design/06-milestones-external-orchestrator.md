@@ -246,7 +246,7 @@ delivers text to a session, within §8.4.
 - **Only tabs with Claude Code take a new message** (stage AM1, design/32): any other tab refuses it before it is
   stored, unless it answers the tab's open ask. A worker that is held takes it.
 - **Delivery** (`Daemon::deliver`, rule `haetty_cc::msg::deliverable`): one program paste (a header naming the sender
-  and how to answer, then the text, control characters dropped) and one Enter, only when §8.4's `ready` holds (a turn
+  and how to answer, the text, control characters dropped, and a closing line: design/32 §32.6) and one Enter, only when §8.4's `ready` holds (a turn
   finished, not busy, no permission question open or answered within the turn) and the daemon's own input hold is
   open; one message per turn (the next waits until the turn the previous one started has begun); and not while the
   person has typed at the idle prompt since their last prompt (their unsent line is not mixed with a message; a

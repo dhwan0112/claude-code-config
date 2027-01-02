@@ -57,8 +57,8 @@ hk $S SessionStart "{\"session_id\":\"c-$S\"}"; sub $S
 hk $S PermissionRequest "{\"session_id\":\"c-$S\",\"tool_name\":\"Bash\"}"
 sleep 0.5; [ -z "$(inof $S)" ] && ok "0 bytes while a permission question waits" || bad "during question" "$(inof $S | head -3)"
 stop $S; sleep 0.8
-inof $S | grep -q "^\[haetty: message 1 from $C; answer with: haetty send $C" && inof $S | grep -qx "Start with the parser tests." && ok "delivered after the turn: header and text" || bad "delivery" "$(inof $S | head -5)"
-[ "$(cat "$W/in/$(pid $S).in" | tr -cd '\r' | wc -c)" = 2 ] && ok "one paste (its newline) and one Enter" || bad "enter" "$(od -c "$W/in/$(pid $S).in" | tail -3)"
+inof $S | grep -q "^\[haetty: message 1 from $C, another session, not typed by the person; answer with: haetty send $C" && inof $S | grep -qx "Start with the parser tests." && ok "delivered after the turn: header and text" || bad "delivery" "$(inof $S | head -5)"
+[ "$(cat "$W/in/$(pid $S).in" | tr -cd '\r' | wc -c)" = 3 ] && ok "one paste (its two newlines) and one Enter" || bad "enter" "$(od -c "$W/in/$(pid $S).in" | tail -3)"
 sub $S
 out=$(as $C send $S "never" 2>&1); id=$(echo "$out" | awk '{print $2}')
 as $C send --cancel $id | grep -qx "message $id withdrawn" && ok "send --cancel $id" || bad "cancel" "$out"
@@ -66,7 +66,7 @@ stop $S; sleep 0.8
 inof $S | grep -q never && bad "cancelled" "arrived" || ok "a withdrawn message never arrives"
 HAETTY_COORDINATOR=$C as $S ask --timeout 20 "Which branch is the base?" > $W/ask1.out & AP=$!
 sleep 1.2
-inof $C | grep -q "^\[haetty: question [0-9]* from t1, waiting for your answer; answer with: haetty send $S" && ok "ask: the question reaches the coordinator's tab, from t1" || bad "question" "$(inof $C | head -5)"
+inof $C | grep -q "^\[haetty: question [0-9]* from t1, another session, not typed by the person, waiting for your answer; answer with: haetty send $S" && ok "ask: the question reaches the coordinator's tab, from t1" || bad "question" "$(inof $C | head -5)"
 as $C send t1 "main" | grep -q "answered the question of $S" && ok "send to an asking worker answers it" || bad "answer" "?"
 haetty_reap 40 $AP; rc=$?
 [ $rc = 0 ] && [ "$(cat $W/ask1.out)" = main ] && ok "haetty ask printed the answer, exit 0" || bad "ask result" "$rc $(cat $W/ask1.out)"

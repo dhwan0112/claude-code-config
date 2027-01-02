@@ -1401,8 +1401,12 @@ an answer. haetty delivers a message as one paste and one Enter **after the rece
 it waits for a permission question (no message can answer one), never while you have typed at its prompt and not sent
 it, one message per turn. Run them in a tab (Claude Code runs them with its Bash tool):
 
-- `haetty send SESSION|TASK "text"` (or `--file FILE`): queues the message; the receiver sees a header with who sent it
-  and how to answer (`haetty send <sender> "..."`). `haetty send --list [--json]` lists what waits, `haetty send
+- `haetty send SESSION|TASK "text"` (or `--file FILE`): queues the message; the receiver sees a header with who sent it,
+  that it is another session and not you, and how to answer (`haetty send <sender> "..."`), and a line where the message
+  ends. The name and the answer address can differ: a worker is named by its task (`t3`), the answer goes to its session
+  (`s1`). A command run without a haetty session gets `from a command outside haetty's tabs, sender not verified`;
+  haetty never says that a message is from you, since it cannot tell. A line of the text that looks like such a header is marked with `> `. The header is information, not a proof of
+  the sender. `haetty send --show ID` prints who sent a message, to whom, its size, time and state. `haetty send --list [--json]` lists what waits, `haetty send
   --cancel ID` withdraws one. A message to a tab that waits in `haetty ask` is its answer instead. Any other tab
   without Claude Code (a shell, agy, OpenCode, Codex) refuses the message at once, with the reason and exit 1. The list
   says for each waiting message why it was not delivered yet (`reason` in `--json`). In a shell tab, Claude Code counts as

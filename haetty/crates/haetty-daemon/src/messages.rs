@@ -430,7 +430,7 @@ mod tests {
         assert_eq!(b.asks_of_client(4), vec![a]);
         assert_eq!(b.queue_of("c"), vec![m]);
         assert_eq!(b.marks("c", true).queued, 1);
-        assert_eq!(b.marks("c", true).last_from, "the person");
+        assert_eq!(b.marks("c", true).last_from, "outside the tabs");
         assert!(b.marks("w", true).asking);
         assert!(b.cancel(m).is_ok());
         assert!(b.cancel(m).is_err(), "twice");

@@ -13,7 +13,7 @@ pub const ATTACH_ENV: &str = "HAETTY_ATTACH";
 
 pub const SEND_USAGE: &str =
     "usage: haetty send [HOST:]SESSION|TASK TEXT [--wait [--timeout S]] | haetty send SESSION|TASK \
-     --file FILE [--wait] | haetty send --cancel ID | haetty send --list [--json]";
+     --file FILE [--wait] | haetty send --cancel ID | haetty send --show ID | haetty send --list [--json]";
 pub const ASK_TIMEOUT: u64 = 110;
 
 pub const ASK_USAGE: &str = "usage: haetty ask [--to [HOST:]SESSION|TASK] [--timeout SECONDS] QUESTION";
@@ -24,6 +24,7 @@ pub const HANDOFF_USAGE: &str =
 pub enum Send {
     Text { to: String, text: Option<String>, file: Option<String>, wait: Option<u64> },
     Cancel(u64),
+    Show(u64),
     List { json: bool },
 }
 
@@ -51,6 +52,7 @@ pub fn parse_send(args: &[String]) -> Result<Send, String> {
 fn parse_send_plain(args: &[String]) -> Result<Send, String> {
     match args {
         [c, id] if c == "--cancel" => id.parse().map(Send::Cancel).map_err(|_| SEND_USAGE.to_string()),
+        [c, id] if c == "--show" => id.parse().map(Send::Show).map_err(|_| SEND_USAGE.to_string()),
         [l] if l == "--list" => Ok(Send::List { json: false }),
         [l, j] | [j, l] if l == "--list" && j == "--json" => Ok(Send::List { json: true }),
         [to, f, file] if f == "--file" && !to.starts_with('-') => {
@@ -211,6 +213,10 @@ fn send_inner(cmd: &Send) -> Result<String, String> {
             } else {
                 format!("message {id} withdrawn")
             })
+        }
+        Send::Show(id) => {
+            let all = c.messages(None).map_err(r)?;
+            all.iter().find(|m| m.id == *id).map(msg::show).ok_or(format!("no message {id}"))
         }
         Send::List { json } => {
             let all = c.messages(None).map_err(r)?;
@@ -674,6 +680,9 @@ mod tests {
         );
         assert!(parse_send(&v(&["--list", "--wait"])).is_err());
         assert_eq!(parse_send(&v(&["--cancel", "4"])), Ok(Send::Cancel(4)));
+        assert_eq!(parse_send(&v(&["--show", "4"])), Ok(Send::Show(4)));
+        assert!(parse_send(&v(&["--show"])).is_err());
+        assert!(parse_send(&v(&["--show", "x"])).is_err());
         assert_eq!(parse_send(&v(&["--json", "--list"])), Ok(Send::List { json: true }));
         assert!(parse_send(&v(&["--cancel", "x"])).is_err());
         assert!(parse_send(&v(&["t3"])).is_err());
