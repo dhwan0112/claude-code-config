@@ -369,7 +369,7 @@ impl Win {
 
 impl Palette {
     pub fn name_conversation(id: String, now: String, custom: String) -> Palette {
-        Palette { query: custom, selected: 0, mode: crate::ui::PaletteMode::NameConversation { id, now } }
+        Palette { query: custom, selected: 0, takes: false, mode: crate::ui::PaletteMode::NameConversation { id, now } }
     }
 }
 

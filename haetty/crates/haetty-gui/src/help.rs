@@ -229,7 +229,7 @@ pub const SUBS: &[Sub] = &[
     Sub {
         name: "send",
         usage: "haetty send SESSION|TASK TEXT | --file FILE [--wait [--timeout S]] | --cancel ID | --show ID | --list [--json]",
-        about: "queue a message for a Claude Code tab: pasted as a program when its turn ends, never during a permission question; a message to a tab that waits in `haetty ask` is its answer; any other tab without Claude Code refuses it at once (exit 1)",
+        about: "queue a message for a Claude Code tab: pasted as a program when its turn ends, never during a permission question; a message to a tab that waits in `haetty ask` is its answer; in a tab that runs agy, OpenCode or Codex it waits until the person there takes it; any other tab without Claude Code refuses it at once (exit 1)",
         options: &[
             ("--file FILE", "the text from a file (- for standard input; at most 32 KiB)"),
             ("--wait", "return when it is delivered or answered (exit 0), 124 after the time limit, 1 when withdrawn"),

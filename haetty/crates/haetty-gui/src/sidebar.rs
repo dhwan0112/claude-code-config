@@ -119,6 +119,7 @@ pub struct ProgramLead<'a> {
     pub header: &'a str,
     pub attention: Attention,
     pub fields: ProgramFields<'a>,
+    pub messages: Option<&'a str>,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -664,6 +665,9 @@ fn program_head(o: &mut Out, p: &ProgramLead) {
     if let Some((label, value)) = line {
         o.line(0, &[(label, g.dim, false), (" ", g.dim, false), (&value, g.normal, false)], None, None);
     }
+    if let Some(t) = p.messages {
+        o.line(0, &[("messages", g.dim, false), (" ", g.dim, false), (t, g.normal, false)], None, None);
+    }
 }
 
 fn program_recent(o: &mut Out, f: &ProgramFields, root: &str) {
@@ -961,7 +965,7 @@ mod tests {
         let g = greys();
         let lead = |line: &str, attention| {
             let mut m = model(None, 0);
-            m.program = Some(ProgramLead { header: line, attention, fields: ProgramFields::default() });
+            m.program = Some(ProgramLead { header: line, attention, fields: ProgramFields::default(), messages: None });
             let (rows, _) = draw(&m, 42, 20, g);
             let at = rows.iter().position(|r| r.iter().map(|c| c.text.as_str()).collect::<String>().contains(line));
             (
@@ -985,9 +989,31 @@ mod tests {
         v.iter().map(|s| s.to_string()).collect()
     }
 
+    #[test]
+    fn a_program_tab_with_messages_gets_the_same_messages_line_after_its_lead() {
+        let marks = |queued, last: &str| haetty_proto::wire::MessageMarks {
+            queued,
+            receive: true,
+            asking: false,
+            last_from: last.into(),
+        };
+        let shown = |t: Option<String>| {
+            let mut m = model(None, 0);
+            let fields = ProgramFields { mode: Some("plan"), ..ProgramFields::default() };
+            let messages = t.as_deref();
+            m.program =
+                Some(ProgramLead { header: "agy · waits · 5s", attention: Attention::Wait, fields, messages });
+            text(&draw(&m, 42, 20, greys()).0)
+        };
+        let with = shown(inbox(&marks(2, "t3")));
+        let at = |w: &str| with.find(w).unwrap_or_else(|| panic!("{w} in {with}"));
+        assert!(at("agy · waits") < at("mode plan") && at("mode plan") < at("messages 2 waiting · from t3"));
+        assert!(!shown(inbox(&marks(0, ""))).contains("messages"), "no line without something to say");
+    }
+
     fn program_text(header: &str, fields: ProgramFields, width: usize) -> String {
         let mut m = model(None, 0);
-        m.program = Some(ProgramLead { header, attention: Attention::None, fields });
+        m.program = Some(ProgramLead { header, attention: Attention::None, fields, messages: None });
         text(&draw(&m, width, 30, greys()).0)
     }
 

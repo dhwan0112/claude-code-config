@@ -266,12 +266,21 @@ fn send_inner(cmd: &Send) -> Result<String, String> {
             Ok(match state {
                 Some(MessageState::Answered) => format!("message {id} answered the question of {to}"),
                 Some(MessageState::Delivered) => format!("message {id} delivered to {to}"),
+                _ if person_takes(&list, &to).is_some() => format!(
+                    "message {id} waits in {to}: {} (withdraw: haetty send --cancel {id})",
+                    person_takes(&list, &to).unwrap_or_default()
+                ),
                 _ => format!(
                     "message {id} queued for {to}: delivered when its turn ends (withdraw: haetty send --cancel {id})"
                 ),
             })
         }
     }
+}
+
+fn person_takes(list: &[SessionInfo], to: &str) -> Option<String> {
+    let s = list.iter().find(|s| s.id == to && s.claude_session.is_empty())?;
+    s.program_mark.filter(|m| msg::takes_messages(m.program)).map(|m| msg::the_person_takes(m.program))
 }
 
 #[derive(Debug, PartialEq)]
@@ -459,7 +468,12 @@ pub fn ask(a: &Ask) -> (String, i32) {
                 r => r,
             };
             match first {
-                Ok(Ok(id)) => id,
+                Ok(Ok(id)) => {
+                    if let Some(why) = to.as_deref().and_then(|t| person_takes(&list, t)) {
+                        eprintln!("haetty ask: {why}; waiting up to {} s", a.timeout);
+                    }
+                    id
+                }
                 Ok(Err(e)) => return fail(e),
                 Err(e) => return fail(e.to_string()),
             }

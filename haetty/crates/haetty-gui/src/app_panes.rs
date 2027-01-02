@@ -146,6 +146,7 @@ pub(super) fn on_current_tab(a: Action) -> bool {
             | Action::DetachTab
             | Action::EndSession
             | Action::MoveTabToNewWindow
+            | Action::TakeMessage
             | Action::StopMessages
             | Action::ReceiveMessages
             | Action::MessageWorker
@@ -362,7 +363,7 @@ impl Win {
             attention: t.mark(),
             observed: t.observable,
             clear: self.clear_mark(t),
-            mail: t.claude.as_ref().is_some_and(|c| c.messages.queued > 0),
+            mail: t.mail(),
             console_host: t.console_host,
             host: t.bar_host(),
             program: t.program_label(),

@@ -92,6 +92,7 @@ impl Win {
         let host = tab.host_label();
         let now = now_ms();
         let lead = tab.program_header(now);
+        let letters = tab.message_line();
         let lessons = self.lessons_model();
         let procs = self.procs_line();
         let m = sidebar::Model {
@@ -121,6 +122,7 @@ impl Win {
                 header: t.as_str(),
                 attention: *a,
                 fields: tab.program_fields(),
+                messages: letters.as_deref(),
             }),
             processes: procs.as_ref().map(|(c, a)| (c.as_str(), a.as_deref())),
         };

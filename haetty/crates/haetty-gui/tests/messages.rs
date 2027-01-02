@@ -719,3 +719,81 @@ fn a_hand_over_names_its_summary_and_records_the_new_session() {
     common::close_sessions(&client);
     haetty_testkit::remove_dir_all(&dir);
 }
+
+#[test]
+fn the_command_line_says_that_the_person_at_an_agent_tab_takes_the_message() {
+    let dir = haetty_testkit::run_dir("messages-agent");
+    let ep = common::endpoint(&dir, "messages-agent");
+    let _d = haetty_daemon::spawn(Config {
+        endpoint: ep.clone(),
+        state_dir: dir.join("state"),
+        run_dir: dir.join("rt"),
+        idle_exit: None,
+        health_every: haetty_daemon::HEALTH_EVERY,
+    });
+    let client = haetty_testkit::wait_for("the daemon", Duration::from_secs(30), || {
+        Client::connect(&ep, Role::Control, "messages-agent-test").ok()
+    });
+    let a = fake(&client, &dir, "a");
+    #[cfg(unix)]
+    let exe = {
+        let exe = dir.join("agy");
+        haetty_testkit::executable_script(&exe, "#!/bin/sh\nsleep 60\n");
+        exe
+    };
+    #[cfg(windows)]
+    let exe = {
+        let exe = dir.join("agy.exe");
+        haetty_testkit::fake::named(&exe, "Start-Sleep -Seconds 60\n");
+        exe
+    };
+    let agy = client
+        .create(CreateSpec {
+            program: exe.to_string_lossy().into_owned(),
+            args: vec![],
+            cwd: None,
+            env: vec![],
+            size: Grid { cols: 60, rows: 10, cell_width: 9, cell_height: 18 },
+            scrollback_limit: 10_000,
+            default_fg: [200, 200, 200],
+            default_bg: [20, 20, 20],
+            palette: vec![],
+            cursor_color: None,
+            claude_integration: false,
+            shell_integration: false,
+            ide_integration: false,
+            program_status: false,
+            engine: String::new(),
+        })
+        .unwrap();
+    let rep = Client::connect(&ep, Role::Report, "hook").unwrap();
+    rep.send(&haetty_proto::ClientMsg::Hook {
+        session: Some(agy.clone()),
+        event: "agy:PreInvocation".into(),
+        json: haetty_proto::wire::Secret("{}".into()),
+        ts_ms: 1,
+        snapshot: None,
+    })
+    .unwrap();
+    until("agy's mark", || client.list_sessions().unwrap().iter().any(|s| s.id == agy && s.program_mark.is_some()));
+    let run = |args: &[&str]| {
+        let mut c = Command::new(common::bin());
+        c.args(args);
+        in_tab(&mut c, &ep, &dir, Some(&a.id));
+        ran(&mut c)
+    };
+    let why = "agy runs there; the person at that tab takes it (palette: Take the waiting message)";
+    let (code, out, err) = run(&["send", &agy, "look again"]);
+    assert_eq!(code, Some(0), "{err}");
+    assert!(out.contains(&format!("waits in {agy}: {why} (withdraw: ")), "{out}");
+    let (_, out, _) = run(&["send", "--list"]);
+    assert!(out.contains(&format!("  not delivered yet: {why}")), "{out}");
+    let (code, _, err) = run(&["ask", "--to", &agy, "--timeout", "1", "Which?"]);
+    assert_eq!(code, Some(124), "{err}");
+    assert!(err.contains(&format!("haetty ask: {why}; waiting up to 1 s")), "{err}");
+    for id in [a.id.clone(), agy] {
+        client.close(&id).unwrap();
+    }
+    assert!(client.sync(Duration::from_secs(5)));
+    haetty_testkit::remove_dir_all(&dir);
+}

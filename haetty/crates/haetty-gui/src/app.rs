@@ -91,6 +91,8 @@ mod app_sudo;
 pub(crate) mod app_tabat;
 #[path = "app_tabs.rs"]
 mod app_tabs;
+#[path = "app_take.rs"]
+mod app_take;
 #[path = "app_transfer.rs"]
 mod app_transfer;
 #[path = "app_windows.rs"]
@@ -241,6 +243,7 @@ struct Tab {
     program_mark: Option<haetty_proto::wire::ProgramMark>,
     agent_track: tabsets::AgentTrack,
     activity: Option<haetty_proto::wire::ProgramActivity>,
+    marks: haetty_proto::wire::MessageMarks,
     pending_paste: Option<app_conn::PendingPaste>,
 }
 
@@ -294,6 +297,7 @@ impl Tab {
             program_mark: None,
             agent_track: Default::default(),
             activity: None,
+            marks: Default::default(),
             pending_paste: None,
         }
     }
@@ -1557,6 +1561,8 @@ impl Win {
             if programs {
                 t.session.handle.seed_program_mark(s.program_mark);
                 t.program_mark = s.program_mark;
+                t.session.handle.seed_message_marks(s.messages.clone());
+                t.marks = s.messages.clone();
             }
         }
         if let Some(t) = self.tabs.iter().find(|t| t.session.id == s.id) {
@@ -2433,6 +2439,7 @@ impl Win {
                 a,
                 Action::DetachTab
                     | Action::MoveTabToNewWindow
+                    | Action::TakeMessage
                     | Action::StopMessages
                     | Action::ReceiveMessages
                     | Action::ToggleObserve
@@ -2459,7 +2466,7 @@ impl Win {
             Action::GotoTab(n) => self.goto_tab(n),
             Action::OpenProfile(n) => self.open_profile(n),
             Action::CommandPalette => {
-                self.palette = Some(Palette::default());
+                self.palette = Some(self.actions_palette());
                 self.recompose();
             }
             Action::Copy => self.copy_selection(app_select::Target::Clipboard),
@@ -2518,6 +2525,7 @@ impl Win {
             | Action::MoveTabToPaneUp
             | Action::MoveTabToPaneDown
             | Action::ClosePane => self.pane_action(a),
+            Action::TakeMessage => self.offer_message(),
             Action::StopMessages | Action::ReceiveMessages => {
                 let on = a == Action::ReceiveMessages;
                 let sid = self.tab().session.id.clone();
@@ -2851,12 +2859,18 @@ impl Win {
             self.tabs[i].activity = activity;
             self.recompose();
         }
+        let marks = self.tabs[i].session.handle.message_marks();
+        if marks != self.tabs[i].marks {
+            self.tabs[i].marks = marks;
+            self.recompose();
+        }
         let program = if self.programs { self.tabs[i].session.handle.program_mark() } else { None };
         if program != self.tabs[i].program_mark {
             let before = self.tabs[i].program_mark();
             self.tabs[i].program_mark = program;
             log::debug!("tab {}: program mark {:?}", i + 1, program.map(|m| (m.program.name(), m.state.word())));
             let after = self.tabs[i].program_mark();
+            self.refresh_waiting(i);
             if let Some(body) = program_notice(before, after) {
                 self.program_noticed(i, body);
             }
@@ -3376,8 +3390,7 @@ impl Win {
         } else if self.palette.is_some() {
             if let Some(t) = input::palette_text(ev.text.as_deref()) {
                 if let Some(p) = self.palette.as_mut() {
-                    p.query.push_str(t);
-                    p.selected = 0;
+                    p.typed(t);
                 }
                 self.recompose();
             }
@@ -3582,6 +3595,10 @@ impl Win {
                         self.show_hint(note);
                         return;
                     }
+                    Some(Pick::TakeMessage(session, id)) => {
+                        self.take_message(&session, id);
+                        return;
+                    }
                     Some(Pick::HostTask(host, title)) => {
                         self.recompose();
                         let args = ["task", "new", "--host", host.as_str(), "--title", title.as_str()];
@@ -3675,8 +3692,7 @@ impl Win {
             }
             _ if plain => {
                 if let Some(t) = ev.text.as_deref().filter(|t| !t.chars().any(char::is_control)) {
-                    p.query.push_str(t);
-                    p.selected = 0;
+                    p.typed(t);
                 }
             }
             _ => {
@@ -3704,8 +3720,7 @@ impl Win {
                 if self.settings_panel.is_some() {
                     self.settings_text(&text);
                 } else if let Some(p) = self.palette.as_mut() {
-                    p.query.push_str(&text);
-                    p.selected = 0;
+                    p.typed(&text);
                     self.recompose();
                 } else if self.transfer_text(&text)
                     || self.git_text(&text)

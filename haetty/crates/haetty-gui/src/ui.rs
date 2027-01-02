@@ -362,7 +362,18 @@ fn tab_bar_in(bar: &Bar, cols: usize, g: Greys, focused: bool) -> Vec<Cell> {
 pub struct Palette {
     pub query: String,
     pub selected: usize,
+    pub takes: bool,
     pub mode: PaletteMode,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Waiting {
+    pub session: String,
+    pub id: u64,
+    pub program: String,
+    pub asks: bool,
+    pub head: String,
+    pub lines: Vec<String>,
 }
 
 #[derive(Default, Debug)]
@@ -407,6 +418,7 @@ pub enum PaletteMode {
         id: String,
         now: String,
     },
+    TakeMessage(Waiting),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -426,6 +438,7 @@ pub enum Pick {
     Note(String, String, bool),
     Group(String, String),
     NameConversation(String, String),
+    TakeMessage(String, u64),
 }
 
 fn draft(a: &[String]) -> crate::tasks::Draft {
@@ -451,20 +464,20 @@ fn words_match(q: &str, text: &str) -> bool {
 
 impl Palette {
     pub fn rename(now: String, custom: Option<String>) -> Palette {
-        Palette { query: custom.unwrap_or_default(), selected: 0, mode: PaletteMode::Rename { now } }
+        Palette { query: custom.unwrap_or_default(), selected: 0, takes: false, mode: PaletteMode::Rename { now } }
     }
 
     pub fn closed(items: Vec<(String, String)>) -> Palette {
-        Palette { query: String::new(), selected: 0, mode: PaletteMode::Closed(items) }
+        Palette { query: String::new(), selected: 0, takes: false, mode: PaletteMode::Closed(items) }
     }
 
     pub fn new_task(prefill: String) -> Palette {
         let mode = PaletteMode::NewTask { step: 0, answers: Vec::new(), prefill };
-        Palette { query: String::new(), selected: 0, mode }
+        Palette { query: String::new(), selected: 0, takes: false, mode }
     }
 
     pub fn host_task(hosts: Vec<String>) -> Palette {
-        Palette { query: String::new(), selected: 0, mode: PaletteMode::HostTask { hosts, host: None } }
+        Palette { query: String::new(), selected: 0, takes: false, mode: PaletteMode::HostTask { hosts, host: None } }
     }
 
     fn host_matches(&self) -> Vec<String> {
@@ -485,40 +498,51 @@ impl Palette {
     }
 
     pub fn message() -> Palette {
-        Palette { query: String::new(), selected: 0, mode: PaletteMode::Message }
+        Palette { query: String::new(), selected: 0, takes: false, mode: PaletteMode::Message }
     }
 
     pub fn answer(session: String, question: String) -> Palette {
-        Palette { query: String::new(), selected: 0, mode: PaletteMode::Answer { session, question } }
+        Palette { query: String::new(), selected: 0, takes: false, mode: PaletteMode::Answer { session, question } }
+    }
+
+    pub fn take_message(w: Waiting) -> Palette {
+        Palette { query: String::new(), selected: 0, takes: false, mode: PaletteMode::TakeMessage(w) }
+    }
+
+    pub fn typed(&mut self, text: &str) {
+        if !matches!(self.mode, PaletteMode::TakeMessage(_)) {
+            self.query.push_str(text);
+            self.selected = 0;
+        }
     }
 
     pub fn views(items: Vec<(String, String)>) -> Palette {
-        Palette { query: String::new(), selected: 0, mode: PaletteMode::Views(items) }
+        Palette { query: String::new(), selected: 0, takes: false, mode: PaletteMode::Views(items) }
     }
 
     pub fn agents(items: Vec<(String, String)>) -> Palette {
-        Palette { query: String::new(), selected: 0, mode: PaletteMode::Agents(items) }
+        Palette { query: String::new(), selected: 0, takes: false, mode: PaletteMode::Agents(items) }
     }
 
     pub fn message_hosts(items: Vec<(String, String)>, stop: bool) -> Palette {
-        Palette { query: String::new(), selected: 0, mode: PaletteMode::MessageHosts(items, stop) }
+        Palette { query: String::new(), selected: 0, takes: false, mode: PaletteMode::MessageHosts(items, stop) }
     }
 
     pub fn dispatch(items: Vec<(String, String)>) -> Palette {
-        Palette { query: String::new(), selected: 0, mode: PaletteMode::Dispatch(items) }
+        Palette { query: String::new(), selected: 0, takes: false, mode: PaletteMode::Dispatch(items) }
     }
 
     pub fn tasks(items: Vec<(String, String)>) -> Palette {
-        Palette { query: String::new(), selected: 0, mode: PaletteMode::Tasks(items) }
+        Palette { query: String::new(), selected: 0, takes: false, mode: PaletteMode::Tasks(items) }
     }
 
     pub fn note(about: String, groups: Vec<String>) -> Palette {
         let mode = PaletteMode::Note { step: 0, note: String::new(), about, groups, incident: false };
-        Palette { query: String::new(), selected: 0, mode }
+        Palette { query: String::new(), selected: 0, takes: false, mode }
     }
 
     pub fn move_lesson(id: String, groups: Vec<String>) -> Palette {
-        Palette { query: String::new(), selected: 0, mode: PaletteMode::Group { id, groups } }
+        Palette { query: String::new(), selected: 0, takes: false, mode: PaletteMode::Group { id, groups } }
     }
 
     pub fn note_step(&mut self) -> bool {
@@ -570,7 +594,8 @@ impl Palette {
         if !matches!(self.mode, PaletteMode::Actions) {
             return vec![];
         }
-        Action::all().into_iter().filter(|a| words_match(&self.query, &a.label())).collect()
+        let here = |a: &Action| self.takes || *a != Action::TakeMessage;
+        Action::all().into_iter().filter(|a| here(a) && words_match(&self.query, &a.label())).collect()
     }
 
     fn closed_matches(&self) -> Vec<usize> {
@@ -614,6 +639,7 @@ impl Palette {
                 self.group_items().get(self.selected).map(|g| Pick::Group(id.clone(), g.clone()))
             }
             PaletteMode::Answer { session, .. } => Some(Pick::Answer(session.clone(), self.query.clone())),
+            PaletteMode::TakeMessage(w) => Some(Pick::TakeMessage(w.session.clone(), w.id)),
         }
     }
 
@@ -625,6 +651,7 @@ impl Palette {
             | PaletteMode::NewTask { .. }
             | PaletteMode::HostTask { host: Some(_), .. }
             | PaletteMode::Message
+            | PaletteMode::TakeMessage(_)
             | PaletteMode::Answer { .. } => 0,
             PaletteMode::Closed(_)
             | PaletteMode::Tasks(_)
@@ -719,6 +746,18 @@ impl Palette {
             PaletteMode::Answer { question, .. } => {
                 vec![(format!("asks: {question} · Enter answers it"), String::new(), false)]
             }
+            PaletteMode::TakeMessage(w) => {
+                let last = if w.asks {
+                    haetty_cc::msg::asks_now(&w.program)
+                } else {
+                    "Enter pastes it, without Enter · Esc leaves it waiting".to_string()
+                };
+                let mut v = vec![(w.head.clone(), String::new(), false)];
+                v.extend(w.lines.iter().map(|l| (format!("  {l}"), String::new(), false)));
+                v.truncate(rows.saturating_sub(3).max(1));
+                v.push((last, String::new(), false));
+                v
+            }
             PaletteMode::Note { step: 0, about, .. } => vec![
                 (about.clone(), String::new(), false),
                 ("Enter: its group · Esc: nothing is kept".to_string(), String::new(), false),
@@ -757,6 +796,7 @@ impl Palette {
             PaletteMode::HostTask { .. } => "Task title: ",
             PaletteMode::Message => "To the worker: ",
             PaletteMode::Answer { .. } => "Answer: ",
+            PaletteMode::TakeMessage(_) => "Waiting message ",
             PaletteMode::Note { step: 0, .. } => "Correction: ",
             PaletteMode::Note { .. } => "Group: ",
             PaletteMode::Group { .. } => "Move to group: ",
@@ -1811,9 +1851,45 @@ mod tests {
     }
 
     #[test]
+    fn the_frame_of_a_waiting_message_shows_it_keeps_no_typed_text_and_says_when_nothing_is_pasted() {
+        let w = Waiting {
+            session: "s4".into(),
+            id: 7,
+            program: "agy".into(),
+            asks: false,
+            head: "from t3 · 12 B · mode not known".into(),
+            lines: vec!["one".into(), "two".into()],
+        };
+        let text = |w: &Waiting, rows: usize| {
+            let t = haetty_core::theme::Theme::default();
+            let g = Greys::new(t.foreground, t.background, &t.palette);
+            let mut grid = vec![vec![blank(g.normal, g.bg); 80]; rows];
+            let mut p = Palette::take_message(w.clone());
+            p.typed("y");
+            p.move_by(1);
+            assert_eq!((p.query.as_str(), p.selected), ("", 0));
+            assert_eq!(p.current(), Some(Pick::TakeMessage("s4".into(), 7)));
+            p.draw(&mut grid, 0, &Keymap::default(), g).unwrap();
+            let line = |r: &Vec<Cell>| r.iter().map(|c| c.text.as_str()).collect::<String>().trim().to_string();
+            grid.iter().map(line).filter(|l| !l.is_empty()).collect::<Vec<_>>()
+        };
+        let paste = "Enter pastes it, without Enter · Esc leaves it waiting";
+        assert_eq!(text(&w, 10), ["Waiting message", w.head.as_str(), "one", "two", paste]);
+        assert_eq!(text(&w, 4), ["Waiting message", w.head.as_str(), paste], "the last line stays on a low screen");
+        let asks = Waiting { asks: true, ..w };
+        assert_eq!(text(&asks, 10).last().unwrap(), "agy asks a question; nothing is pasted now");
+    }
+
+    #[test]
     fn palette_filters_and_wraps() {
         let mut p = Palette::default();
+        assert_eq!(p.matches().len(), Action::all().len() - 1);
+        assert!(!p.matches().contains(&Action::TakeMessage), "only in a tab where a message waits for the person");
+        p.takes = true;
         assert_eq!(p.matches().len(), Action::all().len());
+        p.query = "waiting message".into();
+        assert_eq!(p.current(), Some(Pick::Action(Action::TakeMessage)));
+        p.takes = false;
         p.query = "tab go 3".into();
         assert_eq!(p.matches(), vec![Action::GotoTab(3)]);
         p.query = "message".into();

@@ -702,6 +702,7 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
         ui::Palette::message_hosts(vec![("pauli".into(), "both".into()), ("dirac".into(), "receive".into())], true);
     let s = screen(COLS, ROWS, &["> ", ""], Some((2, 0)));
     out.push(("palette-message-hosts", Compose { palette: Some((&hosts, &keys)), ..compose(&s) }.build(), None, None));
+    out.extend(agent_message_scenes(&keys));
     let mut note =
         ui::Palette::note("rejected · src/parser.rs:12-18 is attached".into(), vec!["names".into(), "stable".into()]);
     note.query = "the loop bound again".into();
@@ -1518,6 +1519,35 @@ fn render_pictures(
     cv
 }
 
+fn agent_message_scenes(
+    keys: &crate::keymap::Keymap,
+) -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str>)> {
+    use haetty_proto::wire::{MessageMarks, ProgramKind, ProgramState};
+    let t = theme();
+    let g = Greys::new(t.foreground, t.background, &t.palette);
+    let waits = ProgramState::Waiting;
+    let tabs = [shell_tab(), TabView { mail: true, ..program_tab(ProgramKind::Agy, waits) }];
+    let marks = MessageMarks { queued: 1, receive: true, asking: false, last_from: "t3".into() };
+    let line = crate::sidebar::inbox(&marks);
+    let lead = ("agy · waits · 5s", waits.attention());
+    let (cols, side, area) = (90u16, 34usize, ROWS as usize - 1);
+    let bar = ui::tab_bar(&ui::Bar::auto(&tabs, 1, cols as usize), cols as usize, g);
+    let panel = program_panel(g, side, area, lead, line.as_deref());
+    let s = screen(cols - side as u16, area as u16, &["> ", ""], Some((2, 0)));
+    let waiting = Compose { cols, tab_bar: Some(bar), panel: Some(panel), ..compose(&s, &t.palette) }.build();
+    let frame = ui::Palette::take_message(ui::Waiting {
+        session: "s2".into(),
+        id: 7,
+        program: "agy".into(),
+        asks: false,
+        head: "from t3 · 512 B · mode not known".into(),
+        lines: vec!["Please look at src/parser.rs again:".into(), "the loop bound is off by one.".into()],
+    });
+    let s = screen(cols, ROWS, &["> ", ""], Some((2, 0)));
+    let take = Compose { cols, palette: Some((&frame, keys)), ..compose(&s, &t.palette) }.build();
+    vec![("agent-message-waiting", waiting, None, None), ("palette-take-message", take, None, None)]
+}
+
 fn os() -> &'static str {
     std::env::consts::OS
 }
@@ -2101,15 +2131,13 @@ fn program_tab(program: haetty_proto::wire::ProgramKind, state: haetty_proto::wi
     TabView { name: "~/src/app", attention: state.attention(), program: Some(program.short()), ..shell_tab() }
 }
 
-fn programs_parts(
-    t: &Theme,
+fn program_panel(
     g: Greys,
-    cols: u16,
-    rows: u16,
-    tabs: &[TabView],
+    cols: usize,
+    area: usize,
     lead: (&str, Attention),
-) -> (Vec<Cell>, Vec<Vec<Cell>>, Snapshot) {
-    let bar = ui::tab_bar(&ui::Bar::auto(tabs, 0, cols as usize), cols as usize, g);
+    messages: Option<&str>,
+) -> Vec<Vec<Cell>> {
     let m = crate::sidebar::Model {
         claude: None,
         folder: "~/src/app".into(),
@@ -2137,11 +2165,24 @@ fn programs_parts(
             header: lead.0,
             attention: lead.1,
             fields: crate::sidebar::ProgramFields::default(),
+            messages,
         }),
         processes: None,
     };
+    crate::sidebar::draw(&m, cols, area, g).0
+}
+
+fn programs_parts(
+    t: &Theme,
+    g: Greys,
+    cols: u16,
+    rows: u16,
+    tabs: &[TabView],
+    lead: (&str, Attention),
+) -> (Vec<Cell>, Vec<Vec<Cell>>, Snapshot) {
+    let bar = ui::tab_bar(&ui::Bar::auto(tabs, 0, cols as usize), cols as usize, g);
     let area = rows as usize - 1;
-    let panel = crate::sidebar::draw(&m, PANEL_COLS, area, g).0;
+    let panel = program_panel(g, PANEL_COLS, area, lead, None);
     let lines = ["$ codex", "", "> add a --json flag to the report command", "", "* Editing src/report.rs"];
     let s = screen_in(t, cols - PANEL_COLS as u16, area as u16, &lines, None);
     (bar, panel, s)
@@ -2378,6 +2419,7 @@ fn program_case_canvas(
             header: case.lead,
             attention: Attention::None,
             fields: case.fields,
+            messages: None,
         }),
         processes: None,
     };
@@ -2456,6 +2498,7 @@ fn window_canvas(painter: &mut Painter, t: &Theme, style: crate::config::Program
                 commands: &commands,
                 files: &files,
             },
+            messages: None,
         }),
         processes: None,
     };
