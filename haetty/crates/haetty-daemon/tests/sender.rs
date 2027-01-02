@@ -213,7 +213,11 @@ fn a_program_in_a_tab_cannot_take_a_message_for_the_person() {
     assert!(said.contains(&format!("comes from session {to}")) && said.contains("haetty window"), "{said}");
     assert_eq!(b.all()[0].state, MessageState::Queued);
     let e = b.gui.take_message(&to, id).unwrap().unwrap_err();
-    assert!(!e.contains("comes from"), "a connection from outside gets as far as the tab's own state: {e}");
+    assert!(
+        e == format!("agy does not run in session {to} any more; nothing was pasted")
+            || e == format!("no program that takes messages runs in session {to} now"),
+        "haetty itself outside the tabs gets as far as the tab's own state: {e}"
+    );
     b.done();
 }
 

@@ -372,6 +372,11 @@ is built.
 - A window started by typing `haetty` in a tab of the same daemon counts as coming from that tab: it cannot take messages
   and says why. Its other functions are as before.
 - The sidebar's line does not show the check.
+- A window whose version folder was deleted while it runs cannot take messages: its file can no longer be told to be
+  haetty's. It is refused, not let through. An update's cleanup leaves folders in use, so this needs a deletion by hand.
+
+**Not tested:** `TakeMessage` from a process whose program file was replaced or deleted while it runs, and from a real
+window right after a real update. The path rules have unit tests (`peer.rs`, `product::live_path`).
 
 **Left:** Windows (`GetNamedPipeClientProcessId`): `Local::peer_pid` in `transport.rs`, `sys::parent` in `procs.rs` and
 `sys::exe` beside it, and `peer::CHECKED` are the places. A Windows process keeps the id of a parent that has ended, and
