@@ -1403,7 +1403,11 @@ it, one message per turn. Run them in a tab (Claude Code runs them with its Bash
 
 - `haetty send SESSION|TASK "text"` (or `--file FILE`): queues the message; the receiver sees a header with who sent it
   and how to answer (`haetty send <sender> "..."`). `haetty send --list [--json]` lists what waits, `haetty send
-  --cancel ID` withdraws one. A message to a tab that waits in `haetty ask` is its answer instead.
+  --cancel ID` withdraws one. A message to a tab that waits in `haetty ask` is its answer instead. Any other tab
+  without Claude Code (a shell, agy, OpenCode, Codex) refuses the message at once, with the reason and exit 1. The list
+  says for each waiting message why it was not delivered yet (`reason` in `--json`). In a shell tab, Claude Code counts as
+  gone from the end of one session to the first report of the next (`/clear` too); a message sent in that moment is
+  refused, so send it again.
 - `haetty ask "question" [--to SESSION|TASK] [--timeout S]`: the question goes to the session that made this worker
   (`haetty task new`, `haetty handoff`), or `--to`, or only to you; the command waits and prints the answer (exit 0;
   124 after `--timeout`, 110 s by default so it ends before Claude Code's 120 s Bash limit; 1 when withdrawn). The sidebar's Workers shows `? t3 … · asks` and the question's first

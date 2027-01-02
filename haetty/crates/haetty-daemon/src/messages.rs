@@ -107,6 +107,10 @@ impl Book {
         self.list.iter().find(|e| open_ask(&e.m) && e.m.from.as_deref() == Some(sid)).map(|e| e.m.id)
     }
 
+    pub fn answers(&self, to: &str, host: Option<&str>) -> Option<u64> {
+        self.open_ask_of(to).filter(|ask| self.get(*ask).is_some_and(|a| route(a) == host))
+    }
+
     pub fn add(&mut self, n: New, asker: Option<u64>, now_ms: u64) -> Result<Added, String> {
         if n.ask {
             let from = n.from.as_deref().ok_or("an ask needs the asking session")?;
@@ -118,11 +122,8 @@ impl Book {
         }
         self.next += 1;
         let id = self.next;
-        let incoming_route = n.remote.as_ref().map(|r| r.host.clone());
         let ask_answered = match (&n.to, n.ask) {
-            (Some(to), false) => {
-                self.open_ask_of(to).filter(|ask| self.get(*ask).is_some_and(|a| route(a) == incoming_route.as_deref()))
-            }
+            (Some(to), false) => self.answers(to, n.remote.as_ref().map(|r| r.host.as_str())),
             _ => None,
         };
         let mut m = WireMessage {

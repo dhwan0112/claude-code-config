@@ -1,4 +1,4 @@
-use haetty_proto::wire::{ClaudeInfo, WireMessage};
+use haetty_proto::wire::{ClaudeInfo, ProgramKind, SessionInfo, SessionState, WireMessage};
 
 use crate::orch::{self, Hold};
 
@@ -260,6 +260,50 @@ pub fn handoff_prompt(task: &str, parent: &str, file: &str, summary: &str) -> St
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NoClaude {
+    Program(ProgramKind),
+    Unconnected,
+    Nothing,
+}
+
+const CLAUDE_ONLY: &str = "haetty delivers messages to Claude Code tabs only";
+const UNCONNECTED: &str = "runs Claude Code without haetty's integration; no message can be delivered there";
+const NOTHING_IN: &str = "no Claude Code runs in session";
+
+impl NoClaude {
+    pub fn refusal(self, sid: &str) -> String {
+        match self {
+            NoClaude::Program(p) => format!("session {sid} runs {}; {CLAUDE_ONLY}", p.name()),
+            NoClaude::Unconnected => format!("session {sid} {UNCONNECTED}"),
+            NoClaude::Nothing => format!("{NOTHING_IN} {sid} now"),
+        }
+    }
+
+    pub fn is_refusal(text: &str) -> bool {
+        text.ends_with(CLAUDE_ONLY) || text.ends_with(UNCONNECTED) || text.starts_with(NOTHING_IN)
+    }
+}
+
+pub fn waits(to: &SessionInfo, claude: Option<&ClaudeInfo>) -> String {
+    match &to.state {
+        SessionState::Held => return "the worker there has not been started".into(),
+        SessionState::Exited { .. } => return "no Claude Code runs there".into(),
+        SessionState::Running => {}
+    }
+    let text = match orch::ready(claude) {
+        Err(Hold::Unknown) => match to.program_mark {
+            Some(m) => return format!("no Claude Code runs there, {} does", m.program.name()),
+            None => "no Claude Code runs there",
+        },
+        Err(Hold::Asking) => "it asks a permission question, or asked one in this turn",
+        Err(Hold::Busy) => "it is in a turn",
+        Err(Hold::NoTurnYet) => "no turn has ended there yet",
+        Ok(()) => "it waits for the last message's turn or for text typed there",
+    };
+    text.into()
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Wait {
     Claude(Hold),
     Delivering,
@@ -333,6 +377,46 @@ mod tests {
             delivery_text(&m(None, "", false, "a\u{1b}[2~b\u{7}\r\nc")),
             "[haetty: message 7 from the person]\na[2~b\nc"
         );
+    }
+
+    #[test]
+    fn a_tab_without_claude_code_refuses_in_one_wording_that_is_known_again() {
+        let says = |w: NoClaude| w.refusal("s4");
+        assert_eq!(
+            says(NoClaude::Program(ProgramKind::Agy)),
+            "session s4 runs agy; haetty delivers messages to Claude Code tabs only"
+        );
+        assert_eq!(says(NoClaude::Nothing), "no Claude Code runs in session s4 now");
+        assert!(says(NoClaude::Unconnected).contains("without haetty's integration"));
+        for w in [NoClaude::Program(ProgramKind::Codex), NoClaude::Unconnected, NoClaude::Nothing] {
+            assert!(NoClaude::is_refusal(&says(w)), "{w:?}");
+        }
+        assert!(!NoClaude::is_refusal("session s4 does not receive messages"));
+        assert!(!NoClaude::is_refusal("session s4 already waits for an answer"));
+    }
+
+    #[test]
+    fn a_waiting_message_has_a_reason_for_each_state_of_its_receiver() {
+        use haetty_proto::wire::{ProgramMark, ProgramSource, ProgramState};
+        let mut to = SessionInfo::reduced("s4".into());
+        let none = || ClaudeInfo::default();
+        assert_eq!(waits(&to, None), "no Claude Code runs there");
+        assert_eq!(waits(&to, Some(&none())), "no turn has ended there yet");
+        assert_eq!(waits(&to, Some(&ClaudeInfo { busy: true, ..none() })), "it is in a turn");
+        assert!(waits(&to, Some(&ClaudeInfo { asking: true, busy: true, ..none() })).contains("permission question"));
+        let ready = ClaudeInfo { turns: 1, ..none() };
+        assert!(waits(&to, Some(&ready)).contains("text typed there"));
+        to.program_mark = Some(ProgramMark {
+            program: ProgramKind::Agy,
+            state: ProgramState::Working,
+            source: ProgramSource::Hooks,
+            since_ms: 1,
+        });
+        assert_eq!(waits(&to, None), "no Claude Code runs there, agy does");
+        to.state = SessionState::Held;
+        assert!(waits(&to, None).contains("has not been started"));
+        to.state = SessionState::Exited { code: Some(0) };
+        assert_eq!(waits(&to, Some(&ready)), "no Claude Code runs there");
     }
 
     #[test]

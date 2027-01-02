@@ -426,6 +426,78 @@ fn the_command_line_sends_and_asks_across_machines_and_says_why_it_failed() {
     haetty_testkit::remove_dir_all(&dir);
 }
 
+#[test]
+fn the_command_line_says_at_once_that_no_claude_code_is_there_and_why_a_message_waits() {
+    let dir = haetty_testkit::run_dir("messages-refused");
+    let ep = common::endpoint(&dir, "messages-refused");
+    let _d = haetty_daemon::spawn(Config {
+        endpoint: ep.clone(),
+        state_dir: dir.join("state"),
+        run_dir: dir.join("rt"),
+        idle_exit: None,
+        health_every: haetty_daemon::HEALTH_EVERY,
+    });
+    let client = haetty_testkit::wait_for("the daemon", Duration::from_secs(30), || {
+        Client::connect(&ep, Role::Control, "messages-refused-test").ok()
+    });
+    let a = fake(&client, &dir, "a");
+    let (program, args) = haetty_testkit::platform::shell(haetty_testkit::platform::os("sleep 60", "Start-Sleep 60"));
+    let shell = client
+        .create(CreateSpec {
+            program,
+            args,
+            cwd: None,
+            env: vec![],
+            size: Grid { cols: 60, rows: 10, cell_width: 9, cell_height: 18 },
+            scrollback_limit: 10_000,
+            default_fg: [200, 200, 200],
+            default_bg: [20, 20, 20],
+            palette: vec![],
+            cursor_color: None,
+            claude_integration: false,
+            shell_integration: false,
+            ide_integration: false,
+            program_status: false,
+            engine: String::new(),
+        })
+        .unwrap();
+    let run = |args: &[&str], coordinator: Option<&str>| {
+        let mut c = Command::new(common::bin());
+        c.args(args);
+        in_tab(&mut c, &ep, &dir, Some(&a.id));
+        if let Some(s) = coordinator {
+            c.env("HAETTY_COORDINATOR", s);
+        }
+        ran(&mut c)
+    };
+    let none = format!("no Claude Code runs in session {shell} now");
+    let (code, _, err) = run(&["send", &shell, "hi"], None);
+    assert_eq!((code, err), (Some(1), format!("haetty send: {none}")));
+    let (code, _, err) = run(&["ask", "--to", &shell, "--timeout", "30", "Which?"], None);
+    assert_eq!((code, err), (Some(1), format!("haetty ask: {none}")), "a named tab is not routed around");
+    let (code, _, err) = run(&["ask", "--timeout", "2", "Which?"], Some(&shell));
+    assert_eq!(code, Some(124), "{err}");
+    assert!(err.contains(&format!("{none}; asking the person here instead")), "{err}");
+    assert!(err.contains("no answer within 2 s"), "{err}");
+
+    let (code, out, _) = run(&["send", &a.id, "later"], None);
+    assert_eq!(code, Some(0), "{out}");
+    let listed = |want: &str| {
+        let (_, out, _) = run(&["send", "--list"], None);
+        assert!(out.contains(": later\n") && out.contains(&format!("  not delivered yet: {want}")), "{want}: {out}");
+        let (_, out, _) = run(&["send", "--list", "--json"], None);
+        assert!(out.contains(r#""reason":""#) && out.contains(want), "{want}: {out}");
+    };
+    listed("no turn has ended there yet");
+    hook(&ep, &a.id, "UserPromptSubmit", &format!(r#"{{"session_id":"c-{}"}}"#, a.id));
+    claude_until(&a.s, |i| i.busy);
+    listed("it is in a turn");
+    hook(&ep, &a.id, "PermissionRequest", &format!(r#"{{"session_id":"c-{}","tool_name":"Bash"}}"#, a.id));
+    claude_until(&a.s, |i| i.asking);
+    listed("it asks a permission question, or asked one in this turn");
+    haetty_testkit::remove_dir_all(&dir);
+}
+
 fn in_tab(c: &mut Command, ep: &Endpoint, dir: &Path, session: Option<&str>) {
     c.env("HAETTY_INSTANCE", "dev")
         .env("HAETTY_SOCKET", &ep.0)

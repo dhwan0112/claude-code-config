@@ -295,7 +295,7 @@ tool give the same objects:
 `seq`. `fields` are strings. Kinds of a tab's lines include `observe` (`on` 1 or 0), `session_created`, `session_exited`,
 `session_closed`, `claude_started`, `claude_ended`, `attention` (the mark and the hook event that set it),
 `correction`, `lesson_caught`, `ide_proposal`, `ide_answer`, `message_sent`, `message_queued`, `message_delivered`,
-`message_answered`, `message_cancelled`, `messages_receive`, `slow_input`, `latency`, `error`. Daemon-wide lines
+`message_answered`, `message_cancelled`, `message_refused`, `messages_receive`, `slow_input`, `latency`, `error`. Daemon-wide lines
 (start, stop, health) are not shown to observers, and nothing from before a tab's consent or after it was withdrawn.
 
 ## Tools that only take HTTPS: what a bridge needs

@@ -241,6 +241,7 @@ The daemon's messages between sessions (stage PT, DESIGN.md §8.6): the queue, a
 - `KEEP_FINISHED` (200): finished messages kept for `GetMessages`; the oldest go first.
 - `asker` is the client whose `haetty ask` waits: the ask is withdrawn when it goes (`asks_of_client`).
 - `Book::add` records a message. A message to a session whose ask is open (`open_ask_of`) answers that ask instead of waiting for delivery (`Added::Answered`, carrying that ask's id).
+- `answers` is the open ask of a session that a message by this route (a host, or none for this machine) would answer. `Daemon::claude_there` (stage AM1) refuses every other new message to a session without Claude Code before it is stored, and logs `message_refused` (`from`, `kind`, `bytes`, `why`); a held session takes it. A message from a host is judged after the pair, the size and the depth and before the hour's count. Between the `SessionEnd` and the next report of a shell tab's Claude Code (`/clear` among them) the tab counts as one without it.
 - `next_for` is the next message waiting for the session's turn to end; `queue_of` and `waiting_for` list ids (`waiting_for` includes the open ask).
 - `cancel` withdraws a message not delivered yet, or an open ask, and returns the message as it was.
 - `list` gives messages to or from a session, or all.

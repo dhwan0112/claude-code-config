@@ -1209,6 +1209,10 @@ impl Daemon {
             if !self.sessions.get(to).is_some_and(|s| s.receive) {
                 return Err(format!("session {to} does not receive messages"));
             }
+            if n.ask || self.book.answers(to, None).is_none() {
+                let kind = if n.ask { "ask" } else { "message" };
+                self.claude_there(to, n.from.as_deref().unwrap_or("person"), kind, n.text.len())?;
+            }
         }
         let (from, to, ask, bytes) = (n.from.clone(), n.to.clone(), n.ask, n.text.len().to_string());
         n.depth =
@@ -1246,6 +1250,32 @@ impl Daemon {
             self.deliver(&t);
         }
         Ok(id)
+    }
+
+    fn no_claude(&self, sid: &str) -> Option<haetty_cc::msg::NoClaude> {
+        use haetty_cc::msg::NoClaude;
+        let s = self.sessions.get(sid)?;
+        if s.held.is_some() {
+            return None;
+        }
+        if matches!(s.info.state, SessionState::Exited { .. }) {
+            return Some(NoClaude::Nothing);
+        }
+        if s.claude.is_some() {
+            return None;
+        }
+        Some(match s.info.program_mark {
+            Some(m) => NoClaude::Program(m.program),
+            None if settings::is_claude(&s.info.program) => NoClaude::Unconnected,
+            None => NoClaude::Nothing,
+        })
+    }
+
+    fn claude_there(&mut self, to: &str, from: &str, kind: &str, bytes: usize) -> Result<(), String> {
+        let Some(why) = self.no_claude(to) else { return Ok(()) };
+        let bytes = bytes.to_string();
+        self.event("message_refused", to, &[("from", from), ("kind", kind), ("bytes", &bytes), ("why", "no_claude")]);
+        Err(why.refusal(to))
     }
 
     fn policy_of(&self, host: &str) -> HostPolicy {
@@ -1424,6 +1454,11 @@ impl Daemon {
         self.remote_refusal(host, &to).map_err(|(_, why)| why)?;
         let text = haetty_cc::msg::remote_text(&text)?;
         let depth = haetty_cc::msg::arrival_depth(depth)?;
+        let tab = if haetty_cc::msg::usable_tab(&tab) { tab } else { String::new() };
+        let label = haetty_cc::msg::remote_label(host, &tab);
+        if self.book.answers(&to, Some(host)).is_none() {
+            self.claude_there(&to, &label, "remote", text.len())?;
+        }
         if let Err(wait_ms) =
             self.hourly.entry(host.to_string()).or_default().admit(now_ms(), haetty_cc::msg::REMOTE_PER_HOUR)
         {
@@ -1434,8 +1469,6 @@ impl Daemon {
             ));
         }
         messages::save_hours(&self.hours_path, &self.hourly);
-        let tab = if haetty_cc::msg::usable_tab(&tab) { tab } else { String::new() };
-        let label = haetty_cc::msg::remote_label(host, &tab);
         let bytes = text.len();
         let mark = haetty_proto::wire::RemoteMark { host: host.to_string(), tab, out: false, note: String::new() };
         let n = messages::New {

@@ -276,9 +276,7 @@ mod tests {
         ep
     }
 
-    fn session(c: &Client) -> String {
-        let (program, args) =
-            haetty_testkit::platform::shell(haetty_testkit::platform::os("sleep 30", "Start-Sleep 30"));
+    fn tab(c: &Client, program: String, args: Vec<String>, claude: bool) -> String {
         c.create(haetty_proto::wire::CreateSpec {
             program,
             args,
@@ -290,13 +288,39 @@ mod tests {
             default_bg: [20, 20, 20],
             palette: vec![],
             cursor_color: None,
-            claude_integration: false,
+            claude_integration: claude,
             shell_integration: false,
             ide_integration: false,
             program_status: false,
             engine: String::new(),
         })
         .unwrap()
+    }
+
+    fn session(c: &Client) -> String {
+        let (program, args) =
+            haetty_testkit::platform::shell(haetty_testkit::platform::os("sleep 30", "Start-Sleep 30"));
+        tab(c, program, args, false)
+    }
+
+    fn claude_session(c: &Client, dir: &std::path::Path) -> String {
+        let bin = dir.join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        #[cfg(unix)]
+        let exe = {
+            let exe = bin.join("claude");
+            haetty_testkit::executable_script(&exe, "#!/bin/sh\nexec sleep 30\n");
+            exe
+        };
+        #[cfg(windows)]
+        let exe = {
+            let exe = bin.join("claude.exe");
+            if !exe.is_file() {
+                haetty_testkit::fake::named(&exe, "Start-Sleep 30\n");
+            }
+            exe
+        };
+        tab(c, exe.to_string_lossy().into_owned(), vec![], true)
     }
 
     fn until(what: &str, ok: impl Fn() -> bool) {
@@ -340,7 +364,7 @@ mod tests {
         let a = Client::connect(&near, Role::Control, "cli").unwrap();
         let link = Arc::new(Client::connect(&far, Role::Control, "gui").unwrap());
         let b = Client::connect(&far, Role::Control, "cli").unwrap();
-        let (sa, sb) = (session(&a), session(&b));
+        let (sa, sb) = (claude_session(&a, &dir), claude_session(&b, &dir));
         let none = a.send_remote(Some(&sa), "t1", &sb, "pauli", false, "too early").unwrap().unwrap_err();
         assert_eq!(none, "pauli: not connected (no window holds its link)");
 
@@ -371,6 +395,16 @@ mod tests {
                 m.id == e
                     && m.state == MessageState::Cancelled
                     && m.remote.as_ref().is_some_and(|r| r.note.starts_with("pauli: "))
+            })
+        });
+        let shell = session(&b);
+        let refused = a.send_remote(Some(&sa), "t1", &shell, "pauli", false, "x").unwrap().unwrap();
+        let want = format!("pauli: refused: no Claude Code runs in session {shell} now");
+        until("the far tab's refusal", || {
+            a.messages(None).unwrap().iter().any(|m| {
+                m.id == refused
+                    && m.state == MessageState::Cancelled
+                    && m.remote.as_ref().is_some_and(|r| r.note == want)
             })
         });
         drop(relay);

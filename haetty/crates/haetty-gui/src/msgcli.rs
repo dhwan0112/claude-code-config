@@ -218,7 +218,9 @@ fn send_inner(cmd: &Send) -> Result<String, String> {
                 .iter()
                 .filter(|m| m.state == MessageState::Queued || (m.ask && m.state == MessageState::Delivered))
                 .collect();
-            Ok(if *json { list_json(&waiting) } else { list_text(&waiting) })
+            let list = c.list_sessions().map_err(r)?;
+            let rows: Vec<Row> = waiting.into_iter().map(|m| (m, reason(&c, m, &list))).collect();
+            Ok(if *json { list_json(&rows) } else { list_text(&rows) })
         }
         Send::Text { to, text, file, wait } => {
             let text = match (text, file) {
@@ -350,34 +352,51 @@ fn who(s: &Option<String>) -> String {
     s.clone().unwrap_or_else(|| "person".into())
 }
 
-fn list_text(v: &[&WireMessage]) -> String {
+type Row<'a> = (&'a WireMessage, Option<String>);
+
+fn reason(c: &Client, m: &WireMessage, list: &[SessionInfo]) -> Option<String> {
+    if m.state != MessageState::Queued || m.remote.as_ref().is_some_and(|r| r.out) {
+        return None;
+    }
+    let to = list.iter().find(|s| Some(&s.id) == m.to.as_ref())?;
+    let claude = match c.claude_state(&to.id) {
+        Ok(i) => Some(i),
+        Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => None,
+        Err(_) => return None,
+    };
+    Some(msg::waits(to, claude.as_ref()))
+}
+
+fn list_text(v: &[Row]) -> String {
     if v.is_empty() {
         return "no messages waiting".into();
     }
     v.iter()
-        .map(|m| {
+        .map(|(m, why)| {
             let kind = if m.ask { "ask" } else { "message" };
             let state = if m.state == MessageState::Queued { "queued" } else { "asked" };
-            format!("{} {kind} {state} {} → {}: {}", m.id, who(&m.from), who(&m.to), msg::first_line(&m.text.0))
+            let why = why.as_ref().map(|w| format!("\n  not delivered yet: {w}")).unwrap_or_default();
+            format!("{} {kind} {state} {} → {}: {}{why}", m.id, who(&m.from), who(&m.to), msg::first_line(&m.text.0))
         })
         .collect::<Vec<_>>()
         .join("\n")
 }
 
-fn list_json(v: &[&WireMessage]) -> String {
+fn list_json(v: &[Row]) -> String {
     let items: Vec<String> = v
         .iter()
-        .map(|m| {
+        .map(|(m, why)| {
             let opt = |s: &Option<String>| s.as_deref().map_or("null".to_string(), json_str);
             format!(
-                r#"{{"id":{},"kind":{},"state":{},"from":{},"from_name":{},"to":{},"first_line":{}}}"#,
+                r#"{{"id":{},"kind":{},"state":{},"from":{},"from_name":{},"to":{},"first_line":{},"reason":{}}}"#,
                 m.id,
                 json_str(if m.ask { "ask" } else { "message" }),
                 json_str(if m.state == MessageState::Queued { "queued" } else { "asked" }),
                 opt(&m.from),
                 json_str(&m.from_name),
                 opt(&m.to),
-                json_str(&msg::first_line(&m.text.0))
+                json_str(&msg::first_line(&m.text.0)),
+                opt(why)
             )
         })
         .collect();
@@ -424,11 +443,21 @@ pub fn ask(a: &Ask) -> (String, i32) {
     }
     let id = match sent {
         Some(id) => id,
-        None => match c.send_message(Some(&me), &name, to.as_deref(), true, &a.question) {
-            Ok(Ok(id)) => id,
-            Ok(Err(e)) => return fail(e),
-            Err(e) => return fail(e.to_string()),
-        },
+        None => {
+            let put = |to: Option<&str>| c.send_message(Some(&me), &name, to, true, &a.question);
+            let first = match put(to.as_deref()) {
+                Ok(Err(e)) if from_env && msg::NoClaude::is_refusal(&e) => {
+                    eprintln!("haetty ask: {e}; asking the person here instead");
+                    put(None)
+                }
+                r => r,
+            };
+            match first {
+                Ok(Ok(id)) => id,
+                Ok(Err(e)) => return fail(e),
+                Err(e) => return fail(e.to_string()),
+            }
+        }
     };
     let end = Instant::now() + Duration::from_secs(a.timeout);
     loop {

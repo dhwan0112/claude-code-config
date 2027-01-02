@@ -241,7 +241,10 @@ delivers text to a session, within §8.4.
 - **The queue is the daemon's** (`haetty-daemon/src/messages.rs`, protocol 22): `SendMessage`, `CancelMessage`,
   `SetReceive` (Control only), `GetMessages` (read-only, on `GetClaude`'s line: Control always, Observe only for an
   observable session). Texts stay in the daemon's memory; the event log gets `message_sent`, `message_queued`,
-  `message_delivered`, `message_answered`, `message_cancelled` and `messages_receive` with ids, sessions and sizes only.
+  `message_delivered`, `message_answered`, `message_cancelled`, `message_refused` and `messages_receive` with ids, sessions and
+  sizes only.
+- **Only tabs with Claude Code take a new message** (stage AM1, design/32): any other tab refuses it before it is
+  stored, unless it answers the tab's open ask. A worker that is held takes it.
 - **Delivery** (`Daemon::deliver`, rule `haetty_cc::msg::deliverable`): one program paste (a header naming the sender
   and how to answer, then the text, control characters dropped) and one Enter, only when §8.4's `ready` holds (a turn
   finished, not busy, no permission question open or answered within the turn) and the daemon's own input hold is

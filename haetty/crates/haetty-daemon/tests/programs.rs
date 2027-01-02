@@ -9,7 +9,8 @@ use haetty_proto::paths::Endpoint;
 #[cfg(unix)]
 use haetty_proto::wire::Attention;
 use haetty_proto::wire::{
-    ClientMsg, CreateSpec, Grid, Origin, ProgramKind, ProgramSource, ProgramState, Secret, SessionInfo, SessionState,
+    ClientMsg, CreateSpec, Grid, MessageState, Origin, ProgramKind, ProgramSource, ProgramState, Secret, SessionInfo,
+    SessionState,
 };
 use haetty_proto::{Client, ObserverClient, Role};
 use haetty_testkit::platform::{os, shell};
@@ -293,7 +294,8 @@ fn a_program_payload_with_permission_mode_leaves_the_bypass_judgement_as_it_was(
     let ep = start_with(&dir, table);
     let gui = Client::connect(&ep, Role::Control, "gui").unwrap();
     let rep = Client::connect(&ep, Role::Report, "hook").unwrap();
-    let id = gui.create(sleeper()).unwrap();
+    let id = gui.create(claude_tab(&dir)).unwrap();
+    report(&rep, &id, "SessionStart", "{}");
     let relay = Client::connect(&ep, Role::Control, "relay").unwrap();
     relay.relay("kramers", true).unwrap();
     assert!(relay.sync(Duration::from_secs(5)));
@@ -358,6 +360,125 @@ fn a_codex_hook_inside_a_claude_tab_neither_lifts_its_bypass_nor_leaves_a_mark()
         assert!(send().unwrap_err().contains("without permission questions"), "{event}");
         assert_eq!(mark_of(&gui, &id), None, "{event}: the Claude tab keeps no program mark");
     }
+    gui.close(&id).unwrap();
+    assert!(gui.sync(Duration::from_secs(5)));
+    haetty_testkit::remove_dir_all(&dir);
+}
+
+fn refusals(dir: &Path) -> Vec<String> {
+    events(dir).lines().filter(|l| l.split('\t').nth(2) == Some("message_refused")).map(String::from).collect()
+}
+
+#[test]
+fn a_message_to_a_tab_without_claude_code_is_refused_and_leaves_nothing_behind() {
+    let dir = tmp("refuse");
+    let table: Table = Arc::new(Mutex::new(HashMap::from([(
+        "kramers".to_string(),
+        HostPolicy { mode: Mode::Receive, bypass: false },
+    )])));
+    let ep = start_with(&dir, table);
+    let gui = Client::connect(&ep, Role::Control, "gui").unwrap();
+    let rep = Client::connect(&ep, Role::Report, "hook").unwrap();
+    let relay = Client::connect(&ep, Role::Control, "relay").unwrap();
+    relay.relay("kramers", true).unwrap();
+    let shell = gui.create(sleeper()).unwrap();
+    let agy = gui.create(sleeper_named(&dir, "agy")).unwrap();
+    report(&rep, &agy, "agy:PreInvocation", "{}");
+    until_mark(&gui, &agy, Some((AGY, ProgramState::Working, HOOKS)));
+    let mut off = claude_tab(&dir);
+    off.program = sleeper_named(&dir, "claude").program;
+    off.args = vec![];
+    off.claude_integration = false;
+    let off = gui.create(off).unwrap();
+    let ended = gui.create(spec("exit 3")).unwrap();
+    haetty_testkit::wait_until("the program to end", Duration::from_secs(20), || {
+        matches!(info(&gui, &ended).state, SessionState::Exited { .. })
+    });
+    let only = "haetty delivers messages to Claude Code tabs only";
+    let cases = [
+        (&shell, format!("no Claude Code runs in session {shell} now")),
+        (&agy, format!("session {agy} runs agy; {only}")),
+        (
+            &off,
+            format!("session {off} runs Claude Code without haetty's integration; no message can be delivered there"),
+        ),
+        (&ended, format!("no Claude Code runs in session {ended} now")),
+    ];
+    for (to, want) in &cases {
+        let said = gui.send_message(None, "", Some(to), false, "secret words").unwrap().unwrap_err();
+        assert_eq!(&said, want);
+        let said = gui.send_message(Some(&shell), "", Some(to), true, "secret words").unwrap().unwrap_err();
+        assert_eq!(&said, want, "an ask");
+        let said = relay.relay_in("kramers", "t3", to, false, 1, "secret words").unwrap().unwrap_err();
+        assert_eq!(&said, want, "another machine");
+        assert_eq!(info(&gui, to).messages.queued, 0);
+    }
+    assert!(gui.messages(None).unwrap().is_empty(), "nothing was stored");
+    assert!(!info(&gui, &shell).messages.asking, "the refused ask is not open");
+    let lines = refusals(&dir);
+    assert_eq!(lines.len(), 12, "one line for each: {lines:?}");
+    assert!(lines.iter().all(|l| l.contains("no_claude") && l.contains("12")), "{lines:?}");
+    assert!(!events(&dir).contains("secret"), "the log never holds the text");
+    assert!(!events(&dir).contains("message_queued"));
+    for id in [shell, agy, off, ended] {
+        gui.close(&id).unwrap();
+    }
+    assert!(gui.sync(Duration::from_secs(5)));
+    haetty_testkit::remove_dir_all(&dir);
+}
+
+#[test]
+fn an_answer_a_first_turn_and_a_held_worker_are_not_refused() {
+    let dir = tmp("refuse-not");
+    let ep = start(&dir);
+    let gui = Client::connect(&ep, Role::Control, "gui").unwrap();
+    let rep = Client::connect(&ep, Role::Report, "hook").unwrap();
+    let asker = gui.create(sleeper()).unwrap();
+    let ask = gui.send_message(Some(&asker), "", None, true, "which?").unwrap().unwrap();
+    let other = gui.create(sleeper()).unwrap();
+    let e = gui.send_message(Some(&other), "", Some(&asker), true, "a question is no answer").unwrap();
+    assert!(e.unwrap_err().starts_with("no Claude Code runs"));
+    let answer = gui.send_message(None, "", Some(&asker), false, "this one").unwrap().unwrap();
+    let state = |id: u64| gui.messages(None).unwrap().into_iter().find(|m| m.id == id).unwrap().state;
+    assert_eq!((state(ask), state(answer)), (MessageState::Answered, MessageState::Answered));
+    let late = gui.send_message(None, "", Some(&asker), false, "once more").unwrap();
+    assert!(late.is_err(), "the ask is closed: the tab is a shell again");
+
+    let fresh = gui.create(claude_tab(&dir)).unwrap();
+    report(&rep, &fresh, "SessionStart", "{}");
+    let id = gui.send_message(None, "", Some(&fresh), false, "before the first turn").unwrap().unwrap();
+    assert_eq!(state(id), MessageState::Queued);
+    let held = gui.create_held(sleeper(), "test").unwrap();
+    let id = gui.send_message(None, "", Some(&held), false, "when you start").unwrap().unwrap();
+    assert_eq!(state(id), MessageState::Queued);
+    assert_eq!(refusals(&dir).len(), 2);
+    for id in [asker, other, fresh, held] {
+        gui.close(&id).unwrap();
+    }
+    assert!(gui.sync(Duration::from_secs(5)));
+    haetty_testkit::remove_dir_all(&dir);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_message_queued_before_claude_ends_in_a_shell_tab_stays_and_the_next_is_refused() {
+    let dir = tmp("refuse-ended");
+    let ep = start(&dir);
+    let gui = Client::connect(&ep, Role::Control, "gui").unwrap();
+    let rep = Client::connect(&ep, Role::Report, "hook").unwrap();
+    let id = gui.create(proxy_shell()).unwrap();
+    report(&rep, &id, "UserPromptSubmit", "{}");
+    let first = gui.send_message(None, "", Some(&id), false, "one").unwrap().unwrap();
+    report(&rep, &id, "SessionEnd", "{}");
+    let second = gui.send_message(None, "", Some(&id), false, "two").unwrap().unwrap_err();
+    assert_eq!(second, format!("no Claude Code runs in session {id} now"));
+    let kept = gui.messages(Some(&id)).unwrap();
+    assert_eq!(kept.iter().map(|m| (m.id, m.state)).collect::<Vec<_>>(), [(first, MessageState::Queued)]);
+    report(&rep, &id, "UserPromptSubmit", "{}");
+    report(&rep, &id, "Stop", "{}");
+    haetty_testkit::wait_until("the kept message to arrive at the next Claude Code", Duration::from_secs(20), || {
+        gui.messages(Some(&id)).unwrap().iter().any(|m| m.id == first && m.state == MessageState::Delivered)
+    });
     gui.close(&id).unwrap();
     assert!(gui.sync(Duration::from_secs(5)));
     haetty_testkit::remove_dir_all(&dir);
