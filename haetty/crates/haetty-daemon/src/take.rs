@@ -2,7 +2,9 @@ use haetty_cc::msg;
 use haetty_core::NotPasted;
 use haetty_proto::wire::{DaemonMsg, MessageState, ProgramMark, ProgramState};
 
-use crate::{programs, Daemon, Sess};
+use crate::{peer, programs, Daemon, Sess};
+
+const BY: &str = if peer::CHECKED { "outside_tabs" } else { "unchecked" };
 
 fn taker(s: &Sess) -> Option<ProgramMark> {
     if s.claude.is_some() || s.held.is_some() {
@@ -56,10 +58,10 @@ impl Daemon {
         if from.is_some() {
             let size = msg::size_label(msg::clean(m.text.0.trim_end()).len());
             let who = msg::sender(&m);
-            let fields = [("id", ids.as_str()), ("from", &who), ("size", &size), ("depth", &depth), ("by", "take")];
+            let fields = [("id", ids.as_str()), ("from", &who), ("size", &size), ("depth", &depth), ("by", BY)];
             self.event("message_delivered", sid, &fields);
         } else {
-            self.event("message_delivered", sid, &[("id", &ids), ("by", "take")]);
+            self.event("message_delivered", sid, &[("id", &ids), ("by", BY)]);
         }
         for one in std::iter::once(sid).chain(m.from.as_deref().filter(|f| *f != sid)) {
             self.marks_changed(one);

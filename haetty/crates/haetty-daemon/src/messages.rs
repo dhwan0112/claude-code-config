@@ -1,5 +1,5 @@
 use haetty_cc::msg::Mode;
-use haetty_proto::wire::{MessageMarks, MessageState, RemoteMark, Secret, SessionId, WireMessage};
+use haetty_proto::wire::{MessageMarks, MessageState, RemoteMark, Secret, SenderCheck, SessionId, WireMessage};
 
 const KEEP_FINISHED: usize = 200;
 
@@ -176,6 +176,12 @@ impl Book {
 
     pub fn next_for(&self, sid: &str) -> Option<&WireMessage> {
         self.list.iter().map(|e| &e.m).find(|m| m.state == MessageState::Queued && m.to.as_deref() == Some(sid))
+    }
+
+    pub fn checked(&mut self, id: u64, check: Option<SenderCheck>) {
+        if let Some(e) = self.list.iter_mut().find(|e| e.m.id == id) {
+            e.m.sender_check = check;
+        }
     }
 
     pub fn relayed(&mut self, id: u64, host: &str, result: Result<u64, String>) -> Result<WireMessage, String> {

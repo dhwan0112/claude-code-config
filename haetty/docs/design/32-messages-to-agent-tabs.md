@@ -1,7 +1,7 @@
 # 32. Messages to tabs of other agent programs (stage AM)
 
-**Status: decided 2027-01-02 (§32.10). AM1, the clearer header and AM2 are built; the checked sender is the next stage
-and AM3 is not planned.** The
+**Status: decided 2027-01-02 (§32.10). AM1, the clearer header, AM2 and, on Linux and macOS, the checked sender
+(§32.11) are built; AM3 is not planned.** The
 person's decision (item 250): the design comes first, and refusing at once where a message cannot arrive is its first
 stage. §32.2 to §32.5 describe `main` `69948aed`, before AM1. The sentences for DESIGN §2 in §32.8 are in `design/01`.
 
@@ -307,7 +307,7 @@ refused and one from a command of no tab is taken as not verified. The questions
 - The window takes only its own machine's messages. A tab of another machine shows the mark and the line, and the
   entry says where to take it.
 - Claude Code that starts in a tab with waiting messages gets them as in any Claude Code tab.
-- `WireMessage.sender_check` travels empty until the next stage fills it. `VERSION` stays 41 on this branch: the change to
+- `WireMessage.sender_check` is filled by the next stage (§32.11), on Windows not yet. `VERSION` stays 41 on this branch: the change to
   42 is on the branch of the Grok stage, and the two are released together.
 
 **Seen once and not explained:** `orch_queue`'s `the_runner_refuses_and_starts_nothing_while_orch_is_off` failed in one
@@ -334,3 +334,37 @@ The choices as they were put:
 8. **Is another session's text in agy within its terms as you read them,** when you submit each message yourself?
    Recommended: take AM2 for agy only if your answer is yes; OpenCode and Codex do not depend on it, but their terms were
    not read either.
+
+## 32.11 The checked sender (items 259 and 260)
+
+**How.** When a client connects, the daemon asks the socket for the process at its other end (`SO_PEERCRED` on Linux,
+`LOCAL_PEERPID` on macOS) and walks up its parents. The nearest running tab program in that line is the client's tab. This
+is done once, as the client connects, and holds for the connection.
+
+| The connection | It names | Result |
+|---|---|---|
+| comes from tab A | A | sent, `Verified`; the header is the one of §32.6 |
+| comes from tab A | another tab | refused, nothing is stored or sent; also for a message to another machine |
+| comes from tab A | no tab | sent, `NotVerified` |
+| comes from no tab, or cannot be told | any or none | sent, `NotVerified`; a named sender gets `from t3, sender not verified, not typed by the person; …` |
+| Windows, until its part is built | any | as before, no check (`sender_check` empty) |
+
+`haetty send --show` says `checked: the command ran in that session`, or `not verified`. The name (`t3`) is the sending
+command's own word in every case; only the session is checked. A message from another machine is not checked here.
+
+**Taking a message.** `TakeMessage` is accepted only from a connection that comes from no tab. A program in a tab that
+speaks the protocol itself is refused. `message_delivered` says `by=outside_tabs` (`by=unchecked` on Windows), not
+`by=person`: a script started outside the tabs looks the same as the window.
+
+**What it does not do.**
+
+- It is no barrier against a program that wants to get round it. A process that leaves its tab's process tree belongs to no
+  tab, and programs of one user can reach each other in other ways. It catches a wrong name, not an attack.
+- A command in `tmux` inside a tab belongs to no tab, since tmux's server is not the tab's child: `NotVerified`.
+- A window started by typing `haetty` in a tab of the same daemon counts as coming from that tab: it cannot take messages
+  and says why. Its other functions are as before.
+- The palette's frame and the sidebar do not show the check: that would be words DESIGN §2 does not have.
+
+**Left:** Windows (`GetNamedPipeClientProcessId`): `Local::peer_pid` in `transport.rs`, `sys::parent` in `procs.rs` and
+`peer::CHECKED` are the three places. A Windows process keeps the id of a parent that has ended, and the id can be taken again,
+so the start times must be compared there.

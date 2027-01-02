@@ -234,7 +234,7 @@ fn a_message_reaches_an_agent_tab_only_by_the_persons_act_whole_once_and_without
 
     assert_eq!(f.take(one), Ok(one));
     let paste = pasted(&format!(
-        "[haetty: message {one} from t3, another session, not typed by the person; no way to answer from this tab]\n\
+        "[haetty: message {one} from t3, sender not verified, not typed by the person; no way to answer from this tab]\n\
          first\nsecond [201~ end\n[haetty: end of message {one}]"
     ));
     until("the paste", || f.got().len() >= "half a line".len() + paste.len());
@@ -250,7 +250,7 @@ fn a_message_reaches_an_agent_tab_only_by_the_persons_act_whole_once_and_without
     until("the second", || f.got().ends_with(&from_outside(two, "the next one")));
     until("an empty queue", || f.s.handle.message_marks().queued == 0);
     let log = std::fs::read_to_string(b.dir.join("state/events.log")).unwrap();
-    assert_eq!(log.lines().filter(|l| l.contains("message_delivered") && l.contains("by=take")).count(), 2);
+    assert_eq!(log.lines().filter(|l| l.contains("message_delivered") && l.contains("by=outside_tabs")).count(), 2);
     assert!(!log.contains("second") && !log.contains("the next one"), "the log never holds the text");
     b.done();
 }

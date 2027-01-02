@@ -32,6 +32,19 @@ pub fn tree(root: u32) -> Vec<Proc> {
     list(root, "", false)
 }
 
+const MAX_LINE: usize = 256;
+
+pub fn line(pid: u32) -> Vec<u32> {
+    let mut line = Vec::new();
+    let mut at = pid;
+    while at != 0 && line.len() < MAX_LINE && !line.contains(&at) {
+        let Some(up) = sys::parent(at) else { break };
+        line.push(at);
+        at = up;
+    }
+    line
+}
+
 pub fn argv(pid: u32, start: u64) -> Option<Vec<String>> {
     if pid == 0 || pid > i32::MAX as u32 {
         return None;
@@ -207,6 +220,10 @@ mod sys {
             .flatten()
             .filter_map(|e| e.file_name().to_str()?.parse().ok())
             .collect()
+    }
+
+    pub fn parent(pid: u32) -> Option<u32> {
+        read_stat(pid).map(|s| s.ppid)
     }
 
     pub fn list(root: u32, session: &str, commands: bool, daemon: u32) -> Vec<Proc> {
@@ -455,6 +472,10 @@ mod sys {
         out
     }
 
+    pub fn parent(_pid: u32) -> Option<u32> {
+        None
+    }
+
     pub fn list(root: u32, _session: &str, commands: bool, daemon: u32) -> Vec<Proc> {
         let Some(ids) = haetty_pty::job_processes(root) else { return Vec::new() };
         let names = entries();
@@ -552,6 +573,10 @@ mod sys {
         (!words.is_empty() && same()).then_some(words)
     }
 
+    pub fn parent(pid: u32) -> Option<u32> {
+        macproc::parent(pid)
+    }
+
     pub fn list(root: u32, session: &str, commands: bool, daemon: u32) -> Vec<Proc> {
         let all: HashMap<u32, Info> = macproc::pids().into_iter().filter_map(|p| Some((p, mine(p)?))).collect();
         if !all.contains_key(&root) {
@@ -642,6 +667,10 @@ mod sys {
 #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
 mod sys {
     use super::{Proc, Sig};
+
+    pub fn parent(_pid: u32) -> Option<u32> {
+        None
+    }
 
     pub fn list(_: u32, _: &str, _: bool, _: u32) -> Vec<Proc> {
         Vec::new()

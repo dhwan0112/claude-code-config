@@ -10,6 +10,13 @@ use haetty_proto::paths::Endpoint;
 use haetty_proto::wire::{ClaudeInfo, CreateSpec, Grid, MessageState, Origin};
 use haetty_proto::{Client, RemoteSession, Role};
 
+const UNCHECKED: &str = if cfg!(windows) { "another session" } else { "sender not verified" };
+const UNCHECKED_SELF: &str = if cfg!(windows) {
+    "from this tab itself, sent by a command run in it]"
+} else {
+    "from a command that names this tab as its own, sender not verified]"
+};
+
 fn hook(ep: &Endpoint, session: &str, event: &str, json: &str) {
     let mut c = Command::new(common::bin())
         .args(["hook", event])
@@ -161,7 +168,7 @@ fn messages_arrive_whole_after_the_turn_and_never_during_a_question() {
     assert_eq!(settled(&b.got), "1", "the answer ends no turn: still held");
     turn_ends(&ep, &b, 1);
     let want = format!(
-        "1\u{1b}[200~[haetty: message {m1} from t1, another session, not typed by the person; answer with: \
+        "1\u{1b}[200~[haetty: message {m1} from t1, {UNCHECKED}, not typed by the person; answer with: \
          haetty send {} \"...\"]\nfirst[2~ line\nsecond\n[haetty: end of message {m1}]\u{1b}[201~\r",
         a.id
     );
@@ -215,8 +222,7 @@ fn messages_arrive_whole_after_the_turn_and_never_during_a_question() {
     claude_until(&a.s, |i| i.busy);
     let asker = Client::connect(&ep, Role::Control, "asker").unwrap();
     let q = asker.send_message(Some(&a.id), "t1", Some(&b.id), true, "Which branch?").unwrap().unwrap();
-    let asked =
-        format!("[haetty: question {q} from t1, another session, not typed by the person, waiting for your answer");
+    let asked = format!("[haetty: question {q} from t1, {UNCHECKED}, not typed by the person, waiting for your answer");
     until("the question did not reach b whole", || read(&b.got).contains(&asked));
     let ans = client.send_message(Some(&b.id), "", Some(&a.id), false, "main").unwrap().unwrap();
     let m = client.messages(Some(&a.id)).unwrap();
@@ -505,9 +511,7 @@ fn the_command_line_says_at_once_that_no_claude_code_is_there_and_why_a_message_
     claude_until(&a.s, |i| i.asking);
     listed("it asks a permission question, or asked one in this turn");
     turn_ends(&ep, &a, 1);
-    until("the tab's message to itself", || {
-        read(&a.got).contains("from this tab itself, sent by a command run in it]")
-    });
+    until("the tab's message to itself", || read(&a.got).contains(UNCHECKED_SELF));
     hook(&ep, &a.id, "UserPromptSubmit", &format!(r#"{{"session_id":"c-{}"}}"#, a.id));
     claude_until(&a.s, |i| i.busy);
     let mut c = Command::new(common::bin());

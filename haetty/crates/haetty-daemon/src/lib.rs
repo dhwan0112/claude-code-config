@@ -8,6 +8,7 @@ mod ide;
 mod log_file;
 mod messages;
 pub mod opencode;
+mod peer;
 mod procs;
 mod programs;
 mod queries;
@@ -86,7 +87,7 @@ struct Outgoing {
 }
 
 enum Ev {
-    Hello(ClientId, Role, String, Via, Sender<DaemonMsg>),
+    Hello(ClientId, Role, String, Via, peer::Peer, Sender<DaemonMsg>),
     Msg(ClientId, ClientMsg),
     Gone(ClientId),
     Session(SessionId, SessionEvent),
@@ -305,6 +306,7 @@ struct Cli {
     subs: HashMap<SessionId, Sub>,
     follows: bool,
     via: Via,
+    origin: peer::Origin,
 }
 
 pub fn run(cfg: Config) -> io::Result<()> {
@@ -457,6 +459,7 @@ pub fn spawn_full(
 }
 
 fn client_reader(id: ClientId, mut s: Stream, tx: Sender<Ev>, mut door: Option<tailnet::Door>) {
+    let peer = peer::of(s.peer_pid());
     let hello = read_hello(&mut s);
     if let Some(d) = door.as_mut() {
         d.settled();
@@ -531,7 +534,7 @@ fn client_reader(id: ClientId, mut s: Stream, tx: Sender<Ev>, mut door: Option<t
     if let Some(d) = &door {
         d.register(role, wtx.clone());
     }
-    if tx.send(Ev::Hello(id, role, name, via, wtx)).is_err() {
+    if tx.send(Ev::Hello(id, role, name, via, peer, wtx)).is_err() {
         return;
     }
     loop {
@@ -791,7 +794,7 @@ impl Daemon {
 
     fn handle(&mut self, ev: Ev) {
         match ev {
-            Ev::Hello(id, role, name, via, tx) => {
+            Ev::Hello(id, role, name, via, peer, tx) => {
                 match &via {
                     Via::Direct => log::info!("client {id} ({name}) connected as {role:?}"),
                     Via::Bridge { .. } => log::info!("client {id} ({name}) connected as {role:?} through a bridge"),
@@ -799,7 +802,8 @@ impl Daemon {
                         log::info!("client {id} ({name}) connected as {role:?} through the tailnet ({node})")
                     }
                 }
-                self.clients.insert(id, Cli { role, name, tx, subs: HashMap::new(), follows: false, via });
+                let origin = self.origin_of(peer);
+                self.clients.insert(id, Cli { role, name, tx, subs: HashMap::new(), follows: false, via, origin });
             }
             Ev::Gone(id) => {
                 if let Some(c) = self.clients.remove(&id) {
@@ -814,7 +818,10 @@ impl Daemon {
                 self.sudo_client_gone(id);
             }
             Ev::Msg(id, m) => {
-                self.message(id, m);
+                match self.take_from_a_tab(id, &m) {
+                    Some(refused) => self.reply(id, refused),
+                    None => self.message(id, m),
+                }
                 self.desktop_hold_check();
             }
             Ev::Session(sid, e) => {
@@ -1208,6 +1215,7 @@ impl Daemon {
                 return Err(format!("no session {sid}"));
             }
         }
+        let check = self.sender_check(c, n.from.as_deref())?;
         if let Some(to) = n.to.as_deref() {
             if !self.sessions.get(to).is_some_and(|s| s.receive) {
                 return Err(format!("session {to} does not receive messages"));
@@ -1225,6 +1233,7 @@ impl Daemon {
         let id = match added {
             messages::Added::Queued(id) | messages::Added::Answered { id, .. } => id,
         };
+        self.book.checked(id, check);
         if let messages::Added::Answered { ask, .. } = added {
             self.raise_asker_depth(ask, depth);
         }
@@ -1360,6 +1369,7 @@ impl Daemon {
         if let Some(f) = from.as_deref().filter(|f| !self.sessions.contains_key(*f)) {
             return Err(format!("no session {f}"));
         }
+        let check = self.sender_check(c, from.as_deref())?;
         if !self.policy_of(&host).mode.sends() {
             return Err(format!("messages to {host} are off here (ssh-host.{host}.messages = send or both)"));
         }
@@ -1374,6 +1384,7 @@ impl Daemon {
         let messages::Added::Queued(id) = self.book.add(n, Some(c), now_ms())? else {
             return Err("an outgoing message cannot answer".into());
         };
+        self.book.checked(id, check);
         let ids = id.to_string();
         let kind = if ask { "ask" } else { "message" };
         if let Some(f) = &from {

@@ -269,11 +269,21 @@ The processes of one session (stage TM, design/16 §16.5): read only when a clie
 - A command line is read only for the client that may see it (`list` with `commands = true`), or for one matching process (`argv(pid, start)` after `tree(root)`: the NUL-separated `/proc/PID/cmdline` on Linux, the command line split by the Windows double-quote rules on Windows; a read that reaches the 4096 cap drops its last word, which may be cut: `whole_words`; on Linux a read of exactly 4096 bytes that ends in the NUL closing its last word keeps it: `cut_in_a_word`), and goes into no log.
 - An end request sends `Term` for the first request on a process and `Kill` for a second within `END_WINDOW`.
 
+### `crates/haetty-daemon/src/peer.rs`
+
+Where a connection comes from (design/32, 32.11).
+
+- `of(pid)` runs in the client's reader thread before the `Hello` is read, while the process most likely still runs: the line of its parents (`procs::line`), `Unknown` when it cannot be read, `Unchecked` where the system has no check yet (`CHECKED`).
+- `Daemon::origin_of` finds the nearest running tab program in that line once, at `Ev::Hello`, and `Cli.origin` keeps it: a process id is compared while it is fresh.
+- `sender_check` is the rule for a message that names a sender, for `send_message` and `send_out`.
+- `take_from_a_tab` runs before `Daemon::message` and only adds a refusal; the role check in `roles.rs` still decides for what it lets through. A window started in a tab is refused too.
+- `tests/sender.rs` (Unix): the tabs run this test binary itself, which speaks to the daemon.
+
 ### `crates/haetty-daemon/src/take.rs`
 
 Messages to tabs that run agy, OpenCode or Codex (stage AM2, design/32). Nothing here runs by itself: `deliver` needs a Claude state, and only `TakeMessage` (one arm in `roles.rs`) calls `take_message`.
 
-- `take_message(sid, id)`: the message waits in that session; no Claude Code there; the program has a mark and takes messages; it asks nothing (`asks` in the mark, or `Sess.osc_asks`: the OSC line's last word was a question, which a hook cannot take back); `programs::still_there` finds it running; a message from another machine is still allowed (else it is withdrawn). Then one `paste_whole` and no Enter. Only after the engine's `Ok` is the message delivered (`message_delivered` with `by=take`). Every refusal is a text for the person and leaves the message waiting.
+- `take_message(sid, id)`: the message waits in that session; no Claude Code there; the program has a mark and takes messages; it asks nothing (`asks` in the mark, or `Sess.osc_asks`: the OSC line's last word was a question, which a hook cannot take back); `programs::still_there` finds it running; a message from another machine is still allowed (else it is withdrawn). Then one `paste_whole` and no Enter. Only after the engine's `Ok` is the message delivered (`message_delivered` with `by=outside_tabs`, on Windows `by=unchecked`). Every refusal is a text for the person and leaves the message waiting.
 - `person_takes`: such a program runs there now, so `messages-bypass` is not asked for.
 - `push_marks`: `DaemonMsg::MessageMarks` to the attached clients when a session's marks changed.
 

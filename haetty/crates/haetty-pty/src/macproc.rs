@@ -89,6 +89,10 @@ pub fn info(pid: u32) -> Option<Info> {
     })
 }
 
+pub fn parent(pid: u32) -> Option<u32> {
+    ask::<libc::proc_bsdshortinfo>(pid).ok().map(|b| b.pbsi_ppid)
+}
+
 pub fn ended(pid: u32) -> bool {
     pid == 0 || ask::<libc::proc_bsdshortinfo>(pid).is_err_and(|e| e.raw_os_error() == Some(libc::ESRCH))
 }
@@ -218,6 +222,17 @@ mod tests {
 
     fn raw(argc: i32, tail: &[u8]) -> Vec<u8> {
         [&argc.to_ne_bytes()[..], tail].concat()
+    }
+
+    #[test]
+    fn the_parent_of_a_process_is_known_for_another_user_s_process_too() {
+        let mut child = Command::new("/bin/sleep").arg("60").spawn().unwrap();
+        let up = parent(child.id());
+        child.kill().unwrap();
+        child.wait().unwrap();
+        assert_eq!(up, Some(std::process::id()));
+        assert_eq!((info(1), parent(1)), (None, Some(0)), "launchd runs as root");
+        assert_eq!(parent(u32::MAX), None);
     }
 
     #[test]

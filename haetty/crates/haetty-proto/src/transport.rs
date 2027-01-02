@@ -30,6 +30,37 @@ mod unix {
         pub fn shutdown(&self) {
             let _ = self.0.shutdown(std::net::Shutdown::Both);
         }
+        pub fn peer_pid(&self) -> Option<u32> {
+            peer_of(&self.0)
+        }
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    fn option<T: Copy>(s: &UnixStream, level: libc::c_int, name: libc::c_int, empty: T) -> Option<T> {
+        use std::os::fd::AsRawFd;
+        let (mut v, size) = (empty, std::mem::size_of::<T>() as libc::socklen_t);
+        let mut len = size;
+        // SAFETY: the kernel writes at most `len` bytes into `v`, a plain C value of that size.
+        let r = unsafe { libc::getsockopt(s.as_raw_fd(), level, name, (&raw mut v).cast(), &mut len) };
+        (r == 0 && len == size).then_some(v)
+    }
+
+    #[cfg(target_os = "linux")]
+    fn peer_of(s: &UnixStream) -> Option<u32> {
+        let empty = libc::ucred { pid: 0, uid: 0, gid: 0 };
+        let c = option(s, libc::SOL_SOCKET, libc::SO_PEERCRED, empty)?;
+        u32::try_from(c.pid).ok().filter(|p| *p != 0)
+    }
+
+    #[cfg(target_os = "macos")]
+    fn peer_of(s: &UnixStream) -> Option<u32> {
+        let pid: libc::pid_t = option(s, libc::SOL_LOCAL, libc::LOCAL_PEERPID, 0)?;
+        u32::try_from(pid).ok().filter(|p| *p != 0)
+    }
+
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    fn peer_of(_: &UnixStream) -> Option<u32> {
+        None
     }
 
     impl io::Read for Local {
@@ -127,6 +158,10 @@ mod win {
     pub struct Local(Arc<Handle>, Arc<AtomicBool>);
 
     impl Local {
+        pub fn peer_pid(&self) -> Option<u32> {
+            None
+        }
+
         fn new(h: Handle) -> Local {
             Local(Arc::new(h), Arc::new(AtomicBool::new(false)))
         }
@@ -556,6 +591,13 @@ impl Stream {
             tcp: None,
         };
         Stream(Inner::Pipes(Arc::new(p)))
+    }
+
+    pub fn peer_pid(&self) -> Option<u32> {
+        match &self.0 {
+            Inner::Local(l) => l.peer_pid(),
+            Inner::Pipes(_) => None,
+        }
     }
 
     pub fn child_pid(&self) -> Option<u32> {

@@ -1406,7 +1406,9 @@ it, one message per turn. Run them in a tab (Claude Code runs them with its Bash
   that it is another session and not you, and how to answer (`haetty send <sender> "..."`), and a line where the message
   ends. The name and the answer address can differ: a worker is named by its task (`t3`), the answer goes to its session
   (`s1`). A command run without a haetty session gets `from a command outside haetty's tabs, sender not verified`;
-  haetty never says that a message is from you, since it cannot tell. A line of the text that looks like such a header is marked with `> `. The header is information, not a proof of
+  haetty never says that a message is from you, since it cannot tell. On Linux and macOS haetty looks which tab the
+  command runs in: one that names another tab is refused, and a named sender that cannot be confirmed is `sender not
+  verified`. A line of the text that looks like such a header is marked with `> `. The header is information, not a proof of
   the sender. `haetty send --show ID` prints who sent a message, to whom, its size, time and state. `haetty send --list [--json]` lists what waits, `haetty send
   --cancel ID` withdraws one. A message to a tab that waits in `haetty ask` is its answer instead. In a tab
   that runs agy, OpenCode or Codex (with `programs = on`) the message waits until you take it there (below). Any other
@@ -1439,7 +1441,8 @@ mode when known and the first lines. Enter pastes the message into the program's
 read it there, change or delete it, and send it yourself. Esc leaves it waiting. Nothing is pasted while the program is
 known to ask a question, when it does not take a paste as one piece (bracketed paste), or after it ended. haetty knows a
 question only where the program reports it, so look at the tab before you press Enter. A message is taken only in a
-window on the machine whose tab it waits in.
+window on the machine whose tab it waits in, and on Linux and macOS not in a window that was started by typing `haetty`
+in a tab.
 
 A tab with messages waiting shows a dim `✉` in the tab bar; its sidebar says how many and from whom. Palette: "Stop
 messages to this tab" empties its queue and refuses further messages in one step ("Receive messages in this tab"

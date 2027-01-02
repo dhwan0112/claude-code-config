@@ -1,4 +1,4 @@
-use haetty_proto::wire::{ClaudeInfo, MessageState, ProgramKind, SessionInfo, SessionState, WireMessage};
+use haetty_proto::wire::{ClaudeInfo, MessageState, ProgramKind, SenderCheck, SessionInfo, SessionState, WireMessage};
 
 use crate::orch::{self, Hold};
 
@@ -235,8 +235,12 @@ pub fn text_for(m: &WireMessage, can_answer: bool) -> String {
     }
     let (id, kind) = (m.id, if m.ask { "question" } else { "message" });
     let who = local_name(&sender(m));
+    let unsure = m.sender_check == Some(SenderCheck::NotVerified);
     let from = match m.from.as_deref() {
         None => "a command outside haetty's tabs, sender not verified".into(),
+        Some(s) if m.to.as_deref() == Some(s) && unsure => {
+            "a command that names this tab as its own, sender not verified".into()
+        }
         Some(s) if m.to.as_deref() == Some(s) => "this tab itself, sent by a command run in it".into(),
         Some(s) => {
             let waits = if m.ask { ", waiting for your answer" } else { "" };
@@ -245,7 +249,8 @@ pub fn text_for(m: &WireMessage, can_answer: bool) -> String {
             } else {
                 "no way to answer from this tab".into()
             };
-            format!("{who}, another session, not typed by the person{waits}; {answer}")
+            let what = if unsure { "sender not verified" } else { "another session" };
+            format!("{who}, {what}, not typed by the person{waits}; {answer}")
         }
     };
     format!("[haetty: {kind} {id} from {from}]\n{}\n[haetty: end of {kind} {id}]", quoted(m.text.0.trim_end()))
@@ -275,11 +280,16 @@ fn looks_like_a_header(line: &str) -> bool {
 
 pub fn show(m: &WireMessage) -> String {
     let outgoing = m.remote.as_ref().filter(|r| r.out);
+    let named = match m.sender_check {
+        Some(SenderCheck::Verified) => "checked: the command ran in that session",
+        Some(SenderCheck::NotVerified) => "named by the sending command, not verified",
+        None => "named by the sending command",
+    };
     let from = match (&m.from, m.remote.as_ref().filter(|r| !r.out)) {
         (_, Some(_)) => format!("{} (the name the other machine gave)", local_name(&sender(m))),
-        (Some(s), _) if m.to.as_deref() == Some(s) => format!("session {s}, this tab itself"),
-        (Some(s), _) if m.from_name.trim().is_empty() => format!("session {s} (named by the sending command)"),
-        (Some(s), _) => format!("{}, session {s} (named by the sending command)", local_name(&sender(m))),
+        (Some(s), _) if m.to.as_deref() == Some(s) => format!("session {s}, this tab itself ({named})"),
+        (Some(s), _) if m.from_name.trim().is_empty() => format!("session {s} ({named})"),
+        (Some(s), _) => format!("{}, session {s} ({named})", local_name(&sender(m))),
         (None, _) => "a command outside haetty's tabs, or haetty's window (no session was named)".into(),
     };
     let to = match (outgoing, &m.to) {
@@ -470,6 +480,29 @@ mod tests {
             delivery_text(&m(None, "", false, "a\u{1b}[2~b\u{7}\r\nc")),
             "[haetty: message 7 from a command outside haetty's tabs, sender not verified]\na[2~b\nc\n[haetty: end of message 7]"
         );
+    }
+
+    #[test]
+    fn a_sender_that_was_checked_is_named_as_before_and_one_that_was_not_says_so() {
+        let sent = |from, to: &str, check| {
+            let mut one = m(from, "t3", false, "go on");
+            one.to = Some(to.into());
+            one.sender_check = Some(check);
+            one
+        };
+        let (yes, no) = (SenderCheck::Verified, SenderCheck::NotVerified);
+        assert_eq!(delivery_text(&sent(Some("s1"), "s2", yes)), delivery_text(&m(Some("s1"), "t3", false, "go on")));
+        assert_eq!(
+            delivery_text(&sent(Some("s1"), "s2", no)),
+            "[haetty: message 7 from t3, sender not verified, not typed by the person; answer with: haetty send s1 \
+             \"...\"]\ngo on\n[haetty: end of message 7]"
+        );
+        assert!(delivery_text(&sent(Some("s1"), "s1", yes)).contains(" from this tab itself, "));
+        let own = delivery_text(&sent(Some("s1"), "s1", no));
+        assert!(own.contains(" from a command that names this tab as its own, sender not verified]"), "{own}");
+        assert!(show(&sent(Some("s1"), "s2", yes))
+            .contains("from: t3, session s1 (checked: the command ran in that session)"));
+        assert!(show(&sent(Some("s1"), "s2", no)).contains("(named by the sending command, not verified)"));
     }
 
     #[test]
