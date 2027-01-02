@@ -878,6 +878,16 @@ name; the scroll position is `PanelState.scroll` in memory only (never saved; re
 `panel_scrolls_at` lets Up/Down (and `k`/`j`) with the sidebar focused and the selection on the title scroll the text
 (Up at the top moves the selection up as before). A click on the title still folds. The file's text is never logged.
 
+Stage LY9, the `tail` kind: the thread calls `paneltext::read_tail(path, lines)`, which seeks to the last `TAIL_CAP` (64
+KiB) of the length the file had when it was opened. A first line that was cut is dropped, or kept behind `…` when it is
+the only one; bytes that are not UTF-8 become U+FFFD one by one, and only a UTF-16 mark at the start of the file refuses
+it. `tail_line` takes out the colour codes (`ESC[…m`) and the line erase (`ESC[K`) and keeps what was drawn last on a
+line with `\r`. `PanelState.scroll` counts from the newest line for this kind (`scroll_by`), so 0 is its end. A fourth
+trigger, `TurnEnd` (`panel_sample`, the active local tab), reads only a tail; `paneltext::takes` says so, and that
+neither it nor `Focus` reads while the tail is scrolled up. `PanelState::keep` drops a read that ends in that state.
+Scrolling back to the end counts as Enter. `PanelFile.read_ms` is the time of the read, in UTC in the last row.
+`paneltext::Problem` has `Missing` and `NotRegular` for every file view.
+
 Since stage LY5 `app_panel.rs` also holds the program's window side (`ProgState` in `PanelState.prog`): `panel_prog_sync`
 (in `recompose`, after `panel_decide`) reads the `Facts` (`panel_prog_facts`: the running view against the registry and
 the chosen view, `open` from `folded_in`, `placed` from `panel_prog_size`: the panel's rows minus the title row and its
@@ -918,7 +928,8 @@ in the strong grey, a dim count, a rule, the key hint) and the body, and returns
 `+ N more` when the rows run out; the To-do body is the flat list (`[x]` dim, `●` in progress, `[ ]`); a view with no data
 says so in one dim line; a remote tab shows `remote: not shown`; the Program view (drawn also in a remote tab: it runs on this machine) copies the program's last frame (`Spec.prog`, `ProgDraw`: the snapshot, a notice and whether the screen is dimmed) into the body rows from column 2, each cell with the theme's colours where the program set none, the last row replaced by the notice (`run: CMD · Enter`, `config changed · Enter runs: CMD`, `ended (code N) · Enter to run again`, `could not start · Enter to try again`) in the dim grey, and with no frame yet the notice alone on the first body row. A Diagram view with a file draws the file's lines
 verbatim in the normal grey (`Lines::verbatim`: cut at the panel's edge without an ellipsis, never wrapped, so box-drawing
-art stays whole), a To-do view with a file draws `- [ ] text` normal, `- [x] text` dim and every other line as it is
+art stays whole), a Tail view draws the lines that end `Spec.scroll` above the newest in the normal grey, cut with `…`, and in the
+panel's last row `read HH:MM UTC · Enter to read again` (left out with one row of room), a To-do view with a file draws `- [ ] text` normal, `- [x] text` dim and every other line as it is
 (count `2 of 6` from the checkbox lines); both start at `Spec.scroll` (clamped), and say `reading the file`, the file's
 problem (`paneltext::Problem::line`) or `the file is empty` in one dim line. A Diagram view without a file says
 `panel-view.diagram.file = PATH names a file`. A mistake, also in a remote tab, is one dim line
@@ -2544,12 +2555,12 @@ window does not use (`Registry::views`, `Panel::standing`, `Panel::placed_rows`,
 `ProgramCommand::words` back out of the tests, each with its caller in `panelprog.rs` and `app_panel.rs`.
 
 - Settings (all file only, like `profile.NAME.*`; NAME has letters, digits, `.`, `_`, `-` and is lowercased):
-  `panel-view.NAME.kind = workflow | todo | diagram | program | usage`, `panel-view.NAME.command` (program only, the word
-  rules of `profile.NAME.command`), `panel-view.NAME.file` (todo and diagram: an absolute path or one starting with
-  `~/`, never relative to a folder; a written diagram view needs one), `panel-view.NAME.fps` (program only, 1..30,
+  `panel-view.NAME.kind = workflow | todo | diagram | program | usage | tail`, `panel-view.NAME.command` (program only, the word
+  rules of `profile.NAME.command`), `panel-view.NAME.file` (todo, diagram and tail: an absolute path or one starting with
+  `~/`, never relative to a folder; a written diagram or tail view needs one), `panel-view.NAME.fps` (program only, 1..30,
   default 10), `panel-view.NAME.series` (usage only: a list of `five-hour`, `seven-day`, `context`, `cost`, drawn in
   the order written; default all four), `panel-view.NAME.samples` (usage only, 16..240, default 120: how many samples
-  the curve covers), `panel-view.NAME.title`, `panel-view.NAME.hidden`, and `panel-view-order = a, b, c` (named views
+  the curve covers), `panel-view.NAME.lines` (tail only, 1..200, default 40), `panel-view.NAME.title`, `panel-view.NAME.hidden`, and `panel-view-order = a, b, c` (named views
   first, then the others in their usual order). There is no config key for the default view: it is `workflow`
   (`RECOMMENDED_DEFAULT`), else the first shown view, else the first view (with every view hidden the panel still
   shows one; `Registry::default_view` always names an existing view). The person's choice after that is the ui state

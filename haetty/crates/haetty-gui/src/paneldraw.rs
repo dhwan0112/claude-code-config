@@ -15,6 +15,7 @@ const NO_TODO: &str = "no to-do list in this tab";
 const NO_DIAGRAM: &str = "panel-view.diagram.file = PATH names a file";
 const READING: &str = "reading the file";
 const EMPTY_FILE: &str = "the file is empty";
+const READ_AGAIN: &str = "Enter to read again";
 const NO_USAGE: &str = "no usage yet";
 const LABEL_W: usize = 8;
 const VALUE_W: usize = 7;
@@ -39,6 +40,7 @@ pub struct Spec<'a> {
     pub selected: Option<usize>,
     pub mark: Option<&'a str>,
     pub file: Option<&'a FileText>,
+    pub read_ms: u64,
     pub scroll: usize,
     pub prog: Option<ProgDraw<'a>>,
     pub usage: Option<(&'a ClaudeInfo, Option<&'a Rings>)>,
@@ -48,7 +50,7 @@ pub fn is_empty(view: &View, data: Option<&Snap>) -> bool {
     match (&view.content, data) {
         (Content::Workflow, Some(d)) => d.workflow.steps.is_empty(),
         (Content::Todo { file: None }, Some(d)) => d.todos.is_empty(),
-        (Content::Program { .. } | Content::Usage { .. } | Content::Faulty { .. }, _) => false,
+        (Content::Program { .. } | Content::Usage { .. } | Content::Tail { .. } | Content::Faulty { .. }, _) => false,
         (Content::Todo { file: Some(_) } | Content::Diagram { file: Some(_) }, _) => false,
         _ => true,
     }
@@ -85,6 +87,7 @@ pub fn count(s: &Spec) -> String {
             _ => (0, 0, ""),
         },
         (Content::Diagram { file }, _) => return file.as_ref().map_or("no file".into(), |f| f.written().to_string()),
+        (Content::Tail { file, .. }, _) => return file.written().to_string(),
         (Content::Program { fps, .. }, _) => return format!("{fps} fps"),
         _ => (0, 0, ""),
     };
@@ -350,6 +353,28 @@ fn shown<'f>(l: &mut Lines, s: &Spec<'f>) -> Option<&'f [String]> {
     None
 }
 
+fn tail(l: &mut Lines, s: &Spec) {
+    let Some(FileText::Lines(t)) = s.file else {
+        shown(l, s);
+        return;
+    };
+    let last = l.rows.len().saturating_sub(1);
+    let room = paneltext::tail_room(l.room());
+    let with_time = l.room() > room;
+    if t.is_empty() {
+        l.dim(EMPTY_FILE);
+    }
+    let most = paneltext::max_scroll(t.len(), room);
+    for text in t.iter().skip(most - s.scroll.min(most)).take(room) {
+        let c = l.g.normal;
+        l.line(&[(text.as_str(), c, false)], None, None);
+    }
+    if with_time {
+        l.y = last;
+        l.dim(&format!("read {} · {READ_AGAIN}", crate::fleetview::clock(s.read_ms)));
+    }
+}
+
 fn diagram(l: &mut Lines, s: &Spec) {
     for text in shown(l, s).unwrap_or_default() {
         l.verbatim(text);
@@ -472,6 +497,7 @@ pub fn rows(s: &Spec, w: usize, n: usize, g: Greys) -> Drawn {
             (Content::Todo { file: None }, Some(d), _) => todo(&mut l, s, d),
             (Content::Todo { file: None }, None, _) => l.dim(NO_TODO),
             (Content::Todo { file: Some(_) }, _, _) => todo_file(&mut l, s),
+            (Content::Tail { .. }, _, _) => tail(&mut l, s),
             (Content::Diagram { file: Some(_) }, _, _) => diagram(&mut l, s),
             (Content::Diagram { file: None }, _, _) => l.dim(NO_DIAGRAM),
         }
@@ -567,10 +593,63 @@ mod tests {
             selected: None,
             mark: None,
             file: None,
+            read_ms: 0,
             scroll: 0,
             prog: None,
             usage: None,
         }
+    }
+
+    fn tail_view() -> View {
+        crate::panelview::tail_registry().get("log").cloned().unwrap()
+    }
+
+    fn tail_rows(read: Option<&FileText>, scroll: usize, n: usize) -> Vec<String> {
+        let v = tail_view();
+        let s = Spec { file: read, read_ms: 50_520_000, scroll, ..spec(&v, None, false) };
+        text(&rows(&s, 42, n, greys()).0)
+    }
+
+    #[test]
+    fn a_tail_shows_the_newest_lines_above_the_time_it_was_read() {
+        let of = |n: usize| FileText::Lines((1..=n).map(|i| format!("line {i}")).collect());
+        let five = of(5);
+        let last = "│ read 14:02 UTC · Enter to read again";
+        let at = |scroll| tail_rows(Some(&five), scroll, 5);
+        assert!(at(0)[0].contains("Test log  ~/test.log"), "{:?}", at(0));
+        assert_eq!(at(0)[1..], ["│ line 3", "│ line 4", "│ line 5", last]);
+        assert_eq!(at(1)[1..], ["│ line 2", "│ line 3", "│ line 4", last]);
+        assert_eq!(at(99)[1..], ["│ line 1", "│ line 2", "│ line 3", last]);
+        assert_eq!(tail_rows(Some(&of(1)), 0, 5)[1..], ["│ line 1", "│", "│", last]);
+        assert_eq!(tail_rows(Some(&of(0)), 0, 4)[1..], ["│ the file is empty", "│", last]);
+        assert_eq!(tail_rows(Some(&five), 0, 2)[1..], ["│ line 5"]);
+        assert_eq!(tail_rows(Some(&five), 0, 1).len(), 1);
+    }
+
+    #[test]
+    fn a_tail_without_its_text_is_one_line() {
+        let missing = FileText::Problem(paneltext::Problem::Missing);
+        assert_eq!(tail_rows(Some(&missing), 0, 4)[1..], ["│ file not found", "│", "│"]);
+        assert_eq!(tail_rows(None, 0, 4)[1..], ["│ reading the file", "│", "│"]);
+        assert!(!is_empty(&tail_view(), None), "its text comes after the first frame, which decides the fold");
+    }
+
+    #[test]
+    fn a_tail_has_no_colour_of_its_own_and_cuts_long_lines() {
+        let g = greys();
+        let v = tail_view();
+        let t = FileText::Lines(vec!["test result: FAILED ".repeat(4), "- [x] done".into()]);
+        let s = Spec { file: Some(&t), ..spec(&v, None, false) };
+        let (rows, hits) = rows(&s, 42, 5, g);
+        for (y, c) in [(1, g.normal), (2, g.normal), (4, g.dim)] {
+            let seen = rows[y].iter().skip(2).filter(|x| !x.text.trim().is_empty());
+            assert!(
+                seen.clone().count() > 0 && seen.clone().all(|x| x.fg == Some(c) && x.flags == blank(c, g.bg).flags),
+                "row {y}"
+            );
+        }
+        assert!(text(&rows)[1].ends_with('…'));
+        assert!(hits.iter().all(|(y, _)| *y == 0));
     }
 
     fn usage_view(series: &str) -> View {

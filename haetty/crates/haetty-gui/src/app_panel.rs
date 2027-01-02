@@ -57,6 +57,7 @@ pub struct PanelRead {
 pub struct PanelFile {
     pub name: String,
     pub text: FileText,
+    pub read_ms: u64,
 }
 
 pub struct PanelState {
@@ -64,7 +65,7 @@ pub struct PanelState {
     pub view: Panel,
     tabs: HashMap<TabId, TabPanel>,
     usage: HashMap<TabId, Rings>,
-    files: HashMap<String, FileText>,
+    files: HashMap<String, PanelFile>,
     reading: HashMap<String, bool>,
     scroll: usize,
     drag: Option<u16>,
@@ -174,9 +175,26 @@ impl PanelState {
         v.content.file().map(|f| (v.name.clone(), f.clone()))
     }
 
-    fn current_file(&self) -> Option<&FileText> {
+    fn current_file(&self) -> Option<&PanelFile> {
         let (name, _) = self.file_view()?;
         self.files.get(&name)
+    }
+
+    fn tail_lines(&self) -> Option<usize> {
+        self.current()?.content.tail_lines()
+    }
+
+    fn scroll_by(&mut self, delta: isize, total: usize, room: usize) -> bool {
+        let delta = if self.tail_lines().is_some() { -delta } else { delta };
+        let to = paneltext::scrolled(self.scroll, delta, total, room);
+        std::mem::replace(&mut self.scroll, to) != to
+    }
+
+    fn keep(&mut self, read: PanelFile, scrolled_up: bool) {
+        let current = self.file_view().is_some_and(|(name, _)| name == read.name);
+        if !(scrolled_up && current) {
+            self.files.insert(read.name.clone(), read);
+        }
     }
 }
 
@@ -298,7 +316,8 @@ impl Win {
             hint: &hint,
             selected: None,
             mark: None,
-            file: self.panel.current_file(),
+            file: self.panel.current_file().map(|f| &f.text),
+            read_ms: self.panel.current_file().map_or(0, |f| f.read_ms),
             scroll: self.panel.scroll,
             prog: self.panel_prog_draw(view),
             usage: tab.claude.as_deref().map(|c| (c, self.panel.usage.get(&uid))),
@@ -435,7 +454,10 @@ impl Win {
         }
         let Some((name, file)) = self.panel.file_view() else { return };
         let folded = self.panel.folded_in(self.tab().uid);
-        if !paneltext::wants_read(Some(trigger), true, folded) {
+        let tail = self.panel.tail_lines().is_some();
+        if !paneltext::wants_read(Some(trigger), true, folded)
+            || !paneltext::takes(trigger, tail, self.panel_scrolled_up())
+        {
             return;
         }
         if let Some(again) = self.panel.reading.get_mut(&name) {
@@ -447,25 +469,30 @@ impl Win {
 
     fn panel_text_spawn(&mut self, name: String, file: &ViewFile) {
         let path = file.resolve(&home_dir());
+        let tail = self.panel.tail_lines();
         self.panel.reading.insert(name.clone(), false);
         log::debug!("panel: view file read started");
         let proxy = self.proxy.clone();
         let sent = name.clone();
         let spawned = std::thread::Builder::new().name("haetty-panel-file".into()).spawn(move || {
-            let text = paneltext::read(&path);
-            let _ = proxy.send_event(UserEvent::PanelFile(PanelFile { name: sent, text }));
+            let read_ms = super::now_ms();
+            let text = tail.map_or_else(|| paneltext::read(&path), |most| paneltext::read_tail(&path, most));
+            let _ = proxy.send_event(UserEvent::PanelFile(PanelFile { name: sent, text, read_ms }));
         });
         if spawned.is_err() {
             self.panel.reading.remove(&name);
-            self.panel.files.insert(name, FileText::Problem(Problem::Unreadable));
+            let text = FileText::Problem(Problem::Unreadable);
+            self.panel.files.insert(name.clone(), PanelFile { name, text, read_ms: super::now_ms() });
         }
     }
 
     pub(super) fn panel_file_got(&mut self, read: PanelFile) {
         let again = self.panel.reading.remove(&read.name).unwrap_or(false);
-        self.panel.files.insert(read.name.clone(), read.text);
+        let name = read.name.clone();
+        let scrolled_up = self.panel_scrolled_up();
+        self.panel.keep(read, scrolled_up);
         let current = self.panel.file_view();
-        if again && current.as_ref().is_some_and(|(n, _)| *n == read.name) {
+        if again && current.as_ref().is_some_and(|(n, _)| *n == name) {
             if let Some((name, file)) = current {
                 if !self.panel.folded_in(self.tab().uid) {
                     self.panel_text_spawn(name, &file);
@@ -481,6 +508,9 @@ impl Win {
         }
         let open = self.panel_on() && self.panel.file_view().is_some() && !self.panel.folded_in(self.tab().uid);
         if open {
+            if self.panel.tail_lines().is_some() && std::mem::take(&mut self.panel.scroll) > 0 {
+                self.recompose();
+            }
             self.panel_text_trigger(Trigger::Enter);
         }
         open
@@ -491,18 +521,27 @@ impl Win {
     }
 
     fn panel_text_room(&self) -> Option<(usize, usize)> {
-        let FileText::Lines(l) = self.panel.current_file()? else { return None };
+        let FileText::Lines(l) = &self.panel.current_file()?.text else { return None };
         let (_, n) = self.panel_split(self.panel_area())?;
-        Some((l.len(), n.saturating_sub(self.panel_body_top())))
+        let room = n.saturating_sub(self.panel_body_top());
+        Some((l.len(), if self.panel.tail_lines().is_some() { paneltext::tail_room(room) } else { room }))
+    }
+
+    fn panel_scrolled_up(&self) -> bool {
+        self.panel.tail_lines().is_some()
+            && self
+                .panel_text_room()
+                .is_some_and(|(total, room)| self.panel.scroll.min(paneltext::max_scroll(total, room)) > 0)
     }
 
     pub(super) fn panel_scroll(&mut self, delta: isize) -> bool {
         let Some((total, room)) = self.panel_text_room() else { return false };
-        let to = paneltext::scrolled(self.panel.scroll, delta, total, room);
-        let moved = to != self.panel.scroll;
-        self.panel.scroll = to;
+        let moved = self.panel.scroll_by(delta, total, room);
         if moved {
             self.recompose();
+            if self.panel.tail_lines().is_some() && self.panel.scroll == 0 {
+                self.panel_text_trigger(Trigger::Enter);
+            }
         }
         moved
     }
@@ -567,7 +606,11 @@ impl Win {
         if self.cfg.sidebar_panel {
             let live: Vec<TabId> = self.tabs.iter().map(|t| t.uid).collect();
             let t = &self.tabs[i];
+            let here = i == self.active && t.remote.is_none();
             self.panel.sample(t.uid, &live, t.claude.as_deref(), turn_ended, new_session);
+            if turn_ended && here {
+                self.panel_text_trigger(Trigger::TurnEnd);
+            }
         }
     }
 
@@ -939,6 +982,46 @@ mod tests {
         assert_eq!((kept(&p, 1), kept(&p, 2)), (Some(vec![3.0]), Some(vec![70.0])), "a new conversation in tab 1");
         p.sample(1, &[1], None, true, false);
         assert_eq!((kept(&p, 1), kept(&p, 2)), (Some(vec![3.0]), None), "tab 2 was closed");
+    }
+
+    fn tail_state() -> PanelState {
+        let mut p = state(&[]);
+        p.registry = panelview::tail_registry();
+        let (tf, reg) = (TabFold::default(), p.registry.clone());
+        p.view.act(&tf, &reg, PersonAction::Select("log".into())).unwrap();
+        p
+    }
+
+    fn read_of(name: &str, line: &str) -> PanelFile {
+        PanelFile { name: name.into(), text: FileText::Lines(vec![line.into()]), read_ms: 1 }
+    }
+
+    #[test]
+    fn a_tail_is_scrolled_from_its_end_and_other_files_from_their_top() {
+        let mut p = tail_state();
+        assert!(!p.scroll_by(1, 40, 12), "already at the newest line");
+        assert!(p.scroll_by(-3, 40, 12));
+        assert_eq!(p.scroll, 3);
+        assert!(p.scroll_by(-99, 40, 12));
+        assert_eq!(p.scroll, 28);
+        assert!(p.scroll_by(99, 40, 12));
+        assert_eq!(p.scroll, 0);
+        let mut q = state(&[]);
+        assert!(!q.scroll_by(-1, 40, 12) && q.scroll_by(3, 40, 12));
+        assert_eq!(q.scroll, 3);
+    }
+
+    #[test]
+    fn a_read_that_ends_while_the_tail_is_scrolled_up_changes_nothing() {
+        let mut p = tail_state();
+        let now = |p: &PanelState| p.current_file().map(|f| f.text.clone());
+        p.keep(read_of("log", "old"), false);
+        p.keep(read_of("log", "new"), true);
+        assert_eq!(now(&p), Some(read_of("log", "old").text));
+        p.keep(read_of("log", "new"), false);
+        assert_eq!(now(&p), Some(read_of("log", "new").text));
+        p.keep(read_of("other", "x"), true);
+        assert!(p.files.contains_key("other"));
     }
 
     #[test]

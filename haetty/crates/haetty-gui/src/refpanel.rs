@@ -229,6 +229,7 @@ fn side(t: &Theme, shot: &Shot, info: &ClaudeInfo) -> Option<Vec<Vec<Cell>>> {
         selected: shot.selected,
         mark: None,
         file: file.as_ref(),
+        read_ms: 0,
         scroll: 0,
         prog,
         usage: shot.usage.as_ref().map(|(_, rings)| (info, Some(rings))),

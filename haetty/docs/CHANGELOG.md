@@ -1,5 +1,15 @@
 # Changelog
 
+## On the branch `windows/2027-01-02-tail-view`: the end of a log file in the panel
+
+Record `docs/history/2027-01-02-tail-view.md`. Nothing changes until your config file names such a view.
+- **New kind of panel view, `tail`:** `panel-view.NAME.kind = tail` with `panel-view.NAME.file` shows the last
+  `panel-view.NAME.lines` (1 to 200, default 40) lines of that file, the newest at the bottom, in grey. It is read again
+  when you switch to the view, come back to the window, press Enter on it, scroll back to its end, or when Claude ends a
+  turn in the tab in front; it is not watched, and nothing is read while the panel is folded or the text is scrolled up.
+- **A file that cannot be shown says why:** `file not found` or `not a regular file` instead of `the file could not be
+  read`, also in a To-do and a Diagram view.
+
 ## On the branch `windows/2027-01-02-usage-view`: the limits, the context and the cost as a short history in the panel
 
 Record `docs/history/2027-01-02-usage-view.md`. Nothing changes until your config file names such a view.
