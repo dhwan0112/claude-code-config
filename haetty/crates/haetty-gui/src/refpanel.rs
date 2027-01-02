@@ -4,7 +4,7 @@ use super::*;
 use crate::outer_layout::panel_rows;
 use crate::paneldraw::{self, Spec};
 use crate::paneltail::{Tail, READ_CAP};
-use crate::paneltext;
+use crate::paneltext::{self, FileText, Problem};
 use crate::panelusage::Rings;
 use crate::panelview::{PersonAction, TabFold, UserFile};
 use crate::workflowgraph;
@@ -121,6 +121,15 @@ const FAULTY_CONFIG: &[(&str, &str)] =
 
 const USAGE_CONFIG: &[(&str, &str)] = &[("panel-view.usage.kind", "usage"), ("panel-view.usage.title", "Usage")];
 
+const TAIL_CONFIG: &[(&str, &str)] = &[
+    ("panel-view.log.kind", "tail"),
+    ("panel-view.log.file", "~/work/test.log"),
+    ("panel-view.log.title", "Test log"),
+];
+
+const TAIL_LINES: usize = crate::panelview::TAIL_LINES as usize;
+const TAIL_READ_MS: u64 = 50_520_000;
+const TAIL_FILE: &str = "running 12 tests\ntest config::reads_the_file ... \u{1b}[32mok\u{1b}[0m\ntest config::refuses_a_folder ... ok\ntest panel::opens_at_the_end ... ok\ntest panel::keeps_its_height ... \u{1b}[31mFAILED\u{1b}[0m\n\nfailures:\n    panel::keeps_its_height\n\ntest result: FAILED. 3 passed; 1 failed; 0 ignored\n\nerror: test failed, to rerun pass `-p haetty-gui`\nexit 101\n";
 const DIAGRAM_FILE: &str = "┌──────────┐   ┌──────────┐\n│  parse   ├───┤  layout  │\n└────┬─────┘   └────┬─────┘\n     │              │\n┌────┴─────┐   ┌────┴─────┐\n│  strip   │   │  panel   │\n└──────────┘   └──────────┘\n\nwide lines are cut at the panel's edge, never wrapped\n";
 const TODO_FILE: &str = "# Plan for the week\n- [x] Read the design\n- [x] Write the reader\n- [ ] Check the frames\n- [ ] Ask about the colours\n\nNotes stay as they are\n- [x] Run fmt\n- [ ] Run clippy\n";
 
@@ -136,7 +145,7 @@ struct Shot {
     fold: PersonAction,
     transcript: String,
     config: &'static [(&'static str, &'static str)],
-    file: Option<&'static str>,
+    file: Option<FileText>,
     selected: Option<usize>,
     prog: Option<ProgShot>,
     usage: Option<(ClaudeInfo, Rings)>,
@@ -163,6 +172,10 @@ fn usage_shot(now: Option<[f32; 2]>) -> Shot {
     });
     let base = shot(30, "usage", PersonAction::Unfold, String::new());
     Shot { config: USAGE_CONFIG, usage: Some((shown, rings)), ..base }
+}
+
+fn tail_shot(file: FileText) -> Shot {
+    Shot { config: TAIL_CONFIG, file: Some(file), ..shot(30, "log", PersonAction::Unfold, String::new()) }
 }
 
 fn side(t: &Theme, shot: &Shot, info: &ClaudeInfo) -> Option<Vec<Vec<Cell>>> {
@@ -208,7 +221,6 @@ fn side(t: &Theme, shot: &Shot, info: &ClaudeInfo) -> Option<Vec<Vec<Cell>>> {
     let (top, hits) = crate::sidebar::draw(&m, w, top_h, g);
     let view = panel.current(&registry)?;
     let hint = if folded { "Ctrl+Shift+H" } else { "Ctrl+Shift+J" };
-    let file = shot.file.map(|f| paneltext::from_bytes(f.as_bytes()));
     let picture = shot.prog.as_ref().and_then(|p| p.step).map(|step| {
         let lines = haetty_testkit::picture::frame(u32::from(SIDEBAR) - 3, u32::from(n as u16) - 1, step);
         let refs: Vec<&str> = lines.iter().map(String::as_str).collect();
@@ -228,8 +240,8 @@ fn side(t: &Theme, shot: &Shot, info: &ClaudeInfo) -> Option<Vec<Vec<Cell>>> {
         hint,
         selected: shot.selected,
         mark: None,
-        file: file.as_ref(),
-        read_ms: 0,
+        file: shot.file.as_ref(),
+        read_ms: TAIL_READ_MS,
         scroll: 0,
         prog,
         usage: shot.usage.as_ref().map(|(_, rings)| (info, Some(rings))),
@@ -246,7 +258,7 @@ fn build(t: &Theme, shot: &Shot) -> Option<Snapshot> {
     Some(Compose { cols: WINDOW, rows: shot.rows, panel: Some(rows), ..compose(&screen, &t.palette) }.build())
 }
 
-const NAMES: [[&str; 3]; 12] = [
+const NAMES: [[&str; 3]; 15] = [
     ["layout-panel-workflow", "layout-panel-workflow-haetty-classic", "layout-panel-workflow-ibm-5153-cga-black"],
     ["layout-panel-todo", "layout-panel-todo-haetty-classic", "layout-panel-todo-ibm-5153-cga-black"],
     ["layout-panel-folded", "layout-panel-folded-haetty-classic", "layout-panel-folded-ibm-5153-cga-black"],
@@ -263,6 +275,9 @@ const NAMES: [[&str; 3]; 12] = [
     ["panel-usage", "panel-usage-haetty-classic", "panel-usage-ibm-5153-cga-black"],
     ["panel-usage-80", "panel-usage-80-haetty-classic", "panel-usage-80-ibm-5153-cga-black"],
     ["panel-usage-none", "panel-usage-none-haetty-classic", "panel-usage-none-ibm-5153-cga-black"],
+    ["panel-tail", "panel-tail-haetty-classic", "panel-tail-ibm-5153-cga-black"],
+    ["panel-tail-empty", "panel-tail-empty-haetty-classic", "panel-tail-empty-ibm-5153-cga-black"],
+    ["panel-file-missing", "panel-file-missing-haetty-classic", "panel-file-missing-ibm-5153-cga-black"],
 ];
 const GRAPH_NAMES: [&str; 3] = ["layout-graph", "layout-graph-haetty-classic", "layout-graph-ibm-5153-cga-black"];
 
@@ -303,12 +318,12 @@ pub fn scenes() -> Vec<(&'static str, Snapshot)> {
         shot(16, "workflow", PersonAction::Unfold, workflow_transcript()),
         Shot {
             config: &[("panel-view.diagram.file", "~/notes/flow.txt")],
-            file: Some(DIAGRAM_FILE),
+            file: Some(paneltext::from_bytes(DIAGRAM_FILE.as_bytes())),
             ..shot(30, "diagram", PersonAction::Unfold, String::new())
         },
         Shot {
             config: &[("panel-view.todo.file", "~/notes/plan.txt")],
-            file: Some(TODO_FILE),
+            file: Some(paneltext::from_bytes(TODO_FILE.as_bytes())),
             ..shot(30, "todo", PersonAction::Unfold, String::new())
         },
         Shot {
@@ -325,6 +340,9 @@ pub fn scenes() -> Vec<(&'static str, Snapshot)> {
         usage_shot(Some([46.0, 62.0])),
         usage_shot(Some([83.0, 96.0])),
         usage_shot(None),
+        tail_shot(FileText::Lines(paneltext::tail_from_bytes(TAIL_FILE.as_bytes(), false, TAIL_LINES))),
+        tail_shot(FileText::Lines(vec![])),
+        tail_shot(FileText::Problem(Problem::Missing)),
     ];
     let default = theme();
     let mut out = vec![];
