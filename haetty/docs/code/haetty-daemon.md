@@ -273,7 +273,7 @@ The processes of one session (stage TM, design/16 §16.5): read only when a clie
 
 Messages to tabs that run agy, OpenCode or Codex (stage AM2, design/32). Nothing here runs by itself: `deliver` needs a Claude state, and only `TakeMessage` (one arm in `roles.rs`) calls `take_message`.
 
-- `take_message(sid, id)`: the message waits in that session; no Claude Code there; the program has a mark and takes messages; it asks nothing (`asks` in the mark, or `Sess.osc_asks`: the OSC line's last word was a question, which a hook cannot take back); `programs::still_there` finds it running; a message from another machine is still allowed (else it is withdrawn). Then one `paste_whole` and no Enter. Only after the engine's `Ok` is the message delivered (`message_delivered` with `by=person`). Every refusal is a text for the person and leaves the message waiting.
+- `take_message(sid, id)`: the message waits in that session; no Claude Code there; the program has a mark and takes messages; it asks nothing (`asks` in the mark, or `Sess.osc_asks`: the OSC line's last word was a question, which a hook cannot take back); `programs::still_there` finds it running; a message from another machine is still allowed (else it is withdrawn). Then one `paste_whole` and no Enter. Only after the engine's `Ok` is the message delivered (`message_delivered` with `by=take`). Every refusal is a text for the person and leaves the message waiting.
 - `person_takes`: such a program runs there now, so `messages-bypass` is not asked for.
 - `push_marks`: `DaemonMsg::MessageMarks` to the attached clients when a session's marks changed.
 

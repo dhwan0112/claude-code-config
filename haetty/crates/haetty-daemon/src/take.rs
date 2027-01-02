@@ -56,10 +56,10 @@ impl Daemon {
         if from.is_some() {
             let size = msg::size_label(msg::clean(m.text.0.trim_end()).len());
             let who = msg::sender(&m);
-            let fields = [("id", ids.as_str()), ("from", &who), ("size", &size), ("depth", &depth), ("by", "person")];
+            let fields = [("id", ids.as_str()), ("from", &who), ("size", &size), ("depth", &depth), ("by", "take")];
             self.event("message_delivered", sid, &fields);
         } else {
-            self.event("message_delivered", sid, &[("id", &ids), ("by", "person")]);
+            self.event("message_delivered", sid, &[("id", &ids), ("by", "take")]);
         }
         for one in std::iter::once(sid).chain(m.from.as_deref().filter(|f| *f != sid)) {
             self.marks_changed(one);

@@ -129,11 +129,15 @@ impl Bench {
     }
 
     fn report(&self, session: &str, event: &str) {
+        self.report_with(session, event, "{}");
+    }
+
+    fn report_with(&self, session: &str, event: &str, json: &str) {
         let rep = Client::connect(&self.ep, Role::Report, "hook").unwrap();
         rep.send(&ClientMsg::Hook {
             session: Some(session.to_string()),
             event: event.into(),
-            json: Secret("{}".into()),
+            json: Secret(json.into()),
             ts_ms: 1,
             snapshot: None,
         })
@@ -246,7 +250,7 @@ fn a_message_reaches_an_agent_tab_only_by_the_persons_act_whole_once_and_without
     until("the second", || f.got().ends_with(&from_outside(two, "the next one")));
     until("an empty queue", || f.s.handle.message_marks().queued == 0);
     let log = std::fs::read_to_string(b.dir.join("state/events.log")).unwrap();
-    assert_eq!(log.lines().filter(|l| l.contains("message_delivered") && l.contains("by=person")).count(), 2);
+    assert_eq!(log.lines().filter(|l| l.contains("message_delivered") && l.contains("by=take")).count(), 2);
     assert!(!log.contains("second") && !log.contains("the next one"), "the log never holds the text");
     b.done();
 }
@@ -389,6 +393,40 @@ fn a_message_from_another_machine_waits_for_the_person_and_its_pair_is_looked_at
     b.table.lock().unwrap().insert("kramers".into(), HostPolicy { mode: Mode::Off, bypass: false });
     assert!(f.take(two).unwrap_err().contains("are off here"));
     assert_eq!((f.settled(), b.state(two)), (want, MessageState::Cancelled));
+    b.done();
+}
+
+#[test]
+fn claude_code_that_starts_in_an_agent_tab_brings_the_rule_on_bypass_back() {
+    let b = bench("bypass");
+    let pair = |bypass| HostPolicy { mode: Mode::Receive, bypass };
+    b.table.lock().unwrap().insert("kramers".into(), pair(false));
+    let relay = Client::connect(&b.ep, Role::Control, "relay").unwrap();
+    relay.relay("kramers", true).unwrap();
+    let arrives = |bypass: bool| {
+        b.table.lock().unwrap().insert("kramers".into(), pair(false));
+        let (exe, got) = b.fake_files();
+        let _ = std::fs::remove_file(&got);
+        let _ = std::fs::remove_file(got.with_extension("up"));
+        let mut spec = b.spec(exe.display().to_string(), vec![]);
+        spec.claude_integration = true;
+        let f = b.opened(spec, got);
+        b.report(&f.id, "agy:SessionStart");
+        f.until_state(ProgramState::Waiting);
+        let id = relay.relay_in("kramers", "t3", &f.id, false, 1, "from afar").unwrap().unwrap();
+        assert_eq!((f.settled().as_str(), b.state(id)), ("", MessageState::Queued));
+        b.table.lock().unwrap().insert("kramers".into(), pair(bypass));
+        let mode = r#"{"session_id":"c","permission_mode":"bypassPermissions"}"#;
+        for event in ["SessionStart", "UserPromptSubmit", "Stop"] {
+            b.report_with(&f.id, event, mode);
+        }
+        (b.state(id), f.settled())
+    };
+    let (state, got) = arrives(false);
+    assert_eq!((state, got.as_str()), (MessageState::Cancelled, ""));
+    let (state, got) = arrives(true);
+    assert_eq!(state, MessageState::Delivered, "the same tab gets it where the pair allows bypass");
+    assert!(got.contains("from afar"), "{got}");
     b.done();
 }
 
