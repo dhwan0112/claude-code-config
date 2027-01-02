@@ -1225,14 +1225,7 @@ impl SettingsPanel {
                         Up::Remains => ("Still running".into(), v.remains.clone().unwrap_or_default()),
                         Up::Daemon => ("Daemon".into(), v.daemon.clone().unwrap_or_default()),
                         Up::Blocked => ("Can't install here".into(), v.blocked.clone().unwrap_or_default()),
-                        Up::Notes => (
-                            "What's new".into(),
-                            v.notes
-                                .iter()
-                                .find(|l| !l.trim().is_empty() && !l.starts_with('#'))
-                                .cloned()
-                                .unwrap_or_default(),
-                        ),
+                        Up::Notes => ("What's new".into(), first_note(&v.notes)),
                         Up::Download => ("Download and install".into(), String::new()),
                         Up::Progress => ("Progress".into(), v.progress.clone().unwrap_or_default()),
                         Up::Restart => ("Restart now".into(), format!("into {}", v.ready.clone().unwrap_or_default())),
@@ -1448,6 +1441,11 @@ fn default_name(s: &Setting) -> String {
     }
 }
 
+fn first_note(notes: &[String]) -> String {
+    let first = notes.iter().find(|l| !l.trim().is_empty() && !l.starts_with('#'));
+    first.map(|l| l.replace("**", "").replace('`', "")).unwrap_or_default()
+}
+
 pub fn shown_value(s: &Setting, now: &str) -> String {
     match s.kind {
         Kind::Bool => if now == "true" { "on" } else { "off" }.into(),
@@ -1498,6 +1496,35 @@ mod tests {
 
     fn fake() -> Fake {
         Fake { values: vec![], cli: vec![] }
+    }
+
+    #[test]
+    fn whats_new_is_the_first_line_of_the_notes_without_its_marks() {
+        let of = |lines: &[&str]| first_note(&lines.iter().map(|l| l.to_string()).collect::<Vec<_>>());
+        let released = [
+            (
+                "**Protocol 31** (R8 raised it from 29 to 30, D1 from 30 to 31; FL, AD and the rest left it where it was).",
+                "Protocol 31 (R8 raised it from 29 to 30, D1 from 30 to 31; FL, AD and the rest left it where it was).",
+            ),
+            (
+                "**Protocol 32** (DF3 raised it from 31: read-only additions, `GitScope::Base` and `WirePatch.turn`).",
+                "Protocol 32 (DF3 raised it from 31: read-only additions, GitScope::Base and WirePatch.turn).",
+            ),
+            (
+                "**Protocol 34** (`VERSION` in `crates/haetty-proto/src/wire.rs`; 0.12.3 speaks 32).",
+                "Protocol 34 (VERSION in crates/haetty-proto/src/wire.rs; 0.12.3 speaks 32).",
+            ),
+            (
+                "**Protocol 41** (`VERSION` in `crates/haetty-proto/src/wire.rs`; 0.13.0 speaks 34). **The number is the rule's**",
+                "Protocol 41 (VERSION in crates/haetty-proto/src/wire.rs; 0.13.0 speaks 34). The number is the rule's",
+            ),
+        ];
+        for (written, shown) in released {
+            assert_eq!(of(&["", written, "the next line"]), shown);
+        }
+        assert_eq!(of(&["### Fixed", " ", "- 2 * 3 and a_b stay"]), "- 2 * 3 and a_b stay");
+        assert_eq!(of(&["## Only a title"]), "");
+        assert_eq!(of(&[]), "");
     }
 
     fn select(p: &mut SettingsPanel, key: &str) {
