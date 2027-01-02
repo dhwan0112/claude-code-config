@@ -569,6 +569,7 @@ struct Win {
     pane_state: app_panes::PaneState,
     tab_widths: app_tabs::TabWidths,
     composed: Option<Snapshot>,
+    spare: Vec<haetty_core::Cell>,
     dirty: Vec<bool>,
     full: bool,
     asked_redraw: bool,
@@ -886,6 +887,7 @@ impl App {
             pane_state: Default::default(),
             tab_widths: Default::default(),
             composed: None,
+            spare: Vec::new(),
             dirty: vec![],
             full: true,
             asked_redraw: false,
@@ -3050,6 +3052,7 @@ impl Win {
         let (fg, bg) = (self.theme.foreground, self.theme.background);
         let empty = Snapshot { default_fg: fg, default_bg: bg, ..Default::default() };
         self.inline_update();
+        let spare = std::mem::take(&mut self.spare);
         let screen = self.tab().snap.as_ref().unwrap_or(&empty);
         let g = ui::Greys::new(screen.default_fg, screen.default_bg, &self.theme.palette)
             .with_colour_mark(self.program_colour);
@@ -3175,7 +3178,7 @@ impl Win {
             outline,
             strip: self.strip_draw(g),
         }
-        .build();
+        .build_in(spare);
         self.inline_paint(&mut next);
         self.mark_selection(&mut next);
         self.sudo_rows = self.sudo_paint(&mut next);
@@ -3187,6 +3190,7 @@ impl Win {
         let d = damage::dirty_rows(self.composed.as_ref(), &next);
         damage::merge(&mut self.dirty, &d);
         self.chrome.update(&self.window, next.default_bg, next.default_fg);
+        self.spare = self.composed.take().map(|s| s.cells).unwrap_or_default();
         self.composed = Some(next);
         self.update_ime_area();
         self.redraw();

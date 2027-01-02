@@ -1,5 +1,11 @@
 # Changelog
 
+## On the branch `windows/2027-01-02-recompose`: a typed character shows sooner
+
+Record `docs/history/2027-01-02-recompose.md`. Nothing looks different.
+- **Each frame is built in the memory of an older one.** On the Windows machine that measured it, the time from a key to
+  its frame went from 1.39 to 1.02 ms, and from 1.91 to 1.56 ms with a panel program at 30 frames a second.
+
 ## After 0.13.0, not on `main` yet: up to four panes
 
 **New: up to four panes** (stage MV2, the person 2026-12-24 and 2026-12-27, its own waiting items 37–39; DESIGN §2.1 "Up to

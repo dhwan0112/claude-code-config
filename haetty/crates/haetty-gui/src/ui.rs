@@ -1,3 +1,5 @@
+use std::ops::DerefMut;
+
 use haetty_core::{Cell, CellFlags, Cursor, Rgb, Snapshot, Width};
 use haetty_proto::wire::{Attention, ClaudeInfo};
 
@@ -1073,15 +1075,15 @@ fn around(r: crate::panes::Rect, x: usize, y: usize) -> bool {
     on_col || on_row
 }
 
-pub fn draw_seps(
-    grid: &mut [Vec<Cell>],
+pub fn draw_seps<R: DerefMut<Target = [Cell]>>(
+    grid: &mut [R],
     program: &mut [Vec<bool>],
     seps: &[crate::panes::Sep],
     focused: Option<crate::panes::Rect>,
     g: Greys,
 ) {
     let rows = grid.len();
-    let cols = grid.first().map_or(0, Vec::len);
+    let cols = grid.first().map_or(0, |r| r.len());
     let mut on = vec![vec![false; cols]; rows];
     let cells: Vec<(usize, usize, &str)> = seps.iter().flat_map(|s| sep_cells(*s, cols, rows)).collect();
     for (x, y, _) in &cells {
@@ -1099,9 +1101,9 @@ pub fn draw_seps(
     }
 }
 
-pub fn draw_outline(grid: &mut [Vec<Cell>], program: &mut [Vec<bool>], o: &Outline, g: Greys) {
+pub fn draw_outline<R: DerefMut<Target = [Cell]>>(grid: &mut [R], program: &mut [Vec<bool>], o: &Outline, g: Greys) {
     let rows = grid.len();
-    let cols = grid.first().map_or(0, Vec::len);
+    let cols = grid.first().map_or(0, |r| r.len());
     let mut put_at = |x: usize, y: usize, t: &str| {
         if y < rows && x < cols {
             grid[y][x] = Cell { text: t.into(), ..blank(g.normal, g.bg) };
@@ -1160,7 +1162,7 @@ pub fn pane_dock_rect(p: &PaneArea) -> crate::panes::Rect {
 pub const EMPTY_PANE: &str = "empty · Ctrl+Shift+T new tab · Ctrl+Shift+X close pane";
 
 impl Compose<'_> {
-    fn draw_panes(&self, grid: &mut [Vec<Cell>], program: &mut [Vec<bool>], g: Greys) -> Option<Cursor> {
+    fn draw_panes(&self, grid: &mut [&mut [Cell]], program: &mut [Vec<bool>], g: Greys) -> Option<Cursor> {
         let mut out = None;
         let (cols, rows) = (self.cols as usize, self.rows as usize);
         for p in &self.panes {
@@ -1175,7 +1177,7 @@ impl Compose<'_> {
             let bottom = usize::from(p.status.is_some() && h > top);
             if let Some(bar) = &p.bar {
                 for (dst, c) in grid[ry][rx..rx + w].iter_mut().zip(bar) {
-                    *dst = c.clone();
+                    copy_cell(dst, c);
                 }
                 if let Some(more) = &p.more {
                     let n = width(more);
@@ -1186,7 +1188,7 @@ impl Compose<'_> {
             }
             if let (Some(st), true) = (&p.status, bottom == 1) {
                 for (dst, c) in grid[ry + h - 1][rx..rx + w].iter_mut().zip(st) {
-                    *dst = c.clone();
+                    copy_cell(dst, c);
                 }
             }
             let body = h.saturating_sub(top + bottom);
@@ -1204,7 +1206,7 @@ impl Compose<'_> {
                 let src = &s.cells[y * s.cols as usize..(y + 1) * s.cols as usize];
                 let at = ry + top + y;
                 for ((dst, c), pg) in grid[at][rx..rx + w].iter_mut().zip(src).zip(program[at][rx..rx + w].iter_mut()) {
-                    *dst = c.clone();
+                    copy_cell(dst, c);
                     *pg = true;
                 }
             }
@@ -1226,24 +1228,76 @@ impl Compose<'_> {
     }
 }
 
+fn copy_cell(to: &mut Cell, from: &Cell) {
+    let Cell { text, fg, bg, flags, width, underline, underline_color, link } = from;
+    to.text.clone_from(text);
+    if to.link.is_some() || link.is_some() {
+        to.link.clone_from(link);
+    }
+    (to.fg, to.bg, to.flags, to.width) = (*fg, *bg, *flags, *width);
+    (to.underline, to.underline_color) = (*underline, *underline_color);
+}
+
+fn emptied(mut cells: Vec<Cell>, n: usize) -> Vec<Cell> {
+    let empty = Cell::default();
+    cells.truncate(n);
+    for c in &mut cells {
+        copy_cell(c, &empty);
+    }
+    cells.resize(n, empty);
+    cells
+}
+
+fn rows_of(cells: &mut [Cell], cols: usize, rows: usize) -> Vec<&mut [Cell]> {
+    if cols == 0 {
+        return (0..rows).map(|_| Default::default()).collect();
+    }
+    cells.chunks_mut(cols).collect()
+}
+
+#[cfg(test)]
+fn used_cell() -> Cell {
+    Cell {
+        text: "old text".into(),
+        fg: Some(Rgb { r: 1, g: 2, b: 3 }),
+        bg: Some(Rgb { r: 4, g: 5, b: 6 }),
+        flags: CellFlags(u16::MAX),
+        width: Width::Wide,
+        underline: haetty_core::Underline::Curly,
+        underline_color: Some(Rgb { r: 7, g: 8, b: 9 }),
+        link: Some("https://old/".into()),
+    }
+}
+
 impl Compose<'_> {
+    #[cfg(test)]
     pub fn build(&self) -> Snapshot {
+        let fresh = self.build_in(Vec::new());
+        for n in [fresh.cells.len() / 2, fresh.cells.len() + 3] {
+            let again = self.build_in(vec![used_cell(); n]);
+            assert!(again.cells == fresh.cells && again.cursor == fresh.cursor, "a cell of an older frame shows");
+        }
+        fresh
+    }
+
+    pub fn build_in(&self, old: Vec<Cell>) -> Snapshot {
         let s = self.screen;
         let g = Greys::new(s.default_fg, s.default_bg, self.accents);
         let (cols, rows) = (self.cols as usize, self.rows as usize);
         let top = usize::from(self.tab_bar.is_some());
-        let mut grid: Vec<Vec<Cell>> = vec![vec![Cell::default(); cols]; rows];
+        let mut cells = emptied(old, cols * rows);
+        let mut grid = rows_of(&mut cells, cols, rows);
         let mut program = vec![vec![false; cols]; rows];
         if let Some(bar) = &self.tab_bar {
             for (i, c) in bar.iter().take(cols).enumerate() {
-                grid[0][i] = c.clone();
+                copy_cell(&mut grid[0][i], c);
             }
         }
         let bottom = usize::from(self.status.is_some());
         let left = self.strip.as_ref().map_or(0, |s| s.cols).min(cols);
         if let (Some(st), Some(last)) = (&self.status, grid.last_mut()) {
             for (dst, c) in last[left..].iter_mut().zip(st) {
-                *dst = c.clone();
+                copy_cell(dst, c);
             }
         }
         let pane_cursor = if self.panes.is_empty() { None } else { self.draw_panes(&mut grid, &mut program, g) };
@@ -1253,7 +1307,7 @@ impl Compose<'_> {
             let src = &s.cells[y * s.cols as usize..(y + 1) * s.cols as usize];
             let (cells, flags) = (&mut grid[top + y][left..], &mut program[top + y][left..]);
             for ((dst, c), p) in cells.iter_mut().zip(src).zip(flags.iter_mut()) {
-                *dst = c.clone();
+                copy_cell(dst, c);
                 *p = true;
             }
         }
@@ -1262,7 +1316,7 @@ impl Compose<'_> {
             let pw = p.first().map_or(0, |r| r.len()).min(cols);
             for (y, prow) in p.iter().take(area).enumerate() {
                 for (x, c) in prow.iter().take(pw).enumerate() {
-                    grid[top + y][cols - pw + x] = c.clone();
+                    copy_cell(&mut grid[top + y][cols - pw + x], c);
                     program[top + y][cols - pw + x] = false;
                 }
             }
@@ -1271,7 +1325,7 @@ impl Compose<'_> {
             let h = rows.saturating_sub(top).min(sd.rows.len());
             for (y, srow) in sd.rows.iter().take(h).enumerate() {
                 for (x, c) in srow.iter().take(left).enumerate() {
-                    grid[top + y][x] = c.clone();
+                    copy_cell(&mut grid[top + y][x], c);
                     program[top + y][x] = false;
                 }
             }
@@ -1345,12 +1399,13 @@ impl Compose<'_> {
             }
         }
         let overlay =
-            |grid: &mut Vec<Vec<Cell>>, program: &mut Vec<Vec<bool>>, f: &mut dyn FnMut(&mut Vec<Vec<Cell>>)| {
-                let before = grid.clone();
-                f(grid);
-                for ((row, old), prow) in grid.iter().zip(&before).zip(program.iter_mut()) {
-                    for ((c, o), p) in row.iter().zip(old).zip(prow.iter_mut()) {
-                        if c != o {
+            |grid: &mut [&mut [Cell]], program: &mut Vec<Vec<bool>>, f: &mut dyn FnMut(&mut Vec<Vec<Cell>>)| {
+                let mut drawn: Vec<Vec<Cell>> = grid.iter().map(|r| r.to_vec()).collect();
+                f(&mut drawn);
+                for ((row, new), prow) in grid.iter_mut().zip(drawn).zip(program.iter_mut()) {
+                    for ((c, n), p) in row.iter_mut().zip(new).zip(prow.iter_mut()) {
+                        if *c != n {
+                            *c = n;
                             *p = false;
                         }
                     }
@@ -1383,7 +1438,7 @@ impl Compose<'_> {
         Snapshot {
             cols: self.cols,
             rows: self.rows,
-            cells: grid.into_iter().flatten().collect(),
+            cells,
             cursor,
             default_fg: s.default_fg,
             default_bg: s.default_bg,
@@ -2322,17 +2377,18 @@ mod tests {
         PaneArea { rect, bar, more: None, screen, status: None, focused, dock: 0 }
     }
 
-    fn panes_compose<'a>(
+    fn panes_frame<'a>(
         main: &'a Snapshot,
+        accents: &'a [Rgb; 16],
         cols: u16,
         rows: u16,
         panes: Vec<PaneArea<'a>>,
         sep: Option<crate::panes::Sep>,
-    ) -> Snapshot {
+    ) -> Compose<'a> {
         Compose {
             dock: 0,
             screen: main,
-            accents: &haetty_core::theme::Theme::base().palette,
+            accents,
             cols,
             rows,
             tab_bar: None,
@@ -2349,7 +2405,16 @@ mod tests {
             outline: None,
             strip: None,
         }
-        .build()
+    }
+
+    fn panes_compose<'a>(
+        main: &'a Snapshot,
+        cols: u16,
+        rows: u16,
+        panes: Vec<PaneArea<'a>>,
+        sep: Option<crate::panes::Sep>,
+    ) -> Snapshot {
+        panes_frame(main, &haetty_core::theme::Theme::base().palette, cols, rows, panes, sep).build()
     }
 
     fn at(s: &Snapshot, x: u16, y: u16) -> &Cell {
@@ -2880,5 +2945,29 @@ mod tests {
         link_row(&mut row, "ssh://host/x", Some("not opened (only http, https, file)"), g);
         let t: String = row.iter().map(|c| if c.text.is_empty() { " ".to_string() } else { c.text.clone() }).collect();
         assert!(t.contains("ssh://host/x") && t.contains("not opened (only http, https, file)"), "{t}");
+    }
+
+    #[test]
+    fn a_frame_is_built_in_the_cells_and_the_texts_of_an_older_one() {
+        let s = filled(6, 3, "x", None);
+        let old = vec![used_cell(); 18];
+        let (cells, text) = (old.as_ptr(), old[7].text.as_ptr());
+        let out = panes_frame(&s, &haetty_core::theme::Theme::base().palette, 6, 3, vec![], None).build_in(old);
+        assert_eq!((out.cells.as_ptr(), out.cells[7].text.as_ptr()), (cells, text), "nothing is allocated again");
+        assert!(out.cells == s.cells, "only the screen shows");
+    }
+
+    #[test]
+    fn a_frame_without_columns_or_rows_is_empty() {
+        let s = filled(0, 0, "", None);
+        for (cols, rows) in [(0, 0), (0, 3), (4, 0)] {
+            assert!(
+                panes_frame(&s, &haetty_core::theme::Theme::base().palette, cols, rows, vec![], None)
+                    .build()
+                    .cells
+                    .is_empty(),
+                "{cols}x{rows}"
+            );
+        }
     }
 }

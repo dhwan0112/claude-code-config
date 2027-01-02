@@ -2280,6 +2280,7 @@ Everything haetty draws itself, as cells (DESIGN.md §1.3, §2): the tab bar, th
 - `link_row`: the target over a whole row, dim, shown before it can be opened (Ctrl+click) since text and target may differ. `note` (why a click did not open it) follows the target, which keeps its width or half the row when longer.
 - `hint`: one short hint over the bottom row, right-aligned, dim (§2.2: no pop-ups).
 - `Compose`: `top` chrome rows (tab bar) above the tab's screen, then overlays. The cursor moves with the screen; while the palette is open it sits in the query line. `diff` hides the cursor. Cells that are the program's come from the screen; every other cell is haetty's and gets `CellFlags::HAETTY_UI`, including cells the palette and hints changed. Over a program's cell a button keeps the background.
+- `Compose::build_in(old)` (stage LY11) builds the frame in the cells of an older frame: `emptied` sets every cell to the default and `copy_cell` copies into the text a cell already has, so that a frame costs few allocations. `recompose` hands it `Win::spare`, the frame before the one shown, and keeps the replaced frame there; the window holds two frames of cells in place of one. `build()` exists only in tests: it builds each scene fresh and in two used buffers of other lengths, and the three must be equal.
 - `TabView.program` (the short name of a program tab): drawn dim before the tab's name, only when the tab has room (6 more columns than its label); every other `TabView` has `None`, so no existing frame changes.
 
 ### `crates/haetty-gui/src/updatecli.rs`
