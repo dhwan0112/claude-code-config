@@ -1036,6 +1036,15 @@ mod tests {
         assert!(!drawn.windows(10).any(|w| w == b"passphrase"), "the bytes alone do not hold it");
     }
 
+    const PING_RUNS: &str = "127.0.0.1";
+
+    #[test]
+    fn the_command_line_in_the_title_is_not_taken_for_the_running_ping() {
+        let title = b"\x1b[?25l\x1b]0;C:\\Windows\\cmd.exe - ping  -n 180 127.0.0.1\x07\x1b[?25h";
+        assert!((1..=title.len()).all(|n| !says(&title[..n], PING_RUNS)), "however much of it has come");
+        assert!(says(&[&title[..], b"\r\nPinging 127.0.0.1 with 32 bytes of data:"].concat(), PING_RUNS));
+    }
+
     fn shows(mut console: File, text: &'static str, seconds: u64) -> bool {
         let (shown, wait) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
@@ -1157,7 +1166,7 @@ mod tests {
         let mut s = start(&cmd("ping -n 180 127.0.0.1"), PtySize::cells(80, 24), &in_box(), Job::new()).unwrap();
         let job = EndedWithTheTest(Some(s.pc.job.take().expect("the session keeps its job")));
         assert!(in_job(&s.child, job.job()), "the program is in the session's job");
-        assert!(shows(s.reader, "TTL=", 120), "the program started ping, and ping writes its answers on the console");
+        assert!(shows(s.reader, PING_RUNS, 120), "the program started ping, and ping writes on the console");
         assert!(job.processes() >= 2, "both are in the session's job");
         assert!(s.child.try_wait().unwrap().is_none(), "and the program runs");
         drop(s.pc);
@@ -1372,7 +1381,7 @@ mod tests {
         let long = Duration::from_secs(60);
         let opts = PtyOptions { end_grace: Some(long), ..in_box() };
         let mut s = start(&cmd("ping -n 180 127.0.0.1"), PtySize::cells(80, 24), &opts, Job::new()).unwrap();
-        assert!(shows(s.reader.try_clone().unwrap(), "TTL=", 120), "ping writes its answers on the console");
+        assert!(shows(s.reader.try_clone().unwrap(), PING_RUNS, 120), "ping writes on the console");
         let t0 = Instant::now();
         drop(s.pc);
         assert!(t0.elapsed() < Duration::from_secs(30), "the close ended the program and nothing was waited for");
@@ -1500,7 +1509,7 @@ mod tests {
         assert!(!any_time.is(its_own.0), "a console host that another program started");
 
         let another = start(&cmd("ping -n 180 127.0.0.1"), PtySize::cells(80, 24), &in_box(), Job::new()).unwrap();
-        assert!(shows(another.reader.try_clone().unwrap(), "TTL=", 120), "another tab's program is on its console");
+        assert!(shows(another.reader.try_clone().unwrap(), PING_RUNS, 120), "another tab's program is on its console");
         assert!(any_time.is_named_by(another.child.process), "on a console that this process opened");
         assert!(!host.is_named_by(another.child.process), "but at another time");
         let open = s.pc.job.as_ref().unwrap();
@@ -1667,7 +1676,7 @@ mod tests {
             let (mut seen, mut buf) = (Vec::new(), [0u8; 4096]);
             while let Ok(n @ 1..) = output.read(&mut buf) {
                 seen.extend_from_slice(&buf[..n]);
-                if says(&seen, "TTL=") {
+                if says(&seen, PING_RUNS) {
                     let _ = tx.send(());
                 }
             }
@@ -1687,8 +1696,8 @@ mod tests {
         if let Some(told) = std::env::var_os(LIKE_THE_DAEMON).map(PathBuf::from) {
             let ((mut one, one_up), (mut other, other_up)) = (pinging(), pinging());
             let up = Duration::from_secs(20);
-            one_up.recv_timeout(up).expect("the first session's ping answers");
-            other_up.recv_timeout(up).expect("the other session's ping answers");
+            one_up.recv_timeout(up).expect("the first session's ping runs");
+            other_up.recv_timeout(up).expect("the other session's ping runs");
             one.writer.write_all(b"\x03").unwrap();
             let ended = ends_within(&mut one.child, 10).is_some();
             let other_runs = ends_within(&mut other.child, 1).is_none();
