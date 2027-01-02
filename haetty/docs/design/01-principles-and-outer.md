@@ -158,11 +158,11 @@ away. Functions stay; what changes is when they are visible.
   No colour, glyph or layout is added. Reference frames `message-log-remote` and `palette-message-hosts`.
 - Messages to other agent programs (stage AM2): a tab that runs agy, OpenCode or Codex and has messages waiting gets
   the same dim `✉`, and its sidebar the same `messages` line, `N waiting · from t3`. Nothing is delivered by itself. The
-  command palette gets one entry in such a tab, `Take the waiting message`; it opens the palette frame with the sender,
-  the size, the program's permission mode when known and the first lines of the text. Enter pastes the message into the
-  program's input line and sends no Enter; Esc leaves it waiting. While the program asks a question the entry says so and
-  pastes nothing. No colour, glyph, sound or layout is added. Reference frames `agent-message-waiting` and
-  `palette-take-message`.
+  command palette gets one entry in such a tab, `Take the waiting message`; it opens the palette frame with the sender
+  (and `not verified` after it unless haetty checked the sender), the size, the program's permission mode when known and
+  the first lines of the text. Enter pastes the message into the program's input line and sends no Enter; Esc leaves it
+  waiting. While the program asks a question the entry says so and pastes nothing. No colour, glyph, sound or layout is
+  added. Reference frames `agent-message-waiting` and `palette-take-message`.
 - A held worker (stage D1, DESIGN §2 change, approved: R2 approval 6, decision 10; design/15 §15.2 (c)): a worker made
   by a tool through `haetty mcp --tasks` has a session but no running program until the person starts it. Its line in
   the sidebar's Workers reads `– t5 held · by bot · click to start · Fix the parser`: the id in the normal grey, the
