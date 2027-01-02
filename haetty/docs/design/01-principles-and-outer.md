@@ -95,7 +95,7 @@ away. Functions stay; what changes is when they are visible.
   width never follows the graph. A click on a commit opens the Git screen there. With `sidebar-panel = on` the
   sidebar's bottom `sidebar-panel-rows` (14) rows, under a dim line, are a panel showing one view the person chooses
   for the window (Ctrl+Shift+J): Workflow (default: a goal line and the steps as a tree; Enter opens its graph over
-  the terminal), To-do, Diagram, or a program view named in the person's config file. Its height, fold and view
+  the terminal), To-do, Diagram, or a `tail` or program view named in the person's config file. Its height, fold and view
   change only by the person (drag, `+`/`-` with the sidebar focused, Ctrl+Shift+H folds or unfolds it in every tab);
   in `auto` a built-in view folds at a tab's first frame when it has nothing to show, never later, that tab keeps the
   decision (a tab switch shows it), a program view is never folded by it, and a folded title row names what arrived
@@ -104,7 +104,7 @@ away. Functions stay; what changes is when they are visible.
   shows its title with a dim count, never an empty title. With the sidebar focused, a step and its agent mark each
   other in the strong grey; the selected line keeps the only `›`. Reference frames `layout-*`.
   A mistake in what a view is to show (`kind`, `command`, `file`) puts one dim line in place of its content: the key
-  and what it takes; nothing is started or read. A mistake in how it shows (`fps`, `series`, `samples`, `hidden`,
+  and what it takes; nothing is started or read. A mistake in how it shows (`fps`, `series`, `samples`, `lines`, `hidden`,
   `title`, an unknown key, a key that is not for this kind) leaves that key at its default and the view at work, with
   the dim line as the first line of the content. At the right stands `+N` when there are more mistakes. The line
   changes neither the panel's height nor its fold, has no colour, and appears only when you choose that view. The
@@ -114,6 +114,14 @@ away. Functions stay; what changes is when they are visible.
   the limit resets (UTC). The curve has seven heights, so that two lines never touch. It holds what Claude Code reported
   in this tab's conversation since the window opened, and is kept in memory only. Without a value the view says
   `no usage yet`. It never folds by itself. Reference frames `panel-usage`, `panel-usage-80`, `panel-usage-none`.
+  A `tail` view, only when your config file names one, shows the last lines (`lines`, 40, at most 200) of the one file it
+  names, the newest at the bottom, in the normal grey only; no word in it gets a colour or a mark of its own. It is read
+  when you switch to it, come back to the window, press Enter on it or scroll back to its end, and when the turn of the
+  tab in front ends; never on a timer, and never while the panel is folded or the text is scrolled up, so that it does
+  not move under you. Its last row says, dim, when it was read (UTC). A new read changes only the lines, never the
+  panel's height or fold. A file that cannot be shown, here or in a To-do or Diagram view, is one dim line in place of
+  the content: `file not found`, `not a regular file`. Reference frames `panel-tail`, `panel-tail-empty`,
+  `panel-file-missing`.
 - Events never change the layout. An edit, a finished worker or a pending
   permission shows an indicator in the status line or on the tab
   ("3 files changed · Ctrl+Shift+D"; plain Ctrl+D belongs to Claude Code, §3.10); only the user opens panes. Reason: every
