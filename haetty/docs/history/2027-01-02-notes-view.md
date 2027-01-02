@@ -21,12 +21,19 @@ design/26 is silent on these or leaves them open:
   narrower or wider than the panel shows its own breaks too.
 - The next rows of a list item or a checkbox start under its text, at most half the panel in.
 - A code block wraps like the rest.
-- A file over 1 MiB is not shown and says so, as in a Diagram view. §26.2.2 has it cut; the same file in two views would
-  then behave in two ways.
+- A file over 1 MiB is not shown and says so, as in a Diagram view. §26.2.2 had it cut; the same file in two views would
+  then behave in two ways. §26.2.2 now says what is built.
 - `+` lists, numbered lists, tables, `[text][name]` and rules are text as written.
 - In a remote tab the view says `remote: not shown`, as the other file views do.
 
+## The frames and the DESIGN text
+
+The paragraph of DESIGN §2.1 and the six Windows frames (`panel-notes`, `panel-notes-wrapped`, three themes each) are the
+commit after the one that adds the scenes. The person approved them (item 249, 2027-01-02), answering "승인" to "249
+`notes` 보기의 DESIGN §2.1 문단과 Windows 기준 화면 6장(보호 영역)을 승인하시겠습니까? 링크 주소(권고: 숨김)와 1 MiB 넘는
+파일(권고: 보이지 않고 알림)도 함께 골라 주세요." The choices above were shown with it. The two choices were asked with a
+recommendation and not answered apart; they stay as built, which is what was recommended.
+
 ## Not done
 
-The reference frames (`panel-notes`, `panel-notes-wrapped`) and the DESIGN text wait for the person. Linux, macOS and a
-real window were not run.
+The Linux frames, which were not part of the question. Linux, macOS and a real window were not run.

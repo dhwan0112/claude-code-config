@@ -129,11 +129,12 @@ Errors are values (`PanelViewError`, `Display`), collected as a list; how the sc
 
 4. **Paths** (`ViewFile::parse`): absolute or `~/`, no control characters, as today; **new:** read refuses a path
    that is not a regular file at read time (checked on the reader thread with `metadata`, not at parse time), a file
-   over its cap is cut and says so, a missing file is `file not found`, not an error of the config.
+   over 1 MiB is not shown and says `the file is over 1 MiB` (`notes`, as To-do and Diagram; a `tail` reads the last
+   64 KiB of a file of any size), a missing file is `file not found`, not an error of the config.
 5. **What is refused, and where it shows.** Refusals at parse time (the `PanelViewError` list: unknown key,
    wrong-kind key, bad number, relative path, `claude` command) keep that view in the registry with its line, and
    leave every other view working. A mistake in `kind`, `command` or `file` stops the view; any other leaves it at
-   work (the person's choice of 2027-01-01, item 224). Read-time problems (`file not found`, `not a regular file`, `cut at 1 MiB`) belong to the view.
+   work (the person's choice of 2027-01-01, item 224). Read-time problems (`file not found`, `not a regular file`, `the file is over 1 MiB`) belong to the view.
 6. **How an error shows: one dim line.** When the chosen view has a parse error, the panel's body is that one dim
    line, or has it above the content when the view still works, short enough for the width, without the view's name (the title row has it): `lines is a number from 1 to 200`,
    the value (`, not "x"`) only when it fits whole, and, if more exist, a dim `+2` at its right; a read problem is one dim line in place of the content. Nothing

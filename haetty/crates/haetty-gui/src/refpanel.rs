@@ -130,6 +130,11 @@ const TAIL_CONFIG: &[(&str, &str)] = &[
 const TAIL_LINES: usize = crate::panelview::TAIL_LINES as usize;
 const TAIL_READ_MS: u64 = 50_520_000;
 const TAIL_FILE: &str = "running 12 tests\ntest config::reads_the_file ... \u{1b}[32mok\u{1b}[0m\ntest config::refuses_a_folder ... ok\ntest panel::opens_at_the_end ... ok\ntest panel::keeps_its_height ... \u{1b}[31mFAILED\u{1b}[0m\n\nfailures:\n    panel::keeps_its_height\n\ntest result: FAILED. 3 passed; 1 failed; 0 ignored\n\nerror: test failed, to rerun pass `-p haetty-gui`\nexit 101\n";
+const NOTES_CONFIG: &[(&str, &str)] =
+    &[("panel-view.plan.kind", "notes"), ("panel-view.plan.file", "~/work/plan.md"), ("panel-view.plan.title", "Plan")];
+
+const NOTES_FILE: &str = "# Release notes\n- [x] Read the design\n- [ ] Check the frames\n\n## Order\n- parser, then layout\n  - tests first\n* see [the plan](plan.md)\n\n> keep it small\n```\ncargo test -p layout\n```\n";
+const NOTES_LONG_FILE: &str = "# What the next release needs\nThe panel shows a file of yours as it is written, and every long line continues on the next row.\n\n- A list item that is longer than the panel continues under its own text.\n- [x] A finished item is dim, also on its second row.\n> A quote keeps its place and is dim.\n";
 const DIAGRAM_FILE: &str = "┌──────────┐   ┌──────────┐\n│  parse   ├───┤  layout  │\n└────┬─────┘   └────┬─────┘\n     │              │\n┌────┴─────┐   ┌────┴─────┐\n│  strip   │   │  panel   │\n└──────────┘   └──────────┘\n\nwide lines are cut at the panel's edge, never wrapped\n";
 const TODO_FILE: &str = "# Plan for the week\n- [x] Read the design\n- [x] Write the reader\n- [ ] Check the frames\n- [ ] Ask about the colours\n\nNotes stay as they are\n- [x] Run fmt\n- [ ] Run clippy\n";
 
@@ -176,6 +181,13 @@ fn usage_shot(now: Option<[f32; 2]>) -> Shot {
 
 fn tail_shot(file: FileText) -> Shot {
     Shot { config: TAIL_CONFIG, file: Some(file), ..shot(30, "log", PersonAction::Unfold, String::new()) }
+}
+
+fn notes_shot(text: &str) -> Shot {
+    let mut notes = crate::panelnotes::Notes::of(&paneltext::lines(text));
+    notes.lay(paneldraw::text_cols(SIDEBAR as usize), true);
+    let base = shot(30, "plan", PersonAction::Unfold, String::new());
+    Shot { config: NOTES_CONFIG, file: Some(FileText::Notes(notes)), ..base }
 }
 
 fn side(t: &Theme, shot: &Shot, info: &ClaudeInfo) -> Option<Vec<Vec<Cell>>> {
@@ -258,7 +270,7 @@ fn build(t: &Theme, shot: &Shot) -> Option<Snapshot> {
     Some(Compose { cols: WINDOW, rows: shot.rows, panel: Some(rows), ..compose(&screen, &t.palette) }.build())
 }
 
-const NAMES: [[&str; 3]; 15] = [
+const NAMES: [[&str; 3]; 17] = [
     ["layout-panel-workflow", "layout-panel-workflow-haetty-classic", "layout-panel-workflow-ibm-5153-cga-black"],
     ["layout-panel-todo", "layout-panel-todo-haetty-classic", "layout-panel-todo-ibm-5153-cga-black"],
     ["layout-panel-folded", "layout-panel-folded-haetty-classic", "layout-panel-folded-ibm-5153-cga-black"],
@@ -278,6 +290,8 @@ const NAMES: [[&str; 3]; 15] = [
     ["panel-tail", "panel-tail-haetty-classic", "panel-tail-ibm-5153-cga-black"],
     ["panel-tail-empty", "panel-tail-empty-haetty-classic", "panel-tail-empty-ibm-5153-cga-black"],
     ["panel-file-missing", "panel-file-missing-haetty-classic", "panel-file-missing-ibm-5153-cga-black"],
+    ["panel-notes", "panel-notes-haetty-classic", "panel-notes-ibm-5153-cga-black"],
+    ["panel-notes-wrapped", "panel-notes-wrapped-haetty-classic", "panel-notes-wrapped-ibm-5153-cga-black"],
 ];
 const GRAPH_NAMES: [&str; 3] = ["layout-graph", "layout-graph-haetty-classic", "layout-graph-ibm-5153-cga-black"];
 
@@ -343,6 +357,8 @@ pub fn scenes() -> Vec<(&'static str, Snapshot)> {
         tail_shot(FileText::Lines(paneltext::tail_from_bytes(TAIL_FILE.as_bytes(), false, TAIL_LINES))),
         tail_shot(FileText::Lines(vec![])),
         tail_shot(FileText::Problem(Problem::Missing)),
+        notes_shot(NOTES_FILE),
+        notes_shot(NOTES_LONG_FILE),
     ];
     let default = theme();
     let mut out = vec![];
