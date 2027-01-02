@@ -95,8 +95,8 @@ away. Functions stay; what changes is when they are visible.
   width never follows the graph. A click on a commit opens the Git screen there. With `sidebar-panel = on` the
   sidebar's bottom `sidebar-panel-rows` (14) rows, under a dim line, are a panel showing one view the person chooses
   for the window (Ctrl+Shift+J): Workflow (default: a goal line and the steps as a tree; Enter opens its graph over
-  the terminal), To-do, Diagram, or a `tail` or program view named in the person's config file. Its height, fold and view
-  change only by the person (drag, `+`/`-` with the sidebar focused, Ctrl+Shift+H folds or unfolds it in every tab);
+  the terminal), To-do, Diagram, or a `notes`, `tail` or program view named in the person's config file. Its height, fold
+  and view change only by the person (drag, `+`/`-` with the sidebar focused, Ctrl+Shift+H folds or unfolds it in every tab);
   in `auto` a built-in view folds at a tab's first frame when it has nothing to show, never later, that tab keeps the
   decision (a tab switch shows it), a program view is never folded by it, and a folded title row names what arrived
   since. Where the window is too short for the sidebar's top sections and the panel together, the panel gives up rows
@@ -104,8 +104,8 @@ away. Functions stay; what changes is when they are visible.
   shows its title with a dim count, never an empty title. With the sidebar focused, a step and its agent mark each
   other in the strong grey; the selected line keeps the only `›`. Reference frames `layout-*`.
   A mistake in what a view is to show (`kind`, `command`, `file`) puts one dim line in place of its content: the key
-  and what it takes; nothing is started or read. A mistake in how it shows (`fps`, `series`, `samples`, `lines`, `hidden`,
-  `title`, an unknown key, a key that is not for this kind) leaves that key at its default and the view at work, with
+  and what it takes; nothing is started or read. A mistake in how it shows (`fps`, `series`, `samples`, `lines`, `wrap`,
+  `hidden`, `title`, an unknown key, a key that is not for this kind) leaves that key at its default and the view at work, with
   the dim line as the first line of the content. At the right stands `+N` when there are more mistakes. The line
   changes neither the panel's height nor its fold, has no colour, and appears only when you choose that view. The
   palette's "Panel: choose a view" lists every mistake as text. Claude Code never starts in the panel, in either form.
@@ -122,6 +122,12 @@ away. Functions stay; what changes is when they are visible.
   panel's height or fold. A file that cannot be shown, here or in a To-do or Diagram view, is one dim line in place of
   the content: `file not found`, `not a regular file`. Reference frames `panel-tail`, `panel-tail-empty`,
   `panel-file-missing`.
+  A `notes` view, only when your config file names one, shows the one markdown file it names, read-only and from its top,
+  wrapped at the panel's width or, with `wrap = false`, cut. Headings are bold in the strong grey, done checkboxes, quotes
+  and code blocks are dim, a list mark is a `·`, everything else is the normal grey; there is no other colour. A link or an
+  image is its text only and cannot be opened from here, and nothing in the file is run. It is read when you switch to it,
+  come back to the window or press Enter on it; it is never watched and never written. Reference frames `panel-notes`,
+  `panel-notes-wrapped`.
 - Events never change the layout. An edit, a finished worker or a pending
   permission shows an indicator in the status line or on the tab
   ("3 files changed · Ctrl+Shift+D"; plain Ctrl+D belongs to Claude Code, §3.10); only the user opens panes. Reason: every
