@@ -526,7 +526,8 @@ if (echo changed >> "$pin") 2> /dev/null; then
 else
   echo blocked > "$FAKE_DIR/pin.write"
 fi
-rest=${line//"$FAKE_DIR/bin/sudo"/}
+fake=$FAKE_DIR/bin/sudo
+rest=${line//"$fake"/}
 case "$rest" in
 *"sudo -"*)
   echo "fake ssh: the line names a sudo that is not the fake" >&2
@@ -557,7 +558,7 @@ case "$target" in
 esac
 cut=no
 case "$target" in *@cuthost) cut=yes ;; esac
-PATH="$FAKE_DIR/bin:/usr/bin:/bin"
+PATH="$FAKE_DIR/bin:/usr/bin:/bin:/sbin"
 export PATH
 if [ "$(command -v sudo)" != "$FAKE_DIR/bin/sudo" ]; then
   echo "fake ssh: sudo is not the fake" >&2
@@ -790,7 +791,7 @@ exit 96
                 c.env(format!("FAKE_ARG_{}", i + 1), arg);
             }
             if let Some(bin) = self.bash.parent() {
-                c.env("PATH", bin);
+                c.env("PATH", if cfg!(unix) { Path::new("/usr/bin:/bin") } else { bin });
             }
             c
         }
