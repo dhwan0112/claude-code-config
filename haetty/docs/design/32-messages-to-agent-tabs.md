@@ -1,8 +1,8 @@
 # 32. Messages to tabs of other agent programs (stage AM)
 
-**Status: draft, 2027-01-02, branch `haetty/design-agent-messages` from `main` `69948aed`. Nothing is built.** The
+**Status: decided 2027-01-02 (§32.10). AM1 and the clearer header are built; AM2 is not, and AM3 is not planned.** The
 person's decision (item 250): the design comes first, and refusing at once where a message cannot arrive is its first
-stage. The person's choices are collected in §32.10. Sentences for DESIGN §2 are proposed in §32.8 and not written into
+stage. §32.2 to §32.5 describe `main` `69948aed`, before AM1. Sentences for DESIGN §2 are proposed in §32.8 and not written into
 `design/01`.
 
 Everything here was read from this repository. No agent program was run, and no file of one was opened. Facts about the
@@ -252,6 +252,42 @@ would check the OSC states of a real OpenCode over several turns first.
 that look like a header, and the size limits with the added lines.
 
 ## 32.10 The person's choices
+
+**Answered 2027-01-02**, in the coordinating session's window and relayed with the questions. Item 253, on choices 1 to
+7: "설계 권고대로 진행바람" (go on as the design recommends). On choice 8, asked as "is it all right, under agy's terms,
+that you submit with Enter a text another session sent?": "253 괜찮다고 봄" (seen as all right).
+
+| Choice | Answer |
+|---|---|
+| 1 | yes, only in the form of AM2: the person takes the message and presses Enter |
+| 2 | AM1 goes into the next `0.14.x` |
+| 3 | paste only |
+| 4 | no automatic delivery now, for no program |
+| 5 | Cursor Agent and Grok CLI are refused; Grok moves up once its state is readable |
+| 6 | agent tabs receive by default in AM2 |
+| 7 | the clearer header for messages on this machine; other machines' header stays |
+| 8 | yes: agy is part of AM2 too. Until AM2 is there, AM1's refusal applies to agy as to the others |
+
+AM2's protected-area changes (§32.8) are asked for one by one when they come.
+
+**As built, beyond the text above:**
+
+- An `ask` whose receiver comes from `HAETTY_COORDINATOR` goes to the person when that tab runs no Claude Code; only a
+  tab named with `--to` ends it with exit 1.
+- A session that has ended refuses too. A `claude` started without haetty's settings is named as that.
+- The refusal reads `no Claude Code runs in session s4 now`: in a shell tab Claude Code counts as gone between its
+  `SessionEnd` and its next report (`/clear` among them), and a message in that moment is refused.
+- A tab's message to itself (`haetty handoff`) is neither another session's nor the person's: its header says
+  `from this tab itself, sent by a command run in it`.
+- No header says `from the person`, against §32.6: a command run without `HAETTY_SESSION_ID` looks the same to the
+  daemon as one typed by the person, so the header would vouch for what it was made to unmask. Such a message is
+  `from a command outside haetty's tabs, sender not verified`, and the sidebar's line says `from outside the tabs`.
+  Saying `sent from haetty's window` needs a checked mark of the window's connection in `Hello` or `SendMessage` (the
+  protocol, and `roles.rs`, a protected file). Nothing the window sends is pasted through this queue today: it only
+  answers open asks.
+- `no way to answer from this tab` waits for AM2: only Claude Code tabs are delivered to today.
+
+The choices as they were put:
 
 1. **May haetty put text into another agent program's tab at all?** This changes §18.5 point 4. Recommended: yes, only
    in the form of AM2, where the person takes the message and presses Enter. With "no", only AM1 and the header are

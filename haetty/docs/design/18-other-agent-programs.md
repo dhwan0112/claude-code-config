@@ -59,6 +59,9 @@ The person's choices, which close §18.4 and pick among §18.2's options:
 3. **No scraping** (option (e)): a screen read never decides a state.
 4. **Read only:** haetty never answers another program's permission question, never sends it input, never relays a
    model, never reads or moves its login tokens or passwords.
+   **Changed 2027-01-02** (item 253, "설계 권고대로 진행바람"; for agy "253 괜찮다고 봄"): another session's message may be
+   put into the input line of such a program, only when the person takes it there, as a paste without Enter; the person
+   submits it (design/32, stage AM2, not built yet). No automatic delivery. The rest of this point stands.
 5. **Default off,** turned on by a setting (`programs`).
 6. **The person adds the hook lines by hand** to their own program config; haetty does not write them. Installing,
    signing in to and running the programs is the person's too.
