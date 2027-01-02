@@ -276,7 +276,7 @@ Where a connection comes from (design/32, 32.11).
 - `of(pid)` runs in the client's reader thread before the `Hello` is read, while the process most likely still runs: the line of its parents (`procs::line`), `Unknown` when it cannot be read, `Unchecked` where the system has no check yet (`CHECKED`).
 - `Daemon::origin_of` finds the nearest running tab program in that line once, at `Ev::Hello`, and `Cli.origin` keeps it: a process id is compared while it is fresh.
 - `sender_check` is the rule for a message that names a sender, for `send_message` and `send_out`.
-- `take_from_a_tab` runs before `Daemon::message` and only adds a refusal; the role check in `roles.rs` still decides for what it lets through. A window started in a tab is refused too.
+- `take_from_a_tab` runs before `Daemon::message`. This place only ever adds refusals: a change that allows something here is a change of the IPC role checks and needs the person's approval; the role check in `roles.rs` still decides for what it lets through. A window started in a tab is refused too.
 - `tests/sender.rs` (Unix): the tabs run this test binary itself, which speaks to the daemon.
 
 ### `crates/haetty-daemon/src/take.rs`
