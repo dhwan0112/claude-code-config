@@ -1292,7 +1292,7 @@ pub const SETTINGS: &[Setting] = &[
         kind: Kind::Bool,
         default: "no",
         default_note: None,
-        doc: "whether messages from the machine NAME may be delivered to a session that runs without permission questions (`bypassPermissions`, `--dangerously-skip-permissions`); without `yes` such a message is refused, because nothing then stands between the pasted text and its action (file only, one line per host)",
+        doc: "whether messages from the machine NAME may be delivered to a session that runs without permission questions (`bypassPermissions`, `--dangerously-skip-permissions`); without `yes` such a message is refused, because nothing then stands between the pasted text and its action. It is not asked for in a tab that runs agy, OpenCode or Codex, where you take each message yourself (file only, one line per host)",
         line: "Whether an SSH host's messages may reach sessions that run without permission questions.",
         group: Group::Advanced,
         when: When::NextStart,

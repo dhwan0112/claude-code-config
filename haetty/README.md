@@ -513,7 +513,7 @@ keybind = ctrl+shift+n=new_tab
 | `ssh-host.NAME.max-workers` | how many running workers the SSH host NAME may have before `haetty task new --host any:…` and `haetty handoff --host any:…` leave it out of the choice: a number from 1, or `none` (the choice only; a task sent to NAME by name is never refused for it) (file only, one line per host) | `none` |
 | `ssh-host.NAME.priority` | the order of equally loaded hosts in the choice of `--host any:…`: higher first, then by name (a whole number from -100 to 100) (file only, one line per host) | `0` |
 | `ssh-host.NAME.messages` | which messages (`haetty send HOST:TAB`, `haetty ask`) may pass between this machine and the one the name NAME stands for: `receive` accepts them from NAME, `send` sends them to NAME, `both` does both, `off` neither. Each machine applies its own line: the receiver always checks it, whatever the sender's file says. NAME on the receiving side is the name the sending window declares (`machine-name`), which is no stronger than the ssh login that carries it; a name the file does not list counts as `off` (file only, one line per host) | `off` |
-| `ssh-host.NAME.messages-bypass` | whether messages from the machine NAME may be delivered to a session that runs without permission questions (`bypassPermissions`, `--dangerously-skip-permissions`); without `yes` such a message is refused, because nothing then stands between the pasted text and its action (file only, one line per host) | `no` |
+| `ssh-host.NAME.messages-bypass` | whether messages from the machine NAME may be delivered to a session that runs without permission questions (`bypassPermissions`, `--dangerously-skip-permissions`); without `yes` such a message is refused, because nothing then stands between the pasted text and its action. It is not asked for in a tab that runs agy, OpenCode or Codex, where you take each message yourself (file only, one line per host) | `no` |
 | `machine-name` | the name this machine gives itself when its window carries a message to another machine; the receiver finds its `ssh-host.NAME.messages` line under this name. A name the receiver does not list counts as `off` there (file only) | this machine's host name |
 | `tailnet-listen` | `off` / `on` / `observe` — on a machine that runs the daemon: accept window connections on this node's own Tailscale address (the daemon then stays running while it is on). Only nodes of your own Tailscale user that `tailnet-allow` names are accepted, never a tagged or shared node, and only while tailscaled is running with a TUN device; `observe` accepts the Observe and View roles only. `haetty status` says whether it listens and why not (file only) | `off` |
 | `tailnet-port` | the TCP port of the tailnet listener (file only) | `47501` |
@@ -1012,8 +1012,9 @@ idle, done = done, error = blocked, with `program` in the JSON); and `haetty wai
 `--permission` work for it. The states are `working`, `waits`, `asks`, `done` and `error`.
 
 It is **off** by default. Turn it on with `programs = on` in the config file (or the settings panel; it applies to
-tabs opened after the next start). haetty only reads: it never answers a permission question of another program, never
-sends a key, a paste or a prompt to it, never relays a model, and never reads or moves a login, token or password. The
+tabs opened after the next start). haetty only reads, with one exception: a message from another session that you take in that
+tab yourself is pasted into the program's input line, and you press Enter ("Take the waiting message"). It never answers
+a permission question of another program, never sends a key, a paste or a prompt to it by itself, never relays a model, and never reads or moves a login, token or password. The
 lines in the programs' own config files are yours to add by hand; haetty never writes or injects them. A tab that runs
 Claude Code keeps Claude Code's own state, and the input hold (the held keys while Claude Code asks) is Claude Code's
 alone: a program's state never holds, sends or answers anything. Notifications (the taskbar flash, `notify-send`) are
@@ -1407,8 +1408,9 @@ it, one message per turn. Run them in a tab (Claude Code runs them with its Bash
   (`s1`). A command run without a haetty session gets `from a command outside haetty's tabs, sender not verified`;
   haetty never says that a message is from you, since it cannot tell. A line of the text that looks like such a header is marked with `> `. The header is information, not a proof of
   the sender. `haetty send --show ID` prints who sent a message, to whom, its size, time and state. `haetty send --list [--json]` lists what waits, `haetty send
-  --cancel ID` withdraws one. A message to a tab that waits in `haetty ask` is its answer instead. Any other tab
-  without Claude Code (a shell, agy, OpenCode, Codex) refuses the message at once, with the reason and exit 1. The list
+  --cancel ID` withdraws one. A message to a tab that waits in `haetty ask` is its answer instead. In a tab
+  that runs agy, OpenCode or Codex (with `programs = on`) the message waits until you take it there (below). Any other
+  tab without Claude Code (a shell, Cursor Agent, Grok) refuses the message at once, with the reason and exit 1. The list
   says for each waiting message why it was not delivered yet (`reason` in `--json`). In a shell tab, Claude Code counts as
   gone from the end of one session to the first report of the next (`/clear` too); a message sent in that moment is
   refused, so send it again.
@@ -1430,6 +1432,14 @@ it, one message per turn. Run them in a tab (Claude Code runs them with its Bash
   never pushes, forces, or deletes a branch or worktree. `merge-gate` is a program and its arguments, quoted like
   `worker-command` and run without a shell (no `&&`, pipes or `$VARIABLES`: name a script for those); it has no time
   limit and prints into the terminal that ran `haetty merge`. Example: `merge-gate = cargo test --workspace`.
+
+**Messages to agy, OpenCode and Codex** are never delivered by themselves. In a tab where one waits, the palette has
+"Take the waiting message" (`keybind` action `take_message`): it shows the sender, the size, the program's permission
+mode when known and the first lines. Enter pastes the message into the program's input line, without sending Enter: you
+read it there, change or delete it, and send it yourself. Esc leaves it waiting. Nothing is pasted while the program is
+known to ask a question, when it does not take a paste as one piece (bracketed paste), or after it ended. haetty knows a
+question only where the program reports it, so look at the tab before you press Enter. A message is taken only in a
+window on the machine whose tab it waits in.
 
 A tab with messages waiting shows a dim `✉` in the tab bar; its sidebar says how many and from whom. Palette: "Stop
 messages to this tab" empties its queue and refuses further messages in one step ("Receive messages in this tab"

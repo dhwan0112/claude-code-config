@@ -1,9 +1,9 @@
 # 32. Messages to tabs of other agent programs (stage AM)
 
-**Status: decided 2027-01-02 (§32.10). AM1 and the clearer header are built; AM2 is not, and AM3 is not planned.** The
+**Status: decided 2027-01-02 (§32.10). AM1, the clearer header and AM2 are built; the checked sender is the next stage
+and AM3 is not planned.** The
 person's decision (item 250): the design comes first, and refusing at once where a message cannot arrive is its first
-stage. §32.2 to §32.5 describe `main` `69948aed`, before AM1. Sentences for DESIGN §2 are proposed in §32.8 and not written into
-`design/01`.
+stage. §32.2 to §32.5 describe `main` `69948aed`, before AM1. The sentences for DESIGN §2 in §32.8 are in `design/01`.
 
 Everything here was read from this repository. No agent program was run, and no file of one was opened. Facts about the
 programs come from [upstream/agent-programs-2026-12.md](../upstream/agent-programs-2026-12.md), its marks (confirmed,
@@ -285,7 +285,34 @@ AM2's protected-area changes (§32.8) are asked for one by one when they come.
   Saying `sent from haetty's window` needs a checked mark of the window's connection in `Hello` or `SendMessage` (the
   protocol, and `roles.rs`, a protected file). Nothing the window sends is pasted through this queue today: it only
   answers open asks.
-- `no way to answer from this tab` waits for AM2: only Claude Code tabs are delivered to today.
+
+**AM2's approvals** (2027-01-03, in the coordinating session's window, all answered "전부 권고대로", as recommended):
+item 256, one arm in `roles.rs`; 257, the paragraph in DESIGN §2; 258, AM2's and the sender check's fields together in
+protocol 42; 259, the sender check is a stage of its own right after AM2; 260, in it a message that names another tab is
+refused and one from a command of no tab is taken as not verified. The questions are quoted in the commits they allow.
+
+**AM2 as built, beyond the text above:**
+
+- The engine looks at mode 2004 when it encodes the paste (`SessionHandle::paste_whole`) and answers whether it pasted.
+  The daemon marks the message delivered only then, so a refused paste leaves it waiting.
+- agy's question counts from the OSC line alone, as §32.2 asks: a later hook's "working" does not close it. For the
+  other two the mark's `asks` counts.
+- "The program ended" is asked of the process list at the moment of taking, not of the mark, which can be some seconds
+  old. An OpenCode known only by its line has no reliable process name here (ssh, a wrapper); for it a shell with no
+  child counts as ended.
+- The sender's `depth` goes with a taken message: what the agent sends next counts from it.
+- `messages-bypass` is not asked for while an agent program runs in the tab (§32.7). If Claude Code starts there later,
+  the rule applies again before a waiting message is delivered to it.
+- The header says `no way to answer from this tab` when the tab was started without haetty on its `PATH`.
+- The window takes only its own machine's messages. A tab of another machine shows the mark and the line, and the
+  entry says where to take it.
+- Claude Code that starts in a tab with waiting messages gets them as in any Claude Code tab.
+- `WireMessage.sender_check` travels empty until the next stage fills it. `VERSION` stays 41 on this branch: the change to
+  42 is on the branch of the Grok stage, and the two are released together.
+
+**Seen once and not explained:** `orch_queue`'s `the_runner_refuses_and_starts_nothing_while_orch_is_off` failed in one
+whole run on macOS with "no daemon is running" (AM1, 2027-01-02). It passed 5 of 5 alone and in the whole runs after it.
+The daemon's idle exit during a slow first start is a guess, not a finding.
 
 The choices as they were put:
 

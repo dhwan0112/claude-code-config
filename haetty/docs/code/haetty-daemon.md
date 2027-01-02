@@ -241,7 +241,7 @@ The daemon's messages between sessions (stage PT, DESIGN.md §8.6): the queue, a
 - `KEEP_FINISHED` (200): finished messages kept for `GetMessages`; the oldest go first.
 - `asker` is the client whose `haetty ask` waits: the ask is withdrawn when it goes (`asks_of_client`).
 - `Book::add` records a message. A message to a session whose ask is open (`open_ask_of`) answers that ask instead of waiting for delivery (`Added::Answered`, carrying that ask's id).
-- `answers` is the open ask of a session that a message by this route (a host, or none for this machine) would answer. `Daemon::claude_there` (stage AM1) refuses every other new message to a session without Claude Code before it is stored, and logs `message_refused` (`from`, `kind`, `bytes`, `why`); a held session takes it. A message from a host is judged after the pair, the size and the depth and before the hour's count. Between the `SessionEnd` and the next report of a shell tab's Claude Code (`/clear` among them) the tab counts as one without it.
+- `answers` is the open ask of a session that a message by this route (a host, or none for this machine) would answer. `Daemon::claude_there` (stage AM1) refuses every other new message to a session with neither Claude Code nor a program whose messages the person takes before it is stored, and logs `message_refused` (`from`, `kind`, `bytes`, `why`); a held session takes it. A message from a host is judged after the pair, the size and the depth and before the hour's count. Between the `SessionEnd` and the next report of a shell tab's Claude Code (`/clear` among them) the tab counts as one without it.
 - `next_for` is the next message waiting for the session's turn to end; `queue_of` and `waiting_for` list ids (`waiting_for` includes the open ask).
 - `cancel` withdraws a message not delivered yet, or an open ask, and returns the message as it was.
 - `list` gives messages to or from a session, or all.
@@ -268,6 +268,14 @@ The processes of one session (stage TM, design/16 §16.5): read only when a clie
 - Windows: the session's job object.
 - A command line is read only for the client that may see it (`list` with `commands = true`), or for one matching process (`argv(pid, start)` after `tree(root)`: the NUL-separated `/proc/PID/cmdline` on Linux, the command line split by the Windows double-quote rules on Windows; a read that reaches the 4096 cap drops its last word, which may be cut: `whole_words`; on Linux a read of exactly 4096 bytes that ends in the NUL closing its last word keeps it: `cut_in_a_word`), and goes into no log.
 - An end request sends `Term` for the first request on a process and `Kill` for a second within `END_WINDOW`.
+
+### `crates/haetty-daemon/src/take.rs`
+
+Messages to tabs that run agy, OpenCode or Codex (stage AM2, design/32). Nothing here runs by itself: `deliver` needs a Claude state, and only `TakeMessage` (one arm in `roles.rs`) calls `take_message`.
+
+- `take_message(sid, id)`: the message waits in that session; no Claude Code there; the program has a mark and takes messages; it asks nothing (`asks` in the mark, or `Sess.osc_asks`: the OSC line's last word was a question, which a hook cannot take back); `programs::still_there` finds it running; a message from another machine is still allowed (else it is withdrawn). Then one `paste_whole` and no Enter. Only after the engine's `Ok` is the message delivered (`message_delivered` with `by=person`). Every refusal is a text for the person and leaves the message waiting.
+- `person_takes`: such a program runs there now, so `messages-bypass` is not asked for.
+- `push_marks`: `DaemonMsg::MessageMarks` to the attached clients when a session's marks changed.
 
 ### `crates/haetty-daemon/src/programs.rs`
 
@@ -304,6 +312,7 @@ Role check and input rules (protected area; DESIGN.md §3.7; moved here from `li
 - `DesktopInput`, `DesktopKey`, `DesktopPointer`, `DesktopButton` and `DesktopWheel` (stage RD2, protocol 40, design/29 section 29.2; protected area, approved) have the same explicit arm as the three below, so no role but Control gets them and a default cannot give it, and one dispatch arm sends them to `Daemon::desktop_input`.
 - `DesktopOpen`, `DesktopNext` and `DesktopClose` (stage RD1, protocol 39; protected area: its commit needs the approval phrase) have explicit arms: allowed for `Role::Control`, refused for every other role, before the generic arms. `Daemon::message` dispatches them to `desktop_open`, `desktop_next` and `desktop_close` in `desktop.rs`, before the catch-all `input` arm.
 - `SudoRequest` (stage KC2, design/22 §22.9; protected area, approved by the person 2026-12-27) is allowed for `Role::Control` and `Role::Task` and refused for Observe, View and Report. `SudoAnswer` is `Role::Control`'s alone. Neither rule looks at the way a client came: a Control client asks through a bridge or the tailnet as it does locally, and a Task or Report client is still refused at `Hello` when it is remote (`lib.rs`, unchanged), so a remote Task client cannot ask. The message only asks; what happens to it is in `sudo.rs`.
+- `TakeMessage` (stage AM2, design/32; protected area, approved by the person 2027-01-03) is `Role::Control`'s alone by the last arm of `allowed`; its one arm in `Daemon::message` refuses it from a client that came through a bridge or the tailnet, else answers with `take_message`.
 - Everything else, `SetTheme` and `SetObservable` included, is `Role::Control`'s alone. Observe and View may list and watch but not type.
 
 `Daemon::input` handles the session input messages (`Key`, `Mouse`, `Wheel`, `Paste`, `Write` carry an `Origin`; `Focus`, `Resize`, `Scroll`, `SetColorScheme`, `SetTheme` do not):
@@ -418,6 +427,10 @@ IPC fuzzing (stage S4): raw connections send bad length prefixes, broken postcar
 
 - The session's program takes typed control characters as plain input and never reads it (`stty -isig raw`; Windows PowerShell with `TreatControlCAsInput`). The raw connections are the Unix socket's, on Windows the named pipe's (a second thread reads, as a pipe read has no timeout).
 - Cases: huge, over-the-cap (32 MiB), zero and short length prefixes; wrong magic, old and future versions (refused with a reason); random bodies as the first frame and after a valid `Hello`; unknown message kinds and truncated frames; valid messages for the live session with mutated payloads (the variant byte is kept, so no `Create` or `Close` is ever made up); extreme sizes through a proper client (refused or clamped, never a panic); a valid client still works end to end.
+
+### `crates/haetty-daemon/tests/take.rs`
+
+Taking a message (stage AM2), on Unix only: a fake `agy` in raw mode records the bytes it gets and prints what the test writes for it (OSC 7501, mode 2004). Windows has no twin yet.
 
 ### `crates/haetty-daemon/tests/programs.rs`
 
