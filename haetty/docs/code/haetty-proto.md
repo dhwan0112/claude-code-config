@@ -137,6 +137,7 @@ Local transport (DESIGN.md §3.5): a Unix socket on Linux, a per-user named pipe
 - `end_tcp` ends a socket: it shuts down both directions and, on Windows, cancels the socket's pending I/O (`CancelIoEx`), because `shutdown` there does not wake a blocked `recv`. A `tcp_shared` stream ends through it; `Stream::tcp` (the window's side) only shuts down.
 - `Stream::set_read_timeout` and `Stream::set_write_timeout` set the time limits of a `tcp_shared` stream's socket; any other stream answers `Unsupported`. A read that waits already keeps the limit it began with, so `Client::over` lifts the read limit of the handshake after the welcome and before its reader thread starts.
 - `Stream::program` is for a program somebody else started (the PTY layer, on a console of its own).
+- Why the `unsafe` call in `option` (Linux and macOS, under `Stream::peer_pid`) is sound: `getsockopt` gets the descriptor of a `UnixStream` borrowed for the whole call, a pointer to the local `v`, and `len`, which holds the size of `v`. The kernel writes at most `len` bytes into `v` and the written length into `len`. `v` is a plain C value that is set before the call and for which any bytes are valid: `ucred` for `SO_PEERCRED` on Linux, `pid_t` for `LOCAL_PEERPID` on macOS. It is used only when the call succeeded and the returned length is its whole size. A new caller of `option` must pass such a type.
 
 ### `crates/haetty-proto/src/wire.rs`
 

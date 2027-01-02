@@ -40,7 +40,6 @@ mod unix {
         use std::os::fd::AsRawFd;
         let (mut v, size) = (empty, std::mem::size_of::<T>() as libc::socklen_t);
         let mut len = size;
-        // SAFETY: the kernel writes at most `len` bytes into `v`, a plain C value of that size.
         let r = unsafe { libc::getsockopt(s.as_raw_fd(), level, name, (&raw mut v).cast(), &mut len) };
         (r == 0 && len == size).then_some(v)
     }
