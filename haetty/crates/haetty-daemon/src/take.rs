@@ -16,7 +16,6 @@ impl Daemon {
         self.sessions.get(sid).is_some_and(|s| taker(s).is_some())
     }
 
-    #[allow(dead_code)]
     pub(crate) fn take_message(&mut self, sid: &str, id: u64) -> Result<u64, String> {
         let m = self.book.get(id).filter(|m| m.to.as_deref() == Some(sid));
         let m = m.cloned().ok_or_else(|| format!("no message {id} waits in session {sid}"))?;
