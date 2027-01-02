@@ -1540,7 +1540,7 @@ fn agent_message_scenes(
         id: 7,
         program: "agy".into(),
         asks: false,
-        head: "from t3 · 512 B · mode not known".into(),
+        head: "from t3, not verified · 512 B · mode not known".into(),
         lines: vec!["Please look at src/parser.rs again:".into(), "the loop bound is off by one.".into()],
     });
     let s = screen(cols, ROWS, &["> ", ""], Some((2, 0)));

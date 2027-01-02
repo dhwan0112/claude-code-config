@@ -1436,8 +1436,8 @@ it, one message per turn. Run them in a tab (Claude Code runs them with its Bash
   limit and prints into the terminal that ran `haetty merge`. Example: `merge-gate = cargo test --workspace`.
 
 **Messages to agy, OpenCode and Codex** are never delivered by themselves. In a tab where one waits, the palette has
-"Take the waiting message" (`keybind` action `take_message`): it shows the sender, the size, the program's permission
-mode when known and the first lines. Enter pastes the message into the program's input line, without sending Enter: you
+"Take the waiting message" (`keybind` action `take_message`): it shows the sender, with `not verified`
+unless haetty could check it, the size, the program's permission mode when known and the first lines. Enter pastes the message into the program's input line, without sending Enter: you
 read it there, change or delete it, and send it yourself. Esc leaves it waiting. Nothing is pasted while the program is
 known to ask a question, when it does not take a paste as one piece (bracketed paste), or after it ended. haetty knows a
 question only where the program reports it, so look at the tab before you press Enter. A message is taken only in a

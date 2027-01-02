@@ -356,6 +356,11 @@ command's own word in every case; only the session is checked. A message from an
 speaks the protocol itself is refused. `message_delivered` says `by=outside_tabs` (`by=unchecked` on Windows), not
 `by=person`: a script started outside the tabs looks the same as the window.
 
+**What the person sees before taking** (item 261, 2027-01-03, "승인"): the palette's frame has `not verified` after the
+sender, `from t3, not verified · 512 B · mode plan`, unless the sender was checked; then nothing is added. A message from
+another machine gets it too, since its name is that machine's word, and so does every message on Windows until its check
+is built.
+
 **What it does not do.**
 
 - It is no barrier against a program that wants to get round it. A process that leaves its tab's process tree belongs to no
@@ -363,7 +368,7 @@ speaks the protocol itself is refused. `message_delivered` says `by=outside_tabs
 - A command in `tmux` inside a tab belongs to no tab, since tmux's server is not the tab's child: `NotVerified`.
 - A window started by typing `haetty` in a tab of the same daemon counts as coming from that tab: it cannot take messages
   and says why. Its other functions are as before.
-- The palette's frame and the sidebar do not show the check: that would be words DESIGN §2 does not have.
+- The sidebar's line does not show the check.
 
 **Left:** Windows (`GetNamedPipeClientProcessId`): `Local::peer_pid` in `transport.rs`, `sys::parent` in `procs.rs` and
 `peer::CHECKED` are the three places. A Windows process keeps the id of a parent that has ended, and the id can be taken again,

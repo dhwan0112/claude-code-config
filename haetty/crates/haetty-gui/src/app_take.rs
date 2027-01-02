@@ -1,5 +1,5 @@
 use haetty_cc::msg;
-use haetty_proto::wire::{MessageState, ProgramState, WireMessage};
+use haetty_proto::wire::{MessageState, ProgramState, SenderCheck, WireMessage};
 
 use crate::ui::{Palette, PaletteMode, Waiting};
 
@@ -20,6 +20,7 @@ pub(super) fn mode_text(mode: Option<&str>, args: &[String]) -> String {
 pub(super) fn waiting(session: &str, program: &str, asks: bool, mode: &str, m: &WireMessage) -> Waiting {
     let who = if m.from.as_deref() == Some(session) { "this tab itself".into() } else { msg::sender(m) };
     let who: String = who.chars().filter(|c| !c.is_control()).collect();
+    let sure = if m.sender_check == Some(SenderCheck::Verified) { "" } else { ", not verified" };
     let kind = if m.ask { "question from " } else { "from " };
     let text = msg::clean(m.text.0.trim_end()).replace('\t', " ");
     let all: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
@@ -32,7 +33,7 @@ pub(super) fn waiting(session: &str, program: &str, asks: bool, mode: &str, m: &
         id: m.id,
         program: program.to_string(),
         asks,
-        head: format!("{kind}{who} · {} · {mode}", msg::size_label(m.text.0.len())),
+        head: format!("{kind}{who}{sure} · {} · {mode}", msg::size_label(m.text.0.len())),
         lines,
     }
 }
@@ -117,7 +118,7 @@ impl super::Win {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use haetty_proto::wire::Secret;
+    use haetty_proto::wire::{RemoteMark, Secret};
 
     fn message(text: &str) -> WireMessage {
         WireMessage {
@@ -149,12 +150,31 @@ mod tests {
 
     #[test]
     fn the_frame_says_who_how_much_and_shows_the_first_lines_without_control_characters() {
-        let w = waiting("s4", "agy", false, "mode plan", &message("one\u{7}\n\n\ttwo\n3\n4\n5\n6\n7\n"));
+        let mut one = message("one\u{7}\n\n\ttwo\n3\n4\n5\n6\n7\n");
+        one.sender_check = Some(SenderCheck::Verified);
+        let w = waiting("s4", "agy", false, "mode plan", &one);
         assert_eq!(w.head, "from t3 · 21 B · mode plan");
         assert_eq!(w.lines, ["one", " two", "3", "4", "5", "… 2 more lines"]);
         let mut own = message("x");
         own.ask = true;
         own.from = Some("s4".into());
+        own.sender_check = Some(SenderCheck::Verified);
         assert!(waiting("s4", "agy", false, "", &own).head.starts_with("question from this tab itself · 1 B"));
+    }
+
+    #[test]
+    fn the_frame_says_not_verified_for_every_sender_that_was_not_checked() {
+        let head = |m: &WireMessage| waiting("s4", "agy", false, "mode plan", m).head;
+        let mut one = message("x");
+        for check in [None, Some(SenderCheck::NotVerified)] {
+            one.sender_check = check;
+            assert_eq!(head(&one), "from t3, not verified · 1 B · mode plan", "{check:?}");
+        }
+        one.from = None;
+        assert_eq!(head(&one), "from outside the tabs, not verified · 1 B · mode plan");
+        one.from_name = "pauli:t3".into();
+        one.sender_check = None;
+        one.remote = Some(RemoteMark { host: "pauli".into(), tab: "t3".into(), out: false, note: String::new() });
+        assert_eq!(head(&one), "from pauli:t3, not verified · 1 B · mode plan");
     }
 }
