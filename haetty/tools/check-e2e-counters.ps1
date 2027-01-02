@@ -11,6 +11,7 @@ $NoEnding = [ordered]@{
     "scripts\e2e\windows\own.ps1" = "finds, holds and ends the caller's processes, dot-sourced"
     "scripts\e2e\windows\quiet.ps1" = "the desktop of the run's own, dot-sourced"
     "scripts\e2e\windows\real-claude.ps1" = "functions dot-sourced by real-claude-check.ps1 and real-runs.ps1"
+    "scripts\e2e\windows\remote-install-lib.ps1" = "functions dot-sourced by remote-install.ps1 and remote-install-win.ps1, which end on their own counts"
     "scripts\e2e\windows\shared-read.ps1" = "reads a file another program writes, dot-sourced by lessons, messages, orchestrator and panel"
     "scripts\e2e\windows\soak-verdict.ps1" = "the soak's rule, dot-sourced"
     "scripts\e2e\windows\sshd.ps1" = "the test sshd, dot-sourced"

@@ -128,8 +128,8 @@ Write-Lf "$W\pack\LICENSE" "MIT`n"
 $zip = "$W\srv\haetty-$VER-x86_64-windows.zip"
 $archive = [IO.Compression.ZipFile]::Open($zip, 'Create')
 try {
-    foreach ($f in $FILES) { [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, "$W\pack\$f", $f, 'Optimal') }
-} finally { $archive.Dispose() }
+    foreach ($packed in $FILES) { [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, "$W\pack\$packed", $packed, 'Optimal') }
+} catch { throw } finally { $archive.Dispose() }
 Write-Lf "$W\notes.md" "### Fixed`n- release`n"
 $man = Run-Tool $toolBin @("release-manifest", "--version", $VER, "--commit", $COMMIT, "--built", "2026-12-29T00:00:00Z", "--protocol", "27", "--notes", "$W\notes.md", "--asset", "x86_64-windows=${zip}:$($FILES -join ',')")
 if ($man.Rc -ne 0 -or -not $man.Out.Trim()) { throw "remote-install-win.ps1: release-manifest failed ($($man.Rc)): $($man.Combined)" }
