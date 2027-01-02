@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <defs>
+    <clipPath id="win"><rect x="0" y="16" width="256" height="224" rx="20"/></clipPath>
+  </defs>
+  <g clip-path="url(#win)">
+    <rect x="0" y="16" width="256" height="224" fill="#000000"/>
+    <rect x="0" y="16" width="256" height="36" fill="#2C2C30"/>
+    <polyline points="183,47 190.5,27 198,47 222,47 229.5,27 237,47" fill="none" stroke="#C8531F" stroke-width="4" stroke-linecap="round" stroke-linejoin="miter" stroke-miterlimit="8"/>
+    <polyline points="50,96 101,136 50,176" fill="none" stroke="#F0F0F2" stroke-width="20" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="120" y="160" width="64" height="16" rx="2" fill="#909096"/>
+  </g>
+  <rect x="0.75" y="16.75" width="254.5" height="222.5" rx="19.25" fill="none" stroke="#FFFFFF" stroke-opacity="0.15" stroke-width="1.5"/>
+</svg>
