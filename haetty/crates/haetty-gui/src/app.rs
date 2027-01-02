@@ -12,7 +12,7 @@ use haetty_proto::wire::{rgb, Attention, ClaudeInfo, CreateSpec, SessionInfo, Se
 use haetty_proto::{Client, Origin, RemoteHandle, RemoteSession, Role};
 use winit::application::ApplicationHandler;
 use winit::dpi::{PhysicalPosition, PhysicalSize};
-use winit::event::{ElementState, Ime, KeyEvent, WindowEvent};
+use winit::event::{ElementState, Ime, KeyEvent, StartCause, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoopProxy};
 use winit::keyboard::{Key as WKey, KeyCode, ModifiersState, NamedKey, PhysicalKey};
 use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
@@ -574,6 +574,7 @@ struct Win {
     asked_redraw: bool,
     occluded: bool,
     key_at: Option<(Instant, u64)>,
+    split: crate::keysplit::Split,
     focused: bool,
     preedit: Option<Preedit>,
     ime_off: bool,
@@ -890,6 +891,7 @@ impl App {
             asked_redraw: false,
             occluded: false,
             key_at: None,
+            split: Default::default(),
             focused: true,
             preedit: None,
             ime_off: false,
@@ -3007,6 +3009,12 @@ impl Win {
     }
 
     fn recompose(&mut self) {
+        let began = self.split.enter(Instant::now);
+        self.recompose_now();
+        self.split.leave(began, Instant::now);
+    }
+
+    fn recompose_now(&mut self) {
         let off = self.settings_panel.as_ref().is_some_and(|p| p.typing_secret());
         if off != self.ime_off {
             self.ime_off = off;
@@ -3814,8 +3822,12 @@ impl Win {
         if let Some((at, _)) = self.key_at.filter(|(_, seq)| shown_seq > *seq) {
             self.key_at = None;
             let us = at.elapsed().as_micros();
+            let split = self.split.drawn(took, Duration::from_micros(us as u64));
             if us < 1_000_000 {
                 log::trace!("key to present {us} us");
+                if let Some(line) = split {
+                    log::trace!("{line}");
+                }
             }
         }
         if took > Duration::from_millis(16)
@@ -4141,6 +4153,21 @@ impl ApplicationHandler<UserEvent> for App {
         }
     }
 
+    fn new_events(&mut self, _el: &ActiveEventLoop, cause: StartCause) {
+        if !log::log_enabled!(log::Level::Trace) {
+            return;
+        }
+        let timer = match cause {
+            StartCause::ResumeTimeReached { .. } => true,
+            StartCause::WaitCancelled { .. } => false,
+            StartCause::Init | StartCause::Poll => return,
+        };
+        let line = self.win.as_mut().and_then(|win| win.split.turn(timer, Instant::now()));
+        if let Some(line) = line {
+            log::trace!("{line}");
+        }
+    }
+
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
         let Some(win) = self.win.as_mut() else { return };
         let mut next = None;
@@ -4262,7 +4289,11 @@ impl ApplicationHandler<UserEvent> for App {
         };
         let Some(i) = win.tabs.iter().position(|t| t.key() == sid) else { return };
         match ev {
-            SessionEvent::Wakeup => win.refresh(&sid),
+            SessionEvent::Wakeup => {
+                let began = win.split.wakeup(i == win.active, Instant::now);
+                win.refresh(&sid);
+                win.split.refreshed(began, Instant::now);
+            }
             SessionEvent::Title(_) => {}
             SessionEvent::Exited(status) => {
                 if let Some(host) = win.tabs[i].remote.as_ref().map(|r| r.host.clone()) {
@@ -4401,6 +4432,8 @@ impl ApplicationHandler<UserEvent> for App {
             WindowEvent::KeyboardInput { event, is_synthetic: false, .. } => {
                 if event.state == ElementState::Pressed && event.text.is_some() {
                     win.key_at = win.composed.as_ref().map(|s| (Instant::now(), s.seq));
+                    let traced = log::log_enabled!(log::Level::Trace);
+                    win.split.key(win.key_at.filter(|_| traced).map(|(at, _)| at));
                 }
                 win.keyboard(&event)
             }

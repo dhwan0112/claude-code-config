@@ -54,6 +54,7 @@ mod input;
 mod install;
 mod keychain;
 mod keymap;
+mod keysplit;
 #[cfg(test)]
 mod layoutlook;
 mod lessoncli;

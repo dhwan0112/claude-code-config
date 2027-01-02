@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 . "$(dirname "$0")/lib.sh"
 haetty_claude_isolated
+IDLE=0
+if [ "${1:-}" = idle ]; then IDLE=${2:-60}; set --; fi
 KEYS=${1:-300}
 DELAY=${2:-60}
 ROUNDS=${3:-1}
@@ -68,6 +70,10 @@ comp = sorted(int(m.group(1)) for m in re.finditer(r"panel event handled in (\d+
 def q(v, p):
     return v[min(len(v) - 1, len(v) * p // 100)] / 1000 if v else float("nan")
 daemon = re.search(r"p95 ([0-9.]+) ?ms", lat)
+with open(log + ".split", "w") as out:
+    for part in ("wake", "refresh", "recompose", "draw", "rest"):
+        v = sorted(int(m.group(1)) for m in re.finditer(r"key split: .*?%s (\d+) us" % part, text))
+        print("%s key split %s: %d keys, median %.2f ms, p95 %.2f ms, max %.2f ms" % (name, part, len(v), q(v, 50), q(v, 95), q(v, 100)), file=out)
 print("\t".join(str(x) for x in [
     name, len(draw), "%.2f" % q(draw, 50), "%.2f" % q(draw, 95), len(ktp), "%.2f" % q(ktp, 50), "%.2f" % q(ktp, 95),
     "%.2f" % (ktp[-1] / 1000 if ktp else float("nan")), ticks, snaps, rss, started, daemon.group(1) if daemon else lat.strip() or "n/a",
@@ -76,6 +82,32 @@ print("\t".join(str(x) for x in [
 PY
 }
 
+dpid() { HAETTY_LOG=warn $BIN status --json | python3 -Ic 'import json,sys; print(json.load(sys.stdin)["daemon_pid"])'; }
+switches() { cat /proc/$1/task/*/status 2> /dev/null | awk '/^voluntary_ctxt_switches/{n += $2} END{print n + 0}'; }
+turns() { sed -n 's/.*loop turns: timer \([0-9]*\), event \([0-9]*\), in \([0-9]*\) ms.*/\1 \2 \3/p' $1 | tail -1; }
+idle() {
+  local kind=$1 sidebar=$2 panel=$3 fold=$4 log=$W/idle-$1.log
+  rm -rf $W/state; mkdir -p $W/state
+  printf 'restore-tabs = false\nsidebar = %s\nsidebar-panel = %s\n' "$sidebar" "$panel" > $W/cfg/config
+  [ "$panel" = off ] || printf 'sidebar-panel-view = workflow\nsidebar-panel-fold = %s\n' "$fold" > $W/state/ui
+  waitload
+  HAETTY_LOG=trace HAETTY_LOG_FILE=$log setsid $BIN --cols 160 --rows 40 --restore-tabs false --start-folder launch python3 $PROBE echo-input > /dev/null 2>&1 < /dev/null & local G=$!
+  sleep 20
+  local D; D=$(dpid)
+  local t0 t1 s0 s1 d0 d1 c0 c1 e0 e1
+  t0=$(turns $log); s0=$(switches $G); d0=$(switches $D); c0=$(ticks $G); e0=$(ticks $D)
+  sleep $IDLE
+  t1=$(turns $log); s1=$(switches $G); d1=$(switches $D); c1=$(ticks $G); e1=$(ticks $D)
+  echo "idle $kind, $IDLE s: voluntary switches GUI $((s1 - s0)), daemon $((d1 - d0)); ticks GUI $((c1 - c0)), daemon $((e1 - e0)); loop turns (timer event ms) from ${t0:-none} to ${t1:-none}"
+  kill $G 2> /dev/null; haetty_reap 20 $G; haetty_stop_daemon "$BIN"; sleep 0.6
+}
+if [ "$IDLE" -gt 0 ]; then
+  idle hidden hide off open
+  idle sidebar auto off open
+  idle panel auto on open
+  idle folded auto on folded
+  exit 0
+fi
 
 for round in $(seq 1 $ROUNDS); do
   one baseline.$round off open
@@ -87,6 +119,7 @@ P=0 F=0; ok() { P=$((P+1)); echo "PASS $1"; }; bad() { F=$((F+1)); echo "FAIL $1
 echo
 printf '%s\n' "run	draw n	draw median ms	draw p95 ms	key n	key median ms	key p95 ms	key max ms	GUI ticks	panel snapshots	GUI RSS kB	program starts	daemon latency p95 ms	panel events patched/all	event median ms	event p95 ms	event max ms"
 cat $RES
+cat $W/*.log.split
 python3 -I - $RES $ROUNDS <<'PY' > $W/verdict.txt
 import statistics, sys
 rows = {r.split("\t")[0]: r.rstrip("\n").split("\t") for r in open(sys.argv[1]) if r.strip()}

@@ -1272,6 +1272,15 @@ the YubiKey's PIN and touch. Nothing is filled yet: KC2 and KC4 do that.
   `Typed`. The value is never logged, put on the clipboard, written to a state file or set in an environment
   variable.
 
+### `crates/haetty-gui/src/keysplit.rs`
+
+Where the time between a key and its frame goes, and how often the window's loop turns (stage LY7, design/26 §26.3.2). Only under `HAETTY_LOG=trace`; otherwise no clock is read for it and the only work is a depth counter. Numbers only: no key, no text, no tab name.
+
+- `key split: wake A us, refresh B us, recompose C us (N), draw D us, rest E us` follows `key to present` and its parts add up to it. `wake` ends at the first `Wakeup` of the active tab after the key, and everything before that belongs to it, a recompose by the key itself included. `refresh` leaves out the recompose inside it. `recompose` is the sum of the N outermost calls: one that comes back through `relayout` counts once. `draw` is `frame drawn in`, the present included. `rest` is the remainder: waiting between events.
+- The first `Wakeup` may carry older output; the echo's own wait then falls into `rest`.
+- No line when the key was replaced by a later one, when no `Wakeup` came before the frame, or after 1 s, as for `key to present`.
+- `loop turns: timer T, event V, in S ms`: turns of the loop since the first counted one, by what ended the wait (`StartCause`). Written only at a turn, at most every 10 s, so it wakes nothing itself.
+
 ### `crates/haetty-gui/src/keymap.rs`
 
 Application shortcuts (DESIGN.md §3.11): actions, key chords, the default bindings and `keybind = CHORD=ACTION` lines from the config file.

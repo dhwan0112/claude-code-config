@@ -4,7 +4,9 @@ param(
     [int]$Keys = 300,
     [int]$DelayMs = 60,
     [int]$Rounds = 1,
-    [switch]$Strict
+    [switch]$Strict,
+    [switch]$Idle,
+    [int]$IdleSeconds = 60
 )
 $KeyCount = $Keys
 $env:HAETTY_E2E_QUIET = "1"
@@ -12,6 +14,7 @@ $env:HAETTY_E2E_QUIET = "1"
 . (Join-Path $PSScriptRoot "kit.ps1")
 $Exe = (Resolve-Path -LiteralPath $Exe).ProviderPath
 if ($KeyCount -lt 20 -or $Rounds -lt 1 -or $DelayMs -lt 1) { throw "measure-panel.ps1: at least 20 keys, 1 round and 1 ms" }
+if ($Idle -and $IdleSeconds -lt 30) { throw "measure-panel.ps1: -Idle needs 30 seconds or more" }
 if ($Strict -and $Rounds -lt 3) { throw "measure-panel.ps1: -Strict needs -Rounds 3 or more" }
 if ($Latency -and -not (Test-Path -LiteralPath $Latency -PathType Leaf)) { throw "measure-panel.ps1: no $Latency" }
 if (-not $Latency) { $Latency = Join-Path (Split-Path $Exe) "latency.exe" }
@@ -125,6 +128,9 @@ function Measure-One([string]$Kind, [int]$Round) {
     Move-Item -Force -LiteralPath "$W\gui.log" "$W\$name.log"
     $draw = Micros $text 'frame drawn in (\d+) us \(full false\)'
     $key = Micros $text 'key to present (\d+) us'
+    $split = [ordered]@{}
+    foreach ($part in "wake", "refresh", "recompose", "draw", "rest") { $split[$part] = Micros $text "key split: .*?$part (\d+) us" }
+    $script:Splits[$name] = $split
     $event = Micros $text 'panel event handled in (\d+) us'
     $script:Rows[$name] = [pscustomobject]@{
         Draws = $draw.Count; DrawMed = Pick $draw 50; DrawP95 = Pick $draw 95
@@ -133,9 +139,43 @@ function Measure-One([string]$Kind, [int]$Round) {
         Patched = [regex]::Matches($text, ' us \(patched\)').Count; Events = $event.Count; EventMed = Pick $event 50; EventP95 = Pick $event 95; EventMax = Pick $event 100; Typed = $typed; Rate = $event.Count / $seconds; Drawn = $drawn
     }
 }
+function Last-Turns([string]$Text) {
+    $all = [regex]::Matches($Text, 'loop turns: timer (\d+), event (\d+), in (\d+) ms')
+    if ($all.Count) { $last = $all[$all.Count - 1]; [pscustomobject]@{ Timer = [long]$last.Groups[1].Value; Event = [long]$last.Groups[2].Value; Ms = [long]$last.Groups[3].Value } }
+}
+function Measure-Idle([string]$Kind) {
+    Remove-Item -Recurse -Force "$W\state"; New-Item -ItemType Directory -Force "$W\state\tabs" | Out-Null
+    $config = "restore-tabs = false`nsidebar = $(if ($Kind -eq 'hidden') { 'hide' } else { 'auto' })`nsidebar-panel = $(if ($Kind -in 'panel', 'folded') { 'on' } else { 'off' })`n"
+    [IO.File]::WriteAllText("$W\cfg\config", $config)
+    if ($Kind -in 'panel', 'folded') { [IO.File]::WriteAllText("$W\state\ui", "sidebar-panel-view = workflow`nsidebar-panel-fold = $(if ($Kind -eq 'folded') { 'folded' } else { 'open' })`n") }
+    $env:HAETTY_LOG = "trace"
+    Open-Gui 160 40 $PIC @("echo-input") $Work
+    Start-Sleep 20
+    $from = Last-Turns (Read-Log); $c0 = Cpu-Ms; $m0 = Cpu-Mcycles
+    Start-Sleep $IdleSeconds
+    $to = Last-Turns (Read-Log); $cpu = (Cpu-Ms) - $c0; $cycles = (Cpu-Mcycles) - $m0
+    if (-not (Close-Window)) { Bad "idle $Kind end" "the window is still there after 12 s" }
+    Stop-Gui
+    $seen = (Read-Log) -match "frame drawn in"
+    Move-Item -Force -LiteralPath "$W\gui.log" "$W\idle-$Kind.log"
+    if ($from -and $to -and $to.Ms -gt $from.Ms) {
+        $span = ($to.Ms - $from.Ms) / 1000.0
+        Ok "idle ${Kind}: $(Num (($to.Timer - $from.Timer) / $span)) timer and $(Num (($to.Event - $from.Event) / $span)) event turns a second over $(Num $span) s; $(Num $cpu) ms CPU, $(Num $cycles) Mcycles in $IdleSeconds s"
+    } elseif ($seen) { Ok "idle ${Kind}: no turn of the loop in $IdleSeconds s that could be told (at most the ones within 10 s of the last line); $(Num $cpu) ms CPU, $(Num $cycles) Mcycles" }
+    else { Bad "idle $Kind" "no trace lines in the log" }
+}
 function Rule([bool]$Good, [string]$Text) {
     if (-not $Strict) { Write-Host "INFO $(if ($Good) { 'within' } else { 'OUTSIDE' }) the rule of measure-panel.sh: $Text" }
     elseif ($Good) { Ok $Text } else { Bad "pass rule" $Text }
+}
+
+if ($Idle) {
+    try {
+        New-Picture
+        foreach ($kind in "hidden", "sidebar", "panel", "folded") { Measure-Idle $kind }
+    } catch { Script-Error $_ } finally { Stop-All }
+    Total "measure-panel idle (Windows)"
+    exit (Get-HaettyFailed)
 }
 
 try {
@@ -143,6 +183,7 @@ try {
     $words = "the slow brown fox jumps over the lazy dog "
     $script:Text = ($words * [Math]::Ceiling($KeyCount / $words.Length)).Substring(0, $KeyCount)
     $script:Rows = [ordered]@{}
+    $script:Splits = [ordered]@{}
     if (-not (Test-Path -LiteralPath $Latency)) { Write-Host "SKIP the daemon's latency: no latency.exe (-Latency, or beside -Exe)" }
     foreach ($n in 1..$Rounds) { foreach ($kind in "baseline", "panel30", "folded") { Measure-One $kind $n } }
 
@@ -151,6 +192,12 @@ try {
     foreach ($name in $Rows.Keys) {
         $r = $Rows[$name]
         Write-Host ($name, $r.Draws, (Num $r.DrawMed), (Num $r.DrawP95), $r.KeyN, (Num $r.KeyMed), (Num $r.KeyP95), (Num $r.KeyMax), (Num $r.Cpu), (Num $r.Cycles), $r.Snaps, $r.Memory, $r.Started, $r.Daemon, "$($r.Patched)/$($r.Events)", (Num $r.EventMed), (Num $r.EventP95), (Num $r.EventMax), $r.Typed, (Num $r.Rate), (Num $r.Drawn) -join "`t")
+    }
+    Write-Host ""
+    Write-Host ("key split: median/p95/max ms", "n", "wake", "refresh", "recompose", "draw", "rest" -join "`t")
+    foreach ($name in $Splits.Keys) {
+        $s = $Splits[$name]
+        Write-Host ((@($name, $s["wake"].Count) + @($s.Keys | ForEach-Object { "$(Num (Pick $s[$_] 50))/$(Num (Pick $s[$_] 95))/$(Num (Pick $s[$_] 100))" })) -join "`t")
     }
     $base = @(1..$Rounds | ForEach-Object { $Rows["baseline.$_"] }); $panel = @(1..$Rounds | ForEach-Object { $Rows["panel30.$_"] }); $fold = @(1..$Rounds | ForEach-Object { $Rows["folded.$_"] })
 

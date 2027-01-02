@@ -1485,6 +1485,8 @@ pwsh -File measure-panel.ps1 -Exe C:\...\haetty.exe [-Latency C:\...\latency.exe
 - The folded-CPU rule differs from Linux: it compares CPU cycles (`QueryProcessCycleTime`), at most 10 % apart, where `measure-panel.sh` compares ticks and also allows 10 of them (100 ms). CPU time is printed too, but Windows counts it in steps of about 16 ms: in those six rounds the baseline read 484 to 703 ms, and 1984 to 2237 million cycles. One of the six was outside the rule (+14 %); the medians were 2149 million for the baseline and 2057 for the folded panel.
 - Keys are posted one by one on a fixed clock; "typed in ms" shows whether the pace held (18000 for 300 keys at 60 ms).
 - "key to present" ends when the window has drawn the frame, not when the screen shows it.
+- A second table gives the parts of each key as median/p95/max (`keysplit.rs`).
+- `-Idle [-IdleSeconds 60]` types nothing: four windows left alone (`sidebar = hide`, the sidebar, the panel with the workflow view, the panel folded), each 20 s and then the given time; the loop's timer and event turns a second, CPU and cycles. About 6 minutes.
 
 Quiet mode (`lib.ps1`): with `HAETTY_E2E_QUIET=1`, `Start-Gui` and `kit.ps1`'s `Open-Gui` start the window on the
 desktop `haetty-e2e-quiet-PID` (`Start-Quiet` of `quiet.ps1`), `Require-Idle` does not wait for an idle desktop,
