@@ -23,6 +23,7 @@ COMMIT=$(git -C "$REPO" rev-parse --verify --quiet "$REF^{commit}") || die "no s
 VERSION=$(git -C "$REPO" show "$COMMIT:haetty/Cargo.toml" | sed -n '/^\[workspace.package\]/,/^\[/s/^version *= *"\([^"]*\)".*/\1/p' | head -1)
 [ -z "$TAG" ] || [ "${TAG#haetty-v}" = "$VERSION" ] || die "tag $TAG points at a commit whose version is $VERSION"
 section_of() { awk -v v="$VERSION" '!d && (index($0, "## " v " ") == 1 || $0 == "## " v) {f=1; next} f && /^## / {f=0; d=1} f'; }
+title_of() { awk -v v="$VERSION" '$0 == "## " v {exit} index($0, "## " v " ") == 1 {t = substr($0, length(v) + 5); sub(/^\([^)]*\)/, "", t); i = index(t, ":"); if (i) {t = substr(t, i + 1); gsub(/^[ \t]+|[ \t]+$/, "", t); print t}; exit}'; }
 sec=$(git -C "$REPO" show "$COMMIT:haetty/docs/CHANGELOG.md" 2> /dev/null | section_of) || sec=
 grep -qiE '^ *([-*] +)?(\*\*)?Windows[:,].*(verified|known problem)' <<< "$sec" \
   || die "the CHANGELOG section of $VERSION in ${COMMIT:0:12} has no line \"Windows: verified / unverified / known problems\" (RULES #46): nothing was built"
@@ -84,7 +85,12 @@ if [ -n "$MAC" ]; then
   MASSET=(--asset "x86_64-macos=$OUT/$MTAR:haetty,haetty-headless,LICENSE,THIRD-PARTY-NOTICES.md")
 fi
 
-section_of < "$SRC/docs/CHANGELOG.md" > "$WT/notes.md"
+title=$(title_of < "$SRC/docs/CHANGELOG.md")
+if [ -n "$title" ]; then
+  { printf '%s\n\n' "$title"; section_of < "$SRC/docs/CHANGELOG.md" | sed '/./,$!d'; } > "$WT/notes.md"
+else
+  section_of < "$SRC/docs/CHANGELOG.md" > "$WT/notes.md"
+fi
 PROTO=$(sed -n 's/^pub const VERSION: u32 = \([0-9]*\);.*/\1/p' "$SRC/crates/haetty-proto/src/wire.rs")
 hb() { env -u DISPLAY -u WAYLAND_DISPLAY HAETTY_INSTANCE=release "$LIN/haetty" "$@"; }
 help=$(hb --help 2>&1) && grep -q "release-manifest" <<< "$help" || die "$REF's haetty has no release-manifest (a commit before stage PU): no release from it"

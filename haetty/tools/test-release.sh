@@ -72,11 +72,11 @@ git -C "$R" tag -f haetty-v1.2.3 > /dev/null
 C=$(git -C "$R" rev-parse HEAD)
 W=$HAETTY_RUN/whole B=$HAETTY_RUN/built M=$HAETTY_RUN/mac
 mkdir -p "$W" "$B" "$M"
-cat > "$B/haetty" <<'EOF'
+cat > "$B/haetty" <<EOF
 #!/bin/sh
-case "$1" in
+case "\$1" in
   --help) echo "release-manifest" ;;
-  release-manifest) shift; for a; do printf 'arg %s\n' "$a"; done ;;
+  release-manifest) shift; for a; do printf 'arg %s\n' "\$a"; [ "\$last" != --notes ] || cp "\$a" "$HAETTY_RUN/given.md"; last=\$a; done ;;
 esac
 EOF
 chmod +x "$B/haetty"
@@ -95,7 +95,7 @@ chmod +x "$W"/*
 whole() {
   local ref=$1
   shift
-  rm -rf "$HAETTY_RUN/whole-out" "$HAETTY_RUN/cargo.log"
+  rm -rf "$HAETTY_RUN/whole-out" "$HAETTY_RUN/cargo.log" "$HAETTY_RUN/given.md"
   (cd "$R" && env -u HAETTY_TEST_TMP -u HAETTY_RUN CLAUDECODE=1 TMPDIR="$HAETTY_RUN/tmp" PATH="$W:/usr/bin:/bin" HOME="$HAETTY_RUN" \
     bash haetty/tools/release.sh "$ref" --out "$HAETTY_RUN/whole-out" "$@") > "$HAETTY_RUN/whole.txt" 2>&1
   rc=$?
@@ -138,6 +138,10 @@ same() {
   ok "$([ $rc = 0 ] && cmp -s "$HAETTY_RUN/want.txt" "$HAETTY_RUN/seen.txt" && echo 1 || echo 0)" "$1"
   diff "$HAETTY_RUN/want.txt" "$HAETTY_RUN/seen.txt"
 }
+notes() {
+  printf '%s' "$2" > "$HAETTY_RUN/notes-want.md"
+  ok "$(cmp -s "$HAETTY_RUN/notes-want.md" "$HAETTY_RUN/whole-out/notes.md" && cmp -s "$HAETTY_RUN/notes-want.md" "$HAETTY_RUN/given.md" && echo 1 || echo 0)" "$1"
+}
 MAC=haetty-1.2.3-x86_64-macos.tar.gz
 program() { printf '\317\372\355\376\007\000\000\001%s' "$2" > "$M/$1"; }
 packed() { rm -f "$M"/*.tar.gz; python3 -I "$here/macos-archive.py" pack "$M" "$M/${1:-$MAC}" 1000; }
@@ -163,6 +167,7 @@ cp "$R/haetty/LICENSE" "$R/haetty/THIRD-PARTY-NOTICES.md" "$M/"
 program haetty "${C:0:12}"; program haetty-headless 1.2.3; packed
 whole haetty-v1.2.3
 same "without --macos: the output, the manifest's arguments and the files are those of before the option"
+notes "a heading without a title: the notes are the section and nothing else" $'\n**Windows: verified:** the gate.\n'
 whole haetty-v1.2.3 --macos "$M/$MAC"
 same "--macos: the third asset in the manifest, the sums and the line for the draft" "$MAC"
 ok "$(cmp -s "$M/$MAC" "$HAETTY_RUN/whole-out/$MAC" && echo 1 || echo 0)" "--macos: the file goes into the release as it was given"
@@ -186,5 +191,11 @@ packed; echo "$M/$MAC" > "$HAETTY_RUN/spoil"
 whole haetty-v1.2.3 --macos "$M/$MAC"
 rm "$HAETTY_RUN/spoil"
 ok "$([ $rc = 1 ] && grep -q "changed while the other files were built" "$HAETTY_RUN/whole.txt" && [ ! -e "$HAETTY_RUN/whole-out/manifest.json" ] && echo 1 || echo 0)" "--macos: a file that changed during the build stops the release before the manifest"
+commit $'# Changelog\n\n## 1.2.3 (2026-01-01, candidate): one thing, `two`: and more\n\n**Protocol 41** is spoken.\n\n**Windows: verified:** the gate.\n\n## 1.2.2 (2025-12-01): an older title\n\n- Old.\n' c14
+git -C "$R" tag -f haetty-v1.2.3 > /dev/null
+C=$(git -C "$R" rev-parse HEAD)
+whole haetty-v1.2.3
+same "a heading with a title: nothing but the notes differs"
+notes "a heading with a title: it is the first line of the notes, without the date, then an empty line and the section" $'one thing, `two`: and more\n\n**Protocol 41** is spoken.\n\n**Windows: verified:** the gate.\n\n'
 echo "TOTAL release: $pass passed, $fail failed"
 [ "$fail" = 0 ]
